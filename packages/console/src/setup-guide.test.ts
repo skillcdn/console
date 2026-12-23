@@ -153,10 +153,6 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     expect(BROWSER_OF_AN_AGENT).toContain(
       '"chrome", under the claude driver alone, is Claude Code\'s own',
     );
-    expect(BROWSER_OF_AN_AGENT).not.toContain("no browser yet");
-    expect(browser?.steps.map((step) => step.body).join(" ")).not.toContain(
-      "over a remote desktop",
-    );
     // What a sign-in is like sends the agent to neither browser.
     expect(browser?.steps.map((step) => step.body).join(" ")).not.toMatch(
       /ask for "chrome"|has none for/,

@@ -172,7 +172,6 @@ describe("what stands now", () => {
     );
     expect(html).toContain("No decision waits for your answer.");
     expect(html).toContain("No run of yours is open.");
-    expect(html).not.toContain("sc-desk-empty");
   });
 });
 

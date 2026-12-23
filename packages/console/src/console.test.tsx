@@ -360,7 +360,9 @@ describe("matchRoute", () => {
       filter: { goal: ID, person: ID },
     });
     // A value that is not one is left out, never carried.
-    expect(matchRoute("/projects/web", "?category=Not%20A%20Key&person=bob&goal=7")).toMatchObject({
+    expect(matchRoute("/projects/web", "?category=Not%20A%20Key&person=bob&goal=7")).toEqual({
+      name: "board",
+      project: "web",
       filter: {},
     });
     expect(matchRoute("/projects/web", "?category=&goal=")).toMatchObject({
@@ -370,7 +372,11 @@ describe("matchRoute", () => {
     expect(matchRoute("/projects/web", "?q=alice%20%235")).toMatchObject({
       filter: { words: "alice #5" },
     });
-    expect(matchRoute("/projects/web", "?q=%20%20")).toMatchObject({ filter: {} });
+    expect(matchRoute("/projects/web", "?q=%20%20")).toEqual({
+      name: "board",
+      project: "web",
+      filter: {},
+    });
     expect(
       matchRoute("/projects/web", `?q=${"x".repeat(300)}`) as { filter: { words: string } },
     ).toMatchObject({ filter: { words: "x".repeat(200) } });

@@ -148,11 +148,9 @@ describe("forbiddingResolve", () => {
     expect(() => forbiddingResolve("node:http", { parentURL: "" }, next)).toThrow(
       /the host refuses node:http/,
     );
-    try {
-      forbiddingResolve("child_process", { parentURL: "" }, next);
-    } catch (error) {
-      expect((error as { code?: string }).code).toBe("ERR_PLUGIN_FORBIDDEN_BUILTIN");
-    }
+    expect(() => forbiddingResolve("child_process", { parentURL: "" }, next)).toThrow(
+      expect.objectContaining({ code: "ERR_PLUGIN_FORBIDDEN_BUILTIN" }),
+    );
   });
 
   it("refuses a name that resolves to a forbidden built-in, whatever it was called", () => {

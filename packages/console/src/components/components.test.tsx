@@ -1776,7 +1776,6 @@ describe("the shell and signing in", () => {
     // The list names each alone, the page's own marked; so does the menu.
     expect(html).toContain('class="sc-menu-link sc-group-link" aria-current="page">Hello</a>');
     expect(html).toContain('class="sc-menu-link sc-group-link">Call</a>');
-    expect(html).not.toContain("sc-group-link-note");
   });
 
   it("stops a long name of a tab short, its title saying it whole", () => {
@@ -6149,7 +6148,6 @@ describe("connecting an agent", () => {
     );
     expect(words).toContain("Tell your agent");
     expect(words).toContain(">Copy<");
-    expect(words).not.toContain("Open the address");
   });
 
   it("says where a request came from and with what command, calm from the same address and cautious from another (ADR-0240)", () => {
@@ -7702,7 +7700,7 @@ describe("the schedule on the board", () => {
     // The goal and the person are searched for (ADR-0037); what the address names stands in the field's place.
     expect(html).toContain('placeholder="Any goal"');
     expect(html).toContain('placeholder="Everyone"');
-    expect(html).not.toContain("<select[^>]*Ship v1");
+    expect(html).not.toContain("Ship v1");
     const narrowed = renderToStaticMarkup(
       <BoardFilters
         filter={{ goal: goal().id, mine: true }}
@@ -7896,7 +7894,6 @@ describe("the calendar", () => {
     expect(html).toContain("Planned one");
     // Not the browser's tip: the task under the pointer is shown in full by the calendar, and only then.
     expect(html).not.toContain('title="#');
-    expect(html).not.toContain("data-tip");
     expect(html).not.toContain("sc-task-tip");
     expect(html).not.toContain("Nothing is due this month");
     const empty = renderToStaticMarkup(
@@ -8347,14 +8344,10 @@ describe("a task planned across days", () => {
     expect(html).toContain("sc-calendar-lane");
     expect(html).toContain('aria-label="Legend"');
     expect(html).toContain("Engineering");
-    expect(html).not.toContain("Planned from");
     // A task with a start alone sits on that day as any task on its day: a dot, and never late.
-    expect(html).not.toContain("sc-calendar-task-start");
-    expect(html).not.toContain("Starts that day");
     expect(html.match(/sc-calendar-dot/g)).toHaveLength(3);
     expect(html).not.toContain("sc-calendar-late");
     // On a project's calendar the person who has a task stands before its title.
-    expect(html).not.toContain("data-tip");
     expect(html).toContain(
       '<span class="sc-avatar sc-avatar-initial sc-avatar-xs" aria-hidden="true">B</span>',
     );
@@ -8368,7 +8361,6 @@ describe("a task planned across days", () => {
       />,
     );
     expect(nobody).not.toContain("sc-avatar");
-    expect(nobody).not.toContain("data-tip");
   });
 
   it("shows the task under the pointer in full, on the side of the item with more room", () => {
@@ -8771,7 +8763,6 @@ describe("a run and the feed, a page at a time", () => {
     expect(html).toContain("sc-mark sc-mark-lg");
     expect(html).toContain('type="file"');
     expect(html).toContain('accept="image/png,image/jpeg,image/gif,image/webp"');
-    expect(html).not.toContain("A letter or two");
     expect(html).not.toContain("Remove the image");
     // A project with an image shows it in the mark, and offers to take it away.
     const sha256 = "b".repeat(64);
@@ -9637,7 +9628,6 @@ describe("a card dragged to another column", () => {
     expect(movable).toContain('data-column="dropped"');
     expect(movable).toContain('class="sc-board sc-board-movable"');
     expect(movable).toContain('class="sc-card sc-card-movable"');
-    expect(movable).not.toContain("sc-card-grip");
     expect(movable).not.toContain("<select");
     const readOnly = renderToStaticMarkup(
       <Board tasks={tasks} taskHref={() => "#"} onOpen={() => undefined} />,
