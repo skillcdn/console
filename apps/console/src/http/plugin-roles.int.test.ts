@@ -17,12 +17,13 @@ import {
   VAULT_PLUGIN_DIR,
 } from "../testing/plugins.js";
 
-// What a role in a plugin opens, and what is shut to whoever holds none (docs/specs/plugins.md,
-// "Security model"): `vault` gives no role to a member by being one. Its records are read by a
-// reader, and by a keeper their own alone; a file by the rule of the record it is on, and never
-// shown as a page of the console's; its endpoints, its events, an upload and a person's picture
-// by whoever holds a role. And whom a plugin may call another one for (ADR-0072): `vault` asks
-// `audit`, which asks `leave`. Needs PostgreSQL and the compiled host.
+// What a role in a plugin opens, and what is shut to whoever holds none
+// (docs/specs/plugins/security-and-limits.md, "Security model"): `vault` gives no role to a member
+// by being one. Its records are read by a reader, and by a keeper their own alone; a file by the
+// rule of the record it is on, and never shown as a page of the console's; its endpoints, its
+// events, an upload and a person's picture by whoever holds a role. And whom a plugin may call
+// another one for (ADR-0072): `vault` asks `audit`, which asks `leave`. Needs PostgreSQL and the
+// compiled host.
 
 const h = pluginsOn(
   process.env,

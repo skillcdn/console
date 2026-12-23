@@ -1,7 +1,8 @@
-// What a console refuses a plugin, or a call on one, with (docs/specs/plugins.md, "Limits and
-// refusals"): the codes, the status each answers with, the refusals of the console's own that
-// reach a plugin by their own code, and the error a plugin's own code throws to refuse in its own
-// words, which the console answers as `plugin.<key>.<code>`.
+// What a console refuses a plugin, or a call on one, with
+// (docs/specs/plugins/security-and-limits.md, "Limits and refusals"): the codes, the status each
+// answers with, the refusals of the console's own that reach a plugin by their own code, and the
+// error a plugin's own code throws to refuse in its own words, which the console answers as
+// `plugin.<key>.<code>`.
 
 /** The console's refusals about plugins, by code, with the HTTP status each answers with. */
 export const PLUGIN_REFUSALS = {

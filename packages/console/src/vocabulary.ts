@@ -555,9 +555,9 @@ export type ChangeName =
   (typeof CHANGE_NAMES)[number] | `project:${string}` | `agent:${string}` | `plugin:${string}`;
 
 /**
- * The states of a plugin (docs/specs/plugins.md, "Lifecycle"): in the directory and loading;
- * failed to read or load; enabled by an administrator; a new version waiting for consent to
- * what it asks; disabled; the install kept while the package left the directory.
+ * The states of a plugin (docs/specs/plugins/host-and-lifecycle.md, "Lifecycle"): in the directory
+ * and loading; failed to read or load; enabled by an administrator; a new version waiting for
+ * consent to what it asks; disabled; the install kept while the package left the directory.
  */
 export const PLUGIN_STATES = [
   "installed",

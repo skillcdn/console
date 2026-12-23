@@ -767,8 +767,9 @@ function bucketOf(
 const HOST_ENVIRONMENT_NAMES = ["SYSTEMROOT", "SystemRoot", "TEMP", "TMP"] as const;
 
 /**
- * The environment the plugin host is spawned with (docs/specs/plugins.md, "The host"): nothing of
- * the console's, no secret, no connection string; only what Node needs to start on this platform.
+ * The environment the plugin host is spawned with (docs/specs/plugins/host-and-lifecycle.md, "The
+ * host"): nothing of the console's, no secret, no connection string; only what Node needs to start
+ * on this platform.
  */
 export function hostEnvironmentOf(environment: Environment): Record<string, string> {
   const kept: Record<string, string> = {};

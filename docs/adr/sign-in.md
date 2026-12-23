@@ -35,7 +35,7 @@ A command's session is held to the same (ADR-0084), what a token writes names th
 Why: keeping configuration to a session protects nothing the roles do not protect, since a token is scoped to one person, revocable and refused what its person is refused, and leaves an agent unable to set up a project; a token that cannot make tokens cannot outlive its removal, which is what bounds a leak.
 Rejected: a grant on the token to configure: a second system of roles, which every agent would ask for and every person would give.
 Open: a token that works the board and never configures.
-Spec: [rest.md](../specs/rest.md), "Conventions"; [cli.md](../specs/cli.md), "Configuring, as the person".
+Spec: [rest.md](../specs/rest.md), "Conventions"; [cli/workspace-people-and-projects.md](../specs/cli/workspace-people-and-projects.md), "Configuring, as the person".
 
 ## ADR-0044: A token of a member who is out is kept, and refused with the reason, until they are back in
 
@@ -45,7 +45,7 @@ A token the console does not know, revoked or expired, stays nothing and is answ
 A command's session is refused and kept the same way, and nothing ends a session or a run because its member is out (ADR-0256, ADR-0041).
 Why: answered as nothing, an agent is told to sign in again, which nobody can do for it, and neither it nor its person learns why; a person who returns finds their agents as they left them.
 Rejected: revoking the tokens when a member goes out, which has every agent of a returning person connected again and takes from a person what is theirs to remove; ending their open runs at once, which the rule for a run not heard from does without a second rule.
-Spec: [rest.md](../specs/rest.md), "Conventions" and "`DELETE /api/v1/me/token`"; [cli.md](../specs/cli.md), "Signing in".
+Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/tokens-and-sessions.md](../specs/rest/tokens-and-sessions.md), "`DELETE /api/v1/me/token`"; [cli/signing-in.md](../specs/cli/signing-in.md), "Signing in".
 
 ## ADR-0011, ADR-0047, ADR-0240: An agent connects with a short code a person approves, and no token is shown
 
@@ -56,7 +56,7 @@ A request lasts `REQUEST_TTL_MS`; the console holds a bounded number, and fewer 
 A token made by hand stays for scripts; an administrator sees and removes anyone's tokens, and `TOKEN_DAYS_AT_MOST`, where set, has every token end.
 Why: a token copied by hand is a secret on a screen, in a clipboard and sometimes in a chat; someone sent the link of a request they never made sees that it came from elsewhere; one address must not fill a route open to anyone.
 Rejected: the token made at approval and kept until claimed, a secret at rest; the person typing the code, where comparing it is enough; refusing a request from another address, ordinary for a command on a remote server; a long-lived code, which widens the window in which one shown to the wrong person is approved.
-Spec: [rest.md](../specs/rest.md), "Connecting an agent"; [cli.md](../specs/cli.md), "Signing in".
+Spec: [rest/tokens-and-sessions.md](../specs/rest/tokens-and-sessions.md), "Connecting an agent"; [cli/signing-in.md](../specs/cli/signing-in.md), "Signing in".
 
 ## ADR-0129: A login that no terminal shows says its code and ends, and the next call waits
 
@@ -67,7 +67,7 @@ Nothing new is asked of the console.
 Why: an agent runs the command through a host that shows a command's output when the command ends, so a call that waits hands its person the code only when the host cuts it off; what rests on the machine is good for nothing until a person approves the code they were shown, and lies where the token it becomes will lie.
 Rejected: telling agents to run the command in the background, since how a host runs a command is not the console's to say; printing the code to standard error or flushing sooner, which a host shows no earlier; a second command for the wait, where the same command twice is one thing to remember; a file of its own for the connection, one more file to give the mode of a secret;
 waiting less than the host's limit in the one call and printing then, by which the person still waits as long.
-Spec: [cli.md](../specs/cli.md), "Signing in".
+Spec: [cli/signing-in.md](../specs/cli/signing-in.md), "Signing in".
 
 ## ADR-0027, ADR-0112: The command keeps a login per console, and a token goes only to the console that issued it
 
@@ -78,7 +78,7 @@ A checkout's `.skillcdn-console.json` binds its directory to a project and, ever
 Why: a token is one console's credential, and an address and a token read apart send it wherever a flag points; a binding is read on other machines than the one that wrote it, where the default login is another console's, and a check that repeats the key it read holds nothing.
 Rejected: a token in the directory's file, committed, shared and backed up; the system's keychain, absent in containers and jobs; logins keyed by address alone, two accounts at one console being two people's standing; a `whoami` that warns and exits with success, which an agent reading the exit code passes;
 the account written because a machine holds several logins, one person's in a file every clone reads.
-Spec: [cli.md](../specs/cli.md), "Signing in" and "The project".
+Spec: [cli/signing-in.md](../specs/cli/signing-in.md), "Signing in" and "The project".
 
 ## ADR-0241, ADR-0290: A session says where it signed in and was seen, and on what, and none of it decides
 
@@ -89,7 +89,7 @@ What a browser said is kept, never a reading of it, and is read at every answer 
 All of it names a row for the session's member and decides nothing.
 Why: an address alone says little, and a session that signed in elsewhere than where it is used looks like any other; words kept as they were said are read better by a later release.
 Rejected: a table of addresses in the console, to ship and keep current, where the proxy in front already has one; asking a browser for more hints, a header on every page to identify it further than a list of one member's sessions needs; a reader of the console's own, a second set of rules that drifts from the standard's.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/sessions`, `DELETE /api/v1/sessions/<id>` and `DELETE /api/v1/sessions/others`"; [deploy/README.md](../../deploy/README.md), "Behind a reverse proxy".
+Spec: [rest/tokens-and-sessions.md](../specs/rest/tokens-and-sessions.md), "`GET /api/v1/sessions`, `DELETE /api/v1/sessions/<id>` and `DELETE /api/v1/sessions/others`"; [deploy/README.md](../../deploy/README.md), "Behind a reverse proxy".
 
 ## ADR-0256: A session that ended is kept for a bounded time as a past sign-in, without its secret
 
@@ -100,4 +100,4 @@ A member reads their own past sign-ins on the console's own pages, never with a 
 Why: a sign-in nobody recognizes is otherwise noticed while it lives or not at all, and a member who wonders afterwards whether someone was signed in as them has nothing to read.
 Rejected: keeping the hash of an ended session, which names a secret that may still lie on a machine and is read by nothing; an ending of its own for a member taken out, which nothing would write, their sessions being refused and kept (ADR-0044);
 showing a supervisor an agent account's past sign-ins, since a supervisor acts on what is signed in now; an absolute lifetime for a session (ADR-0241), which signs out on a schedule whoever uses a browser every day.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/sessions`, `DELETE /api/v1/sessions/<id>` and `DELETE /api/v1/sessions/others`"; [deploy/README.md](../../deploy/README.md), "Environment contract".
+Spec: [rest/tokens-and-sessions.md](../specs/rest/tokens-and-sessions.md), "`GET /api/v1/sessions`, `DELETE /api/v1/sessions/<id>` and `DELETE /api/v1/sessions/others`"; [deploy/README.md](../../deploy/README.md), "Environment contract".

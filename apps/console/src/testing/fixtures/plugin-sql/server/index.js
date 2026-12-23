@@ -1,5 +1,5 @@
-// A plugin with a schema of its own (docs/specs/plugins.md, "SQL"), as the plain object
-// definePlugin yields: every command is one statement on ctx.sql, for the tests of the host.
+// A plugin with a schema of its own (docs/specs/plugins/records-and-sql.md, "SQL"), as the plain
+// object definePlugin yields: every command is one statement on ctx.sql, for the tests of the host.
 const command = (about, run) => ({ kind: "command", about, args: {}, roles: null, run });
 
 export default {

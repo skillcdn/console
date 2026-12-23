@@ -691,8 +691,8 @@ function PluginPage(props: {
 }
 
 /**
- * The plugins' settings (docs/specs/plugins.md, "The settings pages"): the list, or one plugin
- * whole, read again after every change; for an administrator.
+ * The plugins' settings (docs/specs/plugins/roles-and-settings.md, "The settings pages"): the list,
+ * or one plugin whole, read again after every change; for an administrator.
  */
 function PluginSettingsPage(props: {
   readonly plugin: string | undefined;

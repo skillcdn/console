@@ -1,8 +1,8 @@
-// Who may do what with a plugin (docs/specs/plugins.md, "Roles and grants"): a plugin names
-// roles; an administrator grants them to a person, to the members of a project, or to everyone;
-// `defaultRole` is everyone's without a grant; an administrator holds every role. A command, a
-// query, a page or a widget names the roles that may use it, any of them; without roles, every
-// member may. Pure: the grants are read by the queries, decided here.
+// Who may do what with a plugin (docs/specs/plugins/roles-and-settings.md, "Roles and grants"): a
+// plugin names roles; an administrator grants them to a person, to the members of a project, or to
+// everyone; `defaultRole` is everyone's without a grant; an administrator holds every role. A
+// command, a query, a page or a widget names the roles that may use it, any of them; without roles,
+// every member may. Pure: the grants are read by the queries, decided here.
 
 export interface RolesInput {
   /** Whether the person administers the workspace: then every role is theirs. */

@@ -11,10 +11,10 @@ import { createHarness } from "../testing/harness.js";
 import { pluginApiOf, pluginsOn, startPlugins } from "../testing/plugin-console.js";
 import { writePluginsDir } from "../testing/plugins.js";
 
-// A plugin's life on a console (docs/specs/plugins.md, "Lifecycle"): what is said of one that does
-// not load, what it runs as it is enabled and disabled and what comes of that failing, the plugins
-// it requires, and a new version that asks more than was consented to. Plugins of a few lines,
-// written here as they are installed. Needs PostgreSQL and the compiled host.
+// A plugin's life on a console (docs/specs/plugins/host-and-lifecycle.md, "Lifecycle"): what is
+// said of one that does not load, what it runs as it is enabled and disabled and what comes of that
+// failing, the plugins it requires, and a new version that asks more than was consented to. Plugins
+// of a few lines, written here as they are installed. Needs PostgreSQL and the compiled host.
 
 interface Written {
   readonly version?: string;

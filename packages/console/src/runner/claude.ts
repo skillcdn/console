@@ -28,12 +28,12 @@ import {
 } from "./types.js";
 import { saysUsageLimit } from "./usage.js";
 
-// The `claude` driver (docs/specs/runner/the-driver.md, "The `claude` driver"): the Claude Code
-// binary, unmodified, over its streaming JSON input and output. One message a line on its standard
-// input, one event a line on its standard output. What the product's documentation states is relied
-// on; what it leaves unsaid is marked where it is read, and held by fixtures in the tests.
-// Everything the product prints is data: read by shape, never run, and bounded by the runner before
-// it is sent on.
+// The `claude` driver (docs/specs/runner/the-claude-driver.md, "The `claude` driver"): the Claude
+// Code binary, unmodified, over its streaming JSON input and output. One message a line on its
+// standard input, one event a line on its standard output. What the product's documentation states
+// is relied on; what it leaves unsaid is marked where it is read, and held by fixtures in the
+// tests. Everything the product prints is data: read by shape, never run, and bounded by the runner
+// before it is sent on.
 
 /** The product's aliases for its models and its levels of effort, as its documentation lists them: the binary offers no list to ask. */
 const MODELS = ["opus", "sonnet", "haiku", "fable"] as const;

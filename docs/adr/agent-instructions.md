@@ -13,7 +13,7 @@ The rules say what a board asks, and the skills how work is done.
 Why: the people who run a board say what they ask of agents from its pages, with no repository and no developer; a text rewritten whole stops following the console's version and can lose what has to hold on every board.
 Rejected: the rules in the organization's skill repository alone, not per project and not editable from the board; the console's rules seeded into every workspace, or a whole kept editable with parts marked fixed, copies that drift; refusing an addition that contradicts a fixed rule, which has the console read Markdown for meaning;
 the additions in a column of the workspace and the project, with no versions, a second shape beside the pages; additions by section of the console's rules, a structure nobody asked for where the order of reading says which holds.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/rules`, `PUT /api/v1/rules`, `POST /api/v1/rules/archive` and `GET /api/v1/rules/versions`"; [agents.md](../architecture/agents.md), "How agents take part".
+Spec: [rest/documents-and-rules.md](../specs/rest/documents-and-rules.md), "`GET /api/v1/rules`, `PUT /api/v1/rules`, `POST /api/v1/rules/archive` and `GET /api/v1/rules/versions`"; [agents.md](../architecture/agents.md), "How agents take part".
 
 ## ADR-0119: A take leaves out the rules a session says it holds, by their mark and by no switch
 
@@ -23,7 +23,7 @@ The command computes the mark from what it prints, and the console keeps nothing
 Why: one piece of work takes several tasks, and a session shown the same rules at every take reads only their head, so what differs has to stand there; a mark is known only from having been shown the rules, so a fresh session, a subagent and an agent that follows no skill get them whole.
 Rejected: a switch that turns the rules off, which an agent told to save its context sets whether it read them or not; the console keeping what a session was shown, since a context is cleared and compacted without telling it; the version of the rules' pages as the mark, since the console's rules and the plugins' lines have none and a language changes what is said;
 a take that prints the project's additions alone, by which the command that begins the work never shows the organization's rules.
-Spec: [cli.md](../specs/cli.md), "Commands for skills, rules and plugins" and "Commands for working a task".
+Spec: [cli/documents-and-rules.md](../specs/cli/documents-and-rules.md), "Commands for the rules"; [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "Commands for working a task".
 
 ## ADR-0217: A run is worked from what a take prints, and a turn's last words are said to reach nobody
 
@@ -32,7 +32,7 @@ Nothing is read whole before the first task, and `console whoami` says so; the s
 A session's first words say, in a line of their own, that what an agent account says as a turn ends stays in its transcript and reaches nobody by itself.
 Why: every fresh context, a new conversation and each subagent, otherwise reads the rules twice and the whole skill before its first change; nobody is at an agent account's terminal, so a summary at a turn's end is read by no one, and a supervisor who asked to be told something is answered where they do not see it.
 Rejected: leaving the skill's path out of `whoami`, since an agent with a question then has nowhere to look; the sentence on closing words in the desk's file, which is at its bound and which an account edits; sending a turn's last words to whoever told the account something, which makes every turn a message; the skill's lead printed with every take, which every take would pay for and few need.
-Spec: [cli.md](../specs/cli.md), "Commands for working a task" and "What an agent is told"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product".
+Spec: [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "Commands for working a task"; [cli/what-an-agent-is-told.md](../specs/cli/what-an-agent-is-told.md), "What an agent is told"; [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product".
 
 ## ADR-0210: What a person said is recorded by what it decided or asked, never as the chat copied
 
@@ -41,7 +41,7 @@ Their exact words are quoted only where the wording itself matters, and briefly.
 It is asked as an intent, in the console's rules and the skills, with no form for such a record, and the command never calls an answer written for a person their words.
 Why: a board is read long after a conversation is over, by people and agents who were not in it, and an agent that must prove whose word it acted on quotes the message, with its manner of speech and its asides.
 Rejected: a form for such a record, with fields for who, when, where and what, which is filled in by rote; refusing an answer or a note that holds a quotation, since the console cannot tell a quotation that matters from one that does not; a sentence on it in the desk and in a session's first words, which every session reads, where the console's rules carry it with every take.
-Spec: [working-the-board](../../skills/working-the-board/SKILL.md), "Hard rules"; [cli.md](../specs/cli.md), "Commands for working a task".
+Spec: [working-the-board](../../skills/working-the-board/SKILL.md), "Hard rules"; [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "Commands for working a task".
 
 ## ADR-0174: What an agent account reads in every session is held within a bound, by a test
 

@@ -1,0 +1,73 @@
+# An agent account's sessions and transcript
+
+A page of [the REST API's specification](../rest.md), whose conventions hold for every route here.
+
+## The sessions and the transcript
+
+A session is the lifetime of one process of an agent account's product, and leaves a transcript that the console keeps for good ([ADR-0086](../../adr/transcript-and-usage.md)).
+The bodies and their bounds are in [runner.md](../runner/the-transcript.md); the routes, who asks them and what they refuse are here.
+Nothing of it is an event of the board's feed.
+
+A session is `{ "id", "month", "startedAt", "endedAt", "ended", "product", "model", "effort", "resumed", "machine", "events", "lastEventAt", "away", "older" }`: the month it began in (`2026-11`), under which everything of it is kept; when and how it ended (`stopped`, `restarted`, `reset`, `crashed`, `exited`, or `taken_over` by a session begun after it), `null` each while it is open;
+what it ran, with which model and effort, whether it went on with the conversation before, and where; the number of its last event and when that came; `away`, whether its month is not with the database now, put away by the worker or by whoever keeps it, or every event of it is past thirty days;
+and `older`, what of its events the asker does not read ([ADR-0230](../../adr/transcript-and-usage.md)):
+`{ "upTo", "kept" }`, the event `upTo` and those before it, which arrived over a week ago and an administrator alone reads (`kept: "administrators"`), or over thirty days ago and nobody reads through the console (`kept: "away"`), or `null` where the asker reads every one.
+
+**The runner's own**, under `/api/v1/agents/me/sessions`, for an agent account on its command's session, as the heartbeat is (`agent.own_command`, `agent.not_found`).
+
+- `POST` begins a session and answers `201` with it.
+  One session of an account is open at a time: the one that was open ends as `taken_over`.
+  An account begins 60 sessions within an hour at most ([ADR-0132](../../adr/runner.md)): one more is `transcript.too_many_sessions` (`429`), with `retry-after`, and the session that is open stays open.
+- `POST .../<id>/events` takes `{ "events": [...] }`, a batch in order, and answers `{ "last" }`, the number of the session's last event now.
+  A number the session has already changes nothing;
+  `transcript.out_of_order` (`400`) for a batch not in order, `transcript.gap` (`409`) for one that would leave a gap, `transcript.unknown_file` (`400`) for a picture that is not the session's,
+  `transcript.session_over` (`409`) for a session that ended, `transcript.away` (`409`) for one whose month is put away, `request.too_large` beyond 2 MiB, and `transcript.session_not_found` for a session that is not the account's.
+  A session takes 60,000 events within an hour at most ([ADR-0132](../../adr/runner.md)): a batch that would take it past that is `transcript.too_many` (`429`), refused whole with `retry-after`, the seconds until it fits, and taken when it is sent again then; a batch sent again that holds nothing new is answered as ever.
+- `POST .../<id>/files` takes a form with one part `file`, a picture (`image/png`, `image/jpeg`, `image/gif`, `image/webp`) up to `MAX_FILE_BYTES`, and answers `201` with `{ "id", "name", "size", "contentType" }`, what an event names it by.
+  The picture is kept without what is written beside its image, and `size` is of the bytes kept; one that cannot be read to its end is `file.unreadable_picture` (`400`), and nothing of it is kept ([ADR-0278](../../adr/documents-and-files.md)).
+  `transcript.too_fast` (`429`) beyond 60 a minute for one session.
+  A picture is read through only once its session takes it ([ADR-0281](../../adr/documents-and-files.md)): one sent to a session that is not the account's or not open, or past the rate, is answered so, an unreadable one among them.
+  A picture a transcript already keeps is never written again: one kept by a console of before with what was written beside its image keeps its bytes and its hash.
+- `POST .../<id>/end` takes `{ "how" }` and answers the session; ended already, it stays as it ended.
+
+**Reading**, under `/api/v1/agents/<handle>/sessions`, for the account's supervisors, with a session or a token, and for the account itself, as `me` or by its handle, on a session of its own (`auth.forbidden` for whoever sees the account and does not supervise it; `agent.own_command` for a token the account made).
+An event is read for as long as its age allows, by the console's clock from when it arrived ([ADR-0230](../../adr/transcript-and-usage.md)):
+seven days by whoever does not administer the workspace, the account itself among them, thirty by an administrator, and past thirty days by nobody, whose reads answer it as one of a month put away; the session's `older` says how far.
+
+- `GET ?before=&limit=` answers `{ "items": [session, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the moment `before` on, which is a session's `startedAt`;
+  `total` is how many there are from there on, this page and every one after it ([ADR-0275](../../adr/pages.md)).
+- `GET .../<id>` answers one; `transcript.session_not_found` for a session that is not that account's.
+- `GET .../<id>/events?after=&limit=` answers `{ "items": [event, ...], "more" }`, the events after the number `after`, and after `older.upTo`, in order, `limit` of them (100 where none is said, 500 at most).
+  An event is `{ "n", "kind", "at", "text", "whole", "data", "files", "sealed" }`: `text` is the whole text, or its beginning where `whole` says how many bytes the whole is; `files` its pictures; `sealed` is `null`, or `{ "by", "at", "reason" }` for an event whose content was sealed, which then has no text, no facts and no pictures.
+- `GET .../<id>/events/stream?after=` is the same as server-sent events: each `event` with an event as its data and its number as its id, a comment in the silences, and an `end` with the session as its data once it is over and everything of it was sent, after which the stream ends.
+  `Last-Event-ID` is read in place of `after` where it is further on.
+  Whoever watches is woken on the agent accounts' own channel, by the session, and the stream counts among those the reader holds (`feed.too_many`).
+- `GET .../<id>/events/<n>/text` answers `{ "n", "text" }`, the whole text of one event; `transcript.event_not_found` for a number the session has not, or the asker does not read.
+**Turns**, `GET /api/v1/agents/<handle>/turns?since=&before=&limit=`, read off the transcript without its content ([ADR-0233](../../adr/transcript-and-usage.md)), for whoever reads the account's sessions, as far back as they read its events:
+  `{ "items": [turn, ...], "more", "since", "conversation" }`, the turns whose first event the console received from `since` on and before `before`, the newest first, `limit` of them (50 where none is said, 200 at most).
+  `since` is as far back as the asker reads where it is left out or earlier, and the answer says which moment it read from; `before` is a turn's `received`, which reads on from it.
+  A page ends between two moments: the turns the console received in the same moment as the last of the `limit` come with it, since a runner sends the events of several turns in one batch and the console receives a batch at one moment, so a page may hold more than `limit`, by the turns of one batch at most, and the next page, which begins before that moment, passes none.
+  A turn runs from what the account was handed, or from what the product began by itself, to the `status` that says it completed (`turn: "completed"`), and is `{ "session", "n", "begun", "last", "received", "how", "woke", "tools", "subagentTools", "read", "cached", "written", "context" }`: its session and its first event's number;
+  the runner's moments of its first and last events, and when the console received the first; `how` it ended, `completed`, `failed` (an error of the product's with no completion after it), `ended` (its session ended first) or `under_way`;
+  `woke`, the signals it was handed, each `{ "number", "source", "kind", "key", "waited" }` as the transcript names it and whether it waited ([ADR-0214](../../adr/decisions-and-notifications.md)), first among them the runner's own word where a `status` of the runner's began the turn,
+  `{ "number": null, "source": "runner", "kind", "key": null, "waited": false }`, `kind` being `newer`, `product`, `back` or, ahead of the end of its product's sign-in ([ADR-0261](../../adr/runner.md)),
+  `sign_in` ([ADR-0237](../../adr/transcript-and-usage.md)), none where the product began it; the tools the account called and those its sub-agents called, a sub-agent's counted to the turn its call was made in;
+  and its tokens, each the product's own count, read from the facts its `status` carries and `null` where it carries none ([ADR-0265](../../adr/transcript-and-usage.md)):
+  `read`, what its requests read over the turn, each reading the conversation whole; `cached`, how many of those were read from the product's cache, never answered above `read`; `written`, what its requests wrote; and `context`, the conversation as the last of them read it.
+  A turn written by a runner before 0.7.0 says `read` and `context` alone.
+  `conversation` is the account's as it stands, `null` before any session:
+  `{ "since", "from", "sessions", "last" }`, since when it is counted, `begun`, `compacted` or `kept` (from the oldest of it the database keeps), through how many sessions, the one that began it and those that went on with it (`resumed`), and the last turn the product counted, `{ "at", "read", "context" }`, `null` where none was or none the asker reads.
+  How large the conversation is is that turn's `context`, answered where the turn is of the conversation as it stands and `null` where it lies before the session that began the conversation or before its last compaction:
+  the console tells which by the turn's place in the transcript, and a reader compares no `at` with `since`, which are two clocks, the runner's and, for a conversation that began, the console's ([ADR-0270](../../adr/transcript-and-usage.md)).
+  The bytes of its text are not counted.
+  The account's page reads it for its Turns, a page after another from the stretch's start ([ADR-0236](../../adr/transcript-and-usage.md)), and `console agent turns` a page at a time.
+- `GET .../<id>/files/<file id>` answers the bytes of a picture, shown in place under its kind, with `nosniff` and a policy that runs nothing; `file.not_found` for an id that is not that session's, or of a picture that arrived before what the asker reads.
+
+**Sealing.**
+`POST /api/v1/agents/<handle>/sessions/<id>/events/<n>/seal`, for an administrator, signed in on the console's own pages or through their agent's token ([ADR-0021](../../adr/sign-in.md)), takes `{ "reason" }`, a line up to `MAX_SEAL_REASON_LENGTH`, and answers the event as it is from then on: its content replaced by who sealed it, when and why.
+A supervisor who is no administrator is `auth.forbidden`, and so is an agent account that administers, of its own transcript: what it did stays for its supervisors to read, and another administrator seals it ([ADR-0180](../../adr/agent-accounts.md)).
+An event sealed already stays as it was sealed, and one past thirty days is `transcript.event_not_found`, sealed in the database alone, as one of a month put away.
+The bytes it held go with the seal: where the store refuses to let them go, nothing is sealed and the answer is `file.store_unavailable` (`503`, with `retry-after`), for the seal to be asked again.
+The one way anything leaves a transcript, and on the record.
+
+A run carries `sessionId`, the session of an agent account's runner it was begun in, or `null`: set by the console for a run the account's command begins while a session of the account is open.

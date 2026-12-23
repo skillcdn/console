@@ -4,9 +4,10 @@ import { pluginCursors, pluginEvents, pluginJobs, pluginLinks, projects } from "
 import { tellPlugin } from "./changes.js";
 import { holdEventOrder, maybeShort, settledEnd } from "./event-order.js";
 
-// What a plugin leaves on the board and in the stream of events (ADR-0052, docs/specs/plugins.md,
-// "The board" and "Events, hooks and jobs"): the mark on an item a plugin made, the events a
-// plugin emits, where each plugin's hooks are in the two streams, and when each job last ran.
+// What a plugin leaves on the board and in the stream of events (ADR-0052,
+// docs/specs/plugins/board.md, "The board" and docs/specs/plugins/events-hooks-and-jobs.md,
+// "Events, hooks and jobs"): the mark on an item a plugin made, the events a plugin emits, where
+// each plugin's hooks are in the two streams, and when each job last ran.
 
 /** The kinds of item a plugin makes on the board, and is held to its own of. */
 export type PluginItemKind = "task" | "decision" | "document";
@@ -272,7 +273,7 @@ export async function emittedBeyond(
 
 /**
  * Removes the plugins' events past their time, and the oldest of a plugin beyond what it keeps
- * (docs/specs/plugins.md, "Limits and refusals"). Answers how many went.
+ * (docs/specs/plugins/security-and-limits.md, "Limits and refusals"). Answers how many went.
  */
 export async function sweepPluginEvents(
   database: Database,

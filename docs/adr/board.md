@@ -14,7 +14,7 @@ Why: the board knows the moment a task was done, so nobody types it and nobody t
 Rejected: a planned start kept in step with the actual one, since a manager needs both; categories for each project; a stored percentage on a goal, which drifts from the board as it is written; labels or tags, which grow until they mean nothing; an assignee on a goal, whose people are on its tasks; a goal across projects, since the project is the unit of work and of permission;
 goals as bars on the month grid, which holds days where a goal spans months.
 Open: a roadmap across projects, and whether a goal has an owner of its own.
-Spec: [vocabulary.md](../architecture/vocabulary.md), "Vocabulary"; [rest.md](../specs/rest.md), "`GET /api/v1/categories`" and "`GET .../goals/<id>` and `PATCH .../goals/<id>`".
+Spec: [vocabulary.md](../architecture/vocabulary.md), "Vocabulary"; [rest/workspace.md](../specs/rest/workspace.md), "`GET /api/v1/categories`"; [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET .../goals/<id>` and `PATCH .../goals/<id>`".
 
 ## ADR-0037: A task has one owner and any number of workers, and what is set on a task is found by search
 
@@ -24,7 +24,7 @@ The task another is part of and the goal it works towards are found by a search 
 Why: work is shared by two or three, so one assignee makes the board say less than the truth and a second take wipes the first off the task; a form that needs the whole listing gets slower as the organization works more.
 Rejected: the owner as one of the workers, since the one answers for the task and the others do it; a fixed number of worker columns; a picker over the lists the page holds; the database's text search for a title, a line in which a person expects each word found as a substring; a search that reads the archive too, since what a new task is part of is a current one.
 Open: a cursor in place of the offset, should a listing outgrow it.
-Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/tasks`"; [cli.md](../specs/cli.md), "Commands for work, tasks and goals".
+Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`POST /api/v1/projects/<key>/tasks`"; [cli/tasks-and-goals.md](../specs/cli/tasks-and-goals.md), "Commands for work, tasks and goals".
 
 ## ADR-0029, ADR-0030: A task is put away by a moment the board keeps, from any state, and stays open by its number
 
@@ -34,7 +34,7 @@ Whoever may work in a project puts a task away from any state, and an open task 
 Why: a board keeps every task it ever had, so the closed come to outweigh the open; an idea not taken up would otherwise be dropped, which writes a decision nobody made; an open task put away by a schedule goes out of sight of the people it waits for.
 Rejected: deleting closed tasks, since the board is the record; a state `archived`, or a state or a flag for not now, since a task put away is still what it was and its goal counts it so.
 Open: the period as a setting of the workspace.
-Spec: [rest.md](../specs/rest.md), "`POST .../tasks/<id>/archive`, `POST .../tasks/<id>/restore` and `POST /api/v1/projects/<key>/tasks/archive`"; [deploy/README.md](../../deploy/README.md), "Environment contract".
+Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`POST .../tasks/<id>/archive`, `POST .../tasks/<id>/restore` and `POST /api/v1/projects/<key>/tasks/archive`"; [deploy/README.md](../../deploy/README.md), "Environment contract".
 
 ## ADR-0056: A record that names who did a thing names the agent they did it through
 
@@ -43,7 +43,7 @@ The record people read says so, on the pages, in the command and in the API, as 
 A record that names a member as what an act was about names no agent: a project's member, a task's worker, a decision's decider, the holder of a plugin's role; the feed says who added them and through what.
 Why: whether a person chose, or their agent wrote what it took to be their choice, is what such a record exists to tell, and the pages that show a decision do not read the feed.
 Rejected: the feed as the only record, since an audit would join two records to learn one fact; a flag without the agent's name, which is what tells one of a member's agents from another; the agent on subjects, since a member added through an agent is still the member.
-Spec: [code.md](../agreement/code.md), "Conventions"; [rest.md](../specs/rest.md), "`GET .../decisions/<id>?wait=` and `POST .../decisions/<id>/answer`".
+Spec: [code.md](../agreement/code.md), "Conventions"; [rest/decisions.md](../specs/rest/decisions.md), "`GET .../decisions/<id>?wait=` and `POST .../decisions/<id>/answer`".
 
 ## ADR-0257: A change to a task keeps what each field was and became, and a bounded diff of its body
 
@@ -52,7 +52,7 @@ Of the body it keeps the lines that changed, as a unified diff within `MAX_BODY_
 What is taken out of a title or a body stays in the feed, of a body within that bound, for whoever may read the project's feed: an edit is no way to remove a secret pasted into a task, which is rotated.
 Why: whoever is told of a change otherwise opens the console to learn to what, and the values before exist at one moment only: once the task is changed they are nowhere, and when the event arrives the task may have changed again.
 Rejected: the body before and after whole, twice `MAX_BODY_LENGTH` in an event for one word changed; a diff by word or by character, long to compute on a hostile text and no form a reader knows; a plugin reading the values when the event arrives, which are the task's then and not this change's; a history of a task's versions as a page keeps one, a larger thing and a decision of its own.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/tasks/<id or number>` and `PATCH .../tasks/<id>`"; [plugins.md](../specs/plugins.md), "Events, hooks and jobs".
+Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET /api/v1/projects/<key>/tasks/<id or number>` and `PATCH .../tasks/<id>`"; [plugins/events-hooks-and-jobs.md](../specs/plugins/events-hooks-and-jobs.md), "Events, hooks and jobs".
 
 ## ADR-0039: This week is the plan's unit, and the week begins as the workspace says
 
@@ -65,7 +65,7 @@ Why: an organization plans its work in weeks, and seven days from a Wednesday is
 A language a person chose says what they read and names no region, so it is asked only where no device is; and a briefing is of the working week ahead, where a calendar's first column is a region's habit.
 Rejected: the chosen language before the device, by which everyone who reads English begins on Sunday; the briefing by the account's language, a Sunday for every account of a console that set nothing;
 a week start for each person, under which the board's counts differ between people of one workspace; a week start as a flag of the command; seven days kept beside the week, two meanings of soon.
-Spec: [cli.md](../specs/cli.md), "The commands"; [rest.md](../specs/rest.md), "`GET /api/v1/me`"; [the-boards-wakes.md](../specs/runner/the-boards-wakes.md).
+Spec: [cli.md](../specs/cli.md), "The commands"; [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/v1/me`"; [the-boards-wakes.md](../specs/runner/the-boards-wakes.md).
 
 ## ADR-0159: A task with no day of its plan lies on a calendar where it was worked, and nothing is written
 
@@ -75,7 +75,7 @@ Why: much work is never planned in days, since an agent writes a task and takes 
 Rejected: the command, the rules or the console writing today as the start day of a task taken, a plan nobody made, not told afterwards from one a person set (ADR-0019); a task lying through the days it waits for its review, since a verdict is no day of work; a moment of its own for going up for review, a second record of what the runs say;
 a calendar of what happened beside that of the plan, two pages for one week; a task dropped or given back lying through the day it was last changed, which any later change would move.
 Open: whether a bar that is a record, not a plan, gets a look of its own.
-Spec: [packages/console/README.md](../../packages/console/README.md), "The components and the composition"; [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/tasks?state=&open=&archived=&category=&goal=&worker=&unassigned=&dueBy=&q=&limit=&offset=`".
+Spec: [packages/console/README.md](../../packages/console/README.md), "The components and the composition"; [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET /api/v1/projects/<key>/tasks?state=&open=&archived=&category=&goal=&worker=&unassigned=&dueBy=&q=&limit=&offset=`".
 
 ## ADR-0274, ADR-0276, ADR-0282, ADR-0286: A calendar says by a mark's shape a member's part in a task, and by its fill whose turn it is
 

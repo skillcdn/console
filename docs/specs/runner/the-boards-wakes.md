@@ -116,12 +116,12 @@ Back to `ready` or `in_progress`, by a verdict or by a change of its state, it w
 To `done` or to any other state it is a signal that waits (`passed review, and is done`, `came out of review, and is dropped now`), and so is a return to an owner that does not work on the task, and one the task has left by the time the board reads it, said as the task stands (`came back from review, and is dropped now`).
 The owner of a task that another member judges is told that it went up for review under `moved`, where they have that on, which waits.
 
-The first wake of an account is its onboarding ([ADR-0181](../../adr/agent-accounts.md)), and no task: the console's first message to it, a `wake` of source `console` under the reference `onboarding`, written with the account when it is made ([rest.md](../rest.md#get-apiv1agents-and-post-apiv1agents)).
+The first wake of an account is its onboarding ([ADR-0181](../../adr/agent-accounts.md)), and no task: the console's first message to it, a `wake` of source `console` under the reference `onboarding`, written with the account when it is made ([rest/agent-accounts.md](../rest/agent-accounts.md#get-apiv1agents-and-post-apiv1agents)).
 It waits on the record until a runner first connects, is handed over as any signal not delivered yet, once, and reads under its header as a wake of the console's own does.
 An account a console before 0.6.4 made has a task instead, `Set up @<handle>`, which the board woke it with, and keeps it.
 
 **The briefings** are wakes from the `schedule` ([ADR-0085](../../adr/agent-sessions.md)), which the same pass sends each agent account whose runner was ever heard from, at the hours the account keeps, in the workspace's time zone, UTC where it has none:
-`dayStart`, 09:00 where the account says no other hour, and `dayEnd`, none unless it says one ([rest.md](../rest.md#get-apiv1agentshandle-and-patch-apiv1agentshandle)).
+`dayStart`, 09:00 where the account says no other hour, and `dayEnd`, none unless it says one ([rest/agent-accounts.md](../rest/agent-accounts.md#get-apiv1agentshandle-and-patch-apiv1agentshandle)).
 At the day's start, a wake with the key `day`, kept short, since the agent reads one every day: the open tasks the account is at work on that are planned for today, five of them by number, the project said once for those of one (`Planned for today: 7 (#412, #415 in ops; #9 in web; and 4 more).`), and the rest counted; those carried over from before, three of them by number;
 how many are open with no day; how many decisions wait for it; how many tasks are up for its verdict ([ADR-0215](../../adr/runs-and-reviews.md)), `Up for your verdict: 2.`, which the wake of each said once and nothing says again until the day begins;
 and the command that reads its whole plate, `Your whole plate: console work`.
@@ -162,7 +162,7 @@ Every word of the wake is the console's, so it has no parts.
 
 **The round of whoever keeps the pack.**
 Where the workspace names an agent account as the keeper of its skills and keeps an hour for the round ([ADR-0178](../../adr/skills.md);
-`packRoundAt`, 03:00 where it says no other, [rest.md](../rest.md#patch-apiv1workspace)), the same pass sends that account a wake from the `schedule` with the key `pack-round`, once a night at the most.
+`packRoundAt`, 03:00 where it says no other, [rest/workspace.md](../rest/workspace.md#patch-apiv1workspace)), the same pass sends that account a wake from the `schedule` with the key `pack-round`, once a night at the most.
 The round's hours run from that hour to the start of the account's day, in the workspace's time zone: within one day where the hour is before the day's start, and past midnight where it is after, the small hours then belonging to the night before.
 Within them the wake is sent when four things hold ([ADR-0262](../../adr/skills.md)): no wake was sent for this night; a note on the pack is open, of those the keeper reads;
 fewer than three rounds (`PACK_ROUND_STILL`) were raised since such a note was last left or closed, counted as the schedule's wakes under that key in the account's own record of signals;

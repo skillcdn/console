@@ -1,6 +1,7 @@
-// The plugins' routes (docs/specs/plugins.md, "REST"): what a member may know of the plugins,
-// and what an administrator does with them. Every route runs as the board's do: parse, ask who
-// is asking and whether they may, then do the work; what a member may not know of is not found.
+// The plugins' routes (docs/specs/plugins/rest-and-command.md, "REST"): what a member may know of
+// the plugins, and what an administrator does with them. Every route runs as the board's do: parse,
+// ask who is asking and whether they may, then do the work; what a member may not know of is not
+// found.
 
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
@@ -958,7 +959,7 @@ export function registerPluginsRest(
     }
   });
 
-  // ---- A command or a query, run as the person (docs/specs/plugins.md, "REST").
+  // ---- A command or a query, run as the person (docs/specs/plugins/rest-and-command.md, "REST").
 
   /** Who runs a command, from the console's own pages or with a token, or the refusal: asked before the body is read. */
   const running = async (c: Context<AppEnv>) =>
@@ -1069,7 +1070,8 @@ export function registerPluginsRest(
     }
   });
 
-  // ---- An endpoint of the plugin: a person's, or a webhook's (docs/specs/plugins.md, "The server module").
+  // ---- An endpoint of the plugin: a person's, or a webhook's
+  // (docs/specs/plugins/server-module.md, "The server module").
 
   const endpointBodyTooLarge = bodyLimit({
     maxSize: MAX_PLUGIN_ENDPOINT_BODY_BYTES,
@@ -1159,7 +1161,8 @@ export function registerPluginsRest(
   app.all(`${PLUGIN}/x/:name`, endpointBodyTooLarge, endpoint);
   app.all(`${PLUGIN}/x/:name/*`, endpointBodyTooLarge, endpoint);
 
-  // ---- The plugin's skills, a pack of its own read from its package (docs/specs/plugins.md, "REST").
+  // ---- The plugin's skills, a pack of its own read from its package
+  // (docs/specs/plugins/rest-and-command.md, "REST").
 
   const pluginSkills = createPluginSkills({ plugins, clock, logger });
   /** Nothing to read: a plugin that ships no skills answers as a project without an address does. */

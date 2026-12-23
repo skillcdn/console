@@ -1,6 +1,6 @@
-// `console-plugin init` (docs/specs/plugins.md, "Authoring"): writes a plugin from the template
-// the package ships, the words `__package__`, `__key__`, `__name__` and `__console__` in the
-// template's files and their names replaced; then what the template cannot say in a word, where
+// `console-plugin init` (docs/specs/plugins/authoring.md, "Authoring"): writes a plugin from the
+// template the package ships, the words `__package__`, `__key__`, `__name__` and `__console__` in
+// the template's files and their names replaced; then what the template cannot say in a word, where
 // it was asked for: the fields a published or a repository-bound package carries, and the
 // languages beyond English. `examples/plugin-hello` in the console's repository is what it writes
 // for the key `hello` with nothing else said, and a test holds the two equal.

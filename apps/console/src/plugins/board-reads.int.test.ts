@@ -20,11 +20,12 @@ import { CONSOLE, callersOf } from "../testing/plugin-callers.js";
 import { PluginBoard } from "./board.js";
 
 // What a plugin reads of the board's projects through `ctx.console`, and the pages it writes
-// (docs/specs/plugins.md, "The board" and "The context"): within the projects it is placed on
-// (ADR-0080), and for a person nothing of a project closed to them, a plugin that acts for an
-// administrator included (ADR-0072). The plugin `hr` is on the project `alpha` and not on
-// `beta`, both private; Bob works in the one and Dana in the other, and Alice administers, a
-// member of neither. The board is called as the plugins' host calls it. On a database of its own.
+// (docs/specs/plugins/board.md, "The board" and docs/specs/plugins/context.md, "The context"):
+// within the projects it is placed on (ADR-0080), and for a person nothing of a project closed to
+// them, a plugin that acts for an administrator included (ADR-0072). The plugin `hr` is on the
+// project `alpha` and not on `beta`, both private; Bob works in the one and Dana in the other, and
+// Alice administers, a member of neither. The board is called as the plugins' host calls it. On a
+// database of its own.
 
 const h = boardOf(process.env.TEST_DATABASE_URL, {
   providers: [createFixtureProvider("gh")],

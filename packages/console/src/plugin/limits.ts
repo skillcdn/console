@@ -1,6 +1,6 @@
-// How much a plugin may ask of a console (docs/specs/plugins.md, "Limits and refusals"): the
-// bounds the manifest's schema, the definers, the host and the pages hold a plugin to. One source,
-// so that `console-plugin check` says before an administrator finds out.
+// How much a plugin may ask of a console (docs/specs/plugins/security-and-limits.md, "Limits and
+// refusals"): the bounds the manifest's schema, the definers, the host and the pages hold a plugin
+// to. One source, so that `console-plugin check` says before an administrator finds out.
 
 /** A plugin's name in one language, its description, and the sentence agents read with the rules. */
 export const MAX_PLUGIN_NAME_LENGTH = 40;

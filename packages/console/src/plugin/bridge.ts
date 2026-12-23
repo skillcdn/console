@@ -1,5 +1,5 @@
-// The messages between the console's page and a plugin's frame (docs/specs/plugins.md, "The
-// bridge"): every message `{ v: 1, t, ... }`, the page accepting the frame's window alone, the
+// The messages between the console's page and a plugin's frame (docs/specs/plugins/the-bridge.md,
+// "The bridge"): every message `{ v: 1, t, ... }`, the page accepting the frame's window alone, the
 // frame the console's origin alone. The shapes and their guards, with no DOM in them, so that the
 // page's side and the frame's side read the same words and the tests need no browser.
 

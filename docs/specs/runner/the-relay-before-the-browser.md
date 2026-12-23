@@ -73,14 +73,14 @@ It is answered so too, naming `take_snapshot`, where it cannot be told: a page t
 Before any value, and where the program must be told a page and was told none, which it refuses itself, the call goes on as it came.
 A value the page splits or writes otherwise, a code typed into six boxes of a digit each, is not found; nor is one shorter than six characters, which is not taken out of answers either, nor one the page draws in a picture of its own: the check guards against a picture taken by mistake, not against a page.
 
-**A secret belongs to a host** ([ADR-0208](../../adr/agent-browser.md)), kept with it at the console ([rest.md](../rest.md#the-secret-store-apiv1agentsmesecrets-and-apiv1agentshandlesecrets)):
+**A secret belongs to a host** ([ADR-0208](../../adr/agent-browser.md)), kept with it at the console ([rest/agent-secrets.md](../rest/agent-secrets.md#the-secret-store-apiv1agentsmesecrets-and-apiv1agentshandlesecrets)):
 the host of the page it was first typed into or kept from, as a browser says a page's host, with the port where the address names one.
 A field in a frame is at the frame's host.
 `fill_secret` types a secret at its host and at no other, and `keep_secret` puts no value in the place of one that belongs elsewhere; the first use says the host to the console before anything is typed, as a first use, which the console takes only where the secret has none yet:
 of two sessions that use one for the first time at once, at two hosts, the second is refused as at another host, typing nothing, and keeping nothing over a secret that was there.
 The first page is trusted: a secret first typed at a wrong page belongs to that page's host, and is refused at the right one until the account says the host itself.
 The refusal says where the secret belongs, where the field is, that the page that asks is given it by no other way, and how a move is confirmed:
-by the host the secret belongs to, opened by its address, sending the agent on to the new host or saying so on its own pages, and never by the page that asks; then the account types `console secret <name> --host <host>`, which is its own to say ([cli.md](../cli.md#commands-for-agent-accounts)).
+by the host the secret belongs to, opened by its address, sending the agent on to the new host or saying so on its own pages, and never by the page that asks; then the account types `console secret <name> --host <host>`, which is its own to say ([cli/agent-secrets.md](../cli/agent-secrets.md#commands-for-an-agent-accounts-secrets)).
 A sign-in through another service's page is refused nothing: the secret typed there is that service's, and belongs to its host.
 A page with no host, a file or an empty page, is typed into by neither tool.
 A service that uses two hosts has its secret at one all the same ([ADR-0258](../../adr/agent-browser.md)):

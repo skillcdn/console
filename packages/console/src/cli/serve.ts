@@ -119,7 +119,7 @@ function fromOwnPage(request: Request, origin: string): boolean {
 }
 
 /**
- * The files a plugin's frame is made of (docs/specs/plugins.md, "The frame"): a file of a
+ * The files a plugin's frame is made of (docs/specs/plugins/the-frame.md, "The frame"): a file of a
  * plugin's bundle at its version, and the console's stylesheet and faces for frames. The
  * console answers them to anyone, with no session, and marks them for any origin to read: a
  * frame is sandboxed, its origin opaque, so that what it asks of the address its document was

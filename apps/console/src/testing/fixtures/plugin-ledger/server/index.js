@@ -1,6 +1,7 @@
-// A plugin whose records changed shape twice (docs/specs/plugins.md, "Lifecycle"), as the plain
-// object definePlugin yields, for the tests of the upgrades the migrate role runs: the first
-// upgrade reads and writes its records through ctx, the second fails where an entry says so.
+// A plugin whose records changed shape twice (docs/specs/plugins/host-and-lifecycle.md,
+// "Lifecycle"), as the plain object definePlugin yields, for the tests of the upgrades the migrate
+// role runs: the first upgrade reads and writes its records through ctx, the second fails where an
+// entry says so.
 const command = (about, args, run) => ({ kind: "command", about, args, roles: null, run });
 const argument = (type, extra = {}) => ({ type, optional: false, positional: false, ...extra });
 

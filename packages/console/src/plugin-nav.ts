@@ -3,11 +3,12 @@ import type { Messages } from "./i18n/en.js";
 import { pluginHref } from "./router.js";
 import type { RestPlugin, RestRulesPlugin } from "./schemas.js";
 
-// The tabs of the plugins (ADR-0054, docs/specs/plugins.md, "Tabs, sub-tabs and addresses"):
-// after the console's own tabs, the groups that hold a plugin the person has a role in. A group
-// with one plugin is a tab with the plugin's name; one with several is a tab with the group's
-// name that opens the list of them. Groups and plugins are ordered by `menu.order`, then by key.
-// Pure: what the tabs are, from what the console was told, for the composition and its tests.
+// The tabs of the plugins (ADR-0054, docs/specs/plugins/tabs-widgets-and-look.md, "Tabs, sub-tabs
+// and addresses"): after the console's own tabs, the groups that hold a plugin the person has a
+// role in. A group with one plugin is a tab with the plugin's name; one with several is a tab with
+// the group's name that opens the list of them. Groups and plugins are ordered by `menu.order`,
+// then by key. Pure: what the tabs are, from what the console was told, for the composition and its
+// tests.
 
 /** A text in the person's language, else in English, else the first the manifest has. */
 export function pluginWordOf(

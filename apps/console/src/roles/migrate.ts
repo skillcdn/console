@@ -8,7 +8,8 @@ import { blobStoreOf, buildPlugins } from "./api.js";
 /**
  * Applies pending migrations and builds the indexes made beside a running console (ADR-0285),
  * then the upgrades of the plugins' records where the image carries plugins
- * (docs/specs/plugins.md, "Lifecycle"), then exits. Run once, before a new version rolls out.
+ * (docs/specs/plugins/host-and-lifecycle.md, "Lifecycle"), then exits. Run once, before a new
+ * version rolls out.
  */
 export async function runMigrate(
   config: Config,

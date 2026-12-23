@@ -23,7 +23,7 @@ Why: an event is numbered when it is inserted and seen when its transaction comm
 Rejected: an advisory lock or a table in `public`, which a plugin's role can take; a reader that waits for the lock, behind which every writer queues; waiting at a gap in the numbers, which every failed write leaves; reading only events some seconds old, which still passes over a transaction open for longer;
 a place kept by transaction number, which takes a column on both tables and another shape for every cursor.
 Open: the console's other advisory locks stay any role's to take.
-Spec: [rest.md](../specs/rest.md), "Following a project by number"; [apps/console/README.md](../../apps/console/README.md), "Data model".
+Spec: [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "Following a project by number"; [apps/console/README.md](../../apps/console/README.md), "Data model".
 
 ## ADR-0285: An index on a table the board writes is built by `migrate`, concurrently, after the migrations
 

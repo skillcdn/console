@@ -6,8 +6,8 @@ import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { CONSOLE, callersOf } from "../testing/plugin-callers.js";
 import { PluginBoard } from "./board.js";
 
-// The people a plugin reads through `ctx.console` (docs/specs/plugins.md, "The board"), where the
-// console keeps its people apart (ADR-0035): a plugin that holds the whole directory reads the
+// The people a plugin reads through `ctx.console` (docs/specs/plugins/board.md, "The board"), where
+// the console keeps its people apart (ADR-0035): a plugin that holds the whole directory reads the
 // people its caller may see when it asks for them (ADR-0168), by the policy that decides the
 // console's own listing. The board is called as the plugins' host calls it, with a caller of
 // each kind, over people, projects and a team made through the API. On a database of its own.

@@ -15,7 +15,7 @@ each side names the oldest version of the other it works with, the console's flo
 its changeset beginning `Breaking:` ([ADR-0038](../adr/cli.md)).
 A console refuses the commands of another line.
 Its policy may also refuse single versions of the command outright, for a release whose command is wrong (`CLIENT_POLICY.refused`), and a floor outside the range the console takes without one is ignored: a policy narrows that range and never widens it ([ADR-0025](../adr/cli.md)).
-From 1.0 a console takes the commands of its major and a minor within one, either way ([cli.md](cli.md#signing-in)), and a breaking change of the console's own comes with SkillCDN's next major, as those of the main repository's packages do ([ADR-0034](../adr/repository.md)).
+From 1.0 a console takes the commands of its major and a minor within one, either way ([cli/signing-in.md](cli/signing-in.md)), and a breaking change of the console's own comes with SkillCDN's next major, as those of the main repository's packages do ([ADR-0034](../adr/repository.md)).
 `console whoami` says both versions and the floor.
 
 ## What every answer says

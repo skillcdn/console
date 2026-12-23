@@ -1,7 +1,7 @@
 // What passes between the console, its plugin host and the threads plugins run in
-// (docs/specs/plugins.md, "The host"): plain messages, JSON-sized with their bytes counted as
-// bytes, with files as handles. The parent decides every call on `ctx`; the host and the threads
-// carry messages and nothing else.
+// (docs/specs/plugins/host-and-lifecycle.md, "The host"): plain messages, JSON-sized with their
+// bytes counted as bytes, with files as handles. The parent decides every call on `ctx`; the host
+// and the threads carry messages and nothing else.
 import type { PluginCaller, PluginDescription, PluginInfo } from "@skillcdn/console/plugin";
 
 /**

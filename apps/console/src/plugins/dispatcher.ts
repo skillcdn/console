@@ -24,11 +24,11 @@ import type { CallResult } from "./protocol.js";
 import type { Plugins } from "./registry.js";
 import { lockKeyOf } from "./scheduler.js";
 
-// The hooks (docs/specs/plugins.md, "Events, hooks and jobs"): the console's events and the
-// plugins' events, read from a cursor per plugin, each plugin under an advisory lock of its own,
-// held for as long as its delivery takes, so that one process dispatches to a plugin at a time;
-// a few plugins at once, so that a slow or failing plugin holds up few others and the pool keeps
-// room for everything else; delivered to the handler that named each kind. A console event
+// The hooks (docs/specs/plugins/events-hooks-and-jobs.md, "Events, hooks and jobs"): the console's
+// events and the plugins' events, read from a cursor per plugin, each plugin under an advisory lock
+// of its own, held for as long as its delivery takes, so that one process dispatches to a plugin at
+// a time; a few plugins at once, so that a slow or failing plugin holds up few others and the pool
+// keeps room for everything else; delivered to the handler that named each kind. A console event
 // reaches a plugin for its board projects, the projects it is on, and the items it made. Delivery
 // is at least once: a handler that fails is tried again with backoff, five times, then the event
 // is skipped with a `plugin.failed` event; so is an event the console itself cannot make ready

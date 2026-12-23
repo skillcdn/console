@@ -13,7 +13,7 @@ The navigation has two levels, the tabs of the level the person is on and the pe
 The components know nothing of the addresses but the links they are handed, so a custom console may keep its own.
 Why: a form opened in place is lost by a reload and cannot be returned to, and a workspace's page among a project's tabs takes a person out of the project without saying so.
 Rejected: a project's pages at the root, where every page of the workspace becomes a name no project may have; forms as reserved segments of a document's path, since a page may be called `edit`; the query for everything, which is no address a person reads or shares.
-Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [plugins.md](../specs/plugins.md), "Tabs, sub-tabs and addresses".
+Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "Tabs, sub-tabs and addresses".
 
 ## ADR-0271: A project's pages hold what is in hand, and what grows is read by the page that shows it
 
@@ -22,7 +22,7 @@ What grows with every day the project lives, the record of the answered decision
 A listing is a page at a time for every reader, the command among them.
 Why: nothing puts the decisions and the runs away, so reading them whole on every page and every event costs more with each day a project lives, and a bound on what is read hides what is past it.
 Rejected: the runs and the record read brief, without bodies and reports, which is still every one of them on every event; the record kept whole up to a bound, where a project past the bound loses its oldest without a word.
-Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/decisions?open=&task=&limit=&offset=`" and "`GET /api/v1/projects/<key>/events?after=&limit=&task=&run=&decision=&document=&goal=`".
+Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [rest/decisions.md](../specs/rest/decisions.md), "`GET /api/v1/projects/<key>/decisions?open=&task=&limit=&offset=`"; [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET /api/v1/projects/<key>/events?after=&limit=&task=&run=&decision=&document=&goal=`".
 
 ## ADR-0304: What the pages show is kept current by one keeper, told of every write and every name
 
@@ -43,7 +43,7 @@ There is no stream of a project's events beside it: a program reads them by numb
 Why: a stream for each project left everything else to timers, and every stream asked the database again on every change of any project; one look costs the same for one window as for thirty.
 Rejected: contents in the stream, which spare some 1,000 small reads a minute for thirty busy windows and make a second, ordered way into every piece; a WebSocket, more to hold up where a window has nothing to send;
 `ETag`, which spares bytes and no query, where thirty idle windows move 0.3 MB a minute; a slower pace alone, under which whole lists read every three seconds still take fifty seconds of the server's thread in a minute; the number of the feed's end in each message, which tells a reader how much happens where they may not look.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/changes?away=`".
+Spec: [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET /api/v1/changes?away=`".
 
 ## ADR-0317: A project's tasks are read whole once, and from then on by the number of its last event
 
@@ -52,7 +52,7 @@ It reads the board whole again where it is further behind than one page of event
 What it holds is replaced by the number and the task's own moment, never by the order in which answers arrive.
 Why: a board was read whole by every window on every event of its project, which was nearly every row and byte the console served, for the handful of tasks that had changed.
 Rejected: `brief` for the board, which spares 46% of the bytes and none of the time, and opens a task without its body, so it is a change of its own; the changed tasks in the stream itself (ADR-0316); the changed tasks asked for by their ids, which the reader does not know before it has read the events.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/tasks?state=&open=&archived=&category=&goal=&worker=&unassigned=&dueBy=&q=&limit=&offset=`" and "`GET /api/v1/projects/<key>/events?after=&limit=&task=&run=&decision=&document=&goal=`".
+Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET /api/v1/projects/<key>/tasks?state=&open=&archived=&category=&goal=&worker=&unassigned=&dueBy=&q=&limit=&offset=`"; [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET /api/v1/projects/<key>/events?after=&limit=&task=&run=&decision=&document=&goal=`".
 
 ## ADR-0275, ADR-0279: A list a press grows says how many a press shows of how many are left, as the listing counts
 
@@ -63,7 +63,7 @@ The notifications are counted among those the member may still read, as their li
 Why: a press that says only that there is more says nothing of how long the list is; a count of every notification asks of each whether its member may still read it, and one that takes in what they may not disagrees with the list under it.
 Rejected: a press that reads a page longer than it shows, whose unseen rows are read again or kept; the count behind a flag, or under a word of its own per list, more to learn for one number; whether a member may read a notification kept in its row, which is a question of the moment it is asked;
 a count only where a listing's index holds it, by which a list is counted on one page and not on the next.
-Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [rest.md](../specs/rest.md), "`GET /api/v1/notifications?unread=&limit=&offset=` and `POST /api/v1/notifications/read`".
+Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET /api/v1/notifications?unread=&limit=&offset=` and `POST /api/v1/notifications/read`".
 
 ## ADR-0012, ADR-0137: The pages speak the person's language, from packs that ship with the package
 
@@ -75,7 +75,7 @@ The command stays English but for a plugin's own words, read in the person's lan
 Why: a console built from the package speaks the same languages of itself, a choice kept on the person follows them to another browser, and the command's words are read by agents and parsed by scripts.
 Rejected: a translation library, a dependency and a syntax to learn for a few hundred words; the language in the address, which doubles every address; both forms of a particle after every name, where a wrong form after one reads better; Korean sentences written to need no particle, stiff in a feed read line after line;
 a language library for how a Latin word is read, a dependency for what would still be a guess.
-Spec: [packages/console/README.md](../../packages/console/README.md), "The components and the composition"; [package.md](../architecture/package.md), "The package and custom consoles"; [plugins.md](../specs/plugins.md), "The board".
+Spec: [packages/console/README.md](../../packages/console/README.md), "The components and the composition"; [package.md](../architecture/package.md), "The package and custom consoles"; [plugins/board.md](../specs/plugins/board.md), "The board".
 
 ## ADR-0065, ADR-0081: A plugin writes one text, in the language kept on a person or, failing one, the workspace's
 
@@ -84,7 +84,7 @@ The pages keep a person's language the first time they see them, the browser's, 
 A workspace has a language an administrator sets, one the console speaks or none: a fallback and nothing more, for whoever has none of their own, on the pages, in what a plugin writes and in the calls the console makes of a plugin.
 Why: a text kept in every language is built for one reader who reads one, and the search, the feed and an agent read the text kept, not the one a person saw; people who work through a messenger and never open the pages have no language of their own.
 Rejected: a map of translations beside the text, for those costs and the rules an edit of it needs; reading `Accept-Language` at sign-in, a second way to decide, which misses everyone signed in already; the administrator's own language as the default, a guess that changes with whoever administers; the console translating what a plugin wrote, since the console calls no model (ADR-0085).
-Spec: [plugins.md](../specs/plugins.md), "The board"; [rest.md](../specs/rest.md), "`PATCH /api/v1/me`" and "`PATCH /api/v1/workspace`".
+Spec: [plugins/board.md](../specs/plugins/board.md), "The board"; [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`PATCH /api/v1/me`"; [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace`".
 
 ## ADR-0135: A moment is written one way, with the year only where it is not this year's
 
@@ -92,7 +92,7 @@ The pages write a moment one way: the day and the time of day, the year with the
 A line of a conversation is read against the line before it, and a plugin's pages write a moment to the same rule.
 Why: two moments of one page, or a moment and a day, must not disagree about how they are written; a moment a year old still says its year, so nothing is read as this year's that is not.
 Rejected: the year always, four more digits on every row of every log for the year everyone is in; a clock of twenty-four on every page, which is not how the languages of the pages write an hour beside their other words; a relative moment, which goes stale on a page left open and is not what a record wants.
-Spec: [plugins.md](../specs/plugins.md), "The look".
+Spec: [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "The look".
 
 ## ADR-0061: The front page is one grid of tiles a person arranges by hand, each width for itself
 
@@ -103,7 +103,7 @@ Nothing is kept for someone who has arranged nothing, and no layout comes from t
 Why: a person already knows how to arrange a screen of tiles, and a default layout beside theirs is a second arrangement to keep in mind.
 Rejected: an order alone, packed by the browser, where a widget cannot stand at the right of an empty row; one layout for every width, where arranging on a phone undoes the desk; a corner to drag for the size, which would snap between the few sizes a tile has; an arrangement an administrator sets for a role, where the person at the page knows better;
 a layout for the projects outside the grid, where they would stop being tiles a person moves.
-Spec: [plugins.md](../specs/plugins.md), "Widgets"; [rest.md](../specs/rest.md), "`PATCH /api/v1/me`".
+Spec: [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "Widgets"; [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`PATCH /api/v1/me`".
 
 ## ADR-0109, ADR-0147: The page nobody arranged stands as arranging shows it, and no size is chosen for a person
 
@@ -113,7 +113,7 @@ A width nobody arranged, where another was, reads the same order at the sizes ke
 While arranging, one press puts the page back as nobody arranged it, at every width and with every tile on it, a change like any other, which Done keeps.
 Why: what a person sees while arranging is what they expect to keep, and a page composed to meet its edges needs sizes the tiles do not come in, so it is never the page arranging shows.
 Rejected: a composed page for whoever arranged nothing, its boxes fractions of a cell, where no tile is put down without the others moving; composing on whole cells with the first widget as large as fits, still a size chosen for the person; putting back the width in front alone, which leaves the others arranged; closing a page up of itself when a tile leaves or comes, where the gap may be meant.
-Spec: [plugins.md](../specs/plugins.md), "Widgets".
+Spec: [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "Widgets".
 
 ## ADR-0105, ADR-0107: A project at a larger size is a glance at its board, read in one request
 
@@ -122,4 +122,4 @@ A glance is one read, a route of its own that answers the figures and the rows o
 A project itself carries nothing of its board's states, and the front page reads a glance only for the projects it shows at one, again each time it is shown.
 Why: a person who opens the console to see how a project stands otherwise goes into its board, project after project.
 Rejected: a project at every size a widget has, where the largest has more room than a project has things to say; the counts on the project and the rows through the board's own listings, which tell of different moments, are paid for on every read of a project, reach a plugin that reads the projects, and are cut before they are ordered.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/glance`"; [plugins.md](../specs/plugins.md), "Widgets"; [packages/console/README.md](../../packages/console/README.md), "The components and the composition".
+Spec: [rest/projects.md](../specs/rest/projects.md), "`GET /api/v1/projects/<key>/glance`"; [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "Widgets"; [packages/console/README.md](../../packages/console/README.md), "The components and the composition".

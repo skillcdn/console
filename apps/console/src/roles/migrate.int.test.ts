@@ -13,10 +13,10 @@ import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
 import { HOST_ENTRY, hostEnvironment, LEDGER_PLUGIN_DIR } from "../testing/plugins.js";
 import { runMigrate } from "./migrate.js";
 
-// The migrate role with a plugin in the image (docs/specs/plugins.md, "Lifecycle"): the role
-// itself, run against a database whose install is behind the plugin's code, as a deployment is
-// after an image with a new version of a plugin. Its upgrades read and write the plugin's
-// records through ctx, in a host of the role's own.
+// The migrate role with a plugin in the image (docs/specs/plugins/host-and-lifecycle.md,
+// "Lifecycle"): the role itself, run against a database whose install is behind the plugin's code,
+// as a deployment is after an image with a new version of a plugin. Its upgrades read and write the
+// plugin's records through ctx, in a host of the role's own.
 
 const h = pluginsOn(
   process.env,

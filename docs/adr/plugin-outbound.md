@@ -12,7 +12,7 @@ Sealing fails closed: a value named to seal never reaches the plugin, and the an
 Nothing a request carried comes back: every secret placed and value sealed or withheld is taken out of the answer in every encoding the console knows; an answer its marks make longer than an answer may be is refused, and a value longer than a secret may be is replaced only where it stood.
 Why: a service's credentials arrive in answers to requests the plugin made, and one handed over whole is the plugin's to log and to keep in a record; a seal failing open hands over the token the plugin believes sealed, and a host that echoes a request carries a secret back.
 Rejected: withholding whole a body its marks make too long, an empty answer to a call that succeeded; a mark as long as its value, which says the length; looking for a longer value in every encoding as well, long searches for what no service sends twice.
-Spec: [plugins.md](../specs/plugins.md), "The context" and "Settings".
+Spec: [plugins/outbound-requests-and-secrets.md](../specs/plugins/outbound-requests-and-secrets.md), "Outbound requests and secrets"; [plugins/roles-and-settings.md](../specs/plugins/roles-and-settings.md), "Settings".
 
 ## ADR-0111: A secret setting may keep one value per key
 
@@ -22,7 +22,7 @@ A value is sealed, placed, listed, forgotten and moved by its key, and an admini
 Why: a plugin never holds a secret's value, so it cannot keep in its records the tokens of a service installed in several places at once, which hands out one for each installation.
 Rejected: a number of fixed settings, a limit chosen by hand and empty settings on the administrator's page; a setting and a secret for each project, which copies a token that belongs to an installation into every project of it; keyed signing secrets, which no plugin needs yet;
 a key column in the table of the secrets of one value, whose primary key would change under the writes of the release before.
-Spec: [plugins.md](../specs/plugins.md), "The manifest", "The context" and "Settings".
+Spec: [plugins/manifest.md](../specs/plugins/manifest.md), "The manifest"; [plugins/outbound-requests-and-secrets.md](../specs/plugins/outbound-requests-and-secrets.md), "Outbound requests and secrets"; [plugins/roles-and-settings.md](../specs/plugins/roles-and-settings.md), "Settings".
 
 ## ADR-0264, ADR-0273: A plugin names values of an answer the console withholds and keeps nowhere
 
@@ -33,4 +33,4 @@ Withholding is the plugin's own care, with no setting and no capability, and no 
 `console-plugin check` refuses a server module that names `withhold` where its manifest admits a console that does not know the option.
 Why: a service hands out more credentials than a plugin uses, and one the plugin read is a careless line away from a log or a record; a console that does not know the option hands the answer over whole without a word, after the request took effect at the service.
 Rejected: a secret setting declared to be discarded, a row of settings for a value kept nowhere; withholding every field named like a credential, a guess wrong both ways; a warning from the check, read past at the cost of a credential; taking the strings inside a withheld object out of the rest too, which breaks a body for a word as short as an id.
-Spec: [plugins.md](../specs/plugins.md), "The context" and "Authoring".
+Spec: [plugins/outbound-requests-and-secrets.md](../specs/plugins/outbound-requests-and-secrets.md), "Outbound requests and secrets"; [plugins/authoring.md](../specs/plugins/authoring.md), "Authoring".

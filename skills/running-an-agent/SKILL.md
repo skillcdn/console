@@ -26,7 +26,7 @@ Four have a part in it:
 
 Read the part that is yours, and no other.
 What was not seen run yet is in [what-was-not-seen-run-yet.md](references/what-was-not-seen-run-yet.md).
-A person has a desk too, which is not this skill's: `console desk` writes it ([the command](/docs/specs/cli.md#a-desk-of-ones-own)).
+A person has a desk too, which is not this skill's: `console desk` writes it ([the command](/docs/specs/cli/serve-and-desk.md#a-desk-of-ones-own)).
 
 ## How the person is involved
 

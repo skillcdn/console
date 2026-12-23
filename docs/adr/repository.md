@@ -83,7 +83,7 @@ The whole, with the architecture and the decisions the package leaves out, is th
 The package's README says both near its top, with a word that its own links lead to the default branch, and `console --version` says both for the version it is, beside the line a script reads and not in it.
 Why: the README's links lead to the default branch, which describes what is next, so an agent on an earlier version reads there of flags and routes its version has not, while the package carries what its version is.
 Rejected: rewriting the README's links to the tag at each release, a step in the release workflow and a README that differs from the repository's, left until the words prove not enough; a line in `console help`, which every session that asks for help would pay for, within a bound that is nearly full; the address on standard output beside the version, which changes what a script reads.
-Spec: [cli.md](../specs/cli.md), "Commands for the command itself"; [packages/console/README.md](../../packages/console/README.md), "The skills, for an agent".
+Spec: [cli/serve-and-desk.md](../specs/cli/serve-and-desk.md), "Commands for the command itself"; [packages/console/README.md](../../packages/console/README.md), "The skills, for an agent".
 
 ## ADR-0175, ADR-0300: The console is listed in the directories of AI apps as one plugin, under the product's name
 

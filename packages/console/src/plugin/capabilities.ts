@@ -1,7 +1,7 @@
-// The catalogue of what a plugin may ask of a console (docs/specs/plugins.md, "Capabilities"):
-// declared in the manifest, consented to by an administrator when the plugin is enabled, enforced
-// by the parent on every call. Each carries the sentence an administrator reads before consenting,
-// and the reach of a plugin that turns out malicious and holds it.
+// The catalogue of what a plugin may ask of a console (docs/specs/plugins/capabilities.md,
+// "Capabilities"): declared in the manifest, consented to by an administrator when the plugin is
+// enabled, enforced by the parent on every call. Each carries the sentence an administrator reads
+// before consenting, and the reach of a plugin that turns out malicious and holds it.
 
 /** The capabilities that take no parameter. */
 export const PLUGIN_CAPABILITIES = [

@@ -39,12 +39,12 @@ import {
   Spinner,
 } from "./ui.js";
 
-// The plugins' settings (docs/specs/plugins.md, "The settings pages"): what is installed and how
-// each stands; and one plugin, read at a glance: its state in the head with the way to disable
-// it, what it is on and holds a row each, the form that enables it (the capabilities to consent
-// to, each by a name with what it opens, the board project, the projects), the settings form
-// from the manifest with the secrets set and never shown, the roles with who holds each and the
-// way to grant one, what the plugin did, export and purge. No plugin code runs here: everything
+// The plugins' settings (docs/specs/plugins/roles-and-settings.md, "The settings pages"): what is
+// installed and how each stands; and one plugin, read at a glance: its state in the head with the
+// way to disable it, what it is on and holds a row each, the form that enables it (the capabilities
+// to consent to, each by a name with what it opens, the board project, the projects), the settings
+// form from the manifest with the secrets set and never shown, the roles with who holds each and
+// the way to grant one, what the plugin did, export and purge. No plugin code runs here: everything
 // is the console's own.
 
 /** A text in the person's language, else in English, else the first the manifest has. */

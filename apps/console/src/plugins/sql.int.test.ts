@@ -14,11 +14,12 @@ import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { CONSOLE_SCHEMAS, PluginSqlService, sqlNameOf } from "./sql.js";
 
-// A plugin's schema and role against a real database (docs/specs/plugins.md, "SQL"): made with
-// rights on its own schema alone, its migrations applied as the role, its statements bounded, its
-// transactions its own, and nothing left after purge. The development database's user is a
-// superuser, which may make roles. The role is the cluster's, not the database's: this file's plugin
-// is named apart from the fixtures', so that the test files that run beside it do not meet it.
+// A plugin's schema and role against a real database (docs/specs/plugins/records-and-sql.md,
+// "SQL"): made with rights on its own schema alone, its migrations applied as the role, its
+// statements bounded, its transactions its own, and nothing left after purge. The development
+// database's user is a superuser, which may make roles. The role is the cluster's, not the
+// database's: this file's plugin is named apart from the fixtures', so that the test files that run
+// beside it do not meet it.
 
 let testDatabase: TestDatabase;
 let service: PluginSqlService;

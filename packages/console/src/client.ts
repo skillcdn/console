@@ -680,7 +680,10 @@ export interface ProjectClient {
   updateGoal(id: string, patch: RestGoalPatch): Promise<RestGoal>;
 }
 
-/** What a read of a plugin's collection is narrowed by (docs/specs/plugins.md, "Records"). */
+/**
+ * What a read of a plugin's collection is narrowed by (docs/specs/plugins/records-and-sql.md,
+ * "Records").
+ */
 export interface RecordFilter {
   /** Conditions on indexed fields, as `ctx.records().list` takes them. */
   readonly where?: Readonly<Record<string, unknown>> | undefined;
@@ -697,10 +700,10 @@ export interface RecordFilter {
 }
 
 /**
- * The client of one plugin (docs/specs/plugins.md, "REST"): its commands and queries run as the
- * person the client acts as, its records read within their roles, its skills, its events; and,
- * for an administrator, enabling, configuring and granting. Every answer is in the console's
- * generic shapes; what a command or a query itself answers is the plugin's own.
+ * The client of one plugin (docs/specs/plugins/rest-and-command.md, "REST"): its commands and
+ * queries run as the person the client acts as, its records read within their roles, its skills,
+ * its events; and, for an administrator, enabling, configuring and granting. Every answer is in the
+ * console's generic shapes; what a command or a query itself answers is the plugin's own.
  */
 export interface PluginClient {
   readonly key: string;

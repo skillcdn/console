@@ -15,10 +15,10 @@ import { createHarness, SIGN_IN_URL } from "../testing/harness.js";
 import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
 import { CALL_PLUGIN_DIR, HELLO_PLUGIN_DIR } from "../testing/plugins.js";
 
-// A plugin's pages as the console serves them (ADR-0054, docs/specs/plugins.md, "The frame"):
-// the frame document under its own policy, for the console's own pages and a person's own console
-// alone; the bundle's files, immutable and readable across origins; the console's stylesheet for
-// frames. Needs PostgreSQL, the compiled host and the example plugin built.
+// A plugin's pages as the console serves them (ADR-0054, docs/specs/plugins/the-frame.md, "The
+// frame"): the frame document under its own policy, for the console's own pages and a person's own
+// console alone; the bundle's files, immutable and readable across origins; the console's
+// stylesheet for frames. Needs PostgreSQL, the compiled host and the example plugin built.
 
 /** A directory out of every package, which a link in the bundle leads to. */
 let outside: string;

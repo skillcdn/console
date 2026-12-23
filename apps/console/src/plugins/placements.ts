@@ -9,9 +9,10 @@ import {
 } from "@skillcdn/console/plugin";
 
 // Where a secret goes into an outbound request, and what of an answer is sealed as one
-// (docs/specs/plugins.md, "The context", `ctx.fetch`; ADR-0070): pure, so that the tests need no
-// network. The console puts a secret in and takes a secret out; the plugin names the places. What
-// the console put in or took out never reaches the plugin in the answer, in any form it knows.
+// (docs/specs/plugins/outbound-requests-and-secrets.md, "Outbound requests and secrets",
+// `ctx.fetch`; ADR-0070): pure, so that the tests need no network. The console puts a secret in and
+// takes a secret out; the plugin names the places. What the console put in or took out never
+// reaches the plugin in the answer, in any form it knows.
 
 /** Headers a plugin does not set: the connection's own, and what the console puts in itself. */
 export const FIXED_HEADERS: ReadonlySet<string> = new Set([

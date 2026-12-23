@@ -8,12 +8,12 @@ import type { Clock } from "../ports/clock.js";
 import type { CallResult } from "./protocol.js";
 import type { Plugins } from "./registry.js";
 
-// The jobs (docs/specs/plugins.md, "Events, hooks and jobs"): each on its schedule, `every` an
-// ISO 8601 duration and `at` a time of day in the workspace's time zone, each under an advisory
-// lock held for as long as the job runs, so that never two run at once, `plugin_jobs` keeping the
-// last run, its outcome and the next time; a failed job is a line in the log every time and a
-// `plugin.failed` event an hour at most, and one that failed twice running is a problem of its
-// plugin until it goes well again (`failingJobs`, ADR-0128).
+// The jobs (docs/specs/plugins/events-hooks-and-jobs.md, "Events, hooks and jobs"): each on its
+// schedule, `every` an ISO 8601 duration and `at` a time of day in the workspace's time zone, each
+// under an advisory lock held for as long as the job runs, so that never two run at once,
+// `plugin_jobs` keeping the last run, its outcome and the next time; a failed job is a line in the
+// log every time and a `plugin.failed` event an hour at most, and one that failed twice running is
+// a problem of its plugin until it goes well again (`failingJobs`, ADR-0128).
 
 /** How long a job's failure is told once as an event before another is written. */
 const FAILURE_EVENT_EVERY_MS = 60 * 60_000;

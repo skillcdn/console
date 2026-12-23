@@ -1,8 +1,8 @@
-// The server module of a plugin (docs/specs/plugins.md, "The server module"): `definePlugin` and
-// the definers of its parts. Every definer yields a plain object the host can describe to the
-// console beside the functions it runs: the console parses command lines, writes help and draws
-// forms from the description, never from the code. What is not a definition the console can hold
-// is refused here, when the module loads, with every problem named.
+// The server module of a plugin (docs/specs/plugins/server-module.md, "The server module"):
+// `definePlugin` and the definers of its parts. Every definer yields a plain object the host can
+// describe to the console beside the functions it runs: the console parses command lines, writes
+// help and draws forms from the description, never from the code. What is not a definition the
+// console can hold is refused here, when the module loads, with every problem named.
 import type { ArgDefinitions, ArgDescription, ArgsOf } from "./args.js";
 import type {
   CollectionDefinition,

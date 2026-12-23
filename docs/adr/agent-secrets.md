@@ -14,7 +14,7 @@ Agents share a machine by OS accounts, and whether one administers it is for who
 Why: a secret kept on the agent's machine is lost with it or printed by a tool, and a key a manager holds is one to rotate when they leave and to answer for.
 Rejected: a password manager of the agent's own, lost with the machine; secrets as files of the desk, which a tool prints and a push publishes; a supervisor reading a secret, which no record makes safe; a seeded secret told in the next briefing, a day's wait for what the account may wait for now;
 a notice of a seeded secret as a kind the account may turn off, since how it is set up is not its own to stop hearing of; nothing said of a removal, which the account then learns from work that fails, with no word of whose decision it was.
-Spec: [rest.md](../specs/rest.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
+Spec: [rest/agent-secrets.md](../specs/rest/agent-secrets.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0169: A member offers an agent account a secret, and the account takes it or leaves it
 
@@ -25,7 +25,7 @@ The console wakes the account at once, never with the value; what an account doe
 What became of an offer stays on the account's record, whole for its supervisors, and for any other member the offers they made.
 Why: whoever gives an agent account work is often no supervisor of it, and could only paste the value where a board or a channel reads it, hand it to a supervisor and wait, or leave the work undone.
 Rejected: any member writing into the store, which replaces a credential the account works with at the word of someone who answers for none of its work; a supervisor approving each offer, blind, since none reads the value; the value in the wake, which supervisors read and a transcript keeps.
-Spec: [rest.md](../specs/rest.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
+Spec: [rest/agent-secrets.md](../specs/rest/agent-secrets.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0184: What a person must do has a page, which guidance names, and a secret is put in there
 
@@ -35,7 +35,7 @@ A secret is put in at one address, the account's settings page, where a supervis
 A value is typed there unseen or is the text of a file chosen there, read in the browser and sent as the value, never as a file.
 Why: many who use a console are no developers and have no terminal, and the first thing a command handed to them costs is its install.
 Rejected: the file sent to the console as a file, which puts a secret where files are kept, bounded and logged; a box of several lines to paste into, where the value stands in the clear; the command taken out of the guidance, since whoever sits at a terminal uses it.
-Spec: [operating-model.md](../architecture/operating-model.md), "The operating model"; [rest.md](../specs/rest.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`".
+Spec: [operating-model.md](../architecture/operating-model.md), "The operating model"; [rest/agent-secrets.md](../specs/rest/agent-secrets.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`".
 
 ## ADR-0198: A lasting secret changes hands by a page or an offer, a passing value as its person chose
 

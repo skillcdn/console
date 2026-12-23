@@ -1,0 +1,79 @@
+# The host and a plugin's lifecycle
+
+A page of [the specification of plugins](../plugins.md), whose words it uses.
+
+## Lifecycle
+
+| State | How it comes about | What works |
+|---|---|---|
+| installed | the package is in `PLUGINS_DIR` with a manifest, and loads | listed in the settings; nothing else |
+| failed | the manifest is invalid, another package claims the key too (both fail, each naming the other), `pluginApi` is not served, the console is outside `console`, `requires` names a plugin that is missing, the server module does not load, or the installed `dataVersion` is newer than the code's | listed with its reasons; a `plugin.failed` event; the console boots on |
+| enabled | an administrator consented to the capabilities, bound the board, named the projects and filled the required settings, and `onEnable` ran | everything |
+| needs consent | a new version asks capabilities the install lacks | nothing but the settings, until consented |
+| disabled | an administrator disabled it and `onDisable` ran, or a required plugin is gone | nothing; the data kept; the tabs gone; commands `plugin.disabled` |
+| orphaned | the package left the directory while the install stays | nothing; the settings offer export and purge |
+| purged | an administrator purged it, naming the key again | nothing remains but the board's items, marked |
+
+Upgrades: the `migrate` role, before the `api` and `worker` roles start on a new image, runs each enabled plugin's SQL migrations and `upgrades` from the installed versions to the manifest's, in a host of its own, under the console's migration lock.
+An upgrade runs as the plugin itself, with every role of its own, and reaches through `ctx` what a job reaches: its records, its SQL, the board within its capabilities, its events and its outbound requests; its secrets only where the role is given the sign-in configuration the `api` role has, which a deployment need not give it.
+Each step that went through moves the install one data version on and leaves `plugin.upgraded`; a step that fails stops that plugin there with `plugin.failed` and its reason, and the other plugins go on.
+The role's last line, `plugin upgrades applied`, says how many steps ran and how many plugins are left behind their code (`failed`, with their keys in `behind`), and is an error where there is one; the role ends well either way, since the console's own migrations went through.
+Where another run holds the migrations' lock for longer than it waits, or its own session that holds it is ended, the role ends with `70` instead, in words that name the plugin and say to run it again: a process that serves tries the migrations again and never the upgrades.
+
+A plugin whose records are behind its code, because the role did not run or a step failed, stays enabled and is loaded: a plugin is written to read the records of the version before.
+It is said, though: `problems` on `GET /api/v1/plugins` names the data version of the records and of the code, to an administrator on the settings page and to whoever runs `console plugins`.
+`GET /readyz` is the console's; a plugin's state is on `GET /api/v1/plugins`.
+
+## The host
+
+- The `api` and `worker` roles each spawn a child process for each plugin from the console's own code (`dist/plugin-host.js`), as `node --permission --allow-fs-read=<PLUGINS_DIR>,<each plugin's directory>,<the host's own directory> --allow-worker dist/plugin-host.js`, with an environment of nothing but what Node needs, no database credentials, and no configuration but what the parent sends it:
+  the plugin to load and its limits ([ADR-0238](../../adr/plugins.md)).
+  The parent writes to the host's standard input and reads from its fourth descriptor frames of a length in four bytes and a value in V8's serialization, not Node's IPC channel: a plugin's thread can write into its host's descriptors, so a frame over its bound, one that does not read as a value, or a value that is no host's message ends that host, which is started again as one that died.
+  A frame holds 11 MiB at most: the longest of twice the bound of a message, the longest answer the console hands a plugin whole, a file or an outbound answer of 10 MiB, and the bytes a call on `ctx` carries, a request's body of 10 MiB, and a mebibyte for what stands around the bytes.
+  The console writes none longer, since a host ends on one as the console ends a host:
+  an answer to a call on `ctx` that no frame holds is refused to the plugin as `plugin.too_many`, a call into a plugin that none holds is not made, and the host stays up ([ADR-0266](../../adr/plugins.md)).
+  Nor does the host: a call on `ctx` that no frame holds is refused to the plugin as `plugin.too_many`, and an answer that none holds fails its call so ([ADR-0284](../../adr/plugins.md)).
+  Every value read is walked first, each place it stands counted, a shared reference and a cycle each time they are met: past a million places, 256 levels, or twice a frame's bytes in characters and binary bytes, or of a kind V8 does not read back, it is no message; a call on `ctx` carries 32 arguments at most.
+  An answer over the bound of a message fails its call, and a line a plugin logs is cut to 2,000 characters, its fields left out past 16 KiB, wherever in the host it was written.
+  A message is the plugin's whose host it came from, whatever it names; what a host writes to its standard output and error is logged under its plugin, within its lines a minute.
+  A plugin's directory is its real path, so a package linked into `PLUGINS_DIR` from a checkout, as it is while a plugin is written, is read where it is.
+  No `--allow-fs-write`, `--allow-child-process`, `--allow-addons` or `--allow-wasi`.
+- The host loads its plugin's server module in a worker thread, with `resourceLimits` from `PLUGIN_MEMORY_MB_AT_MOST`, after hardening the thread:
+  a module hook refuses `node:net`, `node:http`, `node:https`, `node:http2`, `node:tls`, `node:dgram`, `node:dns`, `node:child_process`, `node:cluster`, `node:worker_threads`, `node:vm`, `node:inspector`, `node:repl`, `node:wasi` and `node:v8`, as well as the names Node keeps for compatibility that reach the same network (`node:_http_client` and its kin, `node:_tls_wrap`),
+  by whichever way they are asked for, `process.getBuiltinModule` too, and whatever name a resolver the plugin patched turns into one of them; the thread registers no module hook of its own (`module.registerHooks` and `module.register` are refused);
+  `globalThis.fetch`, `WebSocket`, `EventSource` and `process.binding` are removed; `process.kill`, a socket's `connect` and a server's `listen` are refused, whatever built-in reaches them; `process.env` is emptied.
+  Reading files is the plugin's own directory, by the permission model; writing is nowhere.
+- The parent runs four calls on `ctx` of a plugin at once; the rest wait their turn in order, each within its own call's time, and a plugin keeps a thousand waiting at most, carrying 64 MiB of arguments together at most.
+  Across the plugins of a role, at most half of `DATABASE_POOL_MAX`, one at least, run at once; a call on `ctx.fetch` or `ctx.plugins` takes its plugin's turn alone ([ADR-0239](../../adr/plugins.md)).
+  A call still waiting when the call it was made in reaches its bound is refused `plugin.timeout`, one whose turn comes after that call ended is dropped unperformed, and what waits of a plugin whose host ends is refused `plugin.unavailable`.
+- The host's main thread is the broker: a call on `ctx` is a message from the thread to the broker to the parent, which decides and performs it and answers; a message is JSON up to 4 MiB, its bytes counted as bytes:
+  a call's bytes, a request's body or a payload to sign, up to 10 MiB beside its JSON, and an answer's, a query's export, with its JSON ([ADR-0284](../../adr/plugins.md)); files a person sends travel as handles the parent resolves.
+- A thread that runs past its time (`ctx.signal` fires first, then the broker ends it), grows past its memory or crashes is ended alone; the broker starts it afresh, and the call that was running fails as `plugin.timeout` or `plugin.unavailable`.
+  Module-level state does not survive; state is in records.
+- A host that dies is restarted by its parent, after a wait that doubles to thirty seconds; while it is away, its plugin's calls are `plugin.unavailable`, and every other plugin and the console answer on.
+- The `migrate` role spawns the hosts to run upgrades and stops them.
+  `WORKER_IN_PROCESS` means one set of hosts.
+  Each host is a Node process of about 49 MiB beside its plugin's thread (Node 24, under the permission model).
+
+## Environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PLUGINS_DIR` | unset | the directory of the installed plugins; unset, the console has no plugins, spawns no host and answers `GET /api/v1/plugins` with none |
+| `PLUGIN_FILE_BYTES_AT_MOST` | unset | the bytes a plugin's files may hold together; unset, no bound |
+| `PLUGIN_MEMORY_MB_AT_MOST` | 256 | the memory a plugin's thread may hold |
+
+Plugin pages need `PUBLIC_URL`, as signing in does; `ctx.console.workspace().url` and `ctx.endpoints.url` read it too.
+The preview console (`pnpm dev:plugins`) answers as the console's own version, so that the real `console` command signs in to it (`console login --url <its address>`) and runs a plugin's commands as an agent would, and serves the bundles uncached.
+A deployment installs its plugins by building them into its image from a list and a lockfile, with no install scripts, and names the directory ([deploy/README.md](../../../deploy/README.md), "Plugins in the image", which says the rest: the list, the git installs, `CREATEROLE` for `storage:sql`, the bounds):
+
+```dockerfile
+FROM node:24-bookworm-slim AS plugins
+WORKDIR /plugins
+COPY plugins/package.json plugins/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+
+FROM <the console image>
+COPY --from=plugins --chown=node:node /plugins/ /app/plugins/
+ENV PLUGINS_DIR=/app/plugins
+```

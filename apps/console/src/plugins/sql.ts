@@ -1,11 +1,12 @@
-// A schema and a login role of a plugin's own (ADR-0051, docs/specs/plugins.md, "SQL"): what the
-// capability `storage:sql` opens. Enabling creates `plugin_<key>` and the role of the same name,
-// with rights on that schema and nothing else, a search path of its own, a statement timeout and
-// a connection limit. The role's password is a keyed hash every process of the deployment arrives
-// at by itself, kept nowhere (ADR-0148): the `api`, the `worker` and the `migrate` role each
-// provision what they find enabled, and none of them takes the role from another. The plugin's
-// migrations are applied as the role, and `ctx.sql` runs on a pool of the role in the parent, its
-// results bounded. Purge drops the schema and the role with whatever the role owns.
+// A schema and a login role of a plugin's own (ADR-0051, docs/specs/plugins/records-and-sql.md,
+// "SQL"): what the capability `storage:sql` opens. Enabling creates `plugin_<key>` and the role of
+// the same name, with rights on that schema and nothing else, a search path of its own, a statement
+// timeout and a connection limit. The role's password is a keyed hash every process of the
+// deployment arrives at by itself, kept nowhere (ADR-0148): the `api`, the `worker` and the
+// `migrate` role each provision what they find enabled, and none of them takes the role from
+// another. The plugin's migrations are applied as the role, and `ctx.sql` runs on a pool of the
+// role in the parent, its results bounded. Purge drops the schema and the role with whatever the
+// role owns.
 //
 // The role may use no schema of the console's (ADR-0133): a role that may use a schema may name a
 // table in it, and naming a table takes a lock on it before any right on the table is asked for.

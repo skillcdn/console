@@ -1,7 +1,8 @@
 # Spec: a desk's records
 
 - Status: **Built** ([ADR-0117](../adr/desks.md), as [ADR-0122](../adr/desks.md) amends it).
-- Where things live: the format's schemas, its bounds and the check in `packages/console/src/records.ts`, exported from `@skillcdn/console/api`; the page that says the format to an agent, `skills/keeping-a-desk/collections.md`, whose examples a test reads by the schemas; `console desk check` and `console serve --records` in `packages/console/src/cli/` ([cli.md](cli.md#a-desk-of-ones-own)).
+- Where things live: the format's schemas, its bounds and the check in `packages/console/src/records.ts`, exported from `@skillcdn/console/api`; the page that says the format to an agent, `skills/keeping-a-desk/collections.md`, whose examples a test reads by the schemas;
+  `console desk check` and `console serve --records` in `packages/console/src/cli/` ([cli/serve-and-desk.md](cli/serve-and-desk.md#a-desk-of-ones-own)).
 
 A desk is a member's own repository, a person's or an agent account's ([runner.md](runner/the-desk.md)).
 What it keeps lives under `records/`, in the shape that fits it: plain files, JSON an agent writes with its file tools and the files themselves, as the member asks and as the desk's `AGENTS.md` then says.
@@ -118,7 +119,7 @@ At most 20 problems of one file and 200 in all are said.
 
 ## Serving
 
-`console serve [<dir>] [--port <n>] [--records <dir>]` serves what the directory named holds at `/records/`, beside the build and the API ([cli.md](cli.md#a-console-of-ones-own)), collections and whatever else the desk keeps alike: `records/index.json` of the desk is `GET /records/index.json`.
+`console serve [<dir>] [--port <n>] [--records <dir>]` serves what the directory named holds at `/records/`, beside the build and the API ([cli/serve-and-desk.md](cli/serve-and-desk.md#a-console-of-ones-own)), collections and whatever else the desk keeps alike: `records/index.json` of the desk is `GET /records/index.json`.
 On the loopback alone, as everything the command serves, and to no request that the browser says comes from another site's page.
 
 - **Read when asked.**

@@ -1,9 +1,10 @@
 import type { Clock } from "../ports/clock.js";
 
-// A bound on how often something happens a minute, by key (docs/specs/plugins.md, "Limits and
-// refusals"): the webhook requests a plugin takes. A fixed window of one minute per key, in
-// memory, for the one api role a deployment runs; a deployment with several shares nothing here
-// and bounds each on its own, which is more than the bound and never less.
+// A bound on how often something happens a minute, by key
+// (docs/specs/plugins/security-and-limits.md, "Limits and refusals"): the webhook requests a plugin
+// takes. A fixed window of one minute per key, in memory, for the one api role a deployment runs; a
+// deployment with several shares nothing here and bounds each on its own, which is more than the
+// bound and never less.
 
 export interface RateLimiter {
   /** Whether one more may happen now for `key`; counts it when it may. */

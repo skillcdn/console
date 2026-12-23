@@ -1,7 +1,8 @@
-// The agent accounts' routes (docs/specs/rest.md, "Agent accounts"; ADR-0084). An agent account
-// is a member, so everything a member is asked or told goes through the board's own routes; what
-// is here is what only an agent account has. Every route runs as the board's do: parse, ask who
-// is asking and whether they may, then do the work; what the asker may not see is not found.
+// The agent accounts' routes (docs/specs/rest/agent-accounts.md, "Agent accounts"; ADR-0084). An
+// agent account is a member, so everything a member is asked or told goes through the board's own
+// routes; what is here is what only an agent account has. Every route runs as the board's do:
+// parse, ask who is asking and whether they may, then do the work; what the asker may not see is
+// not found.
 
 import { randomBytes } from "node:crypto";
 import {

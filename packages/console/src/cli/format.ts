@@ -1825,7 +1825,7 @@ export function formatVersion(path: string, version: RestVersion): string {
 
 /** The text of one path across the pages a skill came in: the fragments joined in order. */
 
-// ---- The plugins (docs/specs/plugins.md, "The command") ----
+// ---- The plugins (docs/specs/plugins/rest-and-command.md, "The command") ----
 
 /** A text in the person's language, else in English, else the first the manifest has; nothing for none. */
 export function localized(

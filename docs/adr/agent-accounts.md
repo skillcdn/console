@@ -13,7 +13,7 @@ The console keeps its persona: a name, a handle that never changes and the parts
 Its command signs in as the account, as a person's may, and holds a session, not a token: it configures what a token may (ADR-0021), and opens what a token does not, its secret store and runner.
 Why: under a person's identity nothing on the board tells an agent's work from theirs, and an agent is held back as any member is, by a role or a membership.
 Rejected: a table of its own for agents, which doubles memberships and tokens; an account that acts through a token someone made for it, a guest of its maker; several managers or a supervising team, a second structure beside the reporting line; a way back from an agent account to a person, after which nothing says what it was when it did a thing.
-Spec: [rest.md](../specs/rest.md), "Agent accounts" and "`GET /api/v1/agents` and `POST /api/v1/agents`"; [cli.md](../specs/cli.md), "Signed in as the account itself".
+Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "Agent accounts" and "`GET /api/v1/agents` and `POST /api/v1/agents`"; [cli/signing-in.md](../specs/cli/signing-in.md), "Signed in as the account itself".
 
 ## ADR-0180: An agent account administers where it is made an administrator, and nobody supervises themselves
 
@@ -23,7 +23,7 @@ It configures the console on a supervisor's own word or a task of the board, as 
 The workspace keeps an administrator who is a person: nobody takes the role from the last one, makes them an agent account or takes them out, but the organization that let them in.
 Why: whether an account is trusted with the console is the organization's to say, as of a person; what configures the console never rests on accounts alone, whose sign-ins live on machines, and a person can always take it back on its own pages.
 Rejected: a narrower administration for an account, a second role to keep equal to the first in every rule; an account that administers as its own supervisor, whose word would count as its manager's; a sentence for the account that administers in every session's first words, which every session of every account would read (ADR-0174).
-Spec: [rest.md](../specs/rest.md), "`PATCH /api/v1/people/<id>`" and "`GET /api/v1/agents` and `POST /api/v1/agents`"; [whose-word-instructs-you.md](../../skills/running-an-agent/references/whose-word-instructs-you.md), "Where you administer the console".
+Spec: [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`PATCH /api/v1/people/<id>`"; [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [whose-word-instructs-you.md](../../skills/running-an-agent/references/whose-word-instructs-you.md), "Where you administer the console".
 
 ## ADR-0126: An agent account at a git host is bound to the host's account when it is added
 
@@ -32,7 +32,7 @@ Where the organization does not say, the account is added bound to none, and its
 The API says of the account which of the three holds, and no account of the host is two rows.
 Why: at a git host a login is whoever's registers it, so an account added under a name nobody held, or given up before its first sign-in, goes to whoever registers the name and signs in first, with what its supervisors put in its secret store.
 Rejected: asking the host for any account called so, a member or not, which confirms one registered under the name before the organization made its own; refusing to add an account the host does not confirm, which stops an organization that adds it here first; refusing every unconfirmed first sign-in where no organization is read, which leaves a console on a person's own machine no agent account.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [deploy/README.md](../../deploy/README.md), "Signing in".
+Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [deploy/README.md](../../deploy/README.md), "Signing in".
 
 ## ADR-0089: A workspace names the services its agents work with
 
@@ -41,7 +41,7 @@ A kind is a provider module of the package, as a product is a driver, which says
 A name elsewhere is put together from the workspace's and the agent's short names by the service's template, a change of the map wakes every agent account to derive its setup again, and the accounts it holds elsewhere are recorded on it without secrets.
 Why: organizations differ in every service and change them, so a field for one git host or one messenger is wrong for the next organization, and a change of service is a change of a setting.
 Rejected: the services in the deployment's environment, since an organization changes them while it runs; the ways people sign in and the skills' address copied into the map, a second place for each; the console resolving a taken name, which names an agent something nobody chose.
-Spec: [rest.md](../specs/rest.md), "`PATCH /api/v1/workspace`" and "`GET /api/v1/agents/<handle>` and `PATCH /api/v1/agents/<handle>`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
+Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace`"; [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "`GET /api/v1/agents/<handle>` and `PATCH /api/v1/agents/<handle>`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0094: The account an agent signs in with is named, and who makes it is the organization's to say
 
@@ -50,7 +50,7 @@ One page names a person's part: the skill's for whoever prepares a machine, wher
 What adding an agent account must get right is the account it signs in with, the one login the console lets in: the form says what kind of name it is and when the account has to be there, and the account's page says what is next.
 In a setup the session at the machine asks the person there for that sign-in, by its exact login and as nobody else; the agent's sign-ins at pages are its own, kept in its browser (ADR-0151); and what it cannot do itself is a decision worded as what is missing, never as what only a person may do.
 Why: whether a person or an agent makes an account at a provider is the organization's own business, a provider's terms are read by whoever accepts them, and a console that states them is wrong the day a provider changes them.
-Spec: [rest.md](../specs/rest.md), "The invitation: `/api/v1/agents/<handle>/invitation` and `GET /api/v1/setup/<code>`"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "How the person is involved".
+Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "The invitation: `/api/v1/agents/<handle>/invitation` and `GET /api/v1/setup/<code>`"; [running-an-agent](../../skills/running-an-agent/SKILL.md), "How the person is involved".
 
 ## ADR-0088: An agent account has a desk, and is set up from an invitation by signing in as itself
 
@@ -61,7 +61,7 @@ Every sign-in has an owner, whoever prepares the machine, the agent or its manag
 Why: an account comes onto a machine by its own sign-in, what outlives it needs a place every agent product reads, and what waits on a person is asked where people work, not in a terminal.
 Rejected: a code that yields the account's credential, a secret in an address and a chat; an administrator approving the machine's connection as the account, another's sign-in answering for it; the desk as a pack of the agent's own, skills scattered over as many packs as agents;
 the guide read by the product from its address, which may hand its model a summary where the commands must arrive as written; folders for memory and journals in its template, which products do already.
-Spec: [cli.md](../specs/cli.md), "Commands for agent accounts" and "Setting a machine up"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
+Spec: [cli/agent-accounts.md](../specs/cli/agent-accounts.md), "Commands for agent accounts"; [cli/setting-a-machine-up.md](../specs/cli/setting-a-machine-up.md), "Setting a machine up"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0140: A machine is given its least, and the agent does the rest itself
 
@@ -71,7 +71,7 @@ A password that lasts is typed by a person alone and written in no chat; a first
 A new desk's `runner.json` names the product and the browser found, a browser by a name of a short list and never by words for a product's command line (ADR-0151).
 The desk's git reads its token from the account's store through a credential helper, so that no keychain or file keeps a copy, and the runner holds the machine awake while it runs, by the system's own helper and with no setting changed.
 Why: a session at the machine has none of the agent's instructions and does the agent's own setup a second time and worse; a machine that lacks something is told so in one pass, before a person is called to its screen; a machine nobody sits at sleeps when idle.
-Spec: [cli.md](../specs/cli.md), "Setting a machine up"; [runner/the-service.md](../specs/runner/the-service.md), "The service"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
+Spec: [cli/setting-a-machine-up.md](../specs/cli/setting-a-machine-up.md), "Setting a machine up"; [runner/the-service.md](../specs/runner/the-service.md), "The service"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
 
 ## ADR-0181: An agent account is made in no project, and its onboarding is the console's first message to it
 
@@ -81,7 +81,7 @@ What the agent cannot do itself is a decision on a task the account writes in a 
 Why: an agent account works in several projects, as any member does: a project it is made in reads as if the account belonged to it, and setting itself up is the account's own and no project's work.
 Rejected: an optional project, two onboardings to keep and to explain; a decision asked with no run for this message alone, when a decision raised on a run is the command's shape; the message written after the account in a transaction of its own, which leaves an account with no onboarding and nothing that says so;
 the message in the name of whoever made the account, which reads as a supervisor's word; the words handed over by the runner or the setup, since the record of signals carries the console's words already and counts what is delivered.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
+Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0143, ADR-0146: An agent account's profiles say its name and its role, and nothing of what the member is
 

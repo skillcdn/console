@@ -4,7 +4,7 @@ A page of [the runner's specification](../runner.md).
 
 `PUT /api/v1/agents/me/runner`, every thirty seconds, and at once when the state changes.
 For an agent account on the session of its command signed in as itself, which is the runner's one credential: its browser, or a token it made, is `agent.own_command`.
-Built on the console's side ([rest.md](../rest.md#the-runner-put-apiv1agentsmerunner-and-the-signals)).
+Built on the console's side ([rest/agent-runner.md](../rest/agent-runner.md#the-heartbeat-and-the-stream-of-signals)).
 The body:
 
 ```json

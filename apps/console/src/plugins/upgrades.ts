@@ -1,9 +1,9 @@
-// What the migrate role does for the plugins (docs/specs/plugins.md, "Lifecycle"): before the api
-// and worker roles start on a new image, every enabled plugin whose records are behind its
-// manifest's `dataVersion` runs its `upgrades` in order, in a host of its own; each step brings
-// the install one version on and leaves its event. A step that fails stops that plugin's
-// upgrades, with a `plugin.failed` event; the others go on. An upgrade has `ctx` as a job has
-// it: what it asks goes through the handler the host was started with.
+// What the migrate role does for the plugins (docs/specs/plugins/host-and-lifecycle.md,
+// "Lifecycle"): before the api and worker roles start on a new image, every enabled plugin whose
+// records are behind its manifest's `dataVersion` runs its `upgrades` in order, in a host of its
+// own; each step brings the install one version on and leaves its event. A step that fails stops
+// that plugin's upgrades, with a `plugin.failed` event; the others go on. An upgrade has `ctx` as a
+// job has it: what it asks goes through the handler the host was started with.
 import { join } from "node:path";
 import { PLUGIN_LIFECYCLE_MS, type PluginDescription } from "@skillcdn/console/plugin";
 import type { Database } from "../db/client.js";

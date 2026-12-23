@@ -12,8 +12,8 @@ import { apiOf, bearer } from "../testing/api.js";
 import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
 import { GATE_PLUGIN_DIR, HELLO_PLUGIN_DIR } from "../testing/plugins.js";
 
-// Who reads a plugin's events (docs/specs/plugins.md, "REST", `GET .../events`): an
-// administrator every one; anyone else those of a project they may see, as that project's feed
+// Who reads a plugin's events (docs/specs/plugins/rest-and-command.md, "REST", `GET .../events`):
+// an administrator every one; anyone else those of a project they may see, as that project's feed
 // shows them, and of what belongs to no project their own doing and what the console says of
 // the plugin with nobody in it. Two plugins against a real database and a real host: `gate`,
 // whose events are its private board project's, and `hello`, which has no board project. Needs

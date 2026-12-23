@@ -1,0 +1,73 @@
+# The context
+
+A page of [the specification of plugins](../plugins.md), whose words it uses.
+
+Everything a plugin does to the console is a call on `ctx`, which is a message to the parent process; arguments and results are JSON, files are handles, nothing else crosses.
+The parent decides each call by the capabilities consented to and, for a person's call, by the person's roles and the console's own policy, and refuses what is not allowed with `plugin.forbidden`.
+
+`ctx.fetch` and `ctx.secrets`, a request to an outside service and what it is sent with, are on [a page of their own](outbound-requests-and-secrets.md).
+
+| Member | What it is | Needs |
+|---|---|---|
+| `ctx.plugin` | `{ key, version, dataVersion, settings, board, projects, grants }`: the settings without the secrets; `board` the board project's `{ id, key }` or `null`; `projects` `"all"` or the keys of the projects the plugin is on; `grants` the roles of other plugins granted to this one, each `{ plugin, role }` ([ADR-0072](../../adr/plugin-permissions.md)) | nothing |
+| `ctx.caller` | `{ kind: "person" \| "console" \| "plugin", person?, agent?, plugin?, for?, roles, run?, project? }` | nothing |
+| `ctx.records(collection)` | the records of a collection, by its definition (typed from the schema) or by name | nothing; `files` for the files |
+| `ctx.sql` | `query(text, params)` and `transaction(async (tx) => ...)`, on the plugin's own role | `storage:sql` |
+| `ctx.console.workspace()` | the workspace's name, its language (`language`, the one an administrator set for whoever has none of their own, else `en`, and `languageSet`, whether one was set, [ADR-0081](../../adr/pages.md)), the languages the console speaks (`languages`, `language` first), time zone (`timeZone`, `UTC` where none is set), the day its week begins on (`weekStart`: `auto`, `monday` or `sunday`) | nothing |
+| `ctx.console.people` | `list({ q? })` and `get(id)`: the people the caller may see, each with `managerId`, whom they report to in the directory or `null`, for a plugin to take as its default where it needs someone's manager, `language`, what they read in or `null` until the pages have seen them, and `teams`, the keys of the teams they are in ([ADR-0073](../../adr/workspace.md), [ADR-0074](../../adr/workspace.md)) | `people:read` |
+| `ctx.console.accounts` | `put({ personId, messenger, workspace, account })`, `remove({ personId, messenger, workspace })` and `list({ messenger, workspace, after?, limit? })`: which account at a messenger is a member's ([ADR-0164](../../adr/messenger.md)), said by a plugin that matched the two by something neither lets its holder set freely, an address say, and never by a name | `people:accounts` |
+| `ctx.console.notifications` | `settings()`: what the caller chose to be told of, as `GET /api/v1/notifications/settings` answers it ([ADR-0165](../../adr/decisions-and-notifications.md)): `kinds`, `defaults`, `projectsOff`, of those the plugin is on, and `ownAgents`. A member's own call alone, a person's, their agent's or an agent account's; `plugin.forbidden` for a hook, a job, a plugin as itself and a call a plugin makes for a person | `notifications:read` |
+| `ctx.console.teams` | `list()` and `get(key)`: the teams of the workspace ([ADR-0073](../../adr/workspace.md)), each `{ id, key, name, memberIds, createdAt }`, the members among the people the caller may see, among everyone with `people:read:all` unless `seenByCaller: true` asks for the caller's own view (`list({ seenByCaller? })`, `get(key, { seenByCaller? })`, as the reads of people take it, [ADR-0168](../../adr/plugin-permissions.md)) | `people:read` |
+| `ctx.console.projects` | `list()`, `get(key)`, `members(key)`: the projects the caller may see; all with `projects:read:all`, but in a call for a person, the person's ([ADR-0072](../../adr/plugin-permissions.md)) | `projects:read` |
+| `ctx.console.tasks` | `list(project, filters)`, `get(project, number)`, `create(project, task)`, `update(project, number, patch)`, `comment(project, number, body)`: reading in the plugin's projects, creating there, changing and commenting its own | `board:read`; `board:tasks` |
+| `ctx.console.decisions` | `list(project)`, `get(id)`, `ask(project, { question, body?, options, deciderId?, deciderIds?, taskId?, about })`: `options` each `{ label, key? }`, the `key` spelled as a plugin's key is and given once, answered back as `optionKey` on `console:decision.answered`; `about` names the record the decision is for | `board:read`; `board:decisions`; `people:act` for `answer` |
+| `ctx.console.documents` | `list(project, folder)`, `read(project, path)`, `write(project, path, { title, body })` under `plugins/<key>/` | `board:read`; `board:documents` |
+| `ctx.console.runs` | `list(project)`, `get(id)` | `board:read` |
+| `ctx.console.comments` | `get(id)`: one comment of a task by its id, which a `task.commented` and the `task.moved` of a verdict given with words name as `data.commentId`: the words whole (`body`), who wrote them (`author`, `agent`) and the files put in it by name; `null` for one of a project the plugin is not on, and in a person's call of one they may not see ([ADR-0251](../../adr/plugin-permissions.md)) | `board:read` |
+| `ctx.events.emit(kind, data)` | an event of the plugin's own, for its frames and for other plugins' hooks; `kind` as `key`, `data` JSON up to 16 KiB | nothing |
+| `ctx.plugins.get(key)` | `{ version, api: { [name]: (input) => Promise<unknown> }, for(personId) }` of another plugin, never of itself (`plugin.forbidden`): a person's call passed through as the person; the console's own call as this plugin, with the roles granted to it there; `for(personId)` the same api for a person who did something elsewhere, with the roles both hold, in their language ([ADR-0072](../../adr/plugin-permissions.md)) | `plugins:<key>`; `people:act` for `for` |
+| `ctx.endpoints.url(name)` | the full address of an endpoint the plugin defines, under the console's public origin (`<PUBLIC_URL>/api/v1/plugins/<key>/x/<name>`), to register a callback or a webhook with a service elsewhere; `plugin.not_found` for a name it does not define, `plugin.unavailable` where the console has no public address | nothing |
+| `ctx.log` | `info`, `warn` and `error` lines, written to the console's log with the plugin's key and the caller; up to 100 lines a minute | nothing |
+| `ctx.now()`, `ctx.language`, `ctx.signal` | the time; the language the call runs in ([ADR-0081](../../adr/pages.md)), that of whoever it is for, else the workspace's, else the first the console speaks, the last two for a `console` caller; the `AbortSignal` that fires at the bound | nothing |
+
+Some members need more than their row:
+
+- `ctx.caller`: in a command, a query or a person's endpoint, the person (`id`, `login`, `name`, `language`, `admin`), the agent's name where a token acts, their roles in this plugin, their open run in the board project if any, `null` where the plugin has none, and the project the call is on,
+  one the plugin acts in only where it is placed on it ([ADR-0080](../../adr/plugin-permissions.md)); in a job, a hook, an upgrade or a webhook, `console`, with every role;
+  in an `api` call another plugin made from its own job, hook or webhook, `plugin`, with that plugin's key and the roles granted to it here, and, where it acts for a person, `for` the person (`id`, `login`, `name`, `language`,
+  `admin: false`) and the roles the plugin and the person both hold ([ADR-0072](../../adr/plugin-permissions.md)); a plugin that knows only the first two kinds refuses the third, which fails safe.
+  `admin` is true of an agent account that administers as of a person who does, as the `role` of a person read with `ctx.console.people` says it; a plugin that must tell a person from an agent account reads `kind` there ([ADR-0180](../../adr/agent-accounts.md)).
+- `ctx.console.workspace()`: whether the console shows every member to every member (`peopleVisibility`: `everyone`, or `shared_projects`, where a member sees those of the projects they are in, [ADR-0035](../../adr/workspace.md);
+  by it a plugin says to an administrator whom its "everyone" reaches, and decides nothing: whom a caller sees is asked with `seenByCaller`), categories, and `url`, the console's public origin (`PUBLIC_URL`) for a link to the console in what the plugin writes elsewhere, `null` where the deployment names none.
+- `ctx.console.people`: With `seenByCaller: true` among the options (`list({ q?, seenByCaller? })`, `get(id, { seenByCaller? })`, `granted(role, { seenByCaller? })`), the people the caller may see whatever the plugin holds ([ADR-0168](../../adr/plugin-permissions.md)):
+  what a plugin with `people:read:all` shows a member is then whom the console's own page of people shows them, where the console keeps its people apart.
+  The view is a person's, the caller's own, their agent's, an agent account's, or that of the person a plugin acts for, as a member; a hook, a job and a plugin as itself have no caller and are refused (`plugin.forbidden`), never answered everyone; what is neither `true` nor `false` is `plugin.invalid_args`.
+  `granted(role)` answers, among the people the call reads, the active ones the role was granted to, by name, through a team or a project or with everyone, every active one for `defaultRole`, and for a role that follows the reporting line whoever manages someone besides ([ADR-0063](../../adr/plugin-frames.md)).
+  An administrator's holding of every role is no grant, and a role the plugin does not declare is `plugin.invalid_args`.
+- `ctx.console.accounts`: `messenger` is its name as a wake source is named (`slack`), `workspace` and `account` the messenger's ids for them, each letters, digits, `.`, `_` and `-`, `MAX_MESSENGER_ID_LENGTH` at most (`plugin.invalid_args`).
+  One member for an account and one account of a member in a workspace: what this plugin said before of either gives way, what another plugin said of either stands while that plugin is in the image, enabled, and holds the capability (`plugin.conflict`); the person is active (`plugin.not_found`); a workspace keeps `MAX_MESSENGER_ACCOUNTS` (`plugin.too_many`).
+  `list` answers `{ items, after }`, what this plugin said, each `{ id, personId, messenger, workspace, account, since }`, a page at a time; `remove` whether there was one.
+  Whoever calls, a person's command or a job, the capability is what opens it, and the event of a change a person's call made names the person.
+  Purged, the plugin has said nothing.
+- `ctx.console.teams`: a team is called by its `key`, which never changes.
+- `ctx.console.decisions`: `file(decisionId, fileId)` answers one file put on the decision with its bytes, `{ id, name, contentType, size, sha256, bytes }`, by the id `get` lists it with, for a call that may read the decision and `null` otherwise,
+  as for a file that is not that decision's ([ADR-0259](../../adr/plugin-permissions.md); a file is within `MAX_FILE_BYTES`, its type is what whoever put it there said);
+  `file(decisionId, fileId, { preview })` answers instead a picture's preview at a size of `PREVIEW_EDGES` (512, 1024, 1600, 2048), `{ contentType, width, height, bytes }`, a PNG or a JPEG drawn by the console, its longer side the size at most and within `previewBytesAtMost`, upright, with its colour profile and nothing else, for a message or a page that shows the picture;
+  `null` as for the file, and for a file no preview is drawn of: no PNG or JPEG by its bytes, too large to draw, or a console drawing too many others just now, which a later call may find otherwise; a size outside the list is `plugin.invalid_args` ([ADR-0287](../../adr/documents-and-files.md));
+  `answer(id, { optionKey | option | own, note? }, { for: personId })` answers for a person who answered elsewhere, with one of the options by its key or its label or with their `own` words in a line,
+  held as `POST .../decisions/<id>/answer` holds them (within `MAX_OPTION_LABEL_LENGTH`), a decision on their own plate, addressed to them or a plugin's addressed to someone they manage, up the reporting line ([ADR-0068](../../adr/decisions-and-notifications.md)),
+  and none they could answer only as a member of its project or as an administrator, `plugin.forbidden` otherwise; as theirs through the plugin ([ADR-0072](../../adr/plugin-permissions.md)); a plugin answers no decision itself.
+  The person answered for is an active person of the workspace (`plugin.not_found` otherwise).
+  `file` is refused as `plugin.unavailable` where the console keeps no store of files within the plugins' reach, and for a file whose bytes are gone from the store.
+  A plugin reads the bytes of a decision's files alone: the files of a comment, of a run and of a page it reads by no call.
+
+What `ctx` never has, whatever the manifest asks:
+the environment, a connection of the console's to the database, a session or a token, a secret's value, another plugin's records or secrets, a way to answer a decision as itself, to change a person beyond which account at a messenger is theirs (`people:accounts`), a role, a membership or a setting of the workspace, or to make a request a person could not make themselves.
+
+A read of the console in a person's call is the person's: `people.list` is the people they may see, `projects.list` the projects they may see, a task they may not see is not found.
+In a call a plugin makes for a person, it is the person's as a member's, whatever they administer: acting for a person never carries their administration, nor the view of the administrator who enabled the plugin ([ADR-0072](../../adr/plugin-permissions.md)).
+A `console` caller (a job, a hook) sees what the plugin's capabilities open: `people:read` alone shows a job nobody, `people:read:all` everyone; so does a plugin another calls as itself.
+A plugin that wants a person to see more than they may must not; the capability for the whole directory is declared and consented to as such.
+With it, a read of people in a person's call answers everyone as well, which is more than that person sees where the console keeps its people apart (`peopleVisibility` of `ctx.console.workspace()`):
+what such a plugin shows its caller, a calendar of who is away, a list, a picker, it reads with `seenByCaller: true`, the caller's own view ([ADR-0168](../../adr/plugin-permissions.md)), and keeps the whole directory for what is its own to decide, as whom a request goes to.
+An id plugin code names that is none, a decision's, a run's, a person's or a goal's, is refused before the database is asked: as nothing found where a call answers `null` or `plugin.not_found` for one missing, else as `plugin.invalid_args`.

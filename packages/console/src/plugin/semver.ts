@@ -1,5 +1,5 @@
-// Versions and ranges as a manifest spells them (docs/specs/plugins.md, "The manifest"): the
-// range of another plugin's version in `requires`, and the range of the console's version in
+// Versions and ranges as a manifest spells them (docs/specs/plugins/manifest.md, "The manifest"):
+// the range of another plugin's version in `requires`, and the range of the console's version in
 // `console`. Read loosely, as npm spells the common ones, with no library: a plugin declares
 // `>=0.4.3 <0.6`, and the console, the authoring command and the tests compare the same way.
 

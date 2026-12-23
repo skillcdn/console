@@ -1,7 +1,7 @@
-// The plugin host (docs/specs/plugins.md, "The host"): the child process the api and worker
-// roles spawn for each plugin under Node's permission model with an empty environment (ADR-0238),
-// which runs the plugin in a worker thread and carries messages between the thread and the
-// parent. It holds no database, no configuration and no secret; it decides nothing: a call on
+// The plugin host (docs/specs/plugins/host-and-lifecycle.md, "The host"): the child process the api
+// and worker roles spawn for each plugin under Node's permission model with an empty environment
+// (ADR-0238), which runs the plugin in a worker thread and carries messages between the thread and
+// the parent. It holds no database, no configuration and no secret; it decides nothing: a call on
 // `ctx` goes to the parent, which decides and answers. Compiled to dist/plugins/plugin-host.js;
 // started by `host.ts` alone, which writes frames to its standard input and reads frames from
 // its fourth descriptor (frames.ts).

@@ -1,0 +1,93 @@
+# The workspace
+
+A page of [the REST API's specification](../rest.md), whose conventions hold for every route here.
+
+## `PATCH /api/v1/workspace`
+
+The workspace's settings, which an administrator keeps on the Settings page ([ADR-0035](../../adr/workspace.md)), from the console's own pages or through their agent's token ([ADR-0021](../../adr/sign-in.md)):
+`{ "peopleVisibility": "everyone" | "shared_projects", "weekStart": "auto" | "monday" | "sunday", "timeZone": "Asia/Seoul" | null, "language": "en" | "ko" | null }`, which of the settings to change, at least one, a time zone being a name the console knows and a language one it speaks (`request.invalid` otherwise, as for a patch that names nothing);
+answers the `workspace` as `GET /api/v1/me` describes it, and writes `workspace.updated` with the `fields` that changed; what is already so writes nothing.
+`auth.forbidden` for a member.
+The setting holds from the next request on, for everyone: nothing of it is kept in memory.
+
+The same route keeps what the workspace's agents work with ([ADR-0089](../../adr/agent-accounts.md)): `handle`, the organization's short name, spelled as an agent account's handle is (`acme`);
+`domain`, its mail and web domain in small letters (`acme.example`); `null` takes either away; and `services`, by role, `identity`, `git` and `messenger`, each `{ "kind", ...parameters }` or `null` to take it away, a role left out staying as it is.
+A kind the package knows takes its own parameters and is named for a role it may have: `github` for `identity` or `git`, with `organization` and `account`; `gitlab` for `git`, with `group` (a group as the host nests them, `acme/platform`), `host` (the domain of one an organization runs itself;
+`gitlab.com` where it names none), `form` (`user`, a person's account, which is the one where it names none, or `service`, the account the host has for a machine, which signs in at no page and holds a token alone) and `account`; `google-workspace` for `identity`, with `account`; `slack` for `messenger`, with `workspace`.
+`account` is the template an agent's name there is put together from, of letters, digits, `.`, `_`, `-`, `@` and the places `{workspace}`, `{agent}` and `{domain}`; left out, the kind's own (`{agent}@{domain}` at a service of mailboxes, `{workspace}-{agent}` at a git host).
+Any other kind is kept as it came, with up to `MAX_SERVICE_PARAMETERS` parameters, each a word and a line of up to `MAX_SERVICE_VALUE_LENGTH`; no secret belongs among them.
+A service that does not read is `request.invalid`, and the message says which and why (`services.git: takes no org.`), naming a parameter at most.
+The service named for `identity` is one the deployment signs people in through, since an agent account signs in to the console with it (`workspace.identity_unavailable`).
+The workspace answers them, `handle` and `domain` `null` for none and `services` with the roles that are named, on `GET /api/v1/me` for every member, and leaves the three out for nobody signed in, who is told the board's name, its language and the ways in and not what its accounts are named from; `workspace.updated` says which changed, a service by its role (`services.git`).
+The console derives nothing from them by itself: whoever makes an agent account puts its login together from them (`agentLoginOf` in the package), and the console takes it as any login.
+A name the template gives that is taken at the service is not resolved by the console: whoever makes the account chooses another, with a number after it where they want one and no suffix that says what kind of account it is.
+
+And who keeps the organization's skills ([ADR-0178](../../adr/skills.md)):
+`packKeeperId`, the id of a member who is in, a person or an agent account, or `null` for nobody (`workspace.keeper_not_found` for an id that is no such member's); and `packRoundAt`, the hour of the keeper's round as `HH:MM`, in the workspace's time zone, or `null` for no round; `03:00` on a workspace where nobody said.
+The keeper reads and closes every note on the pack ([The pack of skills](pack.md#the-notes-on-the-pack)), as an administrator does, and holds nothing else by it.
+The workspace answers them as `skills.keeperId` and `skills.roundAt`, and `workspace.updated` names the field that changed.
+The hour means something only for a keeper that is an agent account, which the worker wakes for a round ([runner.md](../runner/the-boards-wakes.md)).
+
+## `GET /api/v1/workspace/directory`, `POST .../directory/read` and `DELETE .../directory`
+
+How who is in is read ([ADR-0242](../../adr/workspace.md), [ADR-0243](../../adr/workspace.md)), for an administrator, signed in or through their agent's token:
+`{ "organization": { "name", "readAt", "members", "failingSince", "failure" } | null, "google": { "domain", "connected", "account", "connectedAt", "connectedById", "readAt", "members", "failingSince", "failure" } | null }`.
+`organization` is the organization at the git host the deployment names, `null` where it names none; `google` the Workspace's directory, `null` where no Workspace domain is named.
+`readAt` is when a reading last went through and `members` how many it listed in, `null` until one has.
+`failingSince` is when every reading since began to fail, and `failure` why, a word of `DIRECTORY_FAILURES`, `null` while readings go through:
+
+| `failure` | What happened |
+|---|---|
+| `unreachable` | the provider could not be reached |
+| `refused` | it refused the credential, or the request for one |
+| `revoked` | the grant was taken back, and only connecting again brings it back |
+| `api_off` | the Admin SDK API is off in the project of the console's OAuth client |
+| `not_admin` | the account that granted the reading may not read the users |
+| `domain` | the domain is not one of that account's Workspace |
+| `empty` | the directory listed nobody |
+| `invalid` | it answered something else |
+| `scope` | the grant does not hold the directory's permission, which the person left unticked |
+| `denied` | of an attempt to connect: the person said no at Google |
+| `no_refresh` | of an attempt to connect: Google handed over no lasting grant |
+| `expired` | of an attempt to connect: it took too long or began elsewhere |
+
+`connected` says whether an administrator connected the directory; `account` is the address of the Google account that granted the reading, `connectedById` the member who connected it, each `null` while it is not.
+The grant itself is answered nowhere.
+
+`POST .../read` reads both now, as the worker's passes do, and answers the same; from the console's own pages or with a token.
+`DELETE` lets the Workspace's directory go and takes its grant back at Google: by a person signed in, on the console's own pages (`auth.session_required` for a token), and answers the same; it writes `workspace.directory_changed` with `directory: "unconnected"` by them.
+
+Connecting it is a navigation, not a call: `GET /auth/google/directory` (`AUTH_ROUTES.directory`) from the settings sends an administrator's browser to Google's page, and Google sends it back to `/auth/google/callback`, the address registered for signing in, which tells the answer apart by the cookie the attempt left.
+It comes back to `/settings?directory=connected`, or `?directory=<failure>` with `&google_project=<number>` for `api_off` where Google named the project (not `project`, which the pages read as a project of the console's own).
+A navigation from anywhere else, a token, or a member who is no administrator is sent to `/settings` and begins nothing.
+A grant is kept only where the directory's permission was granted, Google handed over a refresh token, the domain's users list with somebody in, and the administrator who finishes the attempt is the one who began it;
+a grant that is not kept is taken back at Google, unless one is kept already, since Google treats the two as one grant.
+
+The administrators who are in are told, under the kind `workspace` ([ADR-0243](../../adr/workspace.md)): once of a directory not read for hours or whose grant was taken back, and once of a Workspace's directory that is not connected, again only after it was connected and let go.
+When a directory they were told of is read again, they are told that too, as news that asks nothing of them.
+An administrator who lets the directory go is not told of it, and the other administrators are; connecting it tells nobody.
+
+## `GET /api/v1/categories`
+
+`{ "items": [category, ...] }`: the kinds of work tasks are sorted into ([ADR-0019](../../adr/board.md)), by name, for whoever is signed in or presents a token.
+A category carries its `key` (what the command and the filters say; lowercase letters, digits and hyphens; immutable), `name`, `color` (one of `CATEGORY_COLORS`, a name the pages paint and never a value typed), `createdAt` and `updatedAt`.
+Every workspace starts with `engineering`, `product`, `design`, `marketing` and `operations`.
+
+## `POST /api/v1/categories`, `PATCH /api/v1/categories/<key>` and `DELETE /api/v1/categories/<key>`
+
+Kept by an administrator, signed in or through their agent's token.
+`POST` takes `key`, `name` and optionally `color` (default `gray`), answers `201` with the category and writes a `category.created` event in the workspace's own feed with `key` and `name`; a key taken is `category.key_taken`, and the workspace holds at most `MAX_CATEGORIES` (`category.too_many`).
+`PATCH` takes any of `name` and `color`, answers the category and writes `category.updated` naming the `fields`; what is already so writes nothing; the key does not change.
+`DELETE` answers `204` and writes `category.removed`; a category tasks or goals are sorted into is `category.in_use` until they are moved out of it.
+
+## `GET /api/v1/pictures?src=`
+
+A picture from elsewhere, for a page that shows one ([ADR-0048](../../adr/documents-and-files.md)): the console fetches it and hands it over, so that the person's browser reaches nobody's server.
+`src` is the https URL that names it, up to `MAX_URL_LENGTH`, on its default port and with no credentials in it; anything else is `request.invalid`.
+For whoever is signed in, with a session or a token.
+Fetched from a public address only, the host resolved first: an address of the console's own network, the loopback, a private or a link-local range, is `picture.refused` (`403`), and so is a redirect to one.
+What comes back must say it is a picture (`image/*`) and be at most `MAX_FILE_BYTES`; the origin's error, its silence or anything else is `picture.unavailable` (`502`).
+Answered with the picture's bytes and type, an `etag` of the bytes, `cache-control: private, max-age=86400`, so that a browser keeps it a day and asks with `if-none-match` after (`304`), and the headers a file is served with, under a policy that runs nothing.
+The console keeps what it fetched in memory, within a bounded room, for an hour before it asks the origin again with what the origin said the picture was; keeps serving it for a day when the origin cannot be reached; and keeps a refusal five minutes, so that a dead link costs one try in a while.
+One fetch at a time goes to an address, whoever asks for it meanwhile waiting for that one, and what the room cannot hold is let go of oldest first.
+The pages read every picture from elsewhere through here, a person's picture from the git host included, and load nothing from elsewhere themselves.

@@ -1,5 +1,5 @@
-// What plugin code is handed (docs/specs/plugins.md, "The context"): every call on `ctx` is a
-// message to the console, which decides it by the capabilities consented to and, for a person's
+// What plugin code is handed (docs/specs/plugins/context.md, "The context"): every call on `ctx` is
+// a message to the console, which decides it by the capabilities consented to and, for a person's
 // call, by the person's roles and the console's own policy. These are the types; the host builds
 // the object in the plugin's thread, and `@skillcdn/console/plugin/testing` builds one in memory.
 import type { TaskFilter } from "../client.js";

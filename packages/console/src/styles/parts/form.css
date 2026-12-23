@@ -90,7 +90,7 @@
   border-top: var(--sc-border);
 }
 
-/* The plugins' settings (docs/specs/plugins.md, "The settings pages"): one plugin's page. */
+/* The plugins' settings (docs/specs/plugins/roles-and-settings.md, "The settings pages"): one plugin's page. */
 
 /* A choice with its box or its dot, on one line with its word. */
 .sc-check {

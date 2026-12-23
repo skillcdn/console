@@ -63,8 +63,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # What only a browser enforces of a plugin's frame, its policy and its sandbox, seen enforced
-    # in a real Chromium (docs/specs/plugins.md, "The frame"). Apart from `pnpm check`, which
-    # stays without a browser; the same database as the check job's.
+    # in a real Chromium (docs/specs/plugins/the-frame.md, "The frame"). Apart from `pnpm check`,
+    # which stays without a browser; the same database as the check job's.
     services:
       postgres:
         image: postgres:18

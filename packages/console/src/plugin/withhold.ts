@@ -1,10 +1,11 @@
 import type { SecretSeal, WithholdOutcome } from "./context.js";
 import { PluginRefusal } from "./refusals.js";
 
-// What a plugin names of an outbound answer for the console to keep from it (docs/specs/plugins.md,
-// "The context", `ctx.fetch`; ADR-0264), and the path `seal` and `withhold` name a value by. Pure,
-// and one code for the console and for the context a plugin's own tests run against, so that what
-// a test proves of a path is what the console does with it.
+// What a plugin names of an outbound answer for the console to keep from it
+// (docs/specs/plugins/outbound-requests-and-secrets.md, "Outbound requests and secrets",
+// `ctx.fetch`; ADR-0264), and the path `seal` and `withhold` name a value by. Pure, and one code
+// for the console and for the context a plugin's own tests run against, so that what a test proves
+// of a path is what the console does with it.
 
 /** A path into an answer's JSON, as `$.a.b.0.c` spells one: the keys and indexes it names. */
 export const ANSWER_PATH = /^\$(?:\.[A-Za-z0-9_-]+)+$/;

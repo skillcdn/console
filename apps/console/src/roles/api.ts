@@ -689,8 +689,9 @@ export const PLUGIN_SCHEDULE_INTERVAL_MS = 60_000;
 export const PLUGIN_RETENTION_INTERVAL_MS = 60 * 60_000;
 
 /**
- * The plugins' hooks and jobs (docs/specs/plugins.md, "Events, hooks and jobs"): the dispatcher
- * and the scheduler on their timers, in whichever role carries the worker's work.
+ * The plugins' hooks and jobs (docs/specs/plugins/events-hooks-and-jobs.md, "Events, hooks and
+ * jobs"): the dispatcher and the scheduler on their timers, in whichever role carries the worker's
+ * work.
  */
 export function startPluginStreams(
   plugins: Plugins,

@@ -28,7 +28,7 @@ A signal is a record of the console's, numbered per agent account from 1, whoeve
 - `waits`, said as `true` and otherwise left out ([ADR-0214](../../adr/decisions-and-notifications.md)): the signal begins no turn.
   Whoever raises it says so, of a `wake` or a `tell` alone: the board by what it tells ([the board's wakes](the-boards-wakes.md)), a supervisor with `--waits` on a tell, a wake source with `"waits": true` beside the wake it raises.
   A runner holds such a signal while no turn is under way, begins no session for it, and hands everything it holds over, the oldest first, with the first message that begins a turn after it, within the bounds of a message.
-  While a turn is under way it is handed over where the product takes a message within a turn, and only while a tool call of the agent's own is under way ([below](how-a-signal-reaches-the-product.md)), and held where it takes one only when the turn is over, until something that wakes goes with it.
+  While a turn is under way it is handed over where the product takes a message within a turn, and only while a tool call of the agent's own is under way ([How a signal reaches the product](how-a-signal-reaches-the-product.md)), and held where it takes one only when the turn is over, until something that wakes goes with it.
   A signal held is not delivered and none after it is counted before it, so `delivered` stays one number; a runner started again is sent it again, and holds it again.
 
 `POST /api/v1/agents/<handle>/signals`, for a supervisor, with a session or a token, takes `{ "kind", "text", "set" }` and answers `201` with the signal; with files it is a form, the part `signal` with what the JSON would say and a part `file` for each.

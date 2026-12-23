@@ -1,6 +1,6 @@
-// The `console-plugin` command (docs/specs/plugins.md, "Authoring"): what a plugin's author runs.
-// `init` writes a plugin from the template; `check` reads one as the console would. Everything it
-// touches comes through `io`, so that the tests run it with no process of its own.
+// The `console-plugin` command (docs/specs/plugins/authoring.md, "Authoring"): what a plugin's
+// author runs. `init` writes a plugin from the template; `check` reads one as the console would.
+// Everything it touches comes through `io`, so that the tests run it with no process of its own.
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { ServerLoad } from "../plugin/load.js";

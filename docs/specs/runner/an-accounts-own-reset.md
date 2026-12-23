@@ -3,7 +3,7 @@
 A page of [the runner's specification](../runner.md).
 
 An agent account begins a new conversation for itself ([ADR-0154](../../adr/agent-sessions.md)), where its work has a break: a large task done, a conversation grown long.
-Signed in as itself, on its command or in its browser, never with a token it made: `POST /api/v1/agents/me/reset` with `{ "text" }`, on the command `console agent reset me "<why>"` ([cli.md](../cli.md#agent-accounts)).
+Signed in as itself, on its command or in its browser, never with a token it made: `POST /api/v1/agents/me/reset` with `{ "text" }`, on the command `console agent reset me "<why>"` ([cli/agent-accounts.md](../cli/agent-accounts.md)).
 
 - **A reset of the account's record, sent by the account**: `kind: "reset"`, `source: "person"`, `by` the account, answered `201` with the signal.
   `text` says why, and is needed: the record keeps it, and the new conversation reads it first.

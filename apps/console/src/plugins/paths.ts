@@ -1,6 +1,7 @@
-// Where the plugin host may read (docs/specs/plugins.md, "The host"): the plugins, and the
-// console's own code the host and its threads import, resolved to the real paths the permission
-// model compares against, since a package manager lays dependencies out through links.
+// Where the plugin host may read (docs/specs/plugins/host-and-lifecycle.md, "The host"): the
+// plugins, and the console's own code the host and its threads import, resolved to the real paths
+// the permission model compares against, since a package manager lays dependencies out through
+// links.
 import { realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";

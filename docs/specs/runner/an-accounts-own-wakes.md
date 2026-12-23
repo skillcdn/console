@@ -2,7 +2,7 @@
 
 A page of [the runner's specification](../runner.md).
 
-An agent account raises a wake for itself ([ADR-0145](../../adr/agent-sessions.md)), signed in as itself, on its command or in its browser, never with a token it made: `POST /api/v1/agents/me/wakes` with `{ "text"?, "at"?, "key"? }`, on the command `console agent wake me` ([cli.md](../cli.md#agent-accounts)).
+An agent account raises a wake for itself ([ADR-0145](../../adr/agent-sessions.md)), signed in as itself, on its command or in its browser, never with a token it made: `POST /api/v1/agents/me/wakes` with `{ "text"?, "at"?, "key"? }`, on the command `console agent wake me` ([cli/agent-accounts.md](../cli/agent-accounts.md)).
 
 - **Now**, with no `at`: a signal of the account's record, `wake`, `source: "person"`, sent by the account, with its words as it said them.
   Thirty within an hour, counted apart from what its runner raises from a wake source and together with those kept for later as they are raised; one more is `signal.too_many` (429), with `retry-after`.

@@ -1,6 +1,6 @@
-// The manifest of a plugin, `console-plugin.json` (docs/specs/plugins.md, "The manifest"): what the
-// plugin is and asks, as data the console reads without running anything. One schema, in the mini
-// build of zod so that the settings pages read it too, and the words every key is held to.
+// The manifest of a plugin, `console-plugin.json` (docs/specs/plugins/manifest.md, "The manifest"):
+// what the plugin is and asks, as data the console reads without running anything. One schema, in
+// the mini build of zod so that the settings pages read it too, and the words every key is held to.
 import * as z from "zod/mini";
 import {
   MAX_PROJECT_DESCRIPTION_LENGTH,

@@ -15,7 +15,7 @@ A decision's record, its context, its rationale and what followed, is kept on th
 Why: what the work rests on otherwise lives in conversations, agents' memories and machines; on the board tasks link to it, and what rests on a page is seen before it is changed.
 Rejected: a git repository served through SkillCDN, since agents write mid-run with no commit in the way; a wiki syntax, since Markdown links already; links resolved from the document's folder, which two readers resolve differently; deleting, which leaves links dangling; a decision as a document, since it is a question answered once and its record grows on it.
 Open: moving a page, with its links rewritten.
-Spec: [rest.md](../specs/rest.md), "The documents"; [cli.md](../specs/cli.md), "The documents".
+Spec: [rest/documents-and-rules.md](../specs/rest/documents-and-rules.md), "The documents"; [cli/documents-and-rules.md](../specs/cli/documents-and-rules.md), "The documents".
 
 ## ADR-0024: A task carries a discussion of comments with their files, in one thread with its runs and decisions
 
@@ -26,7 +26,7 @@ The task's page reads the comments, the runs and the decisions as one thread in 
 Why: a remark, a question that is no decision or a screenshot otherwise goes into the task's body, into a decision or into a chat the next agent never sees; an agent reads a picture with its own tools while its token stays with the command.
 Rejected: comments as reports on a run, since a person has no run; files uploaded before the comment that names them, which leaves files nothing refers to; a comment first and its files one by one after it, which shows it before its pictures and tells the board nothing of them.
 Open: whether a comment may be corrected or taken back, and whether an agent's comment counts as its run being heard from.
-Spec: [rest.md](../specs/rest.md), "`GET .../tasks/<id or number>/comments` and `POST .../tasks/<id or number>/comments`" and "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [agents.md](../architecture/agents.md), "How agents take part".
+Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET .../tasks/<id or number>/comments` and `POST .../tasks/<id or number>/comments`"; [rest/runs-and-files.md](../specs/rest/runs-and-files.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [agents.md](../architecture/agents.md), "How agents take part".
 
 ## ADR-0263, ADR-0268, ADR-0278, ADR-0281: A picture handed in is kept without what is written beside its image, a transcript's too
 
@@ -37,7 +37,7 @@ What keeps a file, on the board or in a transcript, takes by its type only the b
 Why: a phone's picture says where it was taken and when to everyone its place on the board reaches, and a transcript keeps it longest; a plugin cleans what its page sends, never what an agent sends.
 Rejected: an option on a plugin's file argument, which covers no other route; keeping an unreadable picture as bytes never shown, which hands over the place; taking the data out on the runner's machine, since the console holds the rule for every way in; drawing the picture again to clean it, which changes its pixels and flattens an animation;
 refusing a transcript's event for its picture, which loses what the agent did.
-Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript".
+Spec: [rest/runs-and-files.md](../specs/rest/runs-and-files.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript".
 
 ## ADR-0287: A picture's preview is drawn by the console in a thread of its own, within what its header says
 
@@ -48,7 +48,7 @@ Whoever may read the file may read its preview, decided before anything is read 
 Why: a picture seen small otherwise travels whole, to a page, a messenger or an agent's context; a decoder reads bytes anyone who may hand a file in chose, and the fast ones are in C, whose mistakes overwrite memory.
 Rejected: sharp, by its license and its C, its WebAssembly build reaching the process's file system; previews in storage, a second copy that outlives its file; drawing in the browser, which loads the whole file and serves no command or plugin; a WebP's preview by its codec, built from C sources older than the fix of a known flaw;
 a process of its own, as a plugin has, since the thread holds nothing of the console's to keep from it.
-Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".
+Spec: [rest/runs-and-files.md](../specs/rest/runs-and-files.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".
 
 ## ADR-0048: A picture from elsewhere is read through the console, from a public address, and kept a while
 
@@ -58,4 +58,4 @@ It is the one outbound request to an address that a person or an agent wrote.
 What was fetched is kept a while in the process's memory, within a bounded room, and a picture that cannot be fetched is shown as its words.
 Why: a page that loads a picture from where it is named tells the origin each viewer's address, time and browser, and tells whoever placed it who read it and when.
 Rejected: showing it only after a click, which still tells the origin who looked; keeping the pictures in the blob store, storage and a cleanup for what memory holds; allowing the git hosts' addresses in the policy and proxying the rest, two rules, and the hosts learn who looks.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/pictures?src=`"; [security.md](../architecture/security.md), "Security model"; [deploy/README.md](../../deploy/README.md), "A shared console".
+Spec: [rest/workspace.md](../specs/rest/workspace.md), "`GET /api/v1/pictures?src=`"; [security.md](../architecture/security.md), "Security model"; [deploy/README.md](../../deploy/README.md), "A shared console".

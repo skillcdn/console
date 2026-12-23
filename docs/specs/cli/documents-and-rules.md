@@ -1,0 +1,40 @@
+# Documents and rules
+
+A page of [the command line's specification](../cli.md), which says what holds for every command.
+
+## The documents
+
+A project's pages of Markdown ([ADR-0009](../../adr/documents-and-files.md)), by path (`guides/onboarding`):
+`console docs` lists a folder, `console doc` reads a page, `console doc write` writes one, the first version or the next, keeping the title when none is said, `console doc attach` adds a file from the machine, `console doc archive` and `console doc restore` put a page away and bring it back.
+A link in a body whose destination is a page's path refers to that page, and `console doc` says what refers to a page in return.
+An agent writes down what it learned where the next agent will read it, and refers to it from its reports and in what it asks.
+
+## Commands for documents
+
+| Command | Asks the console | Says |
+|---|---|---|
+| `docs [<folder>] [--archived]`, `docs --search "<words>" [--archived]` | `GET .../docs?folder=` or `?q=` | the folders and the pages of a folder, or the pages found by words: one line per page. A search is of every page of the project, and every bare word typed is of it: no folder narrows it (ADR-0179). One that finds nothing says the words it looked for, `No pages: none holds every word of "<words>"`, so that a folder typed beside them is seen to be one of them |
+| `doc <path> [--version <n>\|--versions]` | `GET .../docs/<path>`, `.../versions`, `.../versions/<n>` | the page in full: its body, what it refers to, what refers to it, its files; or its versions; or one as it was |
+| `doc write <path> [--title <title>] --body <markdown>\|--file <path> [--base <version>]` | `GET .../docs/<path>` for the title when none is said, then `PUT .../docs/<path>` | the path, the title and the version written, what the page refers to, and the page's address on a line `page: <address>`, as a task's; the title is shown above the body, on the page and by `doc`, so the body does not begin with it |
+| `doc attach <path> <file> [--label <words>]` | `POST .../docs/<path>/files`, as a form | how many files the page carries; a picture attached is shown where the page's body names it as `![words](its name)` |
+| `doc archive <path>`, `doc restore <path>` | `POST .../docs/<path>/archive`, `.../restore` | that the page is put away, or back. A form's word is the form where a path follows it, the form's flags before the path or after it, and a page's path alone: a page called `write` is read with `doc write`, and written with `doc write write` |
+
+## Commands for the rules
+
+| Command | Asks the console | Says |
+|---|---|---|
+| `rules` | `GET .../rules`, or `GET /api/v1/rules` without a project named, and `GET /api/v1/me` | the rules that hold, as they read for the person (`{language}` is the language they read in, or the task's while they have none) ([ADR-0023](../../adr/agent-instructions.md)), under a first line that says what follows ([ADR-0119](../../adr/agent-instructions.md)) |
+| `rules write --body <markdown>\|--file <path>\|-\|none [--workspace] [--base <version>]` | `PUT .../docs/rules` or `POST .../docs/rules/archive`; with `--workspace`, `PUT /api/v1/rules` or `POST /api/v1/rules/archive` | the version written of what the project adds to the rules, or with `--workspace` of what the organization adds ([ADR-0120](../../adr/agent-instructions.md)); that a text which adds nothing to the console's rules wrote nothing |
+
+Some commands need more than their row:
+
+- `rules`: the first line says `Rules <mark>:`, which parts there are, in the order they are printed, with how many characters each is, and how a take in this session leaves them out (`console take <number> --rules <mark>`).
+  The mark is the first eight hex characters of a SHA-256 over the rules as they read for the person, the console's rules with what the organization adds, what the project adds and the plugins' lines, in the language they are read in:
+  the same for the same rules, another once a rule changed, for another project's and in another language; a project that adds nothing has the mark of the workspace's alone.
+  Then the parts, what differs first and what always holds last ([ADR-0120](../../adr/agent-instructions.md)): what this project adds, with its version and who wrote it;
+  under `## Plugins`, a line per plugin bound to the project that the person holds a role in, or at the workspace every plugin they may use, with the sentence its manifest gives agents and `console plugin <key>` to start with ([plugins/rest-and-command.md](../plugins/rest-and-command.md), "The command");
+  what the organization adds, with its version and who wrote it; and the console's rules, which always hold.
+  A part that adds nothing is not printed: the first line says in a clause that the project, the organization or both add nothing.
+  What is added stands first because it is short and is what differs between projects; where the parts differ the earlier holds, as the line says.
+  `--json` carries the rules as the console answered them, and `mark`.
+- `rules write --body <markdown>|--file <path>|-|none [--workspace] [--base <version>]`: or, with `none`, that what was added is put away; for an owner of the project, or an administrator for the organization's.

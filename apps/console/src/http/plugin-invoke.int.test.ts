@@ -28,11 +28,11 @@ import { SIGN_IN_URL } from "../testing/harness.js";
 import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
 import { GATE_PLUGIN_DIR } from "../testing/plugins.js";
 
-// The way an agent works a plugin (docs/specs/plugins.md, "REST" and "The command"), against a
-// real database and a real host: a command by the words as typed, parsed by the console against
-// the definition; a command and a query by name; the endpoints, a person's and a webhook's with
-// its signature; the plugins named after the rules; a plugin's skills as a pack of its own; and
-// the run a command is written on. Needs PostgreSQL and the compiled host.
+// The way an agent works a plugin (docs/specs/plugins/rest-and-command.md, "REST" and "The
+// command"), against a real database and a real host: a command by the words as typed, parsed by
+// the console against the definition; a command and a query by name; the endpoints, a person's and
+// a webhook's with its signature; the plugins named after the rules; a plugin's skills as a pack of
+// its own; and the run a command is written on. Needs PostgreSQL and the compiled host.
 
 const h = pluginsOn(
   process.env,

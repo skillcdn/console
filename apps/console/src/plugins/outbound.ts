@@ -31,17 +31,17 @@ import {
 } from "./placements.js";
 import { createRateLimiter, type RateLimiter } from "./rate.js";
 
-// A plugin's outbound request (docs/specs/plugins.md, "The context", `ctx.fetch`; ADR-0050,
-// ADR-0070): to a host the plugin declared and an administrator consented to, over https, to a
-// public address the console resolves itself and pins, within the bounds a minute, of size and of
-// time, with a method that has no server send the request back; the secrets the plugin names are
-// put in by the console, each where the plugin said and to the hosts its setting allows, and
-// never cross to the plugin, the answer scrubbed of them; what the plugin names of the answer is
-// sealed as a secret by the console, from the hosts its setting allows, and the plugin reads the
-// answer without it, or without the body where it cannot be read; what the plugin names to
-// withhold is taken out of the answer the same way and kept nowhere (ADR-0264). What comes back is
-// read whole, to the bound, and handed over as bytes; a redirect is handed over as it is, never
-// followed.
+// A plugin's outbound request (docs/specs/plugins/outbound-requests-and-secrets.md, "Outbound
+// requests and secrets", `ctx.fetch`; ADR-0050, ADR-0070): to a host the plugin declared and an
+// administrator consented to, over https, to a public address the console resolves itself and pins,
+// within the bounds a minute, of size and of time, with a method that has no server send the
+// request back; the secrets the plugin names are put in by the console, each where the plugin said
+// and to the hosts its setting allows, and never cross to the plugin, the answer scrubbed of them;
+// what the plugin names of the answer is sealed as a secret by the console, from the hosts its
+// setting allows, and the plugin reads the answer without it, or without the body where it cannot
+// be read; what the plugin names to withhold is taken out of the answer the same way and kept
+// nowhere (ADR-0264). What comes back is read whole, to the bound, and handed over as bytes; a
+// redirect is handed over as it is, never followed.
 
 /** What an outbound request answered, whole. */
 export interface OutboundAnswer {

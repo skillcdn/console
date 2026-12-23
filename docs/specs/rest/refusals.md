@@ -1,0 +1,82 @@
+# The refusals
+
+A page of [the REST API's specification](../rest.md), whose conventions hold for every route here.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `request.invalid` | A query parameter or the body does not parse; the message names the first field at fault. |
+| 400 | `project.invalid_address` | The skills address is not one, as the standard spells them. |
+| 400 | `project.pack_token_refused` | The deployment does not serve the project's pack to the pack token given, or the project names no pack ([ADR-0028](../../adr/pack.md)). |
+| 400 | `project.invalid_icon` | The image for the mark is not a PNG, a JPEG, a GIF or a WebP, by its first bytes. |
+| 400 | `file.unreadable_picture` | A file handed in begins as a PNG, a JPEG, a GIF or a WebP and cannot be read to its end: cut short, without its end, or with a part longer than the file or than the frame it lies in. What is written beside its image cannot be taken out, so nothing sent in the request is kept ([ADR-0263](../../adr/documents-and-files.md)). The picture saved again is taken. |
+| 400 | `project.pack_connect_refused` | The project names no pack to connect, the pack is on the console's machine, or the deployment refused to begin connecting it, in its own words ([ADR-0036](../../adr/pack.md)). |
+| 404 | `project.no_icon` | The project has no image for its mark. |
+| 400 | `member.invalid_person` | The person to list is not one of the workspace, or is deactivated. |
+| 400 | `listing.unknown_host` | The login to let in names a provider nobody signs in through here. |
+| 400 | `task.invalid_worker` | A person named as a worker is not one who may work in the project. |
+| 400 | `task.invalid_reviewer` | The member named to judge a task is not one who may work in the project ([ADR-0215](../../adr/runs-and-reviews.md)). |
+| 400 | `task.invalid_parent` | The parent is not a task of the project, is the task itself, or would make a loop. |
+| 400 | `task.invalid_category` | No category of the workspace has that key. |
+| 400 | `task.invalid_goal` | The goal is not one of the project's. |
+| 400 | `task.invalid_dates` | The due day is before the start. |
+| 400 | `goal.invalid_category` | No category of the workspace has that key. |
+| 400 | `goal.invalid_dates` | The target day of the goal is before its start. |
+| 400 | `decision.invalid_task` | The decision is about a task that is not one of the project's. |
+| 400 | `decision.no_such_option` | The answer names an option the decision does not have. |
+| 400 | `decision.invalid_run` | A decision raised from a run that is not the asker's, or is over. |
+| 400 | `decision.too_many_files` | The decision carries more files than one may (`MAX_FILES_PER_DECISION`, [ADR-0055](../../adr/decisions-and-notifications.md)). |
+| 400 | `decision.too_many_deciders` | More people were named to decide than one decision takes, `MAX_DECIDERS` ([ADR-0057](../../adr/decisions-and-notifications.md)) |
+| 400 | `decision.invalid_decider` | A person named to decide may not work in the project ([ADR-0042](../../adr/decisions-and-notifications.md)). |
+| 400 | `token.expiry_at_most` | A token that would not expire, or would outlast `TOKEN_DAYS_AT_MOST`, where the organization requires an expiry. |
+| 400 | `document.invalid_path` | The path a page is written at is not one: segments of lowercase letters, digits and hyphens, separated by slashes. |
+| 400 | `run.too_many_reports`, `run.too_many_artifacts` | The run carries as many as one may (`MAX_REPORTS_PER_RUN`, `MAX_ARTIFACTS_PER_RUN`). |
+| 400 | `comment.too_many`, `comment.too_many_files` | The task carries as many comments as one may (`MAX_COMMENTS_PER_TASK`), or the comment more files than one may (`MAX_FILES_PER_COMMENT`). |
+| 401 | `auth.required` | Nobody is signed in, or the session has ended, or the token is nothing. The cookie is taken away when the operator no longer lists the login. |
+| 403 | `auth.forbidden_origin` | A request that changes something on a session did not come from the console's own pages. |
+| 403 | `auth.forbidden` | A member asked for what only an administrator, or only an owner of the project, may do. |
+| 403 | `auth.session_required` | A token, or a command's session, asked for what only a person signed in may do: the tokens themselves, the sessions, a member's own and an agent account's, the approval of an agent's connection, which makes one, and letting the Workspace's directory go. |
+| 403 | `auth.deactivated` | A token the console knows, for a person deactivated: the token is kept, refused on every route while they are out, `GET /api/v1/me` included, and theirs again when they are taken back in ([ADR-0044](../../adr/sign-in.md)). |
+| 403 | `auth.not_admitted` | A token the console knows, for a person no longer let in: what let them in, the domain or the organization, is no longer named. Kept and refused the same way, and theirs again when they are back in. |
+| 403 | `run.not_yours` | The run is another person's. |
+| 404 | `project.not_found` | No project has that key, or it is not the asker's to see: the two are one answer. The key is checked before anything is asked. |
+| 404 | `task.not_found`, `decision.not_found`, `goal.not_found`, `token.not_found`, `session.not_found`, `person.not_found`, `run.not_found`, `run.task_not_found`, `member.not_found` | No such id in the project (or in the workspace, for a token, a session, a person); for a token or a session, none of the asker's. An id that is not a UUID is not found either, except a task's number. |
+| 404 | `category.not_found` | No category of the workspace has that key; a key that is not one is not found either. |
+| 404 | `listing.not_found` | No login let in and not signed in with yet has that id; one somebody signed in with is the person's, and goes with their deactivation. |
+| 404 | `file.not_found` | No file handed in, or attached to the page, has that id in the project; a link handed in is not a file. |
+| 404 | `document.not_found`, `document.version_not_found` | No page has that path in the project, or the page has no such version. A path that is not one is not found either. |
+| 404 | `connect.not_found` | No agent asks to connect under this code or secret: it was never asked, it expired, the person said no, or the token was handed over already. |
+| 404 | `not_found` | Nothing at this path. |
+| 409 | `project.key_taken` | A project of the workspace has that key already. |
+| 409 | `project.archived` | The project is archived ([ADR-0193](../../adr/workspace.md)): it is read as before, and nothing is written in it until an administrator restores it. Answered by every route that changes something of a project, whoever asks, and by an answer to a decision of it. |
+| 409 | `member.exists` | The person is listed in the project already. |
+| 409 | `member.open_project` | The project is open to the workspace, so everyone of it is a member already; only an owner is listed there ([ADR-0035](../../adr/workspace.md)). |
+| 409 | `category.key_taken`, `category.in_use`, `category.too_many` | A category of the workspace has that key already; tasks or goals are sorted into the category, so it stays until they are moved; the workspace has as many categories as one may (`MAX_CATEGORIES`). |
+| 409 | `task.not_in_review` | A verdict is given on a task that is not up for review; nothing is written. |
+| 409 | `project.too_many`, `task.too_many`, `goal.too_many`, `decision.too_many`, `document.too_many`, `run.too_many` | The workspace holds as many projects as one may (`MAX_PROJECTS_PER_WORKSPACE`); the project as many tasks, goals, decisions or pages (`MAX_TASKS_PER_PROJECT`, `MAX_GOALS_PER_PROJECT`, `MAX_DECISIONS_PER_PROJECT`, `MAX_DOCUMENTS_PER_PROJECT`), those put away counted; the task has been taken as many times as one may (`MAX_RUNS_PER_TASK`). |
+| 409 | `project.too_many_bytes` | The files of the project, handed in by runs, put in comments and on decisions and attached to pages, hold as many bytes together as the deployment allows one project (`PROJECT_FILE_BYTES_AT_MOST`, [deploy/README.md](../../../deploy/README.md#a-shared-console)); no bound unless set. Asked before any byte is kept. |
+| 503 | `feed.unsettled` | A read of a feed, `GET .../events` or a plugin's `GET .../plugin-events`, by a process of the console that has not seen the feed settle since it began, while a change is still under way ([ADR-0125](../../adr/deploy.md)): it cannot say where the feed stands, and an empty page would be taken for a feed in which nothing ever happened. `retry-after: 1`; the reader asks again, and never goes on from the beginning in its place. |
+| 429 | `feed.too_many` | The person holds as many streams as one may at once (`MAX_STREAMS_PER_PERSON`), of the names of what changed, of an agent account's signals and of a session's transcript together, or the process does for everyone (`MAX_STREAMS`); `retry-after` says when to try again. |
+| 403 | `picture.refused` | The console fetches no picture from that address: one of its own network, the loopback, a private or a link-local range, or a redirect to one ([ADR-0048](../../adr/documents-and-files.md)). |
+| 502 | `picture.unavailable` | The picture could not be fetched from where it is named: the origin answered an error or something that is not a picture, sent more than `MAX_FILE_BYTES`, or could not be reached in time. |
+| 409 | `decision.answered` | The decision has an answer already: it is answered once, and stays as it was addressed. |
+| 409 | `decision.plugin_addressed` | The decision is a plugin's, which says itself whom it is for: nobody addresses it anew ([ADR-0096](../../adr/decisions-and-notifications.md)). |
+| 409 | `document.conflict` | The page has moved on since the version the write started from (`baseVersion`), or was written at that path by someone else first. |
+| 409 | `document.archived` | The page is archived: restore it before writing to it or attaching to it. |
+| 409 | `document.too_many_versions`, `document.too_many_files` | The page carries as many versions, or files, as one may (`MAX_VERSIONS_PER_DOCUMENT`, `MAX_FILES_PER_DOCUMENT`). |
+| 409 | `token.too_many` | The person holds as many live tokens as one may (`MAX_TOKENS_PER_PERSON`). |
+| 409 | `connect.approved` | The connection was approved already; the command claims its token. |
+| 400 | `workspace.pack_token_refused` | The deployment does not serve the organization's pack to the SkillCDN token given, or the console names no address for the organization's skills. |
+| 400 | `workspace.pack_connect_refused` | The console names no address for the organization's skills, the pack is on the console's machine, or the deployment refused to begin connecting, in its words. |
+| 429 | `connect.too_many` | As many agents ask to connect as the console holds at once; try again in a few minutes. |
+| 503 | `skills.unavailable` | The SkillCDN deployment could not be reached to try a pack token against; try again later. |
+| 409 | `person.last_admin` | The change would leave the board without an administrator in who is a person ([ADR-0180](../../adr/agent-accounts.md)). |
+| 409 | `person.of_organization` | The organization let the person in, and says whether they are in; an administrator lists their login to keep one who left ([ADR-0022](../../adr/workspace.md)). |
+| 409 | `listing.exists` | The login is let in already, or is one an active person signs in as. |
+| 409 | `run.over`, `run.task_closed` | The run has ended already; the task is done or dropped. A run open on a task is no refusal: a new run takes it over ([ADR-0020](../../adr/runs-and-reviews.md)). |
+| 413 | `request.too_large` | The body is over the limit; for a file handed in or attached, the file is over `MAX_FILE_BYTES`. |
+| 426 | `client.outdated`, `client.too_new` | The command named a version outside the range the console takes ([ADR-0025](../../adr/cli.md), [ADR-0038](../../adr/cli.md)): below the floor the console names, of an older line, or of a line it does not take yet. The message names both versions and the range; `console-version` and `console-client-range` say them too. `console.outdated` is the command's own refusal of a console older than it works with, in this form. |
+| 503 | `file.store_unavailable` | The bytes of files are kept in a bucket, and it did not answer or refused the console; `retry-after` says when to try again. Nothing was written on the run or the page. |
+
+One of these needs more than its row:
+
+- `project.too_many`, `task.too_many`, `goal.too_many`, `decision.too_many`, `document.too_many`, `run.too_many`: Bounds a runaway script meets and real work does not.

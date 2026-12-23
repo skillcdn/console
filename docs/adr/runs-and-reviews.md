@@ -12,7 +12,7 @@ A run created on a task takes over the one open on it, which ends as abandoned a
 The command asks before it creates one: a take goes on with the run its own sign-in left open, and is refused on a run begun otherwise until it is told to take the task over.
 Why: the console learns of a run's agent only from what it sends, so whether it is still at work is a claim nobody can check, and the open run of an agent that is gone would refuse the next one; a take prints the task with nothing read before it, so a run it ended would be found only once it was ended.
 Rejected: heartbeats from the command, since a process that is killed sends none and one that hangs sends them anyway; the refusal in the console's route, since a run created by other means has its own reasons and the takeover is how a stale run gives way; refusing a take of the sign-in's own run, since a conversation that lost its context would have to find its run's id first.
-Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/runs`"; [cli.md](../specs/cli.md), "Commands for working a task".
+Spec: [rest/runs-and-files.md](../specs/rest/runs-and-files.md), "`POST /api/v1/projects/<key>/runs`"; [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "Commands for working a task".
 
 ## ADR-0041: The console ends a run it has not heard from, and never one that waits for an answer
 
@@ -22,7 +22,7 @@ The threshold is one number for the deployment, its operator's to set or to turn
 Nothing is claimed of the agent (ADR-0020): the run is ended because the board has not heard from it.
 Why: the runs left open are mostly of agents closed with their terminal or their session, whose tasks nobody takes over and nobody goes back to mark, so the moment a run was last heard from is there to judge by and nobody judges; the silence of a run that waits is the person's, not the agent's.
 Rejected: a status of its own for a run that fell silent, another word for every page and command to know; a threshold for each project or task, a setting nobody would tune; ending a run that waits for a person, whose delay would end the agent's work.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/runs?task=&open=&person=&mine=&limit=&offset=` and `GET .../runs/<id>`"; [deploy/README.md](../../deploy/README.md), "Environment contract".
+Spec: [rest/runs-and-files.md](../specs/rest/runs-and-files.md), "`GET /api/v1/projects/<key>/runs?task=&open=&person=&mine=&limit=&offset=` and `GET .../runs/<id>`"; [deploy/README.md](../../deploy/README.md), "Environment contract".
 
 ## ADR-0114: The end of a run leaves no task at work behind it
 
@@ -32,7 +32,7 @@ A task the console itself gave back wakes nobody, and the member whose run it wa
 Why: a run that fails, is given up or falls silent would leave its task at work with nobody at it; agents never move a task by hand around a run, and a run the console ends has no agent to do it; an account woken for a task the console gave back would take it, fall silent and be woken again.
 Rejected: a failed run giving the task back as ready, which says it can be taken as written when the run has just said it cannot; a state of its own for a task whose run failed, another word for every page, filter and command; an abandoned run always giving the task back as ready, which makes ready an idea no person had made ready;
 a failed run making its task an idea, out of sight of the person who must look at it.
-Spec: [rest.md](../specs/rest.md), "`POST .../runs/<id>/end`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
+Spec: [rest/runs-and-files.md](../specs/rest/runs-and-files.md), "`POST .../runs/<id>/end`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0246: A run is finished at the end its task describes, a person's word where they shape the work
 
@@ -42,7 +42,7 @@ It is said where an agent reads it, in a take's closing lines within their bound
 A run left open so waits for no answer, and the console ends it for silence as any other (ADR-0041): only a decision holds a run as long as its person takes.
 Why: a session that has done one round reads a line on how to end as how a session closes: the task goes up for review, and the person who meant to go on has a verdict to give in place of a next word.
 Rejected: a rule of the board, which every take would print for a case of some tasks; a decision after every round, where the person's next word says as much; a run that waits for a person's word and is not ended, a second kind of waiting for every page and command to know; a field of the task that says who ends it, since a take prints the body, which says it.
-Spec: [cli.md](../specs/cli.md), "Commands for working a task"; [working-the-board](../../skills/working-the-board/SKILL.md), "Phase 7: Finish"; [planning-the-board](../../skills/planning-the-board/SKILL.md), "Phase 2: Shape the plan".
+Spec: [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "Commands for working a task"; [working-the-board](../../skills/working-the-board/SKILL.md), "Phase 7: Finish"; [planning-the-board](../../skills/planning-the-board/SKILL.md), "Phase 2: Shape the plan".
 
 ## ADR-0215, ADR-0219, ADR-0227: A task names who judges it, the board tells that member, and a verdict is one act
 
@@ -53,7 +53,7 @@ Whoever may change the task's state may give it, and whether a member judges wor
 Why: a board that does not know who judges tells nobody, so the account that finished says so elsewhere and the verdict comes in two or three acts, each a turn of everyone who hears it; a reviewer who may no longer work in the project would leave a review with nobody.
 Rejected: a reviewer by default, since the console knows no shape of a team; several reviewers, since a question for several is a decision (ADR-0057); a verdict only the judge may give, since a task would wait while they are away; a verdict as a record of its own, a third thing to read beside its comment and move;
 telling the judge under the kind `moved`, which tells of every move of a task one owns and so is off by default.
-Spec: [rest.md](../specs/rest.md), "`POST .../tasks/<id or number>/verdict`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
+Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`POST .../tasks/<id or number>/verdict`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0253: A member's tasks are those they work on or review, by one rule on every page
 
@@ -65,7 +65,7 @@ How a calendar draws a task shown for its review is ADR-0274.
 Why: on pages that know a task's workers alone a member who mostly reviews narrows the board to themselves and sees nothing, and one with verdicts waiting reads as idle.
 Rejected: a filter of its own for reviewers, two fields to say whose tasks; the owner pictured as the judge of every task that names nobody, whose picture most rows would carry twice; the judge on a board's card, a second row of pictures for what the column and the row say; what is reviewed later answered to the command, which an agent would pay for at every start;
 an owner's task that names no reviewer counted as theirs to review before it is up, which is every task they wrote.
-Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [rest.md](../specs/rest.md), "`GET /api/v1/work`" and "`GET /api/v1/people/<id>/work`".
+Spec: [package.md](../architecture/package.md), "The package and custom consoles"; [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET /api/v1/work`"; [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/v1/people/<id>/work`".
 
 ## ADR-0255: A person is asked about a task with no run, and a verdict is held to no answer
 
@@ -76,4 +76,4 @@ A verdict is held to no answer: it goes through while a decision about the task 
 Why: whoever judges a task has no run on it, and a run of their own would move it; a comment with the question and a change of reviewer carries no options, takes the reviewer off the task and wakes nobody when the answer comes.
 Rejected: refusing a verdict while a decision about the task waits, since a decision is never withdrawn and whoever is asked often answers by judging; a state between review and done, one more in every board, list, filter and plugin for what the count of waiting decisions says; holding the question to the task's judge, since a stand-in could give the verdict and not ask about it;
 a run of the judge's own for a review, since a run is work with an end that moves its task; the command asking from the asker's own open run on the task it names, since a run that waits unasked is a surprise.
-Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/decisions`" and "`POST .../tasks/<id or number>/verdict`"; [cli.md](../specs/cli.md), "Commands for working a task".
+Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<key>/decisions`"; [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`POST .../tasks/<id or number>/verdict`"; [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "Commands for working a task".

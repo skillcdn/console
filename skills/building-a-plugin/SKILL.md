@@ -46,9 +46,10 @@ This skill repeats none of them; where it and the specification differ, the spec
 ## Where to read
 
 1. The specification, a part as you come to what it says; every name this skill uses is defined in its [words](/docs/specs/plugins.md#words).
-   For the design: [the capabilities](/docs/specs/plugins.md#capabilities), [roles and grants](/docs/specs/plugins.md#roles-and-grants), [settings](/docs/specs/plugins.md#settings), [records](/docs/specs/plugins.md#records) or [SQL](/docs/specs/plugins.md#sql), [the board](/docs/specs/plugins.md#the-board), [events, hooks and jobs](/docs/specs/plugins.md#events-hooks-and-jobs).
-   For the source: [the package](/docs/specs/plugins.md#the-package), [the manifest](/docs/specs/plugins.md#the-manifest), [the server module](/docs/specs/plugins.md#the-server-module), [the context](/docs/specs/plugins.md#the-context), then [pages](/docs/specs/plugins.md#pages) when the plugin has any.
-   Before the check: [the security model](/docs/specs/plugins.md#security-model), [limits and refusals](/docs/specs/plugins.md#limits-and-refusals) and [authoring](/docs/specs/plugins.md#authoring).
+   For the design: [the capabilities](/docs/specs/plugins/capabilities.md), [roles and grants](/docs/specs/plugins/roles-and-settings.md#roles-and-grants), [settings](/docs/specs/plugins/roles-and-settings.md#settings),
+   [records](/docs/specs/plugins/records-and-sql.md#records) or [SQL](/docs/specs/plugins/records-and-sql.md#sql), [the board](/docs/specs/plugins/board.md), [events, hooks and jobs](/docs/specs/plugins/events-hooks-and-jobs.md).
+   For the source: [the package](/docs/specs/plugins/authoring.md#the-package), [the manifest](/docs/specs/plugins/manifest.md), [the server module](/docs/specs/plugins/server-module.md), [the context](/docs/specs/plugins/context.md), then [pages](/docs/specs/plugins/tabs-widgets-and-look.md) when the plugin has any.
+   Before the check: [the security model](/docs/specs/plugins/security-and-limits.md#security-model), [limits and refusals](/docs/specs/plugins/security-and-limits.md#limits-and-refusals) and [authoring](/docs/specs/plugins/authoring.md).
 2. The plugin `console-plugin init` writes (phase 2), each file saying what it is for: the smallest complete plugin, and `examples/plugin-hello` of the console's repository is the same plugin built.
 3. The package's README, "A plugin": the shape of `definePlugin` and its definers, `connect()` of the web bundle, `createTestContext` of the tests and the two commands, in a page.
 4. [deploy/README.md, "Plugins in the image"](/deploy/README.md#plugins-in-the-image): how a deployment installs the plugin, and what `storage:sql`, an `outbound` host or files ask of it, which the hand-over of phase 5 names.

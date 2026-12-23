@@ -18,10 +18,11 @@ import { type Actor, recordEvent } from "./events.js";
 import { forgetMessengerAccounts, holdMessengerAccounts } from "./messenger-accounts.js";
 import type { PersonRecord } from "./people.js";
 
-// What the console keeps of its plugins (docs/specs/plugins.md, "Lifecycle", "Roles and grants",
-// "Settings"): the installs an administrator enabled, the grants of their roles, and their
-// secrets, sealed. Every change is one transaction with the event that records it, in the board
-// project's feed where the plugin has one, the plugin's key on every event.
+// What the console keeps of its plugins (docs/specs/plugins/host-and-lifecycle.md, "Lifecycle" and
+// docs/specs/plugins/roles-and-settings.md, "Roles and grants" and "Settings"): the installs an
+// administrator enabled, the grants of their roles, and their secrets, sealed. Every change is one
+// transaction with the event that records it, in the board project's feed where the plugin has one,
+// the plugin's key on every event.
 
 export type PluginInstallState = "enabled" | "disabled" | "needs_consent";
 

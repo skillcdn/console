@@ -1,9 +1,9 @@
-// The record store (ADR-0051, docs/specs/plugins.md, "Records"): where a plugin's data lives
-// when it keeps records. The console holds the rows, checks the collection's rules (the indexed
-// fields `where` and `order` may name, the project, the owner), bounds the plugin to its quotas,
-// keeps a version per write where the collection asks, and reads for a person by their roles.
-// The data itself is checked against the collection's schema in the plugin's thread, before it
-// gets here.
+// The record store (ADR-0051, docs/specs/plugins/records-and-sql.md, "Records"): where a plugin's
+// data lives when it keeps records. The console holds the rows, checks the collection's rules (the
+// indexed fields `where` and `order` may name, the project, the owner), bounds the plugin to its
+// quotas, keeps a version per write where the collection asks, and reads for a person by their
+// roles. The data itself is checked against the collection's schema in the plugin's thread, before
+// it gets here.
 import {
   type CollectionDescription,
   type LinkTarget,
@@ -1145,11 +1145,12 @@ export class RecordStore {
   }
 
   /**
-   * Removes the records of a collection that are past its retention (docs/specs/plugins.md,
-   * "Records"): older than `days` by the record's own moment, or by a day or an instant an indexed
-   * field holds as ISO 8601 text, compared as text, which the shape sorts right and a malformed
-   * value cannot break; what does not look like one is kept. Their versions, links and files go
-   * with them. Nothing where the collection has no retention.
+   * Removes the records of a collection that are past its retention
+   * (docs/specs/plugins/records-and-sql.md, "Records"): older than `days` by the record's own
+   * moment, or by a day or an instant an indexed field holds as ISO 8601 text, compared as text,
+   * which the shape sorts right and a malformed value cannot break; what does not look like one is
+   * kept. Their versions, links and files go with them. Nothing where the collection has no
+   * retention.
    *
    * A step at a time, in the order the records were made (their ids are UUIDv7, which the
    * collection's index keeps in order): a step looks at the next `batch` records and removes those

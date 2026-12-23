@@ -104,13 +104,13 @@ import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
 import type { RecordStore } from "./records.js";
 
-// The board as a plugin reaches it (ADR-0052, docs/specs/plugins.md, "The board" and "The
-// context"): `ctx.console`, decided by the capabilities consented to and by the console's own
-// policy. A person's call reads what the person may see and acts as them; a call a plugin makes
-// for a person, the same, as a member whatever the person administers (ADR-0072); a console
-// caller, a job or a hook, and a plugin calling as itself act as the administrator who enabled the
-// plugin, within the plugin's projects. What the plugin makes is marked as its, and it changes its
-// own items alone.
+// The board as a plugin reaches it (ADR-0052, docs/specs/plugins/board.md, "The board" and
+// docs/specs/plugins/context.md, "The context"): `ctx.console`, decided by the capabilities
+// consented to and by the console's own policy. A person's call reads what the person may see and
+// acts as them; a call a plugin makes for a person, the same, as a member whatever the person
+// administers (ADR-0072); a console caller, a job or a hook, and a plugin calling as itself act as
+// the administrator who enabled the plugin, within the plugin's projects. What the plugin makes is
+// marked as its, and it changes its own items alone.
 
 /** How many items one read answers at most: a page of the board's own size. */
 const READ_LIMIT = PLUGIN_LIST_LIMIT;

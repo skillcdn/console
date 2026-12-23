@@ -54,7 +54,10 @@ export function ownPage(url: string): string | undefined {
   return `${PARTS_PATH}.html${at < 0 ? "" : url.slice(at)}`;
 }
 
-/** Where a plugin's frame reads the console's stylesheet (docs/specs/plugins.md, "The frame"). */
+/**
+ * Where a plugin's frame reads the console's stylesheet (docs/specs/plugins/the-frame.md, "The
+ * frame").
+ */
 export const FRAME_STYLESHEET_PATH = "/api/v1/plugin-runtime/console.css";
 
 /**

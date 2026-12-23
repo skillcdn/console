@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { namesWithhold, validateWithhold, withholdAnswer } from "./withhold.js";
 
-// What a plugin names of an answer to withhold (docs/specs/plugins.md, "The context", `ctx.fetch`;
-// ADR-0264): the paths as they are read at the edge, and an answer as withholding leaves it.
+// What a plugin names of an answer to withhold
+// (docs/specs/plugins/outbound-requests-and-secrets.md, "Outbound requests and secrets",
+// `ctx.fetch`; ADR-0264): the paths as they are read at the edge, and an answer as withholding
+// leaves it.
 
 const encode = (value: unknown) =>
   new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));

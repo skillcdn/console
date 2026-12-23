@@ -1,8 +1,8 @@
-// A plugin for the tests of the command and the routes (docs/specs/plugins.md, "The command"):
-// arguments of every kind, parsed from the words the console is sent; a command that waits for a
-// decision; what the caller is; a query that answers a file; an endpoint for a person and one for
-// a webhook, which verifies the signature with a secret it never sees. Written as the plain
-// object definePlugin yields, so that it needs nothing bundled.
+// A plugin for the tests of the command and the routes (docs/specs/plugins/rest-and-command.md,
+// "The command"): arguments of every kind, parsed from the words the console is sent; a command
+// that waits for a decision; what the caller is; a query that answers a file; an endpoint for a
+// person and one for a webhook, which verifies the signature with a secret it never sees. Written
+// as the plain object definePlugin yields, so that it needs nothing bundled.
 const argument = (type, extra = {}) => ({ type, optional: false, positional: false, ...extra });
 
 const command = (about, args, run, roles = null) => ({ kind: "command", about, args, roles, run });

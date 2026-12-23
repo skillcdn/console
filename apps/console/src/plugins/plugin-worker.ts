@@ -1,7 +1,7 @@
-// The thread a plugin runs in (docs/specs/plugins.md, "The host"): hardened, then the server
-// module imported and described, then calls run as the host sends them, every call on `ctx` a
-// message to the host and on to the parent. Nothing of the console is reachable from here: no
-// database, no configuration, an empty environment, and the network refused at the module
+// The thread a plugin runs in (docs/specs/plugins/host-and-lifecycle.md, "The host"): hardened,
+// then the server module imported and described, then calls run as the host sends them, every call
+// on `ctx` a message to the host and on to the parent. Nothing of the console is reachable from
+// here: no database, no configuration, an empty environment, and the network refused at the module
 // system. Compiled to dist/plugins/plugin-worker.js and started by the host alone.
 import * as moduleApi from "node:module";
 import { pathToFileURL } from "node:url";

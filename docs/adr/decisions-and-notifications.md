@@ -14,7 +14,7 @@ A member's decisions are read as lists of their own, what waits for them, what t
 Why: a decision nobody feels addressed by waits for everyone; an approval that is any of several people's must reach whoever is in; a question that reached the wrong person is otherwise raised again, and the first waits for good.
 Rejected: a decision addressed to a role or a project's owners, whose it is being nobody's again; only its decider answering, which stops a colleague who knows while the decider is away; a decision answered only when everyone has, a vote the raiser builds from a decision for each person; a reason required to hand one on, a field more for what the task's discussion holds;
 handing on kept to the decider, the raiser or an owner, where whoever is trusted to answer is trusted to say who should.
-Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/decisions`", "`PUT /api/v1/projects/<key>/decisions/<id>/deciders`" and "`GET /api/v1/decisions?open=&raised=&limit=&offset=`".
+Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<key>/decisions`", "`PUT /api/v1/projects/<key>/decisions/<id>/deciders`" and "`GET /api/v1/decisions?open=&raised=&limit=&offset=`".
 
 ## ADR-0068, ADR-0077: A decision reaches whom it is for: a person's own within its project, a plugin's past it
 
@@ -25,7 +25,7 @@ A decision has an address of its own outside any project, its files under it, an
 A plugin's role may follow the reporting line, read from the directory on every call and granted by nobody.
 Why: a plugin names who decides from the directory and not from its private board project; taking a person out of a private project is how it is closed to them, and permissions fail closed.
 Rejected: listing the managers in the plugin's project, which shows every request to all of them; a person's decision addressed to someone who may not work in its project, since the project's own decisions stay the project's.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/decisions/<id>?wait=` and `POST /api/v1/decisions/<id>/answer`"; [plugins.md](../specs/plugins.md), "The board" and "Roles and grants".
+Spec: [rest/decisions.md](../specs/rest/decisions.md), "`GET /api/v1/decisions/<id>?wait=` and `POST /api/v1/decisions/<id>/answer`"; [plugins/board.md](../specs/plugins/board.md), "The board"; [plugins/roles-and-settings.md](../specs/plugins/roles-and-settings.md), "Roles and grants".
 
 ## ADR-0055: A decision carries the files put on it when it is raised
 
@@ -35,7 +35,7 @@ No file is added to a decision afterwards, though its context and its outcome ma
 Why: what a person chooses between is often a picture, and a picture in a comment beside the decision is where the person answering does not look.
 Rejected: files uploaded before the decision that names them, which leaves files nothing refers to; a decision's files as a comment of its task, since whoever answers reads the decision and a decision about no task has no thread; files added afterwards, since the record of what was asked must stay what was asked.
 Open: whether an answer carries files of its own, and whether a plugin raises a decision with files.
-Spec: [rest.md](../specs/rest.md), "`POST /api/v1/projects/<key>/decisions`" and "`GET /api/v1/decisions/<id>/files/<file id>`".
+Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<key>/decisions`" and "`GET /api/v1/decisions/<id>/files/<file id>`".
 
 ## ADR-0157: The console decides who is told of what happens on the board, and keeps the record
 
@@ -47,7 +47,7 @@ A notification is its member's alone, read in the console: an agent account is s
 Why: who is concerned by what happened is read from the board, and carriers that each work it out by their own rules tell a member twice.
 Rejected: a notification as an event of the feed, which puts each member's list where a project's members read it; a list of everything that concerns a member whatever they chose, which is the feed read by a filter; a page of its own for the list, which takes a member from where they are for a moment's look; a press to mark each one read, where opening the list says they were seen.
 Open: a mention of a member in a comment; a supervisor choosing what an agent account is told of.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/notifications?unread=&limit=&offset=` and `POST /api/v1/notifications/read`" and "`GET` and `PUT /api/v1/notifications/settings`".
+Spec: [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET /api/v1/notifications?unread=&limit=&offset=` and `POST /api/v1/notifications/read`" and "`GET` and `PUT /api/v1/notifications/settings`".
 
 ## ADR-0071, ADR-0165: The console sends nothing out of itself: a plugin carries what it told, and no more
 
@@ -59,7 +59,7 @@ Which of it a plugin sends, and how, is its own setting, offered and kept by it:
 Under the same capability a plugin reads what a member chose to be told of, in that member's own call alone, and never writes it.
 Why: the words in a person's language, the thread a message belongs to and the button that answers are a messenger's to know; a console and a plugin that both send reach one person twice, by different rules.
 Rejected: a plugin handed no event of a kind a member turned off, which silences what it does besides carrying; a row for each carrier in the console's settings, a plugin's setting kept where the plugin is not; a kind that is sent on and not listed, on no record a member reads; any member's settings read by id, which no page or command needs.
-Spec: [plugins.md](../specs/plugins.md), "Capabilities"; [rest.md](../specs/rest.md), "`GET` and `PUT /api/v1/notifications/settings`".
+Spec: [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities"; [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET` and `PUT /api/v1/notifications/settings`".
 
 ## ADR-0214, ADR-0228, ADR-0234: A signal wakes or waits, said by whoever raises it: what asks wakes, and news waits
 

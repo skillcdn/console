@@ -1,7 +1,7 @@
-// The hardening of a thread that runs plugin code (docs/specs/plugins.md, "The host"): the
-// built-ins the host refuses, the globals it removes, and a scan of a bundle's text for the same,
-// so that `console-plugin check` says before the host does. Defence in depth: the permission model
-// of the host process is the first line; this is the second.
+// The hardening of a thread that runs plugin code (docs/specs/plugins/host-and-lifecycle.md, "The
+// host"): the built-ins the host refuses, the globals it removes, and a scan of a bundle's text for
+// the same, so that `console-plugin check` says before the host does. Defence in depth: the
+// permission model of the host process is the first line; this is the second.
 
 /** The built-in modules a plugin's thread may not load, with or without the `node:` prefix. */
 export const FORBIDDEN_BUILTINS: readonly string[] = [

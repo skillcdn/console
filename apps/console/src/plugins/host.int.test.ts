@@ -42,9 +42,10 @@ function sparse(length: number): unknown[] {
   return value;
 }
 
-// The host against a plugin that tries everything the ceiling refuses (docs/specs/plugins.md,
-// "Security model"): each attempt is stopped, and the console answers on. Needs the compiled
-// host (dist/plugins/plugin-host.js) and the example plugin built by its workspace.
+// The host against a plugin that tries everything the ceiling refuses
+// (docs/specs/plugins/security-and-limits.md, "Security model"): each attempt is stopped, and the
+// console answers on. Needs the compiled host (dist/plugins/plugin-host.js) and the example plugin
+// built by its workspace.
 
 let root: string;
 let host: PluginHost;

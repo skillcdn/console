@@ -20,7 +20,7 @@ A job of a kind the pack has skills for begins with its skill, the one the task 
 The rules say so, a take names the read first of what to do next and reads nothing of the pack itself, and a desk names it for a job that comes with no task; the read is made once in a conversation, and what was found is handed on with the job.
 Why: an agent that reads a pack through the console is otherwise never told what the pack is for, so it searches only where it expects a skill; a job that comes in a message is under no take, and a subagent reads neither the conversation nor the rules.
 Rejected: a search before every job, by an agent that learns that the search finds nothing; the kinds in a session's first words or in the desk, which every session pays for; a search run by the take, or by the runner on a wake, which names a skill for every job that has none; a hook of one agent product, since a desk is read by whichever product runs there.
-Spec: [cli.md](../specs/cli.md), "What an agent is told"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
+Spec: [cli/what-an-agent-is-told.md](../specs/cli/what-an-agent-is-told.md), "What an agent is told"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0178, ADR-0195: A note on a skill is a record of the console's own, which waits for whoever keeps the pack
 
@@ -32,7 +32,7 @@ The keeper or an administrator closes a note once, with what became of it, and i
 Why: whoever works with a skill finds what it lacks, and a finding said in a conversation is read by no later session; a pack may be public, and a finding is of someone's work.
 Rejected: a task or a comment for every note, since a member of one project cannot write in another's; an issue at the pack's git host, which publishes what a run showed; a wake for each note, a turn paid each time; a record on each run of the skills it loaded, to ask about at its end, where the load already has its reader's eye.
 Open: telling a person who keeps the pack that notes wait.
-Spec: [rest.md](../specs/rest.md), "The notes on the pack"; [operating-model.md](../architecture/operating-model.md), "The operating model".
+Spec: [rest/pack.md](../specs/rest/pack.md), "The notes on the pack"; [operating-model.md](../architecture/operating-model.md), "The operating model".
 
 ## ADR-0262: A keeper keeps the skills as a memory is kept, within floors, and is woken while a note is open
 

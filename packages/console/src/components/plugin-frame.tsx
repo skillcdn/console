@@ -24,9 +24,9 @@ import { pluginEventsReaderOf } from "./plugin-events.js";
 import { cx, Spinner } from "./ui.js";
 import { weekStartOf } from "./workspace.js";
 
-// A plugin's page or widget on the console's page (ADR-0054, docs/specs/plugins.md, "Pages"):
-// a sandboxed frame whose document the console serves, and the console's side of the bridge.
-// The frame speaks over postMessage alone; this component accepts the frame's window alone,
+// A plugin's page or widget on the console's page (ADR-0054, docs/specs/plugins/the-frame.md, "The
+// frame"): a sandboxed frame whose document the console serves, and the console's side of the
+// bridge. The frame speaks over postMessage alone; this component accepts the frame's window alone,
 // performs every call under the plugin's own routes with the person's session, and refuses the
 // rest before any request. Nothing the frame says is rendered as HTML.
 

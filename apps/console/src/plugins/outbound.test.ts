@@ -15,11 +15,12 @@ import {
   type SecretAccess,
 } from "./outbound.js";
 
-// A plugin's outbound request with the wire answered from here (docs/specs/plugins.md, "The
-// context", `ctx.fetch`; ADR-0070): the methods it may use, what a plugin reads of an answer to a
-// request the console put a secret into or was to seal one out of, and the hosts a secret is
-// sealed from; and the wire itself, against a server of the test's own. What a server sends back
-// of the request never hands the plugin a secret.
+// A plugin's outbound request with the wire answered from here
+// (docs/specs/plugins/outbound-requests-and-secrets.md, "Outbound requests and secrets",
+// `ctx.fetch`; ADR-0070): the methods it may use, what a plugin reads of an answer to a request the
+// console put a secret into or was to seal one out of, and the hosts a secret is sealed from; and
+// the wire itself, against a server of the test's own. What a server sends back of the request
+// never hands the plugin a secret.
 
 type Sent = Parameters<OutboundSend>[0];
 

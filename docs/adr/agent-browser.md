@@ -13,7 +13,7 @@ The program is installed on the machine, neither carried by the package nor fetc
 Why: the product's own browser tool needs an extension and a sign-in that a setup cannot see, a person for each agent to make them in a window, and a screen, which a server has not.
 Rejected: starting the program through the registry's runner at every session, which fetches whatever was published last and needs the network; carrying it as a dependency, which every console built from the package would install; writing the server into the product's settings, which are its operator's and the agent's;
 no browser where the file names none, by which an account goes without one until its desk is changed by hand.
-Spec: [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [cli.md](../specs/cli.md), "Setting a machine up".
+Spec: [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [cli/setting-a-machine-up.md](../specs/cli/setting-a-machine-up.md), "Setting a machine up".
 
 ## ADR-0207, ADR-0254, ADR-0258: A secret goes between the store and a page through a relay, and is in nothing the agent reads
 
@@ -72,7 +72,7 @@ The `codex` and the `acp` driver hand their product the relay before the agent's
 The account's own configuration of its product is asked of the product where it answers, and never written; a browser's server seen there besides is off for that session, and its record says so.
 Why: a server of one run belongs to the run, the account's configuration is its own, and one browser holds the agent's profile at a time.
 Rejected: words on the product's command line, which its maker marks as leaving; writing the relay into the account's configuration; a second browser's server left running beside the runner's; reading an agent's own files where its protocol says nothing of them.
-Spec: [runner/the-driver.md](../specs/runner/the-driver.md), "The `codex` driver" and "The `acp` driver".
+Spec: [runner/the-codex-driver.md](../specs/runner/the-codex-driver.md), "Codex and the agent's browser"; [runner/the-acp-driver.md](../specs/runner/the-acp-driver.md), "An agent over `acp` and the browser".
 
 ## ADR-0283, ADR-0288: On a Mac the agent's browser has a home of its own and downloads into the desk
 

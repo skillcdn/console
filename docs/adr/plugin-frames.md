@@ -13,7 +13,7 @@ It speaks with the console's page over an allow-listed bridge, each accepting th
 The console draws the tabs and the addresses from the manifest and hands the frame its look; a widget is such a frame, and a plugin's settings are the console's own pages, with no plugin code on them.
 Why: code in the console's own document runs as the person, with their session on every route, an open door beside a server side bounded by capabilities (ADR-0050).
 Rejected: pages composed into the console's build, the person's whole authority and a build per deployment; a second origin for frames, a hostname per deployment; a frame on the console's own origin, where the cookie travels.
-Spec: [plugins.md](../specs/plugins.md), "The frame", "The bridge", "Tabs, sub-tabs and addresses", "The look" and "The settings pages".
+Spec: [plugins/the-frame.md](../specs/plugins/the-frame.md), "The frame"; [plugins/the-bridge.md](../specs/plugins/the-bridge.md), "The bridge"; [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "Tabs, sub-tabs and addresses" and "The look"; [plugins/roles-and-settings.md](../specs/plugins/roles-and-settings.md), "The settings pages".
 
 ## ADR-0064, ADR-0066: A frame holds no WebRTC unless its plugin holds the capability, and one file says how
 
@@ -24,7 +24,7 @@ Where it is optional, and so may be withdrawn while the version stays, the plugi
 Why: `connect-src` does not govern WebRTC and no browser honours a directive for it, so a frame could reach any server from the person's browser with what it was shown; it goes to any address a page names, which consent to one host cannot say; and how a frame is held will change, which no consent should.
 Rejected: a nonce, a secret the browser's violation report gives away; a second policy or `strict-dynamic`, under which WebKit lets `import()` reach any host; any `outbound:<host>` lifting it, consent to one host turned into consent to every address; a family such as `frame:webrtc`, which names where it is enforced;
 a second address of the scripts so that they cache, which moves the state into the frame's document, its policy and the route.
-Spec: [plugins.md](../specs/plugins.md), "Security model", "Capabilities" and "The frame".
+Spec: [plugins/security-and-limits.md](../specs/plugins/security-and-limits.md), "Security model"; [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities"; [plugins/the-frame.md](../specs/plugins/the-frame.md), "The frame".
 
 ## ADR-0067, ADR-0078: A frame opens its links itself, in a new tab, and the browser holds it to a press in it
 
@@ -33,7 +33,7 @@ The browser holds the frame to a press in it, one window a press, and the consol
 A link takes no confirmation and no capability, and a path of the console's stays `navigate`'s.
 Why: a link in a plugin's page opens as a link does anywhere, and a page could already send what it is shown to any address the person follows; a browser keeps a press for the whole page, so the console's page cannot tell a press in a frame from a frame that acts as if there were one, while the browser counts a press in a frame for that frame and the pages above it alone.
 Rejected: the console's page opening the address for a frame, since it tells a press in the frame neither by the focus, which a frame may take itself, nor by refusing a while after its own presses, which refuses a person's press in the frame; a confirmation before every link, which makes a link a dialog; a capability, which an administrator would consent to for every plugin that shows a link.
-Spec: [plugins.md](../specs/plugins.md), "The frame" and "The bridge".
+Spec: [plugins/the-frame.md](../specs/plugins/the-frame.md), "The frame"; [plugins/the-bridge.md](../specs/plugins/the-bridge.md), "The bridge".
 
 ## ADR-0063: A frame reads a person's picture by the person, and a plugin reads who was granted a role
 
@@ -42,7 +42,7 @@ It is open as the people are: to a person in a role of a plugin that holds `peop
 A plugin reads who was granted a role of its own, under the same capabilities, and an administrator, who holds every role, is not listed for that alone.
 Why: a frame has no network and no session, and one that could name an address could make the console ask a host of its choosing, and so carry out whatever it put in the address; a plugin that cannot ask who holds a role keeps a second list of those people in its settings.
 Rejected: opening the frame's `img-src` to the console's pictures route, which no session reaches from an opaque origin and whose address would be the frame's to choose; opening it to the git hosts, where a viewer's address reaches the host; listing administrators among the holders, so that every decision of a plugin would reach every administrator.
-Spec: [plugins.md](../specs/plugins.md), "REST", "The bridge", "Capabilities" and "Roles and grants".
+Spec: [plugins/rest-and-command.md](../specs/plugins/rest-and-command.md), "REST"; [plugins/the-bridge.md](../specs/plugins/the-bridge.md), "The bridge"; [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities"; [plugins/roles-and-settings.md](../specs/plugins/roles-and-settings.md), "Roles and grants".
 
 ## ADR-0059, ADR-0062: A widget comes in the sizes it declares, one of them a phone's, and its frame is told its size
 
@@ -53,4 +53,4 @@ Which widgets stand where is the person's to arrange (ADR-0061).
 Why: the person at the page knows what they want to see and the plugin knows which layouts it can draw; a frame cannot lay itself out for every width, and a widget laid out for more cells than it is given has no way to know.
 Rejected: free resizing, which a frame cannot follow and under which the grid would not hold; a widget that scrolls sideways on a phone, in a page that scrolls the other way; hiding what does not fit, a widget the person added gone from the phone with nothing to say why; telling the frame the columns alone, so that every plugin writes the same narrow layout under a name that says otherwise.
 Open: widgets on a project's pages, which wait for the need.
-Spec: [plugins.md](../specs/plugins.md), "Widgets", "The manifest" and "The bridge".
+Spec: [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "Widgets"; [plugins/manifest.md](../specs/plugins/manifest.md), "The manifest"; [plugins/the-bridge.md](../specs/plugins/the-bridge.md), "The bridge".

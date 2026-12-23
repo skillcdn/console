@@ -1,9 +1,10 @@
-// The routes of how who is in is read (docs/specs/rest.md, `GET /api/v1/workspace/directory`; ADR-0242,
-// ADR-0243): an administrator reads how the organization at the git host and the Workspace's
-// directory at Google were last read, reads them again now, connects the Workspace's directory
-// through Google's page and lets it go. Connecting is a navigation of a person's browser, begun
-// on the console's own pages, and comes back to the address registered for signing in, which
-// this module answers before the sign-in does when the answer is its own.
+// The routes of how who is in is read (docs/specs/rest/workspace.md, `GET
+// /api/v1/workspace/directory`; ADR-0242, ADR-0243): an administrator reads how the organization at
+// the git host and the Workspace's directory at Google were last read, reads them again now,
+// connects the Workspace's directory through Google's page and lets it go. Connecting is a
+// navigation of a person's browser, begun on the console's own pages, and comes back to the address
+// registered for signing in, which this module answers before the sign-in does when the answer is
+// its own.
 
 import { AUTH_ROUTES, REST_ROUTES, type RestMemberDirectories } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";

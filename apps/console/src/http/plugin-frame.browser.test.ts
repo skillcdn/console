@@ -15,13 +15,13 @@ import {
 } from "../testing/browser-console.js";
 import { CALL_PLUGIN_DIR } from "../testing/plugins.js";
 
-// A plugin's pages as a real browser has them (ADR-0054, docs/specs/plugins.md, "The frame" and
-// "The bridge"): what plugin-frame.int.test.ts proves of the headers, the browser is seen to
-// enforce. The example plugin's page and widget work through the bridge alone, and from inside
-// the frame nothing else gets through: no request, no cookie, no reach into the console's page,
-// no call the bridge does not know. Needs PostgreSQL, the build, and the Chromium of Playwright
-// (`pnpm --filter @skillcdn/console-app exec playwright install chromium`); `pnpm test:browser`,
-// apart from `pnpm check`.
+// A plugin's pages as a real browser has them (ADR-0054, docs/specs/plugins/the-frame.md, "The
+// frame" and docs/specs/plugins/the-bridge.md, "The bridge"): what plugin-frame.int.test.ts proves
+// of the headers, the browser is seen to enforce. The example plugin's page and widget work through
+// the bridge alone, and from inside the frame nothing else gets through: no request, no cookie, no
+// reach into the console's page, no call the bridge does not know. Needs PostgreSQL, the build, and
+// the Chromium of Playwright (`pnpm --filter @skillcdn/console-app exec playwright install
+// chromium`); `pnpm test:browser`, apart from `pnpm check`.
 
 let console_: BrowserConsole;
 let browser: Browser;

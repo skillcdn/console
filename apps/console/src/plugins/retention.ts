@@ -2,9 +2,9 @@ import type { CollectionDescription } from "@skillcdn/console/plugin";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 
-// The retention of the plugins' collections (docs/specs/plugins.md, "Records"): on a schedule,
-// every enabled plugin's records past the days its collection keeps them are removed, with
-// their versions, links and files. Runs in the worker role, or in the api role when it carries
+// The retention of the plugins' collections (docs/specs/plugins/records-and-sql.md, "Records"): on
+// a schedule, every enabled plugin's records past the days its collection keeps them are removed,
+// with their versions, links and files. Runs in the worker role, or in the api role when it carries
 // the worker; every process may run it, since removing twice removes once. A pass has a minute,
 // each collection is swept apart from the others, and what a pass leaves is the next one's.
 

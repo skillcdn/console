@@ -1,7 +1,7 @@
-// `console-plugin check` (docs/specs/plugins.md, "Authoring"): reads a plugin's package as the
-// console would and names everything a console, or a store, would refuse it for: the manifest,
-// the package's own manifest, the server module under the host's hardening and against the
-// manifest, the web bundle's self-containment and its classes, held to the console's parts, the
+// `console-plugin check` (docs/specs/plugins/authoring.md, "Authoring"): reads a plugin's package
+// as the console would and names everything a console, or a store, would refuse it for: the
+// manifest, the package's own manifest, the server module under the host's hardening and against
+// the manifest, the web bundle's self-containment and its classes, held to the console's parts, the
 // skills, the migrations.
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, posix, relative, sep } from "node:path";

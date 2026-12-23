@@ -1,7 +1,7 @@
-// The arguments of a plugin's commands and queries (docs/specs/plugins.md, "The server module"):
-// each defined once, as data the console parses command lines against, writes help from and draws
-// forms from, and as a type the command's `run` receives. A definer yields a plain object; what
-// crosses from the plugin's thread to the console is exactly that object.
+// The arguments of a plugin's commands and queries (docs/specs/plugins/server-module.md, "The
+// server module"): each defined once, as data the console parses command lines against, writes help
+// from and draws forms from, and as a type the command's `run` receives. A definer yields a plain
+// object; what crosses from the plugin's thread to the console is exactly that object.
 import { PluginDefinitionError } from "./definition-error.js";
 import { MAX_PLUGIN_ABOUT_LENGTH, MAX_PLUGIN_OPTIONS } from "./limits.js";
 import { isCalendarDay, PLUGIN_KEY_PATTERN } from "./manifest.js";
@@ -435,11 +435,11 @@ export type ParsedArgv =
 
 /**
  * The words of a command line as the arguments of a command or a query, by its definitions
- * (docs/specs/plugins.md, "The command"): the positional arguments in declaration order, one word
- * each, among the flags, `--name value` or `--name=value`; a boolean flag alone means true; a
- * list is a flag given again, or commas between its items; `--` ends the flags. An argument of
- * type `file` takes the handles of the files the command uploaded, one each in declaration
- * order, where none is named. The values are then checked with `argsProblem`.
+ * (docs/specs/plugins/rest-and-command.md, "The command"): the positional arguments in declaration
+ * order, one word each, among the flags, `--name value` or `--name=value`; a boolean flag alone
+ * means true; a list is a flag given again, or commas between its items; `--` ends the flags. An
+ * argument of type `file` takes the handles of the files the command uploaded, one each in
+ * declaration order, where none is named. The values are then checked with `argsProblem`.
  */
 export function parseArgv(
   definitions: Readonly<Record<string, ArgDescription>>,

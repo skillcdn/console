@@ -2,7 +2,8 @@
 
 - Status: **Built** on both sides but for what a section says comes later; written before the runner was, and corrected where building it showed otherwise ([ADR-0085](../adr/agent-sessions.md), [ADR-0086](../adr/transcript-and-usage.md)).
   The `claude` driver was written from the product's documentation and then run against the binary, 2.1.321 first, which corrected it; a version is listed as tried once the driver was run against it.
-- Where things live: the runner, its modules and their registries in `packages/console/src/runner/` (`console runner`, and `@skillcdn/console/runner` for whoever builds on them); what passes between it and the console in `@skillcdn/console/api` (the schemas) and [rest.md](rest.md#agent-accounts) (the routes); the console's side in `apps/console/src/http/` and `apps/console/src/db/queries/`.
+- Where things live: the runner, its modules and their registries in `packages/console/src/runner/` (`console runner`, and `@skillcdn/console/runner` for whoever builds on them);
+  what passes between it and the console in `@skillcdn/console/api` (the schemas) and [rest/agent-accounts.md](rest/agent-accounts.md) (the routes); the console's side in `apps/console/src/http/` and `apps/console/src/db/queries/`.
 
 The runner is the program on an agent account's machine that keeps its agent going with nobody at the screen.
 It runs in the agent's own OS account, signed in as the account ([ADR-0084](../adr/agent-accounts.md)): the command's session is its only credential to the console.
@@ -21,15 +22,25 @@ The specification is a page a subject, under [`runner/`](runner/), each read whe
 | [The board's wakes](runner/the-boards-wakes.md) | What on the board wakes an agent account and what only waits, what a wake says of a task, a decision and a comment, the briefings of a day and a week, a run the console ended, the keeper's round of the pack |
 | [An account's own wakes](runner/an-accounts-own-wakes.md) | `console agent wake me` as the console and the runner carry it out: the moment, the key, the bounds |
 | [An account's own reset](runner/an-accounts-own-reset.md) | `console agent reset me`: when the new conversation begins and what the agent is told first |
-| [A session's life](runner/a-sessions-life.md) | What ends a session once no turn is under way, a model or an effort chosen for a product that takes them when it starts, the account's own reset, an update of the command and a `runner.json` that changed, waits for the sub-agents at work in the background of the session too, as many as its driver last said there are ([`background`](runner/the-driver.md)). |
+| [A session's life](runner/a-sessions-life.md) | When a session begins and ends, what `stop`, `restart`, `reset` and `set` do, sub-agents left at work, an agent that cannot go on and its cool-down, a product version not tried, what is kept between restarts (`work/runner-state.json`) |
+| [A usage limit](runner/a-usage-limit.md) | The product's allowance is used up: how the agent stands, what is kept, when and with which words it is brought back; the word at 80% and 90% of a window |
+| [Updates of the command and of the product](runner/updates.md) | A newer `console`: taken, installed, refused as too old (`client.outdated`), told to the agent; what the changelog asks of an account (`Agent accounts:`); the product kept current |
+| [What the runner watches: the sign-in, the machine, the chat](runner/sign-in-machine-and-chat.md) | The end of the product's sign-in, said days ahead; what the machine and the OS account use (`load`), a process that passed a day; writing at a team's chat |
 | [The transcript](runner/the-transcript.md) | What the runner reports of a session (`kind`, `text`, `data`, `files`), what is taken out before it leaves the machine, sending while the console is away, months put away, sealing an event |
 | [The desk](runner/the-desk.md) | The files of an agent account's desk and what its `AGENTS.md` says and why, `records/`, `web/` and `work/`, its git and the autosave, and a person's desk |
 | [`runner.json`](runner/runner-json.md) | Every key of the file and its default: `driver`, `conversation`, `secrets`, `permissions`, `autosave`, `browser`, `wake`, `gather`, `status`, `jobs`; and how a file that changed is taken |
 | [Jobs](runner/jobs.md) | A command the runner runs by itself at an interval: the entry, the clock, what of its output is kept, when it wakes the agent |
 | [The relay before the browser](runner/the-relay-before-the-browser.md) | `fill_secret` and `keep_secret`, how a value is typed and kept from everything the agent reads, the host a secret belongs to, pages by plain http, frames and fields with no uid, pictures of a page, the working folders, and the clipboard for the `chrome` browser |
-| [Wake sources](runner/wake-sources.md) | A wake source is a module that raises wakes from outside the console: what is said to the agent at a messenger, and what else is written where it is a member, gathered. |
+| [Wake sources](runner/wake-sources.md) | What a wake source is, whichever messenger it listens to: its interface, how one is started again, how a wake is written in parts, where the account listens, and reading, sending, gathering and a status (`read`, `say`, `gather`, `show`) |
+| [The `slack` wake source](runner/slack.md) | How an agent account hears Slack: what was seen run and what was not, the app's token and the socket, which messages wake it (a direct message, a mention, a followed thread), being added to a channel |
+| [What a wake from Slack says](runner/slack-wake-text.md) | The wake itself: its key and first line, which member wrote and whether a supervisor did, another workspace's account, attachments, a long message, what was said before, whether to answer |
+| [What the `slack` wake source gathers](runner/slack-gathering.md) | What wakes nobody, handed over at an interval: which conversations, how they are read, the bounds, what is left out |
+| [Status, sending and reading at Slack](runner/slack-status-and-sending.md) | The member's status while the agent works or waits for a limit; `console agent say` and `console agent messages` at Slack |
 | [The service](runner/the-service.md) | How the runner is kept running (`launchd`, `launchd-daemon`, `systemd-user`, `task-scheduler`), what a logout ends, holding the machine awake, and what is said after a stretch it did not run |
-| [The driver](runner/the-driver.md) | The runner knows its modules by name, from four registries (`createRunnerModules`): drivers, wake sources, services and boundaries. |
+| [The driver](runner/the-driver.md) | What every driver is to the runner: its interface, what it can (`can`: `steer`, `resume`, `images`), and what it says (`taken`, `turn_completed`, `background`, `cannot_go_on`, `usage`, `conversation`) |
+| [The `claude` driver](runner/the-claude-driver.md) | Claude Code: its flags and permission mode, its classifier, steering a turn, what is read of its stream, its allowance and limit, model and effort, signing in |
+| [The `codex` driver](runner/the-codex-driver.md) | Codex, as its app server: the sandbox and the mode, the browser, a turn and steering it, what is read, what stops it, pictures |
+| [The `acp` driver](runner/the-acp-driver.md) | Any product that speaks the Agent Client Protocol: the command, the session, the browser, a turn, the permissions it asks, what was run against it and what was not |
 
 ## Words
 

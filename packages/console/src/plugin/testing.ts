@@ -1,7 +1,7 @@
-// A context for a plugin's own tests (docs/specs/plugins.md, "Authoring"): records kept in memory
-// with the collection's schema checked as the host checks it, the console refusing what the test
-// did not provide, as a console without the capability would, and everything the plugin emitted or
-// logged kept for assertions. No network, no database, nothing of a real console.
+// A context for a plugin's own tests (docs/specs/plugins/authoring.md, "Authoring"): records kept
+// in memory with the collection's schema checked as the host checks it, the console refusing what
+// the test did not provide, as a console without the capability would, and everything the plugin
+// emitted or logged kept for assertions. No network, no database, nothing of a real console.
 import type {
   CollectionDefinition,
   LinkTarget,

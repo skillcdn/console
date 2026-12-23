@@ -2,7 +2,7 @@
 
 A page of [the runner's specification](../runner.md).
 
-Built on the console's side ([rest.md](../rest.md#the-sessions-and-the-transcript)).
+Built on the console's side ([rest/agent-transcript.md](../rest/agent-transcript.md#the-sessions-and-the-transcript)).
 The runner reports every event of the driver, in order, as whole blocks ([ADR-0086](../../adr/transcript-and-usage.md)): `POST /api/v1/agents/me/sessions/<id>/events` with a batch, about once a second while there is something to send:
 
 ```json
@@ -39,7 +39,7 @@ The runner reports every event of the driver, in order, as whole blocks ([ADR-00
   The page says how many are at work with no turn under way too, for as long as the session is open and its agent running.
   An event whose `parent` names a call the events read do not hold is shown where it stands, under the sub-agent's name; for what it says at the conversation's foot the page reads the events before those it shows, a few steps back at most, so that a sub-agent that has worked for long is counted there.
 - `files` names the pictures of the block, up to 8, by the ids their upload answered: `POST /api/v1/agents/me/sessions/<id>/files`, a form with one part `file`, a PNG, a JPEG, a GIF or a WebP up to the bound on a file, answered `{ "id", "name", "size", "contentType" }`.
-  The picture is kept as one handed in to the board is ([rest.md](../rest.md#post-runsidfiles-and-get-apiv1projectskeyfilesid), "A picture handed in"), without what is written beside its image, and `size` is of the bytes kept;
+  The picture is kept as one handed in to the board is ([rest/runs-and-files.md](../rest/runs-and-files.md#post-runsidfiles-and-get-apiv1projectskeyfilesid), "A picture handed in"), without what is written beside its image, and `size` is of the bytes kept;
   one that cannot be read to its end is `file.unreadable_picture` (`400`), nothing of it kept, and the runner sends its event without it ([ADR-0278](../../adr/documents-and-files.md)).
   An event names its own session's pictures and nothing else (`transcript.unknown_file`); a session hands in at most 60 a minute (`transcript.too_fast`).
 - Before an event leaves the machine the runner takes out of it every value of the account's secret store, as it is and in the encodings a value is commonly carried in.

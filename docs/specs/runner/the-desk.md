@@ -3,7 +3,7 @@
 A page of [the runner's specification](../runner.md).
 
 The desk is the agent account's own repository ([ADR-0088](../../adr/agent-accounts.md)), and the directory the runner is started in.
-The package carries its template (`deskFiles` in `@skillcdn/console/runner`), which setup writes when the desk does not exist yet and the account pushed none before ([cli.md](../cli.md#setting-a-machine-up)); [`examples/agent-desk`](../../../examples/agent-desk/AGENTS.md) is what it writes for an invented account, and a test holds the two equal.
+The package carries its template (`deskFiles` in `@skillcdn/console/runner`), which setup writes when the desk does not exist yet and the account pushed none before ([cli/setting-a-machine-up.md](../cli/setting-a-machine-up.md)); [`examples/agent-desk`](../../../examples/agent-desk/AGENTS.md) is what it writes for an invented account, and a test holds the two equal.
 Five files, the least ([ADR-0122](../../adr/desks.md)): the instructions and a structure, and nothing that prescribes what a product already does for itself or what a desk is to keep:
 
 | File | What it is |
@@ -57,11 +57,11 @@ and is told to the manager at once, on the messenger or as a decision for them (
 It asks no telling of what a colleague asks of the account, which the account answers as it judges.
 It says nothing of a record of a supervisor's word at the messenger ([ADR-0247](../../adr/agent-conduct.md)):
 what the account changes of how it is set up, or begins that costs, on such a word is written on no board for that alone, and what it keeps of it, in its desk or in its product's memory, is its own to judge.
-A desk that is there keeps its `AGENTS.md`, under `console agent setup --refresh` too ([cli.md](../cli.md#setting-a-machine-up)): what the template gained since it was written, the agent writes in itself.
+A desk that is there keeps its `AGENTS.md`, under `console agent setup --refresh` too ([cli/setting-a-machine-up.md](../cli/setting-a-machine-up.md)): what the template gained since it was written, the agent writes in itself.
 What a persona says, a name or a title, is written as text: it makes no heading, no markup and no second line.
 From then on the files are the agent's to edit.
 
-A person has a desk too ([ADR-0115](../../adr/desks.md)), with no runner in it, written by `console desk` ([cli.md](../cli.md#a-desk-of-ones-own)):
+A person has a desk too ([ADR-0115](../../adr/desks.md)), with no runner in it, written by `console desk` ([cli/serve-and-desk.md](../cli/serve-and-desk.md#a-desk-of-ones-own)):
 the files above without `runner.json`, whose `AGENTS.md` says in five sections who the person is, that an agent there acts as the person on the console through the command they signed in, and no further, and which language to write to them in, where the console knows one;
 where the work is, the board's and the desk's own, which is on no board unless they put it there, that the desk is bound to no project and stays so, a board command run there naming one and `console use` being for a checkout,
 that work in a repository happens in its checkout under `work/<name>`, whose `AGENTS.md` is read before the first change there and inside which the board's commands for that work are run, and that a job that comes with no task begins with its skill where the organization's pack has skills for its kind, which `console skills --kinds` says;

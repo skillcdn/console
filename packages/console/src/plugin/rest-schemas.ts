@@ -1,6 +1,6 @@
-// The REST shapes of the plugins' routes (docs/specs/plugins.md, "REST"): what the console
-// answers about its plugins and what an administrator sends to enable, configure and grant. In
-// the mini build of zod, as every REST schema is, and part of the snapshot the contract is held
+// The REST shapes of the plugins' routes (docs/specs/plugins/rest-and-command.md, "REST"): what the
+// console answers about its plugins and what an administrator sends to enable, configure and grant.
+// In the mini build of zod, as every REST schema is, and part of the snapshot the contract is held
 // to (ADR-0043). What a plugin's own command or query carries is the plugin's, and not here.
 import * as z from "zod/mini";
 import { isIconName } from "../icons/index.js";

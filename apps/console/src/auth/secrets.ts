@@ -18,7 +18,10 @@ export type SealPurpose =
   | "pack-token"
   /** The secret the deployment handed the console to claim a pack token with (ADR-0036), while the person has not approved. */
   | "pack-connect"
-  /** A secret setting of a plugin (docs/specs/plugins.md, "Settings"), never handed to plugin code. */
+  /**
+   * A secret setting of a plugin (docs/specs/plugins/roles-and-settings.md, "Settings"), never
+   * handed to plugin code.
+   */
   | "plugin-secret"
   /** A value of an agent account's secret store (ADR-0087), read back by the account alone. */
   | "agent-secret"

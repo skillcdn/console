@@ -425,7 +425,10 @@ export interface RestDependencies {
   readonly previews: Previews;
   /** The skills of a project, read by address. */
   readonly skills: Skills;
-  /** The plugins, for the ones the rules name (docs/specs/plugins.md, "The command"). */
+  /**
+   * The plugins, for the ones the rules name (docs/specs/plugins/rest-and-command.md, "The
+   * command").
+   */
   readonly plugins: Plugins;
   /** Connecting a project's pack with a code at the deployment (ADR-0036). */
   readonly packConnector: PackConnector;

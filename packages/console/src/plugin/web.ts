@@ -1,8 +1,8 @@
-// The frame's side of the bridge (docs/specs/plugins.md, "The bridge"): what a plugin's page
-// bundles to speak to the console's page. It depends on nothing, speaks to the origin the frame
-// document names alone, performs its plugin's own calls and nothing else, applies the console's
-// tokens to the document, and says its height. A framework is the plugin's choice; this is below
-// any.
+// The frame's side of the bridge (docs/specs/plugins/the-bridge.md, "The bridge"): what a plugin's
+// page bundles to speak to the console's page. It depends on nothing, speaks to the origin the
+// frame document names alone, performs its plugin's own calls and nothing else, applies the
+// console's tokens to the document, and says its height. A framework is the plugin's choice; this
+// is below any.
 import {
   BRIDGE_METHODS,
   type BridgeCommandResult,

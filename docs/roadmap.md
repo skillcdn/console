@@ -52,7 +52,7 @@ This page says that a thing is there or is not yet; the document each line links
   A pack the console reads from a directory of its own machine is searched by words ([ADR-0031](adr/pack.md)).
   By meaning as well, with the inference settings the `skillcdn` command takes, when a deployment on a closed network asks for it.
 - **More of a plugin's secrets.**
-  A secret setting that holds as many values as an administrator adds, a secret that is a whole address, and signing with a key pair for a token exchange ([settings](specs/plugins.md#settings)).
+  A secret setting that holds as many values as an administrator adds, a secret that is a whole address, and signing with a key pair for a token exchange ([settings](specs/plugins/roles-and-settings.md#settings)).
   Built when a plugin needs them.
 - **One messenger app for every agent.**
   A plugin that raises wakes through a capability of its own, for a workspace that would rather make one app than one for each agent account ([wake sources](specs/runner/wake-sources.md)).
@@ -81,30 +81,30 @@ The open questions of the design are kept with it, under [Open questions](archit
 Built, and tested in this repository.
 
 - **Agent accounts.**
-  An agent is a member of its own: made by an administrator, signed in as itself, with a manager above it, assigned work and asked as a colleague is ([how agents take part](architecture.md#how-agents-take-part), [REST](specs/rest.md#agent-accounts), [ADR-0084](adr/agent-accounts.md)).
+  An agent is a member of its own: made by an administrator, signed in as itself, with a manager above it, assigned work and asked as a colleague is ([how agents take part](architecture.md#how-agents-take-part), [REST](specs/rest/agent-accounts.md), [ADR-0084](adr/agent-accounts.md)).
   It keeps its secrets in a store only it reads, and every session leaves a transcript the console keeps.
   It takes every supervisor's word as its manager's and waits for a word before it spends ([ADR-0158](adr/agent-conduct.md), [ADR-0160](adr/agent-conduct.md)).
 - **An agent's machine.**
-  One line from an invitation sets a machine up, and `console runner` keeps one session going there under a service of a Mac, of Linux or of Windows, through the `claude`, `codex` and `acp` drivers ([the runner](specs/runner.md), [setting a machine up](specs/cli.md#setting-a-machine-up), [running-an-agent](../skills/running-an-agent/SKILL.md)).
+  One line from an invitation sets a machine up, and `console runner` keeps one session going there under a service of a Mac, of Linux or of Windows, through the `claude`, `codex` and `acp` drivers ([the runner](specs/runner.md), [setting a machine up](specs/cli/setting-a-machine-up.md), [running-an-agent](../skills/running-an-agent/SKILL.md)).
   The runner takes an update of its command and a changed `runner.json` by itself.
 - **Waking and watching an agent.**
   The board wakes an account for work made ready, a comment, a decision and an answer, a briefing opens and closes its day, it wakes itself, and what is said to it in Slack wakes it ([signals](specs/runner/signals.md), [the board's wakes](specs/runner/the-boards-wakes.md), [wake sources](specs/runner/wake-sources.md)).
   Where one message wakes several accounts, each judges whether its answer is needed ([ADR-0163](adr/messenger.md)).
   Its managers watch a session live, tell it, interrupt it, stop it and start it again, and read how much of its product's allowance is used and what its turns cost.
 - **Desks.**
-  A member, a person or an agent account, has a repository of their own that their agent begins in, with records as files and pages of their own served from their machine ([a desk of one's own](specs/cli.md#a-desk-of-ones-own), [records](specs/records.md), [keeping-a-desk](../skills/keeping-a-desk/SKILL.md)).
+  A member, a person or an agent account, has a repository of their own that their agent begins in, with records as files and pages of their own served from their machine ([a desk of one's own](specs/cli/serve-and-desk.md#a-desk-of-ones-own), [records](specs/records.md), [keeping-a-desk](../skills/keeping-a-desk/SKILL.md)).
 - **The board.**
-  In each project: tasks with an owner and workers, planned in days and sorted into the workspace's categories, with runs, decisions addressed to people, a discussion on every task, goals on a roadmap and a calendar ([vocabulary](architecture.md#vocabulary), [a project](specs/rest.md#a-project)).
+  In each project: tasks with an owner and workers, planned in days and sorted into the workspace's categories, with runs, decisions addressed to people, a discussion on every task, goals on a roadmap and a calendar ([vocabulary](architecture.md#vocabulary), [a project](specs/rest/projects.md)).
   A reviewer, where a task names one, is told when it is up for review and answers with a verdict in one act ([ADR-0215](adr/runs-and-reviews.md), [ADR-0219](adr/runs-and-reviews.md)).
   A member is told of what happens on their work, under a bell on every page and from the command; tasks are found by words, and a task or a whole project is put away rather than deleted.
 - **A person's own agent.**
   Claude Code, Codex or any agent with a shell works the board as the person whose command it runs, connected with a code that person approves: it takes a task, reports, hands in, asks and finishes ([the command](specs/cli.md), [working-the-board](../skills/working-the-board/SKILL.md), [planning-the-board](../skills/planning-the-board/SKILL.md)).
   The console's rules, with what the organization and the project add, arrive with the take.
 - **Skills and packs.**
-  A project's skills are a pack, served by SkillCDN or kept in a directory of the console's machine, and read through the console's own command: listed, searched, loaded in parts ([commands for skills](specs/cli.md#commands-for-skills-rules-and-plugins), [ADR-0031](adr/pack.md)).
+  A project's skills are a pack, served by SkillCDN or kept in a directory of the console's machine, and read through the console's own command: listed, searched, loaded in parts ([commands for skills](specs/cli/skills.md#commands-for-skills), [ADR-0031](adr/pack.md)).
   Whoever works with a skill leaves a note on what it lacked, for the member who keeps the organization's skills.
 - **Documents and rules.**
-  Pages of Markdown in a project, in folders, with versions, links kept both ways and files ([the documents](specs/rest.md#the-documents)).
+  Pages of Markdown in a project, in folders, with versions, links kept both ways and files ([the documents](specs/rest/documents-and-rules.md#the-documents)).
   The rules for agents are such pages: the console's own always hold, and a workspace and a project add to them ([ADR-0120](adr/agent-instructions.md)).
 - **People and permissions.**
   People sign in through GitHub or Google Workspace, and who is in is the console's own record, kept by an administrator ([sign-in and permissions](architecture.md#sign-in-and-permissions), [signing in](../deploy/README.md#signing-in)).

@@ -1,10 +1,10 @@
-// The parent's side of the plugin hosts (docs/specs/plugins.md, "The host"): spawns a child
-// process for each plugin under Node's permission model with the environment the configuration
-// allows it, loads the plugin into it, carries calls to it and their answers back, decides every
-// call on `ctx` through the handler it is given, and starts a plugin's host again when it dies,
-// failing what was in flight as unavailable. A message is the plugin's whose host it came from,
-// whatever it says (ADR-0238): a plugin's thread can write into its host's descriptors. One set
-// per api or worker role.
+// The parent's side of the plugin hosts (docs/specs/plugins/host-and-lifecycle.md, "The host"):
+// spawns a child process for each plugin under Node's permission model with the environment the
+// configuration allows it, loads the plugin into it, carries calls to it and their answers back,
+// decides every call on `ctx` through the handler it is given, and starts a plugin's host again
+// when it dies, failing what was in flight as unavailable. A message is the plugin's whose host it
+// came from, whatever it says (ADR-0238): a plugin's thread can write into its host's descriptors.
+// One set per api or worker role.
 import { type ChildProcess, spawn } from "node:child_process";
 import process from "node:process";
 import type { Readable } from "node:stream";

@@ -1972,12 +1972,12 @@ export const events = pgTable(
 );
 
 /**
- * A plugin an administrator enabled (ADR-0049, docs/specs/plugins.md, "Lifecycle"): what the
- * console keeps of it while the package comes and goes with the image. The package itself is
- * read from `PLUGINS_DIR` at boot; this row says whether it is enabled, what was consented to,
- * which board project and projects it is on, its settings without the secrets, and the version
- * and data version it was last brought to. An install whose package left the directory is
- * orphaned, and offered export and purge.
+ * A plugin an administrator enabled (ADR-0049, docs/specs/plugins/host-and-lifecycle.md,
+ * "Lifecycle"): what the console keeps of it while the package comes and goes with the image. The
+ * package itself is read from `PLUGINS_DIR` at boot; this row says whether it is enabled, what was
+ * consented to, which board project and projects it is on, its settings without the secrets, and
+ * the version and data version it was last brought to. An install whose package left the directory
+ * is orphaned, and offered export and purge.
  */
 export const pluginInstalls = pgTable(
   "plugin_installs",
@@ -2019,11 +2019,12 @@ export const pluginInstalls = pgTable(
 );
 
 /**
- * A role of a plugin given by an administrator (docs/specs/plugins.md, "Roles and grants"): to a
- * person, to the members of a project, which follows the membership, to another plugin, which
- * holds it as itself (ADR-0072), to the members of a team, which follows the membership
- * (ADR-0073), or to everyone of the workspace. Exactly one of the five, checked. A plugin's grants are read on every call that
- * names a role; an administrator holds every role without a row.
+ * A role of a plugin given by an administrator (docs/specs/plugins/roles-and-settings.md, "Roles
+ * and grants"): to a person, to the members of a project, which follows the membership, to another
+ * plugin, which holds it as itself (ADR-0072), to the members of a team, which follows the
+ * membership (ADR-0073), or to everyone of the workspace. Exactly one of the five, checked. A
+ * plugin's grants are read on every call that names a role; an administrator holds every role
+ * without a row.
  */
 export const pluginGrants = pgTable(
   "plugin_grants",
@@ -2059,9 +2060,9 @@ export const pluginGrants = pgTable(
 
 /**
  * A secret setting of a plugin, sealed with the deployment's secret under the purpose
- * `plugin-secret` (docs/specs/plugins.md, "Settings"): never returned by any route, never handed
- * to plugin code, used by the console where the plugin names it. Only whether and when it was
- * set is shown.
+ * `plugin-secret` (docs/specs/plugins/roles-and-settings.md, "Settings"): never returned by any
+ * route, never handed to plugin code, used by the console where the plugin names it. Only whether
+ * and when it was set is shown.
  */
 export const pluginSecrets = pgTable(
   "plugin_secrets",
@@ -2110,8 +2111,8 @@ export const pluginKeyedSecrets = pgTable(
 );
 
 /**
- * A plugin's record (ADR-0051, docs/specs/plugins.md, "Records"): one document of a collection
- * the plugin declared, kept by the console. `data` is the plugin's, checked against the
+ * A plugin's record (ADR-0051, docs/specs/plugins/records-and-sql.md, "Records"): one document of a
+ * collection the plugin declared, kept by the console. `data` is the plugin's, checked against the
  * collection's schema in the plugin's thread on every write; `search_text` is what the
  * collection's search fields held at the write, which the database indexes; `project_id` is the
  * project the record is linked to, where the collection has one; `owner_id` the person the
@@ -2276,10 +2277,10 @@ export const pluginEventsOrder = feedOrder.table("plugin_events", { nothing: boo
 ]);
 
 /**
- * An event a plugin emitted (`ctx.events.emit`, docs/specs/plugins.md, "Events, hooks and
- * jobs"): for the plugin's own frames and for other plugins' hooks, never the board's feed.
- * Numbered in one stream per workspace, which the dispatcher reads from a cursor; 100,000 kept
- * per plugin, for ninety days.
+ * An event a plugin emitted (`ctx.events.emit`, docs/specs/plugins/events-hooks-and-jobs.md,
+ * "Events, hooks and jobs"): for the plugin's own frames and for other plugins' hooks, never the
+ * board's feed. Numbered in one stream per workspace, which the dispatcher reads from a cursor;
+ * 100,000 kept per plugin, for ninety days.
  */
 export const pluginEvents = pgTable(
   "plugin_events",
@@ -2298,9 +2299,9 @@ export const pluginEvents = pgTable(
 
 /**
  * Where a plugin's hooks are in the two streams, the console's events and the plugins' events
- * (docs/specs/plugins.md, "Events, hooks and jobs"): the number of the last event delivered of
- * each, and how the event at the head has gone so far, for the retries with backoff. One row per
- * plugin, written by the one dispatcher that holds the lock.
+ * (docs/specs/plugins/events-hooks-and-jobs.md, "Events, hooks and jobs"): the number of the last
+ * event delivered of each, and how the event at the head has gone so far, for the retries with
+ * backoff. One row per plugin, written by the one dispatcher that holds the lock.
  */
 export const pluginCursors = pgTable(
   "plugin_cursors",
@@ -2319,11 +2320,11 @@ export const pluginCursors = pgTable(
 );
 
 /**
- * A job of a plugin as the scheduler keeps it (docs/specs/plugins.md, "Events, hooks and jobs"):
- * when it last ran and how it went, when it runs next, when its failure was last written as an
- * event, so that one is written an hour at most, and since when it has failed, run after run:
- * the first failure after it went well, cleared when it goes well again, so that a job that
- * keeps failing is a problem of its plugin an administrator sees (ADR-0128).
+ * A job of a plugin as the scheduler keeps it (docs/specs/plugins/events-hooks-and-jobs.md,
+ * "Events, hooks and jobs"): when it last ran and how it went, when it runs next, when its failure
+ * was last written as an event, so that one is written an hour at most, and since when it has
+ * failed, run after run: the first failure after it went well, cleared when it goes well again, so
+ * that a job that keeps failing is a problem of its plugin an administrator sees (ADR-0128).
  */
 export const pluginJobs = pgTable(
   "plugin_jobs",

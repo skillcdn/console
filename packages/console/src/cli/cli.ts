@@ -3093,7 +3093,7 @@ const skill: Command = async (args, io) => {
   );
 };
 
-// ---- The plugins (docs/specs/plugins.md, "The command") ----
+// ---- The plugins (docs/specs/plugins/rest-and-command.md, "The command") ----
 // `console plugins` and `console plugin <key> ...` are the two entries: the command sends the
 // words as typed and renders the console's generic shapes, and knows nothing of any plugin.
 

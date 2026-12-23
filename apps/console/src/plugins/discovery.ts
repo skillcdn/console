@@ -1,7 +1,7 @@
-// What is installed (docs/specs/plugins.md, "Lifecycle"): the dependencies of `PLUGINS_DIR`'s
-// package.json, each a package under its node_modules with a manifest, read as data without
-// running anything. A plugin that cannot be read is failed with its reasons, and the console
-// boots on; two that share a key fail together, so that neither answers for the other.
+// What is installed (docs/specs/plugins/host-and-lifecycle.md, "Lifecycle"): the dependencies of
+// `PLUGINS_DIR`'s package.json, each a package under its node_modules with a manifest, read as data
+// without running anything. A plugin that cannot be read is failed with its reasons, and the
+// console boots on; two that share a key fail together, so that neither answers for the other.
 import { readFile, realpath } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import {

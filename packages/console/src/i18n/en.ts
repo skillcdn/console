@@ -30,7 +30,7 @@ export const en = {
   label: "English",
 
   vocabulary: {
-    /** The states of a plugin (docs/specs/plugins.md, "Lifecycle"). */
+    /** The states of a plugin (docs/specs/plugins/host-and-lifecycle.md, "Lifecycle"). */
     pluginState: {
       installed: "Installed",
       enabled: "Enabled",
@@ -361,7 +361,10 @@ export const en = {
     members: "Members",
     settings: "Settings",
     plugins: "Plugins",
-    /** The groups of tabs the console knows (docs/specs/plugins.md, "Tabs, sub-tabs and addresses"). */
+    /**
+     * The groups of tabs the console knows (docs/specs/plugins/tabs-widgets-and-look.md, "Tabs,
+     * sub-tabs and addresses").
+     */
     pluginGroups: {
       people: "People",
       customers: "Customers",
@@ -483,7 +486,10 @@ export const en = {
     },
     /** What stands in for a frame the console has nothing to show in. */
     frameUnavailable: "This can't be shown right now.",
-    /** The capabilities (docs/specs/plugins.md, "Capabilities"), each by a name and the sentence of what it opens, as an administrator reads them before consenting. */
+    /**
+     * The capabilities (docs/specs/plugins/capabilities.md, "Capabilities"), each by a name and the
+     * sentence of what it opens, as an administrator reads them before consenting.
+     */
     capability: {
       files: {
         name: "Files",

@@ -1,8 +1,9 @@
-// The thread a server module is loaded in to be described (docs/specs/plugins.md, "The host" and
-// "Authoring"): hardened first, then the module imported and its default export described as
-// JSON for the parent. `console-plugin check` runs this; the host loads plugins the same way and
-// then keeps the thread. Nothing of the console is reachable from here: no database, no
-// configuration, an empty environment.
+// The thread a server module is loaded in to be described
+// (docs/specs/plugins/host-and-lifecycle.md, "The host" and docs/specs/plugins/authoring.md,
+// "Authoring"): hardened first, then the module imported and its default export described as JSON
+// for the parent. `console-plugin check` runs this; the host loads plugins the same way and then
+// keeps the thread. Nothing of the console is reachable from here: no database, no configuration,
+// an empty environment.
 import * as moduleApi from "node:module";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";

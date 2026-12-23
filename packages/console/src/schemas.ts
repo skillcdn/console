@@ -3917,9 +3917,9 @@ export const restDocumentInputSchema = z.object({
 export type RestDocumentInput = z.infer<typeof restDocumentInputSchema>;
 
 /**
- * A plugin named after the rules (docs/specs/plugins.md, "The command"): one the asker may use,
- * bound to the project where the rules are a project's; what agents are told of it, in the
- * manifest's languages, and the asker's roles in it.
+ * A plugin named after the rules (docs/specs/plugins/rest-and-command.md, "The command"): one the
+ * asker may use, bound to the project where the rules are a project's; what agents are told of it,
+ * in the manifest's languages, and the asker's roles in it.
  */
 export const restRulesPluginSchema = z.object({
   key: z.string(),
@@ -4104,5 +4104,5 @@ export const restRunEndInputSchema = z.object({
 });
 export type RestRunEndInput = z.infer<typeof restRunEndInputSchema>;
 
-// The plugins' routes (docs/specs/plugins.md, "REST"), beside the board's.
+// The plugins' routes (docs/specs/plugins/rest-and-command.md, "REST"), beside the board's.
 export * from "./plugin/rest-schemas.js";

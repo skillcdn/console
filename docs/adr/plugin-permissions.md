@@ -12,7 +12,7 @@ With a capability of its own it acts for a person or an agent account (ADR-0180)
 A decision is answered for a person only where it is addressed to them (in a project they are in, where a person raised it, ADR-0077), or is a plugin's and addressed to someone they manage (ADR-0068); a plugin answers none of itself and calls no api of its own.
 Why: a plugin that carries the board elsewhere acts for whoever pressed a button there, and neither a wrong match of people nor a bug may reach past the plugin or the person; a capability to call a plugin must not make the caller its administrator.
 Rejected: acting with the person's administration, by which a wrong match answers any decision in an administrator's name; answering for any member of the decision's project, who sees on the board what they answer; a plugin calling its own api, by which one that acts for people makes every call of its own for anyone.
-Spec: [plugins.md](../specs/plugins.md), "Roles and grants", "Between plugins" and "Security model".
+Spec: [plugins/roles-and-settings.md](../specs/plugins/roles-and-settings.md), "Roles and grants"; [plugins/server-module.md](../specs/plugins/server-module.md), "Between plugins"; [plugins/security-and-limits.md](../specs/plugins/security-and-limits.md), "Security model".
 
 ## ADR-0052, ADR-0155: A plugin's board is a project made or chosen at enabling, and what it puts there carries its name
 
@@ -24,7 +24,7 @@ Which projects a plugin is on is an administrator's to say, never a project owne
 Why: what a plugin asks of a person must stand where people already look, without a second kind of decision; plugins that serve one team read each other's work without undoing it; a project's owner may be outside the organization.
 Rejected: decisions and tasks of the workspace, a second kind with policy, pages and command; one project for every plugin, a mixed board nobody owns; approval records of a plugin's own, a person's decisions in two places; a manifest's mark held to what one console has, which refuses a plugin whole for a picture;
 an image as the project's mark, a file the plugin brought shown on the console's pages outside its frame (ADR-0054).
-Spec: [plugins.md](../specs/plugins.md), "The board" and "The manifest".
+Spec: [plugins/board.md](../specs/plugins/board.md), "The board"; [plugins/manifest.md](../specs/plugins/manifest.md), "The manifest".
 
 ## ADR-0080: A plugin reaches the projects it is placed on, and its users are requesters in its board project
 
@@ -34,7 +34,7 @@ Whoever may use a plugin is a requester in its board project: through the plugin
 Why: a reach that follows the caller puts a plugin where nobody placed it; a requester is not a member, and listing every applicant in a private board project has each read and answer their colleagues' requests.
 Rejected: opening the board project to the workspace, where everyone reads and answers every request; a view-only role in a project, a kind of membership for one use; the plugin raising for a person as itself, which leaves the requester nothing to read; a task or a document raised so, of which nothing would reach the requester.
 Open: an identity of the plugin's own on the board; what its jobs and hooks do there is recorded as done by the administrator who enabled it.
-Spec: [plugins.md](../specs/plugins.md), "The board" and "Security model".
+Spec: [plugins/board.md](../specs/plugins/board.md), "The board"; [plugins/security-and-limits.md](../specs/plugins/security-and-limits.md), "Security model".
 
 ## ADR-0251, ADR-0259: An event names its comment or run, and `board:read` reaches that comment and a decision's files
 
@@ -45,7 +45,7 @@ Why: the feed's line and a file's name are too little for a plugin that carries 
 Rejected: the comment's body whole in the event, a feed's line kept and replayed, so the discussion written twice; a listing of a task's comments, a whole discussion read for one line told; a capability for either, a line of consent that opens nothing the first did not; a URL for the file, a credential for the plugin to hold or an address open to anyone;
 a longer excerpt, since any length is too short for some comment and the feed's line is what the pages show.
 Open: whether a plugin reads the bytes of the files of a comment, of a run or of a page.
-Spec: [plugins.md](../specs/plugins.md), "The context", "Capabilities" and "Events, hooks and jobs".
+Spec: [plugins/context.md](../specs/plugins/context.md), "The context"; [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities"; [plugins/events-hooks-and-jobs.md](../specs/plugins/events-hooks-and-jobs.md), "Events, hooks and jobs".
 
 ## ADR-0168: A plugin that holds the whole directory reads the people its caller may see where it asks
 
@@ -56,7 +56,7 @@ No capability is added, and a read without the option stays whole, for what is t
 Why: a plugin that needs the directory where nobody calls reads everyone in a person's call too, and where a console keeps its people apart it cannot otherwise learn whom its caller may see.
 Rejected: the workspace's setting of who sees whom alone, by which a plugin narrows for everyone or for nobody, or writes the policy again; the caller's view as the answer of every person's call, which breaks a plugin that names an approver the caller does not see; a method of its own, a second read to keep equal to the first.
 Open: whether a frame's read of a person's picture follows the caller's view.
-Spec: [plugins.md](../specs/plugins.md), "The context".
+Spec: [plugins/context.md](../specs/plugins/context.md), "The context".
 
 ## ADR-0185: A person a plugin's command names may be anyone, for a role that opens the directory
 
@@ -66,4 +66,4 @@ Whoever runs it as every member does names whom they may see, and one refusal th
 No capability is added, and the console keeps the matching (ADR-0194).
 Why: a role that works the whole directory by the plugin's own read (ADR-0168) is otherwise refused the login its page has just shown; a refusal that tells the two apart tells any member whether someone they may not see is in the workspace, which is what keeping the people apart keeps.
 Rejected: resolving among everyone for every caller of such a plugin, or deciding by whether the caller may use the operation, since the default role is every member's; the login taken as text and resolved by the plugin's own read, since every plugin then writes the matching and the refusal again; a capability of its own, since nothing is read that the whole directory does not open.
-Spec: [plugins.md](../specs/plugins.md), "Roles and grants".
+Spec: [plugins/roles-and-settings.md](../specs/plugins/roles-and-settings.md), "Roles and grants".

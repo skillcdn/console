@@ -1,8 +1,8 @@
 // A plugin whose roles nobody holds by being a member (no default role), for the tests of what a
-// role opens (docs/specs/plugins.md, "Security model"): papers a keeper keeps and reads their own
-// of and a reader reads every one of, for thirty days, a file on one where one is sent; an
-// endpoint for any role and one for a reader alone; and a call for a person that another plugin
-// passes on to a third. Written as the plain object definePlugin yields.
+// role opens (docs/specs/plugins/security-and-limits.md, "Security model"): papers a keeper keeps
+// and reads their own of and a reader reads every one of, for thirty days, a file on one where one
+// is sent; an endpoint for any role and one for a reader alone; and a call for a person that
+// another plugin passes on to a third. Written as the plain object definePlugin yields.
 const argument = (type, extra = {}) => ({ type, optional: false, positional: false, ...extra });
 const command = (about, args, run) => ({ kind: "command", about, args, roles: null, run });
 

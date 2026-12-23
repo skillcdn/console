@@ -1,0 +1,54 @@
+# What the runner watches: the sign-in, the machine, the chat
+
+A page of [the runner's specification](../runner.md), beside [A session's life](a-sessions-life.md).
+
+## When the product's sign-in ends
+
+- **The runner knows when its product's sign-in ends, and tells its agent ahead** ([ADR-0261](../../adr/runner.md)).
+  The end is the day of the secret the product is handed as its sign-in, that day's start in UTC, where `runner.json` maps the variable the product reads a token from to a secret the account's store holds; else what the product says of itself, where its driver can ask (`claude`); else nothing is known, and nothing is said.
+  A product that renews its sign-in by itself (`codex`) is not asked.
+  The runner looks when it starts, every six hours, when the account's store changed, and once the turn that carried its word is over; an end that does not read is not known until a look reads one.
+  The word is the runner's own, under its header, 7, 3 and 1 days before an end the product reports and 14, 7, 3 and 1 days before a secret's day, each lead once for a period of a sign-in:
+  `Your product's sign-in ends: Claude Code is signed in until <moment>, in 2 days, by the product's own word. Renew it before then, with the longest-lived sign-in the product offers: <what the driver names>. Do what of it you can yourself, and ask whom you report to only for the step a person must take.`,
+  then how the new sign-in is kept so that the runner sees it and how often this is said, 1,200 characters at the most.
+  An agent at rest is woken for it, a turn the record says the runner began (the fact `woken: "sign_in"`, with `until`); an agent at work reads it with the next message it is handed, ahead of the signals, and one message carries it with the other words of the runner's that are owed.
+  An end read a day or more after the one kept begins a period anew, with the lead it begins inside taken as said: a sign-in that was renewed, or one whose end moves on as the product is used, is not announced.
+  A runner whose state keeps no end tells an account that is inside a lead at once.
+  An end that passed owes no word: the product's failure says it, as `sign_in`.
+  The heartbeat says the end (`signIn`), and the console tells whom the account reports to when three days are left.
+  A sign-in secret that carries no day is said once for a value, with a message and waking nobody, with how the day is set without the value being typed again: `console secret <name> | console secret <name> --set --expires <day>`.
+  A session that is open when that secret is set again ends once nothing goes on in it, and the next one starts with the new value, in the same conversation.
+  Between its restarts the runner keeps `signIn` in `work/runner-state.json`: the end the leads are counted for, the smallest lead said for it, and when the secret was set that was said to carry no day.
+
+## What the machine and its processes use
+
+- **The runner measures its machine, and tells its agent of a process that passed a day** ([ADR-0293](../../adr/runner-service.md)).
+  Every five minutes, the first time about a minute after it starts, by the heartbeat's timer and waited for by no turn, the runner looks at what its OS account holds and at what the whole machine uses, and says what it found with the heartbeats after, as `load`.
+  On a Mac and on Linux the account's processes are read from the system's own listing, `ps -U <uid> -o pid=,ppid=,rss=,etime=,time=,comm=` (`/bin/ps` on a Mac), and the machine's memory from `/usr/bin/vm_stat` and `/usr/sbin/sysctl -n vm.swapusage` on a Mac, where free to use is the free pages, the pages that hold files and the purgeable ones,
+  which the system gives up without swapping ([ADR-0298](../../adr/runner-service.md)), or the free, the inactive and the speculative pages where the listing names no file-backed pages, and from `/proc/meminfo` on Linux, where it is `MemAvailable`;
+  the cores, the load and the memory there is are the runtime's.
+  The work of all the cores is read from the times the runtime keeps for each core, what it spent at work against what it spent idle between two looks, with no program run; it is `null` on the first look and where the times do not read.
+  Each program is run with no shell, with `LC_ALL=C`, within five seconds and a megabyte, and what it prints is read as text someone else wrote, 5,000 lines at the most, a line that does not read let go.
+  On Windows nothing is run: the system's listing of one account's processes takes the better part of a minute there, so the account's figures are `null`, with the load and the swap, and the cores and the memory are the runtime's.
+  A look that fails says nothing but a line of the runner's log, and one whose figures are outside what the console takes is not said on, since a heartbeat is refused whole.
+  The work done is the processor time the account's processes used between two looks, so the first look says none.
+  A process lasts where it has run for more than a day, holds 64 MiB or more, is not the runner nor anything its tree started, and is not a program under `/System/`, `/usr/libexec/`, `/usr/sbin/`, `/sbin/` or `/Library/Apple/`.
+  Its name is the last part of its program's path, printable ASCII, anything else a `?`.
+  The agent is told once for a process, with the next message the runner hands it and under the runner's header, and nobody is woken for it:
+  `A process of your OS account has run for more than a day outside your session: node (400 MB, 17 days). End it where you no longer use it; console agent me says what your account holds on this machine.`, or of several, the five largest named and how many more.
+  The runner ends nothing.
+  A process is the one told where its number is the same and its start within two minutes; it counts as told once the product took the message, and the latest 64 are kept with the runner's state, so that a runner started again says none twice.
+
+## How the account writes at a team's chat
+
+- **The runner says how the account writes at a team's chat, once in a conversation** ([ADR-0248](../../adr/messenger.md)).
+  Ahead of the first wake from a messenger it hands over in a conversation of the agent's, whichever wake source raised it and whether or not it asks anything now, the runner says under its own header one line that names no messenger (`AT_A_CHAT`, 702 characters, held to 720 by a test):
+
+  ```
+  [console k3f9a2 · runner]
+  At a team's chat, said once in a conversation: write for whoever looks in later. A piece of work or a turn of it is a post of its own, and the talk on it goes in that post's thread; another topic gets a post of its own; a direct conversation is answered in itself, not in a thread. Leave a reaction where it says enough. A message is as long as its matter needs, not padded, and links what the board or a page holds. Show work that has a look: its pictures go with the post, several where they help. Name only whoever is needed now: a name calls at once. Yours to judge, after a supervisor's word and your organization's rules: references/at-a-teams-chat.md of the skill running-an-agent says the rest.
+  ```
+
+  It keeps the moment once the message was handed over (`chat`), and says the line again only where the conversation began after that moment, as a wake source counts what it brought: after a reset, with a new day or week where `runner.json` says so, and where the product put the conversation in fewer words.
+  A session that hears nothing from a messenger reads none of it, a runner started after says nothing twice, no turn is begun for it, and an account set up before is told with its next wake from a messenger.
+  The page the line names is `references/at-a-teams-chat.md` of the skill `running-an-agent`.

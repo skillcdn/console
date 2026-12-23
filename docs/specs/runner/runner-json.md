@@ -25,7 +25,7 @@ In the desk, the working directory the runner is started in; written by setup, t
   A variable's name is a variable's, a file's path stays under `work/`, and a secret's name is one the store could hold; a file that does not read is used in no part.
   Whatever the file names, the runner reads every value of the store, when a session starts and when the store says one changed, to take them out of what it reports.
 - `permissions`, left out of the example: the permission mode the product is started in, in the product's own word (`dontAsk` or `bypassPermissions` for `claude`, `workspace-write` or `danger-full-access` for `codex`;
-  for `acp`, one of the agent's own modes, or the driver's own `allow` or `deny`, [below](the-driver.md#the-acp-driver)), for whoever prepares the machine to say what the agent does there without asking, as they say whether its OS account may use `sudo`.
+  for `acp`, one of the agent's own modes, or the driver's own `allow` or `deny`, [The `acp` driver](the-acp-driver.md#what-an-agent-over-acp-asks-leave-for)), for whoever prepares the machine to say what the agent does there without asking, as they say whether its OS account may use `sudo`.
   Left out, the product runs in its own default where that is one for a run nobody attends; where it is not, the driver names one: `auto` for `claude`, which starts such a run in its manual mode otherwise, `approve-for-me` for `codex`, which runs it in its read-only sandbox otherwise, and for `acp` the mode the agent has for such a run, where the driver was run against the agent.
 - `autosave`: at the end of every session the runner commits and pushes the desk ([ADR-0088](../../adr/agent-accounts.md)), a net under the agent's own commits:
   where the desk is a repository, everything it does not ignore is staged, and nothing under `work/` whatever the desk ignores, committed where anything changed, as `Autosave at the end of a session`, and pushed.
@@ -38,7 +38,8 @@ In the desk, the working directory the runner is started in; written by setup, t
   Setup writes it into a new desk whose product is started with one: `headless` where it found the browser and the program that drives it, or the one whoever ran it named; a desk for a product the setup looks for nothing of, behind `acp`, is written without it, and so means `headless`.
   One asked for a kind its product is started with none of, `--browser chrome` under `codex`, is written with `none`, and the setup says so: a desk that said nothing would mean the browser with no window, which nobody looked for.
   - `"headless"`: a Google Chrome with no window, which needs no screen, no extension and no sign-in of its own.
-    The driver has the product start a server of the Model Context Protocol called `chrome-devtools`, for that run alone: the command's relay ([below](the-relay-before-the-browser.md)), which starts the program that drives the browser, `chrome-devtools-mcp`, and passes on what the two say, with `--headless`, `--no-usage-statistics`, `--no-performance-crux` and `--redact-network-headers`:
+    The driver has the product start a server of the Model Context Protocol called `chrome-devtools`, for that run alone:
+    the command's relay ([The relay before the browser](the-relay-before-the-browser.md)), which starts the program that drives the browser, `chrome-devtools-mcp`, and passes on what the two say, with `--headless`, `--no-usage-statistics`, `--no-performance-crux` and `--redact-network-headers`:
     no window, nothing sent of the agent's work to the program's maker, and the headers a sign-in is carried in left out of what its tools answer of a request, since that is in the session's record.
     Its environment says to look at no registry for a newer version of itself (`CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS`).
     The program is installed on the machine (`npm install -g chrome-devtools-mcp@latest`, with the tag:
@@ -70,12 +71,12 @@ In the desk, the working directory the runner is started in; written by setup, t
     Not seen on Windows or on Linux.
   - `"chrome"`: the product's own browser tool, in the Chrome of the OS account with its window: the `claude` driver starts the product with `--chrome`, without which a run nobody attends has no such tool.
     The product's extension is installed in that browser and signed in by a person.
-    No relay stands before it: a secret goes to a page there by the system's clipboard ([below](the-relay-before-the-browser.md)).
+    No relay stands before it: a secret goes to a page there by the system's clipboard ([The relay before the browser](the-relay-before-the-browser.md)).
   - `"none"`: no browser, for an agent that is to have none.
     It is said, and never meant by saying nothing; a session then has only what the product gives it by itself.
   - The `claude` driver takes each.
-    The `codex` driver takes `headless` and `window`, said with the conversation ([the `codex` driver](the-driver.md#the-codex-driver)), and nothing of `chrome`, a tool its product has none of.
-    The `acp` driver takes the same two, named with the session ([the `acp` driver](the-driver.md#the-acp-driver)).
+    The `codex` driver takes `headless` and `window`, said with the conversation ([the `codex` driver](the-codex-driver.md#codex-and-the-agents-browser)), and nothing of `chrome`, a tool its product has none of.
+    The `acp` driver takes the same two, named with the session ([the `acp` driver](the-acp-driver.md#an-agent-over-acp-and-the-browser)).
 - Where the agent listens at a messenger is no key of the file ([ADR-0190](../../adr/messenger.md), [Wake sources](wake-sources.md)): it is the account's own to say, with `console agent listen`, and kept with the account at the console.
   `channels`, which a desk written before 0.6.5 may hold, the ids of the channels the agent listened to (`["C0123ABCD"]`, fifty at most, never a name), still reads, so that such a file is not refused, and says nothing any more ([ADR-0216](../../adr/messenger.md)):
   no conversation is heard whole, and the runner moves nothing of it to the account's record.

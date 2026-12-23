@@ -47,8 +47,8 @@ import { keptSignInFailure, oneOriginRedirect, PREVIEW_DATABASE } from "./previe
 // built plugins of other checkouts it was given the same way, the plugins' hooks and jobs
 // running in this process as WORKER_IN_PROCESS runs them, and the fixture's people, who
 // sign in from the browser. For what only a browser enforces of a plugin's frame
-// (docs/specs/plugins.md, "The frame"), and for a person to look at the plugins' pages, the
-// settings pages included: the fixtures ask capabilities, a board project, secrets and roles,
+// (docs/specs/plugins/the-frame.md, "The frame"), and for a person to look at the plugins' pages,
+// the settings pages included: the fixtures ask capabilities, a board project, secrets and roles,
 // which the example does not. Not compiled.
 
 /** The build of the default UI, which `pnpm build` writes. */

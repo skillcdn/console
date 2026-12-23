@@ -403,9 +403,10 @@ describe("what of an answer is scrubbed", () => {
   });
 });
 
-// What taking values out of an answer may cost (docs/specs/plugins.md, "The context",
-// `ctx.fetch`; ADR-0267): an answer no longer than an answer may be, one search of it
-// for each form, and no search of a mark.
+// What taking values out of an answer may cost
+// (docs/specs/plugins/outbound-requests-and-secrets.md, "Outbound requests and secrets",
+// `ctx.fetch`; ADR-0267): an answer no longer than an answer may be, one search of it for each
+// form, and no search of a mark.
 describe("what taking a value out of an answer costs", () => {
   const encode = (words: string) => new TextEncoder().encode(words);
   const of = (letter: string, count: number) => encode(letter.repeat(count));

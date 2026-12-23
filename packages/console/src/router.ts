@@ -165,7 +165,10 @@ export type Route =
       readonly project: string;
       readonly page: string;
     }
-  /** A plugin's page (docs/specs/plugins.md, "Tabs, sub-tabs and addresses"): the first when the address names none; `rest` is what follows the page, handed to the frame. */
+  /**
+   * A plugin's page (docs/specs/plugins/tabs-widgets-and-look.md, "Tabs, sub-tabs and addresses"):
+   * the first when the address names none; `rest` is what follows the page, handed to the frame.
+   */
   | {
       readonly name: "plugin";
       readonly level: "workspace";

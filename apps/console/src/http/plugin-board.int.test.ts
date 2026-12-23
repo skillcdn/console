@@ -44,13 +44,14 @@ import { jpegOf, quarters } from "../testing/picture-pixels.js";
 import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
 import { AUDIT_PLUGIN_DIR, LEAVE_PLUGIN_DIR } from "../testing/plugins.js";
 
-// A plugin on the board, end to end (ADR-0052, docs/specs/plugins.md, "The board", "Events,
-// hooks and jobs", "Between plugins"): a leave request kept as a record, its approval a decision
-// raised in the board project, a person's answer reaching the plugin through a hook, the record
-// updated and an event of the plugin's own emitted, which a second plugin on the same board hears
-// and leaves a task for; what each plugin may read and change of the other's; the pages under its
-// folder; the people and the workspace as the caller sees them; an outbound request with the
-// secret put in by the console; a call from one plugin to another's api; the jobs on their
+// A plugin on the board, end to end (ADR-0052, docs/specs/plugins/board.md, "The board" and
+// docs/specs/plugins/events-hooks-and-jobs.md, "Events, hooks and jobs" and
+// docs/specs/plugins/server-module.md, "Between plugins"): a leave request kept as a record, its
+// approval a decision raised in the board project, a person's answer reaching the plugin through a
+// hook, the record updated and an event of the plugin's own emitted, which a second plugin on the
+// same board hears and leaves a task for; what each plugin may read and change of the other's; the
+// pages under its folder; the people and the workspace as the caller sees them; an outbound request
+// with the secret put in by the console; a call from one plugin to another's api; the jobs on their
 // schedule, with a failure told once an hour. Needs PostgreSQL and the compiled host.
 
 let previews: Previews | undefined;

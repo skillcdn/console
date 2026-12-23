@@ -2,9 +2,9 @@ import type { ConsoleClient, PluginClient } from "../client.js";
 import { type Keeper, type Kept, keeperOf } from "../kept.js";
 import type { RestPluginEvent } from "../plugin/rest-schemas.js";
 
-// A plugin's own events (docs/specs/plugins.md, "The bridge"), as the frames of the plugin hear
-// them: nothing reaches a frame but through the console's page, so the page asks the console
-// for them when it is told that there are some (ADR-0316), and as everything on it is kept
+// A plugin's own events (docs/specs/plugins/the-bridge.md, "The bridge"), as the frames of the
+// plugin hear them: nothing reaches a frame but through the console's page, so the page asks the
+// console for them when it is told that there are some (ADR-0316), and as everything on it is kept
 // (`kept.ts`): with the beat where nothing tells of them, and not while it is out of view. One
 // reader serves every frame of a plugin on the page, however many widgets and pages of it
 // stand there.

@@ -69,7 +69,7 @@
   the console keeps the notes, never the pack, and tells nobody of one; a workspace names one member who keeps its skills, a person or an agent account, with the administrators standing in;
   and a keeper that is an agent account is woken for a round by the schedule, once a night at most, at the hour kept for it, while a note is open and its allowance has room, and three times in a row at the most for notes nobody left or closed since ([ADR-0262](../adr/skills.md)).
   How a keeper keeps the skills, as a memory is kept, a skill added or taken out among it, and what stays a person's, money, access and the pack's license always, and the pack's agreement, its manifests' rules and its checks unless the agreement leaves one to its keeper, is the skill `keeping-the-pack`; the console itself changes no pack.
-  The console holds a public listing per address for a minute, holds nothing read with a token, and keeps nothing of the skills ([specs/rest.md](../specs/rest.md#get-apiv1projectskeyskills)).
+  The console holds a public listing per address for a minute, holds nothing read with a token, and keeps nothing of the skills ([specs/rest/pack.md](../specs/rest/pack.md#get-apiv1projectskeyskills)).
   Where a command names no project, in a desk or in a folder a repository is about to be made in, the organization's pack is read by routes of its own, `/api/v1/workspace/skills`, for every member of the workspace ([ADR-0113](../adr/pack.md)).
   The command's reads of a pack are the skillcdn command's own, printed by `readPack` of `@skillcdn/cli` over a pack made of the console's answers:
   a folder and a file a page at a time, a skill whole where a host shows it whole and otherwise in parts ([ADR-0118](../adr/pack.md), [ADR-0124](../adr/pack.md)).

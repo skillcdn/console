@@ -180,7 +180,7 @@ ENV PLUGINS_DIR=/app/plugins
   `npm install --save-exact --package-lock-only --ignore-scripts <package>@<version>` writes both files without installing anything on the machine, and `npm ci` in the build refuses a lockfile that is behind the list.
   A package in the list without a manifest is a dependency of a plugin, not a plugin; a plugin the console refuses to load (an invalid manifest, a key taken twice, a plugin API it does not serve) is listed as failed with its reasons on the settings page, and the console boots on.
 - **The install is a release.**
-  Adding, updating or removing a plugin changes the list and the lockfile, builds a new image and rolls it out under the deployment's own review, minimum release age and lockfile hashes: the first line of the plugins' security model ([docs/specs/plugins.md](../docs/specs/plugins.md), "Security model").
+  Adding, updating or removing a plugin changes the list and the lockfile, builds a new image and rolls it out under the deployment's own review, minimum release age and lockfile hashes: the first line of the plugins' security model ([docs/specs/plugins/security-and-limits.md](../docs/specs/plugins/security-and-limits.md), "Security model").
   Nothing installs, downloads or updates a plugin at runtime, and the image's filesystem stays read-only; a directory mounted at `PLUGINS_DIR` is read the same way, for a machine that builds no image of its own ([the smallest install](#the-smallest-install-and-a-closed-network)).
 - **What runs it.**
   The `api`, `worker` and `migrate` roles each read the directory at boot and spawn a plugin host for each plugin under Node's permission model ([ADR-0238](../docs/adr/plugins.md)),
@@ -189,7 +189,7 @@ ENV PLUGINS_DIR=/app/plugins
   An upgrade reaches through `ctx` what a job reaches, so the role is given the environment the `api` is given, the bucket's variables above all (`S3_*`): an upgrade that reads a file of the plugin's records finds it only in the store the `api` wrote it to.
   The board's name it does not use: it leaves the workspace's name as it is.
   After an image with a new version of a plugin, look at the role's last line, `plugin upgrades applied`, for `failed: 0`, and at `console plugins`, which says of a plugin whose records are behind its code that they are, with the data versions: such a plugin is loaded all the same, and `plugin.failed` in the feed says why its upgrade stopped.
-  What a plugin can never do, whatever it asks, is [docs/specs/plugins.md](../docs/specs/plugins.md), "Security model".
+  What a plugin can never do, whatever it asks, is [docs/specs/plugins/security-and-limits.md](../docs/specs/plugins/security-and-limits.md), "Security model".
 - **`storage:sql`.**
   A plugin that keeps a schema of its own gets one, and a login role, made by the console when an administrator enables it: the user of `DATABASE_URL` must hold `CREATEROLE` (`ALTER ROLE console CREATEROLE;` by the database's owner;
   the master user of a managed database holds it already) and own the database, as it does in the compose files, the smallest install and a managed database its master user made.
@@ -597,7 +597,7 @@ None is on by default: a console of one organization needs none of them.
   without them every request is the proxy's own, one address's bound is everyone's, and every request to connect looks as if it came from the browser's own address.
   `PROXY_HEADERS` names a known proxy's headers at once, the place of an address among them.
 - **What a project may hold.**
-  The package's bounds hold the rows of every project ([docs/specs/rest.md](../docs/specs/rest.md), "The refusals", the `too_many` ones); the bytes of a project's files together are the one bound the deployment sets, since they are what a bucket costs: `PROJECT_FILE_BYTES_AT_MOST`, at what one project may reasonably hold, say a gibibyte (`1073741824`).
+  The package's bounds hold the rows of every project ([docs/specs/rest/refusals.md](../docs/specs/rest/refusals.md), "The refusals", the `too_many` ones); the bytes of a project's files together are the one bound the deployment sets, since they are what a bucket costs: `PROJECT_FILE_BYTES_AT_MOST`, at what one project may reasonably hold, say a gibibyte (`1073741824`).
   A file over it is refused before any byte is kept, and nothing is deleted on its own.
 - **The files in a bucket**, not in PostgreSQL ([The bucket](#the-bucket)): on a shared console they are many, and the database is not where they belong.
 - **Tokens that end.**

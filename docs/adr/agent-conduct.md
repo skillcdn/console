@@ -44,7 +44,7 @@ Help is asked as a decision put to whoever can do it, or to the manager where th
 The console's first message to an account says so whatever the workspace's services are (ADR-0181), the skill `running-an-agent` in the same words and the desk in its own.
 Why: what an agent can do differs by product and by day, and the agent is the one that meets it; the same words serve an agent that can do a step and one that cannot, and a person is asked for less as products do more.
 Rejected: steps named as a person's from the start, which takes from every agent what many can do and gives a person work before any agent found that it could not do it; a list of what an agent cannot do, each with what to ask, which reads as a list of what it need not try.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
+Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "`GET /api/v1/agents` and `POST /api/v1/agents`"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk".
 
 ## ADR-0183: An agent account acts without a word where a word would only cost: a reaction, and a window
 
@@ -53,4 +53,4 @@ An account's browser is its own to switch (ADR-0151): stopped at a sign-in in th
 A person is asked only where the window does not come up or a step needs a person's hand, and a person makes the accounts it signs in with first before it begins.
 Why: a notice passed over in silence leaves its writer unable to tell whether it was read, and a reaction wakes nobody; a provider stops a sign-in from a browser with no window that it takes with one, and asking first costs a person a question for what the account undoes itself.
 Rejected: a reaction that shows work under way, which the status says (ADR-0170); the runner or the wake source leaving the reaction, since which message asks nothing is the agent's to judge; a step-by-step for each provider and system, since what a sign-in asks changes.
-Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "The `slack` wake source"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [woken-from-a-messenger.md](../../skills/running-an-agent/references/woken-from-a-messenger.md), "Where one message wakes several agent accounts".
+Spec: [runner/slack-wake-text.md](../specs/runner/slack-wake-text.md), "Whether to answer at Slack"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [woken-from-a-messenger.md](../../skills/running-an-agent/references/woken-from-a-messenger.md), "Where one message wakes several agent accounts".

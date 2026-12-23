@@ -18,9 +18,10 @@ import {
   PluginSettingsView,
 } from "./plugin-settings.js";
 
-// The plugins' settings page (docs/specs/plugins.md, "The settings pages") as an administrator
-// reads it, rendered in Korean: the capabilities by name with what each opens, the roles with
-// who holds them, a secret with when it was set, the purge offered once the plugin is disabled.
+// The plugins' settings page (docs/specs/plugins/roles-and-settings.md, "The settings pages") as an
+// administrator reads it, rendered in Korean: the capabilities by name with what each opens, the
+// roles with who holds them, a secret with when it was set, the purge offered once the plugin is
+// disabled.
 
 const BOB = "0199c4d8-0000-7000-8000-000000000002";
 const CAROL = "0199c4d8-0000-7000-8000-000000000003";

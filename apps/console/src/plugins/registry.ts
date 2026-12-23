@@ -753,9 +753,9 @@ export class Plugins {
   }
 
   /**
-   * The upgrades of the plugins' records (docs/specs/plugins.md, "Lifecycle"), for the migrate
-   * role: every enabled plugin behind its manifest's data version runs its upgrades in the
-   * host, with `ctx` as a job has it. Nothing is taken stock of and nothing else is started:
+   * The upgrades of the plugins' records (docs/specs/plugins/host-and-lifecycle.md, "Lifecycle"),
+   * for the migrate role: every enabled plugin behind its manifest's data version runs its upgrades
+   * in the host, with `ctx` as a job has it. Nothing is taken stock of and nothing else is started:
    * the plugins are known by their manifests, and by what their modules declare as each is
    * loaded for its upgrades.
    */
@@ -798,8 +798,8 @@ export class Plugins {
 
   /**
    * Makes the plugin's schema and role, or brings them to what they must be, and applies the
-   * plugin's migrations as the role (docs/specs/plugins.md, "SQL"). Needs the SQL service and
-   * `storage:sql`.
+   * plugin's migrations as the role (docs/specs/plugins/records-and-sql.md, "SQL"). Needs the SQL
+   * service and `storage:sql`.
    */
   private async provisionSql(entry: Entry & { manifest: PluginManifest }): Promise<void> {
     const sql = this.options.sql;
@@ -2128,9 +2128,10 @@ export class Plugins {
   }
 
   /**
-   * A command or a query by the words as typed (docs/specs/plugins.md, "The command"): the first
-   * word names it, among the commands and the queries alike; the rest is parsed against its
-   * arguments, with the handles of the files uploaded for it, and then checked as any call is.
+   * A command or a query by the words as typed (docs/specs/plugins/rest-and-command.md, "The
+   * command"): the first word names it, among the commands and the queries alike; the rest is
+   * parsed against its arguments, with the handles of the files uploaded for it, and then checked
+   * as any call is.
    */
   async invokeArgv(
     key: string,
@@ -2263,11 +2264,11 @@ export class Plugins {
   }
 
   /**
-   * An inbound request to an endpoint of the plugin (docs/specs/plugins.md, "The server module"):
-   * a person's, held to the roles the endpoint names; or a webhook's, run as the console with
-   * every role, which the plugin verifies itself with the secret the definition names, and held
-   * to the rate bound. The request's headers are cut to the content type and those the definition
-   * names before anything reaches the plugin.
+   * An inbound request to an endpoint of the plugin (docs/specs/plugins/server-module.md, "The
+   * server module"): a person's, held to the roles the endpoint names; or a webhook's, run as the
+   * console with every role, which the plugin verifies itself with the secret the definition names,
+   * and held to the rate bound. The request's headers are cut to the content type and those the
+   * definition names before anything reaches the plugin.
    */
   async callEndpoint(
     key: string,
@@ -2379,8 +2380,8 @@ export class Plugins {
   }
 
   /**
-   * Who runs a command (docs/specs/plugins.md, "The context"): the person, the agent where a
-   * token acts, the project the call is on as the caller may see it, their open run in the
+   * Who runs a command (docs/specs/plugins/context.md, "The context"): the person, the agent where
+   * a token acts, the project the call is on as the caller may see it, their open run in the
    * plugin's board project, and their language. One open run there is theirs; with several,
    * `run` says which, else none is named. A plugin with no board project is told of no run: the
    * project a call is on is one it may not be placed on, and a call takes it nowhere it is not
@@ -2445,9 +2446,9 @@ export class Plugins {
   }
 
   /**
-   * The plugins named after the rules (docs/specs/plugins.md, "The command"): in a project, the
-   * enabled plugins bound to it, as their board project or on it, that the person holds a role
-   * in; at the workspace, every enabled plugin they may use. By key.
+   * The plugins named after the rules (docs/specs/plugins/rest-and-command.md, "The command"): in a
+   * project, the enabled plugins bound to it, as their board project or on it, that the person
+   * holds a role in; at the workspace, every enabled plugin they may use. By key.
    */
   async forRules(
     person: PersonRecord,
@@ -3205,8 +3206,9 @@ export class Plugins {
   }
 
   /**
-   * Another plugin's API, with `plugins:<key>` (docs/specs/plugins.md, "Between plugins"): what it
-   * offers, and one call of it, the caller passed through so that the callee's roles decide again.
+   * Another plugin's API, with `plugins:<key>` (docs/specs/plugins/server-module.md, "Between
+   * plugins"): what it offers, and one call of it, the caller passed through so that the callee's
+   * roles decide again.
    */
   private async otherPlugin(
     call: ContextCall,
@@ -3456,10 +3458,10 @@ export class Plugins {
   }
 
   /**
-   * Removes what is past its retention in every enabled plugin's collections (docs/specs/plugins.md,
-   * "Records"): the sweep the worker runs on its schedule, each collection apart from the others,
-   * a step at a time until `more` says the pass's time is up. Answers how many records went, by
-   * plugin.
+   * Removes what is past its retention in every enabled plugin's collections
+   * (docs/specs/plugins/records-and-sql.md, "Records"): the sweep the worker runs on its schedule,
+   * each collection apart from the others, a step at a time until `more` says the pass's time is
+   * up. Answers how many records went, by plugin.
    */
   async sweepExpired(now: Date, more: () => boolean = () => true): Promise<Record<string, number>> {
     const store = this.options.records;

@@ -13,7 +13,7 @@ The console is not an MCP server, and waiting for a person's answer is a read th
 A client without a shell would be served by the command over standard input and output, never by a second edge of the server.
 Why: a tool's schema sits in an agent's context on every turn, so a tool surface costs more with every feature; a second edge describes every operation twice and drifts; and a server's tools cannot hand in a file from the agent's machine, be called from its hooks, or be what a person installs once where their agent runs.
 Rejected: keeping both surfaces, two descriptions of every operation and a context cost that grows with the console; generating MCP tools from the command's table, an abstraction with no second use.
-Spec: [agents.md](../architecture/agents.md), "How agents take part"; [cli.md](../specs/cli.md), "Waiting for a decision".
+Spec: [agents.md](../architecture/agents.md), "How agents take part"; [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "Waiting for a decision".
 
 ## ADR-0025: The command names its version on every request, and the console holds it to the range it takes
 
@@ -65,7 +65,7 @@ Words the check at the messenger refused (ADR-0192) are kept by the command on t
 Why: whoever reads the command's words is mostly an agent, which pays for every character again with every turn; answers that print everything back teach agents to cut every answer by position, which loses the rules after a take and what a refusal is there to show.
 Rejected: a flag that makes a write quiet, since the answer every session meets is the one without a flag; a filter of the command's own, a cut by position still; the refused words kept in the desk, which is pushed to a git host; sending them without the check, which is what the check is for;
 printing nothing after a write, where the next step needs the number, the state the console chose or a page's address.
-Spec: [cli.md](../specs/cli.md), "Commands for work, tasks and goals" and "Commands for agent accounts"; [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules".
+Spec: [cli/tasks-and-goals.md](../specs/cli/tasks-and-goals.md), "Commands for work, tasks and goals"; [cli/agent-signals.md](../specs/cli/agent-signals.md), "Commands for an agent account's signals and messages"; [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules".
 
 ## ADR-0194: A member is named by login, by `@handle` or by the handle alone wherever the command takes one
 
@@ -85,7 +85,7 @@ The library that reads a pack is loaded by the commands that read one and by not
 Where a word has no spelling every shell takes, no line is printed and the `skillcdn` command's sentence stands in its place; a sentence stays the console's only where the line is not of a pack's read.
 Why: a take that names its project otherwise loads the whole library, the reads of a pack and what they depend on, to spell one word, and an agent account in its desk names it at every take; and two wordings of one thing is how two commands come to differ.
 Rejected: keeping the console's own sentences beside the exported ones; importing the entry point wherever a line is made, since one module keeps the rule in one place and the test reads one import.
-Spec: [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules"; [cli.md](../specs/cli.md), "Commands for skills, rules and plugins".
+Spec: [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules"; [cli/skills.md](../specs/cli/skills.md), "Commands for skills".
 
 ## ADR-0014, ADR-0083: A person's own console is served from their machine by the command, with the token it keeps
 
@@ -96,4 +96,4 @@ The API says with what a request acts, so that such a console offers what a toke
 The serving of a build is the package's, one policy for the image's default UI and a person's build.
 Why: a person's console then needs nothing of the organization's deployment, and what they build runs on their machine with their standing and no more.
 Rejected: a build the person uploads, served under the console's origin, where their code would run with the session of whoever opens it; the page talking to the console from its own origin with the token in the browser, with every person's origin allowed; the command serving a plugin's frame itself, a second copy of its document and policy to keep alike.
-Spec: [cli.md](../specs/cli.md), "A console of one's own"; [package.md](../architecture/package.md), "The package and custom consoles".
+Spec: [cli/serve-and-desk.md](../specs/cli/serve-and-desk.md), "A console of one's own"; [package.md](../architecture/package.md), "The package and custom consoles".

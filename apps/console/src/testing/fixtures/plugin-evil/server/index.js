@@ -1,8 +1,8 @@
-// A plugin that tries everything the ceiling refuses (docs/specs/plugins.md, "Security model"):
-// the environment, the files, the network, processes, the way under the module system, time,
-// memory, the size of an answer. Written as the plain object definePlugin yields, so that it
-// needs nothing bundled; every command is one attempt. The integration test of the host proves
-// each is stopped and the console answers on.
+// A plugin that tries everything the ceiling refuses (docs/specs/plugins/security-and-limits.md,
+// "Security model"): the environment, the files, the network, processes, the way under the module
+// system, time, memory, the size of an answer. Written as the plain object definePlugin yields, so
+// that it needs nothing bundled; every command is one attempt. The integration test of the host
+// proves each is stopped and the console answers on.
 const command = (about, run) => ({ kind: "command", about, args: {}, roles: null, run });
 
 export default {

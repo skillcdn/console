@@ -1,4 +1,4 @@
-// The routes of the notes on the pack (docs/specs/rest.md, "The notes on the pack"; ADR-0178):
+// The routes of the notes on the pack (docs/specs/rest/pack.md, "The notes on the pack"; ADR-0178):
 // any member leaves one, on a skill or a page of the pack or for a job no skill fit; an
 // administrator reads everyone's and closes any, and so does whoever keeps the pack, of the
 // notes on the organization's pack and of those on a pack a project names for itself where
