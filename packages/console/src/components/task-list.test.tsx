@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RestTask } from "../api.js";
 import { count, drawn, nothing, taskHref } from "../testing/drawing.js";
-import { aTask, ENGINEERING, idOf, person, TODAY } from "../testing/fixtures.js";
+import { aTask, ENGINEERING, idOf, JUDGED, TODAY } from "../testing/fixtures.js";
 import { TaskCard } from "./board.js";
 import { TaskList } from "./task-list.js";
 
@@ -32,19 +32,7 @@ describe("the schedule on the board", () => {
 });
 
 describe("who judges a task, on the pages (ADR-0253)", () => {
-  const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
-  // Alice owns all three and bob works on each: one names nobody, one names Rhea, and one names
-  // nobody and is up for review, which its owner judges.
-  const worked = aTask({ id: idOf(41), number: 41, title: "Worked", reviewer: null });
-  const named = aTask({ id: idOf(42), number: 42, title: "Named", reviewer: rhea, dueOn: TODAY });
-  const waiting = aTask({
-    id: idOf(43),
-    number: 43,
-    title: "Waiting",
-    reviewer: null,
-    state: "in_review",
-    dueOn: TODAY,
-  });
+  const { worked, named, waiting } = JUDGED;
   const all = [worked, named, waiting];
 
   it("names the judge on a row, apart from the workers, and pictures the workers alone on a card", () => {

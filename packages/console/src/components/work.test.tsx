@@ -8,8 +8,10 @@ import {
   aTask,
   ENGINEERING,
   idOf,
-  person,
+  JUDGED,
+  momentOf,
   TODAY,
+  UNPLANNED,
 } from "../testing/fixtures.js";
 import { Week } from "./calendar.js";
 import { WorkList, type WorkListProps } from "./work.js";
@@ -155,36 +157,9 @@ describe("a person's work", () => {
 });
 
 describe("a task with no day of its plan (ADR-0159)", () => {
-  /** A moment of a day by this machine's clock, as the board keeps one. */
-  const at = (day: string, hour = 10): string =>
-    new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).toISOString();
   const web = aProjectRef();
 
-  const taken = aTask({
-    id: idOf(51),
-    number: 21,
-    title: "Taken at once",
-    state: "in_progress",
-    startedAt: at(TODAY),
-  });
-  const waiting = aTask({
-    id: idOf(52),
-    number: 22,
-    title: "Worked for days",
-    state: "in_review",
-    startedAt: at("2026-10-07"),
-    lastRunEndedAt: at("2026-10-09"),
-    category: ENGINEERING,
-  });
-  const finished = aTask({
-    id: idOf(53),
-    number: 23,
-    title: "Finished last week",
-    state: "done",
-    startedAt: at("2026-10-01"),
-    doneAt: at("2026-10-02"),
-  });
-  const untouched = aTask({ id: idOf(54), number: 24, title: "Not begun" });
+  const { taken, waiting, finished, untouched } = UNPLANNED;
   const all = [taken, waiting, finished, untouched];
 
   it("is on the week of a plate the same way, a person's and an agent account's, and still among what has no day set", () => {
@@ -193,8 +168,8 @@ describe("a task with no day of its plan (ADR-0159)", () => {
       number: 25,
       title: "Finished today",
       state: "done",
-      startedAt: at(TODAY, 9),
-      doneAt: at(TODAY, 11),
+      startedAt: momentOf(TODAY, 9),
+      doneAt: momentOf(TODAY, 11),
     });
     const html = drawWorkList({
       work: {
@@ -281,16 +256,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
 });
 
 describe("who judges a task, on the pages (ADR-0253)", () => {
-  const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
-  const named = aTask({ id: idOf(42), number: 42, title: "Named", reviewer: rhea, dueOn: TODAY });
-  const waiting = aTask({
-    id: idOf(43),
-    number: 43,
-    title: "Waiting",
-    reviewer: null,
-    state: "in_review",
-    dueOn: TODAY,
-  });
+  const { named, waiting } = JUDGED;
   const web = aProjectRef();
 
   const plate = (

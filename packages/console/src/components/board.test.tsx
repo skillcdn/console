@@ -10,7 +10,8 @@ import {
   BOB,
   ENGINEERING,
   idOf,
-  person,
+  JUDGED,
+  RHEA,
   TODAY,
 } from "../testing/fixtures.js";
 import { Board, BoardFilters, byDue, columnStateOf, edgeScrollOf, filterTasks } from "./board.js";
@@ -252,23 +253,11 @@ describe("a card dragged to another column", () => {
 });
 
 describe("who judges a task, on the pages (ADR-0253)", () => {
-  const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
-  // Alice owns all three and bob works on each: one names nobody, one names Rhea, and one names
-  // nobody and is up for review, which its owner judges.
-  const worked = aTask({ id: idOf(41), number: 41, title: "Worked", reviewer: null });
-  const named = aTask({ id: idOf(42), number: 42, title: "Named", reviewer: rhea, dueOn: TODAY });
-  const waiting = aTask({
-    id: idOf(43),
-    number: 43,
-    title: "Waiting",
-    reviewer: null,
-    state: "in_review",
-    dueOn: TODAY,
-  });
+  const { worked, named, waiting } = JUDGED;
   const all = [worked, named, waiting];
 
   it("keeps for a member what they review beside what they work on", () => {
-    expect(filterTasks(all, { person: rhea.id })).toEqual([named]);
+    expect(filterTasks(all, { person: RHEA.id })).toEqual([named]);
     // An owner's task is theirs to review once it is up for review, and not before.
     expect(filterTasks(all, { person: ALICE.id })).toEqual([waiting]);
     expect(filterTasks(all, { mine: true }, ALICE)).toEqual([waiting]);

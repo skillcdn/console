@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { ConsoleClient } from "../client.js";
 import { en } from "../i18n/en.js";
 import { KOREAN } from "../i18n/index.js";
-import type { RestPerson, RestPlugin, RestPluginDetail, RestProject } from "../schemas.js";
+import type {
+  RestPerson,
+  RestPlugin,
+  RestPluginDetail,
+  RestPluginSetting,
+  RestProject,
+} from "../schemas.js";
 import { count, drawnIn, nothing } from "../testing/drawing.js";
 import {
   boardMarkOf,
@@ -20,6 +26,30 @@ const BOB = "0199c4d8-0000-7000-8000-000000000002";
 const CAROL = "0199c4d8-0000-7000-8000-000000000003";
 const DAVE = "0199c4d8-0000-7000-8000-000000000004";
 const WEB = "0199c4d8-0000-7000-8000-000000000011";
+
+/** A setting as a plugin declares one, with nothing set. */
+const field = (
+  over: Pick<RestPluginSetting, "key" | "type" | "name"> & Partial<RestPluginSetting>,
+): RestPluginSetting => ({
+  description: null,
+  required: false,
+  default: null,
+  min: null,
+  max: null,
+  options: null,
+  of: null,
+  group: null,
+  expiresAt: null,
+  source: null,
+  hosts: null,
+  use: null,
+  keyed: null,
+  keys: null,
+  set: false,
+  value: null,
+  setAt: null,
+  ...over,
+});
 
 const DETAIL: RestPluginDetail = {
   key: "leave",
@@ -71,116 +101,48 @@ const DETAIL: RestPluginDetail = {
   },
   settingGroups: [],
   settings: [
-    {
+    field({
       key: "apiToken",
       type: "secret",
       name: { en: "API token" },
-      description: null,
-      required: false,
-      default: null,
-      min: null,
-      max: null,
-      options: null,
-      of: null,
-      group: null,
-      expiresAt: null,
-      source: null,
-      hosts: null,
-      use: null,
-      keyed: null,
-      keys: null,
       set: true,
-      value: null,
       setAt: "2026-11-02T01:00:00.000Z",
-    },
-    {
+    }),
+    field({
       key: "botToken",
       type: "secret",
       name: { en: "Bot token" },
-      description: null,
-      required: false,
-      default: null,
-      min: null,
-      max: null,
-      options: null,
-      of: null,
-      group: null,
-      keyed: null,
-      keys: null,
       set: true,
-      value: null,
       setAt: "2026-11-02T02:00:00.000Z",
       expiresAt: "2026-11-02T14:00:00.000Z",
       source: "api.example.test",
       hosts: ["api.example.test"],
-      use: null,
-    },
-    {
+    }),
+    field({
       key: "daysPerYear",
       type: "number",
       name: { en: "Days a year", ko: "연간 일수" },
-      description: null,
       required: true,
       default: 15,
       min: 0,
       max: 60,
-      options: null,
-      of: null,
-      group: null,
-      expiresAt: null,
-      source: null,
-      hosts: null,
-      use: null,
-      keyed: null,
-      keys: null,
       set: true,
       value: 20,
-      setAt: null,
-    },
-    {
+    }),
+    field({
       key: "hrContact",
       type: "person",
       name: { en: "HR contact" },
-      description: null,
-      required: false,
-      default: null,
-      min: null,
-      max: null,
-      options: null,
-      of: null,
-      group: null,
-      expiresAt: null,
-      source: null,
-      hosts: null,
-      use: null,
-      keyed: null,
-      keys: null,
       set: true,
       value: BOB,
-      setAt: null,
-    },
-    {
+    }),
+    field({
       key: "archive",
       type: "project",
       name: { en: "Archive project" },
-      description: null,
-      required: false,
-      default: null,
-      min: null,
-      max: null,
-      options: null,
-      of: null,
-      group: null,
-      expiresAt: null,
-      source: null,
-      hosts: null,
-      use: null,
-      keyed: null,
-      keys: null,
       set: true,
       value: WEB,
-      setAt: null,
-    },
+    }),
   ],
   grants: [
     {
@@ -306,26 +268,6 @@ describe("a plugin's settings page", () => {
   });
 
   describe("the form of its settings", () => {
-    const field = (extra: Record<string, unknown>) => ({
-      description: null,
-      required: false,
-      default: null,
-      min: null,
-      max: null,
-      options: null,
-      of: null,
-      group: null,
-      expiresAt: null,
-      source: null,
-      hosts: null,
-      use: null,
-      keyed: null,
-      keys: null,
-      set: false,
-      value: null,
-      setAt: null,
-      ...extra,
-    });
     const html = render({
       ...DETAIL,
       settings: [
@@ -377,7 +319,7 @@ describe("a plugin's settings page", () => {
         },
         { key: "calendar", name: { en: "Calendar", ko: "달력" }, description: null },
       ],
-    } as unknown as RestPluginDetail);
+    });
 
     it("draws a control per kind of setting, and divides the form into the groups declared", () => {
       // The groups, in order, after the ungrouped setting; each with its name in the person's language.

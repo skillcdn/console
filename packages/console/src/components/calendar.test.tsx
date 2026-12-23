@@ -2,7 +2,18 @@ import { describe, expect, it } from "vitest";
 import type { RestTask, RestTaskBrief } from "../api.js";
 import { weekOf } from "../dates.js";
 import { count, drawer, drawn, taskHref } from "../testing/drawing.js";
-import { ALICE, aGoal, aTask, BOB, ENGINEERING, idOf, person, TODAY } from "../testing/fixtures.js";
+import {
+  ALICE,
+  aGoal,
+  aTask,
+  BOB,
+  ENGINEERING,
+  idOf,
+  JUDGED,
+  momentOf,
+  TODAY,
+  UNPLANNED,
+} from "../testing/fixtures.js";
 import {
   Calendar,
   daysOf,
@@ -257,25 +268,34 @@ describe("a task planned across days", () => {
 });
 
 describe("a task with no day of its plan (ADR-0159)", () => {
-  /** A moment of a day by this machine's clock, as the board keeps one. */
-  const at = (day: string, hour = 10): string =>
-    new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).toISOString();
   const n = (tasks: readonly RestTask[]) => tasks.map((one) => one.number);
 
-  const worked = { startedAt: at("2026-10-05"), lastRunEndedAt: at("2026-10-06") };
-  const byHand = { state: "done", startedAt: at("2026-10-05"), doneAt: at("2026-10-07") } as const;
+  const worked = { startedAt: momentOf("2026-10-05"), lastRunEndedAt: momentOf("2026-10-06") };
+  const byHand = {
+    state: "done",
+    startedAt: momentOf("2026-10-05"),
+    doneAt: momentOf("2026-10-07"),
+  } as const;
 
   it.each<[string, Partial<RestTask>, from: string, to?: string]>([
-    ["at once, on the day it was started", { state: "in_progress", startedAt: at(TODAY) }, TODAY],
+    [
+      "at once, on the day it was started",
+      { state: "in_progress", startedAt: momentOf(TODAY) },
+      TODAY,
+    ],
     [
       "still, from the day it was started through today",
-      { state: "in_progress", startedAt: at("2026-10-08") },
+      { state: "in_progress", startedAt: momentOf("2026-10-08") },
       "2026-10-08",
       TODAY,
     ],
     [
       "still, whatever run of it ended",
-      { state: "in_progress", startedAt: at("2026-10-08"), lastRunEndedAt: at("2026-10-09") },
+      {
+        state: "in_progress",
+        startedAt: momentOf("2026-10-08"),
+        lastRunEndedAt: momentOf("2026-10-09"),
+      },
       "2026-10-08",
       TODAY,
     ],
@@ -291,13 +311,13 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     ["until its last run, dropped", { ...worked, state: "dropped" }, "2026-10-05", "2026-10-06"],
     [
       "until its last run, passed days later",
-      { ...worked, state: "done", doneAt: at("2026-10-10") },
+      { ...worked, state: "done", doneAt: momentOf("2026-10-10") },
       "2026-10-05",
       "2026-10-06",
     ],
     [
       "until it was done, where a run was left open by hand",
-      { ...byHand, lastRunEndedAt: at("2026-10-09") },
+      { ...byHand, lastRunEndedAt: momentOf("2026-10-09") },
       "2026-10-05",
       "2026-10-07",
     ],
@@ -305,31 +325,39 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     // The day is this machine's.
     [
       "from the first hour of a day to its last",
-      { state: "done", startedAt: at("2026-10-07", 0), doneAt: at("2026-10-07", 23) },
+      { state: "done", startedAt: momentOf("2026-10-07", 0), doneAt: momentOf("2026-10-07", 23) },
       "2026-10-07",
     ],
     // With no run that ended, nobody is at it: the day it was started, alone.
     [
       "and back an idea, no run ended",
-      { state: "idea", startedAt: at("2026-10-08") },
+      { state: "idea", startedAt: momentOf("2026-10-08") },
       "2026-10-08",
     ],
-    ["and given back, no run ended", { state: "ready", startedAt: at("2026-10-08") }, "2026-10-08"],
+    [
+      "and given back, no run ended",
+      { state: "ready", startedAt: momentOf("2026-10-08") },
+      "2026-10-08",
+    ],
     [
       "and in review, no run ended",
-      { state: "in_review", startedAt: at("2026-10-08") },
+      { state: "in_review", startedAt: momentOf("2026-10-08") },
       "2026-10-08",
     ],
-    ["and dropped, no run ended", { state: "dropped", startedAt: at("2026-10-08") }, "2026-10-08"],
+    [
+      "and dropped, no run ended",
+      { state: "dropped", startedAt: momentOf("2026-10-08") },
+      "2026-10-08",
+    ],
     [
       "before the board kept when it was started, on the day it was done",
-      { state: "done", doneAt: at("2026-10-07") },
+      { state: "done", doneAt: momentOf("2026-10-07") },
       "2026-10-07",
     ],
     // Never on days turned round.
     [
       "by a reader's clock behind the board's, on their today",
-      { state: "in_progress", startedAt: at("2026-10-12") },
+      { state: "in_progress", startedAt: momentOf("2026-10-12") },
       TODAY,
     ],
   ])("lies where it was worked, by the moments the board keeps: %s", (_, task, from, to = from) => {
@@ -361,31 +389,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     },
   );
 
-  const taken = aTask({
-    id: idOf(51),
-    number: 21,
-    title: "Taken at once",
-    state: "in_progress",
-    startedAt: at(TODAY),
-  });
-  const waiting = aTask({
-    id: idOf(52),
-    number: 22,
-    title: "Worked for days",
-    state: "in_review",
-    startedAt: at("2026-10-07"),
-    lastRunEndedAt: at("2026-10-09"),
-    category: ENGINEERING,
-  });
-  const finished = aTask({
-    id: idOf(53),
-    number: 23,
-    title: "Finished last week",
-    state: "done",
-    startedAt: at("2026-10-01"),
-    doneAt: at("2026-10-02"),
-  });
-  const untouched = aTask({ id: idOf(54), number: 24, title: "Not begun" });
+  const { taken, waiting, finished, untouched } = UNPLANNED;
   const all = [taken, waiting, finished, untouched];
 
   it("is on a project's month on the days it was worked: a dot on one day, a bar across several, never late", () => {
@@ -543,19 +547,7 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
 });
 
 describe("who judges a task, on the pages (ADR-0253)", () => {
-  const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
-  // Alice owns all three and bob works on each: one names nobody, one names Rhea, and one names
-  // nobody and is up for review, which its owner judges.
-  const worked = aTask({ id: idOf(41), number: 41, title: "Worked", reviewer: null });
-  const named = aTask({ id: idOf(42), number: 42, title: "Named", reviewer: rhea, dueOn: TODAY });
-  const waiting = aTask({
-    id: idOf(43),
-    number: 43,
-    title: "Waiting",
-    reviewer: null,
-    state: "in_review",
-    dueOn: TODAY,
-  });
+  const { worked, named, waiting } = JUDGED;
   const all = [worked, named, waiting];
 
   it("names who judges in the item under the pointer", () => {

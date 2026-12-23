@@ -61,6 +61,9 @@ export const ALICE = person({
 export const BOB = person({ id: idOf(2), login: "bob" });
 export const CAROL = person({ id: idOf(3), login: "carol" });
 
+/** Whom a task names to judge it: a member who works on none of them. */
+export const RHEA = person({ id: idOf(4), login: "rhea", name: "Rhea" });
+
 /** An agent account, which Alice manages. */
 export const agentAccount = (over: Partial<RestPerson> = {}): RestPerson =>
   person({
@@ -110,6 +113,55 @@ export const aTask = (over: Partial<RestTask> = {}): RestTask => ({
   updatedAt: "2026-10-09T11:00:00.000Z",
   ...over,
 });
+
+/**
+ * The three tasks of who judges one (ADR-0253). Alice owns all three and Bob works on each: one
+ * names nobody, one names Rhea, and one names nobody and is up for review, which its owner judges.
+ */
+export const JUDGED = {
+  worked: aTask({ id: idOf(41), number: 41, title: "Worked" }),
+  named: aTask({ id: idOf(42), number: 42, title: "Named", reviewer: RHEA, dueOn: TODAY }),
+  waiting: aTask({
+    id: idOf(43),
+    number: 43,
+    title: "Waiting",
+    state: "in_review",
+    dueOn: TODAY,
+  }),
+};
+
+/** A moment of a day by this machine's clock, as the board keeps one. */
+export const momentOf = (day: string, hour = 10): string =>
+  new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).toISOString();
+
+/** The four tasks with no day of their plan (ADR-0159): three that were worked, and one not begun. */
+export const UNPLANNED = {
+  taken: aTask({
+    id: idOf(51),
+    number: 21,
+    title: "Taken at once",
+    state: "in_progress",
+    startedAt: momentOf(TODAY),
+  }),
+  waiting: aTask({
+    id: idOf(52),
+    number: 22,
+    title: "Worked for days",
+    state: "in_review",
+    startedAt: momentOf("2026-10-07"),
+    lastRunEndedAt: momentOf("2026-10-09"),
+    category: { key: ENGINEERING.key, name: ENGINEERING.name, color: ENGINEERING.color },
+  }),
+  finished: aTask({
+    id: idOf(53),
+    number: 23,
+    title: "Finished last week",
+    state: "done",
+    startedAt: momentOf("2026-10-01"),
+    doneAt: momentOf("2026-10-02"),
+  }),
+  untouched: aTask({ id: idOf(54), number: 24, title: "Not begun" }),
+};
 
 export const aGoal = (over: Partial<RestGoal> = {}): RestGoal => ({
   id: idOf(30),

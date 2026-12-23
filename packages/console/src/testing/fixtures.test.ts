@@ -40,7 +40,10 @@ import {
   BOB,
   CAROL,
   ENGINEERING,
+  JUDGED,
   person,
+  RHEA,
+  UNPLANNED,
 } from "./fixtures.js";
 
 describe("what the tests are given of a board", () => {
@@ -50,6 +53,7 @@ describe("what the tests are given of a board", () => {
     ["Alice", restPersonSchema, ALICE],
     ["Bob", restPersonSchema, BOB],
     ["Carol", restPersonSchema, CAROL],
+    ["Rhea", restPersonSchema, RHEA],
     ["an agent account", restPersonSchema, agentAccount()],
     ["a category", restCategorySchema, ENGINEERING],
     ["a task", restTaskSchema, aTask()],
@@ -74,6 +78,13 @@ describe("what the tests are given of a board", () => {
   ])("is %s as the console answers one, with nothing beside it", (_, schema, made) => {
     expect(schema.parse(made)).toEqual(made);
   });
+
+  it.each([...Object.values(JUDGED), ...Object.values(UNPLANNED)])(
+    "is the task $title as the console answers one, with nothing beside it",
+    (task) => {
+      expect(restTaskSchema.parse(task)).toEqual(task);
+    },
+  );
 
   it("is a client that fails the test for whatever is asked of it, but for what the test answers", async () => {
     expect(() => neverClient().me()).toThrow("client.me");
