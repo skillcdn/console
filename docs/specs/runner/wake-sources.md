@@ -48,9 +48,10 @@ interface WakeSource {
         unknown?: boolean;
         /** The source's own sentence for it, with what the account can do. */
         says?: string;
-        /** Where some of the words stand: how many of how many messages, the last of them, the words not sent, the place where a thread was opened. */
-        stands?: { parts: number; of: number; seen: string; rest: string; place?: string };
+        /** Where some of the words stand: how many of how many messages, the last of them, the words not sent, how many characters of the words given stand, the place what is left goes to where it is another. */
+        stands?: { parts: number; of: number; seen: string; rest: string; chars?: number; place?: string };
         notes?: string[];
+        crossed?: WakePart[];
       }
   >;
   /** Shows how the agent stands, where the source's messenger has a place for it: the runner decides which, the source how. */
@@ -235,6 +236,8 @@ Here too a source may give its own sentence for a refusal (`says`).
 
 A source whose messenger holds less in a message than one sending takes sends the words as several ([ADR-0326](../../adr/messenger-discord.md)), and answers in how many (`parts`).
 Where it stopped among them, it answers how many stand, the last of them and the words not sent (`stands`), which the command keeps as it keeps words a check refused and sends with `--again` after what stands.
+It may say how many characters of the words it was given stand (`chars`), which the command prints where it could keep nothing, and the place what is left goes to (`place`): a thread it opened, or the conversation itself where the first message alone was a reply.
+What others wrote while the messages that stand were sent it answers here too (`crossed`), and beside `unknown` its sentence (`says`) is how the account looks where no command reads the place.
 Asked for a thread by a name (`thread`, and `private` for one only its members read), a source at whose messenger a thread is another thing than a reply opens it and sends there, and answers the place it made (`place`), named as a key names one after the source's name; what it has to say beside, an account it could not add say, is a line each (`notes`).
 A source whose messenger has no such thread sends nothing and says so (`no_threads`), as `slack` does, where a reply is the thread.
 

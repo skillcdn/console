@@ -19,6 +19,7 @@ import {
 
 export const FORUM = "700000000000000004";
 export const ELSEWHERE = "700000000000000005";
+export const NEWS = "700000000000000006";
 
 type Json = Record<string, unknown>;
 
@@ -45,6 +46,7 @@ export function discordPlaces(
     [DIRECT, { id: DIRECT, type: 1, recipients: [{ id: TOM }] }],
     [FORUM, { id: FORUM, type: 15, guild_id: SERVER }],
     [ELSEWHERE, { id: ELSEWHERE, type: 0, guild_id: SERVER }],
+    [NEWS, { id: NEWS, type: 5, guild_id: SERVER }],
   ]);
   /** The messages of each channel, the oldest first. */
   const messages = new Map<string, Json[]>();
@@ -140,7 +142,14 @@ export function discordPlaces(
         return { json: before };
       }
       over.beforeSent?.(String(body.content));
-      const reference = body.message_reference as Json | undefined;
+      const named = body.message_reference as Json | undefined;
+      const there = named !== undefined && listOf(id).some((each) => each.id === named.message_id);
+      // A reply to a message that is gone is refused, by a number the documentation does not
+      // name, unless the sender asks for a plain message in its place.
+      if (named !== undefined && !there && named.fail_if_not_exists !== false) {
+        return refuses(400, 50035);
+      }
+      const reference = there ? named : undefined;
       const one: Json = {
         id: idAt(0),
         channel_id: id,

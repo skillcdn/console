@@ -36,28 +36,39 @@ Not said by Discord's documentation, and assumed: how often a presence may be se
 Written from Discord's documentation of a message, of a thread, of the limits on requests and of its errors, and tested against invented answers: none of it was seen at Discord.
 
 - **A place** is named as a wake's key names it after the source's name, by ids alone: `discord:<channel>` for a channel, a direct conversation or a thread by its own id, and `discord:<channel>:<id>` for something of that channel.
-  The second id is asked of Discord (`GET /channels/{id}`): where it answers a thread whose parent is the channel, the place is that thread, and where it knows no channel by it (`unknown_channel`), the place is the message of the channel that has that id.
+  The second id is asked of Discord (`GET /channels/{id}`): where it answers a thread whose parent is the channel, the place is that thread, and where it knows no channel by it (`unknown_channel`), the message of the channel is asked for (`GET /channels/{channel}/messages/{id}`), and the place is that message where Discord answers it.
   A thread begun from a message has the message's id, so one name serves both, and the thread is where the talk went on.
+  Where such a thread was taken away and its message stands, the message carries Discord's mark that a thread was begun from it (`HAS_THREAD`), and the key names no place either: words for a thread are no answer to its first message, which would call that message's writer before the whole channel.
+  **Nothing is written or read anywhere but the place named.**
+  Where Discord knows neither a thread nor a message of the channel by the second id, a thread that was taken away, a private one among them, or an id mistyped, the key names no place (`unknown_place`).
+  Nothing is sent and nothing read then, and the answer says so with where the channel itself is: `Nothing was sent (unknown_place): Discord knows no thread and no message of the channel <channel> by the id <id> now: …`.
+  Where the bot may not read the message, the answer names the permission, and nothing is sent.
   What Discord answers by a channel of its own, by a thread of another channel or by another id than the one asked for names no place (`not_a_conversation`, `unreadable`).
   A direct conversation is named by its channel's id; opening one with an account by the account's id is the agent's own call, as the skill `running-an-agent` says.
 - **Sending** (`say`, `console agent say discord:<channel>[:<thread or message>] [--seen <message>] [--thread <name> [--private]]`; [ADR-0192](../../adr/messenger.md), [ADR-0326](../../adr/messenger-discord.md)) is the bot's own call, with the bot's token: `POST /channels/{channel}/messages` with the words as `content`.
-  To a channel, a direct conversation or a thread the words are a message; to a message of a channel they are a reply to it (`message_reference`, with `fail_if_not_exists` off, so that words for a message that was taken away meanwhile still go, as a message).
+  To a channel, a direct conversation or a thread the words are a message; to a message of a channel they are a reply to it (`message_reference`, with `fail_if_not_exists` on, as Discord has it where nothing is said: a reply whose message was taken away meanwhile is refused, and never made a message of the channel in its place).
+  Where Discord refuses a reply so, the message is asked for once more, and where it is gone the answer is `unknown_place` as above.
   What a pipe adds around the words, empty lines before and blank space after, is none of them.
 - **Whom the words call** is said with every message (`allowed_mentions`): accounts, roles and everyone, as the words name them (`parse` of `users`, `roles` and `everyone`), which is what Discord does where nothing is said, spelled out so that it does not change under the source; and the writer of the message a reply answers (`replied_user`), which Discord leaves uncalled unless asked.
   A reply is the agent's answer to someone, who is told of it as a member's reply would tell them.
   What the bot may not call, everyone where it lacks the permission, Discord leaves uncalled by itself.
 - **One message is made once.**
   Each goes under a word of its own, made for that sending and never from the words (`nonce`, twenty-five characters, with `enforce_nonce`), by which Discord answers the message it made already where the same word comes again within a few minutes.
-  Where Discord gives no answer that reads, a request that failed, a failure of its own, an answer with no message in it, the source asks once more under the same word, and only where that gives none either does it answer `unknown` ([ADR-0200](../../adr/messenger.md)).
-  What Discord refused is not asked again.
+  Where Discord gives no answer that reads, a request that failed, a failure of its own, an answer with no message in it, the source asks once more under the same word.
+  It answers `unknown` ([ADR-0200](../../adr/messenger.md)) wherever that second asking does not answer the message: with no answer again, and with a refusal too, a limit say, since a refusal of the second says nothing of what the first made.
+  What Discord refused at the first asking is not asked again.
 - **Words longer than a message go as several** ([ADR-0326](../../adr/messenger-discord.md)): one sending takes 12,000 characters, as at Slack, and a message of Discord holds 2,000, so they go as ten messages at the most, in order, each sent once the one before stood.
-  A message ends at the end of a line where one is within its last five hundred characters, else at a space there, else where it is full, and never within a character that takes two; the empty lines between two messages are left out.
-  A block of code (three backticks) that is open where a message ends is closed in it and opened again in the next with the language it named, so that each message shows as code what was written as code; a block that would only begin or only end there is kept whole on one side.
+  A message ends at the end of a line where one is within its last five hundred characters, else at a space there, else where it is full; the empty lines between two messages are left out.
+  Where it is full, the cut moves back to before what it would cut in two.
+  That is a mark Discord reads as one thing (`<@id>`, `<@&id>`, `<#id>`, an emoji of a server, a moment, a command), since half of one calls nobody; an address that began within the three hundred characters before it, with the angle bracket before it where one is; and what one glyph is made of, a face with its colour, a letter with its accent, a flag.
+  A block of code (three backticks) that is open where a message ends is closed in it and opened again in the next with the language it named, whether its line ended with a break or with a carriage return before it, so that each message shows as code what was written as code; a block that would only begin or only end there is kept whole on one side.
   The first message alone is the reply.
   A length is counted as a text's length is, which is never fewer than Discord counts.
   More than 12,000 characters are refused before anything is sent (`too_long`).
 - **Where one of them is not sent**, the source answers how many stand, the id of the last that does, why the next was not sent, and the words from there on, with the block of code that was open there opened again.
   The command keeps those words as it keeps words a check refused ([ADR-0218](../../adr/cli.md)) and prints the line that sends them after what stands, `console agent say <place> --seen <the last message that stands> --again`.
+  After a reply the place of that line is the channel itself, `discord:<channel>`, and the words are kept under it: the first message alone answered, and the rest answers nobody a second time.
+  Where the command keeps nothing, an account known by the environment's pair alone, it says how many characters of the words sent stand (`stands.chars`), for the agent to cut its own words by, and never prints words back; `--json` says both, `chars` and `kept`.
   Where the first is refused and no thread was opened, nothing was sent, and the answer says so alone.
   A limit is waited out within fifteen seconds for a call; a longer one is answered by its name, `ratelimited`, or the name of the limit Discord numbers (`slowmode`, `write_limit`), with how long Discord asks for, an hour at the most: the sentence ends with it (`Again in 30 seconds.`) wherever Discord named the seconds, and says `Send again later.` where it did not.
   Inside the runner the calls are those the source listens with, so that a limit Discord named to one who asks is kept to by the other; the account's own command, where nothing listens, asks with calls of its own and the token the account keeps.
@@ -65,27 +76,34 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   In a thread, in a direct conversation and in a channel named alone, every message there counts that is someone's words and not the bot's own: a join, a pin and a thread begun are nobody's words.
   At a message of a channel that is answered outside a thread, the channel whole would refuse nearly every answer in a busy one, so what counts is what replies to that message, what its writer wrote, and what names the bot; the writer is read with the message itself (`GET /channels/{channel}/messages/{message}`), and a message that is gone has none.
   Where anyone wrote, nothing is sent: the source answers how many, the last five as a wake carries a message, the command that reads the rest, and the id of the latest message read there, to send after.
-  Where a hundred came, it reads the latest hundred besides and says `100 messages or more`.
-  Once it sent, it reads the place again and says with the answer what another wrote between the message read last and its own last message, which crossed it; a read that fails then costs the sending nothing.
+  The count said is of what counts there.
+  Where a hundred came, it reads the latest hundred besides; where the two readings do not meet, what is between them was not read, and the answer says so: `or more` after the count with why, where something counted, and a line beside `Sent` where nothing read counted and the words went.
+  Once it sent, it reads the place again and says with the answer what another wrote between the message read last and its own last message, which crossed it, whether all of the words were sent or some of them stand; a read that fails then costs the sending nothing.
   A post opened in a forum is checked by nothing, since a forum holds no messages of its own.
 - **A thread is opened by a name** (`--thread "<name>"`, one line of 1 to 100 characters), and the words go into it:
   from the message the place names (`POST /channels/{channel}/messages/{message}/threads`), which is how a talk that grew moves out of a channel;
-  under a channel named alone (`POST /channels/{channel}/threads`), one everyone of the channel reads, or with `--private` one only its members read;
+  under a channel named alone (`POST /channels/{channel}/threads`), one everyone of the channel reads (`type` 11, and 10 under an announcement channel, whose threads are a kind of their own), or with `--private` one only its members read, in a text channel alone (`private_in_announcement` elsewhere);
   and in a forum or a media channel as a post, whose first message is the first of the words.
   The answer names the new place whole, `discord:<channel>:<thread>`, which is where the agent writes next.
   A thread begun from a message is held to the message's id, and whatever else Discord answers, a channel that is no thread or a thread of another channel, is written into by nobody.
 - **A private thread's members** are the accounts the words name (`<@id>`), the first twenty: each is added (`PUT /channels/{thread}/thread-members/{account}`) before the words are sent, so that whoever they name is there to be called.
-  One that could not be added is said by its id and the short name of why, beside the answer that the words were sent, and costs nothing else.
+  A name in a block of code, between backticks or behind a backslash is none Discord calls by, and is not added.
+  One that could not be added is said by its id and the short name of why, beside the answer that the words were sent, and costs nothing else; where the words name nobody, a line says that the bot is the thread's one member, and where the first message is then refused, who was added to the thread that holds no words.
   The thread is opened so that its members may add others (`invitable`), since by Discord's documentation nobody who does not manage threads adds anyone to one that is not.
   Whoever manages threads in the channel reads a private thread without being its member, which the skill says to the agent.
 - **What opens no thread is refused before anything is sent**, each with what to type instead:
   a place that is a thread already (`already_a_thread`), a direct conversation or a channel of another kind (`no_threads_there`), `--private` from a message (`private_from_message`) or in a forum (`private_in_forum`), `--private` without `--thread` (`private_without_thread`), and a name that is none (`not_a_name`).
-  Where Discord gave no answer to read when it was asked to open one, nothing was sent, and the answer says that a thread may stand there with none of the words in it; a post of a forum is made with its first message, so there the answer is `unknown`.
+  Where Discord gave no answer to read when it was asked to open one from a message, the source asks whether a thread hangs from the message now (`GET /channels/{message}`), and writes into the one that does.
+  Otherwise nothing was sent, and the answer says that a thread may stand there with none of the words in it and how one looks: from a message, with the command that reads the place; under a channel, where no command lists threads, with the call of the bot's own that does (`GET /guilds/{server}/threads/active`).
+  A post of a forum is made with its first message, and Discord's documentation names no word to make one under, so it is asked once: with no answer the outcome is `unknown`, and the answer names the same call in place of a read, since a forum holds no messages of its own.
+  A forum that takes a post only under a tag refuses the post (`tag_required`), since the command gives none.
   Where the thread stands and its first message was refused, the answer names the thread and says that none of the words stand in it, and the line printed sends into it and opens no second.
   At Slack a reply is the thread: `--thread` is refused there (`no_threads`) and nothing is sent.
 - **What Discord refuses is said in the source's own words**, by the short name of [the bot's calls](discord.md) and a sentence of what is so and what the account can do, and never by a word Discord wrote: `Nothing was sent (missing_permissions): your bot may not write there: whoever manages the channel gives it Send Messages, and Send Messages in Threads for a thread.`
   The permission is named by what was asked, to write, to read, to open a thread, a private one or a post, as Discord's settings name it;
-  an archived thread, which Discord opens by itself for a message unless it is locked, a locked one, a channel in slow mode, a forum that takes posts alone, an account that takes no direct message of the bot's, the server's own moderation, a token Discord refuses and a place that is gone each have their sentence.
+  an archived thread, which Discord opens by itself for a message unless it is locked, a locked one, a forum that takes posts alone and a channel of a kind that takes no message, an account that takes no direct message of the bot's or shares no server with it each have their sentence;
+  so have words Discord took for empty (`empty_message`, apart from the command's own `no_words`), the server's own moderation of words or of a thread's name, a token Discord refuses and a place that is gone.
+  A channel's slow mode has one too, though by Discord's documentation it does not hold a bot.
   A number of Discord's that the source has no words for is said by its short name alone.
 - **The sign that the bot types ends** where the bot wrote, for a source that runs beside its own sending: `say` tells what the source keeps of it, for the channel and for the thread.
   The account's own command keeps none of it, and there the source hears the bot's own message, or Discord takes the sign away within its ten seconds.
@@ -93,7 +111,7 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   A first line of the source's says what follows, and each message stands behind a line that says how long ago it was written, by which account, under which id and which message it answers,
   `30 seconds ago, from the account 600000000000000002 through an app, the message 1300000000000000005, in answer to the message 1300000000000000001`, with its words and what hangs under it as a wake carries them, four thousand characters of each.
   In a thread begun from a message, the message it was begun from is shown first, where the read reaches the thread's beginning.
-  Where the place is a message of a channel that is answered outside a thread, the read is that message and what was written in the channel after it.
+  Where the place is a message of a channel that is answered outside a thread, the read is that message and what was written in the channel after it; with `--limit 1` it is the message alone, and the first line names the command that reads on, since nothing after it was read.
   With `--after`, it is the first of what was written after that message, and where more may follow, the first line names the command that reads on, `console agent messages <place> --after <the last message shown>`.
   Twelve thousand characters all together: of the latest the newest are kept, read onward the oldest, and the first line says what was left out.
   Only someone's words are shown.
@@ -102,7 +120,11 @@ Written from Discord's documentation of a message, of a thread, of the limits on
 Not said by Discord's documentation, and assumed:
 that a read with `after` and a number answers the messages next after that one, and not the latest;
 that a post's first message has the id of its thread;
-that an id which is a message's is answered as no channel (`unknown_channel`), and not refused otherwise;
+that an id which is a message's, and that of a thread that was taken away, is answered as no channel (`unknown_channel`), and not refused otherwise;
+that a message keeps the mark of a thread begun from it once the thread is taken away, without which the name reads as a message no thread hangs from, and the words answer it;
+by which number a reply is refused whose message is gone (the source asks for the message where it is `unknown_message` or `invalid_form`);
+that a thread without a message opens under an announcement channel at all, as the kind such a channel's threads have;
+that a name behind a backslash calls nobody;
 that a thread's own answer names its server;
 that Discord counts a message's two thousand characters no stricter than a text's length;
 that the word a message is sent under holds across a failure of Discord's own;

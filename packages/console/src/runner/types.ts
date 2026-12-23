@@ -491,9 +491,13 @@ export type WakeRead =
  * a thread it opened, as a wake's key names one after the source's name. Where one of several
  * messages was not sent, or the first into a thread just opened, `stands` says what does:
  * how many of how many, the moment to send the rest after, and the words not sent, which the
- * command keeps as it keeps words a check refused (ADR-0218). `says` is the source's own
- * sentence for why, with what the account can do, and `notes` what else it says, a line each:
- * never a word the messenger wrote.
+ * command keeps as it keeps words a check refused (ADR-0218); `chars`, how many characters of
+ * the words given stand, for where the command cannot keep the rest; and `place`, where the
+ * rest goes where that is another place than the one named, a thread the sending opened or the
+ * conversation itself where the first message alone was an answer to one of it. `says` is the
+ * source's own sentence for why, with what the account can do, or beside `unknown` how the
+ * account looks where the command's own read does not serve, and `notes` what else it says, a
+ * line each: never a word the messenger wrote.
  */
 export type WakeSaid =
   | {
@@ -516,10 +520,12 @@ export type WakeSaid =
             readonly of: number;
             readonly seen: string;
             readonly rest: string;
+            readonly chars?: number | undefined;
             readonly place?: string | undefined;
           }
         | undefined;
       readonly notes?: readonly string[] | undefined;
+      readonly crossed?: readonly WakePart[] | undefined;
     };
 
 /** An account at a source's messenger, as a message names whoever wrote it: by the messenger's ids for the workspace and the account. */

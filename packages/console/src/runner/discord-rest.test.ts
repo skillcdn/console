@@ -614,9 +614,36 @@ describe("sending at Discord", () => {
     expect(at.asked[0]?.body).toEqual({
       content: "hello",
       allowed_mentions: { parse: ["users", "roles", "everyone"], replied_user: true },
-      message_reference: { message_id: OTHER, fail_if_not_exists: false },
+      // A reply whose message is gone is refused, and never a message of the channel instead.
+      message_reference: { message_id: OTHER, fail_if_not_exists: true },
       nonce: "n-1",
       enforce_nonce: true,
+    });
+  });
+
+  it("names what Discord took for empty, a forum's tag and a name its moderation refused apart from the source's own refusals", async () => {
+    const at = fakeHost([
+      { status: 400, json: { code: 50006, message: "Cannot send an empty message" } },
+      { status: 400, json: { code: 40067, message: "A tag is required" } },
+      { status: 400, json: { code: 200001, message: "Title was blocked" } },
+      { status: 400, json: { code: 160007, message: "Maximum number reached" } },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    const ask = { until: until() };
+    // Words Discord strips to nothing are not "no words on standard input".
+    expect(await client.send(CHANNEL, { content: "\u200b" }, ask)).toEqual({
+      ok: false,
+      why: "empty_message",
+      refused: true,
+    });
+    expect(await client.post(CHANNEL, { name: "a", content: "b" }, ask)).toMatchObject({
+      why: "tag_required",
+    });
+    expect(await client.thread(CHANNEL, { name: "a", private: false }, ask)).toMatchObject({
+      why: "blocked_name",
+    });
+    expect(await client.thread(CHANNEL, { name: "a", private: false }, ask)).toMatchObject({
+      why: "too_many_threads",
     });
   });
 
@@ -698,6 +725,20 @@ describe("sending at Discord", () => {
         allowed_mentions: { parse: ["users", "roles", "everyone"] },
       },
     });
+  });
+
+  it("opens a thread of an announcement channel as the kind such a channel's threads have", async () => {
+    const at = fakeHost([
+      { status: 201, json: { id: OTHER, type: 10, guild_id: SERVER, parent_id: CHANNEL } },
+      { status: 201, json: { id: OTHER, type: 12, guild_id: SERVER, parent_id: CHANNEL } },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    const ask = { until: until() };
+    await client.thread(CHANNEL, { name: "the release", private: false, announcement: true }, ask);
+    expect(at.asked[0]?.body).toEqual({ name: "the release", type: 10 });
+    // A private one is a private one wherever it is asked for: the source asks for none there.
+    await client.thread(CHANNEL, { name: "between us", private: true, announcement: true }, ask);
+    expect(at.asked[1]?.body).toEqual({ name: "between us", type: 12 });
   });
 
   it("joins and leaves a thread, adds an account, and shows itself typing", async () => {

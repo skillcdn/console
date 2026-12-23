@@ -119,7 +119,8 @@ describe("the help of the command (ADR-0167)", () => {
       [
         "listen slack:C0123ABCD --off: that conversation is left out",
         "at Slack where it is a member and its store keeps slack.user_token, at Discord in a channel it follows",
-        "At Discord (discord:<channel>:<thread>) to follow a thread is to be its member",
+        "At Discord (discord:<channel>:<id>) to follow a thread is to be its member",
+        "a message's id stands for a thread begun from it later",
       ],
     ],
     ["secret", "console secret", ["\n  accept, decline: A secret a member offered you"]],

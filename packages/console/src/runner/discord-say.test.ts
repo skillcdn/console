@@ -11,7 +11,7 @@ import {
 } from "./discord-say.js";
 import { DISCORD_TYPING_MOST_MS, discordTypingOf, showDiscordStatus } from "./discord-status.js";
 import { BOT, CHANNEL, DIRECT, NOVA, SERVER, THREAD, TOKEN, TOM } from "./testing/discord.js";
-import { discordPlaces, ELSEWHERE, FORUM, refuses } from "./testing/discord-places.js";
+import { discordPlaces, ELSEWHERE, FORUM, NEWS, refuses } from "./testing/discord-places.js";
 import type { WakeSource } from "./types.js";
 
 // The `discord` wake source: how the account's own command writes at Discord. Discord's side is
@@ -192,11 +192,15 @@ describe("how the account's own command sends at Discord (ADR-0192, ADR-0326)", 
     const at = discordPlaces();
     const asked = at.wrote(CHANNEL, TOM, "Who writes it up?", 60);
     expect(await say(at, `${CHANNEL}:${asked}`, "I do.")).toMatchObject({ sent: true });
-    // No channel has the message's id: it is a message, and the words answer it.
-    expect(at.called()).toEqual([`GET /channels/${asked}`, `POST /channels/${CHANNEL}/messages`]);
+    // No channel has the message's id, and the channel has a message by it: the words answer it.
+    expect(at.called()).toEqual([
+      `GET /channels/${asked}`,
+      `GET /channels/${CHANNEL}/messages/${asked}`,
+      `POST /channels/${CHANNEL}/messages`,
+    ]);
     expect(at.posted()[0]?.body).toMatchObject({
       content: "I do.",
-      message_reference: { message_id: asked, fail_if_not_exists: false },
+      message_reference: { message_id: asked, fail_if_not_exists: true },
       allowed_mentions: { parse: ["users", "roles", "everyone"], replied_user: true },
     });
     // A thread begun from the message has its id: the talk went on there.
@@ -326,7 +330,11 @@ describe("how the account's own command sends at Discord (ADR-0192, ADR-0326)", 
       [403, 50007, "cannot_message_user", "takes no direct message of your bot's"],
       [404, 10003, "unknown_channel", "no such channel or thread is at Discord now"],
       [400, 20016, "slowmode", "slow mode"],
-      [400, 40058, "forum_channel", 'a forum takes a post, opened with --thread "<title>"'],
+      [400, 40058, "forum_channel", 'it takes a post, opened with --thread "<title>"'],
+      [400, 50008, "not_a_text_channel", "that kind of channel takes no message"],
+      [400, 50024, "wrong_channel_kind", "that kind of channel takes no message"],
+      [400, 50006, "empty_message", "Discord took your words for an empty message"],
+      [403, 50278, "no_server_in_common", "shares no server with your bot"],
       [403, 160002, "no_history_permission", "Read Message History"],
       [400, 200000, "blocked_by_moderation", "the server's own moderation refused the words"],
       [401, 0, "unauthorized", "Discord refuses the token kept as discord.bot_token"],
@@ -411,7 +419,13 @@ describe("words longer than a message of Discord holds (ADR-0326)", () => {
       sent: false,
       why: "missing_permissions",
       says: expect.stringContaining("your bot may not write there"),
-      stands: { parts: 1, of: 3, seen: first, rest: WORDS.slice(PARTS[1]?.from) },
+      stands: {
+        parts: 1,
+        of: 3,
+        seen: first,
+        rest: WORDS.slice(PARTS[1]?.from),
+        chars: PARTS[1]?.from,
+      },
     });
     expect(at.stands(CHANNEL)).toEqual([PARTS[0]?.content]);
     // The third is not tried once the second was refused.
@@ -448,6 +462,7 @@ describe("words longer than a message of Discord holds (ADR-0326)", () => {
         of: 3,
         seen: at.messages.get(CHANNEL)?.[0]?.id,
         rest: WORDS.slice(PARTS[1]?.from),
+        chars: PARTS[1]?.from,
       },
     });
     expect(at.posted()).toHaveLength(3);
@@ -487,6 +502,7 @@ describe("words longer than a message of Discord holds (ADR-0326)", () => {
         of: 3,
         seen: never.messages.get(CHANNEL)?.[0]?.id,
         rest: WORDS.slice(PARTS[1]?.from),
+        chars: PARTS[1]?.from,
       },
     });
   });
@@ -685,10 +701,11 @@ describe("the check at the moment of sending at Discord (ADR-0192)", () => {
     expect(await say(at, `${CHANNEL}:${asked}`, "I do.", { seen: asked })).toMatchObject({
       sent: true,
     });
+    // The message answered is read once, as the place is found: its writer is known by it.
     expect(at.called()).toEqual([
       `GET /channels/${asked}`,
-      "GET /users/@me",
       `GET /channels/${CHANNEL}/messages/${asked}`,
+      "GET /users/@me",
       `GET /channels/${CHANNEL}/messages`,
       `POST /channels/${CHANNEL}/messages`,
       `GET /channels/${CHANNEL}/messages`,
@@ -773,7 +790,7 @@ describe("the check at the moment of sending at Discord (ADR-0192)", () => {
       seen: since.at(-1),
       since: [
         {
-          says: `Not sent: since the message ${seen}, others wrote 100 messages or more in the thread ${THREAD} of the conversation ${CHANNEL} at Discord, of which the last 5 follow, the oldest first, and the rest with console agent messages discord:${CHANNEL}:${THREAD} --after ${seen}. A line that begins with > is what someone wrote`,
+          says: `Not sent: since the message ${seen}, others wrote 120 messages in the thread ${THREAD} of the conversation ${CHANNEL} at Discord, of which the last 5 follow, the oldest first, and the rest with console agent messages discord:${CHANNEL}:${THREAD} --after ${seen}. A line that begins with > is what someone wrote`,
         },
         {},
         { words: "Word 115." },
@@ -841,11 +858,12 @@ describe("a thread opened by a name at Discord (ADR-0326)", () => {
     });
     expect(at.called()).toEqual([
       `GET /channels/${asked}`,
+      `GET /channels/${CHANNEL}/messages/${asked}`,
       `POST /channels/${CHANNEL}/messages/${asked}/threads`,
       `POST /channels/${asked}/messages`,
     ]);
     // The name on one line; the words in the thread, as no reply.
-    expect(at.asked[1]?.body).toEqual({ name: "The write-up of the release" });
+    expect(at.asked[2]?.body).toEqual({ name: "The write-up of the release" });
     expect(at.posted()[0]?.body).not.toHaveProperty("message_reference");
   });
 
@@ -914,7 +932,7 @@ describe("a thread opened by a name at Discord (ADR-0326)", () => {
     expect(said).toMatchObject({
       sent: true,
       notes: [
-        "Not added to the thread: 3 more of the accounts your words name, since one sending adds 20",
+        "This command added the first 20 of the accounts your words name, and not the 3 after them",
       ],
     });
   });
@@ -1015,10 +1033,9 @@ describe("a thread opened by a name at Discord (ADR-0326)", () => {
         says: "the server holds as many open threads as Discord lets it. Send without --thread, or once one was archived.",
       },
     );
-    const asked = closed.wrote(DIRECT, TOM, "Who?", 60);
-    expect(
-      await say(opening(refuses(400, 50024)), `${DIRECT}:${asked}`, "Hello.", { thread: "Plan" }),
-    ).toMatchObject({
+    const direct = opening(refuses(400, 50024));
+    const asked = direct.wrote(DIRECT, TOM, "Who?", 60);
+    expect(await say(direct, `${DIRECT}:${asked}`, "Hello.", { thread: "Plan" })).toMatchObject({
       sent: false,
       why: "wrong_channel_kind",
       says: "no thread opens in that kind of conversation. Send without --thread.",
@@ -1028,7 +1045,8 @@ describe("a thread opened by a name at Discord (ADR-0326)", () => {
     expect(await say(mute, CHANNEL, "Hello.", { thread: "Plan" })).toEqual({
       sent: false,
       why: "failed",
-      says: "Discord gave no answer to read when it was asked to open the thread: one may stand there with none of your words in it. Look before you open another.",
+      // No command of the console lists a channel's threads: the call that does is named.
+      says: `Discord gave no answer to read when it was asked to open the thread: one may stand under the channel with none of your words in it. Look before you open another: a call of your own to Discord, GET /guilds/${SERVER}/threads/active with your bot's token, lists the server's open threads, each with its name and the channel it is under (parent_id); references/discord-sending.md of the skill running-an-agent says how such a call is made. One that stands is written in as discord:${CHANNEL}:<its id>, without --thread.`,
     });
     expect(mute.called().filter((one) => one.endsWith("/threads"))).toHaveLength(1);
     for (const at of [closed, mute]) {
@@ -1046,7 +1064,9 @@ describe("a thread opened by a name at Discord (ADR-0326)", () => {
     expect(await say(elsewhere, CHANNEL, "Hello.", { thread: "Plan" })).toMatchObject({
       sent: false,
       why: "unreadable",
-      says: expect.stringContaining("one may stand there with none of your words in it"),
+      says: expect.stringContaining(
+        "one may stand under the channel with none of your words in it",
+      ),
     });
     // A thread begun from a message has that message's id, and no other.
     const asked = elsewhere.wrote(CHANNEL, TOM, "Who?", 60);
@@ -1082,7 +1102,14 @@ describe("a thread opened by a name at Discord (ADR-0326)", () => {
       sent: false,
       why: "missing_permissions",
       says: expect.stringContaining("Send Messages in Threads"),
-      stands: { parts: 0, of: 1, seen: thread, rest: "The plan.", place: `${CHANNEL}:${thread}` },
+      stands: {
+        parts: 0,
+        of: 1,
+        seen: thread,
+        rest: "The plan.",
+        chars: 0,
+        place: `${CHANNEL}:${thread}`,
+      },
     });
   });
 });
@@ -1099,7 +1126,14 @@ describe("a thread opened whose words Discord did not answer (ADR-0200, ADR-0326
       sent: false,
       why: "failed",
       unknown: true,
-      stands: { parts: 0, of: 1, seen: thread, rest: "The plan.", place: `${CHANNEL}:${thread}` },
+      stands: {
+        parts: 0,
+        of: 1,
+        seen: thread,
+        rest: "The plan.",
+        chars: 0,
+        place: `${CHANNEL}:${thread}`,
+      },
     });
     // Asked twice under one word, and no second thread was opened for it.
     expect(at.posted().map((one) => one.body.nonce)).toEqual([
@@ -1114,10 +1148,12 @@ describe("a thread opened whose words Discord did not answer (ADR-0200, ADR-0326
       rest: (asked) =>
         asked.method === "POST" && asked.path.endsWith("/threads") ? { status: 502 } : undefined,
     });
+    // A forum is read by no command: the answer says how one looks, by the server's id.
     expect(await say(at, FORUM, "What we found.", { thread: "Findings" })).toEqual({
       sent: false,
       why: "unavailable",
       unknown: true,
+      says: `A forum's posts are listed by no command of the console. Look before you post again: a call of your own to Discord, GET /guilds/${SERVER}/threads/active with your bot's token, lists the server's open threads, each with its name and the channel it is under (parent_id); references/discord-sending.md of the skill running-an-agent says how such a call is made. A post that stands is discord:${FORUM}:<its id>: read it there, and send what is left of your words to it.`,
     });
     // A post goes under no word of its own: it is not asked a second time.
     expect(at.called().filter((one) => one.endsWith("/threads"))).toHaveLength(1);
@@ -1132,6 +1168,594 @@ describe("a thread opened whose words Discord did not answer (ADR-0200, ADR-0326
       why: "missing_permissions",
       says: "your bot may not post in that forum: whoever manages it gives it Send Messages there.",
     });
+  });
+});
+
+describe("words that go nowhere but the place named at Discord (ADR-0326)", () => {
+  const unknown = (second: string) => ({
+    sent: false,
+    why: "unknown_place",
+    says: `Discord knows no thread and no message of the channel ${CHANNEL} by the id ${second} now: it was taken away, or the id is none of that channel. Nothing is written elsewhere in its stead. The channel itself is discord:${CHANNEL}, which everyone of the channel reads.`,
+  });
+
+  it("sends nothing where the thread named was taken away, checked or not, and never to the channel it was under", async () => {
+    const at = discordPlaces();
+    const seen = at.wrote(THREAD, TOM, "Between us.", 600);
+    // Whoever manages the channel took the thread away.
+    at.channels.delete(THREAD);
+    expect(await say(at, `${CHANNEL}:${THREAD}`, "Only for the thread.")).toEqual(unknown(THREAD));
+    expect(await say(at, `${CHANNEL}:${THREAD}`, "Only for the thread.", { seen })).toEqual(
+      unknown(THREAD),
+    );
+    expect(
+      await say(at, `${CHANNEL}:${THREAD}`, "Only for the thread.", { thread: "More" }),
+    ).toEqual(unknown(THREAD));
+    // Neither a thread nor a message of the channel: nothing else is asked, and nothing made.
+    expect(at.called()).toEqual(
+      [0, 1, 2].flatMap(() => [
+        `GET /channels/${THREAD}`,
+        `GET /channels/${CHANNEL}/messages/${THREAD}`,
+      ]),
+    );
+    expect(at.posted()).toEqual([]);
+    expect(at.stands(CHANNEL)).toEqual([]);
+  });
+
+  it("sends nothing for a second id that is mistyped, or of another channel's message", async () => {
+    const at = discordPlaces();
+    const other = at.wrote(ELSEWHERE, TOM, "Elsewhere.", 60);
+    for (const second of [GONE, other]) {
+      expect(await say(at, `${CHANNEL}:${second}`, "Hello.")).toEqual(unknown(second));
+    }
+    expect(at.posted()).toEqual([]);
+  });
+
+  it("sends nothing where a thread begun from a message was taken away, though the message stands", async () => {
+    const at = discordPlaces();
+    // Discord marks a message a thread was begun from, and the thread has the message's id.
+    const asked = at.wrote(CHANNEL, TOM, "Who writes it up?", 600, { flags: 1 << 5 });
+    at.channels.set(asked, { id: asked, type: 11, guild_id: SERVER, parent_id: CHANNEL });
+    expect(await say(at, `${CHANNEL}:${asked}`, "In the thread.")).toMatchObject({ sent: true });
+    expect(at.posted()[0]?.channel).toBe(asked);
+    // The thread is gone and the message it hung from is not: words for the thread are no
+    // answer to that message, which would call its writer before the whole channel.
+    at.channels.delete(asked);
+    const gone = {
+      why: "unknown_place",
+      says: `The thread that hung from the message ${asked} of the channel ${CHANNEL} was taken away: Discord knows none by that id now, and the message alone stands. Nothing is written elsewhere in its stead, as an answer to that message either. The channel itself is discord:${CHANNEL}, which everyone of the channel reads.`,
+    };
+    expect(await say(at, `${CHANNEL}:${asked}`, "For the thread.")).toEqual({
+      sent: false,
+      ...gone,
+    });
+    expect(await say(at, `${CHANNEL}:${asked}`, "For the thread.", { thread: "Again" })).toEqual({
+      sent: false,
+      ...gone,
+    });
+    // Nor is the channel read in the thread's stead.
+    expect(
+      await readOf(at.host, `${CHANNEL}:${asked}`, {
+        now: at.now(),
+        signal: new AbortController().signal,
+      }),
+    ).toEqual({ ok: false, ...gone });
+    expect(at.posted()).toHaveLength(1);
+    // A message that says no thread hung from it is answered, as its name says.
+    const plain = at.wrote(CHANNEL, TOM, "And the date?", 300);
+    expect(await say(at, `${CHANNEL}:${plain}`, "Friday.")).toMatchObject({ sent: true });
+    expect(at.posted()[1]).toMatchObject({
+      channel: CHANNEL,
+      body: { message_reference: { message_id: plain, fail_if_not_exists: true } },
+    });
+    // That message gone, nothing is sent.
+    at.messages.set(CHANNEL, []);
+    expect(await say(at, `${CHANNEL}:${plain}`, "Nowhere.")).toEqual(unknown(plain));
+    expect(at.posted()).toHaveLength(2);
+  });
+
+  it("makes no message of the channel where the message answered is taken away as the reply is sent", async () => {
+    const at = discordPlaces({
+      rest: (asked) => {
+        // Taken away between the look and the sending.
+        if (asked.method === "POST" && asked.path === `/channels/${CHANNEL}/messages`) {
+          at.messages.set(CHANNEL, []);
+        }
+        return undefined;
+      },
+    });
+    const asked = at.wrote(CHANNEL, TOM, "Who writes it up?", 60);
+    expect(await say(at, `${CHANNEL}:${asked}`, "I do.")).toEqual(unknown(asked));
+    // The reply was asked for as one that fails without its message, and nothing stands.
+    expect(at.posted()).toHaveLength(1);
+    expect(at.posted()[0]?.body).toMatchObject({
+      message_reference: { message_id: asked, fail_if_not_exists: true },
+    });
+    expect(at.stands(CHANNEL)).toEqual([]);
+    // Refused for another reason, the reply is said as refused, by Discord's number.
+    const form = discordPlaces({
+      rest: (one) =>
+        one.method === "POST" && one.path.endsWith("/messages") ? refuses(400, 50035) : undefined,
+    });
+    const still = form.wrote(CHANNEL, TOM, "Who?", 60);
+    expect(await say(form, `${CHANNEL}:${still}`, "I do.")).toEqual({
+      sent: false,
+      why: "invalid_form",
+    });
+  });
+
+  it("says what the bot may not do where the message named cannot be read", async () => {
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "GET" && /\/messages\/[0-9]+$/.test(asked.path)
+          ? refuses(403, 50013)
+          : undefined,
+    });
+    const asked = at.wrote(CHANNEL, TOM, "Who?", 60);
+    expect(await say(at, `${CHANNEL}:${asked}`, "I do.")).toEqual({
+      sent: false,
+      why: "missing_permissions",
+      says: "your bot may not read there: whoever manages the channel gives it View Channel and Read Message History.",
+    });
+    expect(at.posted()).toEqual([]);
+  });
+
+  it("sends where the moment named is later than everything written there", async () => {
+    const at = discordPlaces();
+    at.wrote(THREAD, TOM, "Go on.", 600);
+    expect(await say(at, THREAD, "On it.", { seen: at.idAt(-600) })).toEqual({
+      sent: true,
+      message: expect.stringMatching(ID),
+    });
+  });
+});
+
+describe("one message of Discord that got no answer, then a refusal (ADR-0200)", () => {
+  const WORDS = lines(50);
+  const PARTS = discordPartsOf(WORDS) ?? [];
+  /** A server that takes the message of this number and loses its answer, and refuses the asking after it for a limit. */
+  const lost = (which: number) => {
+    let posts = 0;
+    const at = discordPlaces({
+      rest: (asked) => {
+        if (asked.method !== "POST" || !asked.path.endsWith("/messages")) {
+          return undefined;
+        }
+        posts += 1;
+        if (posts === which) {
+          at.wrote(CHANNEL, BOT, String((asked.body as { content?: unknown }).content), 0);
+          return { status: 502 };
+        }
+        return posts === which + 1
+          ? { status: 429, headers: { "retry-after": "86400" }, json: { retry_after: 86_400 } }
+          : undefined;
+      },
+    });
+    return at;
+  };
+
+  it("says that it is not known whether it was sent, and never that it was not", async () => {
+    const at = lost(1);
+    expect(await say(at, CHANNEL, "Once.")).toEqual({
+      sent: false,
+      why: "unavailable",
+      unknown: true,
+    });
+    // It stands: an answer that it was not sent would have it sent again.
+    expect(at.stands(CHANNEL)).toEqual(["Once."]);
+  });
+
+  it("says so of a later one too, with what stands before it", async () => {
+    const at = lost(2);
+    const said = await say(at, CHANNEL, WORDS);
+    expect(said).toEqual({
+      sent: false,
+      why: "unavailable",
+      unknown: true,
+      stands: {
+        parts: 1,
+        of: 3,
+        seen: at.messages.get(CHANNEL)?.[0]?.id,
+        rest: WORDS.slice(PARTS[1]?.from),
+        chars: PARTS[1]?.from,
+      },
+    });
+    expect(at.stands(CHANNEL)).toEqual([PARTS[0]?.content, PARTS[1]?.content]);
+  });
+
+  it("answers what stands where the source is ended in the middle of a sending", async () => {
+    const ended = new AbortController();
+    let posts = 0;
+    const at = discordPlaces({
+      rest: (asked) => {
+        if (asked.method === "POST" && asked.path.endsWith("/messages") && ++posts === 2) {
+          ended.abort();
+          return { fails: true };
+        }
+        return undefined;
+      },
+    });
+    const said = await say(at, CHANNEL, WORDS, { signal: ended.signal });
+    expect(said).toMatchObject({
+      sent: false,
+      unknown: true,
+      stands: { parts: 1, of: 3, rest: WORDS.slice(PARTS[1]?.from) },
+    });
+    // Nothing is asked once it ended.
+    expect(at.posted()).toHaveLength(2);
+  });
+});
+
+describe("what stands of words sent in part at Discord (ADR-0192, ADR-0326)", () => {
+  const WORDS = lines(50);
+  const PARTS = discordPartsOf(WORDS) ?? [];
+
+  it("says what another wrote while the first of them were sent", async () => {
+    let posts = 0;
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "POST" && asked.path.endsWith("/messages") && ++posts === 3
+          ? refuses(403, 50013)
+          : undefined,
+      beforeSent: (content) => {
+        if (content === PARTS[1]?.content) {
+          at.wrote(THREAD, NOVA, "Mine too.", 0);
+        }
+      },
+    });
+    const seen = at.wrote(THREAD, TOM, "Who writes it up?", 600);
+    const said = await say(at, `${CHANNEL}:${THREAD}`, WORDS, { seen });
+    const [, , crossed, second] = at.messages.get(THREAD) ?? [];
+    expect(said).toEqual({
+      sent: false,
+      why: "missing_permissions",
+      says: expect.stringContaining("your bot may not write there"),
+      stands: {
+        parts: 2,
+        of: 3,
+        seen: second?.id,
+        rest: WORDS.slice(PARTS[2]?.from),
+        chars: PARTS[2]?.from,
+      },
+      // The line that sends the rest checks after the bot's own last message: what was written
+      // before that is said here, or nowhere.
+      crossed: [
+        {
+          says: `While what stands was sent, another wrote 1 message in the thread ${THREAD} of the conversation ${CHANNEL}: yours crossed it. A line that begins with > is what someone wrote`,
+        },
+        {
+          says: `1 second ago, from the account ${NOVA} through an app, the message ${crossed?.id}`,
+        },
+        { words: "Mine too." },
+      ],
+    });
+  });
+
+  it("names the channel itself for the rest of words whose first message answered one: the first alone is the reply", async () => {
+    let posts = 0;
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "POST" && asked.path.endsWith("/messages") && ++posts === 2
+          ? refuses(403, 50013)
+          : undefined,
+    });
+    const asked = at.wrote(CHANNEL, TOM, "What was done?", 60);
+    const said = await say(at, `${CHANNEL}:${asked}`, WORDS);
+    const first = String(at.messages.get(CHANNEL)?.[1]?.id);
+    expect(said).toMatchObject({
+      sent: false,
+      stands: { parts: 1, of: 3, seen: first, place: CHANNEL, rest: WORDS.slice(PARTS[1]?.from) },
+    });
+    // Sent where the answer says, the rest answers nobody a second time.
+    const rest = said.sent || !("stands" in said) ? "" : (said.stands?.rest ?? "");
+    expect(await say(at, CHANNEL, rest, { seen: first })).toMatchObject({ sent: true, parts: 2 });
+    expect(at.posted().map((one) => one.body.message_reference !== undefined)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(at.stands(CHANNEL).slice(1).join("\n")).toBe(WORDS);
+  });
+
+  it("counts the characters that stand from the first of the words given, whatever a pipe put before them", async () => {
+    let posts = 0;
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "POST" && asked.path.endsWith("/messages") && ++posts === 2
+          ? refuses(403, 50013)
+          : undefined,
+    });
+    const said = await say(at, CHANNEL, `\n \n${WORDS}\n`);
+    expect(said).toMatchObject({ stands: { parts: 1, chars: 3 + (PARTS[1]?.from ?? 0) } });
+  });
+});
+
+describe("the check at a message of a busy channel of Discord (ADR-0192)", () => {
+  /** A channel where a message was asked and so many others wrote of other things since. */
+  const busy = (count: number) => {
+    const at = discordPlaces();
+    const asked = at.wrote(CHANNEL, TOM, "Who writes it up?", 5000);
+    const since = Array.from({ length: count }, (_, index) =>
+      at.wrote(CHANNEL, NOVA, `Other talk ${index}.`, 4000 - index),
+    );
+    return { at, asked, since };
+  };
+  const answer = (asked: string) => ({
+    type: 19,
+    message_reference: { message_id: asked, channel_id: CHANNEL },
+  });
+
+  it("counts what counts, and not what was read", async () => {
+    const { at, asked } = busy(120);
+    at.wrote(CHANNEL, NOVA, "I can.", 4000 - 5.5, answer(asked));
+    at.wrote(CHANNEL, TOM, "Anyone?", 4000 - 110.5);
+    const said = await say(at, `${CHANNEL}:${asked}`, "I do.", { seen: asked });
+    expect(said).toMatchObject({
+      sent: false,
+      since: [
+        {
+          says: `Not sent: since the message ${asked}, others wrote 2 messages in the conversation ${CHANNEL} at Discord, of what answers the message ${asked}, what its writer wrote and what names you, the oldest first. A line that begins with > is what someone wrote`,
+        },
+        {},
+        { words: "I can." },
+        {},
+        { words: "Anyone?" },
+      ],
+    });
+    expect(at.posted()).toEqual([]);
+  });
+
+  it("says that the check was not whole where more was written since than it reads, and sends", async () => {
+    const { at, asked } = busy(250);
+    const said = await say(at, `${CHANNEL}:${asked}`, "I do.", { seen: asked });
+    expect(said).toEqual({
+      sent: true,
+      message: expect.stringMatching(ID),
+      notes: [
+        `The check since the message ${asked} was not whole: more was written there than one check reads, so the first 100 and the latest 100 after that message were read, and what is between them was not. Nothing of what was read counted`,
+      ],
+    });
+    // The check reads twice, and so does the look at what crossed the sending.
+    expect(
+      at.asked.filter((one) => one.path.endsWith("/messages") && one.method === "GET"),
+    ).toHaveLength(4);
+  });
+
+  it("says or more, and why, where something counts and what is between the two readings was not read", async () => {
+    const { at, asked } = busy(250);
+    at.wrote(CHANNEL, NOVA, "I can.", 4000 - 5.5, answer(asked));
+    const said = await say(at, `${CHANNEL}:${asked}`, "I do.", { seen: asked });
+    expect(said).toMatchObject({
+      sent: false,
+      since: [
+        {
+          says: `Not sent: since the message ${asked}, another wrote 1 message or more in the conversation ${CHANNEL} at Discord, of what answers the message ${asked}, what its writer wrote and what names you (more was written there than one check reads, so the first 100 and the latest 100 after that message were read, and what is between them was not). A line that begins with > is what someone wrote`,
+        },
+        {},
+        { words: "I can." },
+      ],
+    });
+  });
+});
+
+describe("where words are cut at Discord, past what the first review held (ADR-0326)", () => {
+  it("opens a block of code again with its language where the lines end as a pipe of Windows ends them", () => {
+    const code = Array.from({ length: 120 }, (_, index) => `const value${index} = ${index};`).join(
+      "\r\n",
+    );
+    const words = `Here it is:\r\n\`\`\`ts\r\n${code}\r\n\`\`\`\r\nThat is all.`;
+    const parts = discordPartsOf(words) ?? [];
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts.slice(1)) {
+      expect(part.opens).toBe("```ts\n");
+      expect(part.content.startsWith("```ts\nconst value")).toBe(true);
+    }
+    for (const part of parts) {
+      expect(part.content.length).toBeLessThanOrEqual(2000);
+      expect(part.content.split("```").length % 2).toBe(1);
+    }
+  });
+
+  it("closes a block nobody closed in every message it runs through, and takes a fence in a quote as one", () => {
+    const open = `\`\`\`\n${lines(40)}`;
+    const parts = discordPartsOf(open) ?? [];
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts.slice(0, -1)) {
+      expect(part.content.split("```").length % 2).toBe(1);
+    }
+    const quoted = `> \`\`\`\n${lines(40)
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n")}\n> \`\`\`\nAfter it.`;
+    const cut = holds(quoted, discordPartsOf(quoted));
+    for (const part of cut) {
+      expect(part.content.split("```").length % 2).toBe(1);
+    }
+  });
+
+  it("keeps a name, a channel and an emoji whole where a message is full with no space near", () => {
+    const names = `<@${TOM}><#${CHANNEL}><:done:${SERVER}><@&${SERVER}>`.repeat(60);
+    const parts = holds(names, discordPartsOf(names));
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(part.content).toMatch(/^(?:<[@#:][^<>]+>)+$/);
+    }
+  });
+
+  it("keeps an address whole where it begins near the cut, and cuts one that is longer than it backs off", () => {
+    const address = `https://example.test/${"a".repeat(150)}`;
+    const words = `${"字".repeat(1900)}${address}${"字".repeat(300)}`;
+    const parts = holds(words, discordPartsOf(words));
+    expect(parts[0]?.content).toBe("字".repeat(1900));
+    expect(parts[1]?.content.startsWith(address)).toBe(true);
+    // Between angle brackets, as Discord shows an address without its preview, the mark is whole.
+    const marked = `${"字".repeat(1900)}<${address}>${"字".repeat(300)}`;
+    expect(holds(marked, discordPartsOf(marked))[1]?.content.startsWith(`<${address}>`)).toBe(true);
+    // An address that began far before the cut is cut where the message is full, as before.
+    const long = `${"字".repeat(1000)}https://example.test/${"b".repeat(1500)}`;
+    expect(holds(long, discordPartsOf(long)).map((part) => part.content.length)).toEqual([
+      1996, 525,
+    ]);
+  });
+
+  it("never cuts what one glyph is made of", () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}";
+    const accent = "e\u0301";
+    const flag = "\u{1F1F0}\u{1F1F7}";
+    for (const glyph of [family, accent, flag]) {
+      for (const before of [1990, 1991, 1992, 1993, 1994, 1995]) {
+        const words = `${"a".repeat(before)}${glyph.repeat(40)}`;
+        const parts = holds(words, discordPartsOf(words));
+        expect(parts.length).toBeGreaterThan(1);
+        for (const part of parts) {
+          expect(part.content.replaceAll(glyph, "").replaceAll("a", ""), `${before}`).toBe("");
+        }
+      }
+    }
+  });
+});
+
+describe("a private thread at Discord and whom it holds (ADR-0326)", () => {
+  it("says so where the words name nobody to add", async () => {
+    const at = discordPlaces();
+    const said = await say(at, CHANNEL, "Notes for later.", { thread: "Notes", private: true });
+    expect(said).toMatchObject({
+      sent: true,
+      notes: [
+        "Nobody was added to the thread: your words name no account (<@id>) outside code. Your bot is its one member, and whoever manages threads in the channel reads it",
+      ],
+    });
+    expect(at.added).toEqual([]);
+  });
+
+  it("adds nobody Discord would not call: a name in code, or behind a backslash", async () => {
+    const at = discordPlaces();
+    const words = [
+      `For <@${TOM}>.`,
+      `Write \\<@${NOVA}> to name it, or \`<@${NOVA}>\` in code:`,
+      "```",
+      `<@${GONE}>`,
+      "```",
+      `And a role, <@&${SERVER}>.`,
+    ].join("\n");
+    const said = await say(at, CHANNEL, words, { thread: "How to name", private: true });
+    expect(said).toMatchObject({ sent: true });
+    expect(at.added.map((one) => one.account)).toEqual([TOM]);
+    expect(said).not.toHaveProperty("notes");
+  });
+
+  it("adds no role, and asks of the bot itself what Discord answers a member with", async () => {
+    const at = discordPlaces();
+    const said = await say(at, CHANNEL, `<@${BOT}> keeps this for <@&${SERVER}>.`, {
+      thread: "Kept",
+      private: true,
+    });
+    // The source knows no id of its own without a request more: a member added again is none.
+    expect(said).toMatchObject({ sent: true });
+    expect(at.added.map((one) => one.account)).toEqual([BOT]);
+    expect(said).not.toHaveProperty("notes");
+  });
+
+  it("says who was added where the thread stands with none of the words in it", async () => {
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "POST" &&
+        asked.path.endsWith("/messages") &&
+        asked.path !== `/channels/${CHANNEL}/messages`
+          ? refuses(403, 50013)
+          : undefined,
+    });
+    const said = await say(at, CHANNEL, `<@${TOM}> and <@${NOVA}>: the plan.`, {
+      thread: "Plan",
+      private: true,
+    });
+    const thread = at.posted()[0]?.channel;
+    expect(said).toMatchObject({
+      sent: false,
+      why: "missing_permissions",
+      stands: { parts: 0, of: 1, place: `${CHANNEL}:${thread}` },
+      notes: [`Added to the thread, which holds none of your words: the accounts ${TOM}, ${NOVA}`],
+    });
+  });
+});
+
+describe("a thread of an announcement channel, a forum's tag and a thread nobody answered for (ADR-0326)", () => {
+  it("opens a thread under an announcement channel as the kind its threads have, and no private one", async () => {
+    const at = discordPlaces();
+    const said = await say(at, NEWS, "Out now.", { thread: "The release" });
+    const thread = at.posted()[0]?.channel;
+    expect(said).toEqual({
+      sent: true,
+      message: expect.stringMatching(ID),
+      place: `${NEWS}:${thread}`,
+    });
+    expect(at.asked[1]?.body).toEqual({ name: "The release", type: 10 });
+    const before = at.asked.length;
+    expect(await say(at, NEWS, "Between us.", { thread: "Plan", private: true })).toEqual({
+      sent: false,
+      why: "private_in_announcement",
+      says: "no private thread opens in an announcement channel: Discord has them in a text channel alone. Send without --private, or name a text channel.",
+    });
+    // The channel is asked for its kind, and nothing after it.
+    expect(at.called().slice(before)).toEqual([`GET /channels/${NEWS}`]);
+  });
+
+  it("says what a forum that takes a post only under a tag wants", async () => {
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "POST" && asked.path.endsWith("/threads")
+          ? refuses(400, 40067)
+          : undefined,
+    });
+    expect(await say(at, FORUM, "What we found.", { thread: "Findings" })).toEqual({
+      sent: false,
+      why: "tag_required",
+      says: "that forum takes a post only under one of its tags, and this command gives none. Write in a post that stands, discord:<forum>:<thread>, or ask whoever manages the forum.",
+    });
+  });
+
+  it("writes into the thread that hangs from the message where Discord did not answer its opening", async () => {
+    const at = discordPlaces({
+      rest: (asked) => {
+        const from = /^\/channels\/[0-9]+\/messages\/([0-9]+)\/threads$/.exec(asked.path)?.[1];
+        if (asked.method !== "POST" || from === undefined) {
+          return undefined;
+        }
+        // Opened, and the answer lost on the way.
+        at.channels.set(from, { id: from, type: 11, guild_id: SERVER, parent_id: CHANNEL });
+        return { status: 502 };
+      },
+    });
+    const asked = at.wrote(CHANNEL, TOM, "Who writes it up?", 60);
+    expect(await say(at, `${CHANNEL}:${asked}`, "Here is the plan.", { thread: "Plan" })).toEqual({
+      sent: true,
+      message: expect.stringMatching(ID),
+      place: `${CHANNEL}:${asked}`,
+    });
+    expect(at.called().filter((one) => one.endsWith("/threads"))).toHaveLength(1);
+    expect(at.stands(asked)).toEqual(["Here is the plan."]);
+  });
+
+  it("names the command that looks where no thread hangs from the message yet", async () => {
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "POST" && asked.path.endsWith("/threads") ? { fails: true } : undefined,
+    });
+    const asked = at.wrote(CHANNEL, TOM, "Who writes it up?", 60);
+    expect(await say(at, `${CHANNEL}:${asked}`, "Here is the plan.", { thread: "Plan" })).toEqual({
+      sent: false,
+      why: "failed",
+      says: `Discord gave no answer to read when it was asked to open the thread, and none hangs from the message yet: one may come to with none of your words in it. Look before you open another: console agent messages discord:${CHANNEL}:${asked} reads the thread once it is there, and its first line says a thread.`,
+    });
+    expect(at.posted()).toEqual([]);
+  });
+
+  it("takes a thread's name as one line, whatever was in it", async () => {
+    const at = discordPlaces();
+    expect(
+      await say(at, CHANNEL, "Hello.", { thread: " The\tplan\r\n\u0007of\u0000 it\u001b " }),
+    ).toMatchObject({ sent: true });
+    expect(at.asked[1]?.body).toMatchObject({ name: "The plan of it" });
   });
 });
 
@@ -1299,32 +1923,28 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
       `GET /channels/${CHANNEL}/messages`,
     ]);
     expect(at.asked[2]?.query).toEqual({ after: asked, limit: "19" });
-    // One message asked for is the message itself, and nothing is read after it.
+    // One message asked for is the message itself, and nothing is read after it: nothing says
+    // that nothing follows, so the line that reads on is named.
     expect(await read(at, `${CHANNEL}:${asked}`, { limit: 1 })).toMatchObject({
       ok: true,
       parts: [
         {
-          says: `The first message from the message ${asked} on in the conversation ${CHANNEL} at Discord. ${LINE}`,
+          says: `The first message from the message ${asked} on in the conversation ${CHANNEL} at Discord; read on with console agent messages discord:${CHANNEL}:${asked} --after ${asked}. ${LINE}`,
         },
         {},
         { words: "Who writes it up?" },
       ],
     });
     expect(at.called()).toHaveLength(5);
-    // A message that is gone is not shown, and what was written after its moment is.
+    // An id that is of no thread and no message of the channel names no place: the channel is
+    // not read in its stead.
     const gone = at.idAt(400);
-    expect(await read(at, `${CHANNEL}:${gone}`)).toMatchObject({
-      ok: true,
-      parts: [
-        {
-          says: `The first 2 messages from the message ${gone} on in the conversation ${CHANNEL} at Discord, the oldest first. ${LINE}`,
-        },
-        {},
-        { words: "Lunch?" },
-        {},
-        { words: "I can." },
-      ],
+    expect(await read(at, `${CHANNEL}:${gone}`)).toEqual({
+      ok: false,
+      why: "unknown_place",
+      says: `Discord knows no thread and no message of the channel ${CHANNEL} by the id ${gone} now: it was taken away, or the id is none of that channel. Nothing is written elsewhere in its stead. The channel itself is discord:${CHANNEL}, which everyone of the channel reads.`,
     });
+    expect(at.called().at(-1)).toBe(`GET /channels/${CHANNEL}/messages/${gone}`);
   });
 
   it("reads on after a message, the first of what follows, and names the command that reads further", async () => {

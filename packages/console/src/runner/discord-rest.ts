@@ -125,8 +125,9 @@ const CODES: Readonly<Record<number, string>> = {
   40003: "direct_conversations_too_fast",
   40005: "too_large",
   40058: "forum_channel",
+  40067: "tag_required",
   50001: "missing_access",
-  50006: "no_words",
+  50006: "empty_message",
   50007: "cannot_message_user",
   50008: "not_a_text_channel",
   50013: "missing_permissions",
@@ -138,7 +139,9 @@ const CODES: Readonly<Record<number, string>> = {
   160004: "thread_exists",
   160005: "thread_locked",
   160006: "too_many_threads",
+  160007: "too_many_threads",
   200000: "blocked_by_moderation",
+  200001: "blocked_name",
   240000: "blocked_link",
 };
 
@@ -235,7 +238,7 @@ export function discordChannelOf(value: unknown): DiscordChannel | undefined {
 export interface DiscordWords {
   /** The words, within `DISCORD_MESSAGE_MOST`. */
   readonly content: string;
-  /** The message they answer, of the same channel: sent as a reply to it, and as a plain message where it is gone. */
+  /** The message they answer, of the same channel: sent as a reply to it, and refused where it is gone, so that words meant for one place never stand in another. */
   readonly replyTo?: string | undefined;
   /** Whether a reply calls whoever wrote the message it answers; it does where nothing says. */
   readonly ping?: boolean | undefined;
@@ -386,6 +389,8 @@ export interface DiscordClient {
     thread: {
       readonly name: string;
       readonly private: boolean;
+      /** Whether the channel is an announcement channel, whose threads are a kind of their own: by Discord's documentation a thread has the kind of the channel it is under. */
+      readonly announcement?: boolean | undefined;
       /** For a private one: whether its members may add others. */
       readonly invitable?: boolean | undefined;
       readonly archiveAfter?: DiscordArchiveAfter | undefined;
@@ -741,7 +746,9 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
           },
           ...(words.replyTo === undefined
             ? {}
-            : { message_reference: { message_id: words.replyTo, fail_if_not_exists: false } }),
+            : // Said in so many words, as Discord has it where nothing is said: a reply whose
+              // message is gone is refused, and never made a message of the channel in its place.
+              { message_reference: { message_id: words.replyTo, fail_if_not_exists: true } }),
           ...(words.nonce === undefined ? {} : { nonce: words.nonce, enforce_nonce: true }),
           ...(words.flags === undefined ? {} : { flags: words.flags }),
         },
@@ -785,7 +792,11 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
             body: {
               name,
               // Said in so many words: where nothing is said Discord makes a private one.
-              type: thread.private ? DISCORD_CHANNEL.privateThread : DISCORD_CHANNEL.publicThread,
+              type: thread.private
+                ? DISCORD_CHANNEL.privateThread
+                : thread.announcement === true
+                  ? DISCORD_CHANNEL.announcementThread
+                  : DISCORD_CHANNEL.publicThread,
               ...(thread.private && thread.invitable !== undefined
                 ? { invitable: thread.invitable }
                 : {}),
