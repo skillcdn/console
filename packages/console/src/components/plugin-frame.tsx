@@ -6,6 +6,7 @@ import { useWords } from "../i18n/index.js";
 import type { PluginWidgetSizeName } from "../plugin/bridge.js";
 import {
   type BridgeCall,
+  type BridgeEvent,
   type BridgeEventKind,
   type BridgeToFrame,
   type BridgeToPage,
@@ -232,6 +233,31 @@ export function errorOf(
   return { code: "plugin.failed", message: "the call failed" };
 }
 
+/**
+ * What a frame is told of the project's feed as the page holds it: the plugin's commands after the
+ * event the frame heard of last, as each kind it listens for. By their numbers and not by how many
+ * there are: the page keeps the newest alone.
+ */
+export function commandsToTell(
+  events: readonly RestEvent[],
+  frame: {
+    readonly plugin: string;
+    readonly after: number;
+    readonly listens: ReadonlySet<BridgeEventKind>;
+  },
+): BridgeEvent[] {
+  return events
+    .filter(
+      (event) =>
+        event.id > frame.after && event.kind === "plugin.command" && event.plugin === frame.plugin,
+    )
+    .flatMap(({ data }) =>
+      (["command", "records"] as const)
+        .filter((kind) => frame.listens.has(kind))
+        .map((kind) => ({ v: PLUGIN_BRIDGE_VERSION, t: "event", kind, data }) as const),
+    );
+}
+
 export function PluginFrame(props: PluginFrameProps) {
   const { plugin, page, widget, project, me, language, client, navigation, events } = props;
   const pack = useWords();
@@ -426,21 +452,14 @@ export function PluginFrame(props: PluginFrameProps) {
     if (events === undefined) {
       return;
     }
-    // By their numbers and not by how many there are: the page keeps the newest alone.
-    const fresh = events.filter((event) => event.id > lastEvent.current);
-    lastEvent.current = events.at(-1)?.id ?? lastEvent.current;
+    const after = lastEvent.current;
+    lastEvent.current = events.at(-1)?.id ?? after;
     if (!ready.current) {
       return;
     }
-    for (const event of fresh) {
-      if (event.kind === "plugin.command" && event.plugin === plugin.key) {
-        if (subscribed.current.has("command")) {
-          post({ v: PLUGIN_BRIDGE_VERSION, t: "event", kind: "command", data: event.data });
-        }
-        if (subscribed.current.has("records")) {
-          post({ v: PLUGIN_BRIDGE_VERSION, t: "event", kind: "records", data: event.data });
-        }
-      }
+    const listens = subscribed.current;
+    for (const message of commandsToTell(events, { plugin: plugin.key, after, listens })) {
+      post(message);
     }
   }, [events, plugin.key, post]);
 

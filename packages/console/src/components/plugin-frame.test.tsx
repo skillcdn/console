@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { ApiError, type ConsoleClient, type PluginClient } from "../client.js";
 import { en } from "../i18n/en.js";
 import { KOREAN } from "../i18n/index.js";
-import type { BridgeCall } from "../plugin/bridge.js";
+import type { BridgeCall, BridgeEventKind } from "../plugin/bridge.js";
+import { FEED_KEEP } from "../project-data.js";
 import type { Navigation } from "../router.js";
-import type { RestMe, RestPlugin } from "../schemas.js";
+import type { RestEvent, RestMe, RestPlugin } from "../schemas.js";
 import { drawn, nothing } from "../testing/drawing.js";
 import { neverPlugin } from "../testing/fakes.js";
+import { anEvent } from "../testing/fixtures.js";
 import {
   BridgeRefusal,
+  commandsToTell,
   errorOf,
   messageOf,
   PluginFrame,
@@ -279,5 +282,43 @@ describe("what a message on the page's window asks", () => {
     // A message with no sender is not the frame's because the frame has no window either.
     expect(messageOf({ source: null, data: said }, null)).toBeUndefined();
     expect(messageOf({ source: null, data: said }, undefined)).toBeUndefined();
+  });
+});
+
+describe("what a frame is told of the project's feed", () => {
+  const command = (id: number, over: Partial<RestEvent> = {}) =>
+    anEvent({ id, kind: "plugin.command", plugin: "leave", data: { command: `c${id}` }, ...over });
+  const told = (
+    events: readonly RestEvent[],
+    after: number,
+    listens: readonly BridgeEventKind[] = ["command"],
+  ) => commandsToTell(events, { plugin: "leave", after, listens: new Set(listens) });
+
+  it("is each of its plugin's commands once, on a project with more events than the page keeps", () => {
+    const heard: unknown[] = [];
+    let after = 0;
+    // The page holds as many events as before, and other ones.
+    for (let last = 40; last <= FEED_KEEP + 200; last += 40) {
+      const all = Array.from({ length: last }, (_, index) => command(index + 1));
+      heard.push(...told(all.slice(-FEED_KEEP), after).map((message) => message.data));
+      after = last;
+    }
+    expect(heard).toEqual(
+      Array.from({ length: FEED_KEEP + 200 }, (_, index) => ({ command: `c${index + 1}` })),
+    );
+  });
+
+  it("is said as each kind the frame listens for, and is nothing where it listens for none of them", () => {
+    const kinds = (listens: readonly BridgeEventKind[]) =>
+      told([command(1)], 0, listens).map((message) => message.kind);
+    expect(kinds(["command"])).toEqual(["command"]);
+    expect(kinds(["records", "command"])).toEqual(["command", "records"]);
+    expect(kinds(["plugin"])).toEqual([]);
+  });
+
+  it("is nothing of another plugin's commands, or of what else happens on the project", () => {
+    expect(
+      told([command(1, { plugin: "crm" }), command(2, { kind: "task.moved" }), command(3)], 0),
+    ).toEqual([{ v: 1, t: "event", kind: "command", data: { command: "c3" } }]);
   });
 });

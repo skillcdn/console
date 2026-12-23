@@ -85,6 +85,19 @@ describe("the reader of a plugin's events", () => {
     expect(page.asks).toHaveLength(2);
   });
 
+  it("asks at once after a write of the window to the plugin, which may have made it emit, and after no other", async () => {
+    const page = reading(1);
+    page.listen();
+    await settled();
+    page.emitted.push(2);
+    page.keeper.wrote({ path: "/api/v1/plugins/another/commands/ask" });
+    await page.pass(KEPT_SETTLE_MS);
+    expect(page.heard).toEqual([]);
+    page.keeper.wrote({ path: "/api/v1/plugins/hello/commands/ask" });
+    await page.pass(KEPT_SETTLE_MS);
+    expect(page.heard).toEqual([2]);
+  });
+
   it("asks with every beat where the window hears no names", async () => {
     const page = reading(1);
     page.listen();
