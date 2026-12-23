@@ -141,7 +141,9 @@ async function failing(
     if (how === "lost") {
       await route.abort("failed");
     } else {
-      await route.fulfill({ status: 500, contentType: "text/plain", body: "The read failed." });
+      // A code the pages have no words of their own for, so that each says what it could not read.
+      const error = { code: "test.unread", message: "The read failed." };
+      await route.fulfill({ status: 500, json: { error } });
     }
   };
   await page.route(glob, handler);
@@ -212,5 +214,44 @@ describe("a desk's records that could not be read", () => {
     await expect.poll(() => mainOf(page)).not.toContain("Asking for the file");
     expect(await mainOf(page)).not.toContain("could not be read");
     await context.close();
+  });
+});
+
+describe("a desk's work on the board that could not be read", () => {
+  it("is said on each of its views, never as nothing done or open, and read again as they are come to", async () => {
+    // A project for its closed work to be read from: a desk of nobody's work reads nothing.
+    const cookie = await console_.harness.signIn(BROWSER_ADMIN);
+    const made = await console_.harness.request(REST_ROUTES.projects, {
+      method: "POST",
+      headers: { cookie, origin: console_.publicUrl, "content-type": "application/json" },
+      body: JSON.stringify({ key: "web", name: "Web" }),
+    });
+    expect(made.status).toBe(201);
+    const page = await browser.newPage({ locale: "en-US" });
+    const views = [
+      ["On the board", "Nothing stands open"],
+      ["Board figures", "Nothing closed in these weeks"],
+      ["Board archive", "Nothing is closed yet"],
+    ] as const;
+    const come = (view: string) => page.locator(`.sc-main nav a:text-is('${view}')`).click();
+    const UNREAD = "Your desk could not be read from the console.";
+
+    const plate = await failing(page, "**/api/v1/work?**", "refused");
+    const closed = await failing(page, "**/api/v1/projects/web/tasks?**", "refused");
+    await page.goto(`${at}/pages/desk`);
+    for (const [view, nothing] of views) {
+      await come(view);
+      await page.waitForSelector(`.sc-main >> text=${UNREAD}`);
+      expect(await mainOf(page)).not.toContain(nothing);
+      expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
+    }
+    await plate();
+    await closed();
+    for (const [view, nothing] of views) {
+      await come(view);
+      await page.waitForSelector(`.sc-main >> text=${nothing}`);
+      expect(await mainOf(page)).not.toContain(UNREAD);
+    }
+    await page.context().close();
   });
 });

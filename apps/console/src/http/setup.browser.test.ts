@@ -41,9 +41,19 @@ describe("the invitation that leads a machine to an agent account", () => {
     await page.waitForSelector("text=An invitation stands until");
     expect(await page.textContent(".sc-main")).not.toContain(code);
 
-    // A browser that is signed in nowhere reads the guide, and is asked for no sign-in.
+    // A read that failed is said as that, not as a code that opens nothing, and is tried again
+    // with nothing pressed.
     const stranger = await newPage();
+    const refused = "**/api/v1/setup/**";
+    await stranger.route(refused, (route) =>
+      route.fulfill({ status: 500, contentType: "text/plain", body: "The read failed." }),
+    );
     await stranger.goto(`${console_.origin}/setup/${code}`);
+    await stranger.waitForSelector("text=The setup could not be read.");
+    expect(await stranger.textContent(".sc-main")).not.toContain("No setup is here");
+    await stranger.unroute(refused);
+
+    // A browser that is signed in nowhere reads the guide, and is asked for no sign-in.
     await stranger.waitForSelector(".sc-setup");
     const seen = (await stranger.textContent(".sc-main")) ?? "";
     expect(seen).toContain("Setting up @mira (Mira, Release engineer)");
