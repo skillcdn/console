@@ -1289,8 +1289,12 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(atWork === undefined ? {} : { atWork }),
         ...(cut === undefined ? {} : { cut }),
       });
+      sayOver("state", "the runner's state is written again");
     } catch {
-      log("the runner's state could not be written; it goes on from the console's record");
+      sayOnce(
+        "state",
+        "the runner's state could not be written; it goes on from the console's record",
+      );
     }
   };
 

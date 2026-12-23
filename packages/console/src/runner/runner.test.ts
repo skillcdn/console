@@ -571,7 +571,8 @@ describe.concurrent("the runner", () => {
     if (line !== undefined) {
       expect(log.filter((one) => one === line).length).toBeGreaterThan(0);
     }
-    if (line?.startsWith("the console did not take the heartbeat")) {
+    // What lasts is said once.
+    if (/^the (console did not take the heartbeat|runner's state)/.test(line ?? "")) {
       expect(log.filter((one) => one === line)).toHaveLength(1);
     }
     expect(log.join("\n")).not.toContain("hunter2");
