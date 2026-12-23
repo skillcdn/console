@@ -495,4 +495,127 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       }
     }
   });
+
+  it("is counted where the turn that was cut had begun with the account's own reset, which is not taken a second time", async ({
+    setup,
+  }) => {
+    const time = heldClock();
+    time.hold(SEEN + 60_000);
+    for (const [driver, conversation, delivered, signals] of [
+      // An agent whose driver does not vouch for what was taken, and one that was cut before its
+      // product named the conversation.
+      [{ holdsTaken: false }, "c-1", 2, [1, 2]],
+      [{}, undefined, 2, [2]],
+    ] as const) {
+      let state: RunnerState | undefined = {
+        ...AT_WORK,
+        delivered,
+        conversation,
+        kept: [2],
+        atWork: {
+          ...AT_WORK.atWork,
+          since: SINCE,
+          seen: SEEN,
+          session: SESSION,
+          turn: true,
+          signals,
+        },
+      };
+      for (const times of [1, 2, 3]) {
+        const made = setup({
+          now: time.now,
+          state,
+          driver,
+          account: MIRA.id,
+          coolDownMs: 60_000,
+          maxCoolDownMs: 240_000,
+          before: (at) => {
+            at.says.delivered = 2;
+            at.signal({ text: "First." });
+            at.signal({ kind: "reset", by: MIRA, text: "A large task is done." });
+          },
+        });
+        await until("the count", () => after(made)?.cut?.times === times);
+        if (times > 1) {
+          await staysAtRest(made);
+          time.hold((after(made)?.cut?.until ?? 0) + 1);
+        }
+        const session = await sessionOf(made.product);
+        await until("the message", () => session.sent.length === 1);
+        // Its words are said again, as what the turn had been handed, in the conversation that
+        // the reset began.
+        expect(session.options.resume).toBe(conversation);
+        expect(session.sent[0]?.text).toContain("Your turn was cut about ");
+        expect(session.sent[0]?.text).toContain("A large task is done.");
+        state = after(made);
+      }
+    }
+  });
+
+  it("begins anew at once where its product ends after it had reset itself, however often it was cut before", async ({
+    setup,
+  }) => {
+    const made = setup({
+      state: {
+        ...AT_WORK,
+        atWork: undefined,
+        cut: { since: SINCE, at: SEEN, by: "product", turn: true, signals: [1, 2], times: 3 },
+      },
+      account: MIRA.id,
+      coolDownMs: 60_000,
+      maxCoolDownMs: 240_000,
+      before: meanwhile(),
+    });
+    const session = await sessionOf(made.product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "taken" });
+    made.console.signal({ kind: "reset", by: MIRA, text: "Begin with task 7." });
+    await until("the reset to be kept", () => after(made)?.kept?.includes(3) === true);
+    session.emit(...CRASHED);
+    const next = await sessionOf(made.product, 2);
+    await until("the message", () => next.sent.length === 1);
+    expect(next.options.resume).toBeUndefined();
+    expect(next.sent[0]?.text).toContain("Begin with task 7.");
+    expect(next.sent[0]?.text).not.toContain("was cut");
+    // The record of the session that was cut says so, and nothing of a wait there is none of.
+    expect(made.console.events(1).map(([, , text]) => text)).toContainEqual(
+      expect.stringMatching(/^The agent was cut at work, at .*ended with code 137\.$/),
+    );
+    expect(made.console.beats.some((beat) => beat.state === "failed")).toBe(false);
+  });
+
+  it("waits out a usage limit that is ahead though it was cut too often to be brought back, and no limit that is over", async ({
+    setup,
+  }) => {
+    const time = heldClock();
+    const now = time.hold(SEEN + 60_000);
+    const cut = {
+      since: SINCE,
+      at: SEEN,
+      by: "lost",
+      turn: true,
+      signals: [1, 2],
+      times: 4,
+    } as const;
+    const limited = { since: SINCE, until: now + 3_600_000 };
+    // Stopped by the limit in the turn a supervisor's word began, and found so by another runner.
+    const made = setup({
+      now: time.now,
+      state: { ...AT_WORK, atWork: undefined, cut, limited },
+      before: meanwhile(),
+    });
+    await staysAtRest(made);
+    expect(made.console.beats.at(-1)).toMatchObject({ state: "failed", reason: "usage_limit" });
+    time.hold(now + 3_600_100);
+    await sessionOf(made.product);
+
+    // Cut in the runner's own try after the limit was over: that one is not tried for ever.
+    const over = setup({
+      now: time.now,
+      state: { ...AT_WORK, cut: { ...cut, times: 3 }, limited },
+      before: meanwhile(),
+    });
+    await staysAtRest(over);
+    expect(over.console.beats.at(-1)).toMatchObject({ state: "failed", reason: "cut_again" });
+  });
 });

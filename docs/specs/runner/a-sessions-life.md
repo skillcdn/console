@@ -49,7 +49,9 @@ A page of [the runner's specification](../runner.md).
   - What the turn was handed and the product took is named by its number, forty at the most, where the conversation goes on and the driver vouches for it (`can.holdsTaken`), and is said whole again otherwise; what the product never took is said whole.
     A conversation that does not go on is said to hold nothing of the one before.
   - A `stop`, a `restart`, a `reset`, the account's own among them, or an `interrupt` without words that was sent meanwhile is taken first, and the agent is told nothing of the cut: somebody decided what it does since.
-    A usage limit that stands is waited out, and the words of the cut are said then, alone, since the agent did nothing in between.
+    The account's own reset, sent in the turn that was cut, begins the new conversation at once, however often the agent was cut.
+    A reset that the turn had begun with was taken then: its words are said again, and the cut is counted as any other.
+    A usage limit that stands is waited out, and the words of the cut are said then, alone, since the agent did nothing in between; so is one that is ahead of an agent that was cut a fourth time.
   - **How often is counted**, since what brings the machine or the product down each time would do so for ever: once a few seconds after, the second time in a row after a cool-down of fifteen minutes and the third after one of thirty, kept in the state file, so that another start of the runner does not shorten it.
     The words say which cut in a row it is, and that what the agent does may be why.
     Cut a fourth time, the agent stands as `failed` with the reason `cut_again`, its manager is told, and the runner no longer brings it back by itself: what arrives by itself waits out the cool-down, and a supervisor's word is tried at once, at every one of these waits.

@@ -34,10 +34,10 @@ import { type RunnerConfig, STATUS_AFTER } from "./config.js";
 import {
   type AtWork,
   type Cut,
-  type CutBy,
   cutBackLine,
   cutLine,
   cutWords,
+  type FoundCut,
   MAX_GOES_ON,
 } from "./cut.js";
 import { createJobs, type JobsKept } from "./jobs.js";
@@ -1061,6 +1061,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * the state file last said is kept so.
    */
   const reread = new Set<number>();
+  /** The signals that a turn which was cut under a runner before this one had been handed (ADR-0321): acted on then. */
+  const handedBefore = new Set<number>();
   let rereadBy = 0;
   let keptSaved = "";
   /** The next session begins a new conversation, and says who reset it, and under which header why. */
@@ -1996,16 +1998,11 @@ export function createRunner(options: RunnerOptions): Runner {
    * Notes that the agent was cut (ADR-0321): how many times in a row, and from the second on
    * until when the runner waits before it goes on. Kept before anything is handed over again.
    */
-  const cutShort = (
-    mark: AtWork,
-    by: CutBy,
-    more: { readonly at: number; readonly booted?: number; readonly detail?: string },
-  ): Cut => {
+  const cutShort = ({ mark, ...found }: FoundCut): Cut => {
     const times = (cut?.times ?? 0) + 1;
     const noted: Cut = {
       since: mark.since,
-      by,
-      ...more,
+      ...found,
       turn: mark.turn,
       signals: [...new Set([...(cut?.signals ?? []), ...mark.signals])].slice(-MAX_KEPT),
       ...(mark.call === undefined ? {} : { call: mark.call }),
@@ -2016,6 +2013,45 @@ export function createRunner(options: RunnerOptions): Runner {
     cut = noted;
     cutWord = "owed";
     atWork = undefined;
+    return noted;
+  };
+
+  /**
+   * Settles a cut (ADR-0321), in one way for the end of the machine or of the runner, which the
+   * runner started after finds, and for that of the product under a runner that goes on:
+   * `found` is a new one, and without it the one noted before is looked at again. The account's
+   * own reset goes first: a new conversation begins, and nothing of the old one is gone on with.
+   * Then the cut is counted, and then how the agent stands until it is gone on with. A usage
+   * limit stands for as long as its moment is ahead, or nothing was tried since it came; one
+   * that was tried and cut in the trying is no way back for an agent that was cut too often.
+   * What was noted is answered, for the record.
+   */
+  const settleCut = (found?: FoundCut): Cut | undefined => {
+    const noted = found === undefined ? cut : cutShort(found);
+    if (cut === undefined) {
+      return undefined;
+    }
+    if (ownReset !== undefined) {
+      letCutGo("it had reset itself");
+      if (found !== undefined) {
+        // What the runner waited for before this turn is over with it.
+        waits = undefined;
+      }
+      return noted;
+    }
+    const now = options.now();
+    if (cut.until !== undefined) {
+      cut = { ...cut, until: Math.min(cut.until, now + timing.maxCoolDownMs) };
+    }
+    const limits = limited !== undefined && (found === undefined || (limited.until ?? 0) > now);
+    if (!goesBack() && !limits) {
+      limited = undefined;
+      waits = undefined;
+      stands = { state: "failed", reason: "cut_again", at: cut.at };
+    }
+    log(
+      `the agent was cut at work, ${cut.times} in a row: ${goesBack() ? (cut.until === undefined || cut.until <= now ? "it is brought back" : `it is brought back at ${new Date(cut.until).toISOString()}`) : "it is no longer brought back by itself"}`,
+    );
     return noted;
   };
 
@@ -2053,6 +2089,13 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   /**
+   * The line of a cut on its session's record. What the runner does next is in it only where it
+   * goes on: not after a stop that stands, nor once the account's own reset let go of the work.
+   */
+  const lineOfCut = (of: Cut): string =>
+    cutLine(held || cut === undefined ? { ...of, times: 1, until: undefined } : of, moment);
+
+  /**
    * Says on the record of the session that was cut that it was (ADR-0321), where the runner of
    * then had no time to: the session is open still at the console, and is ended with the line.
    * Said once the console answers, and before the next session takes that one over.
@@ -2071,8 +2114,7 @@ export function createRunner(options: RunnerOptions): Runner {
               n: before.events + 1,
               kind: "status",
               at: new Date(options.now()).toISOString(),
-              // A stop that stands leaves nothing to say of what the runner does next.
-              text: cutLine(held ? { ...cut, times: 1, until: undefined } : cut, moment),
+              text: lineOfCut(cut),
               data: { cut: cut.by },
             },
           ],
@@ -3374,16 +3416,21 @@ export function createRunner(options: RunnerOptions): Runner {
         reread.delete(number);
       }
     }
-    if (again) {
+    // What a turn that was cut had been handed (ADR-0321) is its words alone as well: a reset it
+    // had begun with was taken then, and taken again it would let go of the cut and of its
+    // count, at every start.
+    const before = handedBefore.has(signal.number);
+    if (again || (before && signal.number > delivered)) {
       // The account's own reset, which a runner before this one held for its turn to end: it
       // is taken as one, once no turn is under way, and never handed over as words alone.
       if (
+        !before &&
         signal.kind === "reset" &&
         options.account !== undefined &&
         signal.by?.id === options.account
       ) {
         ownReset = signal;
-        letCutGo("it had reset itself");
+        settleCut();
         return;
       }
       if (!pending.some((kept) => kept.number === signal.number)) {
@@ -3447,7 +3494,7 @@ export function createRunner(options: RunnerOptions): Runner {
           const earlier = ownReset;
           ownReset = signal;
           if (owesCut()) {
-            letCutGo("it had reset itself");
+            settleCut();
           }
           if (earlier !== undefined && session !== undefined) {
             record(
@@ -4137,8 +4184,15 @@ export function createRunner(options: RunnerOptions): Runner {
     await leave(target, "next");
     pending = [...pending, ...taken].sort((one, other) => one.number - other.number);
     const { exit } = target;
-    const { session: _said, ...noted } = cutShort(
-      {
+    const detail =
+      exit === undefined
+        ? undefined
+        : exit.signal === null
+          ? `with code ${exit.code}`
+          : `on ${oneLine(exit.signal, 40)}`;
+    log(`the product ended with the agent at work (${detail ?? how})`);
+    const noted = settleCut({
+      mark: {
         since: now,
         seen: now,
         signals: target.sent.map((signal) => signal.number),
@@ -4146,32 +4200,23 @@ export function createRunner(options: RunnerOptions): Runner {
         session: target.id,
         turn: target.turn || target.own,
       },
-      "product",
-      {
-        at: now,
-        ...(exit === undefined
-          ? {}
-          : {
-              detail:
-                exit.signal === null ? `with code ${exit.code}` : `on ${oneLine(exit.signal, 40)}`,
-            }),
-      },
-    );
-    // Said here, on the record of the session itself.
-    cut = noted;
-    record(target, "status", cutLine(noted, moment), { cut: noted.by });
-    log(
-      `the product ended with the agent at work (${noted.detail ?? how}): ${noted.times} in a row`,
-    );
+      by: "product",
+      at: now,
+      ...(detail === undefined ? {} : { detail }),
+    });
+    if (noted !== undefined) {
+      record(target, "status", lineOfCut(noted), { cut: noted.by });
+    }
+    if (cut !== undefined) {
+      // Said here, on the record of the session itself.
+      cut = { ...cut, session: undefined };
+    }
     if (how === "crashed") {
       versionMayBeWhy(target);
       await changeMayBeWhy(target);
     }
     await persist();
     await end(how, true);
-    if (!goesBack()) {
-      setState("failed", "cut_again");
-    }
     goOn();
   };
 
@@ -5253,34 +5298,28 @@ export function createRunner(options: RunnerOptions): Runner {
         const booted = options.booted?.();
         const last = Math.min(kept?.atWork?.seen ?? cut?.at ?? now, now);
         const withMachine = booted !== undefined && booted > last && booted <= now;
-        if (kept?.atWork !== undefined) {
-          cutShort(
-            kept.atWork,
-            withMachine ? "machine" : (kept.atWork.ended ?? "lost"),
-            withMachine ? { at: last, booted } : { at: last },
-          );
-        } else if (cut !== undefined && cut.until === undefined && withMachine) {
+        if (kept?.atWork === undefined && cut?.until === undefined && withMachine) {
           // Cut by the end of a product that its machine ended, a moment before the runner.
-          cut = { ...cut, by: "machine", booted };
+          cut = cut === undefined ? undefined : { ...cut, by: "machine", booted };
         }
-        if (cut?.until !== undefined) {
-          cut = { ...cut, until: Math.min(cut.until, now + timing.maxCoolDownMs) };
-        }
-        if (cut !== undefined && !holdsHanded()) {
-          // Nothing says that the next conversation holds what the turn was handed: taken from
-          // the stream once more.
-          for (const number of cut.signals) {
+        settleCut(
+          kept?.atWork === undefined
+            ? undefined
+            : {
+                mark: kept.atWork,
+                at: last,
+                by: withMachine ? "machine" : (kept.atWork.ended ?? "lost"),
+                ...(withMachine ? { booted } : {}),
+              },
+        );
+        for (const number of cut?.signals ?? []) {
+          handedBefore.add(number);
+          if (!holdsHanded()) {
+            // Nothing says that the next conversation holds what the turn was handed: taken from
+            // the stream once more.
             reread.add(number);
           }
         }
-        if (!goesBack()) {
-          limited = undefined;
-          waits = undefined;
-          stands = { state: "failed", reason: "cut_again", at: last };
-        }
-        log(
-          `the agent was cut at work, ${cut?.times ?? 1} in a row: ${goesBack() ? (cut?.until === undefined || cut.until <= now ? "it is brought back" : `it is brought back at ${new Date(cut.until).toISOString()}`) : "it is no longer brought back by itself"}`,
-        );
       }
       if ((kept?.began ?? 0) > began || kept?.atWork !== undefined) {
         // Kept as it is taken, once everything else the file said is in place again.

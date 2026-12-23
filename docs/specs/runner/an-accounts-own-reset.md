@@ -19,6 +19,7 @@ Signed in as itself, on its command or in its browser, never with a token it mad
   While a supervisor's stop stands, the console refuses it, `agent.stopped` (409), and it takes no stop away.
   A stop lets go one that waits, at once and whatever the agent waits for, in a line of the session's record.
   An agent that could not go on, the model having refused, the product failed or a usage limit standing, waits as it would without it: the reset is held until a turn completed again, since nothing begins a new conversation by itself for an agent that could not go on.
+  A product whose process ended in the middle of a turn is none of these: the agent was cut ([A session's life](a-sessions-life.md)), and the reset is taken at once.
   The runner lets go of one that a stop overtook, in a line of its own, and the session after goes on as whoever started the agent again said.
   A supervisor's `restart` or `reset` that arrives while it waits ends the session at once, and the account's own is taken right after: the conversation is new, and the account's words are read in it.
 - **Six within an hour**, counted apart from what a supervisor sends; one more is `signal.too_many` (429), with `retry-after`.

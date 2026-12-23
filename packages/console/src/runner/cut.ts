@@ -53,6 +53,11 @@ export interface Cut {
   readonly session?: string | undefined;
 }
 
+/** A cut as it is found: the mark that stood when it came, and what cut the agent, when. */
+export interface FoundCut extends Pick<Cut, "at" | "by" | "booted" | "detail"> {
+  readonly mark: AtWork;
+}
+
 /**
  * How many times in a row the runner goes on with cut work by itself: at once, and after the
  * first and the second cool-down. What brings the machine or the product down each time would
