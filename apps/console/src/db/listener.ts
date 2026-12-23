@@ -33,9 +33,20 @@ export interface EventListenerOptions {
   readonly onAgentNudge?: ((accountId: string | undefined) => void) | undefined;
   /** How long to wait before connecting again after the connection is lost, at first. */
   readonly reconnectDelayMs?: number | undefined;
+  /** How long after an answer the connection is asked again whether it is there. */
+  readonly askEveryMs?: number | undefined;
+  /** How long an answer, or a connection being made, is waited for. */
+  readonly answerWithinMs?: number | undefined;
 }
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
+/**
+ * A connection that only listens says nothing for hours, and one that was dropped on the way,
+ * by a gateway that forgot it or a server that is gone, says as much: nobody is told of
+ * anything any more, and nothing fails. So it is asked, as often as costs nothing.
+ */
+const ASK_EVERY_MS = 20_000;
+const ANSWER_WITHIN_MS = 10_000;
 
 /**
  * Listens on the events channel and keeps listening: a connection that is lost is made again,
@@ -46,11 +57,14 @@ export function startEventListener(options: EventListenerOptions): EventListener
   const { connectionString, logger, onNudge, onAgentNudge } = options;
   const onMissed = options.onMissed ?? (() => onNudge(""));
   const firstDelay = options.reconnectDelayMs ?? 1000;
+  const askEveryMs = options.askEveryMs ?? ASK_EVERY_MS;
+  const answerWithinMs = options.answerWithinMs ?? ANSWER_WITHIN_MS;
   let client: Client | undefined;
   let closed = false;
   /** Whether it was connected before. */
   let before = false;
   let delay = firstDelay;
+  /** The next try to connect, or, while it is connected, the next question. */
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const connect = async (): Promise<void> => {
@@ -61,6 +75,9 @@ export function startEventListener(options: EventListenerOptions): EventListener
       connectionString,
       ssl: sslOf(options.ca),
       application_name: "console-listener",
+      connectionTimeoutMillis: answerWithinMs,
+      query_timeout: answerWithinMs,
+      keepAlive: true,
     });
     next.on("notification", (message) => {
       if (message.channel === AGENTS_CHANNEL) {
@@ -78,9 +95,27 @@ export function startEventListener(options: EventListenerOptions): EventListener
         return;
       }
       logger.warn({ err: error, retryInMs: delay }, "the events listener lost its connection");
+      clearTimeout(timer);
       timer = setTimeout(() => void connect(), delay);
       timer.unref();
       delay = Math.min(delay * 2, MAX_RECONNECT_DELAY_MS);
+    };
+    const ask = async (): Promise<void> => {
+      try {
+        await next.query("select 1");
+      } catch (error) {
+        lost(error);
+        // Closed at once, with the question it never answered.
+        await next.end().catch(() => {});
+        return;
+      }
+      if (client === next) {
+        askLater();
+      }
+    };
+    const askLater = (): void => {
+      timer = setTimeout(() => void ask(), askEveryMs);
+      timer.unref();
     };
     next.on("error", lost);
     next.on("end", () => lost());
@@ -102,6 +137,7 @@ export function startEventListener(options: EventListenerOptions): EventListener
     }
     client = next;
     delay = firstDelay;
+    askLater();
     // Whatever was missed while connecting is found by asking now.
     if (before) {
       onMissed();

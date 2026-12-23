@@ -1,9 +1,10 @@
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import process from "node:process";
 import { sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "./client.js";
-import { type EventListener, startEventListener } from "./listener.js";
+import { type EventListener, type EventListenerOptions, startEventListener } from "./listener.js";
 import { AGENTS_CHANNEL } from "./queries/agent-runners.js";
 import { EVENTS_CHANNEL } from "./queries/events.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
@@ -29,8 +30,68 @@ const connections = async (end = false): Promise<number> => {
   return rows.length;
 };
 
+/**
+ * A gateway in front of the database, as one stands on a cloud: it passes on what is said, until
+ * it forgets the connections there are, of which neither side is told.
+ */
+async function gatewayOf(work: (gateway: Gateway) => Promise<void>) {
+  const { hostname, port } = new URL(testDatabase.connectionString);
+  const sockets = new Set<Socket>();
+  let forgotten = new Set<Socket>();
+  let made = 0;
+  let asked = 0;
+  const server = createServer((from) => {
+    made += 1;
+    const to = connect(Number(port || 5432), hostname);
+    for (const [one, another] of [
+      [from, to],
+      [to, from],
+    ] as const) {
+      sockets.add(one);
+      one.on("data", (said) => {
+        if (!forgotten.has(one)) {
+          asked += one === from && said.includes("select 1") ? 1 : 0;
+          another.write(said);
+        }
+      });
+      one.on("close", () => another.destroy());
+      one.on("error", () => another.destroy());
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = new URL(testDatabase.connectionString);
+  address.hostname = "127.0.0.1";
+  address.port = String((server.address() as AddressInfo).port);
+  try {
+    await work({
+      connectionString: address.href,
+      made: () => made,
+      asked: () => asked,
+      forget: () => {
+        forgotten = new Set(sockets);
+      },
+    });
+  } finally {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+interface Gateway {
+  readonly connectionString: string;
+  /** How many connections were made through it. */
+  made(): number;
+  /** How often a connection was asked whether it is there. */
+  asked(): number;
+  forget(): void;
+}
+
 /** A listener, listening, and in order what it said: a nudge, that some were missed, an account's. */
-async function listening(work: (said: string[], listener: EventListener) => Promise<void>) {
+async function listening(
+  work: (said: string[], listener: EventListener) => Promise<void>,
+  options: Partial<EventListenerOptions> = {},
+) {
   const said: string[] = [];
   const listener = startEventListener({
     connectionString: testDatabase.connectionString,
@@ -39,6 +100,7 @@ async function listening(work: (said: string[], listener: EventListener) => Prom
     onNudge: (payload) => void said.push(`nudge:${payload}`),
     onMissed: () => void said.push("missed"),
     onAgentNudge: (account) => void said.push(`agent:${account ?? "every"}`),
+    ...options,
   });
   try {
     // Connected, it has everyone look once: what came before it listened is found by asking.
@@ -78,4 +140,22 @@ describe("the listener of what other processes changed", () => {
       expect(await connections()).toBe(0);
       expect(said).toEqual([]);
     }));
+
+  it("comes back as well where its connection was dropped without a word", () =>
+    gatewayOf(({ connectionString, made, asked, forget }) =>
+      listening(
+        async (said) => {
+          // Asked now and then whether it is there, one that answers is let be.
+          await vi.waitFor(() => expect(asked()).toBeGreaterThan(2), 10_000);
+          expect([made(), said]).toEqual([1, []]);
+          forget();
+          await nudge(EVENTS_CHANNEL, "never heard");
+          await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every"]), 10_000);
+          expect(made()).toBeGreaterThan(1);
+          await nudge(EVENTS_CHANNEL, "after");
+          await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every", "nudge:after"]));
+        },
+        { connectionString, askEveryMs: 50, answerWithinMs: 1000 },
+      ),
+    ));
 });
