@@ -74,6 +74,11 @@ Not seen: a runner under a launch agent, under systemd or under the task schedul
 **What a runner measures of its machine** ([ADR-0293](/docs/adr/runner-service.md), [ADR-0298](/docs/adr/runner-service.md)) was seen on a Mac and on Windows, on a Mac beside what the system's own tools say and in the command's lines and the account's page, with the jobs a runner runs by itself.
 Not seen: a look on Linux, a meter in its warning or its danger tone from a runner's own figures, a job that fails under a runner, and an agent told of a process that passed a day.
 
+**A turn that was cut** ([ADR-0321](/docs/adr/agent-sessions.md)) was seen gone on with on Windows (2026-12-23), by Claude Code 2.1.333 after its runner was ended with it in the middle of a turn, and after a command of its own ended the runner:
+it looked at what was done, went on from there and ran that command no second time.
+With a stand-in for the product: a stop sent meanwhile, a runner told to end, and four cuts in a row.
+Not seen: a machine that restarted in a turn, sub-agents at work at the cut, any of it on a Mac or Linux, and any of it with Codex or an agent over the protocol.
+
 ## An update
 
 **Of the command:** on a Mac an account told of a newer one with its next message updated it, and its runner ended for the update, was started again by its service, and said what the update asks of an account, which the account took up ([ADR-0182](/docs/adr/runner.md), [ADR-0187](/docs/adr/runner.md)).
