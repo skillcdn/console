@@ -31,7 +31,11 @@ export function fakeChild(hears: Hears = {}) {
     waiting?.();
   };
   const child: Child = {
+    // As a process does whose input nobody reads any more.
     write: async (line) => {
+      if (gone) {
+        throw new Error("the process takes no more input");
+      }
       sent.push(line);
       hears.written?.(line);
     },

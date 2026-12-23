@@ -1,0 +1,232 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAcpDriver } from "./acp.js";
+import { createClaudeDriver } from "./claude.js";
+import { createCodexDriver } from "./codex.js";
+import type { DriverHost } from "./registry.js";
+import { type FakeChild, fakeChild, type Hears } from "./testing/child.js";
+import type { DriverEvent, StartOptions } from "./types.js";
+
+// What is so of every driver, whatever product it runs: a command that is not there, a process
+// that falls over, one that does not end by itself or does not answer. What a product says in its
+// own words is in the tests of its own driver.
+
+type Json = Record<string, unknown>;
+
+const ID = "0199c4d8-0000-7000-8000-0000000000c1";
+const TURN = { id: "0199c4d8-0000-7000-8000-0000000000d1", items: [], status: "inProgress" };
+/** An answer to a request, by its method; none to one the list does not name, which is then under way. */
+const answersOf =
+  (results: Json) =>
+  (line: Json): Json[] => {
+    const result = results[String(line.method)];
+    return result === undefined ? [] : [{ jsonrpc: "2.0", id: line.id, result }];
+  };
+
+/** Each driver with a product that opens a conversation, takes a message into a turn and never ends it. */
+const DRIVERS = [
+  {
+    name: "claude",
+    create: createClaudeDriver,
+    /** How a command that is not there is named. */
+    command: "its command claude",
+    /** What it prints unasked, and what it answers to a line of its input. */
+    prints: [{ type: "system", subtype: "init", session_id: ID, model: "claude-sonnet-5-5" }],
+    answers: () => [],
+  },
+  {
+    name: "codex",
+    create: createCodexDriver,
+    command: "its command codex",
+    prints: [],
+    answers: answersOf({
+      initialize: { userAgent: "skillcdn-console-runner/0.172.0 (Linux 6.8; x86_64) unknown" },
+      "thread/start": { thread: { id: ID }, model: "gpt-6-sol" },
+      "turn/start": { turn: TURN },
+    }),
+  },
+  {
+    name: "acp",
+    create: (host: DriverHost) => createAcpDriver({ ...host, command: "lathe" }),
+    command: "its command",
+    prints: [],
+    answers: answersOf({
+      initialize: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] },
+      "session/new": { sessionId: "sess-1" },
+    }),
+  },
+] as const;
+
+const OPTIONS: StartOptions = {
+  cwd: "/home/mira/desk",
+  env: {},
+  model: null,
+  effort: null,
+  resume: undefined,
+};
+const message = (text: string) => ({ text, images: [], priority: "next" as const });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe.each(DRIVERS)(
+  "the $name driver, as every driver",
+  ({ create, command, prints, answers }) => {
+    /** A session with a message in its turn, and all it says kept as it is said. */
+    async function atWork(over: Partial<StartOptions> = {}, hears: Hears = {}) {
+      const product: FakeChild = fakeChild({
+        ...hears,
+        written: (line) => product.says(...answers(JSON.parse(line) as Json)),
+      });
+      product.says(...prints);
+      const session = create({ spawn: () => product.child, cwd: OPTIONS.cwd }).start({
+        ...OPTIONS,
+        ...over,
+      });
+      const events: DriverEvent[] = [];
+      const read = (async () => {
+        for await (const event of session.events) {
+          events.push(event);
+        }
+      })();
+      await vi.waitFor(() =>
+        expect(events).toContainEqual(expect.objectContaining({ type: "conversation" })),
+      );
+      await session.send(message("Go."));
+      await vi.waitFor(() => expect(product.sent.join("\n")).toContain("Go."));
+      return { product, session, events, read };
+    }
+
+    it("says a command that is not there to start, with where it is looked for: nothing was taken", async () => {
+      const product = fakeChild();
+      const session = create({ spawn: () => product.child, cwd: OPTIONS.cwd }).start(OPTIONS);
+      product.exits(null, null, "spawn ENOENT");
+      const events: DriverEvent[] = [];
+      for await (const event of session.events) {
+        events.push(event);
+      }
+      expect(events).toEqual([
+        {
+          type: "event",
+          kind: "error",
+          text: `The product could not be started: ${command} was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.`,
+        },
+        { type: "cannot_go_on", state: "failed", reason: "start" },
+        { type: "ended", how: "crashed" },
+      ]);
+    });
+
+    // The end is kept with what the runner hands to keep it with, which takes the secrets out
+    // first; where the process kept the end alone, which begins with the mark of a cut and may
+    // begin inside a secret, the runner is told so.
+    it.each([
+      ["whole", "e".repeat(5000), { length: 5000, most: 4000, more: false }],
+      ["the end of it", `\u2026${"e".repeat(16_000)}`, { length: 16_000, most: 4000, more: true }],
+    ])(
+      "says how a process that fell over in a turn ended, with the end of what it wrote on its standard error, %s",
+      async (_what, wrote, kept) => {
+        const asked: object[] = [];
+        const { product, session, events, read } = await atWork({
+          cutEnd: (text, most, more) => {
+            asked.push({ length: text.length, most, more });
+            return `[the end, ${most} at most]`;
+          },
+        });
+        product.writes(`${wrote}\n`);
+        product.exits(null, "SIGSEGV");
+        await read;
+        expect(events.slice(-3)).toEqual([
+          {
+            type: "event",
+            kind: "error",
+            text: "The product's process ended on SIGSEGV.\n[the end, 4000 at most]",
+          },
+          { type: "cannot_go_on", state: "failed", reason: "crashed" },
+          { type: "ended", how: "crashed" },
+        ]);
+        expect(asked).toEqual([kept]);
+        // A process that is gone takes nothing: the runner keeps what it would have handed over.
+        await expect(session.send(message("More."))).rejects.toThrow("takes no more input");
+        expect(product.sent.join("\n")).not.toContain("More.");
+      },
+    );
+
+    it.each([
+      ["by nothing more", 0, []],
+      ["by asking it, five seconds after", 5000, ["SIGTERM"]],
+      ["by force, two seconds after that", 7000, ["SIGTERM", "SIGKILL"]],
+    ])(
+      "stops a session by closing the product's input, and ends the process %s",
+      async (_how, ms, signals) => {
+        const { product, session, events, read } = await atWork(
+          {},
+          {
+            closed: () => ms === 0 && product.exits(0),
+            signalled: (signal) => signal === signals.at(-1) && product.exits(null, signal),
+          },
+        );
+        vi.useFakeTimers();
+        const stopping = session.stop();
+        await vi.advanceTimersByTimeAsync(Math.max(0, ms - 1));
+        expect(product.ended()).toBe(true);
+        expect(product.killed).toEqual(signals.slice(0, -1));
+        await vi.advanceTimersByTimeAsync(1);
+        expect(product.killed).toEqual(signals);
+        await stopping;
+        await read;
+        // Asked for, however it came: nothing of it is said as a failure.
+        expect(events.at(-1)).toEqual({ type: "ended", how: "exited" });
+        expect(events).not.toContainEqual(expect.objectContaining({ type: "cannot_go_on" }));
+        await expect(session.send(message("More."))).rejects.toThrow("takes no more input");
+      },
+    );
+
+    it("says no version of a product that is not there, however the system says so", async () => {
+      const thrown = create({
+        spawn: () => {
+          throw new Error("spawn ENOENT");
+        },
+        cwd: OPTIONS.cwd,
+      });
+      expect((await thrown.probe()).version).toBeUndefined();
+      const absent = create({
+        spawn: () => {
+          const product = fakeChild();
+          product.exits(null, null, "spawn ENOENT");
+          return product.child;
+        },
+        cwd: OPTIONS.cwd,
+      });
+      expect((await absent.probe()).version).toBeUndefined();
+    });
+
+    // The runner asks between two turns, in its one queue: a product that hangs would stall its
+    // heartbeat and every signal.
+    it("asks the product what it is within half a minute, and ends one that does not answer", async () => {
+      const products: FakeChild[] = [];
+      const driver = create({
+        spawn: () => {
+          const product = fakeChild({
+            signalled: (signal) => signal === "SIGKILL" && product.exits(null, signal),
+          });
+          products.push(product);
+          return product.child;
+        },
+        cwd: OPTIONS.cwd,
+      });
+      vi.useFakeTimers();
+      let probe: { readonly version?: string | undefined } | undefined;
+      void driver.probe().then((one) => {
+        probe = one;
+      });
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(products.map((product) => product.killed)).toEqual([[]]);
+      // Once for each thing a driver asks its product, and no longer than it is given to end.
+      await vi.advanceTimersByTimeAsync(37_001);
+      expect(probe).toMatchObject({ version: undefined });
+      expect(products.map((product) => product.killed.at(-1))).toEqual(
+        products.map(() => "SIGKILL"),
+      );
+    });
+  },
+);

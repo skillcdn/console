@@ -1839,20 +1839,7 @@ describe("the acp driver", () => {
     ]);
   });
 
-  it("says how the product's process ended where it fell over: before it answered, and in a turn", async () => {
-    const absent = fakeAgent(() => undefined);
-    const never = driverFor(absent).start(OPTIONS);
-    absent.exits(null, null, "spawn lathe ENOENT");
-    expect(await until(never, [], isType("ended"))).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product could not be started: its command was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.",
-      },
-      { type: "cannot_go_on", state: "failed", reason: "start" },
-      { type: "ended", how: "crashed" },
-    ]);
-
+  it("says the words an agent was in the middle of before how its process fell over", async () => {
     const falls = agentThat({
       prompt: (_asked, one) => {
         one.says(update("agent_message_chunk", { content: text("Working on it") }));
@@ -1880,35 +1867,6 @@ describe("the acp driver", () => {
       },
       { type: "ended", how: "crashed" },
     ]);
-    // A process that is gone takes nothing: the runner keeps what it would have handed over.
-    await expect(session.send(message("More."))).rejects.toThrow("takes no more input");
-
-    // The end of what it wrote is kept with what the runner hands to keep it with, which takes
-    // the secrets out first.
-    const asked: { length: number; most: number; more: boolean | undefined }[] = [];
-    const prints = agentThat({
-      prompt: () => {
-        setTimeout(() => {
-          prints.writes(`${"e".repeat(5000)}\n`);
-          prints.exits(1);
-        }, 10);
-      },
-    });
-    const kept = driverFor(prints).start({
-      ...OPTIONS,
-      cutEnd: (words, most, more) => {
-        asked.push({ length: words.length, most, more });
-        return `[the end, ${most} at most]`;
-      },
-    });
-    await kept.send(message("A task."));
-    const ended = await until(kept, [], isType("ended"));
-    expect(ended).toContainEqual({
-      type: "event",
-      kind: "error",
-      text: "The product's process ended with code 1.\n[the end, 4000 at most]",
-    });
-    expect(asked).toEqual([{ length: 5000, most: 4000, more: false }]);
   });
 
   it("asks the product what it is and offers without a session to run, and leaves it", async () => {
@@ -1954,11 +1912,6 @@ describe("the acp driver", () => {
     });
     await driverFor(tidy).probe();
     expect(tidy.of("session/close").map((one) => one.params)).toEqual([{ sessionId: "sess-1" }]);
-    // A product that is not there offers nothing, and nothing fails for it.
-    const absent = fakeAgent(() => undefined);
-    const probing = driverFor(absent).probe();
-    absent.exits(null, null, "spawn lathe ENOENT");
-    expect(await probing).toEqual({ version: undefined, models: [], efforts: [] });
   });
 
   it("says that the desk names no command, where it names the driver alone", async () => {

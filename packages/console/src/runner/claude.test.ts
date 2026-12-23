@@ -1629,39 +1629,7 @@ describe("the claude driver", () => {
     ]);
   });
 
-  it("says how a process that is gone ended: never started, crashed in a turn, or not signed in", async () => {
-    const missing = started();
-    missing.exits(null, null, "spawn claude ENOENT");
-    expect(await collect(missing.session.events)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        // A command that is not there is said as that, with where it is looked for.
-        text: "The product could not be started: its command claude was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.",
-      },
-      { type: "cannot_go_on", state: "failed", reason: "start" },
-      { type: "ended", how: "crashed" },
-    ]);
-
-    const crashed = started();
-    crashed.says(INIT);
-    crashed.writes("a stack trace\n");
-    crashed.exits(null, "SIGSEGV");
-    expect((await collect(crashed.session.events)).slice(3)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product's process ended on SIGSEGV.\na stack trace",
-      },
-      {
-        type: "cannot_go_on",
-        state: "failed",
-        reason: "crashed",
-        exit: { code: null, signal: "SIGSEGV" },
-      },
-      { type: "ended", how: "crashed" },
-    ]);
-
+  it("says that the product is not signed in where its process ends on that", async () => {
     const expired = started();
     expired.writes("Error: OAuth token has expired\n");
     expired.exits(1);
@@ -2160,27 +2128,6 @@ describe("the claude driver", () => {
       efforts: ["low", "medium", "high", "xhigh", "max"],
     });
     expect(calls).toEqual([["--version"]]);
-    // A product that is not there offers the same, and says no version.
-    const gone = createClaudeDriver({
-      spawn: () => {
-        throw new Error("spawn claude ENOENT");
-      },
-      cwd: "/d",
-    });
-    expect((await gone.probe()).version).toBeUndefined();
-  });
-
-  it("asks it within a bound of time, and ends a product that does not answer within it", async () => {
-    // The runner asks between two turns, in its one queue: a product that hangs would stall
-    // its heartbeat and every signal.
-    const fake = fakeChild();
-    const driver = createClaudeDriver({
-      spawn: () => fake.child,
-      cwd: "/home/mira/desk",
-      timing: { probeMs: 50 },
-    });
-    expect((await driver.probe()).version).toBeUndefined();
-    expect(fake.killed).toEqual(["SIGKILL"]);
   });
 
   it("reads when its sign-in ends from what the product says of it, with what it was handed, and the moment alone (ADR-0261)", async () => {

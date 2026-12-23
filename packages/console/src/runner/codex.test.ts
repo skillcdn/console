@@ -1400,21 +1400,7 @@ describe("the codex driver", () => {
     expect((await said(6)).at(5)).toEqual({ type: "turn_completed" });
   });
 
-  it("says a product that is not there to start, and one whose build has no app server", async () => {
-    const gone = started();
-    gone.product.exits(null, null, "spawn codex ENOENT");
-    await gone.read;
-    expect(gone.events).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product could not be started: its command codex was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.",
-      },
-      // Nothing was taken: the runner sends again what it sent.
-      { type: "cannot_go_on", state: "failed", reason: "start" },
-      { type: "ended", how: "crashed" },
-    ]);
-
+  it("says a build that has no app server", async () => {
     const old = started();
     old.product.writes("error: unrecognized subcommand 'app-server'\n");
     old.product.exits(2);
@@ -1428,42 +1414,6 @@ describe("the codex driver", () => {
       { type: "cannot_go_on", state: "failed", reason: "start" },
       { type: "ended", how: "crashed" },
     ]);
-  });
-
-  it("says a process that fell over, with the end of what it wrote on its standard error kept as it was handed to keep it", async () => {
-    // What the process kept the end of begins with the mark of a cut: the runner is told so,
-    // and shows nothing of a secret its beginning may end.
-    const asked: { length: number; most: number; more: boolean | undefined }[] = [];
-    const { session, product, opens, answers, read, events } = started({
-      cutEnd: (text, most, more) => {
-        asked.push({ length: text.length, most, more });
-        return `[the end, ${most} at most]`;
-      },
-    });
-    await opens();
-    await session.send(message("Go."));
-    await answers("turn/start", { turn: turnOf(TURN) });
-    product.writes(`${String.fromCodePoint(0x2026)}${"e".repeat(16_000)}\n`);
-    product.exits(null, "SIGKILL");
-    await read;
-    expect(events.slice(3)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product's process ended on SIGKILL.\n[the end, 4000 at most]",
-      },
-      // How the process ended is all there is to say: the runner knows what the turn was at.
-      {
-        type: "cannot_go_on",
-        state: "failed",
-        reason: "crashed",
-        exit: { code: null, signal: "SIGKILL" },
-      },
-      { type: "ended", how: "crashed" },
-    ]);
-    expect(asked).toEqual([{ length: 16_000, most: 4000, more: true }]);
-    // A process that is gone takes nothing: the runner keeps what it would have handed over.
-    await expect(session.send(message("More."))).rejects.toThrow("takes no more input");
   });
 
   it("says a product that is not signed in, as the binary said it signed out, and takes the next message after", async () => {
@@ -1838,14 +1788,7 @@ describe("the codex driver", () => {
     });
     expect(calls).toEqual([["--version"], ["debug", "models"]]);
 
-    // A product that is not there says no version and offers nothing; one whose list does not read offers nothing.
-    const gone = createCodexDriver({
-      spawn: () => {
-        throw new Error("spawn codex ENOENT");
-      },
-      cwd: "/d",
-    });
-    expect(await gone.probe()).toEqual({ version: undefined, models: [], efforts: [] });
+    // One whose list does not read offers nothing.
     const odd = createCodexDriver({
       spawn: (_command, args, options) => {
         const fake = productChild(args, options);

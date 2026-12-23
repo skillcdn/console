@@ -19,7 +19,6 @@ const WEEK = 1_794_700_800;
 function product(lines: readonly unknown[], messages = 1) {
   const { child, sent, says: writes, exits } = fakeChild();
   writes(...lines);
-  exits(0);
   let made = 0;
   const driver = createClaudeDriver({
     spawn: () => child,
@@ -43,6 +42,7 @@ function product(lines: readonly unknown[], messages = 1) {
       for (let index = 0; index < messages; index += 1) {
         await session.send({ text: `Message ${index + 1}.`, images: [], priority: "next" });
       }
+      exits(0);
       const all: DriverEvent[] = [];
       for await (const event of session.events) {
         all.push(event);
