@@ -3,7 +3,7 @@ import { createAcpDriver } from "./acp.js";
 import { createClaudeDriver } from "./claude.js";
 import { createCodexDriver } from "./codex.js";
 import type { DriverHost } from "./registry.js";
-import { type FakeChild, fakeChild, type Hears } from "./testing/child.js";
+import { eventOf, type FakeChild, fakeChild, type Hears } from "./testing/child.js";
 import type { DriverEvent, StartOptions } from "./types.js";
 
 // What is so of every driver, whatever product it runs: a command that is not there, a process
@@ -110,11 +110,10 @@ describe.each(DRIVERS)(
         events.push(event);
       }
       expect(events).toEqual([
-        {
-          type: "event",
-          kind: "error",
-          text: `The product could not be started: ${command} was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.`,
-        },
+        eventOf(
+          "error",
+          `The product could not be started: ${command} was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.`,
+        ),
         { type: "cannot_go_on", state: "failed", reason: "start" },
         { type: "ended", how: "crashed" },
       ]);
@@ -140,12 +139,13 @@ describe.each(DRIVERS)(
         product.exits(null, "SIGSEGV");
         await read;
         expect(events.slice(-3)).toEqual([
+          eventOf("error", "The product's process ended on SIGSEGV.\n[the end, 4000 at most]"),
           {
-            type: "event",
-            kind: "error",
-            text: "The product's process ended on SIGSEGV.\n[the end, 4000 at most]",
+            type: "cannot_go_on",
+            state: "failed",
+            reason: "crashed",
+            exit: { code: null, signal: "SIGSEGV" },
           },
-          { type: "cannot_go_on", state: "failed", reason: "crashed" },
           { type: "ended", how: "crashed" },
         ]);
         expect(asked).toEqual([kept]);
@@ -254,7 +254,7 @@ describe.each(DRIVERS.filter((driver) => driver.opens !== undefined))(
       await vi.advanceTimersByTimeAsync(1);
       await read;
       expect(events).toEqual([
-        { type: "event", kind: "error", text: `The product did not open ${opens} in time.` },
+        eventOf("error", `The product did not open ${opens} in time.`),
         { type: "cannot_go_on", state: "failed", reason: "start" },
         { type: "ended", how: "exited" },
       ]);

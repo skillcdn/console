@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BROWSER_NOT_STARTED } from "./browser.js";
 import { codexBuild, createCodexDriver } from "./codex.js";
 import type { DriverHost } from "./registry.js";
-import { fakeChild } from "./testing/child.js";
+import { eventOf, fakeChild } from "./testing/child.js";
 import type { DriverEvent, DriverMessage, StartOptions } from "./types.js";
 
 // The `codex` driver against a product that is not there: one process a session, which the test
@@ -363,12 +363,12 @@ describe("the codex driver", () => {
       // settings name, which every turn is said with: never the conversation's own, "medium",
       // which the first line of a session would show while the turns ran "low".
       { type: "running", model: "gpt-6-luna", effort: "low", version: "0.172.0" },
-      {
-        type: "event",
-        kind: "status",
-        text: "The product started.",
-        data: { model: "gpt-6-luna", effort: "low", version: "0.172.0", mode: "approve-for-me" },
-      },
+      eventOf("status", "The product started.", {
+        model: "gpt-6-luna",
+        effort: "low",
+        version: "0.172.0",
+        mode: "approve-for-me",
+      }),
     ]);
 
     // One process for the session, whatever it is sent: a turn starts no other.
@@ -642,11 +642,12 @@ describe("the codex driver", () => {
         "chrome-devtools": relay(),
       },
     });
-    expect((await said(4)).at(3)).toEqual({
-      type: "event",
-      kind: "status",
-      text: `The product's own configuration starts a browser too, as browser, relay: off for this session, which has the browser runner.json names. Take it out (codex mcp remove browser; codex mcp remove relay), or name "browser": "none" in runner.json to keep your own.`,
-    });
+    expect((await said(4)).at(3)).toEqual(
+      eventOf(
+        "status",
+        `The product's own configuration starts a browser too, as browser, relay: off for this session, which has the browser runner.json names. Take it out (codex mcp remove browser; codex mcp remove relay), or name "browser": "none" in runner.json to keep your own.`,
+      ),
+    );
 
     // A build that does not answer for its configuration, or answers in no such shape, is
     // handed the server all the same, and nothing is said of a configuration nobody read.
@@ -704,11 +705,9 @@ describe("the codex driver", () => {
     );
     // As the binary said it for a command that is not on the machine (0.179.0).
     product.says(serverSaid("failed", { error: reason }));
-    expect((await said(4)).at(3)).toEqual({
-      type: "event",
-      kind: "status",
-      text: `${BROWSER_NOT_STARTED} The product said: ${reason}`,
-    });
+    expect((await said(4)).at(3)).toEqual(
+      eventOf("status", `${BROWSER_NOT_STARTED} The product said: ${reason}`),
+    );
     // Said once, whatever the product says of it after.
     product.says(serverSaid("failed", { error: reason }), answer("a-1", "Still here."));
     expect(await said(5)).toHaveLength(5);
@@ -749,11 +748,7 @@ describe("the codex driver", () => {
     await bare.answers("thread/start", opened());
     await bare.said(3);
     bare.product.says(serverSaid("failed", { threadId: null }));
-    expect((await bare.said(4)).at(3)).toEqual({
-      type: "event",
-      kind: "status",
-      text: BROWSER_NOT_STARTED,
-    });
+    expect((await bare.said(4)).at(3)).toEqual(eventOf("status", BROWSER_NOT_STARTED));
 
     // A session that was handed no browser says nothing of a server of that name: it is the
     // account's own, in its own configuration.
@@ -794,7 +789,7 @@ describe("the codex driver", () => {
     await until("the message to be taken", () => taken.count === 1);
     product.says(answer("item-1", "Hello."), turnCompleted(TURN));
     expect((await said(5)).slice(3)).toEqual([
-      { type: "event", kind: "assistant", text: "Hello." },
+      eventOf("assistant", "Hello."),
       { type: "turn_completed" },
     ]);
     // Said back at its beginning and at its end: taken once.
@@ -832,7 +827,7 @@ describe("the codex driver", () => {
       turnCompleted(TURN),
     );
     expect((await said(6)).slice(4)).toEqual([
-      { type: "event", kind: "assistant", text: "There are two." },
+      eventOf("assistant", "There are two."),
       // Each request read the conversation whole: the turn read the sum, and the last of them
       // read the conversation as it stands.
       {
@@ -857,7 +852,7 @@ describe("the codex driver", () => {
       turnCompleted(NEXT_TURN),
     );
     expect((await said(8)).slice(6)).toEqual([
-      { type: "event", kind: "assistant", text: "done" },
+      eventOf("assistant", "done"),
       {
         type: "turn_completed",
         tokens: { read: 17532, cached: 11648, written: 5, context: 17532 },
@@ -1297,11 +1292,7 @@ describe("the codex driver", () => {
     await session.send(message("Stop, and read this.", "now"));
     expect((await request("turn/interrupt")).params).toEqual({ threadId: THREAD, turnId: TURN });
     product.says(turnCompleted(TURN, "interrupted"));
-    expect((await said(4)).at(3)).toEqual({
-      type: "event",
-      kind: "status",
-      text: "The turn was stopped for a message.",
-    });
+    expect((await said(4)).at(3)).toEqual(eventOf("status", "The turn was stopped for a message."));
     // The one that was never read goes first, and the one the turn was stopped for after it.
     expect(await answers("turn/start", { turn: turnOf(NEXT_TURN) })).toEqual({
       threadId: THREAD,
@@ -1374,7 +1365,7 @@ describe("the codex driver", () => {
     // The product answers when the turn is over, and says so by itself (as seen, 0.172.0).
     product.says(turnCompleted(TURN, "interrupted"));
     expect((await said(5)).slice(3)).toEqual([
-      { type: "event", kind: "status", text: "The turn was stopped." },
+      eventOf("status", "The turn was stopped."),
       { type: "turn_completed" },
     ]);
     // The turn began with its message, which was the product's from then on.
@@ -1406,11 +1397,10 @@ describe("the codex driver", () => {
     old.product.exits(2);
     await old.read;
     expect(old.events).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product's process ended with code 2 before it answered as its app server, which this driver speaks to (codex app-server).\nerror: unrecognized subcommand 'app-server'",
-      },
+      eventOf(
+        "error",
+        "The product's process ended with code 2 before it answered as its app server, which this driver speaks to (codex app-server).\nerror: unrecognized subcommand 'app-server'",
+      ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
       { type: "ended", how: "crashed" },
     ]);
@@ -1457,9 +1447,9 @@ describe("the codex driver", () => {
       turnCompleted(TURN, "failed", failed),
     );
     expect((await said(6)).slice(3)).toEqual([
-      { type: "event", kind: "error", text: `Reconnecting... 2/5\n${refused}` },
+      eventOf("error", `Reconnecting... 2/5\n${refused}`),
       // What failed the turn is written twice, and said once.
-      { type: "event", kind: "error", text: refused },
+      eventOf("error", refused),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
     ]);
     expect(taken.count).toBe(1);
@@ -1509,7 +1499,7 @@ describe("the codex driver", () => {
       turnCompleted(TURN, "failed", failed),
     );
     expect((await said(5)).slice(3)).toEqual([
-      { type: "event", kind: "error", text: "The model is overloaded." },
+      eventOf("error", "The model is overloaded."),
       { type: "turn_completed" },
     ]);
 
@@ -1518,7 +1508,7 @@ describe("the codex driver", () => {
     await answers("turn/start", { turn: turnOf(NEXT_TURN) });
     product.says(turnCompleted(NEXT_TURN, "failed"));
     expect((await said(7)).slice(5)).toEqual([
-      { type: "event", kind: "error", text: "The turn ended with an error." },
+      eventOf("error", "The turn ended with an error."),
       { type: "turn_completed" },
     ]);
   });
@@ -1529,11 +1519,12 @@ describe("the codex driver", () => {
     await session.send(message("x".repeat(40)));
     await session.send(message("And this."));
     await refuses("turn/start", "Input exceeds the maximum length of 1048576 characters.", -32602);
-    expect((await said(4)).at(3)).toEqual({
-      type: "event",
-      kind: "error",
-      text: "The product refused the turn: Input exceeds the maximum length of 1048576 characters.",
-    });
+    expect((await said(4)).at(3)).toEqual(
+      eventOf(
+        "error",
+        "The product refused the turn: Input exceeds the maximum length of 1048576 characters.",
+      ),
+    );
     // A turn that ended: the message is not sent again, and the next one is the next turn's.
     expect((await answers("turn/start", { turn: turnOf(TURN) })).input).toEqual([
       textOf("And this."),
@@ -1546,11 +1537,7 @@ describe("the codex driver", () => {
     await out.session.send(message("Go."));
     await out.refuses("turn/start", "Not logged in: run codex login.");
     expect((await out.said(5)).slice(3)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product refused the turn: Not logged in: run codex login.",
-      },
+      eventOf("error", "The product refused the turn: Not logged in: run codex login."),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
     ]);
     expect(out.taken.count).toBe(0);
@@ -1564,7 +1551,7 @@ describe("the codex driver", () => {
     product.exits(1);
     await read;
     expect(events.slice(3)).toEqual([
-      { type: "event", kind: "error", text: "The product's process ended with code 1." },
+      eventOf("error", "The product's process ended with code 1."),
       {
         type: "cannot_go_on",
         state: "failed",
@@ -1581,11 +1568,10 @@ describe("the codex driver", () => {
     await refused.session.send(message("Waits for the conversation."));
     await refused.refuses("thread/start", "invalid thread settings override: sandbox");
     expect(await refused.said(2)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product did not open a conversation: invalid thread settings override: sandbox",
-      },
+      eventOf(
+        "error",
+        "The product did not open a conversation: invalid thread settings override: sandbox",
+      ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
     await until("the process to be ended", () => refused.product.ended());
@@ -1598,18 +1584,16 @@ describe("the codex driver", () => {
     const out = started();
     await out.refuses("initialize", "401 Unauthorized");
     expect((await out.said(2)).slice(0, 2)).toEqual([
-      { type: "event", kind: "error", text: "The product is not signed in: 401 Unauthorized" },
+      eventOf("error", "The product is not signed in: 401 Unauthorized"),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
     ]);
 
     const nameless = started();
     await nameless.answers("initialize", INITIALIZED);
     await nameless.answers("thread/start", { thread: { id: "../not an id" }, model: "gpt-6-sol" });
-    expect((await nameless.said(2)).at(0)).toEqual({
-      type: "event",
-      kind: "error",
-      text: "The product opened a conversation and did not say which.",
-    });
+    expect((await nameless.said(2)).at(0)).toEqual(
+      eventOf("error", "The product opened a conversation and did not say which."),
+    );
   });
 
   it("refuses what the product asks of a person, with nobody at its terminal, and records it", async () => {
@@ -1865,7 +1849,7 @@ describe("the codex driver", () => {
       await limited.answers("turn/start", { turn: turnOf(TURN) });
       limited.product.says(turnStarted(TURN), turnCompleted(TURN, "failed", error));
       expect((await limited.said(5)).slice(3)).toEqual([
-        { type: "event", kind: "error", text: error.message },
+        eventOf("error", error.message),
         // No moment: the product said nothing of a window that is used up.
         { type: "cannot_go_on", state: "failed", reason: "usage_limit" },
       ]);
@@ -2014,11 +1998,10 @@ describe("the codex driver", () => {
       userAgent: "skillcdn-console-runner/0.138.2 (Mac OS 26.1.0; arm64) unknown",
     });
     expect(await old.said(2)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "This Codex is 0.138.2, and the driver speaks to 0.139.0 or later, whose app server says a message back when it reads it. Update it, as it was installed.",
-      },
+      eventOf(
+        "error",
+        "This Codex is 0.138.2, and the driver speaks to 0.139.0 or later, whose app server says a message back when it reads it. Update it, as it was installed.",
+      ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
     expect(old.count("thread/start")).toBe(0);
@@ -2081,11 +2064,10 @@ describe("the codex driver", () => {
     await wider.answers("initialize", INITIALIZED);
     await wider.answers("thread/start", opened({ sandbox: { type: "dangerFullAccess" } }));
     expect(await wider.said(2)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product opened the conversation in its sandbox danger-full-access, which allows more than read-only, the one it was asked for.",
-      },
+      eventOf(
+        "error",
+        "The product opened the conversation in its sandbox danger-full-access, which allows more than read-only, the one it was asked for.",
+      ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
     // Less: said, since it is what the agent does without asking. A product whose own sandbox
@@ -2093,18 +2075,19 @@ describe("the codex driver", () => {
     const narrower = started();
     await narrower.answers("initialize", INITIALIZED);
     await narrower.answers("thread/start", opened({ sandbox: { type: "readOnly" } }));
-    expect((await narrower.said(3))[2]).toEqual({
-      type: "event",
-      kind: "status",
-      text: "The product started, in its sandbox read-only and not in workspace-write, which it was asked for.",
-      data: {
-        model: "gpt-6-sol",
-        effort: null,
-        version: "0.172.0",
-        mode: "approve-for-me",
-        sandbox: "read-only",
-      },
-    });
+    expect((await narrower.said(3))[2]).toEqual(
+      eventOf(
+        "status",
+        "The product started, in its sandbox read-only and not in workspace-write, which it was asked for.",
+        {
+          model: "gpt-6-sol",
+          effort: null,
+          version: "0.172.0",
+          mode: "approve-for-me",
+          sandbox: "read-only",
+        },
+      ),
+    );
     // A sandbox it names in a word the driver does not know is said as it came: how much it
     // allows is not known, and saying nothing would read as the one that was asked for.
     const unnamed = started();

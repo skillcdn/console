@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { claudeArguments, createClaudeDriver, signInEndOf } from "./claude.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
 import { cutShown, cutShownEnd, redactorOf, WITHHELD } from "./redact.js";
-import { fakeChild } from "./testing/child.js";
+import { eventOf, fakeChild } from "./testing/child.js";
 import type { DriverEvent, Spawn } from "./types.js";
 
 // The `claude` driver against a product that is not there: a child whose lines the test writes,
@@ -63,12 +63,12 @@ const INIT = {
 const STARTED = [
   { type: "running", model: "claude-sonnet-5-5", effort: null, version: "2.1.321" },
   { type: "conversation", id: CONVERSATION },
-  {
-    type: "event",
-    kind: "status",
-    text: "The product started.",
-    data: { model: "claude-sonnet-5-5", effort: null, version: "2.1.321", mode: "auto" },
-  },
+  eventOf("status", "The product started.", {
+    model: "claude-sonnet-5-5",
+    effort: null,
+    version: "2.1.321",
+    mode: "auto",
+  }),
 ];
 /** A turn that completed. */
 const RESULT = {
@@ -524,20 +524,13 @@ describe("the claude driver", () => {
     exits(0);
     expect(await collect(session.events)).toEqual([
       ...STARTED,
-      { type: "event", kind: "thinking", text: "The release waits on a migration." },
-      { type: "event", kind: "assistant", text: "I will check the migration." },
-      {
-        type: "event",
-        kind: "tool_call",
-        text: "git status",
-        data: { tool: "Bash", id: "toolu_01" },
-      },
-      {
-        type: "event",
-        kind: "tool_call",
-        text: '{"query":"migration","limit":5,"in":"docs","deep":true}',
-        data: { tool: "Search", id: "toolu_02" },
-      },
+      eventOf("thinking", "The release waits on a migration."),
+      eventOf("assistant", "I will check the migration."),
+      eventOf("tool_call", "git status", { tool: "Bash", id: "toolu_01" }),
+      eventOf("tool_call", '{"query":"migration","limit":5,"in":"docs","deep":true}', {
+        tool: "Search",
+        id: "toolu_02",
+      }),
       {
         type: "event",
         kind: "tool_result",
@@ -554,26 +547,17 @@ describe("the claude driver", () => {
           { name: "tool-2-1.png", contentType: "image/png", bytes: Buffer.from([1, 2, 3]) },
         ],
       },
-      {
-        type: "event",
-        kind: "status",
-        text: "The product compacted the conversation.",
-        data: { compacted: true },
-      },
+      eventOf("status", "The product compacted the conversation.", { compacted: true }),
       // Said to the runner too (ADR-0166): what the agent was handed before is a summary now.
       { type: "compacted" },
-      {
-        type: "event",
-        kind: "error",
-        text: "The product is asking the model again after a request that failed.",
-        data: { attempt: 2 },
-      },
-      {
-        type: "event",
-        kind: "permission",
-        text: "Denied, with nobody at the terminal to ask: Bash sudo rm -rf /",
-        data: { tool: "Bash", answer: "denied", id: "toolu_03" },
-      },
+      eventOf("error", "The product is asking the model again after a request that failed.", {
+        attempt: 2,
+      }),
+      eventOf("permission", "Denied, with nobody at the terminal to ask: Bash sudo rm -rf /", {
+        tool: "Bash",
+        answer: "denied",
+        id: "toolu_03",
+      }),
       { type: "turn_completed" },
       { type: "ended", how: "exited" },
     ]);
@@ -1484,7 +1468,7 @@ describe("the claude driver", () => {
     refused.says({ type: "result", subtype: "success", is_error: false, stop_reason: "refusal" });
     refused.exits(0);
     expect((await collect(refused.session.events)).slice(3)).toEqual([
-      { type: "event", kind: "error", text: "The model refused to answer." },
+      eventOf("error", "The model refused to answer."),
       { type: "cannot_go_on", state: "refused", reason: "model_refused" },
       { type: "ended", how: "exited" },
     ]);
@@ -1499,12 +1483,7 @@ describe("the claude driver", () => {
     });
     signedOut.exits(1);
     expect((await collect(signedOut.session.events)).slice(3)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "Not logged in. Please run /login",
-        data: { subtype: "error_during_execution" },
-      },
+      eventOf("error", "Not logged in. Please run /login", { subtype: "error_during_execution" }),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
       // Said once: the process ending after it adds nothing.
       { type: "ended", how: "crashed" },
@@ -1516,12 +1495,7 @@ describe("the claude driver", () => {
     errored.says({ type: "result", subtype: "error_max_turns", is_error: true, result: "" });
     errored.exits(0);
     expect((await collect(errored.session.events)).slice(3)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The turn ended with an error.",
-        data: { subtype: "error_max_turns" },
-      },
+      eventOf("error", "The turn ended with an error.", { subtype: "error_max_turns" }),
       { type: "turn_completed" },
       { type: "ended", how: "exited" },
     ]);
@@ -1595,7 +1569,7 @@ describe("the claude driver", () => {
         data: { id: "toolu_01", error: true },
         pictures: [],
       },
-      { type: "event", kind: "status", text: "The turn was stopped." },
+      eventOf("status", "The turn was stopped."),
       { type: "turn_completed" },
       { type: "ended", how: "exited" },
     ]);
@@ -1616,17 +1590,17 @@ describe("the claude driver", () => {
     exits(0);
     expect(await collect(session.events)).toEqual([
       ...STARTED,
-      { type: "event", kind: "assistant", text: "ready" },
+      eventOf("assistant", "ready"),
       { type: "turn_completed" },
-      { type: "event", kind: "assistant", text: "again" },
+      eventOf("assistant", "again"),
       { type: "turn_completed" },
       { type: "running", model: "claude-opus-5-5", effort: null, version: "2.1.321" },
-      {
-        type: "event",
-        kind: "status",
-        text: "The product goes on with another model, or in another permission mode.",
-        data: { model: "claude-opus-5-5", effort: null, version: "2.1.321", mode: "auto" },
-      },
+      eventOf("status", "The product goes on with another model, or in another permission mode.", {
+        model: "claude-opus-5-5",
+        effort: null,
+        version: "2.1.321",
+        mode: "auto",
+      }),
       { type: "turn_completed" },
       { type: "ended", how: "exited" },
     ]);
@@ -1638,12 +1612,13 @@ describe("the claude driver", () => {
     const manual = started();
     manual.says({ ...INIT, permissionMode: "default" });
     manual.exits(0);
-    expect((await collect(manual.session.events))[2]).toEqual({
-      type: "event",
-      kind: "status",
-      text: "The product started, in the permission mode default and not in auto, which it was asked for.",
-      data: { model: "claude-sonnet-5-5", effort: null, version: "2.1.321", mode: "default" },
-    });
+    expect((await collect(manual.session.events))[2]).toEqual(
+      eventOf(
+        "status",
+        "The product started, in the permission mode default and not in auto, which it was asked for.",
+        { model: "claude-sonnet-5-5", effort: null, version: "2.1.321", mode: "default" },
+      ),
+    );
     // The mode that asks has two words, one the product takes and one it says: the same mode.
     const asked = started({ permissions: "manual" });
     asked.says({ ...INIT, permissionMode: "default" });
@@ -1662,11 +1637,12 @@ describe("the claude driver", () => {
     blind.says({ ...INIT, mcp_servers: servers });
     blind.exits(0);
     const said = await collect(blind.session.events);
-    expect(said[3]).toEqual({
-      type: "event",
-      kind: "status",
-      text: 'The agent\'s browser did not start: the product could not start chrome-devtools-mcp, so this session has no browser. On this machine: npm install -g chrome-devtools-mcp@latest, which runs on Node.js 20.19, 22.12 or later; or name "browser": "none" in runner.json.',
-    });
+    expect(said[3]).toEqual(
+      eventOf(
+        "status",
+        'The agent\'s browser did not start: the product could not start chrome-devtools-mcp, so this session has no browser. On this machine: npm install -g chrome-devtools-mcp@latest, which runs on Node.js 20.19, 22.12 or later; or name "browser": "none" in runner.json.',
+      ),
+    );
     // Said of the browser the driver asked for alone: a server of the desk's own that failed
     // is the product's to say, and a server that started says nothing.
     for (const quiet of [
@@ -1694,12 +1670,12 @@ describe("the claude driver", () => {
     expect((await collect(older.session.events)).slice(0, 3)).toEqual([
       { type: "running", model: "claude-sonnet-5-5", effort: "high", version: "2.1.321" },
       { type: "conversation", id: CONVERSATION },
-      {
-        type: "event",
-        kind: "status",
-        text: "The product started.",
-        data: { model: "claude-sonnet-5-5", effort: "high", version: "2.1.321", mode: null },
-      },
+      eventOf("status", "The product started.", {
+        model: "claude-sonnet-5-5",
+        effort: "high",
+        version: "2.1.321",
+        mode: null,
+      }),
     ]);
   });
 
@@ -1719,7 +1695,7 @@ describe("the claude driver", () => {
     expect((await collect(within.session.events)).slice(3)).toEqual([
       { type: "taken" },
       { type: "taken" },
-      { type: "event", kind: "assistant", text: "Two failed." },
+      eventOf("assistant", "Two failed."),
       { type: "turn_completed" },
       { type: "ended", how: "exited" },
     ]);
@@ -1741,9 +1717,9 @@ describe("the claude driver", () => {
     after.exits(0);
     expect((await collect(after.session.events)).slice(3)).toEqual([
       { type: "taken" },
-      { type: "event", kind: "assistant", text: "one" },
+      eventOf("assistant", "one"),
       { type: "taken" },
-      { type: "event", kind: "assistant", text: "two" },
+      eventOf("assistant", "two"),
       { type: "turn_completed" },
       { type: "ended", how: "exited" },
     ]);
@@ -1770,9 +1746,9 @@ describe("the claude driver", () => {
     instead.exits(0);
     expect((await collect(instead.session.events)).slice(3)).toEqual([
       { type: "taken" },
-      { type: "event", kind: "status", text: "The turn was stopped for a message." },
+      eventOf("status", "The turn was stopped for a message."),
       { type: "taken" },
-      { type: "event", kind: "assistant", text: "halted" },
+      eventOf("assistant", "halted"),
       { type: "turn_completed" },
       { type: "ended", how: "exited" },
     ]);
@@ -1895,19 +1871,12 @@ describe("the claude driver", () => {
     says({ type: "system", subtype: "compact_boundary", compact_metadata: { pre_tokens: "many" } });
     exits(0);
     expect((await collect(session.events)).slice(3)).toEqual([
-      {
-        type: "event",
-        kind: "status",
-        text: "The product compacted the conversation.",
-        data: { compacted: true, before: 167000 },
-      },
+      eventOf("status", "The product compacted the conversation.", {
+        compacted: true,
+        before: 167000,
+      }),
       { type: "compacted" },
-      {
-        type: "event",
-        kind: "status",
-        text: "The product compacted the conversation.",
-        data: { compacted: true },
-      },
+      eventOf("status", "The product compacted the conversation.", { compacted: true }),
       { type: "compacted" },
       { type: "ended", how: "exited" },
     ]);
@@ -2003,18 +1972,16 @@ describe("the claude driver", () => {
     });
     exits(0);
     expect((await collect(session.events)).slice(3)).toEqual([
-      {
-        type: "event",
-        kind: "permission",
-        text: "Denied, with nobody at the terminal to ask: Write",
-        data: { tool: "Write", answer: "denied", id: "toolu_01" },
-      },
-      {
-        type: "event",
-        kind: "permission",
-        text: "Denied, with nobody at the terminal to ask: Bash sudo true",
-        data: { tool: "Bash", answer: "denied", id: "toolu_02" },
-      },
+      eventOf("permission", "Denied, with nobody at the terminal to ask: Write", {
+        tool: "Write",
+        answer: "denied",
+        id: "toolu_01",
+      }),
+      eventOf("permission", "Denied, with nobody at the terminal to ask: Bash sudo true", {
+        tool: "Bash",
+        answer: "denied",
+        id: "toolu_02",
+      }),
       { type: "turn_completed" },
       { type: "ended", how: "exited" },
     ]);

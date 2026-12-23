@@ -795,25 +795,27 @@ describe("the slack wake source", () => {
       expect(linesOf(at.raised[0])).toContain("> Shipping at noon.");
     });
 
-    it("hands over what a runner before it noted where the messenger does not say whose the token is", async () => {
-      const clock = clockAt(T0 + 60 * MINUTE);
-      const at = fakeHost({
-        member: TOKEN,
-        now: clock.now,
-        kept: new Map([
-          ["gathered", "1762800000.000000"],
-          ["fresh:C0OPS", "1762800000.000100"],
-        ]),
-        arrives: [() => undefined],
-        read: (url) =>
-          url.pathname === "/api/auth.test"
-            ? { ok: false, error: "ratelimited" }
-            : history({ C0OPS: [talk("1762800000.000100", "Shipping at noon.")] })(url),
-      });
-      await run(at.host);
-      expect(at.raised).toHaveLength(1);
-      expect(linesOf(at.raised[0])).toContain("> Shipping at noon.");
-    });
+    it.each([[{ ok: false, error: "ratelimited" }], ["<html>"]])(
+      "hands over what a runner before it noted where the messenger does not say whose the token is: %j",
+      async (whoami) => {
+        const clock = clockAt(T0 + 60 * MINUTE);
+        const at = await ran({
+          member: TOKEN,
+          now: clock.now,
+          kept: new Map([
+            ["gathered", "1762800000.000000"],
+            ["fresh:C0OPS", "1762800000.000100"],
+          ]),
+          arrives: [() => undefined],
+          read: (url) =>
+            url.pathname === "/api/auth.test"
+              ? whoami
+              : history({ C0OPS: [talk("1762800000.000100", "Shipping at noon.")] })(url),
+        });
+        expect(at.raised).toHaveLength(1);
+        expect(linesOf(at.raised[0])).toContain("> Shipping at noon.");
+      },
+    );
 
     it("reads what the messenger answers as data: what does not read is left out, and nothing a message says is a line of the source's", async () => {
       const clock = clockAt(T0);

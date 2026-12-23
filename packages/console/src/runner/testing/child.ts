@@ -1,4 +1,13 @@
-import type { Child } from "../types.js";
+import type { Child, DriverEvent } from "../types.js";
+
+type Told = Extract<DriverEvent, { type: "event" }>;
+/** An event of the transcript as a driver says one: its kind, its text and its facts, where it has any. */
+export const eventOf = (kind: Told["kind"], text: string, data?: Told["data"]): Told => ({
+  type: "event",
+  kind,
+  text,
+  ...(data === undefined ? {} : { data }),
+});
 
 /** What a test has its child do beside keeping what it was asked. */
 export interface Hears {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { acpMode, createAcpDriver } from "./acp.js";
 import { parseRunnerConfig } from "./config.js";
 import type { DriverHost } from "./registry.js";
-import { fakeChild } from "./testing/child.js";
+import { eventOf, fakeChild } from "./testing/child.js";
 import type { DriverEvent, DriverSession, StartOptions } from "./types.js";
 
 // The `acp` driver against an agent that is not there: a child whose answers the test writes, in
@@ -404,19 +404,10 @@ describe("the acp driver", () => {
       { sessionId: "sess-1", prompt: [{ type: "text", text: "[#1] What is in the desk?" }] },
     ]);
     expect(seen.slice(2)).toEqual([
-      { type: "event", kind: "thinking", text: "Let me look." },
-      { type: "event", kind: "assistant", text: "I will list the desk." },
-      {
-        type: "event",
-        kind: "status",
-        text: "Plan:\n- [in_progress] List the desk\n- [pending] Report",
-      },
-      {
-        type: "event",
-        kind: "tool_call",
-        text: "List files\nls -la",
-        data: { tool: "execute", id: "call-1" },
-      },
+      eventOf("thinking", "Let me look."),
+      eventOf("assistant", "I will list the desk."),
+      eventOf("status", "Plan:\n- [in_progress] List the desk\n- [pending] Report"),
+      eventOf("tool_call", "List files\nls -la", { tool: "execute", id: "call-1" }),
       {
         type: "event",
         kind: "tool_result",
@@ -426,7 +417,7 @@ describe("the acp driver", () => {
           { name: "tool-1-1.png", contentType: "image/png", bytes: Buffer.from("a picture") },
         ],
       },
-      { type: "event", kind: "assistant", text: "Done." },
+      eventOf("assistant", "Done."),
       { type: "turn_completed" },
     ]);
     await session.stop();
@@ -476,12 +467,11 @@ describe("the acp driver", () => {
       result: { outcome: { outcome: "selected", optionId: "once" } },
     });
     expect(allowed.said).toEqual([
-      {
-        type: "event",
-        kind: "permission",
-        text: "Allowed, with nobody at the terminal to ask: Remove a folder",
-        data: { tool: "delete", answer: "allowed", id: "call-1" },
-      },
+      eventOf("permission", "Allowed, with nobody at the terminal to ask: Remove a folder", {
+        tool: "delete",
+        answer: "allowed",
+        id: "call-1",
+      }),
     ]);
     const denied = await answered(asking({ allow: "once", reject: "no" }), "deny");
     expect(denied.answer?.result).toEqual({ outcome: { outcome: "selected", optionId: "no" } });
@@ -593,11 +583,12 @@ describe("the acp driver", () => {
     // An agent that refuses its own mode runs in the one it has, and is allowed nothing it asks.
     const unwilling = await answerOf(moded({ refuses: "not today" }), "agent");
     expect(unwilling.answered).toEqual({ outcome: { outcome: "selected", optionId: "no" } });
-    expect(unwilling.seen[0]).toEqual({
-      type: "event",
-      kind: "status",
-      text: "The agent did not take the mode agent (not today): it runs in its own, and what it asks leave for is refused.",
-    });
+    expect(unwilling.seen[0]).toEqual(
+      eventOf(
+        "status",
+        "The agent did not take the mode agent (not today): it runs in its own, and what it asks leave for is refused.",
+      ),
+    );
     // One that is in the mode already is not asked to change it.
     const already = await answerOf(moded(), "read-only");
     expect(already.set).toEqual([]);
@@ -608,11 +599,12 @@ describe("the acp driver", () => {
     const mistaken = await answerOf(moded(), "yolo");
     expect(mistaken.set).toEqual([]);
     expect(mistaken.answered).toEqual({ outcome: { outcome: "selected", optionId: "no" } });
-    expect(mistaken.seen[0]).toEqual({
-      type: "event",
-      kind: "status",
-      text: "runner.json names the mode yolo, which this agent does not offer (it offers read-only, agent, full): it runs in its own, and what it asks leave for is refused.",
-    });
+    expect(mistaken.seen[0]).toEqual(
+      eventOf(
+        "status",
+        "runner.json names the mode yolo, which this agent does not offer (it offers read-only, agent, full): it runs in its own, and what it asks leave for is refused.",
+      ),
+    );
 
     // An agent that says its modes as the session's own is set by the method for them.
     const older = moded({
@@ -686,7 +678,7 @@ describe("the acp driver", () => {
     await session.send(message("Say hi."));
     const seen = await until(session, [], isType("turn_completed"));
     expect(seen.slice(2)).toEqual([
-      { type: "event", kind: "tool_call", text: "echo hi", data: { tool: "Bash", id: "call-1" } },
+      eventOf("tool_call", "echo hi", { tool: "Bash", id: "call-1" }),
       {
         type: "event",
         kind: "tool_result",
@@ -694,8 +686,8 @@ describe("the acp driver", () => {
         data: { id: "call-1", error: false },
         pictures: [],
       },
-      { type: "event", kind: "tool_call", text: "Clock", data: { tool: "Clock", id: "call-2" } },
-      { type: "event", kind: "assistant", text: "It is noon." },
+      eventOf("tool_call", "Clock", { tool: "Clock", id: "call-2" }),
+      eventOf("assistant", "It is noon."),
       {
         type: "event",
         kind: "tool_result",
@@ -703,7 +695,7 @@ describe("the acp driver", () => {
         data: { id: "call-2", error: false },
         pictures: [],
       },
-      { type: "event", kind: "tool_call", text: "Sleep", data: { tool: "Sleep", id: "call-3" } },
+      eventOf("tool_call", "Sleep", { tool: "Sleep", id: "call-3" }),
       { type: "turn_completed" },
     ]);
     await session.stop();
@@ -827,7 +819,7 @@ describe("the acp driver", () => {
     await session.send(message("Say two."));
     const second = await until(session, [], isType("turn_completed"));
     expect(first.slice(2)).toEqual([
-      { type: "event", kind: "tool_call", text: "echo 1", data: { tool: "Bash", id: "call-1" } },
+      eventOf("tool_call", "echo 1", { tool: "Bash", id: "call-1" }),
       {
         type: "event",
         kind: "tool_result",
@@ -838,7 +830,7 @@ describe("the acp driver", () => {
       { type: "turn_completed" },
     ]);
     expect(second).toEqual([
-      { type: "event", kind: "tool_call", text: "echo 2", data: { tool: "Bash", id: "call-1" } },
+      eventOf("tool_call", "echo 2", { tool: "Bash", id: "call-1" }),
       {
         type: "event",
         kind: "tool_result",
@@ -900,7 +892,7 @@ describe("the acp driver", () => {
     const seen = await until(session, [], isType("turn_completed"));
     expect(taken.count).toBe(3);
     expect(seen).toEqual([
-      { type: "event", kind: "status", text: "The turn was stopped for a message." },
+      eventOf("status", "The turn was stopped for a message."),
       { type: "turn_completed" },
     ]);
     // What arrived together is one turn, each a block of its own; the agent is done after it.
@@ -941,8 +933,8 @@ describe("the acp driver", () => {
     await session.interrupt();
     expect(agent.of("session/cancel")).toHaveLength(1);
     expect(await until(session, [], isType("turn_completed"))).toEqual([
-      { type: "event", kind: "assistant", text: "Stopping." },
-      { type: "event", kind: "status", text: "The turn was stopped." },
+      eventOf("assistant", "Stopping."),
+      eventOf("status", "The turn was stopped."),
       { type: "turn_completed" },
     ]);
     // The session is there for the next message.
@@ -959,7 +951,7 @@ describe("the acp driver", () => {
     await session.send(message("Something it will not do."));
     const seen = await until(session, [], isType("cannot_go_on"));
     expect(seen.slice(2)).toEqual([
-      { type: "event", kind: "error", text: "The model refused to answer." },
+      eventOf("error", "The model refused to answer."),
       { type: "cannot_go_on", state: "refused", reason: "model_refused" },
     ]);
     await expect(session.send(message("Again."))).rejects.toThrow("takes no more input");
@@ -986,21 +978,13 @@ describe("the acp driver", () => {
       );
     };
     expect(await turn("One.")).toEqual([
-      {
-        type: "event",
-        kind: "status",
-        text: "The turn ended at the most the model writes in one.",
-      },
+      eventOf("status", "The turn ended at the most the model writes in one."),
     ]);
     expect(await turn("Two.")).toEqual([
-      {
-        type: "event",
-        kind: "status",
-        text: "The turn ended at the most requests the agent makes in one.",
-      },
+      eventOf("status", "The turn ended at the most requests the agent makes in one."),
     ]);
     expect(await turn("Three.")).toEqual([
-      { type: "event", kind: "error", text: "The agent refused the turn: the tool server is away" },
+      eventOf("error", "The agent refused the turn: the tool server is away"),
     ]);
     await session.stop();
   });
@@ -1018,11 +1002,7 @@ describe("the acp driver", () => {
     await session.send(message("Go."));
     const seen = await until(session, [], isType("cannot_go_on"));
     expect(seen.slice(-2)).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The agent refused the turn: You've hit your usage limit. Try again later.",
-      },
+      eventOf("error", "The agent refused the turn: You've hit your usage limit. Try again later."),
       { type: "cannot_go_on", state: "failed", reason: "usage_limit" },
     ]);
     // The session stays open: the runner tries again by itself, and the turn then completes.
@@ -1179,11 +1159,10 @@ describe("the acp driver", () => {
       browser: "headless",
     });
     expect(await until(session, [], isType("running"))).toEqual([
-      {
-        type: "event",
-        kind: "status",
-        text: 'The agent refused a session with the browser\'s server (mcpServers: not taken): one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.',
-      },
+      eventOf(
+        "status",
+        'The agent refused a session with the browser\'s server (mcpServers: not taken): one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.',
+      ),
       { type: "conversation", id: "sess-1" },
       { type: "running", model: "lathe-small", effort: "low", version: "2.3.1" },
     ]);
@@ -1255,11 +1234,10 @@ describe("the acp driver", () => {
     const forgets = agentThat({ initialized: { ...INITIALIZED, agentCapabilities: {} } });
     const fresh = driverFor(forgets).start({ ...OPTIONS, resume: "sess-9" });
     expect(await until(fresh, [], isType("running"))).toEqual([
-      {
-        type: "event",
-        kind: "status",
-        text: "This agent goes on with no conversation from one session to the next: a new one begins.",
-      },
+      eventOf(
+        "status",
+        "This agent goes on with no conversation from one session to the next: a new one begins.",
+      ),
       // Said as one begun anew: the runner counts nothing from before it as held (ADR-0166).
       { type: "conversation", id: "sess-1", anew: true },
       { type: "running", model: "lathe-small", effort: "low", version: "2.3.1" },
@@ -1375,12 +1353,7 @@ describe("the acp driver", () => {
     await session.send(message("Run the tests."));
     const seen = await until(session, [], isType("turn_completed"));
     expect(seen.slice(2)).toEqual([
-      {
-        type: "event",
-        kind: "tool_call",
-        text: "Edit notes.md",
-        data: { tool: "edit", id: "edit-1" },
-      },
+      eventOf("tool_call", "Edit notes.md", { tool: "edit", id: "edit-1" }),
       {
         type: "event",
         kind: "tool_result",
@@ -1388,12 +1361,7 @@ describe("the acp driver", () => {
         data: { id: "edit-1", error: false },
         pictures: [],
       },
-      {
-        type: "event",
-        kind: "tool_call",
-        text: "pnpm test",
-        data: { tool: "execute", id: "run-1" },
-      },
+      eventOf("tool_call", "pnpm test", { tool: "execute", id: "run-1" }),
       {
         type: "event",
         kind: "tool_result",
@@ -1401,7 +1369,7 @@ describe("the acp driver", () => {
         data: { id: "run-1", error: true },
         pictures: [],
       },
-      { type: "event", kind: "tool_call", text: "ls", data: { tool: "execute", id: "run-2" } },
+      eventOf("tool_call", "ls", { tool: "execute", id: "run-2" }),
       {
         type: "event",
         kind: "tool_result",
@@ -1409,12 +1377,7 @@ describe("the acp driver", () => {
         data: { id: "run-2", error: false },
         pictures: [],
       },
-      {
-        type: "event",
-        kind: "tool_call",
-        text: "Read notes.md",
-        data: { tool: "read", id: "read-1" },
-      },
+      eventOf("tool_call", "Read notes.md", { tool: "read", id: "read-1" }),
       {
         type: "event",
         kind: "tool_result",
@@ -1422,12 +1385,7 @@ describe("the acp driver", () => {
         data: { id: "read-1", error: false },
         pictures: [],
       },
-      {
-        type: "event",
-        kind: "tool_call",
-        text: "take_screenshot",
-        data: { tool: "other", id: "page-1" },
-      },
+      eventOf("tool_call", "take_screenshot", { tool: "other", id: "page-1" }),
       {
         type: "event",
         kind: "tool_result",
@@ -1437,12 +1395,7 @@ describe("the acp driver", () => {
           { name: "tool-5-1.png", contentType: "image/png", bytes: Buffer.from([1, 2, 3]) },
         ],
       },
-      {
-        type: "event",
-        kind: "tool_call",
-        text: "take_snapshot",
-        data: { tool: "other", id: "page-2" },
-      },
+      eventOf("tool_call", "take_snapshot", { tool: "other", id: "page-2" }),
       {
         type: "event",
         kind: "tool_result",
@@ -1534,11 +1487,10 @@ describe("the acp driver", () => {
     });
     const session = driverFor(lost).start({ ...OPTIONS, resume: "sess-9" });
     expect(await until(session, [], isType("running"))).toEqual([
-      {
-        type: "event",
-        kind: "status",
-        text: "The agent could not go on with the conversation it had (Internal error: no rollout found for sess-9): a new one begins.",
-      },
+      eventOf(
+        "status",
+        "The agent could not go on with the conversation it had (Internal error: no rollout found for sess-9): a new one begins.",
+      ),
       { type: "conversation", id: "sess-1", anew: true },
       { type: "running", model: "lathe-small", effort: "low", version: "2.3.1" },
     ]);
@@ -1559,11 +1511,10 @@ describe("the acp driver", () => {
     expect(
       await until(driverFor(out).start({ ...OPTIONS, resume: "sess-9" }), [], isType("ended")),
     ).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product is not signed in: Internal error: You have been logged out. Please try again.",
-      },
+      eventOf(
+        "error",
+        "The product is not signed in: Internal error: You have been logged out. Please try again.",
+      ),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
       { type: "ended", how: "exited" },
     ]);
@@ -1595,14 +1546,10 @@ describe("the acp driver", () => {
       params: { clientCapabilities: { session: { notices: {} } } },
     });
     expect(seen.slice(2)).toEqual([
-      {
-        type: "event",
-        kind: "status",
-        text: "This session is resuming with another model.\nConsider switching back.",
-      },
-      { type: "event", kind: "error", text: "The index could not be read." },
-      { type: "event", kind: "thinking", text: "**Reading the file**" },
-      { type: "event", kind: "assistant", text: "Done." },
+      eventOf("status", "This session is resuming with another model.\nConsider switching back."),
+      eventOf("error", "The index could not be read."),
+      eventOf("thinking", "**Reading the file**"),
+      eventOf("assistant", "Done."),
       { type: "turn_completed" },
     ]);
     await session.stop();
@@ -1632,18 +1579,12 @@ describe("the acp driver", () => {
     await session.send(message("/compact"));
     const seen = await until(session, [], isType("turn_completed"));
     expect(seen.slice(2)).toEqual([
-      {
-        type: "event",
-        kind: "status",
-        text: "The product compacted the conversation.",
-        data: { compacted: true },
-      },
+      eventOf("status", "The product compacted the conversation.", { compacted: true }),
       { type: "compacted" },
-      {
-        type: "event",
-        kind: "status",
-        text: "The agent could not compact the conversation: Not enough messages to compact.",
-      },
+      eventOf(
+        "status",
+        "The agent could not compact the conversation: Not enough messages to compact.",
+      ),
       { type: "turn_completed" },
     ]);
     await session.stop();
@@ -1686,18 +1627,12 @@ describe("the acp driver", () => {
     await session.send(message("Write the notes."));
     const seen = await until(session, [], isType("turn_completed"));
     expect(seen.slice(2)).toEqual([
-      {
-        type: "event",
-        kind: "tool_call",
-        text: "Write notes.md",
-        data: { tool: "edit", id: "call-1" },
-      },
-      {
-        type: "event",
-        kind: "permission",
-        text: "Denied, with nobody at the terminal to ask: Write notes.md",
-        data: { tool: "edit", answer: "denied", id: "call-1" },
-      },
+      eventOf("tool_call", "Write notes.md", { tool: "edit", id: "call-1" }),
+      eventOf("permission", "Denied, with nobody at the terminal to ask: Write notes.md", {
+        tool: "edit",
+        answer: "denied",
+        id: "call-1",
+      }),
       {
         type: "event",
         kind: "tool_result",
@@ -1705,11 +1640,7 @@ describe("the acp driver", () => {
         data: { id: "call-1", error: true },
         pictures: [],
       },
-      {
-        type: "event",
-        kind: "status",
-        text: "The agent ended the turn where it was refused leave.",
-      },
+      eventOf("status", "The agent ended the turn where it was refused leave."),
       { type: "turn_completed" },
     ]);
     await session.stop();
@@ -1779,11 +1710,7 @@ describe("the acp driver", () => {
     const session = driverFor(agent).start(OPTIONS);
     await session.send(message("Hello."));
     expect(await until(session, [], isType("ended"))).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product is not signed in: Authentication required",
-      },
+      eventOf("error", "The product is not signed in: Authentication required"),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
       { type: "ended", how: "exited" },
     ]);
@@ -1794,11 +1721,10 @@ describe("the acp driver", () => {
   it("says a product that speaks another version of the protocol, and one that opened no session", async () => {
     const newer = agentThat({ initialized: { ...INITIALIZED, protocolVersion: 2 } });
     expect(await until(driverFor(newer).start(OPTIONS), [], isType("ended"))).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product speaks version 2 of the Agent Client Protocol, and this runner version 1.",
-      },
+      eventOf(
+        "error",
+        "The product speaks version 2 of the Agent Client Protocol, and this runner version 1.",
+      ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
       { type: "ended", how: "exited" },
     ]);
@@ -1808,26 +1734,22 @@ describe("the acp driver", () => {
     expect(
       (await until(driverFor(refused).start(OPTIONS), [], isType("ended"))).slice(0, 2),
     ).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "The product did not open a session: no such folder",
-      },
+      eventOf("error", "The product did not open a session: no such folder"),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
   });
 
-  it("says a session the agent opened without saying which", async () => {
-    // What it answers that is no object has no modes and no choices either.
-    const odd = agentThat({
-      answers: { "session/new": { result: "sess-1" } },
-    });
-    const seen = await until(driverFor(odd).start(OPTIONS), [], isType("ended"));
-    expect(seen.slice(1)).toEqual([
-      { type: "cannot_go_on", state: "failed", reason: "start" },
-      { type: "ended", how: "exited" },
-    ]);
-  });
+  it.each([null, "sess-1", { configOptions: CONFIG }])(
+    "says a session the agent opened without saying which: %j",
+    async (result) => {
+      const odd = agentThat({ answers: { "session/new": { result } } });
+      expect(await until(driverFor(odd).start(OPTIONS), [], isType("ended"))).toEqual([
+        eventOf("error", "The product opened a session and did not say which."),
+        { type: "cannot_go_on", state: "failed", reason: "start" },
+        { type: "ended", how: "exited" },
+      ]);
+    },
+  );
 
   it("says the words an agent was in the middle of before how its process fell over", async () => {
     const falls = agentThat({
@@ -1843,12 +1765,8 @@ describe("the acp driver", () => {
     await session.send(message("A task."));
     const seen = await until(session, [], isType("ended"));
     expect(seen.slice(2)).toEqual([
-      { type: "event", kind: "assistant", text: "Working on it" },
-      {
-        type: "event",
-        kind: "error",
-        text: "The product's process ended with code 1.\npanic: out of memory",
-      },
+      eventOf("assistant", "Working on it"),
+      eventOf("error", "The product's process ended with code 1.\npanic: out of memory"),
       {
         type: "cannot_go_on",
         state: "failed",
@@ -1984,11 +1902,10 @@ describe("the acp driver", () => {
     });
     expect(await driver.probe()).toEqual({ version: undefined, models: [], efforts: [] });
     expect(await until(driver.start(OPTIONS), [], isType("ended"))).toEqual([
-      {
-        type: "event",
-        kind: "error",
-        text: "runner.json names the driver acp and no command for it: say which program speaks the protocol, as product.command.",
-      },
+      eventOf(
+        "error",
+        "runner.json names the driver acp and no command for it: say which program speaks the protocol, as product.command.",
+      ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
       { type: "ended", how: "crashed" },
     ]);
