@@ -52,7 +52,7 @@ export interface BridgeWorkspace {
   readonly timeZone: string;
   /** The workspace's setting (ADR-0035): `auto` leaves the week to each reader's device (ADR-0039). */
   readonly weekStart: WeekStart;
-  /** The day a week begins on with the setting applied, for a calendar to start from: 1 for Monday, 7 for Sunday. */
+  /** The day a week begins on with the setting applied, for a calendar to start from: 1 for Monday to 7 for Sunday, any of them under `auto`. */
   readonly firstDay: number;
 }
 
