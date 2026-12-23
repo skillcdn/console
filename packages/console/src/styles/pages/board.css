@@ -64,39 +64,36 @@
   border-bottom: var(--sc-border);
 }
 
-.sc-column-header h2 {
+.sc-column-title {
   font-size: var(--sc-text-sm);
   font-weight: var(--sc-weight-bold);
 }
 
-/* The name of a column stands first; its count and the way to fold it keep to the end. */
-.sc-column-header > .sc-column-title {
+/* The name of a column stands first; its count and the way it folds keep to the end. */
+.sc-column-header > :first-child {
   margin-inline-end: auto;
 }
 
-/* The way to fold a column of finished work, or to open it again. */
+/* The head of a column of finished work is a button as a whole, which folds the column and opens
+   it again. The column clips what reaches past it, so the ring of the focus is drawn inside. */
 .sc-column-toggle {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  padding: 0;
+  width: 100%;
   border: 0;
-  border-radius: var(--sc-radius-sm);
+  border-bottom: var(--sc-border);
   background: transparent;
-  color: var(--sc-color-text-muted);
-  transition:
-    background var(--sc-transition),
-    color var(--sc-transition);
+  text-align: start;
+  transition: background var(--sc-transition);
 }
 
 .sc-column-toggle:hover {
   background: var(--sc-color-bg-inset);
-  color: var(--sc-color-text);
 }
 
-/* A folded column is a strip: the way to open it on top, its name down its length, its count. */
+.sc-column-toggle:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--sc-radius-xl);
+}
+
 /* A folded column is its header alone, the height of a header and as wide as its name: the way
    to open it, the name and the count in a row, at the top of the board. */
 .sc-column-folded {
@@ -111,7 +108,7 @@
   border-bottom: 0;
 }
 
-.sc-column-folded .sc-column-toggle {
+.sc-column-folded .sc-column-toggle > .sc-icon {
   order: -1;
 }
 
@@ -126,10 +123,6 @@
 
 .sc-column-dropped .sc-column-title {
   color: var(--sc-color-text-faint);
-}
-
-.sc-column-folded .sc-column-header > .sc-column-title {
-  margin-inline-end: 0;
 }
 
 /* The cards of a column scroll within it; where more of them are below, the last one in view

@@ -1232,3 +1232,41 @@ describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295, 
     await admin.context().close();
   });
 });
+
+describe("a column of the board that folds", () => {
+  it("opens and folds by a press anywhere on its head, and by a key, and the others have no such head", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "folds", name: "Folds" });
+    await sent(page, "POST", "/api/v1/projects/folds/tasks", { title: "Shipped", state: "done" });
+    await page.goto(`${console_.origin}/projects/folds`);
+    const column = page.locator('[data-column="done"]');
+    const head = column.getByRole("button", { name: "Done 1" });
+    const card = column.getByRole("article", { name: "#1 Shipped" });
+    await head.waitFor();
+    expect(await card.count()).toBe(0);
+
+    // Its name, its count, and the room between them, which is nobody's but the head's.
+    await column.getByText("Done", { exact: true }).click();
+    await card.waitFor();
+    expect(await head.getAttribute("aria-expanded")).toBe("true");
+    await column.locator(".sc-column-count").click();
+    await card.waitFor({ state: "detached" });
+    await head.click();
+    await card.waitFor();
+    const [whole, pressed] = [await column.boundingBox(), await head.boundingBox()];
+    if (whole === null || pressed === null) {
+      throw new Error("the column has no box");
+    }
+    // From one side of the column to the other, but for its border.
+    expect(whole.width - pressed.width).toBeLessThanOrEqual(2);
+    await page.mouse.click(pressed.x + pressed.width * 0.6, pressed.y + 3);
+    await card.waitFor({ state: "detached" });
+    await head.press("Enter");
+    await card.waitFor();
+
+    // The work at hand folds nowhere.
+    expect(await page.locator('[data-column="ready"] h2').count()).toBe(1);
+    expect(await page.locator('[data-column="ready"]').getByRole("button").count()).toBe(0);
+    await page.context().close();
+  });
+});

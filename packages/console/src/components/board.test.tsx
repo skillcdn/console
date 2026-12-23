@@ -58,8 +58,11 @@ describe("the board", () => {
     // Done and Dropped are strips: their name, their count and the way to open them, no cards.
     expect(html).toContain('class="sc-column sc-column-done sc-column-folded"');
     expect(html).toContain('class="sc-column sc-column-dropped sc-column-folded"');
-    expect(html).toContain('aria-expanded="false" aria-label="Open Done"');
-    expect(html).toContain('aria-expanded="false" aria-label="Open Dropped"');
+    // The whole head is the button, inside the column's heading: its name and count are its words.
+    expect(html).toMatch(
+      /<h2 class="sc-column-title"><button[^>]* aria-expanded="false" title="Open Done"[^>]*><span>Done<\/span><span class="sc-column-count">1<\/span>/,
+    );
+    expect(html).toContain('aria-expanded="false" title="Open Dropped"');
     expect(html).not.toContain("Shipped");
     expect(html).not.toContain("Let go");
     // The work at hand is not foldable, and keeps its cards.

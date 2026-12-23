@@ -598,22 +598,27 @@ export function Board(props: BoardProps) {
             aria-label={name}
             data-column={state}
           >
-            <header className="sc-column-header">
-              <h2 className="sc-column-title">{name}</h2>
-              <span className="sc-column-count">{tasks.length}</span>
-              {canFold && (
+            {canFold ? (
+              // The whole head is what is pressed, its name and its count with it.
+              <h2 className="sc-column-title">
                 <button
                   type="button"
-                  className="sc-column-toggle"
+                  className="sc-column-header sc-column-toggle"
                   aria-expanded={!folded}
-                  aria-label={folded ? words.board.unfold(name) : words.board.fold(name)}
                   title={folded ? words.board.unfold(name) : words.board.fold(name)}
                   onClick={() => toggle(state)}
                 >
+                  <span>{name}</span>
+                  <span className="sc-column-count">{tasks.length}</span>
                   <Icon name={folded ? "chevron-right" : "chevron-left"} size="sm" />
                 </button>
-              )}
-            </header>
+              </h2>
+            ) : (
+              <header className="sc-column-header">
+                <h2 className="sc-column-title">{name}</h2>
+                <span className="sc-column-count">{tasks.length}</span>
+              </header>
+            )}
             {!folded && (
               <div className="sc-column-body">
                 {tasks.map((task) => (
