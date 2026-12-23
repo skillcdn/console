@@ -168,6 +168,11 @@ describe("a desk's records that could not be read", () => {
     expect(await mainOf(page)).toContain("1 item");
 
     // The file that names the collections: named, no collection said to be none, and the
+    // On a phone the words under the page's name go on to a second line, not past the window.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const lead = await page.locator(".sc-page-lead").boundingBox();
+    expect((lead?.x ?? 0) + (lead?.width ?? 1000)).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width: 1280, height: 900 });
     // collections read again at a press.
     let back = await failing(page, "**/records/index.json", "refused");
     await page.reload();

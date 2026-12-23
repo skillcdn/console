@@ -160,7 +160,8 @@
     row-gap: var(--sc-space-1);
   }
 
+  /* A line of its own under the name, which goes on to the next where the words are long. */
   .sc-page-lead {
-    flex: none;
+    flex: 1 1 100%;
   }
 }
