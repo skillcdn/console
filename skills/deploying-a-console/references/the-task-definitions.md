@@ -118,6 +118,6 @@ The same `environment` and `secrets` are what the step that ends a rotation of t
 
 A deployment that is rolled by hand, or on a platform that runs one task definition and nothing before it, can run `migrate` inside the tasks instead of as a one-off:
 a container `migrate` in `api.task.json`, and at `large` in `worker.task.json` too, from the same image with `"command": ["migrate"]`, `"essential": false` and the `secrets` of the migrate task, and the role's own container with `"dependsOn": [{ "containerName": "migrate", "condition": "SUCCESS" }]` (the tunnel keeps its `dependsOn` on `api`).
-Every task of every role then migrates before it serves; tasks that start together wait on the advisory lock the migration takes, so none races another; a migration that fails leaves the role's container unstarted and the circuit breaker rolls the deployment back.
+Every task of every role then migrates before it serves; tasks that start together wait on the advisory lock the migration takes, five minutes at most, and then end with `70`, so none races another; a migration that fails leaves the role's container unstarted and the circuit breaker rolls the deployment back.
 The contract then holds per task rather than per rollout, which hard rule 8 allows in these words.
 The one-off task stays the default here because it stops the rollout before a single task is replaced.

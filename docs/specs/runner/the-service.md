@@ -40,7 +40,7 @@ It says `false` where lingering is on for the account, a file by the account's n
 `task-scheduler` goes by the variable its own lines name their process in, where that is the process's parent, and says `true`: its task runs in the account's logon alone.
 Where no service keeps the process and every service of the platform can tell, `by` is `null`; where one cannot tell, a service of a console's own that has no `keeping`, the runner says nothing.
 It looks once: what changed since, lingering turned on say, is said by the runner that starts next.
-`console agent <handle>` and the account's page say it only where `login` is `true`, with what has the runner outlive a login ([cli.md](../cli.md)); the console keeps it with where the runner runs and raises nothing for it.
+`console agent <handle>` and the account's page say it only where `login` is `true`, with what has the runner outlive a login ([cli/agent-accounts.md](../cli/agent-accounts.md)); the console keeps it with where the runner runs and raises nothing for it.
 
 **A keeper of one's own**, a unit written by hand, a container's restart policy or a supervisor of processes, is one the command does not know, and its runner takes itself for one started by hand (`by` is `null`).
 It works the same, and ends in two ways its keeper has to be set for:
