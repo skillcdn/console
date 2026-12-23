@@ -239,19 +239,29 @@ describe("a desk's work on the board that could not be read", () => {
     const plate = await failing(page, "**/api/v1/work?**", "refused");
     const closed = await failing(page, "**/api/v1/projects/web/tasks?**", "refused");
     await page.goto(`${at}/pages/desk`);
-    for (const [view, nothing] of views) {
+    const unread = async ([view, nothing]: (typeof views)[number]) => {
       await come(view);
       await page.waitForSelector(`.sc-main >> text=${UNREAD}`);
       expect(await mainOf(page)).not.toContain(nothing);
       expect(await page.locator(".sc-main .sc-spinner").count()).toBe(0);
-    }
-    await plate();
-    await closed();
-    for (const [view, nothing] of views) {
+    };
+    const read = async ([view, nothing]: (typeof views)[number]) => {
       await come(view);
       await page.waitForSelector(`.sc-main >> text=${nothing}`);
       expect(await mainOf(page)).not.toContain(UNREAD);
-    }
+    };
+    const [now, figures, archive] = views;
+    await unread(now);
+    await unread(figures);
+    await unread(archive);
+    // Each is read again as it is come to, and what was said of the read before it goes.
+    await plate();
+    await read(now);
+    await unread(figures);
+    await come("Records");
+    await closed();
+    await read(figures);
+    await read(archive);
     await page.context().close();
   });
 });
