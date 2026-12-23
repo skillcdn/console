@@ -2,11 +2,13 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { PassThrough } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { writeBytesAt } from "./terminal.js";
+import { readSecret, writeBytesAt } from "./terminal.js";
 
 // How the command writes a file at a path a person named: whole, or after what is there, and
-// for the account alone where it holds what is shown once.
+// for the account alone where it holds what is shown once; and how it reads a secret that is
+// typed, which nothing may show.
 
 let dir: string;
 
@@ -84,5 +86,52 @@ describe("writing a file at a path", () => {
     expect((await stat(open)).mode & 0o777).toBe(0o600);
     await writeBytesAt(open, new Uint8Array(), "open.md", { private: true, after: true });
     expect((await stat(open)).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("a secret typed at the terminal", () => {
+  /** A terminal that keeps, in order, what is done to it: a key it echoed would stand there. */
+  const terminalOf = (isTTY: boolean) => {
+    const done: string[] = [];
+    const stdin = Object.assign(new PassThrough(), {
+      isTTY,
+      setRawMode: (raw: boolean) => done.push(raw ? "raw" : "as it was"),
+    });
+    return {
+      done,
+      stdin,
+      stderr: { write: (text: string) => done.push(text) },
+      interrupt: () => done.push("interrupt"),
+    };
+  };
+
+  it("is asked for on standard error and shown nowhere, and the terminal is left as it was", async () => {
+    const terminal = terminalOf(true);
+    const typed = readSecret("Token: ", terminal);
+    terminal.stdin.write("ab");
+    terminal.stdin.write("\u007fc\r");
+    expect(await typed).toBe("ac");
+    expect(terminal.done).toEqual(["Token: ", "raw", "as it was", "\n"]);
+    // Nothing more is waited for: the command may end.
+    expect(terminal.stdin.isPaused()).toBe(true);
+    expect(terminal.stdin.listenerCount("data")).toBe(0);
+  });
+
+  it("is given up by Ctrl-C, which hands nothing on and leaves the terminal as it was first", async () => {
+    const terminal = terminalOf(true);
+    const typed = readSecret("Token: ", terminal);
+    terminal.stdin.write("half\u0003");
+    await expect.poll(() => terminal.done).toContain("interrupt");
+    expect(terminal.done).toEqual(["Token: ", "raw", "as it was", "\n", "interrupt"]);
+    expect(await Promise.race([typed, Promise.resolve("nothing yet")])).toBe("nothing yet");
+  });
+
+  it("is read whole from a pipe in the terminal's place, with nothing asked", async () => {
+    const terminal = terminalOf(false);
+    const read = readSecret("Token: ", terminal);
+    terminal.stdin.write("one\n");
+    terminal.stdin.end("two\n");
+    expect(await read).toBe("one\ntwo\n");
+    expect(terminal.done).toEqual([]);
   });
 });

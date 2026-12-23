@@ -6213,25 +6213,7 @@ const runner: Command = async (args, io) => {
         save: (state) => host.replacePrivate(statePath, `${JSON.stringify(state)}\n`),
       },
       log: (line) => io.stdout(`${new Date(io.now()).toISOString()} ${line}\n`),
-      // The autosave's git: in the desk, asking nobody at a terminal, its words read and let go.
-      // A step that reaches the git host is handed the account's token for it, as the clone of
-      // the desk was: answered from the environment of that one command, and only to the host
-      // the workspace keeps its desks at.
-      git: async (args, handed) => {
-        const origin = gitOriginOf(deskRemoteOf(me.workspace, me.person?.handle ?? ""));
-        const child = host.spawn("git", args, {
-          cwd: host.cwd,
-          env:
-            handed?.token === undefined || origin === undefined
-              ? { GIT_TERMINAL_PROMPT: "0" }
-              : gitTokenEnv(handed.token, origin),
-        });
-        child.end();
-        for await (const _ of child.lines) {
-          // Nothing of what git prints is kept.
-        }
-        return (await child.exited).code;
-      },
+      git: deskGit(host, deskRemoteOf(me.workspace, person.handle ?? "")),
       // The wake sources the desk names beside the console's own stream, which the runner listens to itself.
       wakes: {
         sources: read.config.wake.flatMap((name) => {
@@ -7961,6 +7943,33 @@ function gitTokenEnv(token: string, origin: string): Record<string, string> {
     GIT_CONFIG_VALUE_1:
       '!f() { test "$1" = get && printf "username=x-access-token\\npassword=%s\\n" "$CONSOLE_DESK_TOKEN"; }; f',
     CONSOLE_DESK_TOKEN: token,
+  };
+}
+
+/**
+ * The git of a runner's autosave: in the desk, asking nobody at a terminal, its words read and
+ * let go. A step that reaches the git host is handed the account's token for it, as the clone of
+ * the desk was: answered from the environment of that one command, and only to the host the
+ * workspace keeps its desks at, `remote`.
+ */
+export function deskGit(host: Pick<RunnerHost, "cwd" | "spawn">, remote: string | undefined) {
+  const origin = gitOriginOf(remote);
+  return async (
+    args: readonly string[],
+    handed?: { readonly token?: string | undefined },
+  ): Promise<number | null> => {
+    const child = host.spawn("git", args, {
+      cwd: host.cwd,
+      env:
+        handed?.token === undefined || origin === undefined
+          ? { GIT_TERMINAL_PROMPT: "0" }
+          : gitTokenEnv(handed.token, origin),
+    });
+    child.end();
+    for await (const _ of child.lines) {
+      // Nothing of what git prints is kept.
+    }
+    return (await child.exited).code;
   };
 }
 

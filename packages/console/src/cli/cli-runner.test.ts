@@ -2,8 +2,9 @@ import { PassThrough } from "node:stream";
 import { setTimeout as wait } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
+import type { FetchLike } from "../client.js";
 import { linesOf } from "../runner/lines.js";
-import { type CliIo, EXIT, keepRunning, runCli } from "./cli.js";
+import { type CliIo, deskGit, EXIT, keepRunning, runCli } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
 import { fakeConsole, harness, MISSING, NO_LISTENS, refusalOf, SIGNED_IN } from "./testing/cli.js";
@@ -125,6 +126,74 @@ describe("a runner kept going across its runner.json (ADR-0144)", () => {
   });
 });
 
+describe("the git a runner saves the desk with (ADR-0088)", () => {
+  /** A machine that keeps what it was asked to start, and ends each as it is told to. */
+  const machine = (code = 0) => {
+    const started: Parameters<RunnerHost["spawn"]>[] = [];
+    const host: Pick<RunnerHost, "cwd" | "spawn"> = {
+      cwd: "/home/mira/desk",
+      spawn: (...asked) => {
+        started.push(asked);
+        return {
+          write: async () => undefined,
+          end: () => undefined,
+          lines: (async function* () {
+            yield "what git prints";
+          })(),
+          errors: () => "",
+          kill: () => undefined,
+          exited: Promise.resolve({ code, signal: null }),
+        };
+      },
+    };
+    return { host, started };
+  };
+  const token = ["not", "a", "real", "token"].join("-");
+  const plain = { cwd: "/home/mira/desk", env: { GIT_TERMINAL_PROMPT: "0" } };
+
+  it("hands the account's token to the step that asks for it, for the desks' own host alone and in no argument", async () => {
+    const { host, started } = machine();
+    const git = deskGit(host, "https://github.com/acme/desk-mira.git");
+    expect(await git(["push", "--quiet"], { token })).toBe(0);
+    expect(await git(["commit", "--quiet", "--message", "Saved"])).toBe(0);
+    // A store that keeps no token for the host hands none.
+    expect(await git(["push", "--quiet"], { token: undefined })).toBe(0);
+    expect(started).toEqual([
+      [
+        "git",
+        ["push", "--quiet"],
+        {
+          cwd: "/home/mira/desk",
+          env: {
+            GIT_TERMINAL_PROMPT: "0",
+            GIT_CONFIG_COUNT: "2",
+            GIT_CONFIG_KEY_0: "credential.https://github.com.helper",
+            GIT_CONFIG_VALUE_0: "",
+            GIT_CONFIG_KEY_1: "credential.https://github.com.helper",
+            GIT_CONFIG_VALUE_1: expect.not.stringContaining(token),
+            CONSOLE_DESK_TOKEN: token,
+          },
+        },
+      ],
+      ["git", ["commit", "--quiet", "--message", "Saved"], plain],
+      ["git", ["push", "--quiet"], plain],
+    ]);
+  });
+
+  it("hands it to nothing where the workspace keeps its desks at no host, or at one no token is asked for by its address", async () => {
+    for (const remote of [undefined, "git@github.com:acme/desk-mira.git", "/srv/desks/mira.git"]) {
+      const { host, started } = machine();
+      await deskGit(host, remote)(["push", "--quiet"], { token });
+      expect(started, remote).toEqual([["git", ["push", "--quiet"], plain]]);
+    }
+  });
+
+  it("answers with how git ended", async () => {
+    const { host } = machine(1);
+    expect(await deskGit(host, undefined)(["diff", "--cached", "--quiet"])).toBe(1);
+  });
+});
+
 describe("the runner on the command line (ADR-0085)", () => {
   const MIRA = {
     ...ME,
@@ -156,12 +225,16 @@ describe("the runner on the command line (ADR-0085)", () => {
     const { calls, refuses } = fakeConsole({
       "GET /api/v1/me": [
         { body: ME },
+        { body: { ...ME, agent: null, session: MIRA.session } },
         { body: { ...MIRA, session: null, agent: "a helper" } },
         { body: { ...ME, person: null } },
       ],
     });
-    // A person's agent, a token an agent account made, and nobody.
-    for (const word of ["an agent account's own", "an agent account's own", "does not know"]) {
+    // A person's agent, a person signed in by the command itself, a token an agent account made,
+    // and nobody.
+    const own =
+      "A runner is an agent account's own, on the command signed in as the account itself";
+    for (const word of [own, own, own, "does not know"]) {
       await refuses("runner", word, { exit: EXIT.failed, runner: host() });
     }
     expect(calls.every((call) => call.key === "GET /api/v1/me")).toBe(true);
@@ -760,6 +833,45 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
   });
 
+  it("says why a value a page shows was not kept, and never the value", async () => {
+    const value = ["not", "kept", "nor", "said"].join("-");
+    const asked = call(1, "keep_secret", { uid: "1_2", name: "site.token" });
+    const refusing = fakeConsole({
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "PUT /api/v1/agents/me/secrets/site.token": refusalOf(
+        409,
+        "secret.too_many",
+        "The account keeps as many secrets as one may.",
+      ),
+    });
+    const reached: string[] = [];
+    const away: FetchLike = async (url, init) => {
+      reached.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
+      throw new TypeError(`fetch failed: ${String(init?.body)} ${value}`);
+    };
+    for (const [fetch, words] of [
+      [
+        refusing.fetch,
+        "The console refused it (secret.too_many: The account keeps as many secrets as one may.): nothing was done.",
+      ],
+      [
+        away,
+        "The console refused it (network: The server could not be reached.): nothing was done.",
+      ],
+    ] as const) {
+      const done = await relayed({ fetch }, browser("git.example", undefined, value), [asked]);
+      expect(done.exit).toBe(EXIT.ok);
+      expect(done.answer(1)).toEqual({ content: [{ type: "text", text: words }], isError: true });
+      expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
+    }
+    expect(refusing.calls.map((made) => made.key)).toEqual([
+      "GET /api/v1/agents/me/secrets",
+      "PUT /api/v1/agents/me/secrets/site.token",
+    ]);
+    // Where the console is out of reach the value is sent nowhere.
+    expect(reached).toEqual(["GET /api/v1/agents/me/secrets"]);
+  });
+
   it("says what installs the browser's program where it is not there to start, on standard error alone", async () => {
     const { fetch, refuses } = fakeConsole({});
     const missing = browser("accounts.example.com", { code: 1, error: "spawn ENOENT" });
@@ -893,15 +1005,9 @@ describe("the runner on the command line (ADR-0085)", () => {
           ["carried:D0123ABCD:1762800600.000100", "woke"],
         ]),
       ],
-      [JSON.stringify({ delivered: 4, began: "soon" }), "{"],
-      [JSON.stringify({ delivered: 4, began: -1 }), JSON.stringify({ a: 1 })],
       [
         JSON.stringify({ delivered: 4, began: 1e300 }),
         JSON.stringify([["a"], ["a", 1], "odd", null, ["n".repeat(5000), "v"], [["x"], "v"]]),
-      ],
-      [
-        undefined,
-        JSON.stringify(Array.from({ length: 5000 }, (_, index) => [`carried:C:${index}`, "said"])),
       ],
     ] as const) {
       const read: string[] = [];

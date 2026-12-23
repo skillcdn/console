@@ -1,22 +1,27 @@
 import { chmod, readFile, stat, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import process from "node:process";
+import type { Readable } from "node:stream";
 import { linesOf } from "../runner/lines.js";
 import { secretKeys } from "./keys.js";
 
-// The terminal's side of the command: what is read from it. Nothing here is reached by tests,
-// which hand the command readers of their own.
+// The terminal's side of the command: what is read from it. The command's own tests hand it
+// readers of their own.
 
 /** All of standard input, once it ends. */
 export function readStdin(): Promise<string> {
+  return readWhole(process.stdin);
+}
+
+function readWhole(stream: Readable): Promise<string> {
   return new Promise((resolve, reject) => {
     let content = "";
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk: string) => {
+    stream.setEncoding("utf8");
+    stream.on("data", (chunk: string) => {
       content += chunk;
     });
-    process.stdin.on("end", () => resolve(content));
-    process.stdin.on("error", reject);
+    stream.on("end", () => resolve(content));
+    stream.on("error", reject);
   });
 }
 
@@ -70,31 +75,57 @@ export function stdinLines(): { readonly lines: AsyncIterable<string>; close(): 
   };
 }
 
+/** The terminal a secret is typed at: the process's own, and a test's in its place. */
+export interface SecretTerminal {
+  readonly stdin: Readable & {
+    readonly isTTY?: boolean | undefined;
+    setRawMode?(raw: boolean): unknown;
+  };
+  readonly stderr: { write(text: string): unknown };
+  /** Ends the command as a Ctrl-C does elsewhere. */
+  interrupt(): void;
+}
+
+const OWN_TERMINAL: SecretTerminal = {
+  get stdin() {
+    return process.stdin;
+  },
+  get stderr() {
+    return process.stderr;
+  },
+  interrupt: () => {
+    process.kill(process.pid, "SIGINT");
+  },
+};
+
 /**
  * A secret typed at the terminal, unseen: the prompt goes to standard error, what is typed is
  * echoed nowhere, Enter ends it, Backspace takes a character back, and Ctrl-C gives the command
  * up as it does elsewhere; what a key that types nothing sends is not taken ({@link secretKeys}). A pipe or a file in place of the terminal is read whole, as
  * {@link readStdin} reads it, so that a script hands the value over as before.
  */
-export function readSecret(prompt: string): Promise<string> {
-  const { stdin, stderr } = process;
-  if (!stdin.isTTY) {
-    return readStdin();
+export function readSecret(
+  prompt: string,
+  terminal: SecretTerminal = OWN_TERMINAL,
+): Promise<string> {
+  const { stdin, stderr } = terminal;
+  if (stdin.isTTY !== true) {
+    return readWhole(stdin);
   }
   stderr.write(prompt);
-  stdin.setRawMode(true);
+  stdin.setRawMode?.(true);
   stdin.resume();
   stdin.setEncoding("utf8");
   return new Promise((resolve) => {
     const keys = secretKeys();
     const finish = (interrupted: boolean): void => {
       stdin.off("data", onData);
-      stdin.setRawMode(false);
+      stdin.setRawMode?.(false);
       stdin.pause();
       stderr.write("\n");
       if (interrupted) {
         // Raw mode delivers no signal for Ctrl-C: the command ends as any does on one.
-        process.kill(process.pid, "SIGINT");
+        terminal.interrupt();
         return;
       }
       resolve(keys.typed);
