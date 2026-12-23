@@ -2,6 +2,33 @@ import * as z from "zod/mini";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { wakeTextOf } from "./message.js";
+import { keep as keepLatest } from "./messenger-kept.js";
+import {
+  GATHER_EVERY_MS,
+  GATHER_LEAST_MS,
+  GATHER_LOOK_MS,
+  gatherClock,
+  gatherEveryOf,
+  wakeQueue,
+} from "./messenger-queue.js";
+import { ENDED, endedBy, unlessEnded, within } from "./messenger-reads.js";
+import {
+  carriedOf,
+  earlierWithin,
+  everyWords,
+  leadOf,
+  MAX_BEFORE,
+  MAX_BEFORE_ANEW,
+  MAX_BEFORE_MOST,
+  MAX_BEFORE_TEXT,
+  MAX_WAKE_TEXT,
+  partsOf,
+  roomBefore,
+  type Said,
+  stretchOf,
+  type Under,
+} from "./messenger-words.js";
+import { writersOf } from "./messenger-writers.js";
 import {
   KEPT_STATUS,
   keptStatusFits,
@@ -17,7 +44,6 @@ import type {
   WakeRead,
   WakeSaid,
   WakeSource,
-  WakeWriter,
 } from "./types.js";
 
 // The `slack` wake source (ADR-0085): one app for one agent account, which receives over its
@@ -59,36 +85,8 @@ const OPEN_URL = "https://slack.com/api/apps.connections.open";
 /** Where a conversation is read outside its threads, the newest first, and where a thread is, the oldest first. */
 const HISTORY_URL = "https://slack.com/api/conversations.history";
 const REPLIES_URL = "https://slack.com/api/conversations.replies";
-/** The most of a message a wake carries: the agent reads the rest with the messenger's own tool. */
-const MAX_WAKE_TEXT = 4000;
-/**
- * The most the message itself takes of the text a signal carries, its lines begun as that text
- * begins them: what is left is for what was said before it and for who else is there. A message of a
- * great many short lines comes to more than this within `MAX_WAKE_TEXT`, and is cut shorter.
- */
-const MAX_LEAD_LENGTH = MAX_SIGNAL_LENGTH - 2500;
 /** How many of the things that hang under a message a wake carries apart, as it names so many files. */
 const MAX_UNDER = 5;
-/**
- * What a wake carries of what was said before the message that raised it: so many messages at
- * the most, so much of each, and so much of them together as the text a signal carries holds.
- */
-const MAX_BEFORE = 10;
-const MAX_BEFORE_TEXT = 500;
-const MAX_BEFORE_LENGTH = 3000;
-/**
- * The most of one earlier message where few are carried (ADR-0166): they share what a wake holds
- * of them, so that one long message is read whole in its wake and not fetched again, and each of
- * many is still cut at `MAX_BEFORE_TEXT`.
- */
-const MAX_BEFORE_MOST = 2000;
-/** What a line that leads an earlier message takes of that share, about. */
-const BEFORE_LINE = 200;
-/**
- * How many earlier messages a wake carries where the agent's conversation holds nothing of the
- * place (ADR-0166): the last few, whoever wrote them, to take up what was being said.
- */
-const MAX_BEFORE_ANEW = 5;
 /** How many members a wake's first line names of those a message names beside the agent. */
 const MAX_NAMED = 5;
 /** How many messages a wake reads of a conversation, and of a thread: a page of so many, so many pages. */
@@ -97,16 +95,10 @@ const READ_MESSAGES = 50;
 const READ_ANSWERED = 3;
 const READ_THREAD_PAGE = 200;
 const READ_THREAD_PAGES = 5;
-/** How long all that one wake reads is waited for, however many requests it takes, before the wake goes without. */
-const READ_WAIT_MS = 5000;
-/** How many wakes may wait behind one whose conversation is read: with more, it goes with nothing read. */
-const MAX_WAITING = 5;
 /** How long the source waits before it opens the connection the messenger asked for in place of the one it ended. */
 const REOPEN_WAIT_MS = 1000;
 /** How many others that write through an app a wake names. */
 const MAX_OTHERS = 5;
-/** Of so many accounts the console is asked at once who they are: what one asking takes. */
-const MAX_WRITERS_ASKED = 100;
 /** What the command reads of a conversation where nothing says how much, and at the most. */
 export const SLACK_READ_DEFAULT = 20;
 export const SLACK_READ_MOST = 100;
@@ -130,14 +122,13 @@ const WORDS_OF_SOMEONE: readonly (string | undefined)[] = [
 /** How long the source waits before it looks again where the account keeps no token for it. */
 const NO_TOKEN_WAIT_MS = 5 * 60_000;
 /**
- * How what wakes nobody is gathered (ADR-0216). It is handed over every sixty minutes where the
- * host says nothing else, and never more often than every fifteen, which is what keeps a busy
- * channel from becoming a wake a message again. The source looks once a minute whether it is
- * time.
+ * How what wakes nobody is gathered (ADR-0216): the interval where the host says nothing else,
+ * the least it may be, and how often the source looks whether it is time, each as every
+ * messenger's source has it (`messenger-queue.ts`).
  */
-export const SLACK_GATHER_EVERY_MS = 60 * 60_000;
-export const SLACK_GATHER_LEAST_MS = 15 * 60_000;
-export const SLACK_GATHER_LOOK_MS = 60_000;
+export const SLACK_GATHER_EVERY_MS = GATHER_EVERY_MS;
+export const SLACK_GATHER_LEAST_MS = GATHER_LEAST_MS;
+export const SLACK_GATHER_LOOK_MS = GATHER_LOOK_MS;
 /** How many conversations one gathered wake reads, the ones noted first; the rest it names. */
 const MAX_GATHER_READ = 12;
 /** How many of the rest it names by their ids before it counts them. */
@@ -483,20 +474,6 @@ interface Shown {
   readonly files?: unknown;
 }
 
-/** Something that hangs under a message: what the source says of it, and what it shows. */
-interface Under {
-  readonly says: string;
-  readonly words: string;
-  /** Whether it is a message someone passed on, or one a link to it brought along. */
-  readonly passedOn: boolean;
-}
-
-/** A message as a wake carries it: its writer's own words, and what hangs under it, each apart. */
-interface Said {
-  readonly words: string;
-  readonly under: readonly Under[];
-}
-
 /** What a member's id begins with, as the messenger spells one. */
 const MEMBER_ID = /^[UW][A-Z0-9]{1,23}$/;
 
@@ -578,39 +555,6 @@ function saidOf(message: Shown): Said {
 }
 
 /**
- * A message within `most` characters of what it shows, its own words first and what hangs under
- * it after: what is past them ends in `…` or is left out, and `length` says how long the whole
- * was, for the line that says so.
- */
-function carriedOf(said: Said, most: number): Said & { readonly length: number } {
-  let room = most;
-  const within = (words: string): string => {
-    const kept = words.length > room ? `${firstOf(words, room)}…` : words;
-    room -= Math.min(words.length, room);
-    return kept;
-  };
-  const words = within(said.words);
-  const under: Under[] = [];
-  for (const one of said.under) {
-    if (room <= 0) {
-      break;
-    }
-    under.push({ ...one, words: within(one.words) });
-  }
-  return {
-    words,
-    under,
-    length: said.under.reduce((sum, one) => sum + one.words.length, said.words.length),
-  };
-}
-
-/** A message's parts as a wake carries them, after the line of the source's own that leads them. */
-const partsOf = (said: Said): WakePart[] => [
-  ...(said.words === "" ? [] : [{ words: said.words }]),
-  ...said.under.flatMap((one) => [{ says: one.says }, { words: one.words }]),
-];
-
-/**
  * How the messenger writes a call of everyone in a message's `text`: `<!here>`, `<!channel>`
  * and `<!everyone>`, with what it shows for it after a bar where it says so. What a person
  * typed that only looks like one arrives escaped, and is none.
@@ -689,29 +633,6 @@ interface Written {
 type Who = (message: Written) => string;
 const NOBODY: Who = () => "";
 
-/** Why what was asked came to nothing as the signal ended: by the word it was ended with, or because the wait for it was over. */
-const endedBy = (until: AbortSignal): string =>
-  typeof until.reason === "string" ? until.reason : "no_answer";
-
-/** What is answered before the signal ends, or that it ended: an answer that comes or fails after that is nobody's to hear. */
-const ENDED = Symbol("ended");
-async function unlessEnded<T>(until: AbortSignal, answer: Promise<T>): Promise<T | typeof ENDED> {
-  answer.catch(() => undefined);
-  let stop = (): void => undefined;
-  const ended = new Promise<typeof ENDED>((resolve) => {
-    stop = () => resolve(ENDED);
-    until.addEventListener("abort", stop, { once: true });
-  });
-  try {
-    return await Promise.race([answer, ended]);
-  } finally {
-    until.removeEventListener("abort", stop);
-  }
-}
-
-/** A login as a line of the source's carries one: a name of the console's, and never anything a line could be made of. */
-const LOGIN = /^[A-Za-z0-9][A-Za-z0-9._@+-]{0,99}$/;
-
 /**
  * The account a message names as its writer, as the console is asked of it: with the workspace
  * the message itself says the account is of. Where it says none, a message with a file say, the
@@ -729,55 +650,11 @@ function accountOf(message: Written, home?: string): WakeAccount | undefined {
 }
 
 /**
- * How a member stands to the agent, as a line says it after who they are: a supervisor of its
- * own or none, and where the console says more, how: its manager, anyone above its manager or
- * an administrator, who supervises from outside the line and may stand in it too; and of
- * anyone below the agent in its line, that they report to it, themselves or through others.
- * A console that says only whether a member supervises is said as it was.
- */
-function standsOf(member: NonNullable<WakeWriter["member"]>): string {
-  const reports =
-    member.line === "report"
-      ? "reports to you"
-      : member.line === "below"
-        ? "reports to you through others"
-        : undefined;
-  // A supervisor only where the console says so in so many words: how it is one says more of
-  // it, and never makes one.
-  if (member.supervisor !== true) {
-    return `no supervisor of yours${reports === undefined ? "" : `, ${reports}`}`;
-  }
-  const how = [
-    member.line === "manager"
-      ? "your manager"
-      : member.line === "above"
-        ? "above your manager"
-        : undefined,
-    member.administrator === true ? "an administrator" : undefined,
-  ].filter((one) => one !== undefined);
-  return `a supervisor of yours${how.length === 0 ? "" : `: ${how.join(" and ")}`}${reports === undefined ? "" : `, who ${reports}`}`;
-}
-
-/**
  * Asks the console who wrote (ADR-0164), of so many messages at once, and answers what a line
- * says of each writer after the account:
- *
- * - the member it is, by their login in the console, an agent account said as one, and whether
- *   they supervise the agent: `(@kim in the console, a supervisor of yours: your manager)`,
- *   with how, its manager, anyone above its manager or an administrator, and of anyone below
- *   the agent in its line that they report to it, themselves or through others (`standsOf`);
- * - that it is no member the console knows, where the console is told the accounts of that
- *   workspace and not this one: what it is told may be short of one, so a supervisor's own word
- *   that names the account, a tell or a message in an account known to be a supervisor's
- *   (ADR-0173), still tells whose it is;
- * - nothing, where the console is told no account of that workspace, where it does not answer
- *   before the signal ends, or where it is older than the question: the line is then as the
- *   messenger alone has it. Where the signal has ended already, the console is not asked.
- *
- * It is the console's answer and nothing else's: no word of a message, no name the messenger
- * shows and no id alone makes an account a supervisor's, and a login that is not shaped as one
- * is left out. An agent takes a supervisor's own word at the messenger as an instruction
- * (ADR-0160), and this is how a wake says that one wrote.
+ * says of each writer after the account, as every messenger's source says it (`writersOf`):
+ * the member it is and whether they supervise the agent, that it is no member the console
+ * knows, or nothing. The account asked of is the one a message names as its writer
+ * (`accountOf`), with `home` where the message names no workspace.
  */
 async function whoOf(
   host: Pick<WakeHost, "writers">,
@@ -785,48 +662,12 @@ async function whoOf(
   until: AbortSignal,
   home?: string,
 ): Promise<Who> {
-  const keyOf = (one: WakeAccount): string => `${one.workspace} ${one.account}`;
-  const asked = new Map<string, WakeAccount>();
-  for (const message of messages) {
-    const one = accountOf(message, home);
-    if (one !== undefined && asked.size < MAX_WRITERS_ASKED) {
-      asked.set(keyOf(one), one);
-    }
-  }
-  if (host.writers === undefined || asked.size === 0 || until.aborted) {
-    return NOBODY;
-  }
-  try {
-    const answered = await unlessEnded(until, host.writers([...asked.values()], until));
-    if (answered === ENDED) {
-      return NOBODY;
-    }
-    const known = new Map<string, string>();
-    for (const one of answered) {
-      // Only what was asked of is heard, and only an answer of the shape one has.
-      if (!asked.has(keyOf(one)) || one.told !== true) {
-        continue;
-      }
-      const member = one.member;
-      // A login that is not shaped as one is not written into a line: the member is said, unnamed.
-      const named =
-        member !== null && typeof member.login === "string" && LOGIN.test(member.login)
-          ? `@${member.login} in the console`
-          : "a member of the console";
-      known.set(
-        keyOf(one),
-        member === null
-          ? " (no member the console knows)"
-          : ` (${named}${member.kind === "agent" ? ", an agent account" : ""}, ${standsOf(member)})`,
-      );
-    }
-    return (message) => {
-      const one = accountOf(message, home);
-      return one === undefined ? "" : (known.get(keyOf(one)) ?? "");
-    };
-  } catch {
-    return NOBODY;
-  }
+  const known = await writersOf(
+    host,
+    messages.map((message) => accountOf(message, home)),
+    until,
+  );
+  return (message) => known(accountOf(message, home));
 }
 
 /** What an event of the messenger means to the agent: the wake's key, its parts with nothing read of the conversation, and where it was said. */
@@ -1010,13 +851,7 @@ function heardOf(payload: unknown, hears: Hears): Heard | undefined {
     };
     // So much of the message as a wake carries, and less where its lines are so many that, begun
     // as a signal's text begins them, they would leave no room for anything else.
-    let most = MAX_WAKE_TEXT;
-    let parts = carried(most);
-    while (most > 250 && wakeTextOf(parts, Number.MAX_SAFE_INTEGER).length > MAX_LEAD_LENGTH) {
-      most = Math.floor(most / 2);
-      parts = carried(most);
-    }
-    return parts;
+    return leadOf(carried);
   };
   return {
     key: `slack:${event.channel}:${thread}`,
@@ -1130,21 +965,6 @@ function before(one: string, other: string): boolean {
     : Number(seconds) < Number(otherSeconds);
 }
 
-/** A stretch of time as a line says it: whole seconds, minutes, hours or days, one at the least. */
-function stretchOf(seconds: number): string {
-  const counted = (count: number, word: string): string =>
-    `${count} ${word}${count === 1 ? "" : "s"}`;
-  if (seconds < 60) {
-    return counted(Math.max(1, Math.floor(seconds)), "second");
-  }
-  if (seconds < 3600) {
-    return counted(Math.floor(seconds / 60), "minute");
-  }
-  return seconds < 86_400
-    ? counted(Math.floor(seconds / 3600), "hour")
-    : counted(Math.floor(seconds / 86_400), "day");
-}
-
 /** The seconds of a moment of the messenger's. */
 const secondsOf = (moment: string): number => Number(moment.split(".")[0]);
 
@@ -1172,32 +992,6 @@ function wordsOfSomeone(message: unknown): HeardMessage | undefined {
     (one.subtype === "bot_message" && one.bot_id !== undefined)
     ? one
     : undefined;
-}
-
-/**
- * Does what one wake reads, all of it within one wait: the signal handed to the work ends once
- * the wait is over (`no_answer`), or before that with the one given, and what is asked under it
- * comes to nothing then. Where the one given has ended already, nothing is asked at all.
- */
-async function within<T>(
-  host: Pick<WakeHost, "wait">,
-  signal: AbortSignal,
-  read: (until: AbortSignal) => Promise<T>,
-): Promise<T> {
-  const control = new AbortController();
-  const stop = (): void => control.abort(signal.reason);
-  if (signal.aborted) {
-    stop();
-  } else {
-    signal.addEventListener("abort", stop, { once: true });
-    void host.wait(READ_WAIT_MS, control.signal).then(() => control.abort("no_answer"));
-  }
-  try {
-    return await read(control.signal);
-  } finally {
-    control.abort();
-    signal.removeEventListener("abort", stop);
-  }
 }
 
 /**
@@ -1387,9 +1181,6 @@ function earlierOf(
   ];
 }
 
-/** How many names the source keeps, of the messages its wakes carried and of where they were raised: the latest. */
-const MAX_KEPT = 2000;
-
 /** The name the source keeps the moment of the last message a wake brought from a conversation, or from a thread, under. */
 const broughtOf = (heard: Pick<Heard, "channel" | "thread">): string =>
   `brought:${heard.channel}:${heard.thread ?? ""}`;
@@ -1489,19 +1280,9 @@ function ownShapes(kept: Map<string, string>): void {
  */
 const keptApart = (name: string): boolean => name === KEPT_GATHERED || KEPT_FRESH.test(name);
 
-/** Keeps a name as the latest, and lets go of the oldest past the most, but for what is kept apart. */
-function keep(kept: Map<string, string>, name: string, value: string): void {
-  kept.delete(name);
-  kept.set(name, value);
-  for (const oldest of kept.keys()) {
-    if (kept.size <= MAX_KEPT) {
-      break;
-    }
-    if (oldest !== name && !keptApart(oldest)) {
-      kept.delete(oldest);
-    }
-  }
-}
+/** Keeps a name as the latest, and lets go of the oldest past the most (`MAX_KEPT`), but for what is kept apart. */
+const keep = (kept: Map<string, string>, name: string, value: string): void =>
+  keepLatest(kept, name, value, keptApart);
 
 /**
  * What the account's own word says of where it listens (ADR-0190, ADR-0191, ADR-0216): the
@@ -1655,20 +1436,6 @@ const JOINED_ONCE_S = 300;
  * joining is no message of anyone's. Where the console did not take the wake, nothing is kept
  * of it.
  */
-/** How often what was gathered is handed over (ADR-0216): as the desk says, never more often than the floor, and by itself once an hour. */
-const gatherEveryOf = (host: Pick<WakeHost, "gatherEvery">): number =>
-  Math.max(SLACK_GATHER_LEAST_MS, host.gatherEvery?.() ?? SLACK_GATHER_EVERY_MS);
-
-/** That interval as a line says it. */
-function everyWords(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  return minutes === 60
-    ? "once an hour"
-    : minutes % 60 === 0
-      ? `every ${minutes / 60} hours`
-      : `every ${minutes} minutes`;
-}
-
 async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal): Promise<void> {
   const place = `slack:${joined.channel}`;
   const by: Written = { user: joined.inviter };
@@ -1939,58 +1706,17 @@ async function beforeOf(
   };
   // What a wake holds of them together: three thousand characters, or less where the message
   // itself and the lines after them leave less of a signal's text.
-  const together = Math.min(
-    MAX_BEFORE_LENGTH,
-    MAX_SIGNAL_LENGTH -
-      wakeTextOf([...heard.saying(first), { says: leads(1, true) }, ...answering]).length -
-      200,
-  );
-  const room = together - 1;
-  // Few share it among them, so that one long message is read whole where it is the only one:
-  // of each, that much divided by how many are carried, less the line that leads it. Each of
-  // five and more is cut at the least a message is carried of.
-  const most = Math.max(
-    MAX_BEFORE_TEXT,
-    Math.min(MAX_BEFORE_MOST, Math.floor(together / Math.max(1, latest.length)) - BEFORE_LINE),
-  );
-  const carried: {
-    readonly ts: string;
-    readonly mine: boolean;
-    readonly parts: readonly [WakePart, WakePart];
-  }[] = [];
-  const one = (message: HeardMessage, parts: readonly [WakePart, WakePart]) => ({
+  const together = roomBefore([...heard.saying(first), { says: leads(1, true) }, ...answering]);
+  // Few share it among them, so that one long message is read whole where it is the only one,
+  // and the latest is cut shorter rather than left out where it is all there is to carry: as
+  // every messenger's source divides that room (`earlierWithin`).
+  const carried = earlierWithin(latest, together, (message, most) =>
+    earlierOf(message, heard, who, most),
+  ).map(({ message, parts }) => ({
     ts: message.ts,
     mine: message.user !== undefined && message.user === heard.member,
     parts,
-  });
-  let length = 0;
-  for (const message of latest) {
-    const parts = earlierOf(message, heard, who, most);
-    const takes = wakeTextOf(parts).length + 1;
-    if (length + takes > room) {
-      break;
-    }
-    carried.unshift(one(message, parts));
-    length += takes;
-  }
-  // A message takes more of a wake than its characters where its lines are many, each begun as
-  // a signal's text begins one. The latest is cut shorter until it fits, down to the least a
-  // message is carried of, rather than left out where it is all there is to carry.
-  const newest = latest[0];
-  for (
-    let less = Math.floor(most / 2);
-    carried.length === 0 && newest !== undefined && most > MAX_BEFORE_TEXT;
-    less = Math.floor(less / 2)
-  ) {
-    const cut = Math.max(MAX_BEFORE_TEXT, less);
-    const parts = earlierOf(newest, heard, who, cut);
-    if (wakeTextOf(parts).length + 1 <= room) {
-      carried.push(one(newest, parts));
-    }
-    if (cut === MAX_BEFORE_TEXT) {
-      break;
-    }
-  }
+  }));
   return {
     parts: [
       {
@@ -3026,33 +2752,17 @@ export const slack: WakeSource = {
     // is read for each before it is raised, and the socket is not kept waiting for that, since
     // an event that is not acknowledged within a few seconds is sent again. Where too many
     // wait, the one whose turn it is goes with nothing read: the latest say what was said before.
-    const reading = new AbortController();
-    let raising: Promise<void> = Promise.resolve();
-    let waiting = 0;
+    const queue = wakeQueue(host);
     const hear = (heard: Heard): void => {
-      waiting += 1;
       // Whoever wrote sees that the agent has the message from this moment (ADR-0170), and not
       // once the wake went up: before that the conversation is read and the console asked who
       // wrote, for as long as five seconds, behind the wakes heard before this one. Not for a
       // message that woke already and whose event came again, nor for one whose wake waits,
       // which is on its way to nobody's turn (ADR-0214).
-      const over =
-        heard.waits || host.kept.get(carriedAs(heard.channel, heard.ts)) === "woke"
-          ? undefined
-          : host.heard?.();
-      raising = raising.then(async () => {
-        waiting -= 1;
-        try {
-          await raiseOf(
-            host,
-            heard,
-            waiting > MAX_WAITING ? AbortSignal.abort("too_many_waiting") : reading.signal,
-          );
-        } finally {
-          // Raised, and shown as every wake on its way is; or not raised, and nothing stays shown.
-          over?.();
-        }
-      });
+      queue.hear(
+        (reading) => raiseOf(host, heard, reading),
+        !(heard.waits || host.kept.get(carriedAs(heard.channel, heard.ts)) === "woke"),
+      );
     };
     const join = (joined: Joined): void => {
       // The messenger says one joining in two ways, an event and a message of the channel, and
@@ -3067,7 +2777,7 @@ export const slack: WakeSource = {
         return;
       }
       keep(host.kept, name, joined.moment);
-      raising = raising.then(() => raiseJoined(host, joined, reading.signal));
+      queue.after((reading) => raiseJoined(host, joined, reading));
     };
     // What wakes nobody is noted by its conversation, with the moment of the first such message
     // there, and handed over gathered at an interval (ADR-0216), in the one order of wakes. What
@@ -3084,6 +2794,11 @@ export const slack: WakeSource = {
       const name = freshAs(noted.channel);
       keep(host.kept, name, host.kept.get(name) ?? noted.ts);
     };
+    // When the source last handed over what it gathered, or first listened, by the runner's clock.
+    const gatheredAt = (): number | undefined => {
+      const last = host.kept.get(KEPT_GATHERED);
+      return last === undefined ? undefined : Math.round(Number(last) * 1000);
+    };
     // How the gathering stands, for whoever asks the console of the account: counts and a
     // moment, said each time the source looks whether it is time and once it gathered.
     const tell = async (): Promise<void> => {
@@ -3099,61 +2814,28 @@ export const slack: WakeSource = {
           refused += 1;
         }
       }
-      const last = host.kept.get(KEPT_GATHERED);
+      const at = gatheredAt();
       host.gathers({
         reads: (await host.secret(SLACK_USER_TOKEN)) !== undefined,
         waiting,
         refused,
-        at: last === undefined ? undefined : Math.round(Number(last) * 1000),
+        at,
       });
     };
-    let gathering = false;
-    const look = (): void => {
-      if (gathering) {
-        return;
-      }
-      const last = host.kept.get(KEPT_GATHERED);
-      const at = last === undefined ? undefined : Math.round(Number(last) * 1000);
-      // A moment still to come, of a clock set back say, would hold everything until the clock
-      // passed it: the interval is counted from now.
-      if (at !== undefined && at > now()) {
-        keep(host.kept, KEPT_GATHERED, momentAt(now()));
-        return;
-      }
-      if (at !== undefined && now() - at < gatherEveryOf(host)) {
-        return;
-      }
-      // The interval is counted from here whether or not anything is handed over: what is
-      // written next waits for the one after, and is never a wake of its own. A source that
-      // listens for the first time has gathered nothing yet.
-      keep(host.kept, KEPT_GATHERED, momentAt(now()));
-      if (last === undefined) {
-        return;
-      }
-      gathering = true;
-      raising = raising.then(async () => {
-        try {
-          await raiseGathered(host, seen, now(), reading.signal);
-        } catch (error) {
-          host.log(
-            `what slack gathered was not handed over (${error instanceof Error ? error.name : "error"})`,
-          );
-        } finally {
-          gathering = false;
-          await tell();
-        }
-      });
-    };
-    const looking = new AbortController();
-    const looks = gathers
-      ? (async (): Promise<void> => {
-          while (!looking.signal.aborted && !signal.aborted) {
-            look();
-            await tell();
-            await host.wait(SLACK_GATHER_LOOK_MS, looking.signal);
-          }
-        })()
-      : Promise.resolve();
+    // Once a minute the source looks whether the interval has passed since it last handed over,
+    // and hands over in the one order of wakes (`gatherClock`).
+    const clock = gatherClock(
+      host,
+      queue,
+      {
+        name: "slack",
+        last: gatheredAt,
+        mark: (at) => keep(host.kept, KEPT_GATHERED, momentAt(at)),
+        gather: (reading) => raiseGathered(host, seen, now(), reading),
+        tell,
+      },
+      signal,
+    );
     try {
       // The messenger asks for a new connection now and then: it is opened with what is still
       // being raised carried over, which nothing of it waits for.
@@ -3165,12 +2847,10 @@ export const slack: WakeSource = {
         }
       }
     } finally {
-      looking.abort();
-      await looks;
+      await clock.end();
       // What was heard before the source ended is raised still, with nothing more read for it:
       // neither the next connection nor a stop of the runner waits for a messenger to answer.
-      reading.abort("stopped");
-      await raising;
+      await queue.end();
     }
   },
   place: placeOf,
