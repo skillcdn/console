@@ -12846,10 +12846,10 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
   });
 
   it("does not follow a redirect with the token, and takes an http console on this machine alone", async () => {
-    const calls: string[] = [];
+    // Held after the run: the client takes what a fetch throws for a network that failed.
+    const calls: { url: string; redirect: RequestRedirect | undefined }[] = [];
     const redirecting: CliIo["fetch"] = async (url, init) => {
-      calls.push(url);
-      expect(init?.redirect).toBe("manual");
+      calls.push({ url, redirect: init?.redirect });
       return new Response(null, {
         status: 302,
         headers: { location: "https://elsewhere.test/api/v1/me" },
@@ -12857,7 +12857,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
     };
     const h = harness({ fetch: redirecting, store: memoryStore(one(ORIGIN, "cns_t_kept")).store });
     expect(await runCli(["whoami"], h.io)).toBe(EXIT.failed);
-    expect(calls).toEqual([`${ORIGIN}/api/v1/me`]);
+    expect(calls).toEqual([{ url: `${ORIGIN}/api/v1/me`, redirect: "manual" }]);
     const { fetch } = fakeConsole({ "GET /api/v1/me": { body: ME } });
     const clear = harness({
       fetch,
