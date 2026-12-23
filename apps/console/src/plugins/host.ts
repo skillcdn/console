@@ -61,6 +61,8 @@ export interface PluginHostOptions {
    * pool, `contextCallsAtOnceFor(DATABASE_POOL_MAX)`; the default pool's half when left out.
    */
   readonly contextCallsAtOnce?: number | undefined;
+  /** How long a host that ended waits to be started again, the first time; a second unless a test says otherwise. */
+  readonly restartMs?: number | undefined;
 }
 
 /** The pool a role has where nothing says otherwise (`DATABASE_POOL_MAX`). */
@@ -72,6 +74,12 @@ const READY_MS = 15_000;
 const LOAD_REPLY_MS = 15_000;
 const RESTART_MS_AT_LEAST = 1_000;
 const RESTART_MS_AT_MOST = 30_000;
+
+/** How long a host that ended waits to be started again: twice as long after each start that failed in a row. */
+export function restartWait(failedStarts: number, atLeast = RESTART_MS_AT_LEAST): number {
+  return Math.min(RESTART_MS_AT_MOST, atLeast * 2 ** failedStarts);
+}
+
 /** How long a host that is asked to end gets before it is killed. */
 const STOP_MS = 5_000;
 /** How much of what a host writes to its own output is logged, in characters, per chunk. */
@@ -259,7 +267,7 @@ class HostProcess {
         { plugin: key, code, signal },
         "the plugin's host ended; the plugin is unavailable until it is back",
       );
-      const wait = Math.min(RESTART_MS_AT_MOST, RESTART_MS_AT_LEAST * 2 ** this.restarts);
+      const wait = restartWait(this.restarts, this.side.options.restartMs);
       this.restarts += 1;
       this.restartTimer = setTimeout(() => {
         this.restartTimer = undefined;

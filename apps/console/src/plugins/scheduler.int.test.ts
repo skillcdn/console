@@ -25,20 +25,29 @@ afterAll(async () => {
   await testDatabase?.drop();
 });
 
+/** What one side waits for and the other opens. */
+function gate(): { readonly opened: Promise<void>; readonly open: () => void } {
+  let open: () => void = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open: () => open() };
+}
+
 describe("the scheduler", () => {
   it("holds a job's lock for as long as the job runs, past the server's idle timeout", async () => {
-    // Two processes, each with a pool whose idle transactions the server ends after a second,
+    // Two processes, each with a pool whose idle transactions the server ends after a moment,
     // and a job that runs longer: the lock went with the session, and the second process ran the
     // job again while the first was still at it.
     const first = createDatabase({
       connectionString: testDatabase.connectionString,
       maxConnections: 4,
-      idleInTransactionMs: 1_000,
+      idleInTransactionMs: 200,
     });
     const second = createDatabase({
       connectionString: testDatabase.connectionString,
       maxConnections: 4,
-      idleInTransactionMs: 1_000,
+      idleInTransactionMs: 200,
     });
     try {
       let running = 0;
@@ -51,7 +60,7 @@ describe("the scheduler", () => {
         runJob: async () => {
           running += 1;
           overlapped ||= running > 1;
-          await sleep(2_500);
+          await sleep(700);
           ran += 1;
           running -= 1;
           return { ok: true, value: null };
@@ -83,7 +92,7 @@ describe("the scheduler", () => {
       await one.tick();
       at = new Date(at.getTime() + 5 * 60_000);
       const ticking = one.tick();
-      await sleep(1_500);
+      await sleep(450);
       await two.tick();
       await ticking;
       expect(overlapped).toBe(false);
@@ -109,6 +118,8 @@ describe("the scheduler", () => {
     });
     try {
       let quickRuns = 0;
+      const atTheLongJob = gate();
+      const longJobMayEnd = gate();
       const jobs: Scheduling = {
         jobTargets: async () => [
           {
@@ -119,7 +130,8 @@ describe("the scheduler", () => {
         ],
         runJob: async (_key, name) => {
           if (name === "long") {
-            await sleep(1_500);
+            atTheLongJob.open();
+            await longJobMayEnd.opened;
           } else {
             quickRuns += 1;
           }
@@ -148,9 +160,10 @@ describe("the scheduler", () => {
       at = new Date(at.getTime() + 5 * 60_000);
       // The first is at the long job; the second finds it taken and runs the quick one.
       const ticking = one.tick();
-      await sleep(500);
+      await atTheLongJob.opened;
       await two.tick();
       expect(quickRuns).toBe(1);
+      longJobMayEnd.open();
       await ticking;
       expect(quickRuns).toBe(1);
     } finally {

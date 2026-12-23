@@ -8,9 +8,11 @@ import { errorForLog } from "../logger.js";
 import {
   CONSOLE_SCHEMAS,
   closingStatement,
+  IDLE_SESSION_MS,
   PluginSqlService,
   rolePassword,
   roleRefusal,
+  SESSION_WAITS_MS,
   scramVerifier,
   sqlNameOf,
 } from "./sql.js";
@@ -306,5 +308,16 @@ describe("a deployment whose database address carries no password", () => {
         message: expect.stringContaining("to carry its user and password before the host"),
       });
     }
+  });
+});
+
+describe("the sessions of a plugin's role, which the processes of a deployment share", () => {
+  it("are given back by a process that is done with them before another one stops waiting for one", () => {
+    const waited = SESSION_WAITS_MS.reduce((sum, wait) => sum + wait, 0);
+    expect(IDLE_SESSION_MS).toBe(2_000);
+    // Twice as long: the server is still ending a session a moment after it was given back.
+    expect(waited).toBeGreaterThan(2 * IDLE_SESSION_MS);
+    // And no longer than a caller waits for a connection anyway.
+    expect(waited).toBeLessThan(5_000);
   });
 });

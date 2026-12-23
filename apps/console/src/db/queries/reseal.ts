@@ -46,7 +46,7 @@ export interface ResealCount {
   readonly left: number;
 }
 
-/** How many rows the step reads at a time. */
+/** How many rows the step reads at a time, unless a test says otherwise. */
 const PAGE = 200;
 /** How many times a kind is read again while a value changed under the step. */
 const PASSES = 3;
@@ -61,6 +61,7 @@ export interface SealedStore<Key> {
   page(
     db: Drizzle,
     after: Key | undefined,
+    limit: number,
   ): Promise<{ readonly key: Key; readonly sealed: string }[]>;
   write(db: Drizzle, key: Key, was: string, next: string): Promise<boolean>;
 }
@@ -68,7 +69,7 @@ export interface SealedStore<Key> {
 const workspaceTokens: SealedStore<string> = {
   kind: "workspacePackTokens",
   purpose: "pack-token",
-  page: async (db, after) =>
+  page: async (db, after, limit) =>
     (
       await db
         .select({ key: workspaces.id, sealed: workspaces.packToken })
@@ -80,7 +81,7 @@ const workspaceTokens: SealedStore<string> = {
           ),
         )
         .orderBy(asc(workspaces.id))
-        .limit(PAGE)
+        .limit(limit)
     ).flatMap((row) => (row.sealed === null ? [] : [{ key: row.key, sealed: row.sealed }])),
   write: async (db, key, was, next) =>
     (
@@ -95,7 +96,7 @@ const workspaceTokens: SealedStore<string> = {
 const projectTokens: SealedStore<string> = {
   kind: "projectPackTokens",
   purpose: "pack-token",
-  page: async (db, after) =>
+  page: async (db, after, limit) =>
     (
       await db
         .select({ key: projects.id, sealed: projects.packToken })
@@ -107,7 +108,7 @@ const projectTokens: SealedStore<string> = {
           ),
         )
         .orderBy(asc(projects.id))
-        .limit(PAGE)
+        .limit(limit)
     ).flatMap((row) => (row.sealed === null ? [] : [{ key: row.key, sealed: row.sealed }])),
   write: async (db, key, was, next) =>
     (
@@ -122,13 +123,13 @@ const projectTokens: SealedStore<string> = {
 const workspaceConnections: SealedStore<string> = {
   kind: "workspacePackConnections",
   purpose: "pack-connect",
-  page: (db, after) =>
+  page: (db, after, limit) =>
     db
       .select({ key: workspacePackConnects.workspaceId, sealed: workspacePackConnects.secret })
       .from(workspacePackConnects)
       .where(after === undefined ? undefined : gt(workspacePackConnects.workspaceId, after))
       .orderBy(asc(workspacePackConnects.workspaceId))
-      .limit(PAGE),
+      .limit(limit),
   write: async (db, key, was, next) =>
     (
       await db
@@ -144,13 +145,13 @@ const workspaceConnections: SealedStore<string> = {
 const projectConnections: SealedStore<string> = {
   kind: "projectPackConnections",
   purpose: "pack-connect",
-  page: (db, after) =>
+  page: (db, after, limit) =>
     db
       .select({ key: packConnects.projectId, sealed: packConnects.secret })
       .from(packConnects)
       .where(after === undefined ? undefined : gt(packConnects.projectId, after))
       .orderBy(asc(packConnects.projectId))
-      .limit(PAGE),
+      .limit(limit),
   write: async (db, key, was, next) =>
     (
       await db
@@ -166,7 +167,7 @@ type SecretKey = readonly [workspaceId: string, pluginKey: string, name: string]
 const pluginSettings: SealedStore<SecretKey> = {
   kind: "pluginSecrets",
   purpose: "plugin-secret",
-  page: async (db, after) =>
+  page: async (db, after, limit) =>
     (
       await db
         .select({
@@ -186,7 +187,7 @@ const pluginSettings: SealedStore<SecretKey> = {
           asc(pluginSecrets.pluginKey),
           asc(pluginSecrets.name),
         )
-        .limit(PAGE)
+        .limit(limit)
     ).map((row) => ({
       key: [row.workspaceId, row.pluginKey, row.name] as const,
       sealed: row.sealed,
@@ -213,7 +214,7 @@ type KeyedSecretKey = readonly [workspaceId: string, pluginKey: string, name: st
 const pluginKeyedSettings: SealedStore<KeyedSecretKey> = {
   kind: "pluginKeyedSecrets",
   purpose: "plugin-secret",
-  page: async (db, after) =>
+  page: async (db, after, limit) =>
     (
       await db
         .select({
@@ -235,7 +236,7 @@ const pluginKeyedSettings: SealedStore<KeyedSecretKey> = {
           asc(pluginKeyedSecrets.name),
           asc(pluginKeyedSecrets.key),
         )
-        .limit(PAGE)
+        .limit(limit)
     ).map((row) => ({
       key: [row.workspaceId, row.pluginKey, row.name, row.key] as const,
       sealed: row.sealed,
@@ -263,7 +264,7 @@ type AgentSecretKey = readonly [personId: string, name: string];
 const agentStore: SealedStore<AgentSecretKey> = {
   kind: "agentSecrets",
   purpose: "agent-secret",
-  page: async (db, after) =>
+  page: async (db, after, limit) =>
     (
       await db
         .select({
@@ -278,7 +279,7 @@ const agentStore: SealedStore<AgentSecretKey> = {
             : sql`(${agentSecrets.personId}, ${agentSecrets.name}) > (${after[0]}, ${after[1]})`,
         )
         .orderBy(asc(agentSecrets.personId), asc(agentSecrets.name))
-        .limit(PAGE)
+        .limit(limit)
     ).map((row) => ({ key: [row.personId, row.name] as const, sealed: row.sealed })),
   // The value is sealed with the account and the name it is for, and is sealed again as it was:
   // it still opens for that account under that name alone. Nothing is noted in the account's
@@ -304,7 +305,7 @@ const agentStore: SealedStore<AgentSecretKey> = {
 const agentOffers: SealedStore<string> = {
   kind: "agentSecretOffers",
   purpose: "agent-secret",
-  page: async (db, after) =>
+  page: async (db, after, limit) =>
     (
       await db
         .select({ key: agentSecretOffers.id, sealed: agentSecretOffers.sealed })
@@ -316,7 +317,7 @@ const agentOffers: SealedStore<string> = {
           ),
         )
         .orderBy(asc(agentSecretOffers.id))
-        .limit(PAGE)
+        .limit(limit)
     ).flatMap((row) => (row.sealed === null ? [] : [{ key: row.key, sealed: row.sealed }])),
   write: async (db, id, was, next) =>
     (
@@ -333,7 +334,7 @@ const agentOffers: SealedStore<string> = {
 const directoryGrants: SealedStore<readonly [string, string]> = {
   kind: "directoryGrants",
   purpose: "directory-grant",
-  page: async (db, after) =>
+  page: async (db, after, limit) =>
     (
       await db
         .select({
@@ -351,7 +352,7 @@ const directoryGrants: SealedStore<readonly [string, string]> = {
           ),
         )
         .orderBy(asc(memberDirectories.workspaceId), asc(memberDirectories.host))
-        .limit(PAGE)
+        .limit(limit)
     ).flatMap((row) =>
       row.sealed === null
         ? []
@@ -378,11 +379,12 @@ async function pass<Key>(
   db: Drizzle,
   rotation: Rotation,
   store: SealedStore<Key>,
+  limit: number,
 ): Promise<{ values: number; resealed: number; unopened: number; missed: number }> {
   const found = { values: 0, resealed: 0, unopened: 0, missed: 0 };
   let after: Key | undefined;
   for (;;) {
-    const rows = await store.page(db, after);
+    const rows = await store.page(db, after, limit);
     for (const row of rows) {
       found.values += 1;
       const read = rotation.reseal(store.purpose, row.sealed);
@@ -399,7 +401,7 @@ async function pass<Key>(
       }
     }
     const last = rows.at(-1);
-    if (rows.length < PAGE || last === undefined) {
+    if (rows.length < limit || last === undefined) {
       return found;
     }
     after = last.key;
@@ -414,10 +416,11 @@ export async function resealKind<Key>(
   db: Drizzle,
   rotation: Rotation,
   store: SealedStore<Key>,
+  limit = PAGE,
 ): Promise<ResealCount> {
   let resealed = 0;
   for (let turn = 1; ; turn += 1) {
-    const found = await pass(db, rotation, store);
+    const found = await pass(db, rotation, store, limit);
     resealed += found.resealed;
     // A value that changed while it was read was set by a console that runs now: read the kind
     // again, where it is the current secret's, or the one before's once more.
@@ -437,18 +440,22 @@ export async function resealKind<Key>(
  * Seals again, under the current secret, every value in the database that only the secret before
  * opens, kind by kind, and answers what it found of each. Run again, it finds nothing to do.
  */
-export async function resealAll(database: Database, rotation: Rotation): Promise<ResealCount[]> {
+export async function resealAll(
+  database: Database,
+  rotation: Rotation,
+  limit = PAGE,
+): Promise<ResealCount[]> {
   const db = drizzleOf(database);
   return [
-    await resealKind(db, rotation, workspaceTokens),
-    await resealKind(db, rotation, projectTokens),
-    await resealKind(db, rotation, workspaceConnections),
-    await resealKind(db, rotation, projectConnections),
-    await resealKind(db, rotation, pluginSettings),
-    await resealKind(db, rotation, pluginKeyedSettings),
-    await resealKind(db, rotation, agentStore),
-    await resealKind(db, rotation, agentOffers),
-    await resealKind(db, rotation, directoryGrants),
+    await resealKind(db, rotation, workspaceTokens, limit),
+    await resealKind(db, rotation, projectTokens, limit),
+    await resealKind(db, rotation, workspaceConnections, limit),
+    await resealKind(db, rotation, projectConnections, limit),
+    await resealKind(db, rotation, pluginSettings, limit),
+    await resealKind(db, rotation, pluginKeyedSettings, limit),
+    await resealKind(db, rotation, agentStore, limit),
+    await resealKind(db, rotation, agentOffers, limit),
+    await resealKind(db, rotation, directoryGrants, limit),
   ];
 }
 

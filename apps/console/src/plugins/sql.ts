@@ -42,13 +42,13 @@ const PROVISION_ATTEMPTS = 8;
  * idle for long is one another process's statement is refused for. Long enough for the
  * statements of one command to share a session, short enough to give it back between two.
  */
-const IDLE_SESSION_MS = 2_000;
+export const IDLE_SESSION_MS = 2_000;
 /**
  * How long a statement waits, step by step, where the server said every session of the role is
  * taken: past the time an idle one is given back in, so that a process that is only done with
  * its sessions holds nobody up, and no longer than a caller waits for a connection anyway.
  */
-const SESSION_WAITS_MS = [100, 200, 400, 800, 1_600, 1_600];
+export const SESSION_WAITS_MS: readonly number[] = [100, 200, 400, 800, 1_600, 1_600];
 /** What a statement is told once it waited that long and every session was still taken. */
 const SESSIONS_TAKEN =
   "every connection of the plugin's role is taken, across the processes of the deployment, and stayed so while this statement waited for one: fewer of the plugin's statements at once, or shorter transactions, leave one free";
@@ -82,6 +82,12 @@ export interface PluginSqlOptions {
   readonly migrationMs?: number | undefined;
   /** How long a run waits for the migrations' lock: a moment where left out, since the process serves, and longer for the `migrate` role. */
   readonly lockWaitMs?: number | undefined;
+  /** How long one statement may run; the package's bound unless a test says otherwise. */
+  readonly statementMs?: number | undefined;
+  /** How long a session the process is done with stays in its pool; {@link IDLE_SESSION_MS} unless a test says otherwise. */
+  readonly idleSessionMs?: number | undefined;
+  /** The steps a statement waits in for a session of the role; {@link SESSION_WAITS_MS} unless a test says otherwise. */
+  readonly sessionWaitsMs?: readonly number[] | undefined;
 }
 
 export interface SqlResult {
@@ -510,7 +516,7 @@ export class PluginSqlService {
     await db.execute(sql.raw(`alter role ${quoted(name)} set search_path = ${quoted(name)}`));
     await db.execute(
       sql.raw(
-        `alter role ${quoted(name)} set statement_timeout = ${literal(`${PLUGIN_SQL_STATEMENT_MS}ms`)}`,
+        `alter role ${quoted(name)} set statement_timeout = ${literal(`${this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS}ms`)}`,
       ),
     );
     await db.execute(sql.raw(`grant usage, create on schema ${quoted(name)} to ${quoted(name)}`));
@@ -650,8 +656,8 @@ export class PluginSqlService {
       max: PLUGIN_SQL_CONNECTIONS,
       application_name: `console-${sqlNameOf(key)}`,
       connectionTimeoutMillis: 5_000,
-      idleTimeoutMillis: IDLE_SESSION_MS,
-      statement_timeout: PLUGIN_SQL_STATEMENT_MS,
+      idleTimeoutMillis: this.options.idleSessionMs ?? IDLE_SESSION_MS,
+      statement_timeout: this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS,
     });
     pool.on("error", () => {});
     // A session ended at the server, at purge by another process or past a transaction's time,
@@ -773,7 +779,7 @@ export class PluginSqlService {
   /** A connection of the plugin's role, for a process that may sign in as it. */
   private async connect(key: string): Promise<PoolClient> {
     await this.fit(key);
-    for (const wait of SESSION_WAITS_MS) {
+    for (const wait of this.options.sessionWaitsMs ?? SESSION_WAITS_MS) {
       try {
         return await this.pool(key).connect();
       } catch (error) {

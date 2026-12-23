@@ -24,6 +24,8 @@ import { APP_NAME } from "../version.js";
 export async function runReseal(
   config: Config,
   logger: Logger,
+  /** How many rows are read at a time; the step's own number unless a test says otherwise. */
+  rowsAtATime?: number,
 ): Promise<{ readonly left: number }> {
   const secret = config.auth?.secret;
   const previous = config.auth?.previousSecret;
@@ -41,7 +43,7 @@ export async function runReseal(
     applicationName: `${APP_NAME}-migrate`,
   });
   try {
-    const counts = await resealAll(database, createRotation(secret, previous));
+    const counts = await resealAll(database, createRotation(secret, previous), rowsAtATime);
     const sum = (of: (count: (typeof counts)[number]) => number): number =>
       counts.reduce((total, count) => total + of(count), 0);
     const resealed = sum((count) => count.resealed);

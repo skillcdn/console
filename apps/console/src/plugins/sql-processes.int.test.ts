@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../db/client.js";
 import { migrateDatabase } from "../db/migrate.js";
 import { DEV_DATABASE_URL } from "../db/testing.js";
-import { PluginSqlService } from "./sql.js";
+import { type PluginSqlOptions, PluginSqlService } from "./sql.js";
 
 // A plugin's role between the processes of one deployment (ADR-0148): the `api`, the `worker` and
 // the `migrate` role each make a service of their own over one database, and each provisions the
@@ -43,7 +43,9 @@ function keyOf(name: string): string {
 
 /** One process of the deployment: a pool of the console's own and a service over it. */
 function processOf(
-  options: { transactionMs?: number; migrationMs?: number } = {},
+  options: Partial<
+    Pick<PluginSqlOptions, "transactionMs" | "migrationMs" | "idleSessionMs" | "sessionWaitsMs">
+  > = {},
 ): PluginSqlService {
   const database = createDatabase({ connectionString: url, maxConnections: 2 });
   const service = new PluginSqlService({
@@ -427,7 +429,9 @@ describe("a transaction of a plugin's past its time", () => {
 describe("the connections of a plugin's role across processes", () => {
   it("serves a second process once the first is done with its connections, though it used every one", async () => {
     const key = keyOf("share");
-    const api = processOf();
+    // Given back sooner than in a deployment, for the test's sake: how the two times stand to
+    // each other there is held in sql.test.ts.
+    const api = processOf({ idleSessionMs: 200 });
     const worker = processOf();
     await api.provision(key);
     // The role may hold four sessions in the whole deployment, and one process may open as
@@ -443,8 +447,8 @@ describe("the connections of a plugin's role across processes", () => {
 
   it("says that every connection is taken where they stay taken, and serves again once one is free", async () => {
     const key = keyOf("taken");
-    const api = processOf();
-    const worker = processOf();
+    const api = processOf({ idleSessionMs: 100 });
+    const worker = processOf({ sessionWaitsMs: [50, 100, 400] });
     await api.provision(key);
     // Four transactions the api holds open: every session of the role is at work.
     const held = await Promise.all(Array.from({ length: 4 }, () => api.begin(key)));

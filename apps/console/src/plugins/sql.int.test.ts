@@ -34,7 +34,7 @@ function closedSaid(): unknown[] {
   return said;
 }
 
-const serviceOf = (options: { readonly lockWaitMs?: number } = {}) =>
+const serviceOf = (options: { readonly lockWaitMs?: number; readonly statementMs?: number } = {}) =>
   new PluginSqlService({
     database: testDatabase.database,
     connectionString: testDatabase.connectionString,
@@ -435,10 +435,17 @@ describe("a plugin's schema", () => {
     await expect(service.query("tallytest", "", [])).rejects.toMatchObject({
       code: "plugin.invalid_args",
     });
-    await expect(service.query("tallytest", "select pg_sleep(11)", [])).rejects.toMatchObject({
-      code: "plugin.timeout",
-    });
-  }, 20_000);
+    // The role's own bound is ten seconds, as the tests around this one read it of the server;
+    // here a process that gives a statement less.
+    const hurried = serviceOf({ statementMs: 200 });
+    try {
+      await expect(hurried.query("tallytest", "select pg_sleep(5)", [])).rejects.toMatchObject({
+        code: "plugin.timeout",
+      });
+    } finally {
+      await hurried.stop();
+    }
+  });
 
   it("gives a connection back to the pool as a new one: nothing a statement set or took for its session outlasts it", async () => {
     const console_ = drizzleOf(testDatabase.database);

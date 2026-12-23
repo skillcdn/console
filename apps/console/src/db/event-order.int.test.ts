@@ -348,21 +348,28 @@ describe("the settled end of a feed", () => {
     // Another process: a pool of its own, which has looked at nothing yet.
     const other = createDatabase({
       connectionString: testDatabase.connectionString,
-      maxConnections: 2,
+      maxConnections: 6,
     });
     const slow = slowChange();
     const emitting = slowChange("plugin");
     await slow.number;
     await emitting.number;
     try {
-      expect(await settledEnd(other, "console")).toBeUndefined();
-      expect(await latestEventId(other, workspaceId)).toBe(0);
-      expect((await listEventsAfter(other, scope(), 0, 10)).items).toEqual([]);
+      // Each waits a while for the feed to settle, all of them at once.
+      const [end, latest, page, refusal] = await Promise.all([
+        settledEnd(other, "console"),
+        latestEventId(other, workspaceId),
+        listEventsAfter(other, scope(), 0, 10),
+        settledEndOrRefused(other, "plugin").then(
+          () => undefined,
+          (error: unknown) => error,
+        ),
+      ]);
+      expect(end).toBeUndefined();
+      expect(latest).toBe(0);
+      expect(page.items).toEqual([]);
       // A read that answers where a stream stands is refused there: 0 would be its beginning.
-      await expect(settledEndOrRefused(other, "plugin")).rejects.toMatchObject({
-        name: "FeedUnsettledError",
-        code: "feed.unsettled",
-      });
+      expect(refusal).toMatchObject({ name: "FeedUnsettledError", code: "feed.unsettled" });
     } finally {
       slow.commit();
       emitting.commit();

@@ -43,8 +43,9 @@ const OTHER = "a secret this deployment never had, as long as one is";
 /** What someone gives as the secret before when it is not: a value mistyped, or another's. */
 const WRONG = "the secret the deployment had before, long enough.";
 const NOW = new Date("2026-11-15T09:00:00Z");
-/** More rows than the step reads at a time, of the two kinds whose key has several columns. */
-const MANY = 450;
+/** The step's pages here, and more than two of them of the two kinds whose key has several columns. */
+const ROWS_AT_A_TIME = 20;
+const MANY = 45;
 
 let testDatabase: TestDatabase;
 let h: Harness;
@@ -139,6 +140,7 @@ async function reseal(
       },
     ),
     logger,
+    ROWS_AT_A_TIME,
   );
   return { left, lines };
 }
@@ -472,7 +474,7 @@ describe("a rotation of the deployment's secret", () => {
     for (const [name, value] of [
       ["s0000", "set after the rotation"],
       ["s0001", "value 1"],
-      ["s0449", "value 449"],
+      ["s0044", "value 44"],
     ] as const) {
       expect(
         await readSecret(testDatabase.database, now, {

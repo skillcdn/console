@@ -304,7 +304,7 @@ describe("the dispatcher", () => {
             async () => {
               inFlight += 1;
               most = Math.max(most, inFlight);
-              await sleep(150);
+              await sleep(50);
               inFlight -= 1;
               return delivered;
             },
@@ -322,18 +322,18 @@ describe("the dispatcher", () => {
   });
 
   it("holds a plugin's lock for as long as its delivery takes, past the server's idle timeout", async () => {
-    // Two processes, each with a pool whose idle transactions the server ends after a second,
+    // Two processes, each with a pool whose idle transactions the server ends after a moment,
     // and a hook that takes longer: the lock went with the session, and the second process
     // delivered the same event while the first was still at it.
     const first = createDatabase({
       connectionString: testDatabase.connectionString,
       maxConnections: 4,
-      idleInTransactionMs: 1_000,
+      idleInTransactionMs: 200,
     });
     const second = createDatabase({
       connectionString: testDatabase.connectionString,
       maxConnections: 4,
-      idleInTransactionMs: 1_000,
+      idleInTransactionMs: 200,
     });
     try {
       let running = 0;
@@ -342,7 +342,7 @@ describe("the dispatcher", () => {
       const through = plugins([target("slow", "slow-source")], async (_key, event) => {
         running += 1;
         overlapped ||= running > 1;
-        await sleep(2_500);
+        await sleep(700);
         heard.push(event.id);
         running -= 1;
         return delivered;
@@ -353,7 +353,7 @@ describe("the dispatcher", () => {
       await one.dispatch();
       const id = await ping("slow-source");
       const delivering = one.dispatch();
-      await sleep(1_500);
+      await sleep(450);
       await two.dispatch();
       await delivering;
       expect(overlapped).toBe(false);

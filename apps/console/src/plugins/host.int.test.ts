@@ -22,7 +22,7 @@ import {
 } from "../testing/plugins.js";
 import { discoverPlugins } from "./discovery.js";
 import { encodeFrame, FRAME_BYTES_AT_MOST } from "./frames.js";
-import { type ContextCall, PluginHost } from "./host.js";
+import { type ContextCall, PluginHost, restartWait } from "./host.js";
 import { allowedReadRoots } from "./paths.js";
 import type { CallKind, PluginCall } from "./protocol.js";
 
@@ -129,6 +129,7 @@ beforeAll(async () => {
     onReloaded: (plugin) => reloaded.push(plugin),
     onThreadEnded: (plugin) => threadsEnded.push(plugin),
     contextCallsAtOnce: 6,
+    restartMs: 50,
     onContext: async (call) => {
       contextCalls.push(call);
       if (call.member === "secrets" && call.method === "sign" && call.args[1] === "hold") {
@@ -441,13 +442,19 @@ describe("the plugin host", () => {
       // host that was told to end may answer one call more before it is gone, and the next frames
       // would then go to a host that is ending.
       expect(await host.call("victim", callOf("command", "ok"))).toMatchObject({ ok: true });
-      await expect.poll(comebacks, { timeout: 45_000, interval: 100 }).toBe(back + 1);
+      await expect.poll(comebacks, { timeout: 45_000, interval: 50 }).toBe(back + 1);
       await expect
-        .poll(async () => (await evil("ok")).ok, { timeout: 45_000, interval: 500 })
+        .poll(async () => (await evil("ok")).ok, { timeout: 45_000, interval: 50 })
         .toBe(true);
     }
     expect(comebacks()).toBe(comebacksAtFirst + 4);
   }, 240_000);
+
+  it("waits twice as long each time a host does not start, from a second to half a minute", () => {
+    expect([0, 1, 2, 3, 4, 5, 60].map((failed) => restartWait(failed))).toEqual([
+      1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000,
+    ]);
+  });
 
   it("runs four calls on ctx of a plugin at once and six of every plugin, and refuses past a thousand waiting (ADR-0239)", async () => {
     let release: () => void = () => undefined;
@@ -459,7 +466,7 @@ describe("the plugin host", () => {
     const evilFlood = flood("evil", 1_010);
     const victimFlood = flood("victim", 10);
     await expect.poll(() => holding.now, { timeout: 10_000 }).toBe(6);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     // Whichever plugin's calls came first, each holds four at most, and the two six together.
     expect(holding.now).toBe(6);
     expect(holding.of.get("evil")).toBeLessThanOrEqual(4);
