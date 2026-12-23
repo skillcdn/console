@@ -576,6 +576,8 @@ export interface Over {
   reconfigured?: () => Promise<"same" | "changed" | { readonly problem: string }>;
   /** The most bytes that wait to be sent before the oldest are let go. */
   outboxBytes?: number;
+  /** Paths the desk takes no file at, from the start. */
+  refused?: readonly string[];
   /** The clock the runner reads; the machine's own where left out. */
   now?: () => number;
   /** The language of the workspace, where the runner is told one. */
@@ -612,7 +614,7 @@ function start(over: Over) {
     written: [] as [string, string | Uint8Array][],
     removed: [] as string[],
     /** Paths the desk takes no file at, for a test of a desk that cannot be written. */
-    refused: new Set<string>(),
+    refused: new Set<string>(over.refused),
   };
   const log: string[] = [];
   const gitted: string[] = [];

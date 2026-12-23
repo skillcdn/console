@@ -2225,7 +2225,17 @@ export function createRunner(options: RunnerOptions): Runner {
     }
   };
 
-  /** What a session is handed of the account's store: as its environment, and as files under `work/`. */
+  /** Takes away what a session was handed as files: they go with it, or at once where it does not begin. */
+  const takeAway = async (paths: readonly string[]): Promise<void> => {
+    for (const path of paths) {
+      await options.files.remove(path).catch(() => undefined);
+    }
+  };
+
+  /**
+   * What a session is handed of the account's store: as its environment, and as files under
+   * `work/`, none of which stays where one of them could not be written.
+   */
   const handOver = async (): Promise<{ env: Record<string, string>; written: string[] }> => {
     const env: Record<string, string> = {};
     const written: string[] = [];
@@ -2243,7 +2253,12 @@ export function createRunner(options: RunnerOptions): Runner {
         log(`runner.json names the secret ${name}, which the account's store does not hold`);
         continue;
       }
-      await options.files.write(path, value);
+      try {
+        await options.files.write(path, value);
+      } catch (error) {
+        await takeAway(written);
+        throw error;
+      }
       written.push(path);
     }
     return { env, written };
@@ -2282,16 +2297,13 @@ export function createRunner(options: RunnerOptions): Runner {
           ? `the console begins no more sessions of this account within the hour (${code}); tried again after the cool-down`
           : `a session could not be begun at the console (${code})`,
       );
-      for (const path of handed.written) {
-        await options.files.remove(path).catch(() => undefined);
-      }
+      await takeAway(handed.written);
       return undefined;
     }
     await begins(created.id, pending);
-    const started: OpenSession = {
-      id: created.id,
-      mark: makeMark(options.random),
-      driver: driver.start({
+    let product: DriverSession;
+    try {
+      product = driver.start({
         cwd: options.cwd,
         env: handed.env,
         own,
@@ -2304,7 +2316,19 @@ export function createRunner(options: RunnerOptions): Runner {
         // now, are out of it: no part of one stands where a text was cut.
         cut: (text, most, more) => cutShown(redact, text, most, more),
         cutEnd: (text, most, more) => cutShownEnd(redact, text, most, more),
-      }),
+      });
+    } catch (error) {
+      // The system refuses some commands before there is a process that could say so.
+      log(`the product could not be started (${codeOf(error)})`);
+      setState("failed", "start");
+      await client.endAgentSession(created.id, { how: "crashed" }).catch(() => undefined);
+      await takeAway(handed.written);
+      return undefined;
+    }
+    const started: OpenSession = {
+      id: created.id,
+      mark: makeMark(options.random),
+      driver: product,
       startedAt: options.now(),
       first: true,
       turn: false,
@@ -2411,9 +2435,7 @@ export function createRunner(options: RunnerOptions): Runner {
     } catch (error) {
       log(`the end of session ${target.id} was not told to the console (${codeOf(error)})`);
     }
-    for (const path of target.written) {
-      await options.files.remove(path).catch(() => undefined);
-    }
+    await takeAway(target.written);
     log(`session ${target.id} ended: ${how}`);
     await autosave();
     push({ t: "heartbeat" });

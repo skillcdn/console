@@ -5,6 +5,7 @@ import {
   type FakeConsole,
   heldClock,
   it,
+  type Over,
   STARTED,
   sessionOf,
   sleep,
@@ -20,11 +21,11 @@ describe.concurrent("the runner", () => {
   it("hands a session the secrets runner.json names, and takes every value of the store out of what it reports", async ({
     setup,
   }) => {
-    const { console, product, files, runner, done } = setup({
+    const { console, product, files, log, runner, done } = setup({
       config: {
         secrets: {
           env: { GIT_TOKEN: "git.token", MISSING: "not.kept" },
-          files: { ".netrc": "netrc" },
+          files: { ".netrc": "netrc", ".pgpass": "nor.this" },
         },
       },
       before: (at) => {
@@ -37,6 +38,11 @@ describe.concurrent("the runner", () => {
     const session = await sessionOf(product);
     expect(session.options.env).toEqual({ GIT_TOKEN: TOKEN });
     expect(files.written).toEqual([[".netrc", "machine git.example password hunter2-not-real"]]);
+    // One the store does not hold is said, and nothing stands in its place.
+    expect(log.filter((line) => line.startsWith("runner.json names the secret"))).toEqual([
+      "runner.json names the secret not.kept, which the account's store does not hold",
+      "runner.json names the secret nor.this, which the account's store does not hold",
+    ]);
     // Every value of the store was read, the ones no session is handed among them.
     expect([...console.read].sort()).toEqual(["git.token", "mail.password", "netrc"]);
     session.emit(
@@ -61,6 +67,55 @@ describe.concurrent("the runner", () => {
     expect(files.removed).toEqual([".netrc"]);
     expect(console.ended).toEqual(["exited"]);
   });
+
+  // A session that does not begin is one nobody ends: what was written for it goes at once.
+  it.for<[string, Over, { written: string[]; begun: number; line: string }]>([
+    [
+      "the console begins none",
+      {
+        before: (at) => {
+          at.says.full.sessions = true;
+        },
+      },
+      { written: ["a.key", "b.key"], begun: 0, line: "the console begins no more sessions" },
+    ],
+    [
+      "the desk takes one of them and not the next",
+      { refused: ["b.key"] },
+      { written: ["a.key"], begun: 0, line: "a session's files could not be written (Error)" },
+    ],
+    [
+      "the product's process cannot be asked for at all",
+      {
+        driver: {
+          onStart: () => {
+            throw new Error("spawn E2BIG");
+          },
+        },
+      },
+      { written: ["a.key", "b.key"], begun: 1, line: "the product could not be started (Error)" },
+    ],
+  ])(
+    "leaves no file of a secret in the desk, and starts nothing, where %s",
+    async ([, over, { written, begun, line }], { setup }) => {
+      const { console, files, log } = setup({
+        ...over,
+        config: { secrets: { env: {}, files: { "a.key": "one", "b.key": "other" } } },
+        before: (at) => {
+          at.secrets.set("one", TOKEN);
+          at.secrets.set("other", "another-invented-value");
+          over.before?.(at);
+        },
+      });
+      console.signal({ text: "Begin." });
+      await until("it to be said", () => log.some((one) => one.startsWith(line)));
+      await until("the files to go", () => files.removed.length >= written.length);
+      expect(files.written.map(([path]) => path)).toEqual(written);
+      expect(files.removed).toEqual(written);
+      expect(console.begun).toHaveLength(begun);
+      expect(console.ended).toEqual(begun === 0 ? [] : ["crashed"]);
+    },
+  );
 
   it("hands a driver what cuts a text once the store's values are out of it, so that a value at the cut is not shown in part", async ({
     setup,
