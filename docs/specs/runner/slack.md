@@ -72,12 +72,21 @@ it is tested against invented answers, and was not seen in a workspace.
 
 ## What was written at Slack while nothing listened
 
-- **What was written while nothing listened is read once the source listens again** ([ADR-0325](../../adr/messenger.md)), by the moments and the rules every source has for it ([Wake sources](wake-sources.md)): the runner down, its machine asleep or the socket broken, for ten seconds or more.
-  - **The reads** are the member's own, with `slack.user_token`, one after another and a second and a half apart.
-    Whose the token is, with its workspace and its organization (`auth.test`, asked once more where the messenger did not answer).
+- **What was written while nothing listened is read once the source listens again** ([ADR-0325](../../adr/messenger.md)), by the moments and the rules every source has for it ([Wake sources](wake-sources.md)): the runner down, its machine asleep or the socket broken, for ten seconds or more, or a socket this runner saw break, however soon the next stands.
+  - **A sweep and its passes.**
+    The whole read of a gap is a sweep, and one go of it a pass: four passes at the most, five minutes apart, each reading only what the one before could not.
+    What a sweep listed, read and raised is held in memory from one run of the source to its next, the source ending its run at every socket that breaks.
+  - **The reads** are the member's own, with `slack.user_token`, one after another and a second and a half apart, the pages of one thread among them.
+    Whose the token is, with its workspace and its organization (`auth.test`, asked once more in a pass where the messenger did not answer).
     The conversations the member is in (`users.conversations`): direct and group conversations, channels and private channels, archived ones left out, two hundred a page over five pages at the most, each once however often it is listed.
-    Of each conversation the latest two hundred messages written since (`conversations.history`), and of a thread the replies written since (`conversations.replies`).
-    Two hundred conversations and forty threads at the most a read.
+    Both once a sweep: the passes after the one that was answered ask neither again.
+    Of each conversation the latest two hundred messages written since (`conversations.history`), and of a thread the replies written since (`conversations.replies`, two hundred a page and five pages at the most), each up to a minute past the moment the socket stood (`latest`):
+    what was written after is the socket's own to bring, and a message the messenger answers past that moment is none of the sweep's.
+    Two hundred conversations a sweep: a hundred and twenty direct ones, forty group conversations and forty channels, and what one kind leaves unused goes to the others, the direct first.
+    Forty threads a sweep.
+    So a sweep asks 406 times at the most where every request is answered, one for the token, five for the list, two hundred for the conversations and two hundred for the threads' pages: ten minutes of requests a second and a half apart, in one pass.
+    Beside them each wake it raises reads its place as any wake does, twenty wakes a pass at the most.
+    What was not answered is asked again once in each pass after.
   - **The order** is what is said to the agent first.
     Direct conversations, then group conversations.
     Then threads: those of a direct conversation a wake brought the agent from and those begun there since, those the account follows by its word, and those the source follows by itself, the latest heard in first.
@@ -86,22 +95,32 @@ it is tested against invented answers, and was not seen in a workspace.
   - **Each message is met as its event would have been**, by the one code an event meets.
     The source writes of it what the event said: the conversation and its kind as the list names them, whether it is shared with another organization where the list says either way, and in place of the event's `authorizations` the member, the workspace and the organization the token is of.
     The rules of [which messages wake](#which-slack-messages-wake-the-agent) say the rest: a direct message, a mention, a call of everyone, a message of a group conversation and a reply in a thread followed are said to the agent;
-    the member's own message has it follow its thread; the message a channel shows of the member's joining tells the agent that it was added;
-    and what wakes nobody is noted by its conversation for [what is gathered](slack-gathering.md), which hands it over at its interval.
+    the member's own message has it follow its thread; the message a channel shows of the member's joining tells the agent that it was added, once where the socket said it too;
+    and what wakes nobody is noted by its conversation for [what is gathered](slack-gathering.md), which hands it over at its interval, and not while a pass reads.
     A channel the account left out is read all the same, since a mention there wakes as ever, and nothing of it is noted.
-  - **One wake a place**, under the key an event's wake has, for the latest message said to the agent there, with the line that says it comes late ([What a wake from Slack says](slack-wake-text.md#the-key-and-the-first-line-of-a-wake-from-slack)).
-    What was said there before it is read as the wake is raised, as for any wake, so the earlier messages of the gap stand in it once.
-    A message that woke already, in the minute before the gap say, is raised by nothing, and neither is a place where the member wrote after the latest said to it.
+  - **One wake a place** for the whole sweep, under the key an event's wake has, with the line that says it comes late ([What a wake from Slack says](slack-wake-text.md#the-key-and-the-first-line-of-a-wake-from-slack)):
+    for the latest message there that would have woken the agent at once, and where every one would only have waited, a reply in a thread followed that names others say, for the latest of those, which waits.
+    A reply sent to its conversation too is read by both reads and is its thread's: the thread has one wake, raised once the thread was read.
+    What was said there before it is read as the wake is raised, as for any wake, so the earlier messages of the gap stand in it once, each that was said to the agent too behind a line that says so ([What was said before a message at Slack](slack-wake-text.md#what-was-said-before-a-message-at-slack)).
+    A message that woke already, in the minute before the gap or on the socket since, is raised by nothing, and neither is a place where the member wrote after the latest said to it, nor a message whose wake would wait that another wake carried since.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
-    Past twenty places a read, a conversation outside its threads is noted for what is gathered, unless left out, and a thread is left to the next message there.
+    Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass, and is never handed to what is gathered, whose words say that none of it was said to the agent by name.
+    A wake the console did not take is not counted, nothing is kept of it, and nothing more is raised in that pass: the next pass raises it again.
   - **The messenger's limit on requests.**
-    Where it answers that there were too many (status 429), the source waits for as long as it says (`Retry-After`, thirty seconds where it says none) and asks again: a minute at the most at a time and five times a read, and past either it asks nothing more.
-    A conversation or a thread the messenger refuses, or does not answer for within five seconds, costs that one alone.
-    Where the messenger does not say whose the token is, or lists nothing, nothing is read; where the account keeps no `slack.user_token`, nothing is read and nothing said, since what is gathered says it already.
-  - **The runner's line** says a read in counts: `the slack wake source read what was written in the last 3 hours, after nothing listened for a while: 14 conversations and 3 threads, 2 wakes raised`.
-    After it, where there is any: what was not read, past the bounds, not answered for, or refused, by the messenger's own word; and how many places were noted for what is gathered or left to their next message.
+    Where it answers that there were too many (status 429), to any of the four methods, the source waits for as long as it says (`Retry-After`, thirty seconds where it says none) and asks again: a minute at the most at a time, three times a read, and five minutes a pass in all.
+    Past any of them it asks nothing more in that pass, and so it does once three reads in a row went unanswered, a messenger that is not there not being asked two hundred times over; the next pass asks again for what this one was not answered.
+    A conversation or a thread the messenger refuses, or answers with more than a read takes, costs that one alone, for the whole sweep.
+    Where the messenger does not say whose the token is, or does not list, for now, the pass reads nothing and the next asks again; where it refuses either, nothing is read and the gap is let go.
+    Where the account keeps no `slack.user_token`, nothing is read and nothing said, since what is gathered says it already.
+  - **The runner's line** says a pass in counts, which add up over a sweep: `the slack wake source read what was written in the last 3 hours, after nothing listened for a while: 14 conversations and 3 threads, 2 wakes raised`.
+    After it, where there is any: what was not read, past the bounds or refused, by the messenger's own word (`; not read: 3 past what one sweep reads, 1 it refused (missing_scope)`); how many places held more than a sweep reads of one;
+    and what the next pass takes up (`; it reads again in 5 minutes: 2 places it was not answered for, 1 wake not raised yet`).
+    After the last pass it says what was never read (`2 the messenger did not answer for`) and how many places got no wake (`; 1 place said to the agent got no wake`).
+    A pass that could not ask whose the token is says `the slack wake source could not read what was written while nothing listened (no_answer): it reads again in 5 minutes`.
     None of it is said to the agent, and nothing is kept of a refusal: a conversation refused to the token is said by [what is gathered](slack-gathering.md) once something is noted there.
   - **What it does not find.**
     A reply in a thread whose first message is older than the gap, where the account does not follow the thread and, in a direct conversation, no wake brought the agent from it: no list names such a thread, and it reaches the agent with the next message there.
     Of a conversation with more than two hundred messages since, the earlier ones.
+    What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
+    What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
     What was written in the second or two between a connection the messenger asked to end and the next, and what a connection did not hear that never said it ended, on a machine that did not sleep.

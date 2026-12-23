@@ -607,7 +607,10 @@ export interface WakeHost {
   /**
    * What the source keeps from one run of its own to the next, under names of its own, and from
    * one runner to the one started after it where the machine keeps it (ADR-0166): the ids and
-   * the moments of what it brought the agent. Never a secret, and never a word of a message.
+   * the moments of what it brought the agent, of what waits to be handed over gathered
+   * (ADR-0216), and of its own listening, which it writes about once a minute while a
+   * connection stands (ADR-0325). Never a secret, and never a word of a message. One map for
+   * every run of a source in one runner.
    */
   readonly kept: Map<string, string>;
   /**

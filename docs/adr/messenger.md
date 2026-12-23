@@ -64,7 +64,8 @@ Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources";
 ## ADR-0325: What was written at a messenger while nothing listened is brought once its source listens again
 
 A wake source keeps the moment it last knew itself to listen, and once a connection stands a while after it, reads what was written since in the places it can list and hands each message to the rules an event of it meets.
-One wake is raised a place, for the latest message said to the account there, with a line that says how long ago it was written and that nothing listened then: the earlier ones are carried as what was said before it, and what would have woken nobody is gathered.
+One wake is raised a place, for the latest that would have woken the account, with a line that says how long ago it was written and that nothing listened then: the earlier ones are carried as what was said before it, marked where said to it too, and what would have woken nobody is gathered.
+What a read left is taken up again, a few times.
 Where a messenger itself sends again what a connection missed, as Discord does on a connection taken up again, nothing is read.
 Why: a messenger sends nothing again that no connection heard, so a direct message written while a runner was down waited until its writer wrote once more; an agent cut at work is brought back the moment its runner is up (ADR-0321), and whoever wrote to it meanwhile is owed as much.
 Rejected: a wake for every message missed, a turn each for what one read of the place says; leaving it to the next message there, which may never come; counting these wakes among what a source lets wait, which raises them with nothing read;

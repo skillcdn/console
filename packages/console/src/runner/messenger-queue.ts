@@ -90,6 +90,13 @@ export interface Gathering {
   gather(reading: AbortSignal): Promise<void>;
   /** Says how the gathering stands: each time the clock looks, and once it gathered. */
   tell(): Promise<void>;
+  /**
+   * Whether the hand-over is held for now, by something else that reads the same messenger
+   * within one limit on requests: a read of what was written while nothing listened, say
+   * (`GapWatch.reads`). The interval is counted on from the look that hands over, not from
+   * one that was held. Whoever holds bounds for how long.
+   */
+  holds?(): boolean;
 }
 
 /**
@@ -99,8 +106,9 @@ export interface Gathering {
  * or not anything is handed over, so that what is written next waits for the one after and is
  * never a wake of its own; a source that listens for the first time hands nothing over until an
  * interval has passed, and a moment kept that is still to come, of a clock set back say, is
- * counted from now. One gathering at a time. A host that says no moment (`now`) gathers
- * nothing. `end` stops the looking, and answers once the look under way is over.
+ * counted from now. One gathering at a time, and none while the source holds it (`holds`). A
+ * host that says no moment (`now`) gathers nothing. `end` stops the looking, and answers once
+ * the look under way is over.
  */
 export function gatherClock(
   host: Pick<WakeHost, "now" | "gatherEvery" | "wait" | "log">,
@@ -123,6 +131,10 @@ export function gatherClock(
       return;
     }
     if (at !== undefined && now() - at < gatherEveryOf(host)) {
+      return;
+    }
+    // Held: the next look that is not hands over, and the interval is counted from that one.
+    if (at !== undefined && gathering.holds?.() === true) {
       return;
     }
     // The interval is counted from here whether or not anything is handed over: what is

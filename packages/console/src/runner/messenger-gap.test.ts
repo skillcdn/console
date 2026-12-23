@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
+  GAP_AGAIN_MS,
+  GAP_COOL_MS,
+  GAP_HELD_MS,
   GAP_LEAST_MS,
   GAP_MARGIN_MS,
+  GAP_MARKS,
   GAP_MOST_MS,
+  GAP_PASSES,
+  type GapPass,
   gapKept,
   gapKeptFits,
+  gapMark,
+  gapSince,
   gapWatch,
+  gapWoke,
   KEPT_BEHIND,
   KEPT_LISTENED,
   LISTENED_EVERY_MS,
@@ -29,28 +38,31 @@ const settled = async (): Promise<void> => {
 const T0 = 1_762_800_000_000;
 const DAY = 24 * 60 * 60_000;
 
-/** A source's listening as the test watches it: a clock it moves, what is kept, and each sweep, ended by the test. */
+/**
+ * A source's listening as the test watches it: a clock it moves, what is kept, and each pass of
+ * a read, ended by the test with what it left. One map kept is one runner: a watch made anew
+ * over the same map is the source run again in it, and over a copy, a runner started again.
+ */
 function watched(over: { readonly kept?: Map<string, string>; readonly at?: number } = {}) {
   let now = over.at ?? T0;
   const kept = over.kept ?? new Map<string, string>();
   const log: string[] = [];
-  /** The waits of a minute, each over when the test says a minute passed, or when it is given up. */
-  const minutes: (() => void)[] = [];
+  /** What is waited for, each over when the clock reaches its moment, or when it is given up. */
+  const waits: { readonly due: number; readonly over: () => void }[] = [];
   const sweeps: {
-    readonly since: number;
+    readonly pass: GapPass<string>;
     readonly until: AbortSignal;
-    readonly through: () => void;
+    readonly through: (left?: string) => void;
     readonly fails: (error: Error) => void;
   }[] = [];
-  const watch = gapWatch(
+  const watch = gapWatch<string>(
     {
       now: () => now,
       kept,
       log: (line) => log.push(line),
       wait: (ms, signal) =>
         new Promise<void>((resolve) => {
-          expect(ms).toBe(LISTENED_EVERY_MS);
-          minutes.push(resolve);
+          waits.push({ due: now + ms, over: resolve });
           signal.addEventListener("abort", () => resolve(), { once: true });
         }),
     },
@@ -59,26 +71,55 @@ function watched(over: { readonly kept?: Map<string, string>; readonly at?: numb
       keep: (name, value) => {
         kept.set(name, value);
       },
-      sweep: (since, until) =>
-        new Promise<void>((resolve, reject) => {
-          sweeps.push({ since, until, through: resolve, fails: reject });
+      sweep: (pass, until) =>
+        new Promise<string | undefined>((resolve, reject) => {
+          sweeps.push({ pass, until, through: resolve, fails: reject });
         }),
     },
   );
+  /** Every wait that is over by the clock ends, at once. */
+  const wakes = async (): Promise<void> => {
+    for (const one of waits.filter((wait) => wait.due <= now)) {
+      waits.splice(waits.indexOf(one), 1);
+      one.over();
+    }
+    await settled();
+  };
   return {
     watch,
     kept,
     log,
     sweeps,
-    /** Time passes, and with it every wait of a minute that is over by then. */
+    /** Time passes, each wait over at its own moment. */
     pass: async (ms: number): Promise<void> => {
-      now += ms;
-      if (ms >= LISTENED_EVERY_MS) {
-        for (const over of minutes.splice(0)) {
-          over();
-        }
-      }
+      // What was begun before this moment waits from this moment.
       await settled();
+      const until = now + ms;
+      for (;;) {
+        const next = waits
+          .filter((wait) => wait.due <= until)
+          .sort((one, other) => one.due - other.due)[0];
+        if (next === undefined) {
+          break;
+        }
+        now = Math.max(now, next.due);
+        waits.splice(waits.indexOf(next), 1);
+        next.over();
+        await settled();
+      }
+      now = until;
+      await settled();
+    },
+    /** The machine sleeps: the clock moves and nothing that waits is over yet. */
+    sleeps: (ms: number): void => {
+      now += ms;
+    },
+    /** The machine wakes: what was waited for is over, late. */
+    wakes,
+    /** The machine slept and woke: so long passes at once. */
+    slept: async (ms: number): Promise<void> => {
+      now += ms;
+      await wakes();
     },
   };
 }
@@ -134,28 +175,44 @@ describe("the moment a messenger's source last knew itself to listen", () => {
         },
         sweep: async () => {
           swept += 1;
+          return undefined;
         },
       },
     );
     watch.stands();
+    expect(watch.reads()).toBe(false);
     watch.ended(true);
     await watch.end();
     expect(Object.fromEntries(kept)).toEqual({ [KEPT_LISTENED]: String(T0 - DAY) });
     expect(swept).toBe(0);
   });
 
-  it("says which names are its own, and holds what stands under one to a moment in digits", () => {
-    expect([KEPT_LISTENED, KEPT_BEHIND, "gathered", "listened:C0OPS"].map(gapKept)).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ]);
+  it("says which names are its own, and holds what stands under one to its shape", () => {
+    expect(
+      [
+        KEPT_LISTENED,
+        KEPT_BEHIND,
+        "late:C0OPS:1762800000.000100",
+        "gathered",
+        "listened:C0OPS",
+      ].map(gapKept),
+    ).toEqual([true, true, true, false, false]);
     expect(gapKeptFits(KEPT_LISTENED, String(T0))).toBe(true);
     expect(gapKeptFits(KEPT_BEHIND, "0")).toBe(true);
     for (const hostile of ["", "soon", "1e99", "-1", "1762800000.000100", "9".repeat(16), " 1"]) {
       expect(gapKeptFits(KEPT_LISTENED, hostile)).toBe(false);
       expect(gapKeptFits(KEPT_BEHIND, hostile)).toBe(false);
+    }
+    expect(gapKeptFits("late:C0OPS:1762800000.000100", "woke")).toBe(true);
+    for (const [name, value] of [
+      ["late:C0OPS:1762800000.000100", "said"],
+      ["late:C0OPS:1762800000.000100", ""],
+      ["late:", "woke"],
+      ["late:C0OPS 1", "woke"],
+      ["late:C0OPS\n1", "woke"],
+      [`late:${"1".repeat(81)}`, "woke"],
+    ] as const) {
+      expect(gapKeptFits(name, value)).toBe(false);
     }
     // Another name is none of this part's to say.
     expect(gapKeptFits("gathered", String(T0))).toBeUndefined();
@@ -177,8 +234,11 @@ describe("a gap in a messenger's source's listening", () => {
     const gap = since({ [KEPT_LISTENED]: String(T0 - GAP_LEAST_MS) });
     gap.watch.stands();
     await settled();
-    // Read from a minute before its beginning: the machine's clock is not the messenger's.
-    expect(gap.sweeps.map((one) => one.since)).toEqual([T0 - GAP_LEAST_MS - GAP_MARGIN_MS]);
+    // Read from a minute before its beginning: the machine's clock is not the messenger's. And
+    // for the connection that stood at this moment: what is written from here on is its own.
+    expect(gap.sweeps.map((one) => one.pass)).toEqual([
+      { since: T0 - GAP_LEAST_MS - GAP_MARGIN_MS, stood: T0, left: undefined, last: false },
+    ]);
     expect(gap.kept.get(KEPT_BEHIND)).toBe(String(T0 - GAP_LEAST_MS));
     expect(gap.kept.get(KEPT_LISTENED)).toBe(String(T0));
   });
@@ -187,11 +247,13 @@ describe("a gap in a messenger's source's listening", () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - 30 * DAY) });
     at.watch.stands();
     await settled();
-    expect(at.sweeps.map((one) => one.since)).toEqual([T0 - GAP_MOST_MS]);
+    expect(at.sweeps.map((one) => one.pass.since)).toEqual([T0 - GAP_MOST_MS]);
     expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - 30 * DAY));
+    expect(gapSince(at.kept, T0)).toBe(T0 - GAP_MOST_MS);
+    expect(gapSince(new Map(), T0)).toBeUndefined();
   });
 
-  it("keeps its beginning until the sweep is through, and lets it go then", async () => {
+  it("keeps its beginning until the read is through, and lets it go then", async () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     at.watch.stands();
     await settled();
@@ -199,34 +261,145 @@ describe("a gap in a messenger's source's listening", () => {
     at.sweeps[0]?.through();
     await settled();
     expect(at.kept.has(KEPT_BEHIND)).toBe(false);
-    // Through, and nothing is swept again where the next connection stands at once.
+    // Through, and nothing is read again where the next connection stands at once.
     at.watch.ended(true);
     at.watch.stands();
     await settled();
     expect(at.sweeps).toHaveLength(1);
   });
 
-  it("leaves the beginning kept where the source's end cut the sweep short, and the next goes on from it", async () => {
+  it("is read after a connection that broke, however soon the next stands, and not after one ended in order", async () => {
+    const broke = watched();
+    broke.watch.stands();
+    await broke.pass(LISTENED_EVERY_MS + 5000);
+    broke.watch.ended(false);
+    await broke.pass(2000);
+    broke.watch.stands();
+    await settled();
+    // Seven seconds after the moment kept: nothing says for how many of them it heard nothing.
+    expect(broke.kept.get(KEPT_BEHIND)).toBe(String(T0 + LISTENED_EVERY_MS));
+    expect(broke.sweeps.map((one) => one.pass.since)).toEqual([T0]);
+    broke.sweeps[0]?.through();
+    await settled();
+    // The next, ended in order and back within ten seconds, reads nothing.
+    broke.watch.ended(true);
+    await broke.pass(GAP_LEAST_MS - 1);
+    broke.watch.stands();
+    await settled();
+    expect(broke.sweeps).toHaveLength(1);
+    expect(broke.kept.has(KEPT_BEHIND)).toBe(false);
+  });
+
+  it("is read after a connection that broke as the source's run ended with it, by the run after", async () => {
+    const first = watched();
+    first.watch.stands();
+    await first.pass(3000);
+    first.watch.ended(false);
+    await first.watch.end();
+    const next = watched({ kept: first.kept, at: T0 + 8000 });
+    next.watch.stands();
+    await settled();
+    expect(next.sweeps.map((one) => one.pass.since)).toEqual([T0 - GAP_MARGIN_MS]);
+    // A runner started again knows of no break: under ten seconds, it reads nothing.
+    const started = watched({ kept: new Map([[KEPT_LISTENED, String(T0)]]), at: T0 + 8000 });
+    started.watch.stands();
+    await settled();
+    expect(started.sweeps).toEqual([]);
+  });
+
+  it("is taken up again where a pass left something: five minutes on, from what was left, and let go once a pass leaves nothing", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    at.sweeps[0]?.through("two conversations");
+    await at.pass(GAP_AGAIN_MS - 1);
+    expect(at.sweeps).toHaveLength(1);
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
+    await at.pass(1);
+    expect(at.sweeps.map((one) => one.pass)).toEqual([
+      { since: T0 - DAY - GAP_MARGIN_MS, stood: T0, left: undefined, last: false },
+      { since: T0 - DAY - GAP_MARGIN_MS, stood: T0, left: "two conversations", last: false },
+    ]);
+    at.sweeps[1]?.through();
+    await at.pass(GAP_AGAIN_MS);
+    expect(at.sweeps).toHaveLength(2);
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    // The connection stood all the while, and kept its moment by the minute.
+    expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0 + 2 * GAP_AGAIN_MS));
+  });
+
+  it("takes so many passes at the most, says of the last that it is, and lets the gap go after it whatever is left", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    for (let pass = 0; pass < GAP_PASSES; pass += 1) {
+      expect(at.sweeps).toHaveLength(pass + 1);
+      expect(at.sweeps[pass]?.pass.last).toBe(pass === GAP_PASSES - 1);
+      expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
+      at.sweeps[pass]?.through(`left by pass ${pass + 1}`);
+      await at.pass(GAP_AGAIN_MS);
+    }
+    expect(at.sweeps.map((one) => one.pass.left)).toEqual([
+      undefined,
+      "left by pass 1",
+      "left by pass 2",
+      "left by pass 3",
+    ]);
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    await at.pass(DAY);
+    expect(at.sweeps).toHaveLength(GAP_PASSES);
+  });
+
+  it("leaves the beginning kept where the source's end cut a pass short: the source's next run goes on from what it left, and a runner started again reads anew", async () => {
     const cut = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     cut.watch.stands();
     await settled();
     const ending = cut.watch.end();
     expect(cut.sweeps[0]?.until.aborted).toBe(true);
-    cut.sweeps[0]?.through();
+    cut.sweeps[0]?.through("stopped at the third conversation");
     await ending;
     expect(cut.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
 
-    // The runner started again a moment on: no gap by itself, and swept from the same moment.
+    // The source run again a moment on: no gap by itself, and read on from where it stopped.
     const again = watched({ kept: cut.kept, at: T0 + 2000 });
     again.watch.stands();
     await settled();
-    expect(again.sweeps.map((one) => one.since)).toEqual([T0 - DAY - GAP_MARGIN_MS]);
-    again.sweeps[0]?.through();
+    expect(again.sweeps.map((one) => one.pass)).toEqual([
+      {
+        since: T0 - DAY - GAP_MARGIN_MS,
+        stood: T0 + 2000,
+        left: "stopped at the third conversation",
+        last: false,
+      },
+    ]);
+    // A pass cut short counted for none: as many still follow as a read takes.
+    for (let pass = 0; pass < GAP_PASSES - 1; pass += 1) {
+      again.sweeps[pass]?.through("still one");
+      await again.pass(GAP_AGAIN_MS);
+    }
+    expect(again.sweeps.map((one) => one.pass.last)).toEqual([false, false, false, true]);
+    again.sweeps[3]?.through("still one");
     await settled();
     expect(again.kept.has(KEPT_BEHIND)).toBe(false);
+    await again.watch.end();
+
+    // A runner started again in the middle: nothing is held of where a read stopped.
+    const started = watched({
+      kept: new Map([
+        [KEPT_LISTENED, String(T0)],
+        [KEPT_BEHIND, String(T0 - DAY)],
+      ]),
+      at: T0 + 2000,
+    });
+    started.watch.stands();
+    await settled();
+    expect(started.sweeps.map((one) => one.pass.left)).toEqual([undefined]);
+    started.sweeps[0]?.through();
+    await settled();
+    expect(started.kept.has(KEPT_BEHIND)).toBe(false);
   });
 
-  it("keeps the earlier beginning at a second gap while a sweep runs, and sweeps again from it, one sweep at a time", async () => {
+  it("keeps the earlier beginning at a second gap while a read runs, and reads the second from its own once that read is through and ten minutes passed since it began", async () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     at.watch.stands();
     await settled();
@@ -234,23 +407,93 @@ describe("a gap in a messenger's source's listening", () => {
     await at.pass(20_000);
     at.watch.stands();
     await settled();
+    // One read at a time, and a runner started again now would read from the first beginning.
     expect(at.sweeps).toHaveLength(1);
     expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
     at.sweeps[0]?.through();
-    await settled();
-    // What was written in the second gap, where the first sweep had read already, is read again.
-    expect(at.sweeps.map((one) => one.since)).toEqual([
-      T0 - DAY - GAP_MARGIN_MS,
-      T0 - DAY - GAP_MARGIN_MS,
+    await at.pass(GAP_COOL_MS - 20_000 - 1);
+    expect(at.sweeps).toHaveLength(1);
+    // The first gap is read: what is kept is where the second began.
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0));
+    await at.pass(1);
+    // What was written in the second gap, where the first read had read already, is read, for
+    // the connection that stood last.
+    expect(at.sweeps.map((one) => one.pass)).toEqual([
+      { since: T0 - DAY - GAP_MARGIN_MS, stood: T0, left: undefined, last: false },
+      { since: T0 - GAP_MARGIN_MS, stood: T0 + 20_000, left: undefined, last: false },
     ]);
-    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
     at.sweeps[1]?.through();
     await settled();
     expect(at.kept.has(KEPT_BEHIND)).toBe(false);
     await at.watch.end();
   });
 
-  it("sweeps once where a connection is opened anew at once while a sweep runs", async () => {
+  it("waits out what is left of the five minutes where the source's run ended between two passes, and goes on at the connection that stands then", async () => {
+    const first = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    first.watch.stands();
+    await settled();
+    first.sweeps[0]?.through("one conversation");
+    await first.pass(LISTENED_EVERY_MS);
+    first.watch.ended(false);
+    await first.watch.end();
+    // A connection that breaks and stands every few seconds costs the read no pass of its four.
+    for (const at of [70_000, 80_000, 90_000]) {
+      const flapping = watched({ kept: first.kept, at: T0 + at });
+      flapping.watch.stands();
+      await settled();
+      expect(flapping.sweeps).toEqual([]);
+      flapping.watch.ended(false);
+      await flapping.watch.end();
+    }
+    const next = watched({ kept: first.kept, at: T0 + 100_000 });
+    next.watch.stands();
+    await next.pass(GAP_AGAIN_MS - 100_000 - 1);
+    expect(next.sweeps).toEqual([]);
+    await next.pass(1);
+    expect(next.sweeps.map((one) => one.pass)).toEqual([
+      {
+        since: T0 - DAY - GAP_MARGIN_MS,
+        stood: T0 + 100_000,
+        left: "one conversation",
+        last: false,
+      },
+    ]);
+    next.sweeps[0]?.through();
+    await next.watch.end();
+  });
+
+  it("begins one read at most every ten minutes, whatever is found meanwhile, and reads it all then", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    at.sweeps[0]?.through();
+    await settled();
+    // A connection that breaks and stands every minute.
+    for (let minute = 1; minute <= 9; minute += 1) {
+      at.watch.ended(false);
+      await at.pass(LISTENED_EVERY_MS);
+      at.watch.stands();
+      await settled();
+      expect(at.sweeps).toHaveLength(1);
+    }
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0));
+    await at.pass(LISTENED_EVERY_MS);
+    expect(at.sweeps.map((one) => one.pass)).toEqual([
+      { since: T0 - DAY - GAP_MARGIN_MS, stood: T0, left: undefined, last: false },
+      {
+        since: T0 - GAP_MARGIN_MS,
+        stood: T0 + 9 * LISTENED_EVERY_MS,
+        left: undefined,
+        last: false,
+      },
+    ]);
+    at.sweeps[1]?.through();
+    await settled();
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    await at.watch.end();
+  });
+
+  it("reads once where a connection is opened anew at once while a read runs", async () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     at.watch.stands();
     await settled();
@@ -259,7 +502,7 @@ describe("a gap in a messenger's source's listening", () => {
     at.watch.stands();
     await settled();
     at.sweeps[0]?.through();
-    await settled();
+    await at.pass(DAY);
     expect(at.sweeps).toHaveLength(1);
     expect(at.kept.has(KEPT_BEHIND)).toBe(false);
   });
@@ -275,10 +518,35 @@ describe("a gap in a messenger's source's listening", () => {
     hostile.watch.stands();
     await settled();
     expect(hostile.sweeps).toEqual([]);
-    expect(hostile.kept.get(KEPT_LISTENED)).toBe(String(T0));
+    expect(Object.fromEntries(hostile.kept)).toEqual({ [KEPT_LISTENED]: String(T0) });
+
+    // A beginning kept that is still to come: nothing was written between it and now.
+    const later = since({
+      [KEPT_LISTENED]: String(T0 - 1000),
+      [KEPT_BEHIND]: String(T0 + 30 * DAY),
+      "late:C0OPS:1762800000.000100": "woke",
+    });
+    later.watch.stands();
+    await settled();
+    expect(later.sweeps).toEqual([]);
+    expect(Object.fromEntries(later.kept)).toEqual({ [KEPT_LISTENED]: String(T0) });
+
+    // One of the beginning of time is read from seven days back, as any long gap is.
+    const epoch = since({ [KEPT_LISTENED]: String(T0 - 1000), [KEPT_BEHIND]: "0" });
+    epoch.watch.stands();
+    await settled();
+    expect(epoch.sweeps.map((one) => one.pass.since)).toEqual([T0 - GAP_MOST_MS]);
   });
 
-  it("is none where the messenger itself sends again what was written since the connection before, and a sweep that was not through is still taken up", async () => {
+  it("lets go of marks that stand with no gap being read, whatever file they came from", () => {
+    const stray = since({
+      [KEPT_LISTENED]: String(T0 - 1000),
+      "late:C0OPS:1762800000.000100": "woke",
+    });
+    expect(Object.fromEntries(stray.kept)).toEqual({ [KEPT_LISTENED]: String(T0 - 1000) });
+  });
+
+  it("is none where the messenger itself sends again what was written since the connection before, and a read that was not through is still taken up", async () => {
     const caught = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     caught.watch.stands(true);
     await settled();
@@ -291,20 +559,74 @@ describe("a gap in a messenger's source's listening", () => {
     });
     behind.watch.stands(true);
     await settled();
-    expect(behind.sweeps.map((one) => one.since)).toEqual([T0 - 2 * DAY - GAP_MARGIN_MS]);
+    expect(behind.sweeps.map((one) => one.pass.since)).toEqual([T0 - 2 * DAY - GAP_MARGIN_MS]);
     expect(behind.kept.get(KEPT_BEHIND)).toBe(String(T0 - 2 * DAY));
   });
 
-  it("says in a line that a sweep failed, and does not take it up again", async () => {
+  it("says in a line that a read failed, and does not take it up again", async () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     at.watch.stands();
     await settled();
     at.sweeps[0]?.fails(new TypeError("xoxp-not-a-real-token refused"));
-    await settled();
+    await at.pass(DAY);
     expect(at.log).toEqual([
       "what was written at slack while nothing listened was not read through (TypeError)",
     ]);
     expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    expect(at.sweeps).toHaveLength(1);
+  });
+});
+
+describe("whether a read of a gap is under way, for whoever reads the same messenger for what can wait", () => {
+  it("says so from before the first connection stands, where the moment kept is a gap ago, until the pass is over", async () => {
+    const at = watched({ kept: new Map([[KEPT_LISTENED, String(T0 - DAY)]]) });
+    expect(at.watch.reads()).toBe(true);
+    at.watch.stands();
+    await settled();
+    expect(at.watch.reads()).toBe(true);
+    at.sweeps[0]?.through("one conversation");
+    await settled();
+    // Between two passes nothing is asked of the messenger.
+    expect(at.watch.reads()).toBe(false);
+    await at.pass(GAP_AGAIN_MS);
+    expect(at.watch.reads()).toBe(true);
+    at.sweeps[1]?.through();
+    await settled();
+    expect(at.watch.reads()).toBe(false);
+  });
+
+  it("says so of a read kept from before, and of none where nothing is a gap ago", async () => {
+    const behind = watched({
+      kept: new Map([
+        [KEPT_LISTENED, String(T0 - 1000)],
+        [KEPT_BEHIND, String(T0 - DAY)],
+      ]),
+    });
+    expect(behind.watch.reads()).toBe(true);
+
+    const near = watched({ kept: new Map([[KEPT_LISTENED, String(T0 - 1000)]]) });
+    expect(near.watch.reads()).toBe(false);
+    near.watch.stands();
+    await settled();
+    expect(near.watch.reads()).toBe(false);
+
+    const first = watched();
+    expect(first.watch.reads()).toBe(false);
+  });
+
+  it("holds nobody for longer than a quarter of an hour: neither for a connection that does not stand nor for a pass that does not end", async () => {
+    const down = watched({ kept: new Map([[KEPT_LISTENED, String(T0 - DAY)]]) });
+    await down.pass(GAP_HELD_MS - 1);
+    expect(down.watch.reads()).toBe(true);
+    await down.pass(1);
+    expect(down.watch.reads()).toBe(false);
+
+    const long = watched({ kept: new Map([[KEPT_LISTENED, String(T0 - DAY)]]) });
+    long.watch.stands();
+    await long.pass(GAP_HELD_MS - 1);
+    expect(long.watch.reads()).toBe(true);
+    await long.pass(1);
+    expect(long.watch.reads()).toBe(false);
   });
 });
 
@@ -316,7 +638,7 @@ describe("a minute that comes late, of a machine that slept", () => {
     at.watch.stands();
     await at.pass(LISTENED_EVERY_MS);
     // Three hours pass at once: the wait of a minute is over only as the machine wakes.
-    await at.pass(3 * HOUR);
+    await at.slept(3 * HOUR);
     expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0 + LISTENED_EVERY_MS));
     await at.pass(LISTENED_EVERY_MS);
     expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0 + LISTENED_EVERY_MS));
@@ -329,7 +651,33 @@ describe("a minute that comes late, of a machine that slept", () => {
     at.watch.stands();
     await settled();
     expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 + LISTENED_EVERY_MS));
-    expect(at.sweeps.map((one) => one.since)).toEqual([T0 + LISTENED_EVERY_MS - GAP_MARGIN_MS]);
+    expect(at.sweeps.map((one) => one.pass.since)).toEqual([
+      T0 + LISTENED_EVERY_MS - GAP_MARGIN_MS,
+    ]);
+  });
+
+  it("keeps no moment as a connection ends in order after a sleep, before the minute came due", async () => {
+    const at = watched();
+    at.watch.stands();
+    await at.pass(LISTENED_EVERY_MS + 20_000);
+    // The machine wakes to a connection the messenger closes in so many words, and the wait of
+    // a minute has not come round yet.
+    at.sleeps(3 * HOUR);
+    at.watch.ended(true);
+    await at.wakes();
+    expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0 + LISTENED_EVERY_MS));
+    await at.pass(2000);
+    at.watch.stands();
+    await settled();
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 + LISTENED_EVERY_MS));
+    expect(at.sweeps.map((one) => one.pass.since)).toEqual([T0]);
+
+    // No sleep, and the same end keeps the moment: up to a minute and ten seconds after the last.
+    const awake = watched();
+    awake.watch.stands();
+    awake.sleeps(LISTENED_EVERY_MS + GAP_LEAST_MS - 1);
+    awake.watch.ended(true);
+    expect(awake.kept.get(KEPT_LISTENED)).toBe(String(T0 + LISTENED_EVERY_MS + GAP_LEAST_MS - 1));
   });
 
   it("finds the gap on the same connection where the messenger says a word on it after all, and keeps the moment again", async () => {
@@ -339,11 +687,11 @@ describe("a minute that comes late, of a machine that slept", () => {
     await at.pass(30_000);
     at.watch.stands();
     expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0));
-    await at.pass(3 * HOUR);
+    await at.slept(3 * HOUR);
     at.watch.stands();
     await settled();
     expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0));
-    expect(at.sweeps.map((one) => one.since)).toEqual([T0 - GAP_MARGIN_MS]);
+    expect(at.sweeps.map((one) => one.pass.since)).toEqual([T0 - GAP_MARGIN_MS]);
     expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0 + 30_000 + 3 * HOUR));
     await at.pass(LISTENED_EVERY_MS);
     expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0 + 30_000 + 3 * HOUR + LISTENED_EVERY_MS));
@@ -352,14 +700,67 @@ describe("a minute that comes late, of a machine that slept", () => {
   it("takes a minute that comes less than ten seconds late for none", async () => {
     const at = watched();
     at.watch.stands();
-    await at.pass(LISTENED_EVERY_MS + GAP_LEAST_MS - 1);
+    await at.slept(LISTENED_EVERY_MS + GAP_LEAST_MS - 1);
     expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0 + LISTENED_EVERY_MS + GAP_LEAST_MS - 1));
-    await at.pass(LISTENED_EVERY_MS + GAP_LEAST_MS);
+    await at.slept(LISTENED_EVERY_MS + GAP_LEAST_MS);
     expect(at.kept.get(KEPT_LISTENED)).toBe(String(T0 + LISTENED_EVERY_MS + GAP_LEAST_MS - 1));
   });
 });
 
-describe("the one wake a place of what a sweep read", () => {
+describe("the marks of what woke while a gap is read", () => {
+  it("are kept only while a gap is read, and let go with it", async () => {
+    const none = new Map<string, string>([[KEPT_LISTENED, String(T0)]]);
+    gapMark(none, "C0OPS:1762800000.000100");
+    expect(gapWoke(none, "C0OPS:1762800000.000100")).toBe(false);
+    expect([...none.keys()]).toEqual([KEPT_LISTENED]);
+
+    const at = watched({ kept: new Map([[KEPT_LISTENED, String(T0 - DAY)]]) });
+    at.watch.stands();
+    await settled();
+    gapMark(at.kept, "C0OPS:1762800000.000100");
+    gapMark(at.kept, "D0DIRECT:1762800000.000200");
+    expect(gapWoke(at.kept, "C0OPS:1762800000.000100")).toBe(true);
+    expect(gapWoke(at.kept, "C0OPS:1762800000.000300")).toBe(false);
+    // A pass that leaves something keeps them for the next.
+    at.sweeps[0]?.through("one conversation");
+    await at.pass(GAP_AGAIN_MS);
+    expect(gapWoke(at.kept, "D0DIRECT:1762800000.000200")).toBe(true);
+    at.sweeps[1]?.through();
+    await settled();
+    expect(Object.fromEntries(at.kept)).toEqual({
+      [KEPT_LISTENED]: String(T0 + GAP_AGAIN_MS),
+    });
+  });
+
+  it("are the latest two hundred, whatever else is kept, and of an id held to a shape", () => {
+    const kept = new Map<string, string>([
+      [KEPT_BEHIND, String(T0 - DAY)],
+      ["carried:C0OPS:1", "woke"],
+    ]);
+    for (let at = 0; at < GAP_MARKS + 5; at += 1) {
+      gapMark(kept, `C0OPS:${at}`);
+    }
+    expect([...kept.keys()].filter((name) => name.startsWith("late:"))).toHaveLength(GAP_MARKS);
+    expect(gapWoke(kept, "C0OPS:4")).toBe(false);
+    expect(gapWoke(kept, "C0OPS:5")).toBe(true);
+    // Marked again, a message is among the latest again: the next one lets go of another.
+    gapMark(kept, "C0OPS:5");
+    gapMark(kept, "C0OPS:new");
+    expect([...kept.keys()].filter((name) => name.startsWith("late:"))).toHaveLength(GAP_MARKS);
+    expect(gapWoke(kept, "C0OPS:5")).toBe(true);
+    expect(gapWoke(kept, "C0OPS:6")).toBe(false);
+    expect(gapWoke(kept, `C0OPS:${GAP_MARKS + 4}`)).toBe(true);
+    expect(kept.get("carried:C0OPS:1")).toBe("woke");
+    const before = kept.size;
+    for (const hostile of ["", "C0OPS 1", "C0OPS\n1", "../x", "1".repeat(81)]) {
+      gapMark(kept, hostile);
+      expect(gapWoke(kept, hostile)).toBe(false);
+    }
+    expect(kept.size).toBe(before);
+  });
+});
+
+describe("the one wake a place of what a read of a gap read", () => {
   const before = (one: string, other: string): boolean => Number(one) < Number(other);
 
   it("is the latest said to the agent in each place, the places in the order they were first said in", () => {
@@ -368,7 +769,24 @@ describe("the one wake a place of what a sweep read", () => {
     places.said("dev", "11", "only in dev");
     places.said("ops", "30", "latest in ops");
     places.said("ops", "20", "between in ops");
-    expect(places.latest()).toEqual(["latest in ops", "only in dev"]);
+    expect(places.places()).toEqual(["ops", "dev"]);
+    expect(places.places().map((place) => places.of(place))).toEqual([
+      "latest in ops",
+      "only in dev",
+    ]);
+    expect(places.of("elsewhere")).toBeUndefined();
+  });
+
+  it("is the latest that would have woken at once, whatever was written after it that would only have waited", () => {
+    const places = saidLatest<string>(before);
+    places.said("ops", "10", "a mention", false);
+    places.said("ops", "20", "a reply to others", true);
+    places.said("ops", "30", "another to others", true);
+    expect(places.of("ops")).toBe("a mention");
+    // Where every one of them would only have waited, the latest of those.
+    places.said("dev", "10", "a reply to others", true);
+    places.said("dev", "20", "the latest to others", true);
+    expect(places.of("dev")).toBe("the latest to others");
   });
 
   it("raises nothing where the account itself wrote there after it, and still where it wrote before", () => {
@@ -380,20 +798,29 @@ describe("the one wake a place of what a sweep read", () => {
     places.said("dev", "10", "asked in dev");
     places.own("dev", "5");
     places.own("elsewhere", "99");
-    expect(places.latest()).toEqual(["asked in dev"]);
+    expect(places.places().map((place) => places.of(place))).toEqual([undefined, "asked in dev"]);
   });
 
-  it("says nothing of a sweep that read nothing said to the agent", () => {
+  it("is what waited where the account answered what was said to it and others wrote on", () => {
+    const places = saidLatest<string>(before);
+    places.said("ops", "10", "a mention", false);
+    places.own("ops", "15");
+    places.said("ops", "20", "a reply to others", true);
+    expect(places.of("ops")).toBe("a reply to others");
+  });
+
+  it("says nothing of a read that read nothing said to the agent", () => {
     const places = saidLatest<string>(before);
     places.own("ops", "20");
-    expect(places.latest()).toEqual([]);
+    expect(places.places()).toEqual([]);
+    expect(places.of("ops")).toBeUndefined();
   });
 });
 
-describe("the turn of a sweep's wake among the wakes", () => {
+describe("the turn of a late wake among the wakes", () => {
   const quiet = { log: (): void => undefined };
 
-  it("raises it behind what was heard before it, and answers once it was raised", async () => {
+  it("raises it behind what was heard before it, and answers once it was raised that it was", async () => {
     const order: string[] = [];
     const queue = wakeQueue({});
     let first = (): void => undefined;
@@ -403,23 +830,39 @@ describe("the turn of a sweep's wake among the wakes", () => {
       });
       order.push("heard before");
     }, false);
-    let over = false;
+    let over: boolean | undefined;
     const raised = raisedInTurn(
       quiet,
       queue,
       new AbortController().signal,
       async (reading) => {
-        order.push(reading.aborted ? "of the sweep, nothing read" : "of the sweep");
+        order.push(reading.aborted ? "of the read, nothing read" : "of the read");
+        return true;
       },
       () => false,
-    ).then(() => {
-      over = true;
+    ).then((taken) => {
+      over = taken;
     });
     await settled();
-    expect(over).toBe(false);
+    expect(over).toBeUndefined();
     first();
     await raised;
-    expect(order).toEqual(["heard before", "of the sweep"]);
+    expect(over).toBe(true);
+    expect(order).toEqual(["heard before", "of the read"]);
+    await queue.end();
+  });
+
+  it("answers that it was not raised where whoever raises says so", async () => {
+    const queue = wakeQueue({});
+    expect(
+      await raisedInTurn(
+        quiet,
+        queue,
+        new AbortController().signal,
+        async () => false,
+        () => false,
+      ),
+    ).toBe(false);
     await queue.end();
   });
 
@@ -439,7 +882,8 @@ describe("the turn of a sweep's wake among the wakes", () => {
       queue,
       new AbortController().signal,
       async (reading) => {
-        read.push(`sweep ${how(reading)}`);
+        read.push(`late ${how(reading)}`);
+        return true;
       },
       () => false,
     );
@@ -457,7 +901,7 @@ describe("the turn of a sweep's wake among the wakes", () => {
     await queue.end();
     expect(read).toEqual([
       "first read",
-      "sweep read",
+      "late read",
       ...Array.from({ length: MAX_WAITING }, () => "event read"),
     ]);
   });
@@ -481,6 +925,7 @@ describe("the turn of a sweep's wake among the wakes", () => {
       control.signal,
       async () => {
         shown.push("raised");
+        return true;
       },
       () => true,
     );
@@ -490,6 +935,7 @@ describe("the turn of a sweep's wake among the wakes", () => {
       control.signal,
       async () => {
         shown.push("raised, not shown");
+        return true;
       },
       () => false,
     );
@@ -497,7 +943,7 @@ describe("the turn of a sweep's wake among the wakes", () => {
     await queue.end();
   });
 
-  it("raises nothing where the sweep ended, or the source did, before its turn", async () => {
+  it("raises nothing where the pass ended, or the source did, before its turn, and answers that", async () => {
     const raised: string[] = [];
     const shown: string[] = [];
     const host = {
@@ -522,44 +968,48 @@ describe("the turn of a sweep's wake among the wakes", () => {
       queue,
       control.signal,
       async () => {
-        raised.push("after the sweep ended");
+        raised.push("after the pass ended");
+        return true;
       },
       () => true,
     );
     control.abort("stopped");
-    // Answered at once: a sweep that ended waits for no turn.
-    await cut;
+    // Answered at once: a pass that ended waits for no turn.
+    expect(await cut).toBe(false);
     const ended = raisedInTurn(
       host,
       queue,
       new AbortController().signal,
       async () => {
         raised.push("after the source ended");
+        return true;
       },
       () => true,
     );
     const ending = queue.end();
     first();
     await ending;
-    await ended;
+    expect(await ended).toBe(false);
     expect(raised).toEqual([]);
     expect(shown).toEqual([]);
   });
 
-  it("says in a line that a wake failed, and the wakes behind it are raised still", async () => {
+  it("says in a line that a wake failed, answers that it was not raised, and the wakes behind it are raised still", async () => {
     const log: string[] = [];
     const raised: string[] = [];
     const queue = wakeQueue({});
     const control = new AbortController();
-    await raisedInTurn(
-      { log: (line) => log.push(line) },
-      queue,
-      control.signal,
-      async () => {
-        throw new RangeError("xoxp-hunter2");
-      },
-      () => false,
-    );
+    expect(
+      await raisedInTurn(
+        { log: (line) => log.push(line) },
+        queue,
+        control.signal,
+        async () => {
+          throw new RangeError("xoxp-hunter2");
+        },
+        () => false,
+      ),
+    ).toBe(false);
     queue.hear(async () => {
       raised.push("behind it");
     }, false);
@@ -571,7 +1021,7 @@ describe("the turn of a sweep's wake among the wakes", () => {
   });
 });
 
-describe("the line a wake of a sweep carries", () => {
+describe("the line a late wake carries", () => {
   it("says how long ago the message was written, and that it comes late", () => {
     expect(lateLine(3 * 3600, "Slack")).toBe(
       "Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you",

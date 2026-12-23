@@ -44,3 +44,5 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   - **A restart loses nothing that was noted.**
     The notes and the moment of the last hand-over are among what the source keeps from one runner to the next, so a runner started after the interval passed hands over within a minute.
     What was written while nothing listened is read once the source listens again ([ADR-0325](../../adr/messenger.md), [What was written at Slack while nothing listened](slack.md#what-was-written-at-slack-while-nothing-listened)): what wakes nobody of it is noted by its conversation as an event of it is, and handed over at the interval.
+    While a pass of that read is under way, or about to begin at a runner's start, nothing is handed over, fifteen minutes at the most: the two read with one token against one limit on requests.
+    The look after the pass hands over, and the interval is counted from that look.
