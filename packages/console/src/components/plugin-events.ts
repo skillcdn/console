@@ -75,9 +75,15 @@ export class PluginEventsReader {
         readonly after: number;
         readonly items: readonly RestPluginEvent[];
         readonly more?: boolean;
+        readonly newest?: number;
         readonly behind?: boolean | undefined;
       }) => {
-        after = page.after;
+        // Numbers that ended before the last one seen are of a database put back from a copy,
+        // which gives them again: gone on from where they stand.
+        after =
+          page.newest === undefined || page.behind === true
+            ? page.after
+            : Math.min(page.after, page.newest);
         for (const event of page.items) {
           after = Math.max(after, event.id);
           for (const hear of this.#listeners) {

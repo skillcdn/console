@@ -48,7 +48,7 @@ const FIRST_PATIENCE_MS = 2000;
 const ASK_AGAIN_MS = 20;
 
 interface Settling {
-  /** The highest settled end this process has seen: sound for good, since what settled stays settled. */
+  /** The highest settled end this process has seen: sound for as long as the database is the same one, since what settled stays settled. */
   end: number | undefined;
   /** The look that answers whoever asks next: begun after the one under way, if one is. */
   next: Promise<void> | undefined;
@@ -114,17 +114,22 @@ async function noWriterUnderWay(database: Database, stream: EventStream): Promis
  * One look: the highest number committed, then the lock. The number is read first, so that
  * every number up to it was given before the lock was had, and the lock is held for no read at
  * all. Where nothing was committed since the last look there is nothing to settle, and no lock
- * is asked for.
+ * is asked for. Where the highest number is below the end this process saw settled, the database
+ * was put back from a copy, or its newest events are gone: that end is none any more, since the
+ * numbers up to it may be given again.
  */
 async function look(database: Database, stream: EventStream, state: Settling): Promise<void> {
   const until = performance.now() + (state.end === undefined ? FIRST_PATIENCE_MS : PATIENCE_MS);
   for (;;) {
     const highest = await highestCommitted(database, stream);
-    if (state.end !== undefined && highest <= state.end) {
+    if (highest === state.end) {
       return;
     }
+    if (state.end !== undefined && highest < state.end) {
+      state.end = undefined;
+    }
     if (await noWriterUnderWay(database, stream)) {
-      state.end = Math.max(state.end ?? 0, highest);
+      state.end = highest;
       state.refusedSince = undefined;
       return;
     }

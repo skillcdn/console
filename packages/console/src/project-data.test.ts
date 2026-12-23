@@ -241,6 +241,7 @@ async function opened(fake = fakeProject()) {
     decisions: [] as string[],
     goals: 0,
     events: [] as number[],
+    kinds: [] as string[],
     /** How many times the feed was begun anew, what lies between unknown. */
     begun: 0,
     loaded: 0,
@@ -263,6 +264,7 @@ async function opened(fake = fakeProject()) {
       },
       events: (items, anew) => {
         shown.events = items.map((event) => event.id);
+        shown.kinds = items.map((event) => event.kind);
         shown.begun += anew ? 1 : 0;
       },
       decisions: (items) => {
@@ -510,6 +512,43 @@ describe("a project the page is on", () => {
     // Once, and nothing of its feed was missed.
     expect(page.since().filter((name) => name === "tasks")).toEqual(["tasks"]);
     expect([page.shown.events, page.shown.begun]).toEqual([[1], 0]);
+  });
+
+  it("goes on from where the console is after its database was put back from a copy", async () => {
+    const fake = withTasks(3);
+    for (let decided = 0; decided < 4; decided += 1) {
+      fake.raise(`Question ${decided}`);
+    }
+    const page = await opened(fake);
+    expect(page.shown.events).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // As the copy has it: the last three never happened, and their numbers are given again.
+    page.so.events.splice(4);
+    page.so.decisions.splice(1);
+    await page.told();
+    expect([page.shown.events, page.shown.begun]).toEqual([[1, 2, 3, 4], 1]);
+    expect(page.shown.decisions).toEqual(["Question 0"]);
+    page.since();
+    // Nothing happens: nothing is asked for what it held of before.
+    await page.stage.pass(KEPT_AGAIN_MS * 2);
+    expect(page.since()).toEqual([]);
+    page.write(2, { title: "Titled anew" }, "task.updated");
+    await page.told();
+    expect(page.shown.events).toEqual([1, 2, 3, 4, 5]);
+    expect(page.shown.tasks).toEqual(["Task 3", "Titled anew", "Task 1"]);
+    expect(page.since()).toEqual(["after 4"]);
+  });
+
+  it("holds what happened under a number, where the numbers of before were given again meanwhile", async () => {
+    const page = await opened(withTasks(3));
+    page.so.events.splice(1);
+    page.happen("task.commented", { taskId: idOf(1001) });
+    page.happen("run.started");
+    page.happen("run.ended");
+    // Read whole by a name, before anything after its number says so.
+    await page.told("categories");
+    expect(page.shown.events).toEqual([1, 2, 3, 4]);
+    const kinds = page.shown.kinds;
+    expect(kinds).toEqual(["task.created", "task.commented", "run.started", "run.ended"]);
   });
 
   it("asks again, at its pace, where the console that answers cannot tell yet what another told of", async () => {

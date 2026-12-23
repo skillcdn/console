@@ -544,7 +544,8 @@ export class LiveFeed {
     const { database, clock } = this.#options;
     const through = await settledEnd(database, "console");
     if (through === undefined || (after !== undefined && through <= after)) {
-      return { items: [], cursor: after };
+      // An end below what was looked at is of a database put back from a copy: gone on from there.
+      return { items: [], cursor: through ?? after };
     }
     if (after === undefined) {
       const since = new Date(clock.now().getTime() - CHANGES_RECENT_MS);

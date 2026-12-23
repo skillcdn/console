@@ -151,6 +151,17 @@ describe("the reader of a plugin's events", () => {
     expect(new Set(page.asks)).toEqual(new Set(["1 after 0", "50 after 2"]));
   });
 
+  it("goes on from where the events stand after the console's database was put back from a copy", async () => {
+    const page = reading(1, 2, 3, 4);
+    page.listen();
+    await settled();
+    page.emitted.splice(2);
+    page.keeper.told(["plugin:hello"]);
+    await page.pass(KEPT_PACE_MS);
+    await page.emits(3);
+    expect(page.heard).toEqual([3]);
+  });
+
   it("asks nothing while the window is out of view, and once it is back", async () => {
     const page = reading(1);
     page.listen();

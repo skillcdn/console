@@ -1,7 +1,13 @@
-import { projectPath, restEventsSchema } from "@skillcdn/console/api";
+import { projectPath, REST_ROUTES, restEventsSchema } from "@skillcdn/console/api";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "./db/client.js";
-import { holdEventOrder, settledEndOrRefused } from "./db/queries/event-order.js";
+import {
+  highestCommitted,
+  holdEventOrder,
+  settledEnd,
+  settledEndOrRefused,
+} from "./db/queries/event-order.js";
 import {
   emitPluginEvent,
   emittedBeyond,
@@ -9,15 +15,19 @@ import {
   newestPluginEventOf,
 } from "./db/queries/plugin-board.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
-import { apiOf, boardOf, workIn } from "./testing/api.js";
+import { apiOf, boardOf, tail, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness } from "./testing/harness.js";
 
-// What is told where several processes serve one board: each knows the feed's settled end
-// (ADR-0125) as far as it saw it.
+// What is told where several processes serve one board, and where the database under them is put
+// back from a copy: each process knows the feed's settled end (ADR-0125) as far as it saw it.
 
 const OPTIONS = { providers: [createFixtureProvider()], admins: ["alice"] };
-const h = boardOf(process.env.TEST_DATABASE_URL, OPTIONS);
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  ...OPTIONS,
+  live: true,
+  feed: { gatherMs: 20, restMs: 50, heartbeatMs: 150, pollMs: 60_000 },
+});
 /** Another process of the deployment: a pool of its own, with what it knows of the feed. */
 let elsewhere: Database;
 let other: Harness;
@@ -128,5 +138,33 @@ describe("a board that several processes serve", () => {
       await end();
     }
     expect(await read("hello", first)).toEqual({ ids: [second], newest: second, behind: false });
+  });
+});
+
+describe("a database put back from a copy under a process that runs", () => {
+  it("is read and told of from where it stands then", async () => {
+    await createTask(alice, { title: "In the copy" });
+    const copied = await highestCommitted(h.database, "console");
+    await createTask(alice, { title: "After the copy was made" });
+    await createTask(alice, { title: "After it too" });
+    const told = tail(await apiOf(h).get(alice, REST_ROUTES.changes));
+    try {
+      const beats = (text: string) => text.split("event: beat").length;
+      const before = await told.until((text) => beats(text) > 1);
+      const handle = drizzleOf(h.database);
+      await handle.execute(sql`delete from events where id > ${copied}`);
+      await handle.execute(
+        sql`select setval(pg_get_serial_sequence('events', 'id')::regclass, ${copied})`,
+      );
+      expect(await settledEnd(h.database, "console")).toBe(copied);
+      const since = await told.until((text) => beats(text) > beats(before) + 2);
+      await createTask(alice, { title: "Since then" });
+      expect((await eventsAfter(h, `after=${copied}`)).items.map((event) => event.id)).toEqual([
+        copied + 1,
+      ]);
+      await told.until((text) => text.slice(since.length).includes("project:web"));
+    } finally {
+      await told.cancel();
+    }
   });
 });

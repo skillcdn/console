@@ -62,6 +62,7 @@ When an agent's runner was last heard from is named by nobody and read with ever
 The project the page is on is kept in pieces ([ADR-0317](../adr/pages.md)): its board, read whole once and from then on by the number of its last event, what happened after it and the tasks that is about;
 the decisions that wait and its goals, each read whole and only where an event may have changed one; and what the project is, with its members, where a name says so.
 A board further behind than a page of events is read whole again, as one is where a category or a member's name changed, which no event of the project says; and once in about half an hour (`KEPT_WHOLE_BEATS`), by each window's own chance, in case that name was lost.
+Over a database put back from a copy, whose numbers are given again, what the console answers takes the place of what the page held.
 An answer the console says is `behind` is asked for again three seconds later.
 A record is replaced by one of a read that began later or of a later moment, so that no late answer stands over what the window's own write was answered with.
 What a page of the project reads by itself, a task's discussion, the archive, a document, it reads again on what happened to that.

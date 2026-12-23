@@ -451,11 +451,17 @@ export function keepProject(
         tasks.some(answer.begun, answer.tasks);
       }
       const last = events.at(-1)?.id ?? 0;
-      const fresh = answer.events.filter((event) => event.id > last);
-      // The newest page of the feed that does not reach back to what is held leaves a gap.
-      const anew = answer.whole && before !== undefined && fresh.length === answer.events.length;
-      if (fresh.length > 0) {
-        events = [...(anew ? [] : events), ...fresh].slice(-FEED_KEEP);
+      const first = answer.events[0]?.id ?? 0;
+      const newest = answer.events.at(-1)?.id ?? 0;
+      // The newest page of the feed that does not reach back to what is held leaves a gap; and
+      // one that ends before it is of a database put back from a copy, whose numbers are given
+      // again: what is held of them never happened.
+      const anew = answer.whole && before !== undefined && (last < first || last > newest);
+      if (answer.whole) {
+        const earlier = anew ? [] : events.filter((event) => event.id < first);
+        events = [...earlier, ...answer.events].slice(-FEED_KEEP);
+      } else if (newest > last) {
+        events = [...events, ...answer.events.filter((event) => event.id > last)].slice(-FEED_KEEP);
       }
       if (answer.whole || answer.tasks.length > 0) {
         showTasks();
