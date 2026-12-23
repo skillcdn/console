@@ -427,8 +427,8 @@ export interface RestDependencies {
   readonly skills: Skills;
   /** The plugins, for the ones the rules name (docs/specs/plugins.md, "The command"). */
   readonly plugins: Plugins;
-  /** Connecting a project's pack with a code at the deployment (ADR-0036); left out where no deployment is reached. */
-  readonly packConnector: PackConnector | undefined;
+  /** Connecting a project's pack with a code at the deployment (ADR-0036). */
+  readonly packConnector: PackConnector;
   /** Seals the pack token a project holds (ADR-0028); left out where nobody signs in, and then no project holds one. */
   readonly secrets: Secrets | undefined;
   readonly clock: Clock;
@@ -4316,14 +4316,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (input instanceof Response) {
       return input;
     }
+    // Where the console has no secret nobody signs in, and no request comes this far.
     if (secrets === undefined) {
-      return c.json(
-        errorBody(
-          "project.pack_token_unsupported",
-          "The console keeps no secret to seal a pack token with: AUTH_SECRET is not set.",
-        ),
-        409,
-      );
+      return signInRequired(c);
     }
     const tried = await skills.read(found.project.skillsAddress, input.token);
     if (
@@ -4400,16 +4395,6 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // and claims the pack token once the person approved there. The deployment's secret is kept
   // sealed while the request stands, the token sealed on the project once claimed, and neither
   // is answered or logged.
-  const connectUnsupported = (c: Context<AppEnv>): Response =>
-    c.json(
-      errorBody(
-        "project.pack_connect_unsupported",
-        packConnector === undefined
-          ? "The console reads packs at no deployment it could connect to."
-          : "The console keeps no secret to seal a pack token with: AUTH_SECRET is not set.",
-      ),
-      409,
-    );
   const connectRefused = (c: Context<AppEnv>, message: string): Response =>
     c.json(errorBody("project.pack_connect_refused", message), 400);
   /**
@@ -4455,8 +4440,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (found instanceof Response) {
       return found;
     }
-    if (packConnector === undefined || secrets === undefined) {
-      return connectUnsupported(c);
+    if (secrets === undefined) {
+      return signInRequired(c);
     }
     const address = skills.addressOf(found.project.skillsAddress);
     if (address === undefined) {
@@ -4511,8 +4496,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (found instanceof Response) {
       return found;
     }
-    if (packConnector === undefined || secrets === undefined) {
-      return connectUnsupported(c);
+    if (secrets === undefined) {
+      return signInRequired(c);
     }
     const row = await readPackConnect(database, { project: found.project.id });
     const body: RestPackConnect =
@@ -4531,8 +4516,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (found instanceof Response) {
       return found;
     }
-    if (packConnector === undefined || secrets === undefined) {
-      return connectUnsupported(c);
+    if (secrets === undefined) {
+      return signInRequired(c);
     }
     const row = await readPackConnect(database, { project: found.project.id });
     if (row === undefined) {
@@ -4623,16 +4608,6 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   };
   const workspaceBody = (found: WorkspaceRecord, settings: WorkspaceSettings): RestWorkspace =>
     restWorkspace(found, settings, skills, tokens?.daysAtMost);
-  const workspaceConnectUnsupported = (c: Context<AppEnv>): Response =>
-    c.json(
-      errorBody(
-        "workspace.pack_connect_unsupported",
-        packConnector === undefined
-          ? "The console reads packs at no deployment it could connect to."
-          : "The console keeps no secret to seal a SkillCDN token with: AUTH_SECRET is not set.",
-      ),
-      409,
-    );
   const workspaceConnectRefused = (c: Context<AppEnv>, message: string): Response =>
     c.json(errorBody("workspace.pack_connect_refused", message), 400);
   const WORKSPACE_PACK_CONNECT = `${REST_ROUTES.workspacePackToken}/connect`;
@@ -4647,13 +4622,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return input;
     }
     if (secrets === undefined) {
-      return c.json(
-        errorBody(
-          "workspace.pack_token_unsupported",
-          "The console keeps no secret to seal a SkillCDN token with: AUTH_SECRET is not set.",
-        ),
-        409,
-      );
+      return signInRequired(c);
     }
     const tried = await skills.read(undefined, input.token);
     if (
@@ -4703,8 +4672,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (caller instanceof Response) {
       return caller;
     }
-    if (packConnector === undefined || secrets === undefined) {
-      return workspaceConnectUnsupported(c);
+    if (secrets === undefined) {
+      return signInRequired(c);
     }
     const address = skills.addressOf(undefined);
     if (address === undefined) {
@@ -4754,8 +4723,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (caller instanceof Response) {
       return caller;
     }
-    if (packConnector === undefined || secrets === undefined) {
-      return workspaceConnectUnsupported(c);
+    if (secrets === undefined) {
+      return signInRequired(c);
     }
     const row = await readPackConnect(database, { workspace: (await workspace()).id });
     const body: RestWorkspacePackConnect =
@@ -4771,8 +4740,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (caller instanceof Response) {
       return caller;
     }
-    if (packConnector === undefined || secrets === undefined) {
-      return workspaceConnectUnsupported(c);
+    if (secrets === undefined) {
+      return signInRequired(c);
     }
     const found = await workspace();
     const holder = { workspace: found.id };

@@ -59,7 +59,6 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
 | 400 | `project.invalid_icon` | The image for the mark is not a PNG, a JPEG, a GIF or a WebP, by its first bytes. |
 | 400 | `file.unreadable_picture` | A file handed in begins as a PNG, a JPEG, a GIF or a WebP and cannot be read to its end: cut short, without its end, or with a part longer than the file or than the frame it lies in. What is written beside its image cannot be taken out, so nothing sent in the request is kept ([ADR-0263](../adr/documents-and-files.md)). The picture saved again is taken. |
 | 400 | `project.pack_connect_refused` | The project names no pack to connect, the pack is on the console's machine, or the deployment refused to begin connecting it, in its own words ([ADR-0036](../adr/pack.md)). |
-| 409 | `project.pack_connect_unsupported` | The console reaches no deployment it could connect a pack at, or keeps no secret to seal a token with. |
 | 404 | `project.no_icon` | The project has no image for its mark. |
 | 400 | `member.invalid_person` | The person to list is not one of the workspace, or is deactivated. |
 | 400 | `listing.unknown_host` | The login to let in names a provider nobody signs in through here. |
@@ -117,10 +116,7 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
 | 409 | `connect.approved` | The connection was approved already; the command claims its token. |
 | 400 | `workspace.pack_token_refused` | The deployment does not serve the organization's pack to the SkillCDN token given, or the console names no address for the organization's skills. |
 | 400 | `workspace.pack_connect_refused` | The console names no address for the organization's skills, the pack is on the console's machine, or the deployment refused to begin connecting, in its words. |
-| 409 | `project.pack_token_unsupported` | The console keeps no secret to seal a pack token with: nobody signs in here (`AUTH_SECRET`). |
 | 429 | `connect.too_many` | As many agents ask to connect as the console holds at once; try again in a few minutes. |
-| 409 | `workspace.pack_token_unsupported` | The console keeps no secret to seal a SkillCDN token with: nobody signs in here (`AUTH_SECRET`). |
-| 409 | `workspace.pack_connect_unsupported` | The console reaches no deployment it could connect the organization's pack at, or keeps no secret to seal with. |
 | 503 | `skills.unavailable` | The SkillCDN deployment could not be reached to try a pack token against; try again later. |
 | 409 | `person.last_admin` | The change would leave the board without an administrator in who is a person ([ADR-0180](../adr/agent-accounts.md)). |
 | 409 | `person.of_organization` | The organization let the person in, and says whether they are in; an administrator lists their login to keep one who left ([ADR-0022](../adr/workspace.md)). |
@@ -297,14 +293,14 @@ The hour means something only for a keeper that is an agent account, which the w
 
 The SkillCDN token the organization's pack is read with ([ADR-0036](../adr/pack.md)), for an administrator, signed in from the console's own pages or through their agent's token: every project that names no address of its own and holds no token of its own reads the organization's pack (`SKILLS_ADDRESS`) with it.
 `PUT` takes `{ "token" }` as the project's route does, tries it against the organization's pack once (`workspace.pack_token_refused` when the pack is not served to it or the console names no address for the organization's skills;
-`skills.unavailable` when the deployment could not be reached), seals it with the console's secret (`workspace.pack_token_unsupported` where the console has none) and keeps it on the workspace, answering the workspace as `me` carries it, with `skills.packToken: { setAt }`, and writing a `workspace.updated` event naming the field `packToken`.
+`skills.unavailable` when the deployment could not be reached), seals it with the console's secret and keeps it on the workspace, answering the workspace as `me` carries it, with `skills.packToken: { setAt }`, and writing a `workspace.updated` event naming the field `packToken`.
 The token is answered nowhere and logged nowhere.
 `DELETE` takes it away the same way; taking away what is not there writes nothing.
 
 ### `POST /api/v1/workspace/pack-token/connect`, `GET .../pack-token/connect`, `POST .../pack-token/connect/claim` and `DELETE .../pack-token/connect`
 
 The workspace's token connected with a code a person approves ([ADR-0036](../adr/pack.md)), for an administrator, as a project's is:
-`POST .../connect` asks the deployment to connect the organization's address and answers `201` with `{ "code", "url", "expiresAt", "intervalSeconds" }`, with `workspace.pack_connect_unsupported`, `workspace.pack_connect_refused` and `skills.unavailable` where a project's route has its own, the refusal naming a console with no address for the organization's skills;
+`POST .../connect` asks the deployment to connect the organization's address and answers `201` with `{ "code", "url", "expiresAt", "intervalSeconds" }`, with `workspace.pack_connect_refused` and `skills.unavailable` where a project's route has its own, the refusal naming a console with no address for the organization's skills;
 `GET` reads how it stands and changes nothing: `{ "status": "none" }`, `pending` with what the person is shown, or `ended` with `reason` `expired`;
 `POST .../connect/claim` asks the deployment whether the person approved ([ADR-0046](../adr/pack.md)) and answers `pending` still, `connected` with `workspace` as `me` carries it once the token is kept, or `ended` with `reason`; `DELETE` gives the request up.
 One request for the workspace at a time.
@@ -966,7 +962,7 @@ Each read is logged with who read which path of which pack, never with what was 
 The pack token ([ADR-0028](../adr/pack.md)), for an owner, signed in from the console's own pages or through their agent's token.
 `PUT` takes `{ "token" }`, a token a person made at the deployment for the pack's repository, or the one its operator made for a pack of the deployment's own directory where that directory is read with a token only (8 to 1024 characters, no whitespace;
 the console reads no meaning into it and tries it), tries it against the deployment once (`project.pack_token_refused` when the pack is not served to it or the project names no pack;
-`skills.unavailable` when the deployment could not be reached), seals it with the console's secret (`project.pack_token_unsupported` where the console has none) and keeps it, answering the project with `packToken: { setAt }` and writing a `project.updated` event naming the field `packToken`.
+`skills.unavailable` when the deployment could not be reached), seals it with the console's secret and keeps it, answering the project with `packToken: { setAt }` and writing a `project.updated` event naming the field `packToken`.
 The token is answered nowhere and logged nowhere.
 `DELETE` takes it away the same way; taking away what is not there writes nothing.
 A patch of the project's address that names another repository takes it away as well ([above](#get-apiv1projectskey-and-patch-apiv1projectskey)).
@@ -978,7 +974,7 @@ A private pack connected with a code a person approves ([ADR-0036](../adr/pack.m
 `POST` asks the deployment to connect the project's address (the project's own, or the organization's), as nobody, the console calling itself by the workspace's name with Console after it, once (`Acme Console`, whether the name ends with it or not), and answers `201` with what the person is shown:
 `{ "code", "url", "expiresAt", "intervalSeconds" }`, the code, the page at the deployment to approve it on, until when, and how often to ask again; the secret the console claims with is kept sealed on a row of the project's and answered never.
 One request per project at a time: a new one replaces the one under way.
-`project.pack_connect_unsupported` (`409`) where the console reaches no deployment or keeps no secret to seal with; `project.pack_connect_refused` (`400`) when the project names no pack, the pack is on the console's machine, or the deployment refused to begin, in its words (an address with a ref or a path, a public pack); `skills.unavailable` (`503`) when the deployment could not be reached.
+`project.pack_connect_refused` (`400`) when the project names no pack, the pack is on the console's machine, or the deployment refused to begin, in its words (an address with a ref or a path, a public pack); `skills.unavailable` (`503`) when the deployment could not be reached.
 `GET` reads how it stands and changes nothing ([ADR-0046](../adr/pack.md)): `{ "status": "none" }`, nothing asked; `{ "status": "pending", "code", "url", "expiresAt", "intervalSeconds" }`, while the request stands; or `{ "status": "ended", "reason": "expired" }`, once its time ran out.
 `POST .../pack-token/connect/claim`, from the console's own pages or with a token, asks the deployment whether the person approved, at the interval it named, and answers `pending` still, with the same;
 `{ "status": "connected", "project" }`, once, when the token was claimed, sealed and kept as `PUT .../pack-token` keeps one, writing `project.updated` with `packToken`, the project answered as it stands;

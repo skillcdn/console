@@ -56,8 +56,8 @@ export interface AppDependencies {
   readonly skills: Skills;
   /** The plugins (docs/specs/plugins.md), and what each person may do with them. */
   readonly plugins: Plugins;
-  /** Connecting a project's pack with a code at the deployment (ADR-0036). Left out, no pack connects that way. */
-  readonly packConnector?: PackConnector | undefined;
+  /** Connecting a project's pack with a code at the deployment (ADR-0036). */
+  readonly packConnector: PackConnector;
   /** A build of the default UI to serve. Left out, the server is API only. */
   readonly web: WebRoot | undefined;
   /** The console's version: the package's, which the command is held to (ADR-0025). */

@@ -312,9 +312,7 @@ export const en = {
     "project.no_icon": "The project has no image.",
     "project.not_found": "The project was not found.",
     "project.pack_connect_refused": "SkillCDN refused the connection.",
-    "project.pack_connect_unsupported": "This console can't connect a pack.",
     "project.pack_token_refused": "SkillCDN doesn't serve the pack to this token.",
-    "project.pack_token_unsupported": "This console can't keep a pack token.",
     "project.too_many": "The workspace has as many projects as it can hold.",
     "project.too_many_bytes": "The project's files have used up the room it has.",
     "request.invalid": "Check what you entered and try again.",
@@ -343,11 +341,9 @@ export const en = {
     "token.too_many": "You have as many tokens as you can hold. Remove one first.",
     "workspace.keeper_not_found": "Nobody who is in has that id: the skills are kept by a member.",
     "workspace.pack_connect_refused": "SkillCDN refused the connection.",
-    "workspace.pack_connect_unsupported": "This console can't connect a pack.",
     "workspace.identity_unavailable":
       "Nobody signs in to this console through that service: the identity service is one people sign in through here.",
     "workspace.pack_token_refused": "SkillCDN doesn't serve the pack to this token.",
-    "workspace.pack_token_unsupported": "This console can't keep a pack token.",
   },
   nav: {
     projects: "Projects",

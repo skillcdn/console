@@ -144,7 +144,7 @@ export interface HarnessOptions {
     | undefined;
   /** Where the bytes of files go. The database when left out. */
   readonly blobs?: BlobStore | undefined;
-  /** The deployment's side of connecting a pack with a code (ADR-0036). None when left out. */
+  /** The deployment's side of connecting a pack with a code (ADR-0036). The deployment's own when left out, which no test wants. */
   readonly packConnector?: PackConnector | undefined;
   /** Where a picture from elsewhere is fetched (ADR-0048). Over HTTPS when left out, which no test wants. */
   readonly pictures?: PictureSource | undefined;

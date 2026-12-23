@@ -910,7 +910,6 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "auth.forbidden: only an administrator sets the workspace's token",
           "workspace.pack_token_refused: SkillCDN does not serve the organization's pack to the token, or the console names no address for the organization's skills",
           "workspace.pack_connect_refused: the console names no address for the organization's skills, the pack is on the console's machine, or SkillCDN refused to begin",
-          "workspace.pack_token_unsupported, workspace.pack_connect_unsupported: the console keeps no secret to seal a token with (AUTH_SECRET), or reaches no deployment",
         ],
       },
     },
@@ -977,7 +976,6 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         refusals: [
           "project.not_found: no project has that key, or it is not yours to see",
           "auth.forbidden: only an owner changes a project",
-          "project.pack_connect_unsupported: the console reaches no deployment, or keeps no secret to seal a token with",
           "project.pack_connect_refused: the project names no pack, the pack is on the console's machine, or SkillCDN refused to begin",
           "skills.unavailable: SkillCDN could not be reached; try again later",
         ],

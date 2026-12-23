@@ -262,9 +262,7 @@ export const ko: Messages = {
     "project.no_icon": "프로젝트에 이미지가 없습니다.",
     "project.not_found": "프로젝트를 찾을 수 없습니다.",
     "project.pack_connect_refused": "SkillCDN이 연결을 거부했습니다.",
-    "project.pack_connect_unsupported": "이 콘솔에서는 팩을 연결할 수 없습니다.",
     "project.pack_token_refused": "SkillCDN이 이 토큰으로는 팩을 제공하지 않습니다.",
-    "project.pack_token_unsupported": "이 콘솔에서는 팩 토큰을 보관할 수 없습니다.",
     "project.too_many": "워크스페이스에 만들 수 있는 프로젝트 수를 다 채웠습니다.",
     "project.too_many_bytes": "프로젝트의 파일 용량을 다 썼습니다.",
     "request.invalid": "입력한 내용을 확인한 뒤 다시 시도하세요.",
@@ -294,11 +292,9 @@ export const ko: Messages = {
     "workspace.keeper_not_found":
       "그 id의 구성원이 없습니다. 스킬 담당자는 구성원 가운데 한 명입니다.",
     "workspace.pack_connect_refused": "SkillCDN이 연결을 거부했습니다.",
-    "workspace.pack_connect_unsupported": "이 콘솔에서는 팩을 연결할 수 없습니다.",
     "workspace.identity_unavailable":
       "이 콘솔에서는 그 서비스로 로그인할 수 없습니다. 로그인 서비스는 이 콘솔의 로그인 수단 중 하나여야 합니다.",
     "workspace.pack_token_refused": "SkillCDN이 이 토큰으로는 팩을 제공하지 않습니다.",
-    "workspace.pack_token_unsupported": "이 콘솔에서는 팩 토큰을 보관할 수 없습니다.",
   },
   nav: {
     projects: "프로젝트",
