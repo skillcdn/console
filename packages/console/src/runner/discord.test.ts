@@ -1,10 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { discord } from "./discord.js";
-import { carriedAs, directAs, followedAs, freshAs, saidAs } from "./discord-kept.js";
+import { DISCORD_REFUSED_WAIT_MS } from "./discord-gateway.js";
+import { DISCORD_SERVERS_WAIT_MS } from "./discord-hold.js";
+import {
+  answeredAs,
+  carriedAs,
+  directAs,
+  followedAs,
+  freshAs,
+  keepDiscord,
+  saidAs,
+} from "./discord-kept.js";
+import { DISCORD_FLAG } from "./discord-message.js";
+import { MAX_KEPT } from "./messenger-kept.js";
 import { ownRunnerModules } from "./modules.js";
-import { BOT, CHANNEL, DIRECT, NOVA, SERVER, THREAD, TOM } from "./testing/discord.js";
-import { AT, idAt, serverOf, threadOf, typed } from "./testing/discord-frames.js";
-import { begin, place, standing } from "./testing/discord-source.js";
+import {
+  BOT,
+  CHANNEL,
+  DIRECT,
+  dispatch,
+  hello,
+  NOVA,
+  ready,
+  SERVER,
+  THREAD,
+  TOM,
+} from "./testing/discord.js";
+import { AT, idAt, ROLE, serverOf, threadOf, typed } from "./testing/discord-frames.js";
+import { begin, place, stand, standing } from "./testing/discord-source.js";
 import type { WakeListen } from "./types.js";
 
 // The source as it runs (`testing/discord-source.ts`): Discord's side of everything here is the
@@ -210,7 +233,8 @@ describe("the discord wake source", () => {
     await t.event("MESSAGE_CREATE", own(1000));
     await t.pass(16_000);
     expect(t.asks().filter((one) => one === leave)).toHaveLength(0);
-    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 5000));
+    // The word is outweighed, not brought about: nothing is kept of it as done.
+    expect(t.kept.has(saidAs(THREAD))).toBe(false);
     expect(t.kept.get(followedAs(THREAD))).toBe(idAt(1000));
     await t.event("MESSAGE_CREATE", typed({ id: idAt(500), channel_id: THREAD }));
     expect(t.raised).toHaveLength(2);
@@ -243,14 +267,14 @@ describe("the discord wake source", () => {
       listens: () => [place(CHANNEL, THREAD, false, AT - 60_000)],
       rest: (asked) =>
         asked.method === "PUT"
-          ? { status: 404, json: { code: 10003, message: "Unknown Channel" } }
+          ? { status: 403, json: { code: 50001, message: "Missing Access" } }
           : undefined,
     });
     await refused.pass(16_000);
     expect(refused.asks().filter((one) => one.startsWith("PUT"))).toHaveLength(1);
     expect(refused.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
     expect(refused.log).toContain(
-      "the discord wake source could not join a thread as the account said (unknown_channel)",
+      "the discord wake source could not join a thread as the account said (missing_access)",
     );
     refused.stop.abort();
     await refused.ended;
@@ -390,6 +414,446 @@ describe("the discord wake source", () => {
       `POST /channels/${DIRECT}/typing`,
     ]);
     shown.abort();
+    t.stop.abort();
+    await t.ended;
+  });
+});
+
+/** A moment as Discord writes one, so long before the tests' moment. */
+const stamp = (before: number): string =>
+  new Date(AT - before).toISOString().replace("Z", "000+00:00");
+const JOIN = `PUT /channels/${THREAD}/thread-members/@me`;
+const LEAVE = `DELETE /channels/${THREAD}/thread-members/@me`;
+/** The thread with the bot a member of it since so long before the tests' moment. */
+const memberSince = (before: number): Record<string, unknown> =>
+  threadOf({ member: { join_timestamp: stamp(before) } });
+
+describe("the discord wake source, through what Discord says out of order", () => {
+  it("takes what is heard before a session's servers were said once they were, a direct message among it", async () => {
+    const t = begin({ writers: () => [] });
+    await t.settle();
+    t.socket().say(hello());
+    t.socket().say(ready());
+    await t.settle();
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(3000), channel_id: DIRECT, guild_id: undefined }),
+    );
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(2000), channel_id: THREAD, channel_type: 11 }),
+    );
+    expect(t.raised).toHaveLength(0);
+    await t.event("GUILD_CREATE", serverOf({ threads: [memberSince(90_000)] }));
+    // Who wrote the direct message is asked by the server, and the thread is one the bot follows.
+    expect(t.askedOf[0]).toEqual([{ workspace: SERVER, account: TOM }]);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${DIRECT}`,
+      `discord:${CHANNEL}:${THREAD}`,
+    ]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("waits for a server Discord does not say no longer than a few seconds, and takes what waits as the source ends", async () => {
+    const t = begin();
+    await t.settle();
+    t.socket().say(hello());
+    t.socket().say(ready());
+    await t.settle();
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(3000), channel_id: DIRECT, guild_id: undefined }),
+    );
+    await t.pass(DISCORD_SERVERS_WAIT_MS - 1);
+    expect(t.raised).toHaveLength(0);
+    await t.pass(1);
+    expect(t.raised).toHaveLength(1);
+    t.stop.abort();
+    await t.ended;
+
+    const ending = begin();
+    await ending.settle();
+    ending.socket().say(hello());
+    ending.socket().say(ready());
+    await ending.settle();
+    await ending.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(3000), channel_id: DIRECT, guild_id: undefined }),
+    );
+    ending.stop.abort();
+    await ending.ended;
+    expect(ending.lines()[0]).toBe(
+      `# A direct message at Discord, from the account ${TOM}, in the conversation ${DIRECT}`,
+    );
+  });
+
+  it("looks at the account's words once the servers were said, and takes two spellings of a thread for one", async () => {
+    // Named under its channel to follow, then by its own id to let go: the last word is the word.
+    const said = [
+      place(CHANNEL, THREAD, false, AT - 60_000),
+      place(THREAD, undefined, true, AT - 30_000),
+    ];
+    const t = begin({ listens: () => said });
+    await t.settle();
+    t.socket().say(hello());
+    t.socket().say(ready());
+    await t.settle();
+    await t.pass(DISCORD_SERVERS_WAIT_MS - 1000);
+    // Before the server was said the source knows no thread, and asks nothing.
+    expect(t.asks().filter((one) => one.includes("thread-members"))).toEqual([]);
+    await t.event("GUILD_CREATE", serverOf({ threads: [memberSince(90_000)] }));
+    expect(t.asks().filter((one) => one.includes("thread-members"))).toEqual([LEAVE]);
+    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 30_000));
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("wakes by the message that brings an archived thread back, heard before the bot's membership of it", async () => {
+    const t = await standing();
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(1000), channel_id: THREAD, channel_type: 11 }),
+    );
+    await t.event("THREAD_UPDATE", threadOf());
+    expect(t.raised).toHaveLength(0);
+    await t.event("THREAD_MEMBER_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      join_timestamp: stamp(90_000),
+    });
+    expect(t.lines()[0]).toBe(
+      `# A message in a thread you follow in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD} (let it go: console agent listen discord:${CHANNEL}:${THREAD} --off)`,
+    );
+    // Once: the event come again raises nothing.
+    await t.event("THREAD_MEMBER_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      join_timestamp: stamp(90_000),
+    });
+    expect(t.raised).toHaveLength(1);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("wakes by an app's answer once it is there, and by a message sent without a notification", async () => {
+    const t = await standing();
+    const answer = { id: idAt(2000), type: 20, mentions: [{ id: BOT }] };
+    await t.event("MESSAGE_CREATE", typed({ ...answer, content: "", flags: DISCORD_FLAG.loading }));
+    expect(t.raised).toHaveLength(0);
+    await t.event("MESSAGE_UPDATE", typed({ ...answer, content: "Here it is" }));
+    expect(t.lines().slice(0, 2)).toEqual([
+      `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, outside any thread; from here on what else is written in the channel is gathered for you (leave it out: console agent listen discord:${CHANNEL} --off)`,
+      "> Here it is",
+    ]);
+    await t.event("MESSAGE_UPDATE", typed({ ...answer, content: "Here it is, mended" }));
+    expect(t.raised).toHaveLength(1);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(1000), mentions: [{ id: BOT }], flags: DISCORD_FLAG.silent }),
+    );
+    expect(t.raised).toHaveLength(2);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("names a thread it did not know under its channel, by asking Discord of it once", async () => {
+    const t = await standing({
+      rest: (asked) =>
+        asked.method === "GET" && asked.path === `/channels/${THREAD}`
+          ? { json: threadOf() }
+          : undefined,
+    });
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(2000), channel_id: THREAD, channel_type: 11, mentions: [{ id: BOT }] }),
+    );
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(1000), channel_id: THREAD, channel_type: 11, mentions: [{ id: BOT }] }),
+    );
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${THREAD}`,
+      `discord:${CHANNEL}:${THREAD}`,
+    ]);
+    expect(t.asks().filter((one) => one === `GET /channels/${THREAD}`)).toHaveLength(1);
+    t.stop.abort();
+    await t.ended;
+  });
+});
+
+describe("the discord wake source, a thread let go and followed again", () => {
+  it("leaves no thread the bot was added to after the word, with nothing kept, through a session begun anew", async () => {
+    const said = [place(CHANNEL, THREAD, true, AT - 60_000)];
+    const t = await standing(
+      { beats: true, listens: () => said },
+      serverOf({ threads: [memberSince(30_000)] }),
+    );
+    await t.pass(16_000);
+    expect(t.asks().filter((one) => one === LEAVE)).toEqual([]);
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-1000), channel_id: THREAD }));
+    expect(t.raised).toHaveLength(1);
+    // What the source kept is lost, and a session begins anew: Discord says the membership again.
+    t.kept.clear();
+    t.socket().end(4009);
+    await t.pass(10_000);
+    await stand(t, serverOf({ threads: [memberSince(30_000)] }));
+    await t.pass(16_000);
+    expect(t.asks().filter((one) => one === LEAVE)).toEqual([]);
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-30_000), channel_id: THREAD }));
+    expect(t.raised).toHaveLength(2);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("weighs a mention against a word that reaches it later, and keeps what outweighs the word through a busy day", async () => {
+    const said: ReturnType<typeof place>[] = [];
+    const t = await standing(
+      { beats: true, listens: () => said },
+      serverOf({ threads: [memberSince(90_000)] }),
+    );
+    // Named in the thread, a member of it since long: nothing begins, and the message is kept.
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(1000), channel_id: THREAD, mentions: [{ id: BOT }] }),
+    );
+    expect(t.kept.get(followedAs(THREAD))).toBe(idAt(1000));
+    // The word that let the thread go was said before that mention, and reaches the source now.
+    said.push(place(CHANNEL, THREAD, true, AT - 5000));
+    await t.pass(16_000);
+    expect(t.asks().filter((one) => one === LEAVE)).toEqual([]);
+    // Near two thousand names a round, round after round: the name that outweighs the word stays.
+    for (let round = 0; round < 3; round += 1) {
+      for (let n = 0; n < MAX_KEPT - 100; n += 1) {
+        keepDiscord(t.kept, carriedAs(idAt(50_000, round * MAX_KEPT + n)), "said");
+      }
+      await t.pass(16_000);
+    }
+    expect(t.kept.get(followedAs(THREAD))).toBe(idAt(1000));
+    expect(t.asks().filter((one) => one === LEAVE)).toEqual([]);
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-900_000), channel_id: THREAD }));
+    expect(t.raised).toHaveLength(2);
+    // A word after the mention stands: the bot leaves.
+    said.push(place(CHANNEL, THREAD, true, t.now()));
+    await t.pass(16_000);
+    expect(t.asks().filter((one) => one === LEAVE)).toEqual([LEAVE]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("looks again at a word of an archived thread, and of a thread that hangs from nothing yet, once the thread is heard of", async () => {
+    let archived = true;
+    const t = await standing({
+      beats: true,
+      listens: () => [place(CHANNEL, THREAD, false, AT - 60_000)],
+      rest: (asked) =>
+        asked.method === "PUT" && archived
+          ? { status: 400, json: { code: 50083, message: "Thread is archived" } }
+          : undefined,
+    });
+    await t.pass(60_000);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    expect(t.kept.has(saidAs(THREAD))).toBe(false);
+    archived = false;
+    await t.event("THREAD_UPDATE", threadOf());
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(2);
+    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    t.stop.abort();
+    await t.ended;
+
+    let made = false;
+    const none = await standing({
+      beats: true,
+      listens: () => [place(CHANNEL, THREAD, false, AT - 60_000)],
+      rest: (asked) =>
+        asked.method === "PUT" && !made
+          ? { status: 404, json: { code: 10003, message: "Unknown Channel" } }
+          : undefined,
+    });
+    await none.pass(60_000);
+    expect(none.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    expect(none.kept.has(saidAs(THREAD))).toBe(false);
+    made = true;
+    await none.event("THREAD_CREATE", threadOf({ newly_created: true }));
+    expect(none.asks().filter((one) => one === JOIN)).toHaveLength(2);
+    expect(none.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    none.stop.abort();
+    await none.ended;
+  });
+
+  it("holds no wake behind a join Discord does not answer, and ends the call with a wake's wait", async () => {
+    const t = await standing({
+      listens: () => [place(CHANNEL, THREAD, false, AT - 60_000)],
+      rest: (asked) => (asked.method === "PUT" ? { silent: true } : undefined),
+    });
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    await t.event("MESSAGE_CREATE", typed({ channel_id: DIRECT, guild_id: undefined }));
+    expect(t.raised).toHaveLength(1);
+    await t.pass(5000);
+    expect(t.log).toContain(
+      "the discord wake source could not join a thread as the account said (no_answer)",
+    );
+    expect(t.kept.has(saidAs(THREAD))).toBe(false);
+    // Asked again after a quarter of a minute; the runner stops while that call waits, and
+    // it ends at once.
+    await t.pass(25_000);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(2);
+    t.stop.abort();
+    await t.ended;
+  });
+});
+
+describe("the discord wake source, through sessions and refusals", () => {
+  it("goes on with what it knows through a session gone on with, and looks at the account's words then", async () => {
+    const other = "700000000000000012";
+    const said: ReturnType<typeof place>[] = [];
+    const t = await standing({ listens: () => said }, serverOf({ threads: [memberSince(90_000)] }));
+    t.socket().end();
+    // Nothing says why it ended: the number is waited for a moment, then the session is gone on
+    // with after a wait of the bot's own.
+    await t.pass(10_000);
+    expect(t.sockets).toHaveLength(2);
+    // The account said a word while nothing was connected.
+    said.push(place(CHANNEL, other, false, t.now()));
+    t.socket().say(hello());
+    // What was missed is sent again, and read by what the source knew: no server is said again.
+    t.socket().say(dispatch("MESSAGE_CREATE", typed({ id: idAt(-1000), channel_id: THREAD }), 3));
+    await t.settle();
+    expect(t.raised).toHaveLength(1);
+    expect(t.asks().filter((one) => one.includes("thread-members"))).toEqual([]);
+    t.socket().say(dispatch("RESUMED", {}, 4));
+    await t.settle();
+    expect(t.asks().filter((one) => one.includes("thread-members"))).toEqual([
+      `PUT /channels/${other}/thread-members/@me`,
+    ]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("knows nothing of the session before once one begins anew, until Discord says it again", async () => {
+    const t = await standing({}, serverOf({ threads: [memberSince(90_000)] }));
+    t.socket().end(4009);
+    await t.pass(10_000);
+    expect(t.sockets).toHaveLength(2);
+    t.socket().say(hello());
+    t.socket().say(ready(1, { session_id: "session-two" }));
+    await t.settle();
+    // The server is said with no thread of the bot's this time.
+    await t.event("GUILD_CREATE", serverOf({ threads: [threadOf()] }));
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-20_000), channel_id: THREAD }));
+    expect(t.raised).toHaveLength(0);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("knows nothing of a server that is gone", async () => {
+    const t = await standing({ writers: () => [] }, serverOf({ threads: [memberSince(90_000)] }));
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(3000), channel_id: THREAD }));
+    expect(t.raised).toHaveLength(1);
+    await t.event("GUILD_DELETE", { id: SERVER });
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(2000), channel_id: THREAD }));
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(1000), mention_roles: [ROLE] }));
+    expect(t.raised).toHaveLength(1);
+    // A direct message wakes still, and who wrote it is asked of no server.
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(500), channel_id: DIRECT, guild_id: undefined }),
+    );
+    expect(t.raised).toHaveLength(2);
+    expect(t.askedOf).toHaveLength(1);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("stands as refused where Discord refuses the bot for good, asks nothing meanwhile, and listens again with the token kept then", async () => {
+    for (const code of [4004, 4014]) {
+      const said = [place(CHANNEL, THREAD, false, AT - 60_000)];
+      const t = await standing({
+        listens: () => said,
+        rest: (asked) => (asked.method === "PUT" ? { fails: true } : undefined),
+      });
+      const asked = t.asks().filter((one) => one === JOIN).length;
+      t.socket().end(code);
+      await t.pass(60_000);
+      expect(t.stood.at(-1), String(code)).toMatch(/^waiting: /);
+      // No session stands: the word that is not brought about yet is asked of nobody.
+      expect(
+        t.asks().filter((one) => one === JOIN),
+        String(code),
+      ).toHaveLength(asked);
+      expect(t.sockets, String(code)).toHaveLength(1);
+      await t.pass(DISCORD_REFUSED_WAIT_MS - 60_000);
+      expect(t.sockets, String(code)).toHaveLength(2);
+      await stand(t);
+      await t.event("MESSAGE_CREATE", typed({ channel_id: DIRECT, guild_id: undefined }));
+      expect(t.raised, String(code)).toHaveLength(1);
+      t.stop.abort();
+      await t.ended;
+    }
+  });
+
+  it("counts no word as done that a refused token kept from Discord, and holds no calls once the token is gone", async () => {
+    const t = await standing({
+      beats: true,
+      listens: () => [place(CHANNEL, THREAD, false, AT - 60_000)],
+      rest: (asked) =>
+        asked.method === "PUT"
+          ? { status: 401, json: { code: 0, message: "401: Unauthorized" } }
+          : undefined,
+    });
+    expect(t.kept.has(saidAs(THREAD))).toBe(false);
+    expect(t.log).toContain(
+      "the discord wake source could not join a thread as the account said (unauthorized)",
+    );
+    await t.pass(60_000);
+    expect(t.gatherings.at(-1)).toMatchObject({ reads: true });
+    // Discord refuses the token, and the account keeps none when the source reads it again.
+    t.socket().end(4004);
+    Object.assign(t.host, { secret: async () => undefined });
+    await t.pass(DISCORD_REFUSED_WAIT_MS + 60_000);
+    expect(t.log).toContain(
+      "the discord wake source finds no discord.bot_token in the account's store",
+    );
+    expect(t.gatherings.at(-1)).toMatchObject({ reads: false });
+    expect(t.kept.has(saidAs(THREAD))).toBe(false);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("shows the bot as typing for no call of a role or of everyone", async () => {
+    const t = await standing();
+    const shown = new AbortController();
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(2000), mention_roles: [ROLE] }));
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(1000), mention_everyone: true }));
+    expect(t.raised).toHaveLength(2);
+    void discord.show?.(
+      t.host,
+      { state: "thinking" },
+      { words: {}, now: t.now, time: () => "", signal: shown.signal },
+    );
+    await t.settle();
+    expect(t.asks().filter((one) => one.endsWith("/typing"))).toEqual([]);
+    shown.abort();
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("raises a wake whose read Discord does not answer once the wait is over, and keeps what it said in full", async () => {
+    const t = await standing({
+      rest: (asked) =>
+        asked.method === "GET" && asked.path.endsWith("/messages") ? { silent: true } : undefined,
+    });
+    await t.event("MESSAGE_CREATE", typed({ channel_id: DIRECT, guild_id: undefined }));
+    await t.pass(4999);
+    expect(t.raised).toHaveLength(0);
+    await t.pass(1);
+    expect(t.lines().slice(2)).toEqual([
+      "# What was said there before it could not be read (no_answer)",
+      `# To answer there, pipe your words to: console agent say discord:${DIRECT}`,
+    ]);
+    // How an answer is sent there was said in full, read or not: the next wake does not say it again.
+    expect(t.kept.get(answeredAs(DIRECT))).toBe(idAt());
+    expect(t.kept.get(carriedAs(idAt()))).toBe("woke");
     t.stop.abort();
     await t.ended;
   });

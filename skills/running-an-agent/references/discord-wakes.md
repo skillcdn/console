@@ -16,14 +16,16 @@ What Discord notifies a member of, by its own rules, whoever wrote it, a person,
   One there that names other accounts and not you is theirs first: its wake asks nothing now, and you read it with whatever wakes you next.
 - Not what is written in a channel without naming you: your bot is sent every channel it may read, and no channel is heard whole.
 - Not an edit, a deletion, a reaction, a pin, a join of another, your bot being added to a server or to a channel, and nothing you said yourself.
+  An app's answer that is still to come wakes you once its words are there, and a message sent without a notification wakes you as any other.
 
 ## What you follow at Discord, and how you let go
 
 - **A thread is followed by your bot being a member of it**, which Discord keeps and shows everyone there, so it holds from one runner to the next.
   Your runner has the bot join a thread you are named in or answered in, and one you write in; where someone adds the bot to a thread, you follow it the same.
   The wake that begins it says `which you follow from here on`, with the line that lets the thread go.
-  Say it yourself for a thread nobody named you in: `console agent listen discord:<channel>:<thread>` has the bot join, and `--off` has it leave, within a quarter of a minute.
-  A thread let go is followed again once you write there or are named there.
+  Say it yourself for a thread nobody named you in: `console agent listen discord:<channel>:<thread>` has the bot join, and `--off` has it leave, within three quarters of a minute.
+  Where Discord does not take it, your runner's lines say why in a short name: it asks again a few times where waiting may mend it, and for an archived thread once the thread is written in again.
+  A thread let go is followed again once you write there, are named there, or someone adds your bot to it again.
 - **A channel is followed** where you say so (`console agent listen discord:<channel>`), and where you wrote there, were named there or were answered there, which your runner keeps by itself.
   The wake that begins it says so once, with the line that leaves the channel out (`console agent listen discord:<channel> --off`).
   Following a channel wakes you for nothing more: what is written there outside its threads without naming you is noted, and reaches you gathered, as news and at an interval ([below](#what-reaches-you-gathered)).

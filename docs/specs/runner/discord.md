@@ -104,6 +104,7 @@ and how long Discord holds a session whose connection nobody closed as over, and
   An edit, a deletion, a reaction, a pin, a join, the first message of a thread begun from a message (`21`) and every other kind wake nobody.
   A message sent so as to notify nobody (`SUPPRESS_NOTIFICATIONS`) is a message as any other: what it says to the account stands.
   An app's answer that is still to come (`LOADING`) holds no words yet, and wakes nobody.
+  The change that ends it (`MESSAGE_UPDATE`, which carries the message whole) is taken as the message, once, where it comes within the fifteen minutes Discord gives an app to end one: the latest two hundred such answers are remembered, in memory alone.
   The bot's own messages are told by their writer's id, which a bot always knows, and wake nobody; a message that names no writer cannot be told from the bot's own, and wakes nobody either.
   What was posted through a webhook is an app's, and wakes as anyone's does.
 - **Where a message was written** is read from its event: the server it names, none for a direct conversation, and the kind of channel it names (`channel_type`), with what the source knows of the server's threads.
@@ -121,6 +122,12 @@ and how long Discord holds a session whose connection nobody closed as over, and
   A thread past that takes the place of the one the source needs least, the one it heard of first of each: an archived thread the bot is no member of, then any thread it is no member of.
   A thread the bot is a member of is never the one left out, since its messages wake the agent.
   A session begun anew begins with nothing known, since Discord says it all again.
+- **What arrives before the event it is read by waits for that event**, in memory and within a bound, since Discord says one thing in several events and promises no order among them.
+  A session begun anew names the bot's servers, of which the source takes the first two hundred, and Discord says each in an event of its own after that, with its channels, its threads and the bot's roles.
+  A message heard meanwhile waits until each of those servers was said, or said gone: five seconds and fifty messages at the most, after which all that waits is taken by what the source knows then, as it is where the source ends.
+  A message the source passed over in a thread it does not know as the bot's, or in a place it knows nothing of, is held for five seconds, the latest twenty.
+  It is taken again where an event says within them that the bot is a member of that thread and was one as the message was written, as after the message that brings an archived thread back, whose event may come before the one that says the membership.
+  A thread the bot joined after a message raises nothing for that message after the fact.
 - **The roles the bot holds** are those of its own member, which Discord sends with the server whatever the intents, and again whenever they change (`GUILD_MEMBER_UPDATE`, sent of the bot's own member without the intent for members).
   So a call of a role is known to call the bot or not, and the line says `a role you hold`; in a server the source was told nothing of, no role is known to be the bot's.
 - **Agents' bots wake each other**, as they do at any messenger: every message of a thread wakes each bot that is a member of it, and each agent judges whether to answer.
@@ -129,18 +136,32 @@ and how long Discord holds a session whose connection nobody closed as over, and
 
 ## Where the account listens at Discord
 
-- **A thread is followed by the bot being a member of it** ([ADR-0322](../../adr/messenger-discord.md)), which Discord keeps and shows everyone, and tells the source:
+- **A thread is followed by the bot being a member of it** ([ADR-0322](../../adr/messenger-discord.md)), which Discord keeps and shows everyone, and tells the source, with the moment the bot last joined (`join_timestamp`):
   with the threads of a server (`member`), where the bot is added to one (`THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `THREAD_MEMBER_UPDATE`) or taken out of one, and with the threads of channels it came to see.
   Named in a thread it is no member of, or answered there, the bot joins it itself (`PUT /channels/<thread>/thread-members/@me`), within the wait the wake has for what it reads, since no page of Discord's says that naming a bot adds it.
   The wake says that the account follows the thread from here on, with the line that lets it go, only where Discord took the joining; where it did not, the runner's lines say why in a short name, and the next message that names the account tries again.
   A thread the account writes in is joined the same where the source does not know the bot as a member of it, since no page says that writing there adds a bot either: asked once a thread for as long as a session is gone on with.
   A wake raised by a following alone says so in its first line, with the line that lets the thread go, and where its message names other accounts and not the bot it is theirs first: the wake waits ([ADR-0214](../../adr/decisions-and-notifications.md)).
 - **The account's word of a thread is brought about at Discord**: `console agent listen discord:<channel>:<thread>` has the bot join the thread, and `--off` has it leave (`DELETE /channels/<thread>/thread-members/@me`).
-  The source looks at what the account said as a session stands and every fifteen seconds after, and acts once on each word, in the one order of its wakes: the moment of the word it brought about last is kept (`said:<thread>`).
-  Where Discord refuses, the word counts as acted on and the runner's lines say why; past a limit, whichever Discord names, it is asked again at the next look.
-  A word that lets a thread go is done with, and the bot leaves nothing, where the account wrote there or was named there after it and before the source looked.
-  A thread named by its own id, as one whose channel the source does not know is, is taken the same where the source knows it as a thread.
-  A thread the account let go by its word is followed no more by anything before that word, whether or not the bot is a member of it still, and again once the account writes there or is named there after it (`followed:<thread>`).
+  The source looks at what the account said once the servers of a session begun anew were said, when a session is gone on with, and every fifteen seconds while a connection stands.
+  A word reaches the runner with its heartbeat, so it is brought about within three quarters of a minute.
+  A thread named by its own id, as one whose channel the source does not know is, is the same place as that thread named under its channel wherever the source knows it as a thread: the last word of either spelling is the word.
+  The calls go one after another in an order of their own, beside the wakes and holding none of them, each within the five seconds a wake's reads have.
+  What a call is to do is asked again when its turn comes, by what the account says and what the source knows at that moment.
+- **A word of a thread is done with** once Discord did it, where what the source knows says that it is so already, and where Discord refuses it for a reason of the thread's own that no waiting mends (`missing_access`, say), which the runner's lines say in a short name.
+  The moment of that word is then kept (`said:<thread>`), and the word is asked no more.
+  An archived thread is neither joined nor left, and a thread to follow may hang from no message yet (`thread_archived`, `unknown_channel`): such a word stands, said in a line, and is asked again once the thread is heard of, made, changed, or with a member of it added or taken out.
+  A call that got no answer, met a limit on requests, whichever Discord names, failed at Discord, or went with a token Discord refuses settles nothing.
+  That word is asked again after fifteen seconds, then after twice as long each time, an hour at the most and no sooner than Discord names, eight times in all, with a line at the first and at the last.
+  A session begun anew, or the account saying the word again, has it asked afresh.
+  Nothing is asked while no connection stands, so nothing with a token Discord refused or the account no longer keeps.
+- **A thread the account let go by its word is followed no more by anything before that word**, whether or not the bot is a member of it still, and again by what comes after it.
+  A membership that began after the word, as where someone adds the bot to the thread again, is none the word was said of: Discord says when it began, so it stands with nothing kept by the source, and the bot is not taken out.
+  A message of the account's own in a thread, and one that names it or answers it there, is kept as the latest such (`followed:<thread>`), whatever the account said so far.
+  So a word that let the thread go before that message is outweighed by it whenever the word reaches the source, and the bot leaves nothing.
+  Where the bot has been a member since before the word, that kept name alone says so: the source keeps it again as the latest whenever anything else was kept since, for as long as the word stands, so that the latest two thousand names do not let it go.
+  Where what the source keeps is lost in that one case, the word stands and the bot leaves; and where Discord says no moment for a membership, the word stands too.
+  Where the account writes in a thread, or is named there, while the bot is leaving it, the bot joins it again.
 - **A channel is followed** where the account says so (`console agent listen discord:<channel>`), and where it wrote there, was named there or was answered there, which the source keeps by itself (`followed:<channel>`, with the id of that message) ([ADR-0323](../../adr/messenger.md)).
   A channel the account let go by its word (`--off`) stays let go until it says otherwise: a mention there wakes it still, and has nothing followed again.
   A wake that begins a following says so once in its first line, with the line that lets the channel go.
@@ -150,6 +171,10 @@ and how long Discord holds a session whose connection nobody closed as over, and
 
 Not said by Discord's documentation of which messages wake and of a thread's members, and assumed:
 that a call of everyone inside a thread notifies the thread's members and nobody else;
+that a message is sent for an app's answer still to come, and that the change that ends it no longer carries the mark;
+in which order a message and the events of its thread arrive, for which the source holds a message a moment;
+that the moment of a thread's member moves when the bot is added again after it left, and that it and the moment the console keeps of a word, each by its own clock, are near enough to be compared, as the runner's own clock is for a thread the bot joined by a call of the source's;
+whether a bot joins or leaves an archived thread, of which two of its pages disagree, where the source waits for the thread to be heard of;
 and that naming a bot in a thread, or its writing there, does not by itself make it a member.
 
 ## What the `discord` wake source keeps
@@ -163,8 +188,8 @@ What is read back is held to these shapes before anything is compared with it, a
 | `carried:<message>` | `woke` for a message a wake was raised for, `said` for one carried among what was said before another |
 | `brought:<place>` | the last message a wake brought from a channel outside its threads, a direct conversation or a thread |
 | `judged:<place>`, `answered:<place>` | the message whose wake last said in full what to judge by, and how an answer is sent there |
-| `followed:<place>` | the message that had the account follow a channel, or a thread it had let go |
-| `said:<thread>` | the moment of the account's word of the thread that was brought about last |
+| `followed:<place>` | the message that had the account follow a channel; for a thread, the latest message of the account's own or that names it there |
+| `said:<thread>` | the moment of the account's word of the thread that was done with last |
 | `direct:<channel>` | the last message heard in a direct conversation: Discord lists a bot none of them, so each is kept as it is heard in |
 | `fresh:<channel>` | the first message noted in a followed channel since any was handed over |
 | `gathered` | the moment the source last handed over what it gathered, or first listened, in milliseconds |

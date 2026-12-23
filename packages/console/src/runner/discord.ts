@@ -10,8 +10,9 @@ import {
   discordStateHeard,
   discordStateTakes,
 } from "./discord-event.js";
-import { DISCORD_REFUSED_WAIT_MS, discordGateway } from "./discord-gateway.js";
+import { DISCORD_REFUSED_WAIT_MS, discordConnectionOf, discordGateway } from "./discord-gateway.js";
 import { raiseDiscordGathered } from "./discord-gather.js";
+import { discordHold } from "./discord-hold.js";
 import {
   carriedAs,
   discordKeptFits,
@@ -21,7 +22,6 @@ import {
   KEPT_GATHERED,
   keepDirect,
   keepDiscord,
-  saidAs,
 } from "./discord-kept.js";
 import { type DiscordMessage, discordMessageOf, discordPlaceOf } from "./discord-message.js";
 import {
@@ -30,27 +30,33 @@ import {
   discordClient,
   isSnowflake,
   snowflakeBefore,
+  snowflakeOf,
 } from "./discord-rest.js";
 import { readOf, sayOf } from "./discord-say.js";
 import { discordPresenceOf, discordTypingOf, showDiscordStatus } from "./discord-status.js";
+import { discordThreads } from "./discord-threads.js";
 import { raiseDiscordWake } from "./discord-wake.js";
 import { gatherClock, wakeQueue } from "./messenger-queue.js";
-import type { WakeHost, WakeListen, WakeSource } from "./types.js";
+import type { WakeHost, WakeSource } from "./types.js";
 
 // The `discord` wake source (ADR-0322): one app's bot for one agent account, which hears over
 // Discord's gateway what the bot may read and raises a wake for what is said to the agent.
 // This file is the source and its `run`: the connection (`discord-gateway.ts`) looped on, each
 // event handed to what knows where the bot is and which message wakes (`discord-event.ts`),
 // each wake raised in the order heard with what it says (`discord-wake.ts`), what woke nobody
-// handed over gathered at an interval (`discord-gather.ts`), and what the account said of where
-// it listens brought about at Discord.
+// handed over gathered at an interval (`discord-gather.ts`), what arrives before the event it is
+// read by held for that event (`discord-hold.ts`), and what the account said of where it listens
+// brought about at Discord (`discord-threads.ts`).
 
 /** How often the source looks at what the account said of where it listens, to join and leave the threads it names. */
 const WORDS_LOOK_MS = 15_000;
-/** How long a limit on requests is waited out to join or leave a thread as the account said. */
-const WORD_PATIENCE_MS = 5000;
-/** How many threads the source remembers having joined for a message of the account's own, before it forgets them all. */
-const MAX_JOINED = 1000;
+/** The events that say a thread, by its id: one a word of the account's waited for is looked at again. */
+const THREAD_HEARD_OF: ReadonlySet<string> = new Set([
+  "THREAD_CREATE",
+  "THREAD_UPDATE",
+  "THREAD_MEMBER_UPDATE",
+  "THREAD_MEMBERS_UPDATE",
+]);
 
 /**
  * What the source holds while it runs, as whatever is added to its listening is handed it: the
@@ -173,11 +179,25 @@ export const discord: WakeSource = {
       signal,
     );
 
+    // What the account said of a thread is brought about at Discord (ADR-0322): the bot joins
+    // one it said to follow and leaves one it let go, and joins one the account wrote in, each
+    // call in an order of its own beside the wakes and within the wait a wake's reads have.
+    // Nothing is asked while no session stands: a token Discord refused is asked nothing with.
+    const threads = discordThreads({
+      host,
+      state,
+      client: () => (discordConnectionOf(host.kept) === undefined ? undefined : client),
+      now,
+    });
+
     const take = (message: DiscordMessage, channelType: number | undefined): void => {
       discordStateHeard(state, message);
-      const hears = discordHearsOf(host.listens(), host.kept);
+      const hears = discordHearsOf(host.listens(), host.kept, state);
       const meant = discordMeantOf(message, channelType, state, hears);
       if (meant === undefined) {
+        // Nobody's as things stand: of a thread the source does not know as the bot's, it is
+        // held a moment for the event that says the membership, which may come after it.
+        hold.passed(message, channelType);
         return;
       }
       if (meant.what === "noted") {
@@ -191,25 +211,26 @@ export const discord: WakeSource = {
         keepDirect(host.kept, where.id, message.id);
       }
       if (meant.what === "own") {
-        // Discord takes the sign of typing away with a message, and the account follows the
-        // channel it wrote in, unless it let it go by its word; a thread it let go by its word
-        // and is a member of still, it follows again from here.
+        // Discord takes the sign of typing away with a message, and the account follows where
+        // it writes: a channel, unless it let it go by its word, and a thread, which the bot
+        // joins where the source does not know it as a member. The message is kept for the
+        // thread whatever the account said of it so far: a word that let the thread go before
+        // this message is outweighed by it whenever that word reaches the source.
         typing.wrote(where.id);
         if (where.thread) {
-          if (hears.threadWord(where.id)?.off === true) {
-            follow(host.kept, where.id, message.id);
-          }
-          if (state.threads.get(where.id)?.member !== true) {
-            join(where.id);
-          }
+          follow(host.kept, where.id, message.id);
+          threads.wrote(where.id);
         } else if (!where.direct && !hears.leftOut(where.id)) {
           follow(host.kept, where.id, message.id);
         }
         return;
       }
       const heard = meant.heard;
-      if (heard.begins !== undefined) {
-        // Named there, the account follows the place, whether this wake goes up or not.
+      const named = heard.kind === "mention" || heard.kind === "reply";
+      if (heard.begins !== undefined || (where.thread && named)) {
+        // Named there, the account follows the place, whether this wake goes up or not; and in
+        // a thread the message is kept as the latest that names it, for a word that let the
+        // thread go before it and reaches the source after it.
         follow(host.kept, where.id, message.id);
       } else {
         heardIn(host.kept, where.id);
@@ -217,112 +238,49 @@ export const discord: WakeSource = {
       hear(heard);
     };
 
-    // The account follows a thread it writes in, and a thread is followed by the bot being a
-    // member of it: where the source does not know it as one, the bot joins, once a thread for
-    // as long as a session is gone on with. No page of Discord's says that writing in a thread
-    // adds a bot to it.
-    const asking = new Set<string>();
-    const joined = new Set<string>();
-    const join = (thread: string): void => {
-      const calls = client;
-      if (calls === undefined || joined.has(thread) || asking.has(thread)) {
-        return;
-      }
-      if (joined.size >= MAX_JOINED) {
-        joined.clear();
-      }
-      joined.add(thread);
-      asking.add(thread);
-      queue.after(async (reading) => {
-        try {
-          const answer = await calls.join(thread, { until: reading, patience: WORD_PATIENCE_MS });
-          if (!answer.ok) {
-            host.log(
-              `the discord wake source could not join a thread the account wrote in (${answer.why})`,
-            );
-          }
-        } finally {
-          asking.delete(thread);
-        }
-      });
-    };
-
-    // What the account said of a thread is brought about at Discord (ADR-0322): the bot joins
-    // one it said to follow and leaves one it let go, once for each word, in the one order of
-    // wakes. Where Discord refuses, the word counts as acted on, and the runner's lines say why.
-    // A thread it let go and wrote in or was named in since is followed again: the word is
-    // done with, and the bot leaves nothing.
-    const words = (): void => {
-      const calls = client;
-      if (calls === undefined) {
-        return;
-      }
-      const said = new Map<string, WakeListen>();
-      for (const word of host.listens()) {
-        const thread =
-          word.thread ?? (state.threads.has(word.conversation) ? word.conversation : undefined);
-        const was = thread === undefined ? undefined : said.get(thread);
-        if (isSnowflake(thread) && (was === undefined || word.at >= was.at)) {
-          said.set(thread, word);
-        }
-      }
-      const hears = discordHearsOf(host.listens(), host.kept);
-      for (const [thread, word] of said) {
-        const name = saidAs(thread);
-        const at = String(Math.max(0, Math.floor(word.at)));
-        if (host.kept.get(name) === at || asking.has(thread)) {
-          continue;
-        }
-        if (word.off && hears.followsThread(thread)) {
-          keepDiscord(host.kept, name, at);
-          continue;
-        }
-        asking.add(thread);
-        queue.after(async (reading) => {
-          try {
-            const ask = { until: reading, patience: WORD_PATIENCE_MS };
-            const answer = word.off
-              ? await calls.leave(thread, ask)
-              : await calls.join(thread, ask);
-            // A limit, whichever Discord names, is waited out and the word asked again.
-            if (answer.ok || (answer.refused && answer.after === undefined)) {
-              keepDiscord(host.kept, name, at);
-            }
-            if (!answer.ok) {
-              host.log(
-                `the discord wake source could not ${word.off ? "leave" : "join"} a thread as the account said (${answer.why})`,
-              );
-            }
-          } finally {
-            asking.delete(thread);
-          }
-        });
-      }
-    };
+    // What arrives before the event it is read by waits for it, within a bound (`discord-hold.ts`):
+    // a message for the servers a session named, one of a thread for the news that the bot is a
+    // member of it, an app's answer for the update that ends it. Once a session's servers were
+    // said, the account's words are looked at, against what the source knows by then.
+    const running: DiscordRunning = { host, state, client: () => client, take, hear, note };
+    const hold = discordHold({
+      host,
+      state,
+      now,
+      take: running.take,
+      arrived: () => {
+        threads.anew();
+        threads.look();
+      },
+    });
 
     // A connection stands, on a session begun anew or on one gone on with: after the first,
-    // nothing written meanwhile was sent, and after the second all of it was, before this.
+    // nothing written meanwhile was sent, and after the second all of it was, before this. The
+    // account's words are looked at now after the second, and after the first once its servers
+    // were said (`arrived`).
     const stood = (how: "anew" | "resumed"): void => {
-      if (how === "anew") {
-        joined.clear();
+      if (how === "resumed") {
+        threads.look();
       }
-      words();
     };
 
-    const running: DiscordRunning = { host, state, client: () => client, take, hear, note };
     const looking = new AbortController();
     const stop = (): void => looking.abort();
     signal.addEventListener("abort", stop, { once: true });
     const looks = (async (): Promise<void> => {
       while (!looking.signal.aborted && !signal.aborted) {
         await host.wait(WORDS_LOOK_MS, looking.signal);
-        words();
+        if (!hold.waits()) {
+          threads.look();
+        }
       }
     })();
     try {
       while (!signal.aborted) {
         const token = await host.secret(DISCORD_BOT_TOKEN);
         if (token === undefined) {
+          // The token is gone: so are the calls made with it.
+          client = undefined;
           host.log(`the discord wake source finds no ${DISCORD_BOT_TOKEN} in the account's store`);
           host.stands("waiting", `no ${DISCORD_BOT_TOKEN} in the account's store`);
           await host.wait(DISCORD_REFUSED_WAIT_MS, signal);
@@ -339,20 +297,37 @@ export const discord: WakeSource = {
           presence: () => discordPresenceOf(host.kept),
           ready: (bot) => {
             discordStateBegins(state, bot.user);
+            hold.begins(bot.servers);
             stood("anew");
           },
           resumed: () => stood("resumed"),
           // Every event is read by schema by whatever takes it, and one that does not read
-          // is passed over.
+          // is passed over. A message is taken by the rules (`running.take`) at once, or once
+          // what it is read by arrived; a change of one is nobody's, but for the one that ends
+          // an app's answer that was still to come.
           event: (name, data) => {
-            if (name === "MESSAGE_CREATE") {
+            if (name === "MESSAGE_CREATE" || name === "MESSAGE_UPDATE") {
               const message = discordMessageOf(data);
-              if (message !== undefined) {
-                running.take(message, discordChannelTypeOf(data));
+              if (message === undefined) {
+                return;
+              }
+              if (name === "MESSAGE_CREATE") {
+                hold.written(message, discordChannelTypeOf(data));
+              } else {
+                hold.changed(message, discordChannelTypeOf(data));
               }
               return;
             }
             discordStateTakes(state, name, data);
+            hold.news(name, data);
+            if (THREAD_HEARD_OF.has(name)) {
+              const thread = snowflakeOf(
+                typeof data === "object" && data !== null && "id" in data ? data.id : undefined,
+              );
+              if (thread !== undefined) {
+                threads.heardOf(thread);
+              }
+            }
           },
         });
       }
@@ -361,8 +336,11 @@ export const discord: WakeSource = {
       looking.abort();
       await looks;
       await clock.end();
-      // What was heard before the source ended is raised still, with nothing more read for it:
-      // a stop of the runner does not wait for Discord to answer.
+      // What was heard before the source ended is raised still, with nothing more read for it,
+      // what waited for a session's servers among it: a stop of the runner does not wait for
+      // Discord to answer, a call to join or leave a thread no more than a wake's read.
+      hold.end();
+      await threads.end();
       await queue.end();
     }
   },

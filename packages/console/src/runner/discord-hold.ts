@@ -1,0 +1,222 @@
+import { type DiscordState, discordWaitsForThread } from "./discord-event.js";
+import { DISCORD_FLAG, type DiscordMessage } from "./discord-message.js";
+import type { WakeHost } from "./types.js";
+
+// What the `discord` wake source holds for a moment before it takes it (ADR-0322). Discord says
+// a thing in several events and promises no order among them, so a message can arrive before
+// what it is read by:
+//
+// - a session begun anew names the bot's servers and says each in an event of its own after
+//   that, with its channels, its threads and the bot's roles: a message heard before its server
+//   was said would be read against nothing;
+// - a message that brings an archived thread back may arrive before the event that says the bot
+//   is a member of it, and so may the first message of a thread the bot was just added to: it
+//   is taken again once Discord says that membership, where it began before the message;
+// - an app's answer that is still to come is a message with no words yet, and the words arrive
+//   in an update of it.
+//
+// Each is held within a bound of time and of number, in memory alone, and taken by the source's
+// own rules once what it waited for arrived, or as it stands once the wait is over. Nothing is
+// held across a stop of the runner: what waits then is taken as it stands.
+
+/** How long what is heard after a session began anew waits for the servers that session named, and how many messages wait at the most: with more, all of them are taken as things stand. */
+export const DISCORD_SERVERS_WAIT_MS = 5000;
+export const DISCORD_SERVERS_HELD_MOST = 50;
+/** How long a message passed over in a thread waits for the news that the bot is a member of it, and how many do: the latest. */
+export const DISCORD_THREAD_WAIT_MS = 5000;
+export const DISCORD_THREAD_HELD_MOST = 20;
+/** How long an answer still to come is remembered, which is how long Discord gives an app to end one, and how many are: the latest. */
+export const DISCORD_LOADING_MS = 15 * 60_000;
+export const DISCORD_LOADING_MOST = 200;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+interface Held {
+  readonly message: DiscordMessage;
+  readonly channelType: number | undefined;
+}
+
+/** What the source holds for a moment, and takes once what it waited for arrived. */
+export interface DiscordHold {
+  /**
+   * A session began anew and named these servers as the bot's: what is written from here on
+   * waits until Discord said each of them, or said it gone, and no longer than the bound.
+   */
+  begins(servers: readonly string[]): void;
+  /** A message was written (`MESSAGE_CREATE`): taken now, or once the servers arrived. */
+  written(message: DiscordMessage, channelType: number | undefined): void;
+  /**
+   * A message changed (`MESSAGE_UPDATE`): where it ends an answer that was still to come, it is
+   * taken as the message, once. Any other change is nobody's.
+   */
+  changed(message: DiscordMessage, channelType: number | undefined): void;
+  /**
+   * The source passed a message over: held where it may mean something once the bot is known
+   * as a member of the thread it was written in (`discordWaitsForThread`), and taken again
+   * when an event says so, where the bot was a member as the message was written.
+   */
+  passed(message: DiscordMessage, channelType: number | undefined): void;
+  /** An event that is no message was taken into what the source knows: a server said, or a membership. */
+  news(name: string, data: unknown): void;
+  /** Whether the servers a session named are waited for still. */
+  waits(): boolean;
+  /** Ends the waiting: what waits for the servers is taken as things stand. */
+  end(): void;
+}
+
+export function discordHold(options: {
+  readonly host: Pick<WakeHost, "wait" | "log">;
+  readonly state: DiscordState;
+  now(): number;
+  /** Takes a message by the source's rules: it wakes, is noted, or is nobody's. */
+  take(message: DiscordMessage, channelType: number | undefined): void;
+  /** The servers a session named were all said, or waited for long enough: once for each session begun anew. */
+  arrived?(): void;
+}): DiscordHold {
+  const { host, state, now, take } = options;
+  /** The servers a session named that Discord did not say yet. */
+  const unsaid = new Set<string>();
+  let closed = false;
+  let waiting: AbortController | undefined;
+  const behind: Held[] = [];
+  let passed: (Held & { readonly until: number })[] = [];
+  /** The answers still to come, each with the moment it is remembered until. */
+  const loading = new Map<string, number>();
+
+  const taken = (held: readonly Held[]): void => {
+    for (const one of held) {
+      try {
+        take(one.message, one.channelType);
+      } catch (error) {
+        // One that fails costs none behind it its turn.
+        host.log(
+          `the discord wake source could not take a message it held (${error instanceof Error ? error.name : "error"})`,
+        );
+      }
+    }
+  };
+
+  const open = (arrived: boolean): void => {
+    if (!closed) {
+      return;
+    }
+    closed = false;
+    unsaid.clear();
+    waiting?.abort();
+    waiting = undefined;
+    taken(behind.splice(0));
+    if (arrived) {
+      options.arrived?.();
+    }
+  };
+
+  const written = (message: DiscordMessage, channelType: number | undefined): void => {
+    if ((message.flags & DISCORD_FLAG.loading) !== 0) {
+      const at = now();
+      for (const [id, until] of loading) {
+        if (until > at && loading.size < DISCORD_LOADING_MOST) {
+          break;
+        }
+        loading.delete(id);
+      }
+      loading.delete(message.id);
+      loading.set(message.id, at + DISCORD_LOADING_MS);
+    }
+    if (!closed) {
+      take(message, channelType);
+      return;
+    }
+    behind.push({ message, channelType });
+    if (behind.length >= DISCORD_SERVERS_HELD_MOST) {
+      open(true);
+    }
+  };
+
+  return {
+    begins(servers) {
+      waiting?.abort();
+      waiting = undefined;
+      unsaid.clear();
+      for (const server of servers) {
+        if (!state.servers.has(server)) {
+          unsaid.add(server);
+        }
+      }
+      closed = true;
+      if (unsaid.size === 0) {
+        open(true);
+        return;
+      }
+      const mine = new AbortController();
+      waiting = mine;
+      void host
+        .wait(DISCORD_SERVERS_WAIT_MS, mine.signal)
+        .catch(() => undefined)
+        .then(() => {
+          if (!mine.signal.aborted) {
+            open(true);
+          }
+        });
+    },
+    written,
+    changed(message, channelType) {
+      const until = loading.get(message.id);
+      if (until === undefined || (message.flags & DISCORD_FLAG.loading) !== 0) {
+        return;
+      }
+      loading.delete(message.id);
+      if (now() <= until) {
+        written(message, channelType);
+      }
+    },
+    passed(message, channelType) {
+      if (!discordWaitsForThread(message, channelType, state)) {
+        return;
+      }
+      const at = now();
+      passed = passed.filter((one) => one.until > at && one.message.id !== message.id);
+      passed.push({ message, channelType, until: at + DISCORD_THREAD_WAIT_MS });
+      passed = passed.slice(-DISCORD_THREAD_HELD_MOST);
+    },
+    news(name, data) {
+      if (closed && (name === "GUILD_CREATE" || name === "GUILD_DELETE") && isObject(data)) {
+        const server = data.id;
+        if (typeof server === "string" && unsaid.delete(server) && unsaid.size === 0) {
+          open(true);
+        }
+      }
+      if (passed.length === 0) {
+        return;
+      }
+      const at = now();
+      const again: Held[] = [];
+      const still: typeof passed = [];
+      for (const one of passed) {
+        const thread = state.threads.get(one.message.channel);
+        if (one.until <= at) {
+          continue;
+        }
+        // A member when the message was written, by the moment Discord says the bot last
+        // joined: a thread the bot joined since, for a mention say, is followed from then on,
+        // and what was written there before is not raised after the fact.
+        if (
+          thread?.member === true &&
+          thread.server === one.message.server &&
+          thread.joined !== undefined &&
+          thread.joined <= one.message.at
+        ) {
+          again.push(one);
+        } else {
+          still.push(one);
+        }
+      }
+      passed = still;
+      taken(again);
+    },
+    waits: () => closed,
+    end() {
+      open(false);
+    },
+  };
+}
