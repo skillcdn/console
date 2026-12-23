@@ -9495,6 +9495,12 @@ const workspace: Command = async (args, io) => {
       throw misuse(`Say what to change: ${WORKSPACE_FLAGS}`);
     }
     const session = await open(io, values);
+    // Every --service messenger of the line together is the workspace's list anew (ADR-0324),
+    // so a line that names one takes the others away: the workspace is read first, where the
+    // line names a messenger, and each kind named before and not after is said.
+    const before = services.some((one) => one.role === "messenger")
+      ? messengersOf((await session.client.me()).workspace.services).map((one) => one.kind)
+      : [];
     const changed = await session.client.updateWorkspace({
       ...(visibility === undefined ? {} : { peopleVisibility: peopleVisibilityOf(visibility) }),
       ...(weekStart === undefined
@@ -9513,13 +9519,10 @@ const workspace: Command = async (args, io) => {
       ...(domain === undefined ? {} : { domain: domain === "none" ? null : domain.toLowerCase() }),
       ...(services.length === 0 ? {} : { services: servicesPatchOf(services) }),
     });
-    // A console of before the list (ADR-0324) keeps one messenger, the first: said, since the
-    // answer alone would show a workspace that lost the others without a word.
-    const wanted = services.filter((one) => one.role === "messenger" && one.service !== null);
-    if (wanted.length > 1 && changed.services?.messengers === undefined) {
-      io.stderr(
-        `This console is of before a workspace named several messengers: it kept the first alone, ${messengersOf(changed.services)[0]?.kind ?? "none"}.\n`,
-      );
+    const after = new Set(messengersOf(changed.services).map((one) => one.kind));
+    const gone = before.filter((kind, index) => !after.has(kind) && before.indexOf(kind) === index);
+    if (gone.length > 0) {
+      io.stderr(`No longer named as a messenger: ${gone.join(", ")}.\n`);
     }
     await rememberZone(io, session, changed.timeZone ?? undefined);
     answer(io, session, changed, () => formatWorkspace(changed));

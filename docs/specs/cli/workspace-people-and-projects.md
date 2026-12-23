@@ -32,7 +32,8 @@ Some commands need more than their row:
   `--handle`, `--domain` and `--service` name what the workspace's agents work with ([ADR-0089](../../adr/agent-accounts.md)): the organization's short name, its domain, and a service for a role, `identity`, `git` or `messenger`, as `git=github,organization=acme`, given again for another role, `=none` to take one away; `console workspace` prints them.
   A workspace names several messengers ([ADR-0324](../../adr/agent-accounts.md)): every `--service messenger=<kind>` of one line together is its list of them, in that order, as `--service messenger=slack,workspace=acme.slack.com --service messenger=discord,server=112233445566778899`, so the ones that stay are named too;
   `messenger=none` stands alone and takes them all away, a misuse (2) beside another.
-  The command sends the first as `messenger` too, which is all a console of before the list reads: where such a console answers, a line on standard error says that it kept the first alone.
+  The command sends the first as `messenger` too.
+  Since the line is the whole list, the command reads the workspace before the change, one request more, where a `--service messenger=` is on it, and says on standard error each kind named before and not after: `No longer named as a messenger: discord.`
 - `workspace pack-token --connect`: it ends with `1` when the code expired, the request was declined or SkillCDN refused; for an administrator ([ADR-0036](../../adr/pack.md)).
 - `workspace pack-keeper <member|none> [--round <HH:MM|none>]`, `workspace pack-keeper --round <HH:MM|none>`: `--round` an hour of the day in the workspace's time zone, `none` for no round.
   For an administrator; `workspace.keeper_not_found` for a member who is not in.

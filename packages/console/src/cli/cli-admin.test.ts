@@ -453,12 +453,12 @@ describe("configuring, as the person", () => {
       "GET /api/v1/me": { body: { ...ME, workspace: both } },
       "PATCH /api/v1/workspace": [
         { body: both },
-        // A console of before the list: it reads the one and answers the one.
-        { body: { ...ME.workspace, services: { messenger: slack } } },
         { body: { ...ME.workspace, services: { messenger: discord, messengers: [discord] } } },
-        { body: { ...ME.workspace, services: { messenger: discord } } },
+        { body: { ...ME.workspace, services: {} } },
+        { body: { ...both, language: "ko" } },
       ],
     });
+    const reads = () => calls.filter((call) => call.key === "GET /api/v1/me").length;
     const sent = () => calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body;
     const line =
       "workspace edit --service messenger=slack,workspace=acme.slack.com --service messenger=discord,server=112233445566778899";
@@ -472,20 +472,21 @@ describe("configuring, as the person", () => {
     expect((await cli("workspace")).out()).toContain(
       "service messenger: discord, server=112233445566778899",
     );
-    // A console that kept the first alone: said, where the answer alone would not show it.
-    const kept = await cli(line);
-    expect(kept.out()).toContain("service messenger: slack, workspace=acme.slack.com");
-    expect(kept.out()).not.toContain("discord");
-    expect(kept.err()).toBe(
-      "This console is of before a workspace named several messengers: it kept the first alone, slack.\n",
-    );
-    // A line with one means what it meant, to either console, and nothing is said of it.
-    for (const _ of [0, 1]) {
-      const one = await cli("workspace edit --service messenger=discord,server=112233445566778899");
-      expect(sent()).toEqual({ services: { messenger: discord, messengers: [discord] } });
-      expect(one.out()).toContain("service messenger: discord, server=112233445566778899");
-      expect(one.err()).toBe("");
-    }
+    // A line with one names that one alone, so the other is taken away: said, by its kind,
+    // where the answer alone shows only what stands. The workspace is read once for it.
+    const asked = reads();
+    const one = await cli("workspace edit --service messenger=discord,server=112233445566778899");
+    expect(sent()).toEqual({ services: { messenger: discord, messengers: [discord] } });
+    expect(one.out()).toContain("service messenger: discord, server=112233445566778899");
+    expect(one.err()).toBe("No longer named as a messenger: slack.\n");
+    expect(reads()).toBe(asked + 1);
+    const none = await cli("workspace edit --service messenger=none");
+    expect(none.err()).toBe("No longer named as a messenger: slack, discord.\n");
+    // A line that names no messenger changes none, and reads nothing before it.
+    const read = reads();
+    const other = await cli("workspace edit --language ko");
+    expect(other.err()).toBe("");
+    expect(reads()).toBe(read);
     // None stands alone: beside a messenger, the line says two things of one list.
     await refuses(
       "workspace edit --service messenger=slack --service messenger=none",
