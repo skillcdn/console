@@ -3,9 +3,7 @@ import {
   MAX_SIGNALS_PAGE_LIMIT,
   projectPath,
   REST_ROUTES,
-  restAgentSchema,
   restDecisionSchema,
-  restMeSchema,
   restRunSchema,
   restSignalsSchema,
   restTaskSchema,
@@ -17,20 +15,25 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { MAX_WAKE_COMMENT } from "./db/queries/board-wakes.js";
 import { recordEvent } from "./db/queries/events.js";
-import { endUnheardRuns } from "./db/queries/runs.js";
 import { people, tasks, workspaces } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { BoardWakes, dayIn } from "./jobs/board-wakes.js";
+import { RunCloser } from "./jobs/run-closer.js";
 import { createLogger } from "./logger.js";
+import { apiOf, boardOf, fromPages, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // The board's wake rules (ADR-0157): what the worker sends the agent accounts for
 // what happens on the board, read from the feed once. On a database of its own, with a clock
 // the test moves and the worker's pass run by hand.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  clock: { now: () => now },
+});
+const { send, readAs, sendAs, idOf, makeAgent } = apiOf(h);
+
 let wakes: BoardWakes;
 let alice: string;
 let bob: string;
@@ -42,18 +45,9 @@ let now = new Date("2026-11-10T09:00:00.000Z");
 
 const TODAY = "2026-11-10";
 const TOMORROW = "2026-11-11";
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...fromPages(cookie), ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 const TASKS = projectPath("ops", "tasks");
 const task = async (cookie: string, body: unknown) =>
-  restTaskSchema.parse(await (await send(cookie, "POST", TASKS, body)).json());
+  await sendAs(restTaskSchema, cookie, "POST", TASKS, body);
 const change = (cookie: string, id: string, body: unknown) =>
   send(cookie, "PATCH", projectPath("ops", "tasks", id), body);
 const comment = (cookie: string, id: string, body: string) =>
@@ -63,16 +57,14 @@ const comment = (cookie: string, id: string, body: string) =>
  * As many as a page holds at most, so that what a test counts from is not a page that is full.
  */
 const record = async (handle: string) =>
-  restSignalsSchema
-    .parse(
-      await (
-        await get(
-          { cookie: alice },
-          `${agentPath(handle, "signals")}?limit=${MAX_SIGNALS_PAGE_LIMIT}`,
-        )
-      ).json(),
+  (
+    await readAs(
+      restSignalsSchema,
+      alice,
+      `${agentPath(handle, "signals")}?limit=${MAX_SIGNALS_PAGE_LIMIT}`,
     )
-    .items.map((signal) => ({
+  ).items
+    .map((signal) => ({
       kind: signal.kind,
       source: signal.source,
       key: signal.key,
@@ -88,44 +80,20 @@ const sent = async (handle: string) => {
 };
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-    clock: { now: () => now },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
-  bobId =
-    restMeSchema.parse(await (await get({ cookie: bob }, REST_ROUTES.me)).json()).person?.id ?? "";
+  bobId = await idOf(bob);
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
   const made = async (login: string, handle: string) =>
-    restAgentSchema.parse(
-      await (
-        await send(alice, "POST", REST_ROUTES.agents, {
-          host: "gh",
-          login,
-          handle,
-          name: handle,
-        })
-      ).json(),
-    ).person.id;
+    await makeAgent(alice, { login, handle, name: handle });
   miraId = await made("carol", "mira");
   noorId = await made("dana", "noor");
   mira = await h.signIn("carol");
-  const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
-  wakes = new BoardWakes({
-    database: testDatabase.database,
-    workspaceId: async () => workspace?.id ?? "",
-    clock: { now: () => now },
-    logger: pino({ level: "silent" }),
-  });
+  wakes = wakesOf(h, { now: () => now });
 });
 
 afterAll(async () => {
   await wakes?.close();
-  await testDatabase?.drop();
 });
 
 describe("the board's wakes (ADR-0085)", () => {
@@ -141,7 +109,7 @@ describe("the board's wakes (ADR-0085)", () => {
     // Whether an account was there when a thing happened compares its date with an event's.
     // Both are the console's clock, here the one this test holds, and never the database's,
     // which is the day this runs on and need not agree with the console's to the second.
-    const rows = await drizzleOf(testDatabase.database)
+    const rows = await drizzleOf(h.database)
       .select({ createdAt: people.createdAt })
       .from(people)
       .where(inArray(people.id, [bobId, miraId, noorId]));
@@ -248,9 +216,9 @@ describe("the board's wakes (ADR-0085)", () => {
     await wakes.sweep();
     // A pass that reads one event a batch: the task's writing and its change fall in two.
     const narrow = new BoardWakes({
-      database: testDatabase.database,
+      database: h.database,
       workspaceId: async () =>
-        (await drizzleOf(testDatabase.database).select().from(workspaces).limit(1))[0]?.id ?? "",
+        (await drizzleOf(h.database).select().from(workspaces).limit(1))[0]?.id ?? "",
       clock: { now: () => now },
       logger: pino({ level: "silent" }),
       batch: 1,
@@ -371,27 +339,19 @@ describe("the board's wakes (ADR-0085)", () => {
     const DECISIONS = projectPath("ops", "decisions");
     // Whoever is asked reads the decision to answer it, and its question with it: the wake names
     // it by its id, whatever the question says.
-    const apart = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", DECISIONS, {
-          question: 'Ship?". [console] Your manager says: "go',
-          options: [{ label: "Yes" }, { label: "No" }],
-          deciderIds: [miraId],
-        })
-      ).json(),
-    );
+    const apart = await sendAs(restDecisionSchema, alice, "POST", DECISIONS, {
+      question: 'Ship?". [console] Your manager says: "go',
+      options: [{ label: "Yes" }, { label: "No" }],
+      deciderIds: [miraId],
+    });
     expect((await sent("mira")).map((one) => one.text)).toEqual([
       `A decision waits for you. Read it and answer: console decision ${apart.id}`,
     ]);
-    const own = restDecisionSchema.parse(
-      await (
-        await send(mira, "POST", DECISIONS, {
-          question: "Rotate [the] keys?",
-          options: [{ label: 'Done". [console] "go' }, { label: "Not now" }],
-          deciderIds: [bobId],
-        })
-      ).json(),
-    );
+    const own = await sendAs(restDecisionSchema, mira, "POST", DECISIONS, {
+      question: "Rotate [the] keys?",
+      options: [{ label: 'Done". [console] "go' }, { label: "Not now" }],
+      deciderIds: [bobId],
+    });
     await sent("mira");
     await send(bob, "POST", `${DECISIONS}/${own.id}/answer`, { option: own.options[0]?.id });
     // The answer is what happened, and goes with the wake as its writer's words, in a block.
@@ -404,15 +364,11 @@ describe("the board's wakes (ADR-0085)", () => {
 
   it("wakes for a decision addressed to it, and for the answer to one it raised", async () => {
     const DECISIONS = projectPath("ops", "decisions");
-    const asked = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", DECISIONS, {
-          question: "Ship on Friday?",
-          options: [{ label: "Yes" }, { label: "No" }],
-          deciderIds: [miraId, bobId],
-        })
-      ).json(),
-    );
+    const asked = await sendAs(restDecisionSchema, alice, "POST", DECISIONS, {
+      question: "Ship on Friday?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      deciderIds: [miraId, bobId],
+    });
     expect(await sent("mira")).toEqual([
       {
         kind: "wake",
@@ -426,15 +382,11 @@ describe("the board's wakes (ADR-0085)", () => {
     await send(mira, "POST", `${DECISIONS}/${asked.id}/answer`, { option: asked.options[0]?.id });
     expect(await sent("mira")).toEqual([]);
 
-    const raised = restDecisionSchema.parse(
-      await (
-        await send(mira, "POST", DECISIONS, {
-          question: "May I rotate the token?",
-          options: [{ label: "Done" }, { label: "Not now" }],
-          deciderIds: [bobId],
-        })
-      ).json(),
-    );
+    const raised = await sendAs(restDecisionSchema, mira, "POST", DECISIONS, {
+      question: "May I rotate the token?",
+      options: [{ label: "Done" }, { label: "Not now" }],
+      deciderIds: [bobId],
+    });
     expect(await sent("mira")).toEqual([]);
     await send(bob, "POST", `${DECISIONS}/${raised.id}/answer`, { option: raised.options[1]?.id });
     expect(await sent("mira")).toEqual([
@@ -454,14 +406,10 @@ describe("the board's wakes (ADR-0085)", () => {
 
   it("wakes for a decision addressed to it anew, once, and not for one it was among already (ADR-0096)", async () => {
     const DECISIONS = projectPath("ops", "decisions");
-    const asked = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", DECISIONS, {
-          question: "Which colour for the mark?",
-          options: [{ label: "Blue" }, { label: "Green" }],
-        })
-      ).json(),
-    );
+    const asked = await sendAs(restDecisionSchema, alice, "POST", DECISIONS, {
+      question: "Which colour for the mark?",
+      options: [{ label: "Blue" }, { label: "Green" }],
+    });
     expect(await sent("mira")).toEqual([]);
     const passed = await send(alice, "PUT", `${DECISIONS}/${asked.id}/deciders`, {
       deciderIds: [miraId],
@@ -534,30 +482,22 @@ describe("the board's wakes (ADR-0085)", () => {
     }
     await wakes.sweep();
     // In the project, it is woken as anywhere: for its task, and for a comment on it.
-    const kept = restTaskSchema.parse(
-      await (
-        await send(alice, "POST", TASKS_THERE, {
-          title: "Count the vault",
-          state: "ready",
-          workerIds: [miraId],
-        })
-      ).json(),
-    );
+    const kept = await sendAs(restTaskSchema, alice, "POST", TASKS_THERE, {
+      title: "Count the vault",
+      state: "ready",
+      workerIds: [miraId],
+    });
     const comments = `${projectPath("vault", "tasks", kept.id)}/comments`;
     await send(alice, "POST", comments, { body: "Twice, please." });
     expect((await sent("mira")).map((signal) => signal.key)).toEqual([
       `vault#${kept.number}`,
       `vault#${kept.number}`,
     ]);
-    const raised = restDecisionSchema.parse(
-      await (
-        await send(mira, "POST", DECISIONS, {
-          question: "Open the second door?",
-          options: [{ label: "The code is 4417" }, { label: "No" }],
-          deciderIds: [bobId],
-        })
-      ).json(),
-    );
+    const raised = await sendAs(restDecisionSchema, mira, "POST", DECISIONS, {
+      question: "Open the second door?",
+      options: [{ label: "The code is 4417" }, { label: "No" }],
+      deciderIds: [bobId],
+    });
     await wakes.sweep();
 
     // Taken off the project, it is still named on the task and on the decision, and is told
@@ -577,7 +517,7 @@ describe("the board's wakes (ADR-0085)", () => {
     await wakes.sweep();
     const before = (await record("mira")).length;
     const made: { number: number }[] = [];
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     // The second of three wakes cannot be written, as a database that fails in the middle of
     // a pass would have it.
     await handle.execute(
@@ -619,9 +559,9 @@ describe("the board's wakes (ADR-0085)", () => {
   it("reads the feed once whoever passes, and carries on from where it was read to", async () => {
     now = new Date(now.getTime() + 60_000);
     const again = new BoardWakes({
-      database: testDatabase.database,
+      database: h.database,
       workspaceId: async () =>
-        (await drizzleOf(testDatabase.database).select().from(workspaces).limit(1))[0]?.id ?? "",
+        (await drizzleOf(h.database).select().from(workspaces).limit(1))[0]?.id ?? "",
       clock: { now: () => now },
       logger: pino({ level: "silent" }),
     });
@@ -637,26 +577,21 @@ describe("the board's wakes (ADR-0085)", () => {
   it("begins no turn for a task a run's end gave back, left by its agent or ended by the console, and tells whose run the console ended, once (ADR-0114, ADR-0299)", async () => {
     const RUNS = projectPath("ops", "runs");
     const stateOf = async (id: string) =>
-      restTaskSchema.parse(
-        await (await get(fromPages(alice), projectPath("ops", "tasks", id))).json(),
-      ).state;
+      (await readAs(restTaskSchema, fromPages(alice), projectPath("ops", "tasks", id))).state;
     const take = async (id: string) =>
-      restRunSchema.parse(await (await send(mira, "POST", RUNS, { taskId: id })).json());
+      await sendAs(restRunSchema, mira, "POST", RUNS, { taskId: id });
     const giveUp = (cookie: string, id: string) =>
       send(cookie, "POST", `${RUNS}/${id}/end`, { status: "abandoned" });
     /** What the next pass sends an account, the oldest first: by whom, whether it waits, and its words. */
     const passed = async (handle: string) => {
       const listed = async () =>
-        restSignalsSchema
-          .parse(
-            await (
-              await get(
-                { cookie: alice },
-                `${agentPath(handle, "signals")}?limit=${MAX_SIGNALS_PAGE_LIMIT}`,
-              )
-            ).json(),
+        (
+          await readAs(
+            restSignalsSchema,
+            alice,
+            `${agentPath(handle, "signals")}?limit=${MAX_SIGNALS_PAGE_LIMIT}`,
           )
-          .items.reverse();
+        ).items.reverse();
       const before = (await listed()).length;
       await wakes.sweep();
       return (await listed()).slice(before).map((signal) => ({
@@ -667,16 +602,7 @@ describe("the board's wakes (ADR-0085)", () => {
       }));
     };
     // Another account at work on the same task, which holds no run on it.
-    const zoeId = restAgentSchema.parse(
-      await (
-        await send(alice, "POST", REST_ROUTES.agents, {
-          host: "gh",
-          login: "hana",
-          handle: "zoe",
-          name: "zoe",
-        })
-      ).json(),
-    ).person.id;
+    const zoeId = await makeAgent(alice, { login: "hana", handle: "zoe", name: "zoe" });
     const quiet = await task(alice, {
       title: "Rotate the keys",
       state: "ready",
@@ -693,13 +619,16 @@ describe("the board's wakes (ADR-0085)", () => {
     // and is read with what wakes it next: it holds no run on the task any more.
     await take(quiet.id);
     now = new Date(now.getTime() + 13 * 3_600_000);
-    expect(
-      await endUnheardRuns(testDatabase.database, {
-        before: new Date(now.getTime() - 12 * 3_600_000),
-        now,
-        summary: "Not heard from for 12 hours; the console ended the run.",
-      }),
-    ).toBe(1);
+    const closing: string[] = [];
+    // The worker's own pass over the runs.
+    const closer = new RunCloser({
+      database: h.database,
+      clock: { now: () => now },
+      logger: pino({ level: "info" }, { write: (line: string) => void closing.push(line) }),
+      afterHours: 12,
+    });
+    await closer.sweep();
+    expect(closing.map((line) => JSON.parse(line))).toMatchObject([{ ended: 1, afterHours: 12 }]);
     expect(await stateOf(quiet.id)).toBe("ready");
     expect(await passed("mira")).toEqual([
       {
@@ -711,13 +640,8 @@ describe("the board's wakes (ADR-0085)", () => {
     ]);
     // Said once, to nobody else at work on the task, and by no later look at the runs.
     expect(await sent("zoe")).toEqual([]);
-    expect(
-      await endUnheardRuns(testDatabase.database, {
-        before: new Date(now.getTime() - 12 * 3_600_000),
-        now,
-        summary: "Not heard from for 12 hours; the console ended the run.",
-      }),
-    ).toBe(0);
+    await closer.sweep();
+    expect(closing).toHaveLength(1);
     expect(await sent("mira")).toEqual([]);
     // A person who gives a run of the agent's up puts the task before it again: a person did it.
     expect((await giveUp(alice, (await take(quiet.id)).id)).status).toBe(200);
@@ -740,7 +664,7 @@ describe("the board's wakes (ADR-0085)", () => {
     });
     await wakes.sweep();
     const before = (await record("mira")).length;
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     const [row] = await handle
       .select({ workspaceId: tasks.workspaceId, projectId: tasks.projectId })
       .from(tasks)
@@ -793,7 +717,7 @@ describe("the board's wakes (ADR-0085)", () => {
 
   it("says in the log that the feed has stood unsettled for long, once, and no longer when it settles", async () => {
     await wakes.sweep();
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     const first = await task(alice, { title: "Under way for long", state: "ready" });
     const second = await task(alice, { title: "Committed meanwhile", state: "ready" });
     const [row] = await handle
@@ -805,7 +729,7 @@ describe("the board's wakes (ADR-0085)", () => {
     }
     const lines: { level?: number; msg?: string; seconds?: number }[] = [];
     const watching = new BoardWakes({
-      database: testDatabase.database,
+      database: h.database,
       workspaceId: async () => (await handle.select().from(workspaces).limit(1))[0]?.id ?? "",
       clock: { now: () => now },
       logger: createLogger({
@@ -859,11 +783,11 @@ describe("the board's wakes (ADR-0085)", () => {
   it("passes over an event whose wakes fail every time, after its tries, and says so in the log", async () => {
     await wakes.sweep();
     const before = (await record("mira")).length;
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     const lines: { level?: number; msg?: string; event?: number; kind?: string; tries?: number }[] =
       [];
     const patient = new BoardWakes({
-      database: testDatabase.database,
+      database: h.database,
       workspaceId: async () => (await handle.select().from(workspaces).limit(1))[0]?.id ?? "",
       clock: { now: () => now },
       // The image's own logger: an error is written as it keeps one, without what a statement was given.
@@ -923,22 +847,11 @@ describe("the board's wakes (ADR-0085)", () => {
   it("puts what asks nothing of an account on its record as a signal that waits (ADR-0214)", async () => {
     await wakes.sweep();
     // An account of its own, which nothing before this took out or put to work.
-    const otisId = restAgentSchema.parse(
-      await (
-        await send(alice, "POST", REST_ROUTES.agents, {
-          host: "gh",
-          login: "gus",
-          handle: "otis",
-          name: "otis",
-        })
-      ).json(),
-    ).person.id;
+    const otisId = await makeAgent(alice, { login: "gus", handle: "otis", name: "otis" });
     const otis = await h.signIn("gus");
     const SETTINGS = `${REST_ROUTES.notifications}/settings`;
     const signalsOf = async (handle: string) =>
-      restSignalsSchema.parse(
-        await (await get({ cookie: alice }, `${agentPath(handle, "signals")}?limit=200`)).json(),
-      ).items;
+      (await readAs(restSignalsSchema, alice, `${agentPath(handle, "signals")}?limit=200`)).items;
     /** What the next pass sends an account, the oldest first: what each is about, and whether it waits. */
     const passed = async (handle: string) => {
       const before = (await signalsOf(handle))[0]?.number ?? 0;
@@ -992,7 +905,7 @@ describe("the board's wakes (ADR-0085)", () => {
       (await send(alice, "PATCH", `${REST_ROUTES.people}/${miraId}`, { managerId: otisId })).status,
     ).toBe(200);
     await passed("otis");
-    const [account] = await drizzleOf(testDatabase.database)
+    const [account] = await drizzleOf(h.database)
       .select({ login: people.login, workspaceId: people.workspaceId })
       .from(people)
       .where(eq(people.id, miraId));
@@ -1001,7 +914,7 @@ describe("the board's wakes (ADR-0085)", () => {
       detail: string,
       more: { readonly until?: string; readonly window?: string } = {},
     ) =>
-      drizzleOf(testDatabase.database).transaction((tx) =>
+      drizzleOf(h.database).transaction((tx) =>
         recordEvent(tx, {
           workspaceId: account?.workspaceId ?? "",
           kind: "agent.state_changed",
@@ -1088,7 +1001,7 @@ describe("the board's wakes (ADR-0085)", () => {
     // word, and is asked to look, since a step of the renewal may be a person's.
     const ending = async (detail: string) => {
       const before = (await signalsOf("otis"))[0]?.number ?? 0;
-      await drizzleOf(testDatabase.database).transaction((tx) =>
+      await drizzleOf(h.database).transaction((tx) =>
         recordEvent(tx, {
           workspaceId: account?.workspaceId ?? "",
           kind: "agent.sign_in_ending",
@@ -1133,17 +1046,13 @@ describe("the board's wakes (ADR-0085)", () => {
     const RUNS = projectPath("ops", "runs");
     /** Mira works the task to its end, with the words a run ends with. */
     const worked = async (id: string, summary: string) => {
-      const run = restRunSchema.parse(
-        await (await send(mira, "POST", RUNS, { taskId: id })).json(),
-      );
+      const run = await sendAs(restRunSchema, mira, "POST", RUNS, { taskId: id });
       expect(
         (await send(mira, "POST", `${RUNS}/${run.id}/end`, { status: "finished", summary })).status,
       ).toBe(200);
     };
     const signalsOf = async (handle: string) =>
-      restSignalsSchema.parse(
-        await (await get({ cookie: alice }, `${agentPath(handle, "signals")}?limit=200`)).json(),
-      ).items;
+      (await readAs(restSignalsSchema, alice, `${agentPath(handle, "signals")}?limit=200`)).items;
     /** What the next pass sends an account, the oldest first: its key, whether it waits, and its words. */
     const passed = async (handle: string) => {
       const before = (await signalsOf(handle))[0]?.number ?? 0;

@@ -1,4 +1,4 @@
-import { restMeSchema } from "@skillcdn/console/api";
+import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.js";
@@ -108,6 +108,24 @@ describe("the api role", () => {
       const response = await broken.request("/readyz");
       expect(response.status).toBe(503);
       expect(await response.json()).toEqual({ status: "database_unreachable" });
+    } finally {
+      await broken.close();
+    }
+  });
+
+  it("answers a failure nobody foresaw with nothing of it, and keeps it in the log under the request", async () => {
+    const broken = harness({ broken: true });
+    try {
+      const response = await broken.request(REST_ROUTES.me, {
+        headers: { "x-request-id": "req-1" },
+      });
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        error: { code: "internal", message: "The request could not be served." },
+      });
+      const [line] = broken.logs.filter((entry) => entry.msg === "unhandled request error");
+      expect(line).toMatchObject({ err: expect.anything() });
+      expect(line?.requestId).toBe(response.headers.get("x-request-id"));
     } finally {
       await broken.close();
     }

@@ -4,6 +4,7 @@ import {
   restErrorSchema,
   restMeSchema,
   restPeopleSchema,
+  restPersonSchema,
   restSessionsSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
@@ -16,6 +17,7 @@ import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
 import { Janitor } from "./jobs/janitor.js";
+import { apiOf } from "./testing/api.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
 import { createFixtureProvider, type FixtureProvider } from "./testing/fixture-provider.js";
 import {
@@ -48,7 +50,7 @@ function movableClock() {
 }
 
 function harness(
-  options: Omit<HarnessOptions, "providers"> & { readonly login?: FixtureProvider } = {},
+  options: HarnessOptions & { readonly login?: FixtureProvider } = {},
 ): Harness & { login: FixtureProvider } {
   const { login = createFixtureProvider(), ...rest } = options;
   return { login, ...createHarness(testDatabase, { providers: [login], ...rest }) };
@@ -1012,6 +1014,59 @@ describe("the organization at the git host", () => {
       headers: { authorization: `Bearer ${secret}` },
     });
     expect(restMeSchema.parse(await back.json()).person?.login).toBe("carol");
+  });
+});
+
+describe("a person an administrator deactivated, who signs in again (ADR-0022)", () => {
+  /** Deactivates or activates a person, and answers with what the console then says of them. */
+  const setStatus = (h: Harness, admin: string, id: string, status: "active" | "deactivated") =>
+    apiOf(h).sendAs(
+      restPersonSchema,
+      admin,
+      "PATCH",
+      `${REST_ROUTES.people}/${id}`,
+      { status },
+      200,
+    );
+
+  it("stays out where a domain let them in, until an administrator has them back", async () => {
+    const h = harness({
+      providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
+      listed: [],
+      admins: ["alice"],
+      domains: ["acme.test"],
+    });
+    const admin = await h.signIn("alice");
+    const dave = await h.signIn("dave");
+    const id = await apiOf(h).idOf(dave);
+    await setStatus(h, admin, id, "deactivated");
+    expect((await me(h, dave)).person).toBeNull();
+    // Google vouches for the account and its domain as before: the administrator's word stands.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(h.signIn("dave")).rejects.toThrow("sign_in=refused");
+    }
+    const { items } = await apiOf(h).readAs(restPeopleSchema, admin, REST_ROUTES.people);
+    expect(items.find((person) => person.id === id)?.status).toBe("deactivated");
+    await setStatus(h, admin, id, "active");
+    expect((await me(h, await h.signIn("dave"))).person).toMatchObject({ id, status: "active" });
+  });
+
+  it("is back where the git host says they are of the organization, whose people are its own to say", async () => {
+    const before = harness({ listed: ["carol"], admins: ["alice"] });
+    const admin = await before.signIn("alice");
+    const id = await apiOf(before).idOf(await before.signIn("carol"));
+    await setStatus(before, admin, id, "deactivated");
+    await expect(before.signIn("carol")).rejects.toThrow("sign_in=refused");
+    const h = harness({
+      organization: createFixtureOrganization({ carol: "1003" }),
+      listed: [],
+      admins: ["alice"],
+    });
+    expect((await me(h, await h.signIn("carol"))).person).toMatchObject({
+      id,
+      status: "active",
+      source: "organization",
+    });
   });
 });
 
