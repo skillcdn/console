@@ -70,6 +70,7 @@ async function gatewayOf(work: (gateway: Gateway) => Promise<void>) {
       forget: () => {
         forgotten = new Set(sockets);
       },
+      open: () => [...sockets].filter((socket) => !socket.destroyed).length,
     });
   } finally {
     for (const socket of sockets) {
@@ -85,6 +86,8 @@ interface Gateway {
   /** How often a connection was asked whether it is there. */
   asked(): number;
   forget(): void;
+  /** How many ends of a connection are open. */
+  open(): number;
 }
 
 /** A listener, listening, and in order what it said: a nudge, that some were missed, an account's. */
@@ -138,6 +141,22 @@ describe("the listener of what other processes changed", () => {
       await vi.waitFor(async () => expect(await connections()).toBe(0));
       await nudge(EVENTS_CHANNEL, "too late");
       expect(await connections()).toBe(0);
+      expect(said).toEqual([]);
+    }));
+
+  it("is over as well where it is closed while its connection is being made", () =>
+    gatewayOf(async ({ connectionString, made, open }) => {
+      const said: string[] = [];
+      const listener = startEventListener({
+        connectionString,
+        logger: pino({ level: "silent" }),
+        reconnectDelayMs: 20,
+        askEveryMs: 20,
+        onNudge: (payload) => void said.push(payload),
+        onMissed: () => void said.push("missed"),
+      });
+      await listener.close();
+      await vi.waitFor(() => expect([made(), open()]).toEqual([1, 0]), 5_000);
       expect(said).toEqual([]);
     }));
 

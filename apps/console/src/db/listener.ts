@@ -60,6 +60,8 @@ export function startEventListener(options: EventListenerOptions): EventListener
   const askEveryMs = options.askEveryMs ?? ASK_EVERY_MS;
   const answerWithinMs = options.answerWithinMs ?? ANSWER_WITHIN_MS;
   let client: Client | undefined;
+  /** The connection that is being made, which does not listen yet. */
+  let making: Client | undefined;
   let closed = false;
   /** Whether it was connected before. */
   let before = false;
@@ -119,6 +121,7 @@ export function startEventListener(options: EventListenerOptions): EventListener
     };
     next.on("error", lost);
     next.on("end", () => lost());
+    making = next;
     try {
       await next.connect();
       await next.query(`listen ${EVENTS_CHANNEL}`);
@@ -133,6 +136,11 @@ export function startEventListener(options: EventListenerOptions): EventListener
         timer.unref();
         delay = Math.min(delay * 2, MAX_RECONNECT_DELAY_MS);
       }
+      return;
+    } finally {
+      making = undefined;
+    }
+    if (closed) {
       return;
     }
     client = next;
@@ -153,7 +161,7 @@ export function startEventListener(options: EventListenerOptions): EventListener
     async close() {
       closed = true;
       clearTimeout(timer);
-      const current = client;
+      const current = client ?? making;
       client = undefined;
       await current?.end().catch(() => {});
     },
