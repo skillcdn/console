@@ -68,6 +68,15 @@ Rejected: a session that counts as at a turn while sub-agents work, in which an 
 a count from the record's facts, by which an ending after an interrupt waits for sub-agents already stopped; a supervisor's signals made to wait, the way out of work that hangs.
 Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver".
 
+## ADR-0321: A runner brings back an agent that was cut at work, by a mark it wrote before the turn
+
+Before a turn is begun the runner writes in its state file that its agent is at work, and takes that away once nothing is, sub-agents in the background among it: the mark found at a start, or a product whose process ends under it, is an agent that was cut.
+It hands the agent one message, its own words ahead of what was sent meanwhile, after reading what was sent: a stop or a reset among it holds.
+Cuts in a row are counted in the file: the second and the third wait out a cool-down, and a fourth leaves the agent `failed` for its manager.
+Why: a power cut says nothing, and an agent left with a push half done tells nobody.
+Rejected: waking every agent at every start, a turn each for nothing; the console's record, which does not tell a session at rest from one at work; a wake the agent raises before a restart, which no fault announces; no bound, since what the agent runs may be what takes its machine down.
+Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life".
+
 ## ADR-0153: The `codex` driver speaks to the product's app server and takes a message in a turn
 
 The `codex` driver runs its product as its app server, one process a session.

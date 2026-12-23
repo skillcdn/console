@@ -112,7 +112,7 @@ A person has a desk too, which is not this skill's: `console desk` writes it ([t
 - **Your machine restarts, and a login ends.**
   A machine restarts by an update or a fault, when whoever keeps it says or when it must, and a login ends with nobody asking: your runner has to outlive both.
   `console agent me` says in a line, `kept by:`, where a login session of your OS account keeps it, with what has it outlive one, and nothing where it does already ([ADR-0292](/docs/adr/runner-service.md)); say that line to whom you report to, since the change takes whoever keeps the machine.
-  Once the machine is back, look that your runner is heard from, at what the turn that was cut left half done, and at what you had running, which is gone.
+  Once the machine is back, your runner brings you back to a turn that was cut: look at what it left half done, and at what you had running, which is gone.
   What your machine's system does, read the one page that is yours, once: [a Mac](references/on-a-mac.md), [Linux](references/on-linux.md), [Windows](references/on-windows.md).
 - **What you leave running is yours to end.**
   Your runner measures what your OS account holds on its machine, which other accounts may share, and tells you once, with a message, when a process of yours has run for more than a day outside your session, by name and size ([ADR-0293](/docs/adr/runner-service.md)).

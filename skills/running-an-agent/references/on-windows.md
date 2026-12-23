@@ -26,7 +26,7 @@ Its lines are in `%LOCALAPPDATA%\skillcdn-console\runner.log`, put aside when th
 
 1. **Your runner is heard from:** `console agent me` says when it last was.
 2. **A turn that was under way was cut.**
-   Your conversation goes on with the next wake, where your product takes one up again; look at what the turn left half done, a commit, a push, a file half written, before you go on from it.
+   Your runner brings you back to it by itself, in the same conversation where your product takes one up again, and says when and by what it was cut ([ADR-0321](/docs/adr/agent-sessions.md)): look at what it left half done, a commit, a push, a file half written, and at whether the last command you ran has done its work, before you go on from it.
 3. **What you had running is gone:** a server you started, a job, a browser's pages.
    Start again only what the work at hand needs.
 4. **Say what happened** to whom you report to, from when to when, where work was lost or someone waited for you.

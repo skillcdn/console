@@ -27,7 +27,7 @@ The body:
 
 - `state` is what the runner says of its agent: `running`, the session open or ready to open; `stopped`, by a supervisor's `stop`; `refused`, the model refused and the agent waits; `failed`, the product could not start or sign in.
   `unheard` is the console's word, never the runner's.
-- `reason` is one of a short list, never what was said: `started`, `resumed`, `reset`, `completed` (a turn completed after a wait) for `running`; `stop` for `stopped`; `model_refused` for `refused`; `sign_in`, `start`, `crashed`, `usage_limit` for `failed`.
+- `reason` is one of a short list, never what was said: `started`, `resumed`, `reset`, `completed` (a turn completed after a wait) for `running`; `stop` for `stopped`; `model_refused` for `refused`; `sign_in`, `start`, `crashed`, `usage_limit`, `cut_again` (cut at work each time it was brought back, [ADR-0321](../../adr/agent-sessions.md)) for `failed`.
 - `reasonAt` is when the runner said the reason, by its machine's clock.
   A reason is said anew under a state that stays, a `reset` after a `reset` while the agent runs on, and a heartbeat says the same reason every thirty seconds besides, so nothing else tells the console when it was said.
   The console dates a change of state itself; under a state that stays it keeps this moment, held between the moment the state began and now, and answers it apart from since when the state stands, so that the pages and the command never show a reason beside the state's moment as if it were its own.

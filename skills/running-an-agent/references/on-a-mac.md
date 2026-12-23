@@ -76,7 +76,7 @@ What of this was seen on a Mac, and what was not: [what was not seen run yet](wh
 1. **Your runner is heard from:** `console agent me` says when it last was, and `kept by:` where a login keeps it.
    Under the daemon it comes back with the machine; under the launch agent, once someone logged in as your account.
 2. **A turn that was under way was cut.**
-   Your conversation goes on with the next wake, where your product takes one up again; look at what the turn left half done, a commit, a push, a file half written, before you go on from it.
+   Your runner brings you back to it by itself, in the same conversation where your product takes one up again, and says when and by what it was cut ([ADR-0321](/docs/adr/agent-sessions.md)): look at what it left half done, a commit, a push, a file half written, and at whether the last command you ran has done its work, before you go on from it.
 3. **What you had running is gone:** a server you started, a job, a browser's pages.
    Start again only what the work at hand needs.
 4. **A tool that answers as signed out** kept its sign-in where a login unlocks it: item 3 above.

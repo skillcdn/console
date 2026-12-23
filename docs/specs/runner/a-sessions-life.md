@@ -24,14 +24,43 @@ A page of [the runner's specification](../runner.md).
 - The conversation is the product's, resumed from the session before where the driver can (`resume`) and `conversation` in `runner.json` is `continuous`.
 - A session ends when a supervisor stops, restarts or resets the agent, when the account's own reset is taken ([An account's own reset](an-accounts-own-reset.md)), when the process dies, or when the machine restarts:
   `POST /api/v1/agents/me/sessions/<id>/end` with `{ "how" }` (`stopped`, `restarted`, `reset`, `crashed`, `exited`), answered with the session; one that ended already stays as it ended, `taken_over` among it, which is the console's word.
-  The next signal begins the next.
+  The next signal begins the next, or the runner itself where the end cut the agent at work.
+- **An agent that was cut at work is brought back by its runner** ([ADR-0321](../../adr/agent-sessions.md)).
+  Its machine, its runner or its product went away with a turn under way, or with sub-agents at work in the background of a turn that was over: nothing that was sent says so, and the agent would stand with its work half done until something else woke it.
+  The runner writes down that its agent is at work (`atWork` in its state file) before a turn is begun, and takes it away once nothing is at work any more: since when, when it last looked, written again with the heartbeats, the session, the numbers of the signals the turn was handed, and the last tool call of the agent's own, its secrets out, as one line of at most 160 characters.
+  What stands there when a runner starts is an agent that was cut, by the restart of its machine where that started after the runner last looked, by what the runner of before wrote as it ended (a word from outside, an update of the command, a `runner.json` that changed, each where it waited for sub-agents in vain), or by an end nothing says the reason of.
+  A product whose process ends under a turn while its runner goes on is the same: the driver says that the process ended and knows nothing else of why (`exit`, [The driver](the-driver.md)).
+  A turn that ended by itself, an agent at rest, a sign-in that ran out, a model's refusal, a product that never started, and a desk whose state file says nothing or is of a version before are none: the runner begins nothing for them.
+  - The runner waits until the console answered it and the stream brought what was sent while it was away, which it does for a few seconds and no longer, and hands the agent one message: its own words first, then what reached the agent meanwhile, each under its header, in the order it came:
+
+    ```
+    [console k3f9a2 · runner]
+    Your turn was cut about 2026-11-10T14:02:30+09:00: the machine started again at 2026-11-10T14:03:05+09:00. You had been at work since 2026-11-10T13:40:10+09:00. Every command and every sub-agent you had running is gone. The runner brings you back.
+    The last thing you ran may be what cut it: look whether it has done its work before you run it again.
+    > Bash: sudo shutdown -r now
+    Look first at what may be half done, a commit, a push, a file, a message you sent, and then go on with what you were doing. Where it was done, nothing is asked of you.
+    What the turn had been handed stands above in this conversation and is not said again: #8812, #8813 (console agent signals me --json reads them).
+    What reached you meanwhile follows, in the order it came.
+    ```
+
+  - The last call is named because an agent may end its own runner or its own machine by it, with the line that loads the runner again say, and would do so once more; it stands behind `>`, as something to read, and where none is known the line speaks of the last command run.
+  - What the turn was handed and the product took is named by its number, forty at the most, where the conversation goes on and the driver vouches for it (`can.holdsTaken`), and is said whole again otherwise; what the product never took is said whole.
+    A conversation that does not go on is said to hold nothing of the one before.
+  - A `stop`, a `restart`, a `reset`, the account's own among them, or an `interrupt` without words that was sent meanwhile is taken first, and the agent is told nothing of the cut: somebody decided what it does since.
+    A usage limit that stands is waited out, and the words of the cut are said then, alone, since the agent did nothing in between.
+  - **How often is counted**, since what brings the machine or the product down each time would do so for ever: once a few seconds after, the second time in a row after a cool-down of fifteen minutes and the third after one of thirty, kept in the state file, so that another start of the runner does not shorten it.
+    The words say which cut in a row it is, and that what the agent does may be why.
+    Cut a fourth time, the agent stands as `failed` with the reason `cut_again`, its manager is told, and the runner no longer brings it back by itself: what arrives by itself waits out the cool-down, and a supervisor's word is tried at once, at every one of these waits.
+    The count ends once nothing is at work any more, the turn over and no sub-agent in the background.
+  - The record of the session that was cut says when and by what, from the second in a row on with what the runner does next, and is ended as `crashed` by the runner started after where the one of before had no time to; the record of the next says that the runner brought the agent back, and for what (`cut` in the `data` of both).
+    An agent that is brought back stands as `running`, `resumed`, once it says or does something.
 - **An agent that cannot go on waits.**
   The driver says that the model refused or that the product failed, and why.
   The runner reports the state and restarts nothing.
   A supervisor's signal (`source: "person"`) is tried at once, in the same conversation.
   What arrives by itself waits out a cool-down, fifteen minutes at first and twice as long after each try that ends the same way, four hours at most, and then goes together as one message.
   A turn that completes ends the waiting.
-  The cool-down is not kept across the runner's own end: a runner started again tries what arrives by itself once.
+  The cool-down is not kept across the runner's own end, that of an agent cut more than once alone: a runner started again tries what arrives by itself once.
 - **Where something went wrong under a version of the product the driver was not tried with, the record says that the version may be why** ([ADR-0182](../../adr/runner.md)).
   A driver names the versions it was tried with, and a product updates itself every few days and works on: so the account's pages and `console agent` show the version and nothing of whether it was tried.
   Where the driver says the product failed, with `crashed` or `start`, or a session ends as crashed with no word of the product's that explains it, a sign-in that ran out, a model's refusal or a usage limit, and the version is none the driver was tried with, the runner writes one `status` event on that session's record, once in a session, and a line of its own:
@@ -112,7 +141,7 @@ A page of [the runner's specification](../runner.md).
   the version of the package up to which the agent was told what an update asks of an account (`version`, [ADR-0187](../../adr/runner.md)), the version the product last started as,
   when the agent was last told to keep it current and under which version of the command (`product`, [ADR-0206](../../adr/runner.md)), when the agent was last told how it writes at a team's chat (`chat`,
   [ADR-0248](../../adr/messenger.md)), the account's processes that last and that the agent was told of, each by its number and when it started, the latest 64 (`lasting`,
-  [ADR-0293](../../adr/runner-service.md)), and when the conversation began (`began`, [ADR-0166](../../adr/messenger.md)):
+  [ADR-0293](../../adr/runner-service.md)), what the agent is at work with (`atWork`) and what it was cut from and is not done with since, with how many times in a row and until when the runner waits (`cut`, both [ADR-0321](../../adr/agent-sessions.md)), and when the conversation began (`began`, [ADR-0166](../../adr/messenger.md)):
   at a reset, a supervisor's or the account's own, with a new day or week where `runner.json` says so, in a session that goes on with no conversation, where the driver says its product began one in place of the one it was asked to go on with (`conversation` with `anew`), and when the driver says the product put it in fewer words (`compacted`), which is heard as a session ends too.
   Where wakes from a wake source wait to be handed over as a conversation begins, they are handed over in it, and the moment is a minute before the oldest of them was raised, which is more than a wake is behind its message;
   so it is for what a session was handed already when its driver says the conversation is a new one, and for what the product was handed and had not taken when it put the conversation in fewer words.
