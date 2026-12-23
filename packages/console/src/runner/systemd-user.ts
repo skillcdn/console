@@ -103,11 +103,12 @@ export const systemdUser: Service = {
       reload: "when the service is next started.",
     };
   },
-  // The account's systemd names what it starts in `INVOCATION_ID` (systemd.exec(5)). It is
-  // there while the account has a session, and always where lingering is on for the account.
+  // The account's systemd says its own number to what it starts, in `MANAGERPID`
+  // (systemd.exec(5)). What that starts is handed the word on, a shell in a terminal of the
+  // desktop or the agent's own, so the process it started itself is the one whose parent it is.
+  // It is there while the account has a session, and always where lingering is on for it.
   async keeping(seen) {
-    const started = seen.env.INVOCATION_ID;
-    if (started === undefined || started.length === 0) {
+    if (seen.env.MANAGERPID !== String(seen.parent)) {
       return undefined;
     }
     if (!(await seen.exists(`${seen.home}/.config/systemd/user/${SYSTEMD_UNIT}`))) {

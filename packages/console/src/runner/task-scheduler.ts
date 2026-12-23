@@ -233,10 +233,10 @@ export const taskScheduler: Service = {
         "when the task is next started: when the OS account next logs on, or once the task is ended and run again.",
     };
   },
-  // The task's own lines name their process to the runner they start, and the task runs in the
-  // account's logon alone: logging off ends it.
+  // The task's own lines name their process to the runner they start, whose parent it is; a shell
+  // of the agent's is handed the name on and is no child of it. The task runs in the account's
+  // logon alone: logging off ends it.
   async keeping(seen) {
-    const keeper = seen.env[KEEPER_VARIABLE];
-    return keeper === undefined || keeper.length === 0 ? undefined : { login: true };
+    return seen.env[KEEPER_VARIABLE] === String(seen.parent) ? { login: true } : undefined;
   },
 };

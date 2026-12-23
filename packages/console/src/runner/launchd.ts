@@ -77,21 +77,25 @@ export function launchdUnit(
 }
 
 /**
- * Whether the system's launcher keeps the process that asks under `label` (ADR-0292): by the
- * name the launcher hands what it starts, and where it hands none, by the process being the
- * launcher's own child while the unit is where the launcher reads it.
+ * Whether the system's launcher keeps the process that asks under `label` (ADR-0292): one that
+ * is the launcher's own child, by the name the launcher hands what it starts, and where it hands
+ * none, by the unit being where the launcher reads it. A shell of the agent's is handed its
+ * runner's name on, and is no child of the launcher.
  */
 export async function underLaunchd(
   seen: KeeperLook,
   label: string,
   unit: string,
 ): Promise<boolean> {
+  if (seen.parent !== 1) {
+    return false;
+  }
   const named = seen.env.XPC_SERVICE_NAME;
   // What a shell starts is handed a nought, or the name of the program the shell is in.
   if (named !== undefined && named.length > 0) {
     return named === label;
   }
-  return seen.parent === 1 && (await seen.exists(unit));
+  return await seen.exists(unit);
 }
 
 export const launchd: Service = {

@@ -32,10 +32,12 @@ interface Service {
 **A runner says what keeps it** ([ADR-0292](../../adr/runner-service.md)).
 As it starts, the runner asks the services of its platform whether one keeps the process it is, a service written only where it is named first, and says the first that does with every heartbeat, as `kept`: the service's name, and whether a runner kept so ends with a login session of its OS account.
 Each service tells from what a process sees of itself and runs nothing for it.
-`launchd` and `launchd-daemon` go by the name the system's launcher hands what it starts (`XPC_SERVICE_NAME`), which is the unit's label, the launch agent's or the daemon's of this OS account; where the process is handed none, by its being the launcher's own child (a parent of 1) while the unit is where the launcher reads it.
+`launchd` and `launchd-daemon` keep a child of the system's launcher alone (a parent of 1), and go by the name the launcher hands what it starts (`XPC_SERVICE_NAME`), which is the unit's label, the launch agent's or the daemon's of this OS account; where the process is handed none, by the unit being where the launcher reads it.
 A launch agent ends with the login it was loaded into, a logout or a restart of what draws the screen: `login` is `true`; a daemon is the machine's own: `false`.
-`systemd-user` goes by `INVOCATION_ID`, which systemd hands what it starts, with the unit there in the account's home, and says `false` where lingering is on for the account, a file by the account's name in `/var/lib/systemd/linger`, and `true` where it is not.
-`task-scheduler` goes by the variable its own lines name their process in, and says `true`: its task runs in the account's logon alone.
+`systemd-user` goes by the number of the account's own systemd, which systemd hands what it starts (`MANAGERPID`), where that is the process's parent and the unit is there in the account's home:
+a terminal of the desktop and a shell of the agent's are handed the number too, and a runner typed there is no child of it, as one typed in a shell of the agent's is no child of a Mac's launcher.
+It says `false` where lingering is on for the account, a file by the account's name in `/var/lib/systemd/linger`, and `true` where it is not.
+`task-scheduler` goes by the variable its own lines name their process in, where that is the process's parent, and says `true`: its task runs in the account's logon alone.
 Where no service keeps the process and every service of the platform can tell, `by` is `null`; where one cannot tell, a service of a console's own that has no `keeping`, the runner says nothing.
 It looks once: what changed since, lingering turned on say, is said by the runner that starts next.
 `console agent <handle>` and the account's page say it only where `login` is `true`, with what has the runner outlive a login ([cli.md](../cli.md)); the console keeps it with where the runner runs and raises nothing for it.

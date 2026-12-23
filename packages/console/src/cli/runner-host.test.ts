@@ -210,9 +210,9 @@ describe("the runner's host", () => {
   it("says what the process sees of itself that tells what keeps it (ADR-0292)", async () => {
     const desk = await mkdtemp(join(tmpdir(), "runner-host-"));
     try {
-      const host = createRunnerHost(desk, { INVOCATION_ID: "5f0c" });
+      const host = createRunnerHost(desk, { MANAGERPID: "812" });
       const seen = host.keeper;
-      expect(seen?.env.INVOCATION_ID).toBe("5f0c");
+      expect(seen?.env.MANAGERPID).toBe("812");
       expect(seen?.parent).toBe(process.ppid);
       expect(seen?.user).toBe(host.user);
       expect(seen?.home).toBe(host.home);
