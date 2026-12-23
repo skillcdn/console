@@ -73,8 +73,9 @@ Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A sessio
 Before a turn is begun the runner writes in its state file that its agent is at work, and takes that away once nothing is, sub-agents in the background among it: the mark found at a start, or a product whose process ends under it, is an agent that was cut.
 It hands the agent one message, its own words ahead of what was sent meanwhile, after reading what was sent: a stop or a reset among it holds.
 Cuts in a row are counted in the file: the second and the third wait out a cool-down, and a fourth leaves the agent `failed` for its manager.
+One runner works at a desk, held by a socket, since the mark of one that runs reads as a cut to another.
 Why: a power cut says nothing, and an agent left with a push half done tells nobody.
-Rejected: waking every agent at every start, a turn each for nothing; the console's record, which does not tell a session at rest from one at work; a wake the agent raises before a restart, which no fault announces; no bound, since what the agent runs may be what takes its machine down.
+Rejected: waking every agent at every start, a turn each for nothing; the console's record, which does not tell a session at rest from one at work; a wake the agent raises before a restart, which no fault announces; no bound, since what the agent runs may be what takes its machine down; a file with the runner's process number, which another process has once the machine started again.
 Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life".
 
 ## ADR-0153: The `codex` driver speaks to the product's app server and takes a message in a turn

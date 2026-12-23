@@ -1138,4 +1138,35 @@ describe("the runner on the command line (ADR-0085)", () => {
       calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body,
     ).not.toHaveProperty("jobs");
   });
+
+  describe("beside another runner of its desk (ADR-0321)", () => {
+    const takeDesk = async () => ({ pid: 4711 });
+
+    it("starts nothing and ends, begun by hand", async () => {
+      const { calls, cli } = fakeConsole({ "GET /api/v1/me": { body: MIRA } });
+      const keeper = {
+        env: {},
+        parent: 1,
+        user: "mira",
+        home: "/home/mira",
+        exists: async () => false,
+      };
+      const run = await cli("runner", {
+        exit: EXIT.failed,
+        runner: host({ takeDesk, platform: "linux", keeper }),
+      });
+      expect(run.err()).toContain("Another runner works at this desk (process 4711)");
+      expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
+    });
+
+    it("starts nothing and waits for that one to end, where a service would start it again", async () => {
+      const { calls, cli } = fakeConsole({ "GET /api/v1/me": { body: MIRA } });
+      // What keeps this one is not known: it waits, until it is asked to stop here.
+      const run = await cli("runner", {
+        runner: host({ takeDesk, untilStopped: async () => undefined }),
+      });
+      expect(run.out()).toContain("this one waits until that one ends");
+      expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
+    });
+  });
 });

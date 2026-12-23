@@ -40,6 +40,7 @@ import {
   type Spawn,
   type WakeSocket,
 } from "../runner/types.js";
+import { type OtherRunner, takeDesk } from "./one-runner.js";
 
 // What `console runner` needs of the machine it runs on (ADR-0085): the desk it was started in,
 // processes to start, a few files of its own there, and the word to stop. The command takes it
@@ -94,6 +95,11 @@ export interface RunnerHost {
    * out by a host that touches no machine.
    */
   readonly booted?: (() => number) | undefined;
+  /**
+   * Takes the desk for this process, for as long as it runs, and answers the runner that has it
+   * where another does (ADR-0321). Left out by a host that touches no machine.
+   */
+  readonly takeDesk?: (() => Promise<OtherRunner | undefined>) | undefined;
   /** A file under the desk, as text; nothing where there is none. */
   readText(path: string): Promise<string | undefined>;
   /** Writes a file under the desk for its owner alone, its folders made on the way: a text, or bytes as they are. */
@@ -283,6 +289,7 @@ export function createRunnerHost(
     },
     // Read again at every start of a runner: the clock may have been set since.
     booted: () => Math.round(Date.now() - uptime() * 1000),
+    takeDesk: () => takeDesk(cwd, process.platform, process.pid),
     load: createLoadLook({
       platform: process.platform,
       uid,

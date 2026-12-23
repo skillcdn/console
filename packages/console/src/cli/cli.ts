@@ -275,6 +275,7 @@ import {
 } from "./machine-check.js";
 import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
+import { aloneAtDesk, processOf } from "./one-runner.js";
 import type { ConsolePack, PackOwner } from "./pack.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
@@ -6249,12 +6250,29 @@ const runner: Command = async (args, io) => {
       `${first.problem}. Nothing of it is used: put it right, or remove it to run with the defaults.`,
     );
   }
+  const said = (line: string): void => io.stdout(`${new Date(io.now()).toISOString()} ${line}\n`);
+  const stopped = host.untilStopped();
+  // One runner works at a desk (ADR-0321). What keeps a runner starts it again as it ends, so
+  // one that is kept waits for the other to end, as one does that cannot tell what keeps it.
+  const alone = await aloneAtDesk({
+    take: host.takeDesk,
+    waits: kept?.by !== null,
+    say: said,
+    stopped,
+  });
+  if (alone === "stopped") {
+    return EXIT.ok;
+  }
+  if (alone !== "alone") {
+    throw failed(
+      `Another runner works at this desk${processOf(alone)}, and one alone works at a desk: nothing was started. Stop that one first.`,
+    );
+  }
   io.stdout(
     `The runner of @${person.handle ?? person.login} at ${me.workspace.name} (${session.url}) starts in ${host.cwd}. Stop with Ctrl+C.\n`,
   );
   // The machine is held awake while the runner runs, where the system has a way that needs no
   // administrator (ADR-0140): said in the runner's own lines, either way.
-  const said = (line: string): void => io.stdout(`${new Date(io.now()).toISOString()} ${line}\n`);
   void host
     .keepAwake?.()
     .then((awake) =>
@@ -6271,7 +6289,7 @@ const runner: Command = async (args, io) => {
       return next.ok ? { ok: true, config: next } : next;
     },
     start: runnerOf,
-    stopped: host.untilStopped(),
+    stopped,
     say: said,
   });
   if (how === "updated") {

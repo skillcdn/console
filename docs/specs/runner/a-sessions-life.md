@@ -33,6 +33,8 @@ A page of [the runner's specification](../runner.md).
   A product whose process ends under a turn while its runner goes on is the same: the driver says that the process ended and knows nothing else of why (`exit`, [The driver](the-driver.md)).
   A turn that completed in the seconds its product had to end in is none: the runner looks again once that end is heard.
   A turn that ended by itself, an agent at rest, a sign-in that ran out, a model's refusal, a product that never started, and a desk whose state file says nothing or is of a version before are none: the runner begins nothing for them.
+  One runner works at a desk, since a second would take the first's turn for one that was cut: a runner listens on a socket of the machine's own for as long as it runs (`work/runner.sock`, a pipe on Windows), which the system lets go of however its process ends.
+  One that finds another there does nothing: started by hand it ends and says which process has the desk, and kept by a service, which would only start it again, it waits until the other is gone.
   - The runner waits until the console answered it and the stream brought what was sent while it was away, which it does for a few seconds and no longer, and hands the agent one message: its own words first, then what reached the agent meanwhile, each under its header, in the order it came:
 
     ```
