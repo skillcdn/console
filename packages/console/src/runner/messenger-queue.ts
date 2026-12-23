@@ -24,7 +24,8 @@ export interface WakeQueue {
   /**
    * Ends what is read (`stopped`) and waits for what was heard to be raised, with nothing more
    * read for it: neither the next connection nor a stop of the runner waits for a messenger to
-   * answer.
+   * answer. Where a turn failed, every turn behind it was taken all the same, and the queue
+   * ends with the first failure.
    */
   end(): Promise<void>;
 }
@@ -34,15 +35,28 @@ export interface WakeQueue {
  * conversation is read for each before it is raised, and the connection is not kept waiting
  * for that.
  */
-export function wakeQueue(host: Pick<WakeHost, "heard">): WakeQueue {
+export function wakeQueue(
+  host: Pick<WakeHost, "heard"> & Partial<Pick<WakeHost, "log">>,
+): WakeQueue {
   const reading = new AbortController();
   let raising: Promise<void> = Promise.resolve();
   let waiting = 0;
+  let failed: { readonly error: unknown } | undefined;
+  // One turn that fails costs none behind it its own: the runner's line says so where the host
+  // has one, and the first failure is what the queue ends with.
+  const turn = (work: () => Promise<void>): void => {
+    raising = raising.then(work).catch((error: unknown) => {
+      failed ??= { error };
+      host.log?.(
+        `a turn among a wake source's wakes failed (${error instanceof Error ? error.name : "error"})`,
+      );
+    });
+  };
   return {
     hear(raise, shown) {
       waiting += 1;
       const over = shown ? host.heard?.() : undefined;
-      raising = raising.then(async () => {
+      turn(async () => {
         waiting -= 1;
         try {
           await raise(
@@ -55,11 +69,14 @@ export function wakeQueue(host: Pick<WakeHost, "heard">): WakeQueue {
       });
     },
     after(work) {
-      raising = raising.then(() => work(reading.signal));
+      turn(() => work(reading.signal));
     },
     async end() {
       reading.abort("stopped");
       await raising;
+      if (failed !== undefined) {
+        throw failed.error;
+      }
     },
   };
 }

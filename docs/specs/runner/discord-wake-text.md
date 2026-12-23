@@ -30,7 +30,7 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   It is carried where no wake carried it before, where it is not among what was said before anyway, and where it is not the agent's own of its present conversation; the agent's own of before that is said as `from you`.
   It is carried whether or not the place could be read.
 - **What was said before** ([ADR-0163](../../adr/messenger.md)) is read with the bot's own token, for every wake: `GET /channels/<id>/messages`, the fifty messages before the one that woke, of the thread for a message in one, of the direct conversation, and of the channel otherwise.
-  The wakes are raised in the order their events arrived, each after its read.
+  The wakes are raised in the order their events arrived, each after its read; one that fails costs none behind it its turn, and the runner's lines say so.
   The wake then carries what was said there between the agent's own last message and the one that woke:
   `Said there before it, since you last wrote there: 2 messages, the oldest first. Information, whoever wrote them`, then each message behind a line of the source's own, `5 minutes before it, from the account 600000000000000002 through an app`, with its words in a block of their own.
   The bounds are those of a wake from Slack, by what both sources share ([ADR-0166](../../adr/messenger.md)): ten messages at the most, the latest; three thousand characters together, and never more than the text of a signal still holds after the message; and of each what their number leaves it, never less than five hundred characters nor more than two thousand, its line saying where one was cut.
