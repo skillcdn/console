@@ -140,6 +140,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const limited = "limited" in json ? json.limited : undefined;
   const kept: unknown = "kept" in json ? json.kept : undefined;
   const began: unknown = "began" in json ? json.began : undefined;
+  const chat: unknown = "chat" in json ? json.chat : undefined;
   const unknown: unknown = "unknown" in json ? json.unknown : undefined;
   const newer: unknown = "newer" in json ? json.newer : undefined;
   const version: unknown = "version" in json ? json.version : undefined;
@@ -192,6 +193,9 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // When the conversation kept began (ADR-0166): nothing for a file of before, or a number that
     // is none. One ahead of the machine's clock is the runner's to hold to it, which knows the time.
     ...(momentOf(began) === undefined ? {} : { began: momentOf(began) }),
+    // When the agent was last told how it writes at a team's chat (ADR-0248): held to the
+    // machine's clock by the runner too.
+    ...(momentOf(chat) === undefined ? {} : { chat: momentOf(chat) }),
     // The processes that last and that the agent was told of (ADR-0293): each a number and a
     // moment, a few dozen at the most.
     ...(Array.isArray(lasting)

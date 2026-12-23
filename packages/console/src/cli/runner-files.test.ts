@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
+import type { RunnerState } from "../runner/runner.js";
 import { keptBySourceOf, keptFileOf, MAX_KEPT_NAMES, runnerStateOf } from "./runner-files.js";
 
 // What the runner reads back of its own files under the desk's work/ (ADR-0166): anything may
@@ -63,7 +64,138 @@ describe("what a wake source kept, as its file says it", () => {
   });
 });
 
+/** A type with every field it may leave out said, in what it holds too. */
+type Whole<T> = T extends string | number | boolean | readonly unknown[]
+  ? T
+  : { readonly [K in keyof T]-?: Whole<Exclude<T[K], undefined>> };
+
+/**
+ * All a runner may keep, each field said: one added to `RunnerState` does not compile until it is
+ * said here, and does not pass until the file is read for it.
+ */
+const EVERY: Whole<RunnerState> = {
+  delivered: 4,
+  conversation: "c-1",
+  driver: "claude",
+  limited: { since: 1_762_800_000_000, until: 1_762_803_600_000 },
+  kept: [2, 3],
+  began: 1_762_700_000_000,
+  chat: 1_762_710_000_000,
+  unknown: ['a line of the kind "tool_stream"'],
+  newer: "0.6.4",
+  version: "0.6.3",
+  product: { started: "2.1.330", said: 1_762_720_000_000, under: "0.6.3", reported: "2.1.329" },
+  signIn: { end: "2026-11-26T06:00:00.000Z", said: 7, day: "2026-11-02T06:00:00.000Z" },
+  lasting: ["4711:1762730000000"],
+  atWork: {
+    since: 1_762_800_000_000,
+    seen: 1_762_800_030_000,
+    session: "0199c4d8-0000-7000-8000-0000000000aa",
+    turn: false,
+    signals: [3, 4],
+    call: "Bash: pnpm check",
+    ended: "updated",
+  },
+  cut: {
+    since: 1_762_790_000_000,
+    at: 1_762_790_060_000,
+    by: "machine",
+    booted: 1_762_790_090_000,
+    detail: "with code 137",
+    turn: true,
+    signals: [1, 2],
+    call: "Bash: git push",
+    times: 2,
+    until: 1_762_791_000_000,
+    session: "0199c4d8-0000-7000-8000-0000000000ab",
+  },
+};
+
 describe("what the runner kept between its own restarts, as its file says it", () => {
+  it("reads back every field as the runner wrote it", () => {
+    expect(runnerStateOf(JSON.stringify(EVERY))).toEqual(EVERY);
+  });
+
+  it("reads a field that is not as a runner writes it as none, or as what is left of it, and the rest as it stands", () => {
+    // What stands in the file for each field, and what is read of it.
+    const spoilt: {
+      readonly [K in Exclude<keyof RunnerState, "delivered">]-?: [unknown, unknown][];
+    } = {
+      conversation: [
+        [7, undefined],
+        ["", undefined],
+        ["c".repeat(201), undefined],
+      ],
+      driver: [
+        ["Claude Code", undefined],
+        [7, undefined],
+      ],
+      limited: [
+        ["soon", undefined],
+        [{ since: "soon", until: 9 }, undefined],
+      ],
+      kept: [
+        ["2", undefined],
+        [["2", -1, 3], [3]],
+      ],
+      began: [
+        ["soon", undefined],
+        [1e300, undefined],
+      ],
+      chat: [
+        ["soon", undefined],
+        [-1, undefined],
+        [1.5, undefined],
+        [1e300, undefined],
+        [[9], undefined],
+      ],
+      unknown: [
+        [{}, undefined],
+        [["a line\nof two", "x".repeat(81), "a kind"], ["a kind"]],
+      ],
+      newer: [
+        ["latest", undefined],
+        [6, undefined],
+      ],
+      version: [
+        ["latest", undefined],
+        [6, undefined],
+      ],
+      product: [
+        ["2.1.330", undefined],
+        [{ started: "", said: "soon", under: "latest" }, {}],
+      ],
+      signIn: [
+        ["2026", undefined],
+        [{ end: "soon", said: 367, day: 7 }, {}],
+      ],
+      lasting: [
+        ["4711", undefined],
+        [["4711", "4711:1"], ["4711:1"]],
+      ],
+      atWork: [
+        ["yes", undefined],
+        [{ since: 9, seen: 9 }, undefined],
+      ],
+      cut: [
+        ["yes", undefined],
+        [{ since: 9, at: 9, by: "a stranger", times: 1 }, undefined],
+      ],
+    };
+    for (const [field, values] of Object.entries(spoilt)) {
+      for (const [stands, read] of values) {
+        expect(
+          runnerStateOf(JSON.stringify({ ...EVERY, [field]: stands })),
+          `${field}: ${JSON.stringify(stands)}`,
+        ).toEqual({ ...EVERY, [field]: read });
+      }
+    }
+    // The one that nothing is read without: it goes on from what the console answers then.
+    for (const delivered of [undefined, "4", -1, 1.5]) {
+      expect(runnerStateOf(JSON.stringify({ ...EVERY, delivered }))).toBeUndefined();
+    }
+  });
+
   it("reads when the conversation began where the file says a moment, and nothing where it says anything else", () => {
     expect(
       runnerStateOf(
