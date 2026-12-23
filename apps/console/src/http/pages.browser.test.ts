@@ -483,6 +483,58 @@ describe("a form the console refused", () => {
     await admin.context().close();
   });
 
+  it("keeps a comment begun on a task to that task, and gives back none that was posted", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "drafts", name: "Drafts" });
+    const made = async (body: object) =>
+      (await sent(page, "POST", "/api/v1/projects/drafts/tasks", body)) as {
+        readonly id: string;
+        readonly number: number;
+      };
+    const whole = await made({ title: "The whole" });
+    const part = await made({ title: "The part", parentId: whole.id });
+    const words = page.locator('form[aria-label="Write a comment"] textarea');
+    const at = (task: { readonly number: number }) =>
+      page.waitForURL((url) => url.pathname === `/projects/drafts/tasks/${task.number}`);
+
+    await page.goto(`${console_.origin}/projects/drafts/tasks/${part.number}`);
+    await words.fill("About the part.");
+    await page.locator(".sc-task-parent a").click();
+    await at(whole);
+    await page.getByRole("heading", { name: "The whole" }).waitFor();
+    await expect.poll(() => words.inputValue()).toBe("");
+    await words.fill("About the whole.");
+    await page.goBack();
+    await at(part);
+    await expect.poll(() => words.inputValue()).toBe("About the part.");
+
+    // Posted while the page has gone on to the other task: it is not there to be posted again.
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    await page.route(`**/tasks/${part.id}/comments`, async (route) => {
+      if (route.request().method() === "POST") {
+        await held;
+      }
+      await route.continue();
+    });
+    await page.locator('form[aria-label="Write a comment"] button[type="submit"]').click();
+    await page.locator(".sc-task-parent a").click();
+    await at(whole);
+    await expect.poll(() => words.inputValue()).toBe("About the whole.");
+    const posted = page.waitForResponse(
+      (response) => response.request().method() === "POST" && response.url().endsWith("/comments"),
+    );
+    letGo();
+    await posted;
+    await page.goBack();
+    await at(part);
+    await page.waitForSelector(".sc-comment >> text=About the part.");
+    await expect.poll(() => words.inputValue()).toBe("");
+    await page.context().close();
+  });
+
   it("keeps the key and the value of a secret kept by key until the console took them", async () => {
     const admin = await signedIn(BROWSER_ADMIN);
     await sent(admin, "POST", "/api/v1/plugins/chat/enable", {

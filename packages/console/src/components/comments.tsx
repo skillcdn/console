@@ -1,4 +1,13 @@
-import { type ClipboardEvent, type FormEvent, type ReactNode, useId, useState } from "react";
+import {
+  type ClipboardEvent,
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import {
   agentLabel,
   MAX_BODY_LENGTH,
@@ -129,14 +138,20 @@ export interface CommentFormProps {
    * says the failure at the words, where `false` leaves what went wrong to whoever answered it.
    */
   readonly onSubmit: (draft: CommentDraft) => unknown;
+  /** What the form begins with: a comment begun before it was drawn. Nothing, where left out. */
+  readonly draft?: CommentDraft | undefined;
+  /** Told of what stands in the form whenever that changes, for whoever keeps it. */
+  readonly onDraft?: ((draft: CommentDraft) => void) | undefined;
   readonly busy?: boolean | undefined;
 }
 
 export function CommentForm(props: CommentFormProps) {
   const pack = useWords();
   const words = pack.comments;
-  const [body, setBody] = useState("");
-  const [files, setFiles] = useState<readonly File[]>([]);
+  const [body, setBody] = useState(props.draft?.body ?? "");
+  const [files, setFiles] = useState<readonly File[]>(props.draft?.files ?? []);
+  const { onDraft } = props;
+  useEffect(() => onDraft?.({ body, files }), [body, files, onDraft]);
   // What the console refused of the last word sent, said at the words until the next is sent.
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const refusedId = useId();
@@ -193,6 +208,9 @@ export function CommentForm(props: CommentFormProps) {
     void outcomeOf(props.onSubmit(sent)).then((outcome) => {
       const taken = outcome.kind === "taken";
       if (taken) {
+        // Said here too, for a form that is drawn no more: whoever keeps it would else hand back
+        // a comment that was posted.
+        onDraft?.({ body: "", files: [] });
         setBody((current) => afterTold(current, sent.body));
       } else {
         if (outcome.kind === "refused") {
@@ -310,6 +328,16 @@ export interface TaskThreadProps {
 }
 
 export function TaskThread(props: TaskThreadProps) {
+  // A comment begun on one task is that task's: it stands in no other's form, and is there again
+  // when the page comes back to its own.
+  const drafts = useRef(new Map<string, CommentDraft>());
+  const taskId = props.task.id;
+  const keepDraft = useCallback(
+    (draft: CommentDraft) => {
+      drafts.current.set(taskId, draft);
+    },
+    [taskId],
+  );
   const items = threadOf(props.comments, props.runs, props.decisions);
   const fileHref = props.fileHref;
   const shown = (item: ThreadItem): ReactNode => {
@@ -355,7 +383,13 @@ export function TaskThread(props: TaskThreadProps) {
       {items.length === 0 && props.empty}
       {items.map(shown)}
       {props.onComment !== undefined && (
-        <CommentForm onSubmit={props.onComment} busy={props.busy} />
+        <CommentForm
+          key={taskId}
+          onSubmit={props.onComment}
+          draft={drafts.current.get(taskId)}
+          onDraft={keepDraft}
+          busy={props.busy}
+        />
       )}
     </div>
   );
