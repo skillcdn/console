@@ -70,16 +70,16 @@ import {
   Time,
 } from "./components/ui.js";
 import { useWords } from "./i18n/index.js";
+import { keeperOf } from "./kept.js";
 import { MAX_TURNS_PAGE_LIMIT } from "./limits.js";
 import { type AgentTab, agentHref, PATHS, setupHref } from "./router.js";
 import { useAction } from "./use-action.js";
+import { useRead } from "./use-read.js";
 
 // An agent account's page (ADR-0085, ADR-0086): how it stands, what it is doing as it happens
 // with the way to say something to it, its sessions, its plate, and what is kept of it. Its
 // supervisors read all of it; whoever only sees the account reads how it stands.
 
-/** How often the page asks again how the agent stands, and whether a session began. */
-const REFRESH_MS = 10_000;
 /** How many of a session's last events the page reads first, and how many more a step back reads. */
 const TAIL = 200;
 /**
@@ -89,41 +89,10 @@ const TAIL = 200;
  */
 const LOOK_BACK_STEPS = 5;
 
-const TABS: readonly AgentTab[] = ["live", "work", "sessions", "turns", "settings"];
+/** The name that says something of the account's page changed (ADR-0316). */
+const agentName = (handle: string): string => `agent:${handle}`;
 
-/** Something read from the console and read again on a timer: what it answered last, and the way to read it now. */
-export function useRead<T>(
-  read: (signal: AbortSignal) => Promise<T>,
-  everyMs?: number,
-): { readonly value: T | undefined; readonly failed: unknown; readonly again: () => void } {
-  const [value, setValue] = useState<T | undefined>(undefined);
-  const [failed, setFailed] = useState<unknown>(undefined);
-  const [turn, setTurn] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `turn` is the trigger
-  useEffect(() => {
-    const controller = new AbortController();
-    const once = () =>
-      read(controller.signal)
-        .then((answer) => {
-          if (!controller.signal.aborted) {
-            setValue(answer);
-            setFailed(undefined);
-          }
-        })
-        .catch((failure: unknown) => {
-          if (!controller.signal.aborted) {
-            setFailed(failure);
-          }
-        });
-    void once();
-    const timer = everyMs === undefined ? undefined : setInterval(() => void once(), everyMs);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [read, everyMs, turn]);
-  return { value, failed, again: () => setTurn((current) => current + 1) };
-}
+const TABS: readonly AgentTab[] = ["live", "work", "sessions", "turns", "settings"];
 
 /** What a session's events say to whoever puts something at the conversation's foot. */
 interface SessionRead {
@@ -166,7 +135,7 @@ function SessionTranscript(props: {
       own ? client.signals(handle, { limit: 100 }, signal) : Promise.resolve(undefined),
     [client, handle, own],
   );
-  const read = useRead(readSignals, own && session.ended === null ? REFRESH_MS : undefined);
+  const read = useRead(keeperOf(client), readSignals, { on: agentName(handle) });
   const sent = given ?? read.value?.items;
   const filesOf = (number: number) => sent?.find((one) => one.number === number)?.attachments;
   const [events, setEvents] = useState<readonly RestTranscriptEvent[]>([]);
@@ -344,7 +313,7 @@ function AgentStart(props: {
     (signal: AbortSignal) => client.agentInvitation(handle, signal),
     [client, handle],
   );
-  const invitation = useRead(readInvitation);
+  const invitation = useRead(keeperOf(client), readInvitation);
   // The invitation just made: its code is shown this once, and is gone with the page.
   const [made, setMade] = useState<RestAgentInvitationMade | undefined>(undefined);
   const heard = agent.state !== null && agent.state !== undefined;
@@ -353,7 +322,7 @@ function AgentStart(props: {
       viaToken || heard ? Promise.resolve(undefined) : client.agentSignIns(handle, signal),
     [client, handle, viaToken, heard],
   );
-  const signIns = useRead(readSignIns, heard ? undefined : REFRESH_MS);
+  const signIns = useRead(keeperOf(client), readSignIns, { on: agentName(handle) });
   const standing = invitation.failed === undefined ? invitation.value?.invitation : null;
   const panel = (
     <AgentInvitationPanel
@@ -419,7 +388,7 @@ function AgentLive(props: {
     (signal: AbortSignal) => client.agentSessions(handle, { limit: 1 }, signal),
     [client, handle],
   );
-  const sessions = useRead(read, REFRESH_MS);
+  const sessions = useRead(keeperOf(client), read, { on: agentName(handle) });
   const session = sessions.value?.items[0];
   const heard = agent.state !== null && agent.state !== undefined;
   // The account's record of signals: what was told and not taken yet stands at the
@@ -429,7 +398,7 @@ function AgentLive(props: {
       heard ? client.signals(handle, { limit: 100 }, signal) : Promise.resolve(undefined),
     [client, handle, heard],
   );
-  const record = useRead(readSignals, heard ? REFRESH_MS : undefined);
+  const record = useRead(keeperOf(client), readSignals, { on: agentName(handle) });
   const signals = record.value?.items;
   const state = agent.state?.state;
   const delivered = agent.runner?.delivered ?? 0;
@@ -640,7 +609,7 @@ function AgentSessions(props: {
         : { list: undefined, one: await client.agentSession(handle, session, signal) },
     [client, handle, session],
   );
-  const found = useRead(read);
+  const found = useRead(keeperOf(client), read, { on: agentName(handle) });
   if (found.value === undefined) {
     return found.failed === undefined ? (
       <div className="sc-loading">
@@ -740,7 +709,7 @@ function AgentTurns(props: {
     },
     [client, handle, period],
   );
-  const found = useRead(read);
+  const found = useRead(keeperOf(client), read);
   const value = found.value?.period === period ? found.value : undefined;
   return (
     <div className="sc-agent-turns">
@@ -796,7 +765,7 @@ function AgentSecretRecord(props: {
       client.agentSecretAccesses(handle, { limit: RECORD_PAGE_SIZE }, signal),
     [client, handle],
   );
-  const found = useRead(read);
+  const found = useRead(keeperOf(client), read);
   const again = found.again;
   // What was read back before stands for a record that has since grown: it is read anew.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `turn` is the trigger
@@ -886,7 +855,7 @@ function AgentOffers(props: {
       own ? client.secretOffers(signal) : client.agentSecretOffers(handle, signal),
     [client, handle, own],
   );
-  const found = useRead(read);
+  const found = useRead(keeperOf(client), read);
   const all = found.value?.items ?? [];
   const waiting = all.filter((offer) => offer.state === "waiting");
   const shown = own
@@ -938,7 +907,7 @@ function AgentListens(props: { readonly client: ConsoleClient; readonly handle: 
     (signal: AbortSignal) => client.listens(handle, signal),
     [client, handle],
   );
-  const found = useRead(read);
+  const found = useRead(keeperOf(client), read);
   return (
     <section className="sc-panel" aria-label={words.title}>
       <h2 className="sc-section-title">{words.title}</h2>
@@ -966,14 +935,14 @@ function AgentSettings(props: {
     (signal: AbortSignal) => client.agentSecrets(handle, signal),
     [client, handle],
   );
-  const secrets = useRead(readSecrets);
+  const secrets = useRead(keeperOf(client), readSecrets);
   /** Counts what this page did to the store, for the record under it to be read again. */
   const [stored, setStored] = useState(0);
   const readOffers = useCallback(
     (signal: AbortSignal) => client.agentSecretOffers(handle, signal),
     [client, handle],
   );
-  const offers = useRead(readOffers);
+  const offers = useRead(keeperOf(client), readOffers);
   /** What members offered the account that it has neither taken nor left (ADR-0169). */
   const offered = (offers.value?.items ?? []).filter((offer) => offer.state === "waiting");
   const readSignIns = useCallback(
@@ -981,7 +950,7 @@ function AgentSettings(props: {
       viaToken ? Promise.resolve(undefined) : client.agentSignIns(handle, signal),
     [client, handle, viaToken],
   );
-  const signIns = useRead(readSignIns);
+  const signIns = useRead(keeperOf(client), readSignIns, { on: agentName(handle) });
   const [name, setName] = useState(agent.person.name ?? "");
   const [role, setRole] = useState(agent.person.title ?? "");
   const [dayStart, setDayStart] = useState(agent.hours?.dayStart ?? "");
@@ -1258,7 +1227,8 @@ export function AgentPage(props: AgentPageProps) {
   const words = all.agents.page;
   const { handle, tab, client } = props;
   const read = useCallback((signal: AbortSignal) => client.agent(handle, signal), [client, handle]);
-  const found = useRead(read, REFRESH_MS);
+  // With every beat too: when its runner was last heard from is named by nobody.
+  const found = useRead(keeperOf(client), read, { on: agentName(handle), again: "often" });
   const agent = found.value;
   if (agent === undefined) {
     if (found.failed === undefined) {

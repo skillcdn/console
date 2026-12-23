@@ -1,42 +1,40 @@
 import type { ConsoleClient, PluginClient } from "../client.js";
-import { documentView, type PageView } from "../page-view.js";
+import { type Keeper, type Kept, keeperOf } from "../kept.js";
 import type { RestPluginEvent } from "../plugin/rest-schemas.js";
 
 // A plugin's own events (docs/specs/plugins.md, "The bridge"), as the frames of the plugin hear
 // them: nothing reaches a frame but through the console's page, so the page asks the console
-// for them now and then. One reader serves every frame of a plugin on the page, however many
-// widgets and pages of it stand there, so that a front page with four widgets asks for a
-// plugin's events once in a while and not four times, and asks nothing while the page is out
-// of view.
+// for them when it is told that there are some (ADR-0316), and as everything on it is kept
+// (`kept.ts`): with the beat where nothing tells of them, and not while it is out of view. One
+// reader serves every frame of a plugin on the page, however many widgets and pages of it
+// stand there.
 
-/** How often a plugin's events are asked for while a frame of it listens and the page is in view. */
-export const EVENTS_POLL_MS = 5_000;
 /** How many events one ask reads at most; what is past them comes with the next. */
 const EVENTS_PAGE = 50;
 
 export type HearPluginEvent = (event: RestPluginEvent) => void;
 
 /**
- * One reader of a plugin's events for the frames of it on the page. While someone listens and
- * the page is in view, it asks the console every `EVENTS_POLL_MS` for what came after the last
- * event it saw, one ask at a time, and tells every listener of each event; a page out of view
- * asks nothing, and asks at once when it comes back. The stream is read from where it stands
- * when the first listener comes: what the plugin emitted before is not replayed, nor what it
- * emitted while nobody listened.
+ * One reader of a plugin's events for the frames of it on the page. While someone listens it
+ * asks for what came after the last event it saw, and tells every listener of each event. The
+ * events are read from where they stand when the first listener comes: what the plugin emitted
+ * before is not replayed, nor what it emitted while nobody listened.
  */
 export class PluginEventsReader {
   readonly #client: Pick<PluginClient, "pluginEvents">;
-  readonly #view: PageView;
+  readonly #key: string;
+  readonly #keeper: Pick<Keeper, "keep">;
   readonly #listeners = new Set<HearPluginEvent>();
-  /** The number of the last event seen; none until the reader has found where the stream stands. */
-  #after: number | undefined;
-  #asking = false;
-  #timer: ReturnType<typeof setInterval> | undefined;
-  #stopWatching: (() => void) | undefined;
+  #kept: Kept | undefined;
 
-  constructor(client: Pick<PluginClient, "pluginEvents">, view: PageView = documentView) {
+  constructor(
+    client: Pick<PluginClient, "pluginEvents">,
+    key: string,
+    keeper: Pick<Keeper, "keep">,
+  ) {
     this.#client = client;
-    this.#view = view;
+    this.#key = key;
+    this.#keeper = keeper;
   }
 
   /** Whether any frame listens. */
@@ -47,59 +45,50 @@ export class PluginEventsReader {
   /** Hears every event from now on, until what is returned is called. */
   listen(hear: HearPluginEvent): () => void {
     this.#listeners.add(hear);
-    if (this.#listeners.size === 1) {
-      this.#start();
+    if (this.#kept === undefined) {
+      this.#kept = this.#keep();
+      this.#kept.again().catch(() => undefined);
     }
     return () => {
       this.#listeners.delete(hear);
       if (this.#listeners.size === 0) {
-        this.#stop();
+        this.#kept?.stop();
+        this.#kept = undefined;
       }
     };
   }
 
-  #start(): void {
-    this.#after = undefined;
-    this.#timer = setInterval(() => void this.#ask(), EVENTS_POLL_MS);
-    this.#stopWatching = this.#view.onVisible(() => void this.#ask());
-    void this.#ask();
-  }
-
-  #stop(): void {
-    clearInterval(this.#timer);
-    this.#timer = undefined;
-    this.#stopWatching?.();
-    this.#stopWatching = undefined;
-  }
-
-  async #ask(): Promise<void> {
-    if (this.#asking || this.#listeners.size === 0 || this.#view.hidden()) {
-      return;
-    }
-    this.#asking = true;
-    try {
-      const after = this.#after;
-      if (after === undefined) {
-        // Where the stream stands: the number of the newest event, 0 where there is none.
-        this.#after = (await this.#client.pluginEvents({ after: 0, limit: 1 })).newest;
-        return;
-      }
-      const page = await this.#client.pluginEvents({ after, limit: EVENTS_PAGE });
-      if (this.#after !== after) {
-        // Stopped and started again meanwhile: the stream is read anew from where it stands.
-        return;
-      }
-      for (const event of page.items) {
-        this.#after = Math.max(after, event.id);
-        for (const hear of this.#listeners) {
-          hear(event);
+  #keep(): Kept {
+    /** The number of the last event seen; none until the reader has found where the events stand. */
+    let after: number | undefined;
+    const under = `/api/v1/plugins/${this.#key}/`;
+    const kept = this.#keeper.keep({
+      again: "told",
+      on: [`plugin:${this.#key}`],
+      after: (write) => write.path.startsWith(under),
+      read: async () =>
+        after === undefined
+          ? // Where they stand: the number of the newest, 0 where there is none.
+            { after: (await this.#client.pluginEvents({ after: 0, limit: 1 })).newest, items: [] }
+          : { after, ...(await this.#client.pluginEvents({ after, limit: EVENTS_PAGE })) },
+      take: (page: {
+        readonly after: number;
+        readonly items: readonly RestPluginEvent[];
+        readonly more?: boolean;
+      }) => {
+        after = page.after;
+        for (const event of page.items) {
+          after = Math.max(after, event.id);
+          for (const hear of this.#listeners) {
+            hear(event);
+          }
         }
-      }
-    } catch {
-      // Asked again at the next tick.
-    } finally {
-      this.#asking = false;
-    }
+        if (page.more === true) {
+          kept.changed();
+        }
+      },
+    });
+    return kept;
   }
 }
 
@@ -114,7 +103,7 @@ export function pluginEventsReaderOf(client: ConsoleClient, key: string): Plugin
   }
   let reader = mine.get(key);
   if (reader === undefined) {
-    reader = new PluginEventsReader(client.plugin(key));
+    reader = new PluginEventsReader(client.plugin(key), key, keeperOf(client));
     mine.set(key, reader);
   }
   return reader;

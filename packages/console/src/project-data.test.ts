@@ -220,6 +220,8 @@ async function opened(fake = fakeProject()) {
     decisions: [] as string[],
     goals: 0,
     events: [] as number[],
+    /** How many times the feed was begun anew, what lies between unknown. */
+    begun: 0,
     loaded: 0,
     gone: 0,
   };
@@ -236,8 +238,9 @@ async function opened(fake = fakeProject()) {
       tasks: (items) => {
         shown.tasks = items.map((task) => task.title);
       },
-      events: (items) => {
+      events: (items, anew) => {
         shown.events = items.map((event) => event.id);
+        shown.begun += anew ? 1 : 0;
       },
       decisions: (items) => {
         shown.decisions = items.map((decision) => decision.question);
@@ -344,7 +347,7 @@ describe("a project the page is on", () => {
     release();
     await settled();
     expect(page.shown.tasks).toEqual(["Task 2", "The page's own"]);
-    page.keeper.wrote({ method: "PATCH", path: "/api/v1/projects/web/tasks/1" });
+    page.keeper.wrote({ path: "/api/v1/projects/web/tasks/1" });
     await page.stage.pass(KEPT_SETTLE_MS);
     expect(page.shown.tasks).toEqual(["Task 2", "The page's own"]);
     expect(page.shown.events.at(-1)).toBe(4);
@@ -368,7 +371,7 @@ describe("a project the page is on", () => {
       "tasks before 4",
     ]);
     expect(page.shown.tasks).toHaveLength(10);
-    expect(page.shown.events).toEqual([4, 5, 6, 7, 8, 9, 10]);
+    expect([page.shown.events, page.shown.begun]).toEqual([[4, 5, 6, 7, 8, 9, 10], 1]);
     await page.told();
     expect(page.since()).toEqual(["after 10"]);
   });
@@ -381,6 +384,8 @@ describe("a project the page is on", () => {
     page.happen("project.member_removed");
     await page.told();
     expect(page.since()).toEqual(["after 2", "decisions", "feed", "goals", "tasks"]);
+    // Nothing of its feed was missed: what a page reads by itself on it is not read again.
+    expect([page.shown.events, page.shown.begun]).toEqual([[1, 2, 3], 0]);
   });
 
   it("reads the decisions that wait where one was raised after they were read, and no more", async () => {
@@ -394,7 +399,7 @@ describe("a project the page is on", () => {
     const own = page.raise("And which day?");
     page.kept.wrote.decision(own);
     expect(page.shown.decisions).toEqual(["Which week?", "And which day?"]);
-    page.keeper.wrote({ method: "POST", path: "/api/v1/projects/web/decisions" });
+    page.keeper.wrote({ path: "/api/v1/projects/web/decisions" });
     await page.told();
     await page.stage.pass(KEPT_PACE_MS);
     expect(page.since().filter((name) => name === "decisions")).toHaveLength(1);

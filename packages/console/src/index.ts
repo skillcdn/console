@@ -472,13 +472,6 @@ export {
 export { DeskRecords, type DeskRecordsProps } from "./desk-records-page.js";
 export { DocsPage, type DocsPageProps } from "./docs-page.js";
 export {
-  createGlanceReader,
-  GLANCE_RETRY_MAX_MS,
-  GLANCE_RETRY_MS,
-  type GlanceReader,
-  type GlanceReaderOptions,
-} from "./glances.js";
-export {
   GLANCE_REM,
   type GlanceList,
   glanceFit,
@@ -551,3 +544,4 @@ export {
 } from "./router.js";
 export { CONSOLE_TOKENS } from "./tokens.js";
 export { errorWords, saysGone, useAction, wordsForFailure } from "./use-action.js";
+export { useGlances } from "./use-glances.js";

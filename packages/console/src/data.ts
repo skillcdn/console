@@ -89,7 +89,7 @@ import {
 import { followChanges } from "./changes-stream.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import { whileFeedSettles } from "./feed-settles.js";
-import { createKeeper, type Keeper, type Kept, type KeptOptions } from "./kept.js";
+import { type Keeper, type Kept, type KeptOptions, keeperOf } from "./kept.js";
 import { BOARDS_OWN, keepProject, type ProjectKept } from "./project-data.js";
 
 // What the console shows, and how it stays current. Everything a page shows of the console is
@@ -118,8 +118,9 @@ export interface ConsoleActions {
    */
   keep<T>(options: KeptOptions<T>): Kept;
   /**
-   * A page says which list of the workspace it shows: read again now, and every half a minute
-   * while it does, where it is read every few minutes otherwise. What is answered ends it.
+   * A page says which list of the workspace it shows: read again now where it was not told of
+   * all along, and every half a minute while it does where nothing tells of it. What is
+   * answered ends it.
    */
   shows(list: KeptList): () => void;
   /** Reads the projects again and nothing else of the workspace, now. */
@@ -424,6 +425,11 @@ export interface ConsoleData {
   readonly goals: readonly RestGoal[];
   /** The project's events, oldest first. */
   readonly events: readonly RestEvent[];
+  /**
+   * How many times the events were begun anew, from the newest page, where the page was further
+   * behind than it could catch up with: what lies between is not among them.
+   */
+  readonly eventsBegun?: number | undefined;
   /** Those listed in the project, by login. */
   readonly members: readonly RestMember[];
   /** The project's skills, as the console answered; `undefined` until it has. */
@@ -441,6 +447,15 @@ const searchWordsOf = (query: string): { readonly q?: string } =>
 
 const wordsOf = (failure: unknown, fallback: string): string =>
   failure instanceof ApiError ? failure.message : fallback;
+
+/**
+ * What a page that reads by itself reads again on: another value whenever something of interest,
+ * as `about` says, happened in the project, or may have where the feed was begun anew.
+ */
+export const lastEventOf = (
+  data: Pick<ConsoleData, "events" | "eventsBegun">,
+  about: (event: RestEvent) => boolean,
+): string => `${data.eventsBegun ?? 0}:${data.events.findLast(about)?.id ?? 0}`;
 
 /**
  * The categories with one the console answered put in: in the place of the one of its key, or
@@ -553,6 +568,7 @@ export function keepWorkspace(
     name: KeptList,
     read: (signal: AbortSignal) => Promise<T>,
     take: (answer: T) => void,
+    shownOn?: readonly string[],
   ): Kept =>
     keeper.keep({
       read,
@@ -563,6 +579,7 @@ export function keepWorkspace(
       },
       again: "seldom",
       on: [name],
+      shownOn,
       after: changesWorkspaceLists,
     });
   const lists: Record<KeptList, Kept> = {
@@ -595,6 +612,8 @@ export function keepWorkspace(
       "agents",
       (signal) => client.agents(signal),
       (answer) => taken.agents(answer.items),
+      // How each stands, which its runner says many times a day, for a page that shows them.
+      ["agent:"],
     ),
     tokens: list(
       "tokens",
@@ -697,6 +716,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   const [decisions, setDecisions] = useState<readonly RestDecision[]>([]);
   const [goals, setGoals] = useState<readonly RestGoal[]>([]);
   const [events, setEvents] = useState<readonly RestEvent[]>([]);
+  const [eventsBegun, setEventsBegun] = useState(0);
   const [members, setMembers] = useState<readonly RestMember[]>([]);
   const [skills, setSkills] = useState<RestSkills | undefined>(undefined);
   const [projectPlugins, setProjectPlugins] = useState<readonly RestRulesPlugin[]>([]);
@@ -710,8 +730,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
 
   // One keeper for everything the pages of this client show (ADR-0304), told of every write
   // the client makes, whichever page or action sent it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a keeper of its own for each client
-  const keeper = useMemo(() => createKeeper(), [client]);
+  const keeper = keeperOf(client);
   useEffect(() => client.onWrite?.((write) => keeper.wrote(write)), [client, keeper]);
   /** Who is signed in as last answered, for the load that waits for it. */
   const answered = useRef<RestMe | undefined>(undefined);
@@ -916,7 +935,12 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       members: setMembers,
       plugins: setProjectPlugins,
       tasks: setTasks,
-      events: setEvents,
+      events: (items, anew) => {
+        setEvents(items);
+        if (anew) {
+          setEventsBegun((times) => times + 1);
+        }
+      },
       decisions: setDecisions,
       goals: setGoals,
       loaded: () => {
@@ -976,7 +1000,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       await onProject.current?.[piece].again().catch(() => undefined);
     };
     return {
-      keep: (options) => keeper.keep(options),
+      keep: keeper.keep,
       shows: (list) => kept.lists[list].shown(),
       refreshProjects: () => kept.lists.projects.again(),
       refreshAgents: () => kept.lists.agents.again(),
@@ -1378,6 +1402,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     decisions,
     goals,
     events,
+    eventsBegun,
     members,
     skills,
     projectPlugins,

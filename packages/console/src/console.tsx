@@ -78,7 +78,7 @@ import {
 import { DeskWords } from "./components/desk.js";
 import { EventFeed, type EventFeedProps } from "./components/event-feed.js";
 import { GoalForm, GoalList, type GoalListProps, GoalView, goalMonth } from "./components/goals.js";
-import { HomeGrid, type HomeGridProps, type ProjectGlance } from "./components/home.js";
+import { HomeGrid, type HomeGridProps } from "./components/home.js";
 import { MemberDirectories } from "./components/member-directory.js";
 import {
   decisionsPageOf,
@@ -154,10 +154,15 @@ import {
   weekStartOf,
 } from "./components/workspace.js";
 import { ConnectPage } from "./connect-page.js";
-import { type ConsoleActions, type ConsoleData, type KeptList, useConsoleData } from "./data.js";
+import {
+  type ConsoleActions,
+  type ConsoleData,
+  type KeptList,
+  lastEventOf,
+  useConsoleData,
+} from "./data.js";
 import { monthOf, today } from "./dates.js";
 import { DocsPage } from "./docs-page.js";
-import { createGlanceReader, type GlanceReader } from "./glances.js";
 import {
   browserPack,
   chooseLanguage,
@@ -210,6 +215,8 @@ import { projectPath } from "./routes.js";
 import { SetupPage } from "./setup-page.js";
 import { currentTab, tabTitle } from "./tab-title.js";
 import { errorWords, saysGone, useAction } from "./use-action.js";
+import { useGlances } from "./use-glances.js";
+import { goneFor } from "./use-read.js";
 
 // The composition of the default console: the pages assembled from the components, with the
 // places a team may replace named. The UI the image serves is this, with the default config.
@@ -517,46 +524,6 @@ function NotWithToken() {
   return <EmptyState title={words.title} body={words.body} />;
 }
 
-/**
- * The boards of the projects the front page shows at a glance (ADR-0105), each in one request
- * (ADR-0107): read when its tile is first shown at such a size, each time the front page is
- * shown, and again when the person comes back to the window, so that what a tile says is what
- * holds now. A read that fails is tried again; one the console refuses leaves the tile with the
- * project's own figure.
- */
-function useGlances(client: ConsoleClient): {
-  readonly read: Readonly<Record<string, ProjectGlance>>;
-  readonly want: (projects: readonly RestProject[]) => void;
-  /** Reads every glance shown again. */
-  readonly renew: () => void;
-} {
-  const [read, setRead] = useState<Readonly<Record<string, ProjectGlance>>>({});
-  const wanted = useRef<readonly RestProject[]>([]);
-  const reader = useRef<GlanceReader<RestProject> | undefined>(undefined);
-  useEffect(() => {
-    const made = createGlanceReader<RestProject, ProjectGlance>({
-      read: (project) => client.project(project.key).glance(),
-      store: (id, glance) => setRead((before) => ({ ...before, [id]: glance })),
-      // What the console refused it refuses again: a project that is not the person's to read.
-      again: (failure) =>
-        !(failure instanceof ApiError) || failure.status === 0 || failure.status >= 500,
-    });
-    reader.current = made;
-    // The grid said what it shows before this ran: a child's effect comes first.
-    made.want(wanted.current);
-    return () => {
-      made.stop();
-      reader.current = undefined;
-    };
-  }, [client]);
-  const want = useCallback((list: readonly RestProject[]) => {
-    wanted.current = list;
-    reader.current?.want(list);
-  }, []);
-  const renew = useCallback(() => reader.current?.renew(), []);
-  return { read, want, renew };
-}
-
 function ProjectsPage(props: {
   readonly data: ConsoleData;
   readonly components: ConsoleComponents;
@@ -574,25 +541,10 @@ function ProjectsPage(props: {
   const [arranging, setArranging] = useState(false);
   const { busy, error, act } = useAction();
   const href = (project: RestProject) => projectHref(project.key);
-  const glances = useGlances(client);
-  // What waits in each project is read with the projects, which the front page says it shows
-  // (ADR-0304): read again each time it is shown, every half a minute while it is, and when the
-  // person comes back to its window, and the glances with them then.
+  const glances = useGlances(data.actions.keep, client);
+  // What waits in each project is read with the projects, which the front page says it shows.
   const { shows } = data.actions;
-  const { renew } = glances;
-  useEffect(() => {
-    const leave = shows("projects");
-    const back = () => {
-      if (document.visibilityState === "visible") {
-        renew();
-      }
-    };
-    document.addEventListener("visibilitychange", back);
-    return () => {
-      leave();
-      document.removeEventListener("visibilitychange", back);
-    };
-  }, [shows, renew]);
+  useEffect(() => shows("projects"), [shows]);
   // A project is made by an administrator (ADR-0045): a member sees the list alone, the form's
   // address included.
   const administrator = data.me?.person?.role === "admin";
@@ -893,6 +845,12 @@ export function ReadPart<T>(props: {
   );
 }
 
+const CHANGES_THE_ARCHIVE: readonly RestEvent["kind"][] = [
+  "task.archived",
+  "task.restored",
+  "task.updated",
+];
+
 /**
  * The archive of the board (ADR-0029): the tasks put away, newest first, a page at a time from
  * the server, each brought back from here by whoever may work in the project.
@@ -909,9 +867,8 @@ function ArchivePage(props: { readonly project: RestProject; readonly data: Cons
   // A read that failed, the first page's or one for more: said, and gone with the next that answers.
   const [unread, setUnread] = useState<Unread>();
   const { archivedTasks } = data.actions;
-  // The first page, read again whenever the project's feed brings an event: something was put
-  // away or brought back. By the last event's number, since the feed keeps two hundred at most.
-  const heard = data.events.at(-1)?.id;
+  // The first page, read again whenever something was put away or brought back, or was changed.
+  const heard = lastEventOf(data, ({ kind }) => CHANGES_THE_ARCHIVE.includes(kind));
   // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's last event is what triggers the read
   useEffect(() => {
     const controller = new AbortController();
@@ -1235,7 +1192,7 @@ function TaskPage(props: {
   );
   // Everything that happened to the task and its discussion, asked for again whenever the feed
   // brings something that happened to it: what happens elsewhere in the project changes neither.
-  const heard = data.events.findLast((event) => event.taskId === taskId)?.id;
+  const heard = lastEventOf(data, (event) => event.taskId === taskId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the task's last event is the trigger
   useEffect(() => {
     if (taskId === undefined) {
@@ -1492,11 +1449,6 @@ function TaskPage(props: {
       />
     </>
   );
-}
-
-/** The number of the last event of the feed that `about` says is of interest: what a page that reads by itself reads again on. */
-function lastEventOf(data: ConsoleData, about: (event: RestEvent) => boolean): number | undefined {
-  return data.events.findLast(about)?.id;
 }
 
 /**
@@ -2402,9 +2354,9 @@ function ProjectSettingsPage(props: {
   // A read of the rules that failed, said in their place: left unsaid, it reads as a wait
   // without end over the project's rules and as no rules of the workspace under them.
   const [rulesUnread, setRulesUnread] = useState<Unread>();
-  // The rules, asked for again whenever the project's feed brings an event: by the last one's
-  // number, since the feed keeps two hundred at most.
-  const heard = data.events.at(-1)?.id;
+  // The rules, asked for again whenever a page of the project was written, its own rules among
+  // them, or the project itself changed.
+  const heard = lastEventOf(data, ({ kind }) => /^(?:document|project)\./.test(kind));
   // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's last event is the trigger
   useEffect(() => {
     const controller = new AbortController();
@@ -3703,45 +3655,52 @@ function PlatePage(props: {
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [forbidden, setForbidden] = useState(false);
   useEffect(() => {
-    let over = false;
     setPlate(rememberedAs<Plate>(remember));
     setProblem(undefined);
     setForbidden(false);
     // What was asked for as the console opened is taken; else the plate is read now.
     let asked = early === undefined ? undefined : takeEarly<Plate>(early);
+    let answered = false;
     // Kept while the page shows it: what is done elsewhere to a task or a decision on the
-    // plate is on it without the page being opened again.
+    // plate is on it without the page being opened again. What is the person's own says so at
+    // once, and what happens in any project no more often than every half a minute.
     const kept = keep<Plate>({
+      again: "told",
+      on: ["me"],
+      shownOn: ["project:"],
       read: (signal) => {
         const first = asked;
         asked = undefined;
         return first === undefined ? load(signal) : first.catch(() => load(signal));
       },
       take: (answer) => {
+        answered = true;
         shownBefore.set(remember, answer);
         setPlate(answer);
         setProblem(undefined);
         setForbidden(false);
       },
+      failed: (failure) => {
+        const gone = goneFor(failure);
+        if (gone) {
+          shownBefore.delete(remember);
+          setPlate(undefined);
+        }
+        if (
+          refused !== undefined &&
+          failure instanceof ApiError &&
+          failure.code === "auth.forbidden"
+        ) {
+          setForbidden(true);
+        } else if (gone || !answered) {
+          // A later read that failed is the keeper's to try again, over what stands.
+          setProblem(errorWords(failure, couldNotLoad, words));
+        }
+      },
     });
-    kept.again().catch((failure: unknown) => {
-      if (over) {
-        return;
-      }
-      if (
-        refused !== undefined &&
-        failure instanceof ApiError &&
-        failure.code === "auth.forbidden"
-      ) {
-        setForbidden(true);
-      } else {
-        setProblem(errorWords(failure, couldNotLoad, words));
-      }
-    });
-    return () => {
-      over = true;
-      kept.stop();
-    };
+    kept.again().catch(() => undefined);
+    kept.shown();
+    return () => kept.stop();
   }, [load, keep, couldNotLoad, refused, remember, early, words]);
   return (
     <>
@@ -3899,15 +3858,16 @@ const DECISION_PARTS = {
 type DecisionPart = keyof typeof DECISION_PARTS;
 
 /**
- * How often the beat reads a part again (ADR-0304). What waits for someone is what the number
- * beside the tab counts, and is read at the moment the number is, with every beat. The record
- * of what was answered only grows and is read as far as the page holds it, up to hundreds of
- * rows: every few minutes. Every part is read after a write of the window, so that a decision
+ * How often the beat reads a part again (ADR-0304) where nothing tells the window what is the
+ * person's own, by the name the number beside the tab is read again on too. What waits for
+ * someone is what that number counts, and is read with every beat, as it is. The record of what
+ * was answered only grows and is read as far as the page holds it, up to hundreds of rows:
+ * every few minutes. Every part is read after a write of the window, so that a decision
  * answered here is in the record at once.
  */
-export const DECISION_PART_PACE: Readonly<Record<DecisionPart, "often" | "seldom">> = {
-  addressed: "often",
-  raised: "often",
+export const DECISION_PART_PACE: Readonly<Record<DecisionPart, "told" | "seldom">> = {
+  addressed: "told",
+  raised: "told",
   answered: "seldom",
   answeredRaised: "seldom",
 };
@@ -3967,6 +3927,7 @@ function useMyDecisions(
     setProblem(undefined);
     // The first page may have been asked for as the console opened: taken, else read now.
     let early = takeEarly<RestMyDecisions>(`decisions:${part}`);
+    let answered = false;
     const one = keep<{ readonly page: RestMyDecisions; readonly limit: number }>({
       read: async (signal) => {
         const limit = Math.min(
@@ -3979,28 +3940,34 @@ function useMyDecisions(
         return { page: asked === undefined ? await ask() : await asked.catch(ask), limit };
       },
       take: ({ page, limit }) => {
+        answered = true;
         const next = decisionsReadAgain(holds.current?.items, page, limit);
         shownBefore.set(remember, next);
         put(next);
         setProblem(undefined);
       },
-      again: DECISION_PART_PACE[part],
-    });
-    kept.current = one;
-    setBusy(true);
-    one.again().then(
-      () => {
-        if (kept.current === one) {
-          setBusy(false);
+      failed: (failure) => {
+        const gone = goneFor(failure);
+        if (gone) {
+          put(undefined);
         }
-      },
-      (failure: unknown) => {
-        if (kept.current === one) {
-          setBusy(false);
+        if (gone || !answered) {
           setProblem(errorWords(failure, couldNotLoad, words));
         }
       },
-    );
+      again: DECISION_PART_PACE[part],
+      on: ["me"],
+    });
+    kept.current = one;
+    setBusy(true);
+    one
+      .again()
+      .catch(() => undefined)
+      .finally(() => {
+        if (kept.current === one) {
+          setBusy(false);
+        }
+      });
     return () => {
       one.stop();
       if (kept.current === one) {
@@ -4326,10 +4293,9 @@ function MyDecisionsPage(props: { readonly data: ConsoleData }) {
 }
 
 /**
- * Says which lists of the workspace the page it stands on shows (ADR-0304): each is read again
- * as the page opens, every half a minute while its window is in view, as often as a runner says
- * how an agent account stands, and when the person comes back to it; every few minutes
- * otherwise. A window nobody looks at asks nothing.
+ * Says which lists of the workspace the page it stands on shows (ADR-0304): while it stands, one
+ * nothing tells the window of is read every half a minute, and not every few minutes. A window
+ * nobody looks at asks nothing.
  */
 function ListsShown(props: { readonly data: ConsoleData; readonly lists: readonly KeptList[] }) {
   const { shows } = props.data.actions;

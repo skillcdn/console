@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { STREAM_RETRY_MOST_MS, STREAM_RETRY_MS } from "./agent-stream.js";
 import { CHANGES_HIDDEN_MS, CHANGES_SILENT_MS, followChanges } from "./changes-stream.js";
-import { createStage } from "./testing/stage.js";
+import { createKeeper, KEPT_AGAIN_MS, KEPT_PACE_MS } from "./kept.js";
+import { createStage, settled } from "./testing/stage.js";
 
 /** What a test sees of a window that follows the names: its streams, and what it was told. */
 function followed(random = 0.5) {
@@ -36,10 +37,18 @@ function followed(random = 0.5) {
   const names: { readonly names: readonly string[]; readonly all: boolean }[] = [];
   const live: (readonly string[] | false)[] = [];
   const versions: string[] = [];
+  /** What the window's pages are kept by, told of the names as `useConsoleData` tells it. */
+  const keeper = createKeeper({ view: stage.view, now: stage.now, later: stage.later });
   const stop = followChanges({
     url: (away) => (away === undefined ? "changes" : `changes?away=${away}`),
-    onNames: (told, all) => names.push({ names: told, all }),
-    onLive: (hears, untold) => live.push(hears && untold),
+    onNames: (told, all) => {
+      names.push({ names: told, all });
+      keeper.told(told, all);
+    },
+    onLive: (hears, untold) => {
+      live.push(hears && untold);
+      keeper.live(hears, untold);
+    },
     onVersion: (version) => versions.push(version),
     EventSource: Source,
     view: stage.view,
@@ -53,6 +62,7 @@ function followed(random = 0.5) {
     names,
     live,
     versions,
+    keeper,
     stop,
     last: () => {
       const source = opened.at(-1);
@@ -206,5 +216,49 @@ describe("the stream of names a window holds (ADR-0316)", () => {
     await show();
     await pass(CHANGES_SILENT_MS * 2);
     expect(opened).toHaveLength(1);
+  });
+});
+
+describe("a page whose window hears no names", () => {
+  it.each<[string, (window: ReturnType<typeof followed>) => void]>([
+    ["a proxy keeps every word of its stream", (window) => window.last().onopen?.()],
+    [
+      "the console refuses it a stream, as one more than its person may hold",
+      (window) => window.last().fails(),
+    ],
+  ])("stays current by the beat where %s, and by the names once it hears them", async (_, away) => {
+    const window = followed();
+    away(window);
+    const board = { title: "As it was" };
+    const shown: string[] = [];
+    const kept = window.keeper.keep({
+      read: async () => board.title,
+      take: (title) => {
+        shown.push(title);
+      },
+      again: "told",
+      on: ["project:web"],
+    });
+    await kept.again();
+    for (const title of ["Changed elsewhere", "And again"]) {
+      board.title = title;
+      await window.pass(KEPT_AGAIN_MS);
+      expect(shown.at(-1)).toBe(title);
+      if (!window.last().closed) {
+        away(window);
+      }
+    }
+    // It goes on trying, and is read as it is told from the greeting on.
+    await window.pass(CHANGES_SILENT_MS + STREAM_RETRY_MOST_MS * 2);
+    expect(window.opened.length).toBeGreaterThan(1);
+    const reads = shown.length;
+    window.last().says("hello");
+    board.title = "Told of";
+    window.last().says("changed", { names: ["project:web"] });
+    await window.pass(KEPT_PACE_MS);
+    await settled();
+    expect(shown.slice(reads)).toEqual(["Told of"]);
+    await window.pass(KEPT_AGAIN_MS);
+    expect(shown.slice(reads)).toEqual(["Told of"]);
   });
 });

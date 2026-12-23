@@ -27,8 +27,18 @@ describe("what an event says changed", () => {
     for (const kind of EVENT_KINDS.filter((one) =>
       /^(task|decision|run|goal|document)\./.test(one),
     )) {
-      expect(said(kind, {}, PROJECT), kind).toEqual([`own > project ${PROJECT}`]);
+      expect(said(kind, {}, PROJECT)[0], kind).toBe(`own > project ${PROJECT}`);
     }
+  });
+
+  it("is the list of the projects too where it counts what the event is about: the decisions that wait", () => {
+    expect(
+      EVENT_KINDS.filter(
+        (one) =>
+          /^(task|decision|run|goal|document)\./.test(one) && said(one, {}, PROJECT).length > 1,
+      ),
+    ).toEqual(["decision.raised", "decision.answered"]);
+    expect(said("decision.raised", {}, PROJECT)).toContain(`projects > project ${PROJECT}`);
   });
 
   it.each<[string, readonly string[], EventKind, RestEventData]>([

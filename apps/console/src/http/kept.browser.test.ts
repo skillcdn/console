@@ -11,9 +11,10 @@ import {
 // beside My decisions and the list on its page, which two reads answer. They agree after the
 // person hands their decision on in the window, after the read that follows fails, while an
 // older read is still on its way, and after the decision is handed on from somewhere else,
-// whether the window was out of view meanwhile or on another page. A read that failed as a
-// page opened is tried again with nothing pressed, and a session that ended somewhere else
-// leaves the page, and what is being written on it, where it is.
+// whether the window was out of view meanwhile, on another page, or behind a proxy that lets
+// nothing of its stream of names through (ADR-0316). A read that failed as a page opened is
+// tried again with nothing pressed, and a session that ended somewhere else leaves the page,
+// and what is being written on it, where it is.
 // The network is the browser's own, failed and held by the test as a bad one fails and holds.
 
 let console_: BrowserConsole;
@@ -243,7 +244,7 @@ describe("the number beside My decisions and the list on its page", () => {
     await sent(page, "PUT", `/api/v1/projects/elsewhere/decisions/${decision}/deciders`, {
       deciderIds: [bob],
     });
-    // Nothing tells the window, and out of view it asks nothing.
+    // Told or not, a window out of view asks nothing.
     await page.waitForTimeout(1_500);
     expect(asked).toEqual([]);
     expect([await tabCount(page), await listed(page)]).toEqual([before, before]);
@@ -254,20 +255,17 @@ describe("the number beside My decisions and the list on its page", () => {
     await page.context().close();
   });
 
-  it("agree as the page opens from another one, after the decision was handed on elsewhere", async () => {
+  it("agree on another page and as this one opens, after the decision was handed on elsewhere", async () => {
     const { page, before, decision, bob } = await prepared("opened", "Handed on, then opened?");
     await page.locator('a.sc-tab[href="/"]').click();
     await page.waitForURL((url) => url.pathname === "/");
     await sent(page, "PUT", `/api/v1/projects/opened/decisions/${decision}/deciders`, {
       deciderIds: [bob],
     });
-    // Nothing told the window: the number is the one it read last.
-    expect(await tabCount(page)).toBe(before);
-    const asked = reads(page);
+    // The window is told by name, and the number is another long before the beat, half a minute on.
+    await expect.poll(() => tabCount(page), { timeout: 10_000 }).toBe(before - 1);
     await page.locator('a.sc-tab[href="/decisions"]').click();
     await page.waitForURL((url) => url.pathname === "/decisions");
-    // Who is signed in is asked for as the page opens, and not at the beat, half a minute on.
-    await expect.poll(() => asked.includes("/api/v1/me"), { timeout: 3_000 }).toBe(true);
     await expect
       .poll(
         async () => [
@@ -277,6 +275,27 @@ describe("the number beside My decisions and the list on its page", () => {
         { timeout: 5_000 },
       )
       .toEqual([before - 1, 0]);
+    await page.context().close();
+  });
+
+  it("agree behind a proxy that never lets the stream of names through, by the beat", async () => {
+    const { page, before, decision, bob } = await prepared("buffered", "Handed on, never told?");
+    let held = 0;
+    await page.route("**/api/v1/changes*", () => {
+      held += 1;
+    });
+    await page.clock.install();
+    await page.reload();
+    await waiting(page).locator("article", { hasText: "Handed on, never told?" }).waitFor();
+    await agreeOn(page, before);
+    expect(held).toBeGreaterThan(0);
+    await sent(page, "PUT", `/api/v1/projects/buffered/decisions/${decision}/deciders`, {
+      deciderIds: [bob],
+    });
+    await page.waitForTimeout(1_500);
+    expect([await tabCount(page), await listed(page)]).toEqual([before, before]);
+    await page.clock.fastForward(30_000);
+    await agreeOn(page, before - 1);
     await page.context().close();
   });
 });

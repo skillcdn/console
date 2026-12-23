@@ -1012,10 +1012,10 @@ describe("a part of a person's decisions read again behind its page (ADR-0304)",
   const ids = (read: { readonly items: RestMyDecisions["items"] }) =>
     read.items.map((item) => item.decision.id);
 
-  it("is read with every beat where it waits for someone, and every few minutes where it is the record", () => {
+  it("is read when it is told of where it waits for someone, and every few minutes where it is the record", () => {
     // What waits is what the number beside the tab counts: read at the moment the number is.
-    expect(DECISION_PART_PACE.addressed).toBe("often");
-    expect(DECISION_PART_PACE.raised).toBe("often");
+    expect(DECISION_PART_PACE.addressed).toBe("told");
+    expect(DECISION_PART_PACE.raised).toBe("told");
     // The record only grows, and is read as far as the page holds it: it is what a window in
     // view would ask for most, to show what an answer given in it shows at once.
     expect(DECISION_PART_PACE.answered).toBe("seldom");

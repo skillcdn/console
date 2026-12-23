@@ -134,9 +134,13 @@ describe("a task's runs and decisions", () => {
     await page.goto(`${console_.origin}/projects/busy/tasks/${watched.number}`);
     await page.locator('form[aria-label="Write a comment"]').waitFor();
     const seen = reads(page);
-    await retitle(110, 110);
-    // The time for the stream to bring the page what happened, and for a read to follow it.
-    await page.waitForTimeout(2_000);
+    // Fewer at a time than one read of the page brings it: further behind than that, it would
+    // not know what it missed, and would read what it shows of this task once more.
+    for (const from of [110, 165]) {
+      await retitle(55, from);
+      // The time for the page to be told, and for the reads that follow it, a pace apart.
+      await page.waitForTimeout(3_500);
+    }
     // What happened to another task read nothing of this one again.
     const commentsOf = `/api/v1/projects/busy/tasks/${watched.id}/comments`;
     expect(seen.filter((url) => url.pathname === commentsOf)).toEqual([]);

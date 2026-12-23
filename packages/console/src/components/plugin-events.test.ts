@@ -1,8 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { ApiError } from "../client.js";
-import type { PageView } from "../page-view.js";
+import {
+  createKeeper,
+  KEPT_AGAIN_MS,
+  KEPT_PACE_MS,
+  KEPT_RETRY_MS,
+  KEPT_SETTLE_MS,
+} from "../kept.js";
 import type { RestPluginEvent, RestPluginEvents } from "../plugin/rest-schemas.js";
-import { EVENTS_POLL_MS, PluginEventsReader } from "./plugin-events.js";
+import { createStage, settled } from "../testing/stage.js";
+import { PluginEventsReader } from "./plugin-events.js";
 
 const eventOf = (id: number): RestPluginEvent => ({
   id,
@@ -11,200 +18,133 @@ const eventOf = (id: number): RestPluginEvent => ({
   at: "2026-11-09T00:00:00.000Z",
 });
 
-/** A console whose stream is `events`, answering as the route does and counting the asks. */
-function consoleWith(events: RestPluginEvent[]) {
-  const asks: { after: number; limit: number }[] = [];
-  let answer: (() => void) | undefined;
-  const client = {
-    pluginEvents: async (page: { after: number; limit: number }): Promise<RestPluginEvents> => {
-      asks.push(page);
-      await new Promise<void>((resolve) => {
-        if (answer === undefined) {
-          resolve();
-        } else {
-          const held = answer;
-          answer = () => {
-            held();
-            resolve();
-          };
+/** The reader of a plugin over a console whose events are `emitted`, in a window that hears the names. */
+function reading(...emitted: number[]) {
+  const stage = createStage();
+  const keeper = createKeeper({ view: stage.view, later: stage.later, now: stage.now });
+  keeper.live(true);
+  const asks: string[] = [];
+  const so = { refusals: 0 };
+  const reader = new PluginEventsReader(
+    {
+      pluginEvents: async ({ after, limit }): Promise<RestPluginEvents> => {
+        asks.push(`${limit} after ${after}`);
+        if (so.refusals > 0) {
+          so.refusals -= 1;
+          throw new ApiError(503, "feed.unsettled", "The feed cannot be read yet.");
         }
-      });
-      const after = events.filter((event) => event.id > page.after);
-      return {
-        items: after.slice(0, page.limit),
-        more: after.length > page.limit,
-        newest: events.at(-1)?.id ?? 0,
-      };
+        const items = emitted.filter((id) => id > after).map(eventOf);
+        return {
+          items: items.slice(0, limit),
+          more: items.length > limit,
+          newest: emitted.at(-1) ?? 0,
+        };
+      },
     },
-  };
+    "hello",
+    keeper,
+  );
+  const heard: number[] = [];
   return {
-    client,
+    ...stage,
+    keeper,
+    reader,
     asks,
-    events,
-    /** Holds every answer until `release` is called. */
-    hold: () => {
-      answer = () => undefined;
-    },
-    release: () => {
-      const held = answer;
-      answer = undefined;
-      held?.();
-    },
-  };
-}
-
-/** A page that is shown or hidden as the test says. */
-function pageView(hiddenAtFirst = false) {
-  let hidden = hiddenAtFirst;
-  const listeners = new Set<() => void>();
-  const view: PageView = {
-    hidden: () => hidden,
-    onVisible: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    onHidden: () => () => undefined,
-  };
-  return {
-    view,
-    listeners,
-    hide: () => {
-      hidden = true;
-    },
-    show: () => {
-      hidden = false;
-      for (const listener of listeners) {
-        listener();
-      }
+    so,
+    emitted,
+    heard,
+    listen: () => reader.listen((event) => heard.push(event.id)),
+    /** The plugin emits, and the window is told so. */
+    async emits(...ids: number[]) {
+      emitted.push(...ids);
+      keeper.told(["plugin:hello"]);
+      await stage.pass(KEPT_PACE_MS);
     },
   };
 }
 
 describe("the reader of a plugin's events", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("asks once for every frame of the plugin, and tells each of them", async () => {
-    const { client, asks, events } = consoleWith([eventOf(1), eventOf(2)]);
-    const reader = new PluginEventsReader(client, pageView().view);
-    const heardA: number[] = [];
-    const heardB: number[] = [];
-    reader.listen((event) => heardA.push(event.id));
-    reader.listen((event) => heardB.push(event.id));
-    await vi.advanceTimersByTimeAsync(0);
-    // Where the stream stands, asked once: what came before is not replayed.
-    expect(asks).toEqual([{ after: 0, limit: 1 }]);
-    expect(heardA).toEqual([]);
-    events.push(eventOf(3), eventOf(4));
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    expect(asks).toEqual([
-      { after: 0, limit: 1 },
-      { after: 2, limit: 50 },
+  it("asks once for every frame of the plugin when it is told of some, and tells each of them", async () => {
+    const page = reading(1, 2);
+    const other: number[] = [];
+    page.listen();
+    page.reader.listen((event) => other.push(event.id));
+    await settled();
+    // Where the events stand, asked once: what came before is not replayed.
+    expect(page.asks).toEqual(["1 after 0"]);
+    await page.pass(KEPT_AGAIN_MS * 3);
+    expect(page.asks).toHaveLength(1);
+    await page.emits(3, 4);
+    expect(page.asks).toEqual(["1 after 0", "50 after 2"]);
+    expect([page.heard, other]).toEqual([
+      [3, 4],
+      [3, 4],
     ]);
-    expect(heardA).toEqual([3, 4]);
-    expect(heardB).toEqual([3, 4]);
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    expect(asks.at(-1)).toEqual({ after: 4, limit: 50 });
-    expect(heardA).toEqual([3, 4]);
+    page.keeper.told(["plugin:another"]);
+    await page.pass(KEPT_PACE_MS);
+    expect(page.asks).toHaveLength(2);
   });
 
-  it("takes no place in the stream while the console cannot say where it stands, and asks again", async () => {
-    // A process of the console that has not seen the stream settle answers 503 in place of a
-    // newest of 0, which would be the stream's beginning: every event there ever was, replayed.
-    const { client, asks, events } = consoleWith([eventOf(1), eventOf(2)]);
-    let refusals = 2;
-    const unsettled = {
-      pluginEvents: async (page: { after: number; limit: number }) => {
-        if (refusals > 0) {
-          refusals -= 1;
-          asks.push(page);
-          throw new ApiError(503, "feed.unsettled", "The feed cannot be read yet.");
-        }
-        return client.pluginEvents(page);
-      },
-    };
-    const reader = new PluginEventsReader(unsettled, pageView().view);
-    const heard: number[] = [];
-    reader.listen((event) => heard.push(event.id));
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    // Asked where the stream stands three times, and placed at its end by the third.
-    expect(asks).toEqual([
-      { after: 0, limit: 1 },
-      { after: 0, limit: 1 },
-      { after: 0, limit: 1 },
-    ]);
-    expect(heard).toEqual([]);
-    events.push(eventOf(3));
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    expect(asks.at(-1)).toEqual({ after: 2, limit: 50 });
-    expect(heard).toEqual([3]);
+  it("asks with every beat where the window hears no names", async () => {
+    const page = reading(1);
+    page.listen();
+    await settled();
+    page.keeper.live(false);
+    page.emitted.push(2);
+    await page.pass(KEPT_AGAIN_MS);
+    expect(page.heard).toEqual([2]);
   });
 
-  it("asks nothing while the page is out of view, and at once when it comes back", async () => {
-    const { client, asks, events } = consoleWith([eventOf(1)]);
-    const page = pageView(true);
-    const reader = new PluginEventsReader(client, page.view);
-    const heard: number[] = [];
-    reader.listen((event) => heard.push(event.id));
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS * 3);
-    expect(asks).toEqual([]);
-    page.show();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(asks).toEqual([{ after: 0, limit: 1 }]);
-    events.push(eventOf(2));
+  it("reads on where there are more than one ask holds", async () => {
+    const page = reading();
+    page.listen();
+    await settled();
+    await page.emits(...Array.from({ length: 120 }, (_, index) => index + 1));
+    await page.pass(KEPT_PACE_MS * 3);
+    expect(page.asks.slice(1)).toEqual(["50 after 0", "50 after 50", "50 after 100"]);
+    expect(page.heard).toHaveLength(120);
+  });
+
+  it("takes no place among the events while the console cannot say where they stand, and asks again", async () => {
+    // A process of the console that has not seen the feed settle answers 503 in place of a
+    // newest of 0, which would be the beginning: every event there ever was, replayed.
+    const page = reading(1, 2);
+    page.so.refusals = 2;
+    page.listen();
+    await settled();
+    await page.pass(KEPT_RETRY_MS * 4);
+    expect(page.asks).toEqual(["1 after 0", "1 after 0", "1 after 0"]);
+    await page.emits(3);
+    expect(page.heard).toEqual([3]);
+  });
+
+  it("asks nothing while the window is out of view, and once it is back", async () => {
+    const page = reading(1);
+    page.listen();
+    await settled();
     page.hide();
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS * 3);
-    expect(asks).toHaveLength(1);
-    page.show();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(asks).toHaveLength(2);
-    expect(heard).toEqual([2]);
+    await page.emits(2);
+    await page.pass(KEPT_AGAIN_MS * 2);
+    expect(page.asks).toHaveLength(1);
+    await page.show();
+    await page.pass(KEPT_SETTLE_MS);
+    expect(page.heard).toEqual([2]);
   });
 
-  it("stops asking when the last frame leaves, and reads anew from where the stream stands when one comes", async () => {
-    const { client, asks, events } = consoleWith([]);
-    const page = pageView();
-    const reader = new PluginEventsReader(client, page.view);
-    const heard: number[] = [];
-    const stop = reader.listen((event) => heard.push(event.id));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(asks).toHaveLength(1);
-    expect(reader.listening).toBe(true);
+  it("stops asking when the last frame leaves, and reads from where the events stand when one comes", async () => {
+    const page = reading();
+    const stop = page.listen();
+    await settled();
+    expect(page.reader.listening).toBe(true);
     stop();
-    expect(reader.listening).toBe(false);
-    expect(page.listeners.size).toBe(0);
-    events.push(eventOf(1));
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS * 3);
-    expect(asks).toHaveLength(1);
-    reader.listen((event) => heard.push(event.id));
-    await vi.advanceTimersByTimeAsync(0);
+    expect(page.reader.listening).toBe(false);
+    await page.emits(1);
+    expect(page.asks).toHaveLength(1);
+    page.listen();
+    await settled();
     // What was emitted while nobody listened is not replayed.
-    expect(asks.at(-1)).toEqual({ after: 0, limit: 1 });
-    events.push(eventOf(2));
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    expect(asks.at(-1)).toEqual({ after: 1, limit: 50 });
-    expect(heard).toEqual([2]);
-  });
-
-  it("asks once at a time, however long an answer takes", async () => {
-    const held = consoleWith([eventOf(1)]);
-    const reader = new PluginEventsReader(held.client, pageView().view);
-    reader.listen(() => undefined);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(held.asks).toHaveLength(1);
-    held.hold();
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS * 3);
-    // The one ask waits; no tick starts another beside it.
-    expect(held.asks).toHaveLength(2);
-    held.release();
-    await vi.advanceTimersByTimeAsync(EVENTS_POLL_MS);
-    expect(held.asks).toHaveLength(3);
+    expect(page.asks.at(-1)).toBe("1 after 0");
+    await page.emits(2);
+    expect(page.heard).toEqual([2]);
   });
 });

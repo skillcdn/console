@@ -243,7 +243,8 @@ describe("the names of what changed", () => {
     );
     await bobs.hears("me", "project:web");
     await carols.beats();
-    expect(carols.names()).toEqual(["project:web"]);
+    // To her it is another decision that waits in the project, which the list of them counts.
+    expect(carols.names()).toEqual(["project:web", "projects"]);
     await bobs.close();
     await carols.close();
   });
@@ -290,7 +291,6 @@ describe("the names of what changed", () => {
       const seconds = (performance.now() - from) / 1_000;
       const changed = window.told.filter((one) => one.event === "changed");
       expect(changed.length).toBeLessThanOrEqual(Math.ceil(seconds) + 1);
-      expect(window.names()).not.toContain("projects");
       await window.close();
     } finally {
       await slower.close();

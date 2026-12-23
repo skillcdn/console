@@ -408,12 +408,15 @@ describe("the front page in a browser (ADR-0061)", () => {
       "One in progress",
       "One in review",
     ]);
-    // The projects were read again with it: the one shown as an icon says its decision too.
+    // The window is told of the projects, which are read again soon after: the one shown as an
+    // icon says its decision too.
     await expect
-      .poll(() =>
-        page.evaluate(
-          `document.querySelector('[data-tile="${plain}"] .sc-tile-count')?.firstChild?.textContent ?? ""`,
-        ),
+      .poll(
+        () =>
+          page.evaluate(
+            `document.querySelector('[data-tile="${plain}"] .sc-tile-count')?.firstChild?.textContent ?? ""`,
+          ),
+        { timeout: 10_000 },
       )
       .toBe("1");
     // Read once more for the page shown again, and no more than that.

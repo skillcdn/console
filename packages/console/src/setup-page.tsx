@@ -1,11 +1,12 @@
-import { useCallback } from "react";
-import { useRead } from "./agent-page.js";
+import { useCallback, useState } from "react";
 import { ApiError, type ConsoleClient, normalizeConnectCode } from "./api.js";
 import { SetupGuideView } from "./components/setup.js";
 import { Callout, EmptyState, LinkButton, Spinner } from "./components/ui.js";
 import { useWords } from "./i18n/index.js";
+import { createKeeper } from "./kept.js";
 import { PATHS } from "./router.js";
 import { setupGuideOf } from "./setup-guide.js";
+import { useRead } from "./use-read.js";
 
 // What an invitation's code opens, as a page (ADR-0088): the guide of one agent account's
 // setup, read without a sign-in by whoever holds the code. It shows nothing else of the console,
@@ -21,7 +22,9 @@ export function SetupPage(props: { readonly client: ConsoleClient; readonly code
       code === undefined ? Promise.resolve(null) : client.agentSetup(code, signal),
     [client, code],
   );
-  const found = useRead(read);
+  // By a keeper of the page's own: the console's lets everything be where nobody is signed in.
+  const [keeper] = useState(() => createKeeper());
+  const found = useRead(keeper, read);
   const gone =
     code === undefined || (found.failed instanceof ApiError && found.failed.status === 404);
   if (gone) {

@@ -122,8 +122,8 @@ export interface ProjectTaken {
   plugins(items: readonly RestRulesPlugin[]): void;
   /** The current tasks, the newest first. */
   tasks(items: readonly RestTask[]): void;
-  /** The newest of the feed, the oldest first. */
-  events(items: readonly RestEvent[]): void;
+  /** The newest of the feed, the oldest first; `anew` where what lies between them and those before may be missing. */
+  events(items: readonly RestEvent[], anew: boolean): void;
   /** The decisions that wait for their answer. */
   decisions(items: readonly RestDecision[]): void;
   goals(items: readonly RestGoal[]): void;
@@ -427,18 +427,21 @@ export function keepProject(
       through = answer.through;
       if (answer.whole) {
         tasks.all(answer.begun, answer.tasks);
-        events = answer.events.slice(-FEED_KEEP);
         wholeAt = answer.at ?? now();
       } else {
         tasks.some(answer.begun, answer.tasks);
-        const last = events.at(-1)?.id ?? 0;
-        const fresh = answer.events.filter((event) => event.id > last);
-        events = fresh.length === 0 ? events : [...events, ...fresh].slice(-FEED_KEEP);
+      }
+      const last = events.at(-1)?.id ?? 0;
+      const fresh = answer.events.filter((event) => event.id > last);
+      // The newest page of the feed that does not reach back to what is held leaves a gap.
+      const anew = answer.whole && before !== undefined && fresh.length === answer.events.length;
+      if (fresh.length > 0) {
+        events = [...(anew ? [] : events), ...fresh].slice(-FEED_KEEP);
       }
       if (answer.whole || answer.tasks.length > 0) {
         showTasks();
       }
-      taken.events(events);
+      taken.events(events, anew);
       if (answer.whole && before !== undefined) {
         // Far behind, or named anew: what was missed is not known, so it is read too.
         waiting.list.changed();

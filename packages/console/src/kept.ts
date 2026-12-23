@@ -62,6 +62,8 @@ export interface KeptOptions<T> {
   readonly read: (signal: AbortSignal, said: ReadonlySet<string>) => Promise<T>;
   /** Takes an answer: never one older than what it took before, never one of before a write. */
   readonly take: (answer: T) => void;
+  /** Told of every read that failed, the keeper trying again behind it: for a page to say so, and to show no more what the console refused it (`refusedForGood`). */
+  readonly failed?: ((failure: unknown) => void) | undefined;
   /**
    * How often the beat reads it again: `often`, with every beat, where left out; `told`, for
    * what `on` names, every few minutes while the window hears those names and with every beat
@@ -78,8 +80,12 @@ export interface KeptOptions<T> {
    * `project:` for a list across the projects.
    */
   readonly on?: readonly string[] | undefined;
-  /** How soon after a read the next begins for what it is told of, in milliseconds: `KEPT_PACE_MS` where left out. After a write of the window it is read at once, whatever is said here. */
-  readonly pace?: number | undefined;
+  /**
+   * Names that say it changed too, but only a little, or often: heard while a page shows it
+   * (`shown`) alone, and read after no sooner than a beat after its last read. What stands across
+   * the projects names `project:` here, a list of the agent accounts `agent:`.
+   */
+  readonly shownOn?: readonly string[] | undefined;
   /** Whether a write may have changed it: every write, where left out. */
   readonly after?: ((write: ClientWrite) => boolean) | undefined;
 }
@@ -94,11 +100,11 @@ export interface Kept {
   again(): Promise<void>;
   /**
    * Told that it changed, by something else than a name: read again in view, at once or as soon
-   * after its last read as its pace says; a read under way is taken and followed by another, and
+   * after its last read as `KEPT_PACE_MS` says; a read under way is taken and followed by another, and
    * one that failed is tried when its pause is over, no sooner.
    */
   changed(): void;
-  /** A page shows it: until what is answered is called, it is read with every beat where nothing tells of it, and now, unless it is being read. */
+  /** A page shows it: until what is answered is called, it is read with every beat where nothing tells of it and hears `shownOn`, and it is read now, unless it is being read or was told of all along. */
   shown(): () => void;
   /** Lets it be: the read under way is given up, and nothing reads it until it is asked for again. */
   rest(): void;
@@ -111,7 +117,7 @@ export interface Keeper {
   keep<T>(options: KeptOptions<T>): Kept;
   /** Told of a write the window made, once the console answered it or could not be reached. */
   wrote(write: ClientWrite): void;
-  /** Told which names changed (ADR-0316), or, with `all`, that anything may have: what is kept under one of them is read again, at its pace. */
+  /** Told which names changed (ADR-0316), or, with `all`, that anything may have: what is kept under one of them is read again, at a pace. */
   told(names: readonly string[], all?: boolean): void;
   /** Whether the window hears the names of what changes, and which of them it is never told. */
   live(hears: boolean, untold?: readonly string[]): void;
@@ -149,8 +155,8 @@ interface Entry {
   /** Whether it was asked for and not let be since: what the beat, a write and a return keep current, answered yet or not. */
   kept: boolean;
   reading: Reading | undefined;
-  /** Whether it is read once more when the read under way ends: for a write or whoever asked, at once, and for a name at its pace. */
-  wanted: "asked" | "told" | undefined;
+  /** How soon after the read under way began it is read once more, in milliseconds, where that is wanted: 0 for a write or whoever asked, and a pace for a name. */
+  wanted: number | undefined;
   /** Whether a read is owed: after a write, a failure, or something asked out of view. */
   owed: boolean;
   /** Whether it is read when what came together has settled. */
@@ -162,8 +168,8 @@ interface Entry {
   next: Waiter[];
   /** The way to call off the try that waits after a failure. */
   retry: (() => void) | undefined;
-  /** The way to call off the read that waits for its pace. */
-  paced: (() => void) | undefined;
+  /** The read that waits for a pace: when it begins, and the way to call it off. */
+  paced: { readonly at: number; readonly off: () => void } | undefined;
   failures: number;
   /** Whether the console refused its last read for good: not the asker's to see, or not there. */
   refused: boolean;
@@ -182,6 +188,10 @@ const NONE: ReadonlySet<string> = new Set();
 const both = (some: Iterable<string>, more: Iterable<string>): ReadonlySet<string> =>
   new Set([...some, ...more]);
 
+/** Whether anything names what it is made of, at this moment: `shownOn` alone counts for nothing where no page shows it. */
+const listens = (entry: Entry): boolean =>
+  entry.options.on !== undefined || (entry.options.shownOn !== undefined && entry.shown > 0);
+
 /** Whether two names are of one thing, where one that ends in its colon is any of its kind. */
 const sameName = (one: string, other: string): boolean =>
   one === other ||
@@ -189,7 +199,7 @@ const sameName = (one: string, other: string): boolean =>
   (other.endsWith(":") && one.startsWith(other));
 
 /** Whether a read failed for good: the console said that nobody is signed in, that it is not the asker's to see, or that it is not there. */
-const refusedForGood = (failure: unknown): boolean => {
+export const refusedForGood = (failure: unknown): boolean => {
   if (typeof failure !== "object" || failure === null || !("status" in failure)) {
     return false;
   }
@@ -201,7 +211,18 @@ const soon = (run: () => void, ms: number): (() => void) => {
   return () => clearTimeout(timer);
 };
 
-/** The keeper of what the pages of one console show. */
+const keepers = new WeakMap<object, Keeper>();
+/** The one keeper of everything the pages of a client show, a plugin's frames among it: made when it is first asked for. */
+export function keeperOf(client: object): Keeper {
+  let keeper = keepers.get(client);
+  if (keeper === undefined) {
+    keeper = createKeeper();
+    keepers.set(client, keeper);
+  }
+  return keeper;
+}
+
+/** A keeper of what some pages show. */
 export function createKeeper(options: KeeperOptions = {}): Keeper {
   const view = options.view ?? documentView;
   const later = options.later ?? soon;
@@ -219,9 +240,9 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
 
   /** Whether the window would be told if it changed. */
   const isTold = (entry: Entry): boolean => {
-    const names = entry.options.on;
+    const names = [...(entry.options.on ?? []), ...(entry.options.shownOn ?? [])];
     return (
-      names !== undefined &&
+      listens(entry) &&
       untold !== undefined &&
       !names.some((name) => untold?.some((one) => sameName(name, one)) === true)
     );
@@ -249,7 +270,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
       return;
     }
     if (entry.reading !== undefined) {
-      entry.wanted = "asked";
+      entry.wanted = 0;
       return;
     }
     if (!asked && view.hidden()) {
@@ -259,7 +280,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     }
     entry.retry?.();
     entry.retry = undefined;
-    entry.paced?.();
+    entry.paced?.off();
     entry.paced = undefined;
     entry.owed = false;
     entry.settling = false;
@@ -297,6 +318,11 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.waiting = [];
     if ("failure" in outcome) {
       entry.said = both(reading.said, entry.said);
+      try {
+        entry.options.failed?.(outcome.failure);
+      } catch {
+        // A page of another's making: the keeper goes on.
+      }
       for (const waiter of waiters) {
         waiter.reject(outcome.failure);
       }
@@ -349,28 +375,32 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
 
   /** Reads it once more where that was wanted while it was read: a moment later and not back to back, with whatever else comes by then. */
   const follows = (entry: Entry, wanted: Entry["wanted"]): void => {
-    if (wanted === "asked") {
+    if (wanted === 0) {
       owe(entry);
-    } else if (wanted === "told") {
-      pace(entry);
+    } else if (wanted !== undefined) {
+      pace(entry, wanted);
     }
   };
 
-  /** Reads it as soon as its pace lets what others did be read: at once where its last read is that long ago. */
-  const pace = (entry: Entry): void => {
-    if (entry.settling || entry.paced !== undefined) {
+  /** Reads it as soon as a pace lets what others did be read: at once where its last read is that long ago. */
+  const pace = (entry: Entry, ms: number): void => {
+    const at = entry.readAt + ms;
+    if (entry.settling || (entry.paced !== undefined && entry.paced.at <= at)) {
       return;
     }
-    const wait = entry.readAt + (entry.options.pace ?? KEPT_PACE_MS) - now();
+    entry.paced?.off();
+    entry.paced = undefined;
+    const wait = at - now();
     if (wait <= KEPT_SETTLE_MS || view.hidden()) {
       // Out of view it is owed, and read when the window comes back.
       owe(entry);
       return;
     }
-    entry.paced = later(() => {
+    const off = later(() => {
       entry.paced = undefined;
       start(entry, false);
     }, wait);
+    entry.paced = { at, off };
   };
 
   /** Reads it a moment later, once for everything that came together. */
@@ -454,7 +484,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         giveUp(entry, reading);
         start(entry, entry.next.length > 0);
       } else if (entry.kept) {
-        const waits = expected && entry.options.on !== undefined;
+        const waits = expected && listens(entry);
         if (entry.owed || (!waits && stale(entry, 0))) {
           start(entry, false);
         }
@@ -470,7 +500,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
   const ungreeted = (): void => {
     greeted = undefined;
     for (const entry of [...entries]) {
-      const waited = entry.kept && entry.reading === undefined && entry.options.on !== undefined;
+      const waited = entry.kept && entry.reading === undefined && listens(entry);
       if (waited && !isTold(entry) && stale(entry, KEPT_GREETED_MS)) {
         start(entry, false);
       }
@@ -496,8 +526,8 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
 
   /**
    * What may have changed is read again a moment later, once for everything that came together,
-   * and what others changed no sooner after its last read than its pace.
-   * A read under way is followed by another. After a write of this window (`written`) it is
+   * and what others changed no sooner after its last read than `ms`, a pace.
+   * A read under way is followed by another. After a write of this window (0 for `ms`) it is
    * given up instead: what it would answer may be of before the write, whose own answer the
    * page may show by then, and the read asked for after the write does not wait for it, however
    * long it is on its way. Whoever waited for it waits for that one. Not without end: where
@@ -505,10 +535,11 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
    * so after `KEPT_OVERTAKEN_AT_MOST` given up in a row the read under way is left to end, taken,
    * and followed by another.
    */
-  const mark = (entry: Entry, written: boolean): void => {
+  const mark = (entry: Entry, ms: number): void => {
+    const written = ms === 0;
     const reading = entry.reading;
     if (reading !== undefined && (!written || entry.overtaken >= KEPT_OVERTAKEN_AT_MOST)) {
-      entry.wanted = written ? "asked" : (entry.wanted ?? "told");
+      entry.wanted = Math.min(ms, entry.wanted ?? ms);
       return;
     }
     if (reading !== undefined) {
@@ -524,7 +555,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     if (written) {
       owe(entry);
     } else {
-      pace(entry);
+      pace(entry, ms);
     }
   };
 
@@ -533,7 +564,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.reading = undefined;
     entry.retry?.();
     entry.retry = undefined;
-    entry.paced?.();
+    entry.paced?.off();
     entry.paced = undefined;
     entry.kept = false;
     entry.said = NONE;
@@ -587,11 +618,14 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
             start(entry, true);
             follow();
           }),
-        changed: () => mark(entry, false),
+        changed: () => mark(entry, KEPT_PACE_MS),
         shown() {
           entry.shown += 1;
-          // Being read, or told of whenever it changes, it is as current as a read would make it.
-          if (entry.shown === 1 && entry.kept && entry.reading === undefined && !isTold(entry)) {
+          // Being read, or told of all along with no word waiting for its pace, it is as current
+          // as a read would make it.
+          const current =
+            isTold(entry) && entry.options.shownOn === undefined && entry.paced === undefined;
+          if (entry.shown === 1 && entry.kept && entry.reading === undefined && !current) {
             start(entry, false);
           }
           let over = false;
@@ -617,14 +651,15 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     },
     told(names, all) {
       for (const entry of [...entries]) {
-        const said = entry.options.on?.filter(
-          (one) => all === true || names.some((name) => sameName(one, name)),
-        );
-        if (said !== undefined && said.length > 0) {
+        const among = (of: readonly string[] = []): readonly string[] =>
+          of.filter((one) => all === true || names.some((name) => sameName(one, name)));
+        const said = among(entry.options.on);
+        const less = entry.shown > 0 ? among(entry.options.shownOn) : [];
+        if (said.length + less.length > 0) {
           if (entry.kept) {
-            entry.said = both(entry.said, said);
+            entry.said = both(entry.said, [...said, ...less]);
           }
-          mark(entry, false);
+          mark(entry, said.length > 0 ? KEPT_PACE_MS : KEPT_AGAIN_MS);
         }
       }
     },
@@ -643,7 +678,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
           may = true;
         }
         if (may) {
-          mark(entry, true);
+          mark(entry, 0);
         }
       }
     },

@@ -834,15 +834,17 @@ describe("what is told of by name (ADR-0316)", () => {
   it("is read at once at the first word, and no more often than its pace however much is said", async () => {
     const { keeper, pass } = stage();
     const board = quick({ again: "told", on: ["project:web"] });
-    const plate = quick({ again: "told", on: ["project:"], pace: KEPT_AGAIN_MS });
+    const plate = quick({ again: "told", shownOn: ["project:"] });
     await keeper.keep(board.options).again();
-    await keeper.keep(plate.options).again();
+    const plated = keeper.keep(plate.options);
+    await plated.again();
     keeper.live(true);
+    plated.shown();
     await pass(60_000);
-    expect([board.read(), plate.read()]).toEqual([1, 1]);
+    expect([board.read(), plate.read()]).toEqual([1, 2]);
     keeper.told(["project:web"]);
     await pass(KEPT_SETTLE_MS);
-    expect([board.read(), plate.read()]).toEqual([2, 2]);
+    expect([board.read(), plate.read()]).toEqual([2, 3]);
     // A busy minute: ten words a second.
     for (let word = 0; word < 600; word += 1) {
       keeper.told(["project:web"]);
@@ -850,7 +852,7 @@ describe("what is told of by name (ADR-0316)", () => {
     }
     expect(board.read()).toBeLessThanOrEqual(2 + 60_000 / KEPT_PACE_MS);
     expect(board.read()).toBeGreaterThanOrEqual(60_000 / KEPT_PACE_MS);
-    expect(plate.read()).toBeLessThanOrEqual(2 + 60_000 / KEPT_AGAIN_MS);
+    expect(plate.read()).toBeLessThanOrEqual(3 + 60_000 / KEPT_AGAIN_MS);
     // The last word is not lost to the pace: a word soon after a read is one more, later.
     await pass(KEPT_PACE_MS * 2);
     const before = board.read();
@@ -861,6 +863,73 @@ describe("what is told of by name (ADR-0316)", () => {
     expect(board.read()).toBe(before + 1);
     await pass(KEPT_PACE_MS * 3);
     expect(board.read()).toBe(before + 2);
+  });
+
+  it("is told of a little of it while a page shows it alone, and read at once for the rest", async () => {
+    const { keeper, pass } = stage();
+    const plate = quick({ again: "told", on: ["me"], shownOn: ["project:"] });
+    const kept = keeper.keep(plate.options);
+    await kept.again();
+    keeper.live(true);
+    await pass(KEPT_AGAIN_MS);
+    // Nobody looks at what a project of theirs counts: what a board says is nothing to it.
+    keeper.told(["project:web"]);
+    await pass(KEPT_AGAIN_MS * 2);
+    expect(plate.read()).toBe(1);
+    // It opens, and is read for what it was not told of.
+    const leave = kept.shown();
+    await settled();
+    expect(plate.read()).toBe(2);
+    await pass(KEPT_PACE_MS);
+    keeper.told(["project:web"]);
+    await pass(KEPT_PACE_MS * 2);
+    expect(plate.read()).toBe(2);
+    // A word of what it is about does not wait for the one of a little.
+    keeper.told(["me"]);
+    await pass(KEPT_SETTLE_MS);
+    expect(plate.read()).toBe(3);
+    await pass(KEPT_AGAIN_MS);
+    expect(plate.read()).toBe(3);
+    keeper.told(["project:web"]);
+    await pass(KEPT_SETTLE_MS);
+    expect(plate.read()).toBe(4);
+    leave();
+    keeper.told(["project:web"]);
+    await pass(KEPT_AGAIN_MS * 2);
+    expect(plate.read()).toBe(4);
+  });
+
+  it("says of every read that failed what it failed with, whoever asked for it", async () => {
+    const { keeper, pass } = stage();
+    const said: unknown[] = [];
+    const list = source<number>();
+    const kept = keeper.keep({
+      ...list.options,
+      again: "told",
+      on: ["project:web"],
+      failed: (failure) => {
+        said.push(failure);
+        throw new Error("The page broke.");
+      },
+    });
+    const first = kept.again();
+    list.asked[0]?.answer(1);
+    await first;
+    keeper.live(true);
+    await pass(KEPT_PACE_MS);
+    keeper.told(["project:web"]);
+    await pass(KEPT_SETTLE_MS);
+    const gone = new ApiError(404, "project.unknown", "No such project.");
+    list.asked[0]?.fail(gone);
+    await settled();
+    expect(said).toEqual([gone]);
+    // What told of it broke, and the keeper goes on: it may be the reader's again.
+    await pass(KEPT_PACE_MS);
+    keeper.told(["project:web"]);
+    await pass(KEPT_SETTLE_MS);
+    list.asked[0]?.answer(2);
+    await settled();
+    expect([said.length, list.taken]).toEqual([1, [1, 2]]);
   });
 
   it("is read at once after a write of the window, whatever its pace", async () => {
@@ -1005,9 +1074,20 @@ describe("what is told of by name (ADR-0316)", () => {
     leave();
     // Another page shows it a minute later: told of what changes, it is as it was read.
     keeper.live(true);
-    kept.shown();
+    const left = kept.shown();
     await settled();
     expect(list.begun()).toBe(1);
+    left();
+    // Not where a word waits for its pace: whoever opens the page sees what it said.
+    keeper.told(["projects"]);
+    await pass(KEPT_SETTLE_MS);
+    list.asked[0]?.answer(2);
+    await settled();
+    keeper.told(["projects"]);
+    await pass(KEPT_SETTLE_MS);
+    expect(list.begun()).toBe(2);
+    kept.shown();
+    expect(list.begun()).toBe(3);
   });
 });
 

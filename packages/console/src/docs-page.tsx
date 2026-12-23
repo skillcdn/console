@@ -19,7 +19,7 @@ import {
   FolderView,
 } from "./components/documents.js";
 import { Button, Callout, EmptyState, Spinner } from "./components/ui.js";
-import type { ConsoleData } from "./data.js";
+import { type ConsoleData, lastEventOf } from "./data.js";
 import { useWords } from "./i18n/index.js";
 import {
   type DocsView,
@@ -144,14 +144,13 @@ export function DocsPage(props: DocsPageProps) {
   // An archived project's pages are read (ADR-0193): nothing here leads to a form, which the
   // console would refuse what was written in.
   const written = project.archivedAt === null;
-  // What the feed last brought, by its number: the feed keeps two hundred events at most, so
-  // that its length stops growing while events still come.
-  const heard = data.events.at(-1)?.id;
+  // What last happened to a page of the project.
+  const heard = lastEventOf(data, (event) => event.documentId !== null);
   const wanted = view.kind === "read" ? view.version : undefined;
   const query = view.kind === "search" ? view.q : undefined;
   const latest = document?.version;
 
-  // The folder and the page at the path, asked for again whenever the project's feed grows,
+  // The folder and the page at the path, asked for again whenever a page of the project changed,
   // and when a person asks after a read that failed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the feed's last event and `asked` are the triggers
   useEffect(() => {
