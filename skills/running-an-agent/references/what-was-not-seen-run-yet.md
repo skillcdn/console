@@ -85,7 +85,11 @@ Not seen: a machine that restarted in a turn, sub-agents at work at the cut, any
 ## An update
 
 **Of the command:** on a Mac an account told of a newer one with its next message updated it, and its runner ended for the update, was started again by its service, and said what the update asks of an account, which the account took up ([ADR-0182](/docs/adr/runner.md), [ADR-0187](/docs/adr/runner.md)).
-Not seen: an agent at rest that its runner wakes for a newer command ([ADR-0204](/docs/adr/runner.md)), a runner that installs it itself ([ADR-0220](/docs/adr/runner.md)), what an update asks handed whole in a file under `work/` ([ADR-0221](/docs/adr/runner.md)), and an update taken under `systemd-user` or `task-scheduler`.
+Seen on a Mac on 2026-12-23, by accounts under `launchd-daemon` whose live console moved from 0.7 to 0.8 and refused their runners: each runner installed 0.8.0 itself ([ADR-0220](/docs/adr/runner.md)) and its service started it again, with nobody at the machine;
+where an agent was at work, its runner waited for the turn to end, eight minutes at the longest; and each agent was handed what the update asks of an account, and did it.
+What an agent did between the refusal and its runner's new start is missing from its session's record, since a console takes nothing from a runner it refuses; the work itself went on.
+Not seen: an agent at rest that its runner wakes for a newer command ([ADR-0204](/docs/adr/runner.md)), what an update asks handed whole in a file under `work/` ([ADR-0221](/docs/adr/runner.md)), and an update taken under `systemd-user` or `task-scheduler`.
 
 **Of your product** ([ADR-0206](/docs/adr/runner.md)): the word that has an agent keep it current was read and followed in sessions of Claude Code 2.1.337 on Windows, with stand-ins for the product's own command and the package manager.
-Not seen: a product updated on a machine under a runner, a session ended for it and the next one going on with the conversation on the new version, a product that did not start after its version changed, and any of it with Codex or an agent over the protocol.
+Seen on a Mac on 2026-12-23, under the runners the update above had started again: each woke its agent for the product, the agent updated Claude Code, from 2.1.354 to 2.1.357, and the runner saw it once the turn was over and ended the session, and the next one went on with the conversation on the new version.
+Not seen: a product that did not start after its version changed, a session that goes on with an updated Codex, and any of it with an agent over the protocol.
