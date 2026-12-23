@@ -393,15 +393,18 @@ describe.concurrent("the runner", () => {
         },
       },
     });
+    const refused = (): number =>
+      log.filter((line) => line === "a message could not be handed to the product (Error)").length;
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
-    await until("it to be said", () =>
-      log.includes("a message could not be handed to the product (Error)"),
-    );
+    await until("it to be said", () => refused() === 1);
+    // Both are kept before the product ends: the runner tries again a moment after that, with
+    // what it has by then.
+    console.signal({ text: "And this." });
+    await until("both to be kept", () => refused() === 2);
     first.emit({ type: "ended", how: "crashed" });
     await until("the end of the session", () => console.ended.length === 1);
     expect(saved.every((state) => state.delivered === 0)).toBe(true);
-    console.signal({ text: "And this." });
     const second = await sessionOf(product, 2);
     await until("the message", () => second.sent.length === 1);
     const text = second.sent[0]?.text ?? "";
