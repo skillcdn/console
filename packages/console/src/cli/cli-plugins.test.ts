@@ -460,6 +460,27 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(saving.out()).toBe("Saved report.csv (3 bytes, text/csv) at /work/app/report.csv\n");
   });
 
+  it.each([
+    ["../../.bashrc", ".bashrc"],
+    [String.raw`C:\x\evil.cmd`, "evil.cmd"],
+    ["/", "answer"],
+  ])(
+    "saves the file a query answers as %j under the bare name, in no other file's place",
+    async (name, saved) => {
+      const file = { name, type: "text/plain", bytes: 2, base64: "aGk=" };
+      const { cli } = fakeConsole({
+        [`POST ${AT}/invoke`]: {
+          body: { kind: "query", text: "", data: { file }, waiting: null, project: null },
+        },
+      });
+      const { written, writeBytes } = memoryFiles();
+      await cli("plugin hello export", { writeBytes });
+      expect(written).toEqual([
+        { path: saved, name: saved, bytes: new Uint8Array([0x68, 0x69]), keep: true },
+      ]);
+    },
+  );
+
   it("reads a plugin's records, one record, and its versions", async () => {
     const where = new URLSearchParams({
       where: JSON.stringify({ to: "world", n: 3, done: true }),
@@ -554,6 +575,60 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     );
   });
 
+  it("reads a condition's value as a number, true, false or null, and as JSON where it is JSON", async () => {
+    const where = {
+      to: null,
+      done: false,
+      score: -1.5,
+      power: "1e3",
+      tags: ["a", 2],
+      by: { id: 7 },
+      open: "{not json",
+      text: "a=b",
+      none: "",
+    };
+    const { cli } = fakeConsole({
+      [`GET ${AT}/records/greetings?${new URLSearchParams({ where: JSON.stringify(where) })}`]: {
+        body: { items: [], after: null },
+      },
+    });
+    const typed = [
+      "to=null",
+      "done=false",
+      "score=-1.5",
+      "power=1e3",
+      'tags=["a",2]',
+      'by={"id":7}',
+      "open={not json",
+      "text=a=b",
+      "none=",
+    ];
+    await cli([
+      ...["plugin", "hello", "records", "greetings"],
+      ...typed.flatMap((pair) => ["--where", pair]),
+    ]);
+  });
+
+  it("takes its own flags out of a plugin's words wherever they stand, and none after --", async () => {
+    const { calls, cli, refuses } = fakeConsole({ [`POST ${AT}/invoke`]: { body: INVOKED } });
+    const json = await cli("plugin --json hello greet --project ops world --run r-1 --loud");
+    expect(JSON.parse(json.out())).toEqual(INVOKED);
+    expect(calls.at(-1)?.body).toEqual({
+      argv: ["greet", "world", "--loud"],
+      project: "ops",
+      run: "r-1",
+    });
+    const said = await cli("plugin hello greet --project=ops -- --json --run r-1");
+    expect(said.out()).toBe(`${INVOKED.text}\n`);
+    expect(calls.at(-1)?.body).toEqual({
+      argv: ["greet", "--", "--json", "--run", "r-1"],
+      project: "ops",
+    });
+    await refuses("plugin hello greet --json=yes", "--json takes no value");
+    await refuses("plugin hello greet world --run", "--run needs a value");
+    await refuses("plugin hello greet world --project", "--project needs a value");
+  });
+
   it("says what a plugin requires and what it can go without, and turns the optional ones on and off (ADR-0060)", async () => {
     const OPTIONAL = {
       ...DETAIL,
@@ -624,57 +699,69 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(removed.out()).toContain("Removed the secret teamToken under T0001 of hello.");
   });
 
-  it("enables with consent to every capability after saying what each opens, configures, seals a secret, grants and revokes", async () => {
-    const { calls, cli, refuses } = fakeConsole({
-      [`GET ${AT}`]: { body: { ...DETAIL, state: "installed", capabilities: ["files"] } },
+  it("enables with consent to every capability after saying what each opens", async () => {
+    const TWO = { ...DETAIL, state: "installed", capabilities: ["files", "jobs"] };
+    const { calls, cli } = fakeConsole({
+      [`GET ${AT}`]: { body: TWO },
       "GET /api/v1/me": { body: ME },
       [`POST ${AT}/enable`]: {
-        body: { ...DETAIL, board: { key: "hello-board", name: "Hello board" }, projects: "all" },
+        body: { ...TWO, board: { key: "hello-board", name: "Hello board" }, projects: "all" },
       },
-      [`PATCH ${AT}/settings`]: { body: DETAIL },
-      [`PUT ${AT}/secrets/token`]: { status: 204 },
-      [`DELETE ${AT}/secrets/token`]: { status: 204 },
-      "GET /api/v1/people?login=bob": peopleOf(BOB),
-      [`POST ${AT}/grants`]: { status: 201, body: GRANT },
-      [`DELETE ${AT}/grants/${GRANT.id}`]: { body: GRANT },
-      [`POST ${AT}/disable`]: { body: { ...DETAIL, state: "disabled" } },
     });
+    const changes = () => calls.filter((call) => !call.key.startsWith("GET "));
     // Without consent to every capability: what each opens is said, and nothing is asked of the console.
     const asked = await cli("plugin hello enable", { exit: EXIT.usage });
-    expect(asked.out()).toContain("hello requires one capability:\n  files: opens ");
-    expect(asked.err()).toContain("--consent files. Not named: files.");
-    expect(calls.some((call) => call.key === `POST ${AT}/enable`)).toBe(false);
-    const enabled = await cli("plugin hello enable --consent files --board new --set greeting=Hey");
-    expect(calls.find((call) => call.key === `POST ${AT}/enable`)?.body).toEqual({
-      consent: ["files"],
-      board: { create: { key: "hello-board", name: "Hello board", description: "" } },
-      projects: "all",
-      settings: { greeting: "Hey" },
-    });
+    expect(asked.out()).toContain("hello requires 2 capabilities:\n  files: opens ");
+    expect(asked.out()).toContain("\n  jobs: opens ");
+    expect(asked.err()).toContain("--consent files,jobs. Not named: files, jobs.");
+    // One of the two named is no consent to the other, which is the one said.
+    const half = await cli("plugin hello enable --consent files", { exit: EXIT.usage });
+    expect(half.err()).toContain("--consent files,jobs. Not named: jobs.");
+    expect(changes()).toEqual([]);
+    const enabled = await cli(
+      "plugin hello enable --consent files,jobs --board new --set greeting=Hey",
+    );
+    expect(changes().map((call) => call.body)).toEqual([
+      {
+        consent: ["files", "jobs"],
+        board: { create: { key: "hello-board", name: "Hello board", description: "" } },
+        projects: "all",
+        settings: { greeting: "Hey" },
+      },
+    ]);
     expect(enabled.out()).toContain(
       "Enabled hello, with the board project hello-board; on every project.",
     );
     expect(enabled.out()).not.toContain("The workspace has no time zone");
-    // A plugin that reads a time of day while the workspace has no time zone: the administrator is told.
-    const zoneless = fakeConsole({
-      [`GET ${AT}`]: { body: { ...DETAIL, state: "installed", capabilities: ["files"] } },
+    await cli("plugin hello enable --consent files --consent jobs --board ops --projects web,ops");
+    expect(calls.at(-1)?.body).toEqual({
+      consent: ["files", "jobs"],
+      board: { project: "ops" },
+      projects: ["web", "ops"],
+    });
+  });
+
+  it("says as it enables that a time of day runs on UTC while the workspace has no time zone", async () => {
+    const { cli } = fakeConsole({
+      [`GET ${AT}`]: { body: { ...DETAIL, state: "installed" } },
       "GET /api/v1/me": { body: ME },
       [`POST ${AT}/enable`]: {
         body: { ...DETAIL, board: null, projects: "all", needsTimeZone: true },
       },
     });
-    const told = await zoneless.cli("plugin hello enable --consent files");
+    const told = await cli("plugin hello enable --consent files");
     expect(told.out()).toContain(
       "The workspace has no time zone: the plugin's times of day run on UTC until an administrator sets one, with console workspace edit --time-zone <zone>.",
     );
-    // A plugin that names the mark of its project (ADR-0155): the project is made with it. One
-    // that names none sends none, as above.
-    const marked = fakeConsole({
+  });
+
+  it("makes the plugin's project with the mark the plugin names (ADR-0155)", async () => {
+    // One that names none sends none, as the first enabling holds.
+    const { calls, cli } = fakeConsole({
       [`GET ${AT}`]: {
         body: {
           ...DETAIL,
           state: "installed",
-          capabilities: ["files"],
           boardDefaults: { ...DETAIL.boardDefaults, glyph: "calendar", color: "teal" },
         },
       },
@@ -683,9 +770,8 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         body: { ...DETAIL, board: { key: "hello-board", name: "Hello board" }, projects: "all" },
       },
     });
-    await marked.cli("plugin hello enable --consent files --board new");
-    expect(marked.calls.find((call) => call.key === `POST ${AT}/enable`)?.body).toEqual({
-      consent: ["files"],
+    await cli("plugin hello enable --consent files --board new");
+    expect(calls.at(-1)?.body).toMatchObject({
       board: {
         create: {
           key: "hello-board",
@@ -695,64 +781,130 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
           glyph: "calendar",
         },
       },
-      projects: "all",
     });
-    await cli("plugin hello enable --consent files --board ops --projects web,ops");
-    expect(calls.at(-1)?.body).toEqual({
-      consent: ["files"],
-      board: { project: "ops" },
-      projects: ["web", "ops"],
+  });
+
+  describe("its settings", () => {
+    const ofType = (key: string, type: string, of: string | null = null) => ({
+      ...SETTING,
+      key,
+      type,
+      of,
+      set: false,
+      value: null,
+      default: null,
+      max: null,
     });
-    // The settings: shown, changed as their types have it, a secret set from standard input alone.
-    const shown = await cli("plugin hello settings");
-    expect(shown.out()).toContain('Settings of hello:\n  greeting (text): "Hi"  Greeting');
-    await cli("plugin hello settings --set greeting=");
-    expect(calls.at(-1)?.body).toEqual({ values: { greeting: null } });
-    await refuses(
-      "plugin hello settings --set token=x",
-      "token is a secret: console plugin hello secret token",
-    );
-    const sealed = await cli("plugin hello secret token", {
-      readStdin: async () => "s3cret\n",
+    const settings = [
+      SETTING,
+      SECRET,
+      ofType("count", "number"),
+      ofType("loud", "boolean"),
+      ofType("tags", "list"),
+      ofType("sizes", "list", "number"),
+    ];
+    const set = () =>
+      fakeConsole({
+        [`GET ${AT}`]: { body: { ...DETAIL, settings } },
+        "GET /api/v1/me": { body: ME },
+        [`PATCH ${AT}/settings`]: { body: DETAIL },
+      });
+
+    it("are shown with their types and values", async () => {
+      const shown = await set().cli("plugin hello settings");
+      expect(shown.out()).toContain('Settings of hello:\n  greeting (text): "Hi"  Greeting');
     });
-    expect(calls.at(-1)?.key).toBe(`PUT ${AT}/secrets/token`);
-    expect(calls.at(-1)?.body).toEqual({ value: "s3cret" });
-    expect(sealed.out()).not.toContain("s3cret");
-    // At a terminal the value is typed unseen, after a prompt naming the secret; it reaches the
-    // console and nothing the command prints.
-    const prompts: string[] = [];
-    const typed = await cli("plugin hello secret token", {
-      readStdin: async () => {
-        throw new Error("standard input is not read when the terminal is asked");
-      },
-      readSecret: async (prompt) => {
-        prompts.push(prompt);
-        return "typ3d\n";
-      },
+
+    it("are changed as their types have it, none of them left as the text that was typed", async () => {
+      const { calls, cli } = set();
+      const pairs = ["greeting=a=b", "count=-1.5", "loud=false", "tags=a, b,,c", "sizes=1,20"];
+      await cli(["plugin", "hello", "settings", ...pairs.flatMap((pair) => ["--set", pair])]);
+      expect(calls.at(-1)?.body).toEqual({
+        values: {
+          greeting: "a=b",
+          count: -1.5,
+          loud: false,
+          tags: ["a", "b", "c"],
+          sizes: [1, 20],
+        },
+      });
+      // An empty value clears one.
+      await cli("plugin hello settings --set greeting= --set count=");
+      expect(calls.at(-1)?.body).toEqual({ values: { greeting: null, count: null } });
     });
-    expect(prompts).toEqual(["Secret token of hello (typed unseen; Enter ends it): "]);
-    expect(calls.at(-1)?.body).toEqual({ value: "typ3d" });
-    expect(typed.out() + typed.err()).not.toContain("typ3d");
-    const empty = await cli("plugin hello secret token", {
-      readStdin: async () => "",
-      exit: EXIT.usage,
+
+    it.each([
+      ["count=three", "Not a number for the setting count: three"],
+      ["sizes=1,x", "Not a number for the setting sizes: x"],
+      ["loud=yes", "The setting loud is true or false: yes"],
+      [
+        "nothing=x",
+        "Not a setting of hello: nothing. Its settings: greeting, token, count, loud, tags, sizes",
+      ],
+      ["greeting", "Not a setting, as <key>=<value>: greeting"],
+      ["=x", "Not a setting, as <key>=<value>: =x"],
+    ])("are not changed by %s", async (pair, says) => {
+      await set().refuses(`plugin hello settings --set ${pair}`, says);
     });
-    expect(empty.err()).toContain("Type the value at the prompt, or redirect a file into it");
-    expect(empty.err()).toContain("Never give it on the command line");
-    await cli("plugin hello secret token --remove");
-    expect(calls.at(-1)?.key).toBe(`DELETE ${AT}/secrets/token`);
-    // Grants: to a person by login, to everyone; and taken back by id.
+
+    it("hold a secret that no argument sets: the value is typed at a prompt or read from standard input, and said nowhere", async () => {
+      const { calls, cli, refuses } = fakeConsole({
+        [`GET ${AT}`]: { body: { ...DETAIL, settings } },
+        "GET /api/v1/me": { body: ME },
+        [`PUT ${AT}/secrets/token`]: { status: 204 },
+        [`DELETE ${AT}/secrets/token`]: { status: 204 },
+      });
+      await refuses(
+        "plugin hello settings --set token=s3cret",
+        /^(?![\s\S]*s3cret)token is a secret: console plugin hello secret token/,
+      );
+      const sealed = await cli("plugin hello secret token", { readStdin: async () => "s3cret\n" });
+      expect(calls.at(-1)?.key).toBe(`PUT ${AT}/secrets/token`);
+      expect(calls.at(-1)?.body).toEqual({ value: "s3cret" });
+      expect(sealed.out() + sealed.err()).not.toContain("s3cret");
+      // At a terminal the value is typed unseen, after a prompt naming the secret; it reaches the
+      // console and nothing the command prints.
+      const prompts: string[] = [];
+      const typed = await cli("plugin hello secret token", {
+        readStdin: async () => {
+          throw new Error("standard input is not read when the terminal is asked");
+        },
+        readSecret: async (prompt) => {
+          prompts.push(prompt);
+          return "typ3d\n";
+        },
+      });
+      expect(prompts).toEqual(["Secret token of hello (typed unseen; Enter ends it): "]);
+      expect(calls.at(-1)?.body).toEqual({ value: "typ3d" });
+      expect(typed.out() + typed.err()).not.toContain("typ3d");
+      await refuses(
+        "plugin hello secret token",
+        /Type the value at the prompt, or redirect a file into it[\s\S]*Never give it on the command line/,
+      );
+      await cli("plugin hello secret token --remove");
+      expect(calls.at(-1)?.key).toBe(`DELETE ${AT}/secrets/token`);
+    });
+  });
+
+  it("grants a role to a person by login, to everyone, a project, a plugin or a team, and takes a grant back by its id", async () => {
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/me": { body: ME },
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
+      [`POST ${AT}/grants`]: { status: 201, body: GRANT },
+      [`DELETE ${AT}/grants/${GRANT.id}`]: { body: GRANT },
+    });
     const granted = await cli("plugin hello grant greeter --person bob");
     expect(calls.at(-1)?.body).toEqual({ role: "greeter", person: BOB.id });
     expect(granted.out()).toContain(`Granted: ${GRANT.id}  greeter to person bob  since`);
-    await cli("plugin hello grant greeter --everyone");
-    expect(calls.at(-1)?.body).toEqual({ role: "greeter", everyone: true });
-    await cli("plugin hello grant greeter --project ops");
-    expect(calls.at(-1)?.body).toEqual({ role: "greeter", project: "ops" });
-    await cli("plugin hello grant greeter --plugin messenger");
-    expect(calls.at(-1)?.body).toEqual({ role: "greeter", plugin: "messenger" });
-    await cli("plugin hello grant greeter --team platform");
-    expect(calls.at(-1)?.body).toEqual({ role: "greeter", team: "platform" });
+    for (const [flag, to] of [
+      ["--everyone", { everyone: true }],
+      ["--project ops", { project: "ops" }],
+      ["--plugin messenger", { plugin: "messenger" }],
+      ["--team platform", { team: "platform" }],
+    ] as const) {
+      await cli(`plugin hello grant greeter ${flag}`);
+      expect(calls.at(-1)?.body).toEqual({ role: "greeter", ...to });
+    }
     await refuses(
       "plugin hello grant greeter",
       "Say whom, one of the five: console plugin hello grant",
@@ -760,8 +912,16 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     const revoked = await cli(`plugin hello revoke ${GRANT.id}`);
     expect(calls.at(-1)?.key).toBe(`DELETE ${AT}/grants/${GRANT.id}`);
     expect(revoked.out()).toContain("Revoked: ");
+  });
+
+  it("disables a plugin, and says that what the console kept of it stays", async () => {
+    const { calls, cli } = fakeConsole({
+      [`POST ${AT}/disable`]: { body: { ...DETAIL, state: "disabled" } },
+    });
     const disabled = await cli("plugin hello disable");
+    expect(calls.map((call) => call.key)).toEqual([`POST ${AT}/disable`]);
     expect(disabled.out()).toContain("Disabled hello:");
+    expect(disabled.out()).toContain("what the console kept of it stays");
   });
 
   it("prints the plugins the console names with the rules, a line each, with take and with rules", async () => {

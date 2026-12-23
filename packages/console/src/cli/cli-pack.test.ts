@@ -447,7 +447,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     await refuses("skill", "Say which skill: console skill");
   });
 
-  it("reads a file of the pack by --file alone, browses a folder a page at a time, and searches by words", async () => {
+  describe("a file, a folder and a search of the pack", () => {
     const entry = {
       name: null,
       description: null,
@@ -457,197 +457,218 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       manifestPath: null,
       language: null,
     };
-    const { calls, cli, refuses } = fakeConsole({
-      [`GET ${IN}/skills`]: { body: LISTING },
-      [`GET ${IN}/skills/file?path=README.md&limit=24000`]: {
-        body: file("README.md", "The pack.", 0, null, 9),
-      },
-      [`GET ${IN}/skills/browse?path=docs`]: {
-        body: {
-          ...AT,
-          read: {
-            status: "ready",
-            commit: COMMIT,
-            path: "docs",
-            overview: {
-              path: "docs/README.md",
-              title: "Documentation",
-              description: "How the docs are organized.",
+    const asked = () =>
+      fakeConsole({
+        [`GET ${IN}/skills`]: { body: LISTING },
+        [`GET ${IN}/skills/file?path=README.md&limit=24000`]: {
+          body: file("README.md", "The pack.", 0, null, 9),
+        },
+        [`GET ${IN}/skills/browse?path=docs`]: {
+          body: {
+            ...AT,
+            read: {
+              status: "ready",
+              commit: COMMIT,
+              path: "docs",
+              overview: {
+                path: "docs/README.md",
+                title: "Documentation",
+                description: "How the docs are organized.",
+              },
+              entries: [
+                {
+                  ...entry,
+                  kind: "directory",
+                  path: "docs/adr",
+                  name: "Decisions",
+                  documentCount: 54,
+                  overviewPath: "docs/adr/README.md",
+                },
+                {
+                  ...entry,
+                  kind: "skill",
+                  path: "docs/review/SKILL.md",
+                  name: "review",
+                  description: "Reviews a change.",
+                  license: { kind: "permissive", name: "MIT", source: null },
+                },
+                {
+                  ...entry,
+                  kind: "file",
+                  path: "docs/architecture.md",
+                  name: "Architecture",
+                  size: 1234,
+                },
+              ],
+              diagnostics: [],
+              nextCursor: "two",
             },
-            entries: [
-              {
-                ...entry,
-                kind: "directory",
-                path: "docs/adr",
-                name: "Decisions",
-                documentCount: 54,
-                overviewPath: "docs/adr/README.md",
-              },
-              {
-                ...entry,
-                kind: "skill",
-                path: "docs/review/SKILL.md",
-                name: "review",
-                description: "Reviews a change.",
-                license: { kind: "permissive", name: "MIT", source: null },
-              },
-              {
-                ...entry,
-                kind: "file",
-                path: "docs/architecture.md",
-                name: "Architecture",
-                size: 1234,
-              },
-            ],
-            diagnostics: [],
-            nextCursor: "two",
           },
         },
-      },
-      [`GET ${IN}/skills/browse?path=docs&cursor=two`]: {
-        body: {
-          ...AT,
-          read: {
-            status: "ready",
-            commit: COMMIT,
-            path: "docs",
-            entries: [
-              { ...entry, kind: "file", path: "docs/roadmap.md", name: "Roadmap", size: 99 },
-            ],
-            diagnostics: [],
-            nextCursor: null,
+        [`GET ${IN}/skills/browse?path=docs&cursor=two`]: {
+          body: {
+            ...AT,
+            read: {
+              status: "ready",
+              commit: COMMIT,
+              path: "docs",
+              entries: [
+                { ...entry, kind: "file", path: "docs/roadmap.md", name: "Roadmap", size: 99 },
+              ],
+              diagnostics: [],
+              nextCursor: null,
+            },
           },
         },
-      },
-      [`GET ${IN}/skills/find?query=review&path=docs&limit=5`]: {
-        body: {
-          ...AT,
-          read: {
-            status: "ready",
-            commit: COMMIT,
-            query: "review",
-            path: "docs",
-            items: [
-              {
-                kind: "skill",
-                path: "docs/review/SKILL.md",
-                name: "review",
-                directory: "docs/review",
-                description: "Reviews a change.",
-                translations: {},
-                files: [{ path: "docs/review/guide.md", title: "Guide", summary: null }],
-                moreFiles: 2,
-                license: { kind: "permissive", name: "MIT", source: null },
-              },
-              {
-                kind: "document",
-                path: "docs/handbook.md",
-                title: "Handbook",
-                summary: "Welcome.",
-                skillDirectory: null,
-              },
-            ],
-            diagnostics: [],
-            nextCursor: "more",
-            totals: null,
+        [`GET ${IN}/skills/find?query=review&path=docs&limit=5`]: {
+          body: {
+            ...AT,
+            read: {
+              status: "ready",
+              commit: COMMIT,
+              query: "review",
+              path: "docs",
+              items: [
+                {
+                  kind: "skill",
+                  path: "docs/review/SKILL.md",
+                  name: "review",
+                  directory: "docs/review",
+                  description: "Reviews a change.",
+                  translations: {},
+                  files: [{ path: "docs/review/guide.md", title: "Guide", summary: null }],
+                  moreFiles: 2,
+                  license: { kind: "permissive", name: "MIT", source: null },
+                },
+                {
+                  kind: "document",
+                  path: "docs/handbook.md",
+                  title: "Handbook",
+                  summary: "Welcome.",
+                  skillDirectory: null,
+                },
+              ],
+              diagnostics: [],
+              nextCursor: "more",
+              totals: null,
+            },
           },
         },
-      },
+      });
+
+    it("reads a file of the pack by --file alone", async () => {
+      const { cli } = asked();
+      const read = await cli("skill --file README.md");
+      expect(read.out()).toContain("File: README.md (9 characters)");
+      expect(read.out()).toContain("--- content ---\nThe pack.");
     });
-    const read = await cli("skill --file README.md");
-    expect(read.out()).toContain("File: README.md (9 characters)");
-    expect(read.out()).toContain("--- content ---\nThe pack.");
-    // The folder whole, across its pages, as browse_repo lays it out, with the reads named as the commands.
-    const browsed = await cli("skills docs");
-    const folder = browsed.out();
-    expect(folder).toContain("Folder: docs\nSource: acme/skills (commit 0123456)");
-    expect(folder).toContain("Documentation");
-    // A file is named by the line that reads it, which is run as it stands: no full stop.
-    expect(folder).toContain("\nOptional overview: console skill --file docs/README.md\n");
-    expect(folder).toContain(
-      "- directory: docs/adr (Decisions); 0 skills, 54 documents; overview: docs/adr/README.md",
-    );
-    expect(folder).toContain("- skill: docs/review/SKILL.md (review)");
-    expect(folder).toContain("- file: docs/architecture.md (Architecture)");
-    // One page, as the skillcdn command browses (ADR-0118): a page that ends before the folder
-    // does ends with the command that reads the next, a line to run, and names no cursor
-    // (SkillCDN 0.6.3).
-    expect(folder).not.toContain("docs/roadmap.md");
-    expect(folder.endsWith("\n\nNext page: console skills docs --cursor two\n")).toBe(true);
-    expect(folder).not.toContain("nextCursor");
-    const next = await cli("skills docs --cursor two");
-    expect(next.out()).toContain("- file: docs/roadmap.md (Roadmap)");
-    expect(next.out()).not.toContain("Next page");
-    expect(calls.map((call) => call.key).filter((key) => key.includes("browse"))).toEqual([
-      `GET ${IN}/skills/browse?path=docs`,
-      `GET ${IN}/skills/browse?path=docs&cursor=two`,
-    ]);
-    // A folder as a listing prints it, with its closing slash, is the same folder.
-    await cli("skills docs/");
-    expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/browse?path=docs`);
-    // --limit says how long a page of a folder is, within what the pack takes.
-    await refuses("skills docs --limit 500", "--limit takes an integer between 1 and 200");
-    // One page of a search, as the skillcdn command's find prints it (ADR-0179): each result
-    // with what choosing needs, a skill's matching files on one line by their paths in its
-    // folder, and the folder the search was kept to named in the first sentence.
-    const found = await cli("skills --search review --path docs --limit 5");
-    const results = found.out();
-    expect(results).toContain(
-      '2 results for "review" under docs/ in acme/skills (commit 0123456):',
-    );
-    expect(results).toContain("1. skill: review (docs/review/SKILL.md)\n   Reviews a change.");
-    expect(results).toContain("   Matching files in its folder: guide.md (2 more)");
-    expect(results).toContain("2. document: docs/handbook.md - Handbook\n   Welcome.");
-    // Where a skill was found, the next step is said once, after the results: the command that
-    // loads it. No line of the console's own stands above a search.
-    expect(results.startsWith('2 results for "review"')).toBe(true);
-    expect(results).toContain(
-      "\nLoad the one that fits, or go on without one where none does: console skill <its path>\n",
-    );
-    expect(results).not.toContain("A skill is loaded");
-    // A page that ends before what was found does ends with the command that reads the next,
-    // asked as this one was: the words, the folder with --path and the length.
-    expect(
-      results.endsWith(
-        "\nNext page: console skills --search review --path docs --limit 5 --cursor more\n",
-      ),
-    ).toBe(true);
-    expect(results).not.toContain("nextCursor");
-    expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/find?query=review&path=docs&limit=5`);
-    // Where the pack is read is said again in both lines, as it was said for this page; --full,
-    // which prints everything the search keeps of a result, goes on to the next page too.
-    const elsewhere = await cli(
-      "skills --search review --path docs --limit 5 --full --project web",
-    );
-    expect(elsewhere.out()).toContain(
-      "\nLoad the one that fits, or go on without one where none does: console skill <its path> --project web\n",
-    );
-    expect(elsewhere.out()).toContain(
-      "   Matching files:\n   - docs/review/guide.md - Guide\n   - ... (2 more)",
-    );
-    expect(
-      elsewhere
-        .out()
-        .endsWith(
-          "\nNext page: console skills --search review --path docs --limit 5 --full --cursor more --project web\n",
+
+    it("browses a folder a page at a time, ending with the command that reads the next (ADR-0118)", async () => {
+      const { calls, cli, refuses } = asked();
+      // As browse_repo lays it out, with the reads named as the commands.
+      const browsed = await cli("skills docs");
+      const folder = browsed.out();
+      expect(folder).toContain("Folder: docs\nSource: acme/skills (commit 0123456)");
+      expect(folder).toContain("Documentation");
+      // A file is named by the line that reads it, which is run as it stands: no full stop.
+      expect(folder).toContain("\nOptional overview: console skill --file docs/README.md\n");
+      expect(folder).toContain(
+        "- directory: docs/adr (Decisions); 0 skills, 54 documents; overview: docs/adr/README.md",
+      );
+      expect(folder).toContain("- skill: docs/review/SKILL.md (review)");
+      expect(folder).toContain("- file: docs/architecture.md (Architecture)");
+      // One page, as the skillcdn command browses (ADR-0118): a page that ends before the folder
+      // does ends with the command that reads the next, a line to run, and names no cursor
+      // (SkillCDN 0.6.3).
+      expect(folder).not.toContain("docs/roadmap.md");
+      expect(folder.endsWith("\n\nNext page: console skills docs --cursor two\n")).toBe(true);
+      expect(folder).not.toContain("nextCursor");
+      const next = await cli("skills docs --cursor two");
+      expect(next.out()).toContain("- file: docs/roadmap.md (Roadmap)");
+      expect(next.out()).not.toContain("Next page");
+      expect(calls.map((call) => call.key).filter((key) => key.includes("browse"))).toEqual([
+        `GET ${IN}/skills/browse?path=docs`,
+        `GET ${IN}/skills/browse?path=docs&cursor=two`,
+      ]);
+      // A folder as a listing prints it, with its closing slash, is the same folder.
+      await cli("skills docs/");
+      expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/browse?path=docs`);
+      // --limit says how long a page of a folder is, within what the pack takes.
+      await refuses("skills docs --limit 500", "--limit takes an integer between 1 and 200");
+      // The JSON the console answered: the one page, as it came.
+      const json = await cli("skills docs --json");
+      const parsed = JSON.parse(json.out()) as {
+        read: { entries: { path: string }[]; nextCursor: string | null };
+      };
+      expect(parsed.read.entries.map((entry) => entry.path)).toEqual([
+        "docs/adr",
+        "docs/review/SKILL.md",
+        "docs/architecture.md",
+      ]);
+      expect(parsed.read.nextCursor).toBe("two");
+    });
+
+    it("prints one page of a search, each result with what choosing needs, and the next step once (ADR-0179)", async () => {
+      const { calls, cli } = asked();
+      // One page of a search, as the skillcdn command's find prints it (ADR-0179): each result
+      // with what choosing needs, a skill's matching files on one line by their paths in its
+      // folder, and the folder the search was kept to named in the first sentence.
+      const found = await cli("skills --search review --path docs --limit 5");
+      const results = found.out();
+      expect(results).toContain(
+        '2 results for "review" under docs/ in acme/skills (commit 0123456):',
+      );
+      expect(results).toContain("1. skill: review (docs/review/SKILL.md)\n   Reviews a change.");
+      expect(results).toContain("   Matching files in its folder: guide.md (2 more)");
+      expect(results).toContain("2. document: docs/handbook.md - Handbook\n   Welcome.");
+      // Where a skill was found, the next step is said once, after the results: the command that
+      // loads it. No line of the console's own stands above a search.
+      expect(results.startsWith('2 results for "review"')).toBe(true);
+      expect(results).toContain(
+        "\nLoad the one that fits, or go on without one where none does: console skill <its path>\n",
+      );
+      expect(results).not.toContain("A skill is loaded");
+      // A page that ends before what was found does ends with the command that reads the next,
+      // asked as this one was: the words, the folder with --path and the length.
+      expect(
+        results.endsWith(
+          "\nNext page: console skills --search review --path docs --limit 5 --cursor more\n",
         ),
-    ).toBe(true);
-    // A folder is read without --search, and --path and --full go with it alone.
-    await refuses("skills --path docs", "--path goes with --search");
-    await refuses("skills docs --full", "--full goes with --search");
-    // The JSON the console answered: the one page, as it came.
-    const json = await cli("skills docs --json");
-    const parsed = JSON.parse(json.out()) as {
-      read: { entries: { path: string }[]; nextCursor: string | null };
-    };
-    expect(parsed.read.entries.map((entry) => entry.path)).toEqual([
-      "docs/adr",
-      "docs/review/SKILL.md",
-      "docs/architecture.md",
-    ]);
-    expect(parsed.read.nextCursor).toBe("two");
-    await refuses("skills --limit 5", "--limit goes with a folder or with --search");
-    await refuses("skills --search x --limit 99", "--limit takes an integer between 1 and 25");
+      ).toBe(true);
+      expect(results).not.toContain("nextCursor");
+      expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/find?query=review&path=docs&limit=5`);
+    });
+
+    it("says where the pack is read again in the lines a search ends with, and everything kept of a result with --full", async () => {
+      const { cli } = asked();
+      // Where the pack is read is said again in both lines, as it was said for this page; --full,
+      // which prints everything the search keeps of a result, goes on to the next page too.
+      const elsewhere = await cli(
+        "skills --search review --path docs --limit 5 --full --project web",
+      );
+      expect(elsewhere.out()).toContain(
+        "\nLoad the one that fits, or go on without one where none does: console skill <its path> --project web\n",
+      );
+      expect(elsewhere.out()).toContain(
+        "   Matching files:\n   - docs/review/guide.md - Guide\n   - ... (2 more)",
+      );
+      expect(
+        elsewhere
+          .out()
+          .endsWith(
+            "\nNext page: console skills --search review --path docs --limit 5 --full --cursor more --project web\n",
+          ),
+      ).toBe(true);
+    });
+
+    it("takes --path and --full with a search alone, and --limit with a folder or a search", async () => {
+      const { refuses } = asked();
+      // A folder is read without --search, and --path and --full go with it alone.
+      await refuses("skills --path docs", "--path goes with --search");
+      await refuses("skills docs --full", "--full goes with --search");
+      await refuses("skills --limit 5", "--limit goes with a folder or with --search");
+      await refuses("skills --search x --limit 99", "--limit takes an integer between 1 and 25");
+    });
   });
 
   it("takes every bare word of a search as the query, as the skillcdn command's find does, and a folder with --path alone (ADR-0179)", async () => {
@@ -1195,7 +1216,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     );
   });
 
-  it("takes the tables and the code blocks of the pack as data: the pages joined, one CSV or the blocks as written, printed or written to a file (ADR-0100)", async () => {
+  describe("the tables and the code blocks of the pack as data (ADR-0100)", () => {
     const table = (path: string, heading: string, rows: string[][]) => ({
       path,
       heading: ["Codes", heading],
@@ -1217,215 +1238,253 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       },
       read: null,
     };
-    const { calls, cli, refuses } = fakeConsole({
-      [`GET ${IN}/skills`]: { body: LISTING },
-      [`GET ${IN}/skills/rows?path=docs%2Fannex&limit=5000`]: {
-        body: rowsPage(
-          [
-            table("docs/annex/codes-1.md", "A to B", [
-              ["A1", "Starts"],
-              ["B1", 'Says "stop", then stops'],
-            ]),
-          ],
-          2,
-          "two",
-        ),
-      },
-      [`GET ${IN}/skills/rows?path=docs%2Fannex&cursor=two&limit=5000`]: {
-        body: rowsPage([table("docs/annex/codes-2.md", "C to D", [["C1", "Waits"]])], 1, null),
-      },
-      [`GET ${IN}/skills/rows?path=docs%2Fannex&heading=C+to+D&limit=5000`]: {
-        body: rowsPage([table("docs/annex/codes-2.md", "C to D", [["C1", "Waits"]])], 1, null),
-      },
-      [`GET ${IN}/skills/rows?path=docs%2Fempty.md&limit=5000`]: { body: rowsPage([], 0, null) },
-      [`GET ${IN}/skills/rows?path=nothing&limit=5000`]: { body: refused },
-      [`GET ${IN}/skills/rows?path=endless&limit=5000`]: {
-        body: rowsPage([table("endless/a.md", "A", [["A1", "Starts"]])], 1, "again"),
-      },
-      [`GET ${IN}/skills/rows?path=endless&cursor=again&limit=5000`]: {
-        body: rowsPage([table("endless/a.md", "A", [["A1", "Starts"]])], 1, "again"),
-      },
-      [`GET ${IN}/skills/code?limit=500`]: {
-        body: {
-          ...AT,
-          read: {
-            status: "ready",
-            commit: COMMIT,
-            path: "",
-            blocks: [
-              {
-                path: "docs/annex/codes-1.md",
-                heading: ["Codes", "A to B"],
-                language: "sh",
-                text: "machine --start",
-              },
-              { path: "docs/notes.md", heading: [], language: "", text: "as written\n" },
+    const asked = () =>
+      fakeConsole({
+        [`GET ${IN}/skills`]: { body: LISTING },
+        [`GET ${IN}/skills/rows?path=docs%2Fannex&limit=5000`]: {
+          body: rowsPage(
+            [
+              table("docs/annex/codes-1.md", "A to B", [
+                ["A1", "Starts"],
+                ["B1", 'Says "stop", then stops'],
+              ]),
             ],
-            nextCursor: null,
-          },
+            2,
+            "two",
+          ),
         },
-      },
-      [`GET ${IN}/skills/code?path=nothing&limit=500`]: { body: refused },
-      [`GET ${IN}/skills/browse?path=docs%2Fannex%2Fcodes-1.md`]: {
-        body: {
-          ...AT,
-          read: {
-            status: "ready",
-            commit: COMMIT,
-            path: "docs/annex/codes-1.md",
-            outline: {
-              path: "docs/annex/codes-1.md",
-              size: 400,
-              totalLength: 390,
-              headings: [],
-              truncated: false,
-              tables: { count: 1, rows: 2 },
-              codeBlocks: 1,
-              data: {
-                rows: `${IN}/skills/rows?path=docs%2Fannex%2Fcodes-1.md`,
-                code: `${IN}/skills/code?path=docs%2Fannex%2Fcodes-1.md`,
-              },
+        [`GET ${IN}/skills/rows?path=docs%2Fannex&cursor=two&limit=5000`]: {
+          body: rowsPage([table("docs/annex/codes-2.md", "C to D", [["C1", "Waits"]])], 1, null),
+        },
+        [`GET ${IN}/skills/rows?path=docs%2Fannex&heading=C+to+D&limit=5000`]: {
+          body: rowsPage([table("docs/annex/codes-2.md", "C to D", [["C1", "Waits"]])], 1, null),
+        },
+        [`GET ${IN}/skills/rows?path=docs%2Fempty.md&limit=5000`]: { body: rowsPage([], 0, null) },
+        [`GET ${IN}/skills/rows?path=nothing&limit=5000`]: { body: refused },
+        [`GET ${IN}/skills/rows?path=endless&limit=5000`]: {
+          body: rowsPage([table("endless/a.md", "A", [["A1", "Starts"]])], 1, "again"),
+        },
+        [`GET ${IN}/skills/rows?path=endless&cursor=again&limit=5000`]: {
+          body: rowsPage([table("endless/a.md", "A", [["A1", "Starts"]])], 1, "again"),
+        },
+        [`GET ${IN}/skills/code?limit=500`]: {
+          body: {
+            ...AT,
+            read: {
+              status: "ready",
+              commit: COMMIT,
+              path: "",
+              blocks: [
+                {
+                  path: "docs/annex/codes-1.md",
+                  heading: ["Codes", "A to B"],
+                  language: "sh",
+                  text: "machine --start",
+                },
+                { path: "docs/notes.md", heading: [], language: "", text: "as written\n" },
+              ],
+              nextCursor: null,
             },
-            entries: [],
-            diagnostics: [],
-            nextCursor: null,
           },
         },
-      },
-    });
-    // The tables under a folder as one CSV: every page the console answers, joined, a table
-    // written in two files coming out under one header, a cell with a comma or a quote quoted.
-    const csv = await cli("skills --rows docs/annex");
-    expect(csv.out()).toBe(
-      [
-        "path,heading,Code,Meaning",
-        "docs/annex/codes-1.md,Codes > A to B,A1,Starts",
-        'docs/annex/codes-1.md,Codes > A to B,B1,"Says ""stop"", then stops"',
-        "docs/annex/codes-2.md,Codes > C to D,C1,Waits",
-        "",
-      ].join("\r\n"),
-    );
-    expect(calls.map((call) => call.key).filter((key) => key.includes("/rows"))).toEqual([
-      `GET ${IN}/skills/rows?path=docs%2Fannex&limit=5000`,
-      `GET ${IN}/skills/rows?path=docs%2Fannex&cursor=two&limit=5000`,
-    ]);
-    // Under a heading; and as the console answered it, the pages joined.
-    const under = await cli('skills --rows docs/annex --heading "C to D"');
-    expect(under.out()).toContain("docs/annex/codes-2.md,Codes > C to D,C1,Waits");
-    expect(under.out()).not.toContain("codes-1.md");
-    const json = await cli("skills --rows docs/annex --json");
-    const parsed = JSON.parse(json.out()) as {
-      status: string;
-      read: { tables: { path: string }[]; rowCount: number; nextCursor: string | null };
-    };
-    expect(parsed.status).toBe("ready");
-    expect(parsed.read.tables.map((one) => one.path)).toEqual([
-      "docs/annex/codes-1.md",
-      "docs/annex/codes-2.md",
-    ]);
-    expect(parsed.read.rowCount).toBe(3);
-    expect(parsed.read.nextCursor).toBeNull();
-    // Written to a file instead, with how much it holds said.
-    const { written, writeBytes } = memoryFiles("/work");
-    const saved = await cli("skills --rows docs/annex --out codes.csv", { writeBytes });
-    // In the skillcdn command's words (ADR-0118).
-    expect(saved.out()).toBe("Wrote 3 rows of 2 tables to /work/codes.csv.\n");
-    expect(written).toMatchObject([{ path: "codes.csv", name: "rows.csv" }]);
-    expect(new TextDecoder().decode(written[0]?.bytes)).toBe(csv.out());
-    // As an array of rows, each with its file, its section and its cells by column name, as
-    // that command's --format json prints them.
-    const asJson = await cli("skills --rows docs/annex --format json");
-    expect(JSON.parse(asJson.out())).toEqual([
-      {
-        path: "docs/annex/codes-1.md",
-        heading: "Codes > A to B",
-        cells: { Code: "A1", Meaning: "Starts" },
-      },
-      {
-        path: "docs/annex/codes-1.md",
-        heading: "Codes > A to B",
-        cells: { Code: "B1", Meaning: 'Says "stop", then stops' },
-      },
-      {
-        path: "docs/annex/codes-2.md",
-        heading: "Codes > C to D",
-        cells: { Code: "C1", Meaning: "Waits" },
-      },
-    ]);
-    await refuses("skills --rows docs/annex --format xml", "--format takes csv or json");
-    await refuses("skills --code --format json", "--format goes with --rows");
-    await refuses(
-      "skills --rows docs/annex --out /nowhere/x.csv",
-      "The file could not be written at /nowhere/x.csv.",
-      { exit: EXIT.failed },
-    );
-    // The code blocks of the whole pack, as written, each under a line that says where it stands.
-    const code = await cli("skills --code");
-    // Printed as the skillcdn command prints them: the line that names a block closed as it opens.
-    expect(code.out()).toBe(
-      "--- docs/annex/codes-1.md > Codes > A to B (sh) ---\nmachine --start\n\n--- docs/notes.md ---\nas written\n\n",
-    );
-    // --grep keeps the blocks whose text matches, a regular expression run on this machine.
-    const kept = await cli("skills --code --grep ^machine");
-    expect(kept.out()).toBe(
-      "--- docs/annex/codes-1.md > Codes > A to B (sh) ---\nmachine --start\n",
-    );
-    await refuses("skills --code --grep (", "--grep takes a regular expression");
-    await refuses("skills --rows docs/annex --grep x", "--grep goes with --code");
-    // No table is a CSV of its header alone, as the skillcdn command prints it, which a
-    // program takes as it is; a line beside it, on standard error, says that there is none.
-    const empty = await cli("skills --rows docs/empty.md");
-    expect(empty.out()).toBe("path,heading\r\n");
-    expect(empty.err()).toBe("No tables in docs/empty.md.\n");
-    // What the pack refuses fails, on standard error, so that a file a program takes is never
-    // a refusal; and so does a read that does not reach its end.
-    for (const what of ["--rows", "--code"]) {
-      const missing = await cli(`skills "${what}" nothing`, { exit: EXIT.failed });
-      expect(missing.out()).toBe("");
-      // The pack's own code and words, as the skillcdn command prints a refusal.
-      expect(missing.err()).toBe(
-        "file.not_found: No Markdown document at that path in this mount, and none under it.\n",
+        [`GET ${IN}/skills/code?path=nothing&limit=500`]: { body: refused },
+        [`GET ${IN}/skills/browse?path=docs%2Fannex%2Fcodes-1.md`]: {
+          body: {
+            ...AT,
+            read: {
+              status: "ready",
+              commit: COMMIT,
+              path: "docs/annex/codes-1.md",
+              outline: {
+                path: "docs/annex/codes-1.md",
+                size: 400,
+                totalLength: 390,
+                headings: [],
+                truncated: false,
+                tables: { count: 1, rows: 2 },
+                codeBlocks: 1,
+                data: {
+                  rows: `${IN}/skills/rows?path=docs%2Fannex%2Fcodes-1.md`,
+                  code: `${IN}/skills/code?path=docs%2Fannex%2Fcodes-1.md`,
+                },
+              },
+              entries: [],
+              diagnostics: [],
+              nextCursor: null,
+            },
+          },
+        },
+      });
+
+    it("joins the pages of the tables under a folder into one CSV, a cell with a comma or a quote quoted", async () => {
+      const { calls, cli } = asked();
+      // The tables under a folder as one CSV: every page the console answers, joined, a table
+      // written in two files coming out under one header, a cell with a comma or a quote quoted.
+      const csv = await cli("skills --rows docs/annex");
+      expect(csv.out()).toBe(
+        [
+          "path,heading,Code,Meaning",
+          "docs/annex/codes-1.md,Codes > A to B,A1,Starts",
+          'docs/annex/codes-1.md,Codes > A to B,B1,"Says ""stop"", then stops"',
+          "docs/annex/codes-2.md,Codes > C to D,C1,Waits",
+          "",
+        ].join("\r\n"),
       );
-    }
-    await refuses(
-      "skills --rows endless",
-      "invalid_response: The tables under endless are more than the command reads at once (64 pages): name a folder or a file under it.",
-      { exit: EXIT.failed },
-    );
-    // A document's outline names the two reads as commands; --json keeps what the console said.
-    const outlined = await cli("skills docs/annex/codes-1.md");
-    expect(outlined.out()).toContain(
-      "Tables: 1 with 2 rows; as data: console skills --rows docs/annex/codes-1.md",
-    );
-    expect(outlined.out()).toContain(
-      "Code blocks: 1; as data: console skills --code docs/annex/codes-1.md",
-    );
-    const outline = await cli("skills docs/annex/codes-1.md --json");
-    expect(
-      (JSON.parse(outline.out()) as { read: { outline: { data: unknown } } }).read.outline.data,
-    ).toEqual({
-      rows: `${IN}/skills/rows?path=docs%2Fannex%2Fcodes-1.md`,
-      code: `${IN}/skills/code?path=docs%2Fannex%2Fcodes-1.md`,
+      expect(calls.map((call) => call.key).filter((key) => key.includes("/rows"))).toEqual([
+        `GET ${IN}/skills/rows?path=docs%2Fannex&limit=5000`,
+        `GET ${IN}/skills/rows?path=docs%2Fannex&cursor=two&limit=5000`,
+      ]);
     });
-    // One of the two, without a search, and the flags of theirs with them.
-    await refuses(
-      "skills --rows --code docs",
-      "Say one: --rows for the tables, or --code for the code blocks",
-    );
-    await refuses(
-      "skills --rows docs --search codes",
-      "--rows and --code read a folder or a file whole",
-    );
-    await refuses(
-      "skills --code docs --limit 5",
-      "--rows and --code read a folder or a file whole",
-    );
-    await refuses("skills docs --heading Codes", "--heading and --out go with --rows or --code");
-    await refuses("skills docs --out codes.csv", "--heading and --out go with --rows or --code");
-    await refuses(
-      "skills --rows docs more",
-      "Say one folder, or the words of a search after --search",
-    );
+
+    it("reads the tables under one heading, and prints what the console answered, its pages joined", async () => {
+      const { cli } = asked();
+      // Under a heading; and as the console answered it, the pages joined.
+      const under = await cli('skills --rows docs/annex --heading "C to D"');
+      expect(under.out()).toContain("docs/annex/codes-2.md,Codes > C to D,C1,Waits");
+      expect(under.out()).not.toContain("codes-1.md");
+      const json = await cli("skills --rows docs/annex --json");
+      const parsed = JSON.parse(json.out()) as {
+        status: string;
+        read: { tables: { path: string }[]; rowCount: number; nextCursor: string | null };
+      };
+      expect(parsed.status).toBe("ready");
+      expect(parsed.read.tables.map((one) => one.path)).toEqual([
+        "docs/annex/codes-1.md",
+        "docs/annex/codes-2.md",
+      ]);
+      expect(parsed.read.rowCount).toBe(3);
+      expect(parsed.read.nextCursor).toBeNull();
+    });
+
+    it("writes the rows to a file instead, and says how much it holds", async () => {
+      const { cli, refuses } = asked();
+      // Written to a file instead, with how much it holds said.
+      const { written, writeBytes } = memoryFiles("/work");
+      const saved = await cli("skills --rows docs/annex --out codes.csv", { writeBytes });
+      // In the skillcdn command's words (ADR-0118).
+      expect(saved.out()).toBe("Wrote 3 rows of 2 tables to /work/codes.csv.\n");
+      expect(written).toMatchObject([{ path: "codes.csv", name: "rows.csv" }]);
+      const printed = await cli("skills --rows docs/annex");
+      expect(new TextDecoder().decode(written[0]?.bytes)).toBe(printed.out());
+      await refuses(
+        "skills --rows docs/annex --out /nowhere/x.csv",
+        "The file could not be written at /nowhere/x.csv.",
+        { exit: EXIT.failed },
+      );
+    });
+
+    it("prints the rows as an array, each with its file, its section and its cells by column name", async () => {
+      const { cli, refuses } = asked();
+      // As an array of rows, each with its file, its section and its cells by column name, as
+      // that command's --format json prints them.
+      const asJson = await cli("skills --rows docs/annex --format json");
+      expect(JSON.parse(asJson.out())).toEqual([
+        {
+          path: "docs/annex/codes-1.md",
+          heading: "Codes > A to B",
+          cells: { Code: "A1", Meaning: "Starts" },
+        },
+        {
+          path: "docs/annex/codes-1.md",
+          heading: "Codes > A to B",
+          cells: { Code: "B1", Meaning: 'Says "stop", then stops' },
+        },
+        {
+          path: "docs/annex/codes-2.md",
+          heading: "Codes > C to D",
+          cells: { Code: "C1", Meaning: "Waits" },
+        },
+      ]);
+      await refuses("skills --rows docs/annex --format xml", "--format takes csv or json");
+      await refuses("skills --code --format json", "--format goes with --rows");
+    });
+
+    it("prints the code blocks as written, each under a line that says where it stands, and with --grep those that match", async () => {
+      const { cli, refuses } = asked();
+      // The code blocks of the whole pack, as written, each under a line that says where it stands.
+      const code = await cli("skills --code");
+      // Printed as the skillcdn command prints them: the line that names a block closed as it opens.
+      expect(code.out()).toBe(
+        "--- docs/annex/codes-1.md > Codes > A to B (sh) ---\nmachine --start\n\n--- docs/notes.md ---\nas written\n\n",
+      );
+      // --grep keeps the blocks whose text matches, a regular expression run on this machine.
+      const kept = await cli("skills --code --grep ^machine");
+      expect(kept.out()).toBe(
+        "--- docs/annex/codes-1.md > Codes > A to B (sh) ---\nmachine --start\n",
+      );
+      await refuses("skills --code --grep (", "--grep takes a regular expression");
+      await refuses("skills --rows docs/annex --grep x", "--grep goes with --code");
+    });
+
+    it("prints the header alone where there is no table, and says so on standard error", async () => {
+      const { cli } = asked();
+      // No table is a CSV of its header alone, as the skillcdn command prints it, which a
+      // program takes as it is; a line beside it, on standard error, says that there is none.
+      const empty = await cli("skills --rows docs/empty.md");
+      expect(empty.out()).toBe("path,heading\r\n");
+      expect(empty.err()).toBe("No tables in docs/empty.md.\n");
+    });
+
+    it("fails on standard error alone where the pack refuses, and where the tables do not come to an end", async () => {
+      const { cli, refuses } = asked();
+      // What the pack refuses fails, on standard error, so that a file a program takes is never
+      // a refusal; and so does a read that does not reach its end.
+      for (const what of ["--rows", "--code"]) {
+        const missing = await cli(`skills "${what}" nothing`, { exit: EXIT.failed });
+        expect(missing.out()).toBe("");
+        // The pack's own code and words, as the skillcdn command prints a refusal.
+        expect(missing.err()).toBe(
+          "file.not_found: No Markdown document at that path in this mount, and none under it.\n",
+        );
+      }
+      await refuses(
+        "skills --rows endless",
+        "invalid_response: The tables under endless are more than the command reads at once (64 pages): name a folder or a file under it.",
+        { exit: EXIT.failed },
+      );
+    });
+
+    it("names the two reads as commands in a document's outline, and keeps what the console said with --json", async () => {
+      const { cli } = asked();
+      // A document's outline names the two reads as commands; --json keeps what the console said.
+      const outlined = await cli("skills docs/annex/codes-1.md");
+      expect(outlined.out()).toContain(
+        "Tables: 1 with 2 rows; as data: console skills --rows docs/annex/codes-1.md",
+      );
+      expect(outlined.out()).toContain(
+        "Code blocks: 1; as data: console skills --code docs/annex/codes-1.md",
+      );
+      const outline = await cli("skills docs/annex/codes-1.md --json");
+      expect(
+        (JSON.parse(outline.out()) as { read: { outline: { data: unknown } } }).read.outline.data,
+      ).toEqual({
+        rows: `${IN}/skills/rows?path=docs%2Fannex%2Fcodes-1.md`,
+        code: `${IN}/skills/code?path=docs%2Fannex%2Fcodes-1.md`,
+      });
+    });
+
+    it("takes one of the two, without a search, and their own flags with them alone", async () => {
+      const { refuses } = asked();
+      // One of the two, without a search, and the flags of theirs with them.
+      await refuses(
+        "skills --rows --code docs",
+        "Say one: --rows for the tables, or --code for the code blocks",
+      );
+      await refuses(
+        "skills --rows docs --search codes",
+        "--rows and --code read a folder or a file whole",
+      );
+      await refuses(
+        "skills --code docs --limit 5",
+        "--rows and --code read a folder or a file whole",
+      );
+      await refuses("skills docs --heading Codes", "--heading and --out go with --rows or --code");
+      await refuses("skills docs --out codes.csv", "--heading and --out go with --rows or --code");
+      await refuses(
+        "skills --rows docs more",
+        "Say one folder, or the words of a search after --search",
+      );
+    });
   });
 
   /** A page of a long skill: `length` characters of one letter, and the cursor of the next page, or the end. */
@@ -1691,9 +1750,6 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // The words are the skillcdn command's own, so that both commands say the same (ADR-0186).
     expect(await folderLine("skill", "it's $here")).toBe(
       lineWithout("console skills", "this skill's folder,"),
-    );
-    expect(lineWithout("console skills", "this skill's folder,")).toBe(
-      "console skills with this skill's folder, quoted for your shell (no line is printed to run: a word of it has no one spelling that bash, zsh and PowerShell all take whole)",
     );
   });
 
