@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RestTask } from "../api.js";
 import { KOREAN } from "../i18n/index.js";
-import { drawn, drawnIn, nothing, taskHref } from "../testing/drawing.js";
+import { drawer, drawn, nothing, taskHref } from "../testing/drawing.js";
 import {
   ALICE,
   aGoal,
@@ -16,16 +16,15 @@ import {
 import { Board, BoardFilters, byDue, columnStateOf, edgeScrollOf, filterTasks } from "./board.js";
 import { describeEvent } from "./event-feed.js";
 
+const drawBoard = drawer(Board, { taskHref, onOpen: nothing });
+
 describe("the language", () => {
   it("is the one above a component, and English where there is none", () => {
-    const korean = drawnIn(
-      KOREAN,
-      <Board tasks={[aTask({ openDecisions: 1 })]} taskHref={taskHref} onOpen={nothing} />,
-    );
+    const korean = drawBoard({ tasks: [aTask({ openDecisions: 1 })] }, KOREAN);
     expect(korean).toContain('aria-label="아이디어"');
     expect(korean).toContain("결정 1건");
     expect(korean).not.toContain("Idea");
-    const english = drawn(<Board tasks={[aTask()]} taskHref={taskHref} onOpen={nothing} />);
+    const english = drawBoard({ tasks: [aTask()] });
     expect(english).toContain('aria-label="Idea"');
     expect(
       describeEvent(
@@ -53,13 +52,9 @@ describe("the language", () => {
 
 describe("the board", () => {
   it("has a column per state, with each task in its own, as text and never as HTML", () => {
-    const html = drawn(
-      <Board
-        tasks={[aTask({ openDecisions: 1 }), aTask({ id: idOf(11), number: 8, state: "done" })]}
-        taskHref={taskHref}
-        onOpen={nothing}
-      />,
-    );
+    const html = drawBoard({
+      tasks: [aTask({ openDecisions: 1 }), aTask({ id: idOf(11), number: 8, state: "done" })],
+    });
     expect(html).toContain('aria-label="Idea"');
     expect(html).toContain('aria-label="Done"');
     expect(html).toContain("#7");
@@ -90,7 +85,7 @@ describe("the board", () => {
         state: "dropped",
       }),
     ];
-    const html = drawn(<Board tasks={tasks} taskHref={taskHref} onOpen={nothing} />);
+    const html = drawBoard({ tasks });
     // Done and Dropped are strips: their name, their count and the way to open them, no cards.
     expect(html).toContain('class="sc-column sc-column-done sc-column-folded"');
     expect(html).toContain('class="sc-column sc-column-dropped sc-column-folded"');
@@ -101,7 +96,7 @@ describe("the board", () => {
     // The work at hand is not foldable, and keeps its cards.
     expect(html).toContain('class="sc-column sc-column-ready"');
     expect(html).toContain("#7");
-    const open = drawn(<Board tasks={tasks} taskHref={taskHref} onOpen={nothing} folded={[]} />);
+    const open = drawBoard({ tasks, folded: [] });
     expect(open).not.toContain("sc-column-folded");
     expect(open).not.toContain("sc-column-toggle");
     expect(open).toContain("Shipped");
@@ -111,9 +106,7 @@ describe("the board", () => {
 
 describe("runs", () => {
   it("says nothing on a card of an agent at work, since the board cannot know", () => {
-    const html = drawn(
-      <Board tasks={[aTask({ openRuns: 1 })]} taskHref={taskHref} onOpen={nothing} />,
-    );
+    const html = drawBoard({ tasks: [aTask({ openRuns: 1 })] });
     expect(html).not.toContain("agent");
   });
 });
@@ -125,21 +118,17 @@ describe("the schedule on the board", () => {
       startedAt: "2026-10-11T09:00:00.000Z",
       lastHeardAt: "2026-10-11T09:00:00.000Z",
     });
-    const html = drawn(
-      <Board
-        tasks={[
-          aTask({
-            category: ENGINEERING,
-            dueOn: "2026-10-09",
-            openRuns: 1,
-            links: [{ url: "https://example.com", label: null }],
-          }),
-        ]}
-        today={TODAY}
-        taskHref={taskHref}
-        onOpen={nothing}
-      />,
-    );
+    const html = drawBoard({
+      tasks: [
+        aTask({
+          category: ENGINEERING,
+          dueOn: "2026-10-09",
+          openRuns: 1,
+          links: [{ url: "https://example.com", label: null }],
+        }),
+      ],
+      today: TODAY,
+    });
     expect(html).toContain("sc-badge-category sc-category-blue");
     expect(html).toContain("Engineering");
     expect(html).toContain("2 days overdue");
@@ -148,15 +137,7 @@ describe("the schedule on the board", () => {
     expect(html).not.toContain("1 link");
     // Due today, tomorrow, within the week, and later: each said as a person reads it.
     const words = (dueOn: string, state: RestTask["state"] = "ready") =>
-      drawn(
-        <Board
-          tasks={[aTask({ dueOn, state })]}
-          today={TODAY}
-          taskHref={taskHref}
-          onOpen={nothing}
-          folded={[]}
-        />,
-      );
+      drawBoard({ tasks: [aTask({ dueOn, state })], today: TODAY, folded: [] });
     expect(words("2026-10-11")).toContain("Due today");
     expect(words("2026-10-12")).toContain("Due tomorrow");
     expect(words("2026-10-15")).toContain("Due in 4 days");
@@ -238,15 +219,13 @@ describe("the schedule on the board", () => {
 describe("a card dragged to another column", () => {
   it("is movable only where the board can move a task, by itself and not by a grip or a select, in columns that say which state they stand for", () => {
     const tasks = [{ ...aTask({ state: "idea" }), id: idOf(501), number: 51 }];
-    const movable = drawn(
-      <Board tasks={tasks} taskHref={() => "#"} onOpen={nothing} onMove={nothing} />,
-    );
+    const movable = drawBoard({ tasks, taskHref: () => "#", onMove: nothing });
     expect(movable).toContain('data-column="idea"');
     expect(movable).toContain('data-column="dropped"');
     expect(movable).toContain('class="sc-board sc-board-movable"');
     expect(movable).toContain('class="sc-card sc-card-movable"');
     expect(movable).not.toContain("<select");
-    const readOnly = drawn(<Board tasks={tasks} taskHref={() => "#"} onOpen={nothing} />);
+    const readOnly = drawBoard({ tasks, taskHref: () => "#" });
     expect(readOnly).not.toContain("sc-card-movable");
     expect(readOnly).not.toContain("sc-board-movable");
     expect(readOnly).not.toContain("sc-drag-ghost");
@@ -284,16 +263,7 @@ describe("a card dragged to another column", () => {
         editHref?: (task: RestTask) => string;
         onArchive?: (task: RestTask) => void;
       },
-    ) =>
-      drawn(
-        <Board
-          tasks={[aTask(overrides)]}
-          taskHref={taskHref}
-          onOpen={nothing}
-          folded={[]}
-          {...ways}
-        />,
-      );
+    ) => drawBoard({ tasks: [aTask(overrides)], folded: [], ...ways });
     const button = 'aria-label="Task menu" aria-haspopup="menu" aria-expanded="false"';
     const open = render(
       { state: "in_progress" },
@@ -308,10 +278,7 @@ describe("a card dragged to another column", () => {
     const openWithoutForm = render({ state: "in_progress" }, { onArchive: nothing });
     expect(openWithoutForm).toContain(button);
     expect(render({}, {})).not.toContain("sc-card-menu-button");
-    const korean = drawnIn(
-      KOREAN,
-      <Board tasks={[aTask()]} taskHref={taskHref} onOpen={nothing} editHref={() => "#"} />,
-    );
+    const korean = drawBoard({ tasks: [aTask()], editHref: () => "#" }, KOREAN);
     expect(korean).toContain('aria-label="작업 메뉴"');
   });
 });

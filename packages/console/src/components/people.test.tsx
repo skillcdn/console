@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RestAgent, RestPerson } from "../api.js";
 import { KOREAN } from "../i18n/index.js";
-import { drawn, drawnIn, nothing } from "../testing/drawing.js";
+import { drawer, drawn, nothing } from "../testing/drawing.js";
 import { ALICE, agentAccount, BOB, idOf, person } from "../testing/fixtures.js";
 import { AgentAccountList } from "./agents.js";
 import { ListingForm, PeopleList, supervisedBy, TeamForm, TeamList } from "./people.js";
@@ -9,17 +9,18 @@ import { ListingForm, PeopleList, supervisedBy, TeamForm, TeamList } from "./peo
 /** An agent account no runner has spoken for. */
 const UNHEARD = { state: null, runner: null };
 
+const drawPeopleList = drawer(PeopleList, { people: [ALICE, BOB], me: BOB });
+
 describe("people", () => {
   it("lists everyone with what they are, and lets an administrator change it", () => {
-    const read = drawn(<PeopleList people={[ALICE, BOB]} me={BOB} />);
+    const read = drawPeopleList({});
     expect(read).toContain("Administrator");
-    const seen = drawn(
-      <PeopleList
-        people={[ALICE]}
-        workHref={(person) => `/people/${person.id}/work`}
-        agentsHref={(person) => `/people/${person.id}/agents`}
-      />,
-    );
+    const seen = drawPeopleList({
+      me: undefined,
+      people: [ALICE],
+      workHref: (person) => `/people/${person.id}/work`,
+      agentsHref: (person) => `/people/${person.id}/agents`,
+    });
     expect(seen).toContain(`href="/people/${ALICE.id}/work"`);
     expect(seen).toContain(`href="/people/${ALICE.id}/agents"`);
     expect(read).not.toContain("/agents");
@@ -27,14 +28,14 @@ describe("people", () => {
     expect(read).toContain("Member");
     expect(read).toContain("(you)");
     expect(read).not.toContain("<select");
-    const change = drawn(<PeopleList people={[ALICE, BOB]} me={ALICE} onChangeRole={nothing} />);
+    const change = drawPeopleList({ me: ALICE, onChangeRole: nothing });
     expect(change.match(/<select/g)).toHaveLength(2);
     expect(change).toContain('value="admin"');
   });
 
   it("names a person's manager and the team a manager has, and lets an administrator set the manager", () => {
     const managed: RestPerson = { ...BOB, managerId: ALICE.id };
-    const read = drawn(<PeopleList people={[ALICE, managed]} me={BOB} />);
+    const read = drawPeopleList({ people: [ALICE, managed] });
     expect(read).toMatch(/<dt>Manager<\/dt><dd><span class="sc-person"[^>]*>.*?Alice Example/);
     expect(read).toMatch(
       /<dt>Direct reports<\/dt><dd><span class="sc-person-reports" title="bob"><span class="sc-workers">/,
@@ -42,9 +43,11 @@ describe("people", () => {
     expect(read).toContain(">1 person</span>");
     expect(read).toMatch(/<dt>Manager<\/dt><dd><span class="sc-muted">None/);
     expect(read).not.toContain("<select");
-    const change = drawn(
-      <PeopleList people={[ALICE, managed]} me={ALICE} onChangeManager={nothing} />,
-    );
+    const change = drawPeopleList({
+      people: [ALICE, managed],
+      me: ALICE,
+      onChangeManager: nothing,
+    });
     // A picker per person (ADR-0037): the manager as it stands in the field's place, or the
     // field that searches everyone but themselves.
     expect(change).not.toContain("<select");
@@ -62,9 +65,11 @@ describe("people", () => {
   it("changes an agent account's manager in place, which is never taken away (ADR-0084)", () => {
     const mira = agentAccount({ login: "carol" });
     const managed: RestPerson = { ...BOB, managerId: ALICE.id };
-    const change = drawn(
-      <PeopleList people={[ALICE, managed, mira]} me={ALICE} onChangeManager={nothing} />,
-    );
+    const change = drawPeopleList({
+      people: [ALICE, managed, mira],
+      me: ALICE,
+      onChangeManager: nothing,
+    });
     // The account's manager stands as a person's does, and the press on it opens the field to
     // choose another: the console refuses an account with no manager, so the page asks for none.
     expect(change.match(/class="sc-picker sc-picker-chosen sc-picker-quiet"/g)).toHaveLength(2);
@@ -94,14 +99,11 @@ describe("people", () => {
       ...of,
     });
     // Bob supervises neither account: what the console answers him of them is what he reads.
-    const read = drawn(
-      <PeopleList
-        people={[ALICE, BOB, mira, rae]}
-        me={BOB}
-        agents={[account(mira, { usage }), account(rae, {})]}
-        now={now}
-      />,
-    );
+    const read = drawPeopleList({
+      people: [ALICE, BOB, mira, rae],
+      agents: [account(mira, { usage }), account(rae, {})],
+      now,
+    });
     // The fact is the agents' list's own: the same row, the same meters, the same words.
     const listed = drawn(<AgentAccountList agents={[account(mira, { usage })]} now={now} />);
     const fact = /<div class="sc-person-fact sc-agent-card-usage"><dt>Usage<\/dt>.*?<\/dd><\/div>/;
@@ -119,35 +121,20 @@ describe("people", () => {
     expect(read.indexOf("<dt>Usage</dt>")).toBeLessThan(read.indexOf("@rae"));
     // Nothing where the page holds no accounts, where every window is over, or where the
     // account is not among those the console answered.
-    expect(drawn(<PeopleList people={[ALICE, mira]} me={BOB} />)).not.toContain(
-      "sc-agent-card-usage",
-    );
+    expect(drawPeopleList({ people: [ALICE, mira] })).not.toContain("sc-agent-card-usage");
     expect(
-      drawn(
-        <PeopleList
-          people={[ALICE, mira]}
-          me={BOB}
-          agents={[account(mira, { usage: usage.slice(2) })]}
-          now={now}
-        />,
-      ),
+      drawPeopleList({
+        people: [ALICE, mira],
+        agents: [account(mira, { usage: usage.slice(2) })],
+        now,
+      }),
     ).not.toContain("sc-agent-card-usage");
     expect(
-      drawn(
-        <PeopleList people={[ALICE, mira]} me={BOB} agents={[account(rae, { usage })]} now={now} />,
-      ),
+      drawPeopleList({ people: [ALICE, mira], agents: [account(rae, { usage })], now }),
     ).not.toContain("sc-agent-card-usage");
     // In Korean, by the pack's words.
     expect(
-      drawnIn(
-        KOREAN,
-        <PeopleList
-          people={[ALICE, mira]}
-          me={BOB}
-          agents={[account(mira, { usage })]}
-          now={now}
-        />,
-      ),
+      drawPeopleList({ people: [ALICE, mira], agents: [account(mira, { usage })], now }, KOREAN),
     ).toContain(`<dt>${KOREAN.messages.agents.accounts.usage}</dt>`);
   });
 
@@ -167,7 +154,7 @@ describe("people", () => {
         vein: 7,
       },
     });
-    const read = drawn(<PeopleList people={[ALICE, BOB, mira]} me={ALICE} />);
+    const read = drawPeopleList({ people: [ALICE, BOB, mira], me: ALICE });
     expect(read).toContain('<span class="sc-person-card-title">Release engineer</span>');
     // Its picture is drawn from its parts, where a person's is the provider's or an initial.
     expect(read).toMatch(
@@ -188,32 +175,28 @@ describe("people", () => {
       read.indexOf('aria-label="Agent accounts"'),
     );
     // Where there are people alone, they stand under the page's own title.
-    const peopleAlone = drawn(<PeopleList people={[ALICE, BOB]} me={ALICE} />);
+    const peopleAlone = drawPeopleList({ me: ALICE });
     expect(peopleAlone).not.toContain("sc-section-title");
     expect(peopleAlone).toContain('aria-label="People"');
     // An agent account's name and a way at the foot of its card lead to its own page.
-    const linked = drawn(
-      <PeopleList
-        people={[ALICE, BOB, mira]}
-        me={ALICE}
-        agentHref={(person) => `/agents/${person.handle}`}
-        agentsHref={(person) => `/people/${person.id}/agents`}
-      />,
-    );
+    const linked = drawPeopleList({
+      people: [ALICE, BOB, mira],
+      me: ALICE,
+      agentHref: (person) => `/agents/${person.handle}`,
+      agentsHref: (person) => `/people/${person.id}/agents`,
+    });
     expect(linked).toContain('<a class="sc-person-card-link" href="/agents/mira">Mira</a>');
     expect(linked).toContain('href="/agents/mira">Its page</a>');
     // A person's agents are a person's: none are listed of an agent account.
     expect(linked.match(/\/agents">Agents<\/a>/g)).toHaveLength(2);
     expect(read).not.toContain("<dt>Title</dt>");
     // An administrator writes anyone's; an agent account's role is chosen as a person's is (ADR-0180).
-    const administered = drawn(
-      <PeopleList
-        people={[ALICE, BOB, mira]}
-        me={ALICE}
-        onChangeRole={nothing}
-        onChangeTitle={nothing}
-      />,
-    );
+    const administered = drawPeopleList({
+      people: [ALICE, BOB, mira],
+      me: ALICE,
+      onChangeRole: nothing,
+      onChangeTitle: nothing,
+    });
     expect(administered.match(/<dt>Title<\/dt>/g)).toHaveLength(3);
     expect(administered).toContain('aria-label="Title of Mira"');
     expect(administered).toContain('value="Release engineer"');
@@ -224,14 +207,11 @@ describe("people", () => {
     expect(supervisedBy(ALICE, mira, [ALICE, BOB, mira])).toBe(false);
     expect(supervisedBy(ALICE, mira, [ALICE, { ...BOB, managerId: ALICE.id }, mira])).toBe(true);
     expect(supervisedBy(ALICE, { ...BOB, managerId: ALICE.id }, [ALICE, BOB])).toBe(false);
-    const supervised = drawn(
-      <PeopleList
-        people={[ALICE, BOB, mira]}
-        me={BOB}
-        onChangeTitle={nothing}
-        mayChangeTitle={(person) => supervisedBy(BOB, person, [ALICE, BOB, mira])}
-      />,
-    );
+    const supervised = drawPeopleList({
+      people: [ALICE, BOB, mira],
+      onChangeTitle: nothing,
+      mayChangeTitle: (person) => supervisedBy(BOB, person, [ALICE, BOB, mira]),
+    });
     expect(supervised.match(/<dt>Title<\/dt>/g)).toHaveLength(1);
     expect(supervised).toContain('aria-label="Title of Mira"');
   });
@@ -244,22 +224,19 @@ describe("people", () => {
       memberIds: [BOB.id],
       createdAt: "2026-11-02T01:00:00.000Z",
     };
-    const read = drawn(<PeopleList people={[ALICE, BOB]} me={BOB} teams={[team]} />);
+    const read = drawPeopleList({ teams: [team] });
     expect(read).toMatch(/<dt>Teams<\/dt><dd><div class="sc-chips"><span class="sc-chip">/);
     expect(read).toContain('<span class="sc-chip-label">Platform</span>');
     expect(read).not.toContain("sc-chip-remove");
     expect(read).not.toContain('role="combobox"');
     // Nobody in a team and nothing to add: no row of teams on the card.
     expect(read.match(/<dt>Teams<\/dt>/g)).toHaveLength(1);
-    const kept = drawn(
-      <PeopleList
-        people={[ALICE, BOB]}
-        me={ALICE}
-        teams={[team]}
-        onJoinTeam={nothing}
-        onLeaveTeam={nothing}
-      />,
-    );
+    const kept = drawPeopleList({
+      me: ALICE,
+      teams: [team],
+      onJoinTeam: nothing,
+      onLeaveTeam: nothing,
+    });
     expect(kept).toContain('aria-label="Take bob out of Platform"');
     expect(kept).toMatch(
       /class="sc-picker sc-picker-add"><input[^>]*aria-label="Add Alice Example to a team"/,
@@ -267,7 +244,7 @@ describe("people", () => {
     expect(kept).not.toContain('aria-label="Add bob to a team"');
     // The teams themselves are kept on a view of their own.
     expect(kept).not.toContain("New team");
-    expect(drawn(<PeopleList people={[ALICE]} teams={[]} />)).not.toContain("Teams");
+    expect(drawPeopleList({ me: undefined, people: [ALICE], teams: [] })).not.toContain("Teams");
   });
 
   it("shows the teams as cards, with who is in each, and lets an administrator keep them (ADR-0073)", () => {
@@ -330,14 +307,12 @@ describe("people", () => {
 
   it("shows a person's work email where the console answers one, and lets an administrator write it (ADR-0069)", () => {
     const mailed: RestPerson = { ...BOB, email: "bob@example.test" };
-    const read = drawn(<PeopleList people={[ALICE, mailed]} me={BOB} />);
+    const read = drawPeopleList({ people: [ALICE, mailed] });
     expect(read).toMatch(/<dt>Work email<\/dt><dd><span class="sc-person-email">bob@example.test/);
     expect(read).not.toContain('type="email"');
     // A person the console answers no address for has no row; an administrator writes everyone's.
     expect(read.match(/<dt>Work email<\/dt>/g)).toHaveLength(1);
-    const change = drawn(
-      <PeopleList people={[ALICE, mailed]} me={ALICE} onChangeEmail={nothing} />,
-    );
+    const change = drawPeopleList({ people: [ALICE, mailed], me: ALICE, onChangeEmail: nothing });
     expect(change.match(/type="email"/g)).toHaveLength(2);
     expect(change).toContain('value="bob@example.test"');
     expect(change).toContain('aria-label="Work email of bob"');
@@ -365,60 +340,58 @@ describe("people", () => {
       login: "dana",
       createdAt: "2026-10-12T09:00:00.000Z",
     };
-    const read = drawn(<PeopleList people={[ALICE, carol, dave]} listed={[dana]} me={BOB} />);
+    const read = drawPeopleList({ people: [ALICE, carol, dave], listed: [dana] });
     expect(read).toContain("Added, not signed in yet");
     expect(read).toContain("dana");
     expect(read).toContain("at GitHub");
     expect(read).toContain("Deactivated");
     expect(read).toContain("Left the organization");
     expect(read).not.toContain("<button");
-    const kept = drawn(
-      <PeopleList
-        people={[ALICE, carol, dave]}
-        listed={[dana]}
-        me={ALICE}
-        onChangeStatus={nothing}
-        onUnlist={nothing}
-      />,
-    );
+    const kept = drawPeopleList({
+      people: [ALICE, carol, dave],
+      listed: [dana],
+      me: ALICE,
+      onChangeStatus: nothing,
+      onUnlist: nothing,
+    });
     // Carol may be taken back in; Dave comes and goes with the organization; Alice is not her own to take out.
     expect(kept.match(/Reactivate/g)).toHaveLength(1);
     expect(kept).not.toContain(">Deactivate<");
     expect(kept).toContain(">Remove<");
-    const others = drawn(<PeopleList people={[ALICE, BOB]} me={ALICE} onChangeStatus={nothing} />);
+    const others = drawPeopleList({ me: ALICE, onChangeStatus: nothing });
     expect(others.match(/>Deactivate</g)).toHaveLength(1);
     // The organization that says who is in, and when it was last read.
-    const unread = drawn(
-      <PeopleList people={[ALICE]} organization={{ host: "gh", name: "acme", syncedAt: null }} />,
-    );
+    const unread = drawPeopleList({
+      me: undefined,
+      people: [ALICE],
+      organization: { host: "gh", name: "acme", syncedAt: null },
+    });
     expect(unread).toContain("The organization acme at GitHub says who is in.");
     expect(unread).toContain("Not read yet.");
-    const synced = drawn(
-      <PeopleList
-        people={[ALICE]}
-        organization={{ host: "gh", name: "acme", syncedAt: "2026-10-12T09:00:00.000Z" }}
-      />,
-    );
+    const synced = drawPeopleList({
+      me: undefined,
+      people: [ALICE],
+      organization: { host: "gh", name: "acme", syncedAt: "2026-10-12T09:00:00.000Z" },
+    });
     expect(synced).toContain("Last read");
     expect(synced).toContain("<time");
     // A person the organization let in is of it by the organization's name, set apart from
     // their own login, so that the login is never read as the organization's name.
-    const ofIt = drawn(
-      <PeopleList
-        people={[
-          { ...ALICE, source: "organization" },
-          { ...dave, name: "Dave Example" },
-          {
-            ...BOB,
-            id: idOf(5),
-            login: "erin@acme.test",
-            name: "Erin Example",
-            source: "domain",
-          },
-        ]}
-        organization={{ host: "gh", name: "acme", syncedAt: null }}
-      />,
-    );
+    const ofIt = drawPeopleList({
+      me: undefined,
+      people: [
+        { ...ALICE, source: "organization" },
+        { ...dave, name: "Dave Example" },
+        {
+          ...BOB,
+          id: idOf(5),
+          login: "erin@acme.test",
+          name: "Erin Example",
+          source: "domain",
+        },
+      ],
+      organization: { host: "gh", name: "acme", syncedAt: null },
+    });
     expect(ofIt).toContain('<span class="sc-person-card-note">alice · Member of acme</span>');
     expect(ofIt).toContain('dave · <span class="sc-person-note">Left the organization');
     expect(ofIt).toContain(
@@ -427,7 +400,7 @@ describe("people", () => {
     expect(ofIt).not.toContain("Of the organization");
     expect(ofIt).not.toContain("Of the domain");
     // Without the organization named by the console, the plain words stand.
-    const plain = drawn(<PeopleList people={[{ ...ALICE, source: "organization" }]} />);
+    const plain = drawPeopleList({ me: undefined, people: [{ ...ALICE, source: "organization" }] });
     expect(plain).toContain("Of the organization");
   });
 

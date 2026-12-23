@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { drawn, nothing, taskHref } from "../testing/drawing.js";
+import { drawer, drawn, nothing, taskHref } from "../testing/drawing.js";
 import { aGoal, aTask, ENGINEERING, idOf, TODAY } from "../testing/fixtures.js";
 import { GoalForm, GoalList, GoalView, goalMonth } from "./goals.js";
 import { GoalTimeline, timelineBars } from "./roadmap.js";
+
+const drawGoal = drawer(GoalView, { tasks: [], taskHref, today: TODAY });
 
 describe("the roadmap", () => {
   it("lists the goals with how far each is, as text and never as HTML", () => {
@@ -28,25 +30,21 @@ describe("the roadmap", () => {
   });
 
   it("shows one goal with its tasks by state, the way to change it, and the form to set one", () => {
-    const html = drawn(
-      <GoalView
-        goal={aGoal({ body: "See [the plan](plan)." })}
-        tasks={[
-          aTask({ goalId: aGoal().id, state: "done", title: "Defined" }),
-          aTask({
-            id: idOf(11),
-            goalId: aGoal().id,
-            title: "Pending",
-          }),
-          aTask({ id: idOf(12), title: "Elsewhere" }),
-        ]}
-        taskHref={taskHref}
-        docHref={(path) => `/projects/web/docs/${path}`}
-        today={TODAY}
-        editHref="/projects/web/roadmap/x?edit"
-        onMove={nothing}
-      />,
-    );
+    const html = drawGoal({
+      goal: aGoal({ body: "See [the plan](plan)." }),
+      tasks: [
+        aTask({ goalId: aGoal().id, state: "done", title: "Defined" }),
+        aTask({
+          id: idOf(11),
+          goalId: aGoal().id,
+          title: "Pending",
+        }),
+        aTask({ id: idOf(12), title: "Elsewhere" }),
+      ],
+      docHref: (path) => `/projects/web/docs/${path}`,
+      editHref: "/projects/web/roadmap/x?edit",
+      onMove: nothing,
+    });
     expect(html).toContain('href="/projects/web/docs/plan"');
     expect(html).toContain("Defined");
     expect(html).toContain("Pending");
@@ -54,9 +52,7 @@ describe("the roadmap", () => {
     expect(html).toContain('href="/projects/web/roadmap/x?edit"');
     expect(html).toContain("<select");
     expect(html).toContain("Set by");
-    const readOnly = drawn(
-      <GoalView goal={aGoal({ dueOn: null })} tasks={[]} taskHref={taskHref} today={TODAY} />,
-    );
+    const readOnly = drawGoal({ goal: aGoal({ dueOn: null }) });
     expect(readOnly).not.toContain("<select");
     expect(readOnly).toContain("No target day");
     expect(readOnly).toContain("No task works towards it yet.");
@@ -156,12 +152,10 @@ describe("the roadmap as months (ADR-0026)", () => {
     const list = drawn(<GoalList goals={[planned]} goalHref={() => "#"} today={TODAY} />);
     expect(list).toContain("sc-badge-category");
     expect(list).toContain("sc-goal-days");
-    const view = drawn(<GoalView goal={planned} tasks={[]} taskHref={taskHref} today={TODAY} />);
+    const view = drawGoal({ goal: planned });
     expect(view).toContain("Starts");
     expect(view).toContain("Engineering");
-    const bare = drawn(
-      <GoalView goal={aGoal({ dueOn: null })} tasks={[]} taskHref={taskHref} today={TODAY} />,
-    );
+    const bare = drawGoal({ goal: aGoal({ dueOn: null }) });
     expect(bare).toContain("No start day");
     expect(bare).toContain("No category");
   });
@@ -186,18 +180,14 @@ describe("a goal in its views", () => {
   });
 
   it("shows the view the address names, with the switch between them and the progress at the head", () => {
-    const board = drawn(
-      <GoalView
-        goal={planned}
-        tasks={[]}
-        taskHref={taskHref}
-        today="2026-10-14"
-        view="board"
-        viewHref={(view) => `/projects/web/roadmap/g?view=${view}`}
-        board={<div id="the-board" />}
-        calendar={<div id="the-calendar" />}
-      />,
-    );
+    const board = drawGoal({
+      goal: planned,
+      today: "2026-10-14",
+      view: "board",
+      viewHref: (view) => `/projects/web/roadmap/g?view=${view}`,
+      board: <div id="the-board" />,
+      calendar: <div id="the-calendar" />,
+    });
     expect(board).toContain('id="the-board"');
     expect(board).not.toContain('id="the-calendar"');
     expect(board).toContain("2 of 4 tasks done");
@@ -205,40 +195,26 @@ describe("a goal in its views", () => {
       '<a class="sc-view sc-view-current" href="/projects/web/roadmap/g?view=board" aria-current="page">Board</a>',
     );
     expect(board).toContain('href="/projects/web/roadmap/g?view=calendar"');
-    const calendar = drawn(
-      <GoalView
-        goal={planned}
-        tasks={[]}
-        taskHref={taskHref}
-        today="2026-10-14"
-        view="calendar"
-        board={<div id="the-board" />}
-        calendar={<div id="the-calendar" />}
-      />,
-    );
+    const calendar = drawGoal({
+      goal: planned,
+      today: "2026-10-14",
+      view: "calendar",
+      board: <div id="the-board" />,
+      calendar: <div id="the-calendar" />,
+    });
     expect(calendar).toContain('id="the-calendar"');
     expect(calendar).not.toContain("sc-views");
     // Without a board given, the board view falls back to the list.
-    const list = drawn(
-      <GoalView goal={planned} tasks={[]} taskHref={taskHref} today="2026-10-14" view="board" />,
-    );
+    const list = drawGoal({ goal: planned, today: "2026-10-14", view: "board" });
     expect(list).toContain("No task works towards it yet.");
   });
 });
 
 describe("the archive of the board (ADR-0029)", () => {
   it("puts the done tasks of a goal away from the goal's page, where the page offers it", () => {
-    const offered = drawn(
-      <GoalView
-        goal={aGoal()}
-        tasks={[]}
-        taskHref={taskHref}
-        today={TODAY}
-        onArchiveTasks={nothing}
-      />,
-    );
+    const offered = drawGoal({ goal: aGoal(), onArchiveTasks: nothing });
     expect(offered).toContain(">Put the done tasks away</button>");
-    const plain = drawn(<GoalView goal={aGoal()} tasks={[]} taskHref={taskHref} today={TODAY} />);
+    const plain = drawGoal({ goal: aGoal() });
     expect(plain).not.toContain("Put the done tasks away");
   });
 });

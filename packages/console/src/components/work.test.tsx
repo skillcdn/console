@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays, deviceLanguage, firstDayOfWeek, weekOf } from "../dates.js";
 import { KOREAN } from "../i18n/index.js";
-import { count, drawn, drawnIn, taskHref } from "../testing/drawing.js";
+import { count, drawer, drawn, drawnIn, taskHref } from "../testing/drawing.js";
 import {
   aDecision,
   aProjectRef,
@@ -16,6 +16,13 @@ import { WorkList, type WorkListProps } from "./work.js";
 
 /** A plate with nothing on it: what a test puts on one stands beside it. */
 const EMPTY_PLATE = { tasks: [], closed: [], reviews: [], reviewing: [] };
+
+const drawWorkList = drawer(WorkList, {
+  today: TODAY,
+  taskHref: (key, item) => `/projects/${key}/tasks/${item.number}`,
+  decisionHref: () => "#",
+  weekHref: (day) => `/work?week=${day}`,
+});
 
 describe("a person's work", () => {
   it("groups what is on the plate by when it is due, names the project, and lists the decisions waiting", () => {
@@ -128,15 +135,10 @@ describe("a person's work", () => {
         },
       ],
     };
-    const html = drawn(
-      <WorkList
-        work={work}
-        today={TODAY}
-        taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
-        decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
-        weekHref={(day) => `/work?week=${day}`}
-      />,
-    );
+    const html = drawWorkList({
+      work,
+      decisionHref: (key, id) => `/projects/${key}/decisions/${id}`,
+    });
     for (const section of ["Overdue", "Due this week", "Later", "No day set"]) {
       expect(html).toContain(`aria-label="${section}"`);
     }
@@ -160,41 +162,22 @@ describe("a person's work", () => {
     );
     expect(html.split("Done today").length - 1).toBe(1);
     expect(html).toContain('href="/projects/docs/tasks/10"');
-    const quiet = drawn(
-      <WorkList
-        work={{ ...EMPTY_PLATE, decisions: [] }}
-        today={TODAY}
-        taskHref={() => "#"}
-        decisionHref={() => "#"}
-        weekHref={(day) => `/work?week=${day}`}
-      />,
-    );
+    const quiet = drawWorkList({ work: { ...EMPTY_PLATE, decisions: [] }, taskHref: () => "#" });
     expect(quiet).toContain("No decision waits for your answer.");
     expect(quiet).toContain("Nothing is planned this week.");
     expect(quiet).not.toContain('aria-label="Overdue"');
     // Nothing open, but something closed this week: the week shows it, and the lists stay away.
-    const onlyClosed = drawn(
-      <WorkList
-        work={{ ...EMPTY_PLATE, closed: work.closed, decisions: [] }}
-        today={TODAY}
-        taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
-        decisionHref={() => "#"}
-        weekHref={(day) => `/work?week=${day}`}
-      />,
-    );
+    const onlyClosed = drawWorkList({
+      work: { ...EMPTY_PLATE, closed: work.closed, decisions: [] },
+    });
     expect(onlyClosed).toContain("Done today");
     expect(onlyClosed).not.toContain("Nothing is planned this week.");
     expect(onlyClosed).not.toContain('aria-label="Due this week"');
     // Another person's plate carries no decisions, and says nothing of them.
-    const theirs = drawn(
-      <WorkList
-        work={{ ...EMPTY_PLATE, tasks: work.tasks }}
-        today={TODAY}
-        taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
-        decisionHref={() => "#"}
-        weekHref={(day) => `/people/x/work?week=${day}`}
-      />,
-    );
+    const theirs = drawWorkList({
+      work: { ...EMPTY_PLATE, tasks: work.tasks },
+      weekHref: (day) => `/people/x/work?week=${day}`,
+    });
     expect(theirs).toContain('aria-label="Overdue"');
     expect(theirs).not.toContain('aria-label="Decisions waiting for you"');
     expect(theirs).not.toContain("No decision waits for your answer.");
@@ -296,20 +279,14 @@ describe("a task with no day of its plan (ADR-0159)", () => {
       startedAt: at(TODAY, 9),
       doneAt: at(TODAY, 11),
     });
-    const html = drawn(
-      <WorkList
-        work={{
-          ...EMPTY_PLATE,
-          tasks: [taken, waiting, untouched].map((one) => ({ project: web, task: one })),
-          closed: [{ project: web, task: closed }],
-        }}
-        today={TODAY}
-        weekStart="monday"
-        taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
-        decisionHref={() => "#"}
-        weekHref={(day) => `/work?week=${day}`}
-      />,
-    );
+    const html = drawWorkList({
+      work: {
+        ...EMPTY_PLATE,
+        tasks: [taken, waiting, untouched].map((one) => ({ project: web, task: one })),
+        closed: [{ project: web, task: closed }],
+      },
+      weekStart: "monday",
+    });
     const week = html.slice(0, html.indexOf("sc-work-lists"));
     expect(week).toMatch(/class="sc-calendar-task"[^>]*>[\s\S]{0,400}?Taken at once/);
     expect(week).toContain("sc-calendar-bar sc-category-blue sc-calendar-bar-begins");
@@ -365,15 +342,10 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
       }),
     };
     const plate = (work: Partial<WorkListProps["work"]>) =>
-      drawn(
-        <WorkList
-          work={{ ...EMPTY_PLATE, ...work }}
-          today={TODAY}
-          taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
-          decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
-          weekHref={(day) => `/work?week=${day}`}
-        />,
-      );
+      drawWorkList({
+        work: { ...EMPTY_PLATE, ...work },
+        decisionHref: (key, id) => `/projects/${key}/decisions/${id}`,
+      });
     const html = plate({ tasks: [mine], reviews: [judged], decisions: [] });
     expect(html).toContain(
       '<section class="sc-task-section" aria-label="Up for your review"><h2 class="sc-section-title">Up for your review <span class="sc-column-count">1</span></h2>',
@@ -390,15 +362,9 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     expect(html.split("Check the figures").length - 1).toBe(1);
     // Nothing is said of it where there is none.
     expect(plate({ tasks: [mine] })).not.toContain("Up for your review");
-    const korean = drawnIn(
+    const korean = drawWorkList(
+      { work: { ...EMPTY_PLATE, reviews: [judged] }, taskHref: () => "#", weekHref: () => "#" },
       KOREAN,
-      <WorkList
-        work={{ ...EMPTY_PLATE, reviews: [judged] }}
-        today={TODAY}
-        taskHref={() => "#"}
-        decisionHref={() => "#"}
-        weekHref={() => "#"}
-      />,
     );
     expect(korean).toContain('aria-label="내 검토를 기다리는 작업"');
   });
@@ -425,17 +391,12 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
 
   it("shows on a member's week what they review, marked, beside what they work on", () => {
     const plate = (work: Partial<WorkListProps["work"]>, theirs?: boolean, week?: string) =>
-      drawn(
-        <WorkList
-          work={{ ...EMPTY_PLATE, ...work }}
-          today={TODAY}
-          week={week}
-          taskHref={(key, item) => `/projects/${key}/tasks/${item.number}`}
-          decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
-          weekHref={(day) => `/work?week=${day}`}
-          theirs={theirs}
-        />,
-      );
+      drawWorkList({
+        work: { ...EMPTY_PLATE, ...work },
+        week,
+        decisionHref: (key, id) => `/projects/${key}/decisions/${id}`,
+        theirs,
+      });
     const mine = { project: web, task: aTask({ dueOn: TODAY, title: "Mine to do" }) };
     const plateful = {
       tasks: [mine],

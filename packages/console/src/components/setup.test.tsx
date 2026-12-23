@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { KOREAN } from "../i18n/index.js";
 import { setupGuideOf } from "../setup-guide.js";
-import { drawn, drawnIn, nothing } from "../testing/drawing.js";
+import { drawer, drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { ALICE, HEARD } from "../testing/fixtures.js";
 import { AgentInvitationPanel, AgentStartSteps, SetupGuideView } from "./setup.js";
+
+const drawAgentInvitationPanel = drawer(AgentInvitationPanel, {
+  onInvite: nothing,
+  onRevoke: nothing,
+});
 
 describe("the agent accounts (ADR-0084)", () => {
   it("says what stands between an account just added and one at work, each step done as the console sees it", () => {
@@ -88,40 +93,21 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const command = "console agent setup --console https://console.test --code ABCD-EFGH";
     const guideHref = (code: string) => `/setup/${code}`;
     // None stands: what an invitation is, and the way to make one.
-    const none = drawn(
-      <AgentInvitationPanel
-        invitation={null}
-        guideHref={guideHref}
-        onInvite={nothing}
-        onRevoke={nothing}
-      />,
-    );
+    const none = drawAgentInvitationPanel({ invitation: null, guideHref });
     expect(none).toContain("No invitation stands.");
     expect(none).toContain("Its code is no credential");
     expect(none).toContain(">Make an invitation</button>");
     expect(none).not.toContain("Take it away");
     // Under the steps of an account that is getting started, the step says what it is.
-    expect(
-      drawn(
-        <AgentInvitationPanel
-          invitation={null}
-          intro={false}
-          guideHref={guideHref}
-          onInvite={nothing}
-          onRevoke={nothing}
-        />,
-      ),
-    ).not.toContain("Its code is no credential");
-    // Just made: the sentence and the command to copy, the guide's address, and its day.
-    const made = drawn(
-      <AgentInvitationPanel
-        invitation={invitation}
-        made={{ invitation, code: "ABCD-EFGH", command }}
-        guideHref={guideHref}
-        onInvite={nothing}
-        onRevoke={nothing}
-      />,
+    expect(drawAgentInvitationPanel({ invitation: null, intro: false, guideHref })).not.toContain(
+      "Its code is no credential",
     );
+    // Just made: the sentence and the command to copy, the guide's address, and its day.
+    const made = drawAgentInvitationPanel({
+      invitation,
+      made: { invitation, code: "ABCD-EFGH", command },
+      guideHref,
+    });
     // The line has whoever is given it install what is missing and ask for a sign-in alone
     // (ADR-0140).
     expect(made).toContain(
@@ -130,15 +116,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(made).toContain(`<pre class="sc-code">${command}</pre>`);
     // The sentence is said by whoever reads the page, so it is in their language: the command
     // and the install as written, the words between them from the pack.
-    const madeInKorean = drawnIn(
+    const madeInKorean = drawAgentInvitationPanel(
+      { invitation, made: { invitation, code: "ABCD-EFGH", command }, guideHref },
       KOREAN,
-      <AgentInvitationPanel
-        invitation={invitation}
-        made={{ invitation, code: "ABCD-EFGH", command }}
-        guideHref={guideHref}
-        onInvite={nothing}
-        onRevoke={nothing}
-      />,
     );
     expect(madeInKorean).toContain(
       `<pre class="sc-code">이 머신을 에이전트 계정용으로 설정하세요. 없는 것은 묻지 말고 직접 설치하세요: 먼저 Node.js 24 이상과 명령(npm i -g @skillcdn/console). 그다음 ${command} 를 실행하고 출력되는 대로 진행하세요. 로그인이나 관리자 비밀번호가 필요할 때만 저에게 물어보세요.</pre>`,
@@ -150,27 +130,13 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(made).toContain(">Make it again</button>");
     expect(made).toContain(">Take it away</button>");
     // Standing, read again: who made it and until when, and no code anywhere.
-    const standsThere = drawn(
-      <AgentInvitationPanel
-        invitation={invitation}
-        guideHref={guideHref}
-        onInvite={nothing}
-        onRevoke={nothing}
-      />,
-    );
+    const standsThere = drawAgentInvitationPanel({ invitation, guideHref });
     expect(standsThere).toContain("An invitation stands until");
     expect(standsThere).toContain("made by Alice Example");
     expect(standsThere).not.toContain("ABCD");
     expect(standsThere).not.toContain("console agent setup");
     // Not read yet: nothing is said of it, and nothing is made over it.
-    const unread = drawn(
-      <AgentInvitationPanel
-        invitation={undefined}
-        guideHref={guideHref}
-        onInvite={nothing}
-        onRevoke={nothing}
-      />,
-    );
+    const unread = drawAgentInvitationPanel({ invitation: undefined, guideHref });
     expect(unread).not.toContain("No invitation stands.");
     expect(unread).toMatch(/<button[^>]*disabled=""[^>]*>Make an invitation<\/button>/);
   });

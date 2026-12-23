@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { RestTask } from "../api.js";
-import { count, drawn, nothing, taskHref } from "../testing/drawing.js";
+import { count, drawer, drawn, nothing, taskHref } from "../testing/drawing.js";
 import { ALICE, aGoal, aTask, BOB, ENGINEERING, idOf, person, TODAY } from "../testing/fixtures.js";
 import { TaskCard } from "./board.js";
 import { TaskList } from "./task-list.js";
 import { TaskView } from "./task-view.js";
+
+const drawTask = drawer(TaskView, {
+  people: [ALICE, BOB],
+  decisions: [],
+  taskHref,
+  onChange: nothing,
+  onMove: nothing,
+  onRaiseDecision: nothing,
+  onAnswer: nothing,
+});
 
 describe("the schedule on the board", () => {
   it("lists tasks as rows with the project named when asked, and says the plan on a task's page", () => {
@@ -32,52 +42,31 @@ describe("the schedule on the board", () => {
     expect(paged).toContain("#149");
     expect(paged).not.toContain("#150");
     expect(paged).toContain("Show 10 more of 10");
-    const view = drawn(
-      <TaskView
-        task={aTask({
-          category: ENGINEERING,
-          goalId: aGoal().id,
-          startsOn: "2026-10-20",
-          dueOn: "2026-10-24",
-          startedAt: "2026-10-21T09:00:00.000Z",
-          doneAt: null,
-          plugin: null,
-          agent: null,
-          reviewer: null,
-          lastRunEndedAt: null,
-          archivedAt: null,
-        })}
-        people={[ALICE, BOB]}
-        tasks={[aTask()]}
-        decisions={[]}
-        goals={[aGoal()]}
-        goalHref={(id) => `/projects/web/roadmap/${id}`}
-        taskHref={taskHref}
-        today={TODAY}
-        onChange={nothing}
-        onMove={nothing}
-        onRaiseDecision={nothing}
-        onAnswer={nothing}
-      />,
-    );
+    const view = drawTask({
+      task: aTask({
+        category: ENGINEERING,
+        goalId: aGoal().id,
+        startsOn: "2026-10-20",
+        dueOn: "2026-10-24",
+        startedAt: "2026-10-21T09:00:00.000Z",
+        doneAt: null,
+        plugin: null,
+        agent: null,
+        reviewer: null,
+        lastRunEndedAt: null,
+        archivedAt: null,
+      }),
+      tasks: [aTask()],
+      goals: [aGoal()],
+      goalHref: (id) => `/projects/web/roadmap/${id}`,
+      today: TODAY,
+    });
     expect(view).toContain("Oct 20 to Oct 24");
     expect(view).toContain(`href="/projects/web/roadmap/${aGoal().id}"`);
     expect(view).toContain("Ship v1");
     expect(view).toContain("Started");
     expect(view).not.toContain("<dt>Done</dt>");
-    const bare = drawn(
-      <TaskView
-        task={aTask()}
-        people={[ALICE, BOB]}
-        tasks={[aTask()]}
-        decisions={[]}
-        taskHref={taskHref}
-        onChange={nothing}
-        onMove={nothing}
-        onRaiseDecision={nothing}
-        onAnswer={nothing}
-      />,
-    );
+    const bare = drawTask({ task: aTask(), tasks: [aTask()] });
     expect(bare).not.toContain("<dt>Plan</dt>");
     expect(bare).not.toContain("<dt>Category</dt>");
   });
@@ -89,22 +78,13 @@ describe("the archive of the board (ADR-0029)", () => {
       overrides: Partial<RestTask>,
       handlers: { onArchive?: () => void; onRestore?: () => void } = {},
     ) =>
-      drawn(
-        <TaskView
-          task={aTask(overrides)}
-          people={[ALICE, BOB]}
-          tasks={[]}
-          decisions={[]}
-          taskHref={taskHref}
-          formHref={(wanted) => `/projects/web/tasks/7?${wanted}`}
-          onCancel={nothing}
-          onChange={nothing}
-          onMove={nothing}
-          onRaiseDecision={nothing}
-          onAnswer={nothing}
-          {...handlers}
-        />,
-      );
+      drawTask({
+        task: aTask(overrides),
+        tasks: [],
+        formHref: (wanted) => `/projects/web/tasks/7?${wanted}`,
+        onCancel: nothing,
+        ...handlers,
+      });
     const both = { onArchive: nothing, onRestore: nothing };
     // Any task not put away is put away, open or not (ADR-0030); only one put away is brought back.
     const open = render({ state: "in_progress" }, both);

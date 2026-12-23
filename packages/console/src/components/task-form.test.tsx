@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { en } from "../i18n/en.js";
 import { KOREAN } from "../i18n/index.js";
-import { drawn, drawnIn, nothing } from "../testing/drawing.js";
+import { drawer, nothing } from "../testing/drawing.js";
 import { ALICE, aTask, BOB, ENGINEERING, idOf, person } from "../testing/fixtures.js";
 import { refusesReviewer, TaskForm } from "./task-form.js";
+
+const drawTaskForm = drawer(TaskForm, { people: [ALICE], onSubmit: nothing });
 
 describe("the workers of a task, and what a form finds by searching (ADR-0037)", () => {
   const carol = person({ id: idOf(3), login: "carol", name: "Carol" });
@@ -15,16 +17,13 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
       number: 1,
       title: "Launch",
     });
-    const html = drawn(
-      <TaskForm
-        people={[ALICE, BOB, carol]}
-        task={aTask({ workers: [BOB], parentId: parent.id })}
-        parent={parent}
-        findTasks={none}
-        findGoals={none}
-        onSubmit={nothing}
-      />,
-    );
+    const html = drawTaskForm({
+      people: [ALICE, BOB, carol],
+      task: aTask({ workers: [BOB], parentId: parent.id }),
+      parent,
+      findTasks: none,
+      findGoals: none,
+    });
     // Bob is a chip; Alice and Carol are who can be added.
     expect(html).toContain('aria-label="Remove: bob"');
     expect(html).not.toContain('aria-label="Remove: Alice Example"');
@@ -37,18 +36,15 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(html).toContain('placeholder="Search by title"');
     expect(html).not.toContain('placeholder="Search by number or title"');
     // A parent the page has not read back yet is held, not dropped.
-    const held = drawn(
-      <TaskForm
-        people={[]}
-        task={aTask({ parentId: parent.id })}
-        findTasks={none}
-        onSubmit={nothing}
-      />,
-    );
+    const held = drawTaskForm({
+      people: [],
+      task: aTask({ parentId: parent.id }),
+      findTasks: none,
+    });
     expect(held).toContain("sc-picker-chosen");
     expect(held).toContain("\u2026");
     // Without a search given, neither field is offered; a new task starts with nobody on it.
-    const bare = drawn(<TaskForm people={[ALICE]} onSubmit={nothing} />);
+    const bare = drawTaskForm({});
     // The one combobox left is the worker's, searched for (ADR-0037).
     expect(bare.match(/role="combobox"/g)).toHaveLength(1);
     expect(bare).not.toContain("Part of");
@@ -56,7 +52,7 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(bare).toMatch(/class="sc-picker sc-picker-add"><input[^>]*aria-label="Add a worker"/);
     expect(bare).not.toContain("Nobody");
     // Where nobody can be added, the row says nobody is on it.
-    expect(drawn(<TaskForm people={[]} onSubmit={nothing} />)).toContain("Nobody");
+    expect(drawTaskForm({ people: [] })).toContain("Nobody");
   });
 
   it("places what a task is set by under its text a line each: how it stands, who, when, where it belongs", () => {
@@ -72,17 +68,14 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
             ),
           ].map((label) => label[1] ?? ""),
         );
-    const whole = drawn(
-      <TaskForm
-        people={[ALICE, BOB]}
-        reviewers={[ALICE, BOB]}
-        categories={[ENGINEERING]}
-        task={aTask({ workers: [BOB] })}
-        findTasks={none}
-        findGoals={none}
-        onSubmit={nothing}
-      />,
-    );
+    const whole = drawTaskForm({
+      people: [ALICE, BOB],
+      reviewers: [ALICE, BOB],
+      categories: [ENGINEERING],
+      task: aTask({ workers: [BOB] }),
+      findTasks: none,
+      findGoals: none,
+    });
     expect(lines(whole)).toEqual([
       ["State", "Priority", "Category"],
       ["Workers", "Reviewer"],
@@ -101,9 +94,9 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(whole.indexOf("Body")).toBeLessThan(whole.indexOf("sc-section-title"));
     expect(whole.lastIndexOf("sc-section-title")).toBeLessThan(whole.indexOf("Part of"));
     // A line holds only what the project and the console offer, and one with nothing is left out.
-    const bare = drawn(<TaskForm people={[ALICE]} onSubmit={nothing} />);
+    const bare = drawTaskForm({});
     expect(lines(bare)).toEqual([["State", "Priority"], ["Workers"], ["Starts on", "Due on"]]);
-    const goalsOnly = drawn(<TaskForm people={[ALICE]} findGoals={none} onSubmit={nothing} />);
+    const goalsOnly = drawTaskForm({ findGoals: none });
     expect(lines(goalsOnly).at(-1)).toEqual(["Goal"]);
   });
 });
@@ -111,7 +104,7 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
 describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", () => {
   const carol = person({ id: idOf(3), login: "carol", name: "Carol" });
   const form = (props: Partial<Parameters<typeof TaskForm>[0]> = {}) =>
-    drawn(<TaskForm people={[ALICE, BOB]} onSubmit={nothing} {...props} />);
+    drawTaskForm({ people: [ALICE, BOB], ...props });
 
   it("offers a reviewer in the form, one member or nobody, among those the page says may be named", () => {
     // Nobody yet: the field is searched for, beside the workers' own.
@@ -131,10 +124,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     const before = form({ task: aTask({ reviewer: carol }) });
     expect(before).not.toContain("Reviewer");
     expect(before.match(/role="combobox"/g)).toHaveLength(1);
-    const korean = drawnIn(
-      KOREAN,
-      <TaskForm people={[ALICE]} reviewers={[ALICE]} onSubmit={nothing} />,
-    );
+    const korean = drawTaskForm({ reviewers: [ALICE] }, KOREAN);
     expect(korean).toContain('<span class="sc-field-label">검토자</span>');
     expect(korean).toContain('placeholder="검토자 선택"');
   });

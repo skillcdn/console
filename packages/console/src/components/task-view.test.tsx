@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { RestTask } from "../api.js";
 import { KOREAN } from "../i18n/index.js";
-import { drawn, drawnIn, nothing, taskHref } from "../testing/drawing.js";
+import { drawer, drawn, drawnIn, nothing, taskHref } from "../testing/drawing.js";
 import { ALICE, aDecision, aTask, BOB, idOf, person } from "../testing/fixtures.js";
 import { TaskView } from "./task-view.js";
 import { Workers } from "./ui.js";
 import { VerdictForm, verdictToGive } from "./verdict.js";
+
+const drawTask = drawer(TaskView, {
+  people: [ALICE, BOB],
+  tasks: [],
+  decisions: [],
+  taskHref,
+  onChange: nothing,
+  onMove: nothing,
+  onRaiseDecision: nothing,
+  onAnswer: nothing,
+});
 
 describe("one task", () => {
   it("shows what it is, who it is on, its decisions and its parts", () => {
@@ -20,50 +31,42 @@ describe("one task", () => {
       title: "Draft it",
       parentId: parent.id,
     });
-    const html = drawn(
-      <TaskView
-        task={aTask({
-          parentId: parent.id,
-          body: "# Plan\n\nSee <https://example.com>.",
-          links: [{ url: "https://github.com/acme/app/pull/1", label: "PR" }],
-        })}
-        people={[ALICE, BOB]}
-        tasks={[
-          parent,
-          child,
-          aTask({
-            id: idOf(14),
-            number: 10,
-            title: "A part",
-            parentId: idOf(10),
-          }),
-        ]}
-        decisions={[aDecision()]}
-        history={[
-          {
-            id: 3,
-            kind: "task.moved",
-            actor: BOB,
-            agent: "Claude Code",
-            projectId: null,
-            taskId: idOf(10),
-            decisionId: null,
-            runId: null,
-            documentId: null,
-            via: null,
-            goalId: null,
-            plugin: null,
-            data: { number: 7, title: "Ship", from: "ready", to: "in_progress" },
-            createdAt: "2026-10-09T10:00:00.000Z",
-          },
-        ]}
-        taskHref={taskHref}
-        onChange={nothing}
-        onMove={nothing}
-        onRaiseDecision={nothing}
-        onAnswer={nothing}
-      />,
-    );
+    const html = drawTask({
+      task: aTask({
+        parentId: parent.id,
+        body: "# Plan\n\nSee <https://example.com>.",
+        links: [{ url: "https://github.com/acme/app/pull/1", label: "PR" }],
+      }),
+      tasks: [
+        parent,
+        child,
+        aTask({
+          id: idOf(14),
+          number: 10,
+          title: "A part",
+          parentId: idOf(10),
+        }),
+      ],
+      decisions: [aDecision()],
+      history: [
+        {
+          id: 3,
+          kind: "task.moved",
+          actor: BOB,
+          agent: "Claude Code",
+          projectId: null,
+          taskId: idOf(10),
+          decisionId: null,
+          runId: null,
+          documentId: null,
+          via: null,
+          goalId: null,
+          plugin: null,
+          data: { number: 7, title: "Ship", from: "ready", to: "in_progress" },
+          createdAt: "2026-10-09T10:00:00.000Z",
+        },
+      ],
+    });
     expect(html).toContain("Part of");
     // The facts stand beside the text, in a column of their own.
     expect(html).toContain('<aside class="sc-task-aside" aria-label="At a glance">');
@@ -83,22 +86,13 @@ describe("one task", () => {
 
   it("opens the form the page says, each at an address of its own", () => {
     const render = (form: "edit" | "ask" | undefined) =>
-      drawn(
-        <TaskView
-          task={aTask()}
-          people={[ALICE, BOB]}
-          tasks={[aTask()]}
-          decisions={[]}
-          taskHref={taskHref}
-          form={form}
-          formHref={(wanted) => `/projects/web/tasks/7?${wanted}`}
-          onCancel={nothing}
-          onChange={nothing}
-          onMove={nothing}
-          onRaiseDecision={nothing}
-          onAnswer={nothing}
-        />,
-      );
+      drawTask({
+        task: aTask(),
+        tasks: [aTask()],
+        form,
+        formHref: (wanted) => `/projects/web/tasks/7?${wanted}`,
+        onCancel: nothing,
+      });
     const plain = render(undefined);
     expect(plain).toContain('href="/projects/web/tasks/7?edit"');
     expect(plain).toContain('href="/projects/web/tasks/7?ask"');
@@ -123,20 +117,7 @@ describe("one task", () => {
 describe("decisions", () => {
   it("names who judges a task on its page where a reviewer is named, after its owner (ADR-0215)", () => {
     const taskView = (reviewer: typeof BOB | null) =>
-      drawn(
-        <TaskView
-          task={aTask({ reviewer })}
-          people={[ALICE, BOB]}
-          tasks={[]}
-          decisions={[]}
-          history={[]}
-          taskHref={taskHref}
-          onChange={nothing}
-          onMove={nothing}
-          onRaiseDecision={nothing}
-          onAnswer={nothing}
-        />,
-      );
+      drawTask({ task: aTask({ reviewer }), history: [] });
     const named = taskView(BOB);
     expect(named).toContain("<dt>Reviewer</dt>");
     expect(named.indexOf("<dt>Owner</dt>")).toBeLessThan(named.indexOf("<dt>Reviewer</dt>"));
@@ -152,20 +133,7 @@ describe("decisions", () => {
 describe("the workers of a task, and what a form finds by searching (ADR-0037)", () => {
   const carol = person({ id: idOf(3), login: "carol", name: "Carol" });
   const dave = person({ id: idOf(4), login: "dave" });
-  const view = (item: RestTask) =>
-    drawn(
-      <TaskView
-        task={item}
-        people={[ALICE, BOB]}
-        tasks={[]}
-        decisions={[]}
-        taskHref={taskHref}
-        onChange={nothing}
-        onMove={nothing}
-        onRaiseDecision={nothing}
-        onAnswer={nothing}
-      />,
-    );
+  const view = (item: RestTask) => drawTask({ task: item });
 
   it("shows the workers as pictures side by side with a count of the rest, and names them on the task", () => {
     const crew = drawn(<Workers workers={[ALICE, BOB, carol, dave]} />);
@@ -183,22 +151,7 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
 
 describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", () => {
   const view = (item: RestTask, onVerdict?: (() => Promise<unknown>) | undefined) =>
-    drawn(
-      <TaskView
-        task={item}
-        people={[ALICE, BOB]}
-        tasks={[]}
-        decisions={[]}
-        history={[]}
-        taskHref={taskHref}
-        onChange={nothing}
-        onMove={nothing}
-        onRaiseDecision={nothing}
-        onAnswer={nothing}
-        onComment={nothing}
-        onVerdict={onVerdict}
-      />,
-    );
+    drawTask({ task: item, history: [], onComment: nothing, onVerdict });
 
   it("sends a verdict with its words, and none where a task would go back without a word", () => {
     expect(verdictToGive("pass", "")).toEqual({ verdict: "pass" });
@@ -264,18 +217,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
   });
 
   it("reads the task's state where it may not be changed here, as in an archived project", () => {
-    const html = drawn(
-      <TaskView
-        task={aTask({ state: "in_review" })}
-        people={[ALICE, BOB]}
-        tasks={[]}
-        decisions={[]}
-        taskHref={taskHref}
-        onChange={nothing}
-        onRaiseDecision={nothing}
-        onAnswer={nothing}
-      />,
-    );
+    const html = drawTask({ onMove: undefined, task: aTask({ state: "in_review" }) });
     expect(html).not.toContain("<select");
     expect(html).toMatch(/<dt>State<\/dt><dd>In review<\/dd>/);
     expect(html).not.toContain('aria-label="Write a comment"');

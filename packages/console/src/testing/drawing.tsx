@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ComponentType, createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LanguageContext, type LanguagePack } from "../i18n/index.js";
 import type { RestTask } from "../schemas.js";
@@ -11,6 +11,21 @@ export const drawn = (node: ReactNode): string => renderToStaticMarkup(node);
 /** The same in another language of the console: `drawnIn(KOREAN, ...)`. */
 export const drawnIn = (pack: LanguagePack, node: ReactNode): string =>
   drawn(<LanguageContext.Provider value={pack}>{node}</LanguageContext.Provider>);
+
+/**
+ * Draws one component with what every test of a file gives it, and what one test says beside or in
+ * its place: `const drawBoard = drawer(Board, { taskHref, onOpen: nothing })`, then
+ * `drawBoard({ tasks })`. What is not given and may not be missing, the types ask of each test.
+ */
+export const drawer =
+  <Props extends object, Key extends keyof Props>(
+    component: ComponentType<Props>,
+    given: Pick<Props, Key>,
+  ) =>
+  (says: Omit<Props, Key> & Partial<Props>, pack?: LanguagePack): string => {
+    const node = createElement(component, { ...given, ...says } as unknown as Props);
+    return pack === undefined ? drawn(node) : drawnIn(pack, node);
+  };
 
 /** What a person reads of it: the words alone, one space between any two. */
 export const textOf = (html: string): string => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");

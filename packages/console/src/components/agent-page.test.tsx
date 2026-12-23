@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { KOREAN } from "../i18n/index.js";
-import { drawn, drawnIn, nothing } from "../testing/drawing.js";
+import { drawer, drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { aRunner, aSession, aStanding, HEARD, idOf } from "../testing/fixtures.js";
 import {
   AgentJobList,
@@ -16,6 +16,8 @@ import {
   SessionOlder,
 } from "./agent-page.js";
 
+const drawAgentStateBadge = drawer(AgentStateBadge, { state: null, full: true });
+
 describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   const WHEN = HEARD;
   const standing = aStanding;
@@ -23,23 +25,21 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   const session = aSession;
 
   it("says how an agent stands in a word, and why and since when where there is room", () => {
-    expect(drawn(<AgentStateBadge state={null} />)).toBe("");
-    expect(drawn(<AgentStateBadge state={null} full />)).toContain(
-      "No runner has been heard from yet",
-    );
+    expect(drawAgentStateBadge({ full: undefined })).toBe("");
+    expect(drawAgentStateBadge({})).toContain("No runner has been heard from yet");
     // Where there is room, it says so in a badge, as an account that stands somehow does.
-    expect(drawn(<AgentStateBadge state={null} full />)).toContain(">Not set up<");
-    const brief = drawn(<AgentStateBadge state={standing("running", "started")} />);
+    expect(drawAgentStateBadge({})).toContain(">Not set up<");
+    const brief = drawAgentStateBadge({ full: undefined, state: standing("running", "started") });
     expect(brief).toContain("sc-badge-success");
     expect(brief).toContain(">Running<");
     expect(brief).not.toContain("since");
     // An account at work carries the dot of what is at work this moment, where it is said in a
     // word and where there is room alike; no other state does.
     expect(brief).toContain("sc-badge-live");
-    expect(drawn(<AgentStateBadge state={standing("running", "started")} full />)).toContain(
+    expect(drawAgentStateBadge({ state: standing("running", "started") })).toContain(
       "sc-badge-live",
     );
-    const full = drawn(<AgentStateBadge state={standing("refused", "model_refused")} full />);
+    const full = drawAgentStateBadge({ state: standing("refused", "model_refused") });
     expect(full).toContain("sc-badge-warning");
     expect(full).toContain(">Refused<");
     // Since when stands right after the badge, whose state it is the moment of; then why.
@@ -48,25 +48,22 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     // A reason said later under the state that stayed carries its own moment, and the state
     // keeps since when it stands: neither is shown as the other's.
-    const later = drawn(
-      <AgentStateBadge
-        state={{
-          ...standing("running", "completed"),
-          since: "2026-11-08T08:41:00.000Z",
-          reasonAt: "2026-11-10T14:02:11.000Z",
-        }}
-        full
-      />,
-    );
+    const later = drawAgentStateBadge({
+      state: {
+        ...standing("running", "completed"),
+        since: "2026-11-08T08:41:00.000Z",
+        reasonAt: "2026-11-10T14:02:11.000Z",
+      },
+    });
     expect(later).toMatch(
       /since <time[^>]*dateTime="2026-11-08T08:41:00\.000Z"[^>]*>[^<]+<\/time> · a turn completed \(<time[^>]*dateTime="2026-11-10T14:02:11\.000Z"[^>]*>[^<]+<\/time>\) · runner last heard from/,
     );
     // One the console keeps no moment for, a row of before, is shown with none.
     expect(
-      drawn(<AgentStateBadge state={{ ...standing("running", "reset"), reasonAt: null }} full />),
+      drawAgentStateBadge({ state: { ...standing("running", "reset"), reasonAt: null } }),
     ).toContain(" · it began a new conversation · runner last heard from");
     // A reason the page has no words for is said as it came, as text.
-    expect(drawn(<AgentStateBadge state={standing("failed", "<b>new</b>")} full />)).toContain(
+    expect(drawAgentStateBadge({ state: standing("failed", "<b>new</b>") })).toContain(
       "&lt;b&gt;new&lt;/b&gt;",
     );
     for (const [state, word, tone] of [
@@ -74,7 +71,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       ["failed", "Failed", "danger"],
       ["unheard", "Not heard from", "warning"],
     ] as const) {
-      const seen = drawn(<AgentStateBadge state={standing(state, "stop")} />);
+      const seen = drawAgentStateBadge({ full: undefined, state: standing(state, "stop") });
       expect(seen).toContain(`>${word}<`);
       expect(seen).toContain(`sc-badge-${tone}`);
       expect(seen).not.toContain("sc-badge-live");

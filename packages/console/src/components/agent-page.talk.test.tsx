@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KOREAN } from "../i18n/index.js";
-import { drawn, drawnIn, nothing } from "../testing/drawing.js";
+import { drawer, nothing } from "../testing/drawing.js";
 import { ALICE, agentAccount, aTranscriptEvent, HEARD, idOf } from "../testing/fixtures.js";
 import {
   atWorkOf,
@@ -22,6 +22,8 @@ import {
   wordOf,
   workingOf,
 } from "./agent-page.js";
+
+const drawTranscript = drawer(TranscriptView, { fileHref: (id) => id });
 
 describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   const WHEN = HEARD;
@@ -93,48 +95,45 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("reads what a sub-agent did under the call that started it, and labels what names a call the session does not hold", () => {
     const whose = { parent: "toolu_a1", subagent: "Explore" };
-    const seen = drawn(
-      <TranscriptView
-        agent={mira}
-        events={[
-          event(1, { text: "I will have it looked at." }),
-          event(2, {
-            kind: "tool_call",
-            text: '{"subagent_type":"Explore","prompt":"Look."}',
-            data: { tool: "Agent", id: "toolu_a1" },
-          }),
-          event(3, { kind: "thinking", text: "Where are they?", data: whose }),
-          event(4, { text: "Looking in the **routes**.\n\nThen the tests.", data: whose }),
-          event(5, {
-            kind: "tool_call",
-            text: "ls src",
-            data: { tool: "Bash", id: "s1", ...whose },
-          }),
-          event(6, {
-            kind: "tool_result",
-            text: "rest.ts",
-            data: { id: "s1", error: false, ...whose },
-          }),
-          // What the runner knew of only by the call, which the events do not hold: where it
-          // stood, labelled, without a name.
-          event(7, { text: "From another.", data: { parent: "toolu_a2" } }),
-          // A name is text as everything of an event is, and is shown to a length.
-          event(8, {
-            kind: "thinking",
-            text: "Hm.",
-            data: { parent: "toolu_a3", subagent: `<b>${"n".repeat(200)}` },
-          }),
-          event(9, { kind: "tool_result", text: "Found.", data: { id: "toolu_a1", error: false } }),
-          event(10, { kind: "error", text: "A request failed.", data: whose }),
-          event(11, {
-            kind: "error",
-            text: "Another failed.",
-            data: { parent: "toolu_a9", subagent: "Plan" },
-          }),
-        ]}
-        fileHref={(id) => id}
-      />,
-    );
+    const seen = drawTranscript({
+      agent: mira,
+      events: [
+        event(1, { text: "I will have it looked at." }),
+        event(2, {
+          kind: "tool_call",
+          text: '{"subagent_type":"Explore","prompt":"Look."}',
+          data: { tool: "Agent", id: "toolu_a1" },
+        }),
+        event(3, { kind: "thinking", text: "Where are they?", data: whose }),
+        event(4, { text: "Looking in the **routes**.\n\nThen the tests.", data: whose }),
+        event(5, {
+          kind: "tool_call",
+          text: "ls src",
+          data: { tool: "Bash", id: "s1", ...whose },
+        }),
+        event(6, {
+          kind: "tool_result",
+          text: "rest.ts",
+          data: { id: "s1", error: false, ...whose },
+        }),
+        // What the runner knew of only by the call, which the events do not hold: where it
+        // stood, labelled, without a name.
+        event(7, { text: "From another.", data: { parent: "toolu_a2" } }),
+        // A name is text as everything of an event is, and is shown to a length.
+        event(8, {
+          kind: "thinking",
+          text: "Hm.",
+          data: { parent: "toolu_a3", subagent: `<b>${"n".repeat(200)}` },
+        }),
+        event(9, { kind: "tool_result", text: "Found.", data: { id: "toolu_a1", error: false } }),
+        event(10, { kind: "error", text: "A request failed.", data: whose }),
+        event(11, {
+          kind: "error",
+          text: "Another failed.",
+          data: { parent: "toolu_a9", subagent: "Plan" },
+        }),
+      ],
+    });
     // The agent's own word stands as it did, beside its picture.
     expect(seen).toContain('<li class="sc-talk-item sc-talk-said" data-n="1">');
     // The call that started the sub-agent is the sub-agent's row: what it is, what its events
@@ -191,10 +190,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(subagentOf(event(1, { data: { parent: "p", subagent: 7 } }))).toBe("");
     expect(subagentOf(undefined)).toBeUndefined();
     // In Korean too.
-    const korean = drawnIn(
-      KOREAN,
-      <TranscriptView
-        events={[
+    const korean = drawTranscript(
+      {
+        events: [
           event(1, { text: "보는 중.", data: whose }),
           event(2, {
             kind: "tool_call",
@@ -207,9 +205,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
             data: { tool: "Bash", id: "b", parent: "a" },
           }),
           event(4, { kind: "tool_result", text: "ok", data: { id: "a", error: true } }),
-        ]}
-        fileHref={(id) => id}
-      />,
+        ],
+      },
+      KOREAN,
     );
     expect(korean).toContain(">서브 에이전트: Explore<");
     expect(korean).toContain(
@@ -457,7 +455,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(row([...later, over(12, 51, "failed")])?.state).toBe("failed");
     expect(row([...later, over(12, 51, "stopped")])?.state).toBe("ended");
     // Its word that it ended stands inside its row, and whose it is and how are not said twice.
-    const note = drawn(<TranscriptView events={done} fileHref={(id) => id} live />);
+    const note = drawTranscript({ events: done, live: true });
     expect(note).toContain(
       `<span class="sc-name sc-talk-agent-name" title="${of.subagent}">${of.subagent}</span><span class="sc-badge sc-badge-neutral">Done</span>`,
     );
@@ -626,47 +624,45 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       size: 55,
       contentType: "text/csv",
     };
-    const seen = drawn(
-      <TranscriptView
-        agent={mira}
-        events={[
-          event(1, {
-            kind: "person",
-            text: "Hold the release.",
-            data: {
-              signal: 3,
-              kind: "interrupt",
-              by: "alice",
-              agent: "Claude Code",
-              key: null,
-              files: "export.csv",
-              unseen: "screen.png",
-            },
-            files: [picture],
-          }),
-          event(2, { text: "<script>alert(1)</script>\n  [x](javascript:alert(1))" }),
-          event(3, {
-            kind: "tool_call",
-            text: "ls -la\nsecond line",
-            data: { tool: "Bash", id: "t1" },
-          }),
-          event(4, {
-            kind: "tool_result",
-            text: "The beginning",
-            whole: 60_000,
-            data: { id: "t1", error: true },
-          }),
-          event(5, { kind: "tool_result", text: "", files: [picture] }),
-          event(6, { text: "", sealed: { by: ALICE, at: WHEN, reason: "A token in it." } }),
-          event(7, { kind: "thinking", text: "First thought.\nSecond line." }),
-          event(8, { kind: "status", text: "The product started.", data: { model: "opus" } }),
-        ]}
-        fileHref={(id) => `/api/v1/agents/mira/sessions/s/files/${id}`}
-        signalFiles={(number) => (number === 3 ? [picture, sheet] : undefined)}
-        signalFileHref={(number, id) => `/api/v1/agents/mira/signals/${number}/files/${id}`}
-        onReadWhole={async () => "whole"}
-      />,
-    );
+    const seen = drawTranscript({
+      agent: mira,
+      events: [
+        event(1, {
+          kind: "person",
+          text: "Hold the release.",
+          data: {
+            signal: 3,
+            kind: "interrupt",
+            by: "alice",
+            agent: "Claude Code",
+            key: null,
+            files: "export.csv",
+            unseen: "screen.png",
+          },
+          files: [picture],
+        }),
+        event(2, { text: "<script>alert(1)</script>\n  [x](javascript:alert(1))" }),
+        event(3, {
+          kind: "tool_call",
+          text: "ls -la\nsecond line",
+          data: { tool: "Bash", id: "t1" },
+        }),
+        event(4, {
+          kind: "tool_result",
+          text: "The beginning",
+          whole: 60_000,
+          data: { id: "t1", error: true },
+        }),
+        event(5, { kind: "tool_result", text: "", files: [picture] }),
+        event(6, { text: "", sealed: { by: ALICE, at: WHEN, reason: "A token in it." } }),
+        event(7, { kind: "thinking", text: "First thought.\nSecond line." }),
+        event(8, { kind: "status", text: "The product started.", data: { model: "opus" } }),
+      ],
+      fileHref: (id) => `/api/v1/agents/mira/sessions/s/files/${id}`,
+      signalFiles: (number) => (number === 3 ? [picture, sheet] : undefined),
+      signalFileHref: (number, id) => `/api/v1/agents/mira/signals/${number}/files/${id}`,
+      onReadWhole: async () => "whole",
+    });
     // What the agent was told: who said it and through what, what kind of signal it was where
     // it was more than a tell, its words, its picture, and the file that is no picture, to save
     // from the signal's own address.
@@ -724,45 +720,32 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain('<span class="sc-talk-fact">model opus</span>');
     expect(seen.match(/<li class="sc-talk-item/g)).toHaveLength(7);
     // A call still under way says so; one that was refused says that, and is no failure of a tool.
-    const waits = drawn(
-      <TranscriptView
-        events={[
-          event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
-          event(2, {
-            kind: "permission",
-            text: "Refused.",
-            data: { tool: "edit", id: "x", answer: "denied" },
-          }),
-        ]}
-        fileHref={(id) => id}
-      />,
-    );
+    const waits = drawTranscript({
+      events: [
+        event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
+        event(2, {
+          kind: "permission",
+          text: "Refused.",
+          data: { tool: "edit", id: "x", answer: "denied" },
+        }),
+      ],
+    });
     expect(waits).toContain(">running<");
     expect(waits).toMatch(/<span class="sc-badge sc-badge-warning">Refused<\/span>/);
     // Where the page has not read the account's record, the other files are named, with no link.
-    const named = drawn(
-      <TranscriptView
-        events={[
-          event(1, { kind: "person", text: "See.", data: { signal: 4, files: "a.csv, b.pdf" } }),
-        ]}
-        fileHref={(id) => id}
-      />,
-    );
+    const named = drawTranscript({
+      events: [
+        event(1, { kind: "person", text: "See.", data: { signal: 4, files: "a.csv, b.pdf" } }),
+      ],
+    });
     expect(named).toContain("Files: a.csv, b.pdf");
     expect(named).not.toContain("download=");
-    expect(drawn(<TranscriptView events={[]} fileHref={() => ""} empty={<p>none</p>} />)).toBe(
+    expect(drawTranscript({ events: [], fileHref: () => "", empty: <p>none</p> })).toBe(
       "<p>none</p>",
     );
     // What stands at the foot is there with no event too: words that wait for a first session.
     expect(
-      drawn(
-        <TranscriptView
-          events={[]}
-          fileHref={() => ""}
-          empty={<p>none</p>}
-          foot={<li>waits</li>}
-        />,
-      ),
+      drawTranscript({ events: [], fileHref: () => "", empty: <p>none</p>, foot: <li>waits</li> }),
     ).toBe(
       '<p>none</p><ol class="sc-talk" aria-label="What the agent is doing"><li>waits</li></ol>',
     );
@@ -788,7 +771,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         data: { tool: "edit", id: "q", answer: "postponed" },
       }),
     ];
-    const korean = drawnIn(KOREAN, <TranscriptView events={events} fileHref={(id) => id} />);
+    const korean = drawTranscript({ events }, KOREAN);
     // A fact is called by the page's word for it, an answer is said in the page's language, and
     // a signal's kind is the word the conversation has for it.
     expect(korean).toContain('<span class="sc-talk-fact">출처 board</span>');
@@ -803,7 +786,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(korean).toContain('<span class="sc-talk-fact">origin the feed</span>');
     expect(korean).toContain('<span class="sc-talk-fact">constructor x</span>');
     expect(korean).toContain("권한 · postponed");
-    const english = drawn(<TranscriptView events={events} fileHref={(id) => id} />);
+    const english = drawTranscript({ events });
     expect(english).toContain('<span class="sc-talk-fact">from board</span>');
     expect(english).toContain('<span class="sc-talk-fact">about task.assigned</span>');
     expect(english).toContain("Permission · denied");
@@ -814,39 +797,36 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("says where a turn ended and how long it took, who stopped one with no words, and what was never read", () => {
     const at = (seconds: number) => new Date(Date.parse(WHEN) + seconds * 1000).toISOString();
-    const seen = drawn(
-      <TranscriptView
-        events={[
-          event(1, { kind: "person", text: "Count them.", at: at(0), data: { signal: 1 } }),
-          event(2, { text: "Six.", at: at(40) }),
-          event(3, {
-            kind: "status",
-            text: "The turn completed.",
-            at: at(133),
-            data: { turn: "completed" },
-          }),
-          event(4, {
-            kind: "person",
-            text: "",
-            at: at(200),
-            data: { signal: 3, kind: "interrupt", by: "alice" },
-          }),
-          event(5, {
-            kind: "person",
-            text: "And the refunds?",
-            at: at(201),
-            data: { signal: 2, by: "alice", unread: true },
-          }),
-          event(6, {
-            kind: "status",
-            text: "The turn completed.",
-            at: at(202),
-            data: { turn: "completed" },
-          }),
-        ]}
-        fileHref={(id) => id}
-      />,
-    );
+    const seen = drawTranscript({
+      events: [
+        event(1, { kind: "person", text: "Count them.", at: at(0), data: { signal: 1 } }),
+        event(2, { text: "Six.", at: at(40) }),
+        event(3, {
+          kind: "status",
+          text: "The turn completed.",
+          at: at(133),
+          data: { turn: "completed" },
+        }),
+        event(4, {
+          kind: "person",
+          text: "",
+          at: at(200),
+          data: { signal: 3, kind: "interrupt", by: "alice" },
+        }),
+        event(5, {
+          kind: "person",
+          text: "And the refunds?",
+          at: at(201),
+          data: { signal: 2, by: "alice", unread: true },
+        }),
+        event(6, {
+          kind: "status",
+          text: "The turn completed.",
+          at: at(202),
+          data: { turn: "completed" },
+        }),
+      ],
+    });
     // A turn's end is a line of its own, with how long the agent was at it, and no note of a status.
     expect(seen).toContain('<li class="sc-talk-item sc-talk-turn" data-n="3">');
     expect(seen).toContain("Done in 2m 13s");
@@ -860,10 +840,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       '<p class="sc-talk-note-line sc-talk-unread">The session ended before the agent read this.</p>',
     );
     expect(seen.match(/sc-talk-unread/g)).toHaveLength(1);
-    const korean = drawnIn(
-      KOREAN,
-      <TranscriptView
-        events={[
+    const korean = drawTranscript(
+      {
+        events: [
           event(1, { kind: "person", text: "세어 주세요.", at: at(0), data: { signal: 1 } }),
           event(2, {
             kind: "status",
@@ -871,24 +850,21 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
             at: at(45),
             data: { turn: "completed" },
           }),
-        ]}
-        fileHref={(id) => id}
-      />,
+        ],
+      },
+      KOREAN,
     );
     expect(korean).toContain("45초 만에 마침");
     // How a session ended is said by the note's words, and not again as a fact beside them.
-    const over = drawn(
-      <TranscriptView
-        events={[
-          event(1, {
-            kind: "status",
-            text: "The session ended: stopped.",
-            data: { ended: "stopped" },
-          }),
-        ]}
-        fileHref={(id) => id}
-      />,
-    );
+    const over = drawTranscript({
+      events: [
+        event(1, {
+          kind: "status",
+          text: "The session ended: stopped.",
+          data: { ended: "stopped" },
+        }),
+      ],
+    });
     expect(over).toContain("<span>The session ended: stopped.</span>");
     expect(over).not.toContain("sc-talk-fact");
   });
@@ -1114,20 +1090,17 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       "",
       '<img src="https://img.example/raw.png" onerror="alert(1)"> [x](javascript:alert(1))',
     ].join("\n");
-    const seen = drawn(
-      <TranscriptView
-        agent={mira}
-        events={[
-          event(1, { kind: "person", text: "**Not** Markdown.", data: { signal: 1 } }),
-          event(2, { text: said, whole: 90_000 }),
-          event(3, { kind: "thinking", text: "A *thought* stays text." }),
-          event(4, { kind: "tool_call", text: "# not a heading", data: { tool: "Bash", id: "t" } }),
-          event(5, { kind: "tool_result", text: "**out**", data: { id: "t", error: false } }),
-        ]}
-        fileHref={(id) => id}
-        onReadWhole={async () => "whole"}
-      />,
-    );
+    const seen = drawTranscript({
+      agent: mira,
+      events: [
+        event(1, { kind: "person", text: "**Not** Markdown.", data: { signal: 1 } }),
+        event(2, { text: said, whole: 90_000 }),
+        event(3, { kind: "thinking", text: "A *thought* stays text." }),
+        event(4, { kind: "tool_call", text: "# not a heading", data: { tool: "Bash", id: "t" } }),
+        event(5, { kind: "tool_result", text: "**out**", data: { id: "t", error: false } }),
+      ],
+      onReadWhole: async () => "whole",
+    });
     // What the agent said: headings, a list, a table and code, as elements.
     expect(seen).toContain(
       '<li class="sc-talk-item sc-talk-said" data-n="2"><span class="sc-avatar',

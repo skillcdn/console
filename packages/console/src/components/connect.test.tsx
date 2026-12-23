@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { RestConnectRequest } from "../api.js";
 import { KOREAN } from "../i18n/index.js";
-import { drawn, drawnIn, nothing } from "../testing/drawing.js";
+import { drawer, drawn, nothing } from "../testing/drawing.js";
 import { ConnectApproval, ConnectCodeForm, ConnectWords } from "./connect.js";
 
 const NOWHERE = { address: null, country: null, region: null, city: null };
+
+const drawConnectApproval = drawer(ConnectApproval, { onApprove: nothing, onDeny: nothing });
 
 describe("connecting an agent", () => {
   const request: RestConnectRequest = {
@@ -22,9 +24,7 @@ describe("connecting an agent", () => {
   it("asks for the code, shows what asks with the way to approve or refuse it, and says what to tell the agent", () => {
     const form = drawn(<ConnectCodeForm onSubmit={nothing} />);
     expect(form).toContain('placeholder="ABCD-EFGH"');
-    const approval = drawn(
-      <ConnectApproval request={request} daysAtMost={30} onApprove={nothing} onDeny={nothing} />,
-    );
+    const approval = drawConnectApproval({ request, daysAtMost: 30 });
     expect(approval).toContain("Claude Code on &lt;the&gt; laptop");
     expect(approval).not.toContain("<the>");
     expect(approval).toContain("ABCD-EFGH");
@@ -35,14 +35,7 @@ describe("connecting an agent", () => {
     expect(approval).not.toContain("Does not expire");
     // A command that asks to be the account itself (ADR-0084): no agent to name and no token to
     // date, only whether whoever is signed in is who sits at that command.
-    const itself = drawn(
-      <ConnectApproval
-        request={{ ...request, as: "self" }}
-        daysAtMost={30}
-        onApprove={nothing}
-        onDeny={nothing}
-      />,
-    );
+    const itself = drawConnectApproval({ request: { ...request, as: "self" }, daysAtMost: 30 });
     expect(itself).toContain("A command asks to sign in as you");
     expect(itself).toContain("Claude Code on &lt;the&gt; laptop");
     expect(itself).toContain("ABCD-EFGH");
@@ -67,13 +60,7 @@ describe("connecting an agent", () => {
       city: "<i>Seoul</i>",
     };
     const told = { ...request, from, command: { version: "0.7.0", platform: "Linux" } };
-    const same = drawn(
-      <ConnectApproval
-        request={{ ...told, sameAddress: true }}
-        onApprove={nothing}
-        onDeny={nothing}
-      />,
-    );
+    const same = drawConnectApproval({ request: { ...told, sameAddress: true } });
     expect(same).toContain(
       "It asked from: <strong>&lt;i&gt;Seoul&lt;/i&gt;, Seoul, South Korea · IP 203.0.113.7</strong>",
     );
@@ -81,48 +68,25 @@ describe("connecting an agent", () => {
     expect(same).toContain("Its command: <strong>console 0.7.0 on Linux</strong>");
     expect(same).toContain("It asked from the address you are on now.");
     expect(same).not.toContain("another address");
-    const other = drawn(
-      <ConnectApproval
-        request={{ ...told, as: "self", sameAddress: false }}
-        onApprove={nothing}
-        onDeny={nothing}
-      />,
-    );
+    const other = drawConnectApproval({ request: { ...told, as: "self", sameAddress: false } });
     expect(other).toContain("It asked from another address than yours");
     expect(other).toContain('role="alert"');
     expect(other).toContain("remote server or a container");
     expect(other).not.toContain("the address you are on now");
     expect(other).toContain("Its command: <strong>console 0.7.0 on Linux</strong>");
     // Approved, or not known, neither line; nor anything a server before 0.7.0 does not say.
-    const approved = drawn(
-      <ConnectApproval
-        request={{ ...told, approved: true, sameAddress: false }}
-        onApprove={nothing}
-        onDeny={nothing}
-      />,
-    );
+    const approved = drawConnectApproval({
+      request: { ...told, approved: true, sameAddress: false },
+    });
     expect(approved).not.toContain("another address");
-    const unknown = drawn(
-      <ConnectApproval
-        request={{ ...told, command: null, sameAddress: null }}
-        onApprove={nothing}
-        onDeny={nothing}
-      />,
-    );
+    const unknown = drawConnectApproval({ request: { ...told, command: null, sameAddress: null } });
     expect(unknown).not.toContain("Its command");
     expect(unknown).not.toContain("another address");
     expect(unknown).not.toContain("the address you are on now");
-    const older = drawn(<ConnectApproval request={request} onApprove={nothing} onDeny={nothing} />);
+    const older = drawConnectApproval({ request });
     expect(older).not.toContain("It asked from");
     expect(older).not.toContain("Its command");
-    const korean = drawnIn(
-      KOREAN,
-      <ConnectApproval
-        request={{ ...told, sameAddress: false }}
-        onApprove={nothing}
-        onDeny={nothing}
-      />,
-    );
+    const korean = drawConnectApproval({ request: { ...told, sameAddress: false } }, KOREAN);
     expect(korean).toContain(
       "요청한 곳: <strong>대한민국 Seoul &lt;i&gt;Seoul&lt;/i&gt; · IP 203.0.113.7</strong>",
     );

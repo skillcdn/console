@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { RestTask } from "../api.js";
+import type { RestTask, RestTaskBrief } from "../api.js";
 import { weekOf } from "../dates.js";
-import { count, drawn, taskHref } from "../testing/drawing.js";
+import { count, drawer, drawn, taskHref } from "../testing/drawing.js";
 import { ALICE, aGoal, aTask, BOB, ENGINEERING, idOf, person, TODAY } from "../testing/fixtures.js";
 import {
   Calendar,
@@ -13,6 +13,14 @@ import {
   weekSegments,
   workloadOf,
 } from "./calendar.js";
+
+const drawCalendar = drawer(Calendar, {
+  tasks: [],
+  month: "2026-10",
+  today: TODAY,
+  taskHref,
+  monthHref: (month) => month,
+});
 
 describe("the calendar", () => {
   it("lists a day's tasks once its number is pressed: those on the day and those lying across it, the open ones first", () => {
@@ -40,15 +48,7 @@ describe("the calendar", () => {
       2, 5,
     ]);
     expect(tasksOn("2026-10-11", [elsewhere, onIt, across])).toEqual([]);
-    const html = drawn(
-      <Calendar
-        tasks={[across, onIt, elsewhere]}
-        month="2026-10"
-        today={TODAY}
-        taskHref={taskHref}
-        monthHref={() => "#"}
-      />,
-    );
+    const html = drawCalendar({ tasks: [across, onIt, elsewhere], monthHref: () => "#" });
     // Every number is a button, none pressed, and no day is listed until one is.
     expect(html).toContain('class="sc-calendar-day" aria-pressed="false"');
     expect(html).not.toContain('aria-pressed="true"');
@@ -58,32 +58,27 @@ describe("the calendar", () => {
   });
 
   it("lays the month out with each task on its day, late ones marked, and the neighbours' days greyed", () => {
-    const html = drawn(
-      <Calendar
-        tasks={[
-          aTask({ dueOn: "2026-10-09", title: "Late one" }),
-          aTask({
-            id: idOf(11),
-            number: 8,
-            title: "Planned one",
-            startsOn: "2026-10-20",
-            dueOn: "2026-10-24",
-            category: ENGINEERING,
-          }),
-          aTask({
-            id: idOf(12),
-            number: 9,
-            title: "Done one",
-            dueOn: "2026-10-05",
-            state: "done",
-          }),
-        ]}
-        month="2026-10"
-        today={TODAY}
-        taskHref={taskHref}
-        monthHref={(month) => `/projects/web/calendar?month=${month}`}
-      />,
-    );
+    const html = drawCalendar({
+      tasks: [
+        aTask({ dueOn: "2026-10-09", title: "Late one" }),
+        aTask({
+          id: idOf(11),
+          number: 8,
+          title: "Planned one",
+          startsOn: "2026-10-20",
+          dueOn: "2026-10-24",
+          category: ENGINEERING,
+        }),
+        aTask({
+          id: idOf(12),
+          number: 9,
+          title: "Done one",
+          dueOn: "2026-10-05",
+          state: "done",
+        }),
+      ],
+      monthHref: (month) => `/projects/web/calendar?month=${month}`,
+    });
     expect(html).toContain("October 2026");
     expect(html).toContain('href="/projects/web/calendar?month=2026-09"');
     expect(html).toContain('href="/projects/web/calendar?month=2026-11"');
@@ -97,15 +92,7 @@ describe("the calendar", () => {
     expect(html).not.toContain('title="#');
     expect(html).not.toContain("sc-task-tip");
     expect(html).not.toContain("Nothing is due this month");
-    const empty = drawn(
-      <Calendar
-        tasks={[]}
-        month="2026-12"
-        today={TODAY}
-        taskHref={taskHref}
-        monthHref={(month) => month}
-      />,
-    );
+    const empty = drawCalendar({ month: "2026-12" });
     expect(empty).toContain("Nothing is due this month");
   });
 
@@ -191,26 +178,20 @@ describe("a task planned across days", () => {
       [2, 1, 6, 1, true, false],
       [3, 4, 5, 0, true, true],
     ]);
-    const html = drawn(
-      <Calendar
-        tasks={[
-          b,
-          single,
-          aTask({
-            id: idOf(16),
-            number: 6,
-            startsOn: "2026-10-14",
-            dueOn: null,
-            title: "Begins",
-          }),
-        ]}
-        month="2026-10"
-        today={TODAY}
-        categories={[ENGINEERING]}
-        taskHref={taskHref}
-        monthHref={(month) => month}
-      />,
-    );
+    const html = drawCalendar({
+      tasks: [
+        b,
+        single,
+        aTask({
+          id: idOf(16),
+          number: 6,
+          startsOn: "2026-10-14",
+          dueOn: null,
+          title: "Begins",
+        }),
+      ],
+      categories: [ENGINEERING],
+    });
     expect(html).toContain("sc-calendar-bar sc-category-gray sc-calendar-bar-begins");
     expect(html).toContain("sc-calendar-bar-ends");
     // The title of a bar with more than one day in the week runs along it from the first piece,
@@ -231,15 +212,7 @@ describe("a task planned across days", () => {
     expect(html).toContain(
       '<span class="sc-avatar sc-avatar-initial sc-avatar-xs" aria-hidden="true">B</span>',
     );
-    const nobody = drawn(
-      <Calendar
-        tasks={[aTask({ dueOn: "2026-10-14", workers: [] })]}
-        month="2026-10"
-        today={TODAY}
-        taskHref={taskHref}
-        monthHref={(month) => month}
-      />,
-    );
+    const nobody = drawCalendar({ tasks: [aTask({ dueOn: "2026-10-14", workers: [] })] });
     expect(nobody).not.toContain("sc-avatar");
   });
 
@@ -450,16 +423,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     expect(n(tasksOn("2026-10-02", all, TODAY))).toEqual([23]);
     // Through today and no further: the plan is not written, and tomorrow is nobody's yet.
     expect(tasksOn("2026-10-12", all, TODAY)).toEqual([]);
-    const html = drawn(
-      <Calendar
-        tasks={all}
-        month="2026-10"
-        today={TODAY}
-        weekStart="monday"
-        taskHref={taskHref}
-        monthHref={(month) => month}
-      />,
-    );
+    const html = drawCalendar({ tasks: all, weekStart: "monday" });
     expect(html).toMatch(/class="sc-calendar-task"[^>]*>[\s\S]{0,400}?Taken at once/);
     // One dot, the day's task's. The bar waits for its review, off its worker's hands, and says
     // so in words that are not seen; the legend says what its open mark means, drawn as the bar
@@ -483,16 +447,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     expect(html).not.toContain("sc-calendar-late");
     expect(html).not.toContain("Nothing is due this month");
     // The month after holds none of them: nothing is laid past today.
-    const after = drawn(
-      <Calendar
-        tasks={all}
-        month="2026-12"
-        today={TODAY}
-        weekStart="monday"
-        taskHref={taskHref}
-        monthHref={(month) => month}
-      />,
-    );
+    const after = drawCalendar({ tasks: all, month: "2026-12", weekStart: "monday" });
     expect(after).toContain("Nothing is due this month");
   });
 });
@@ -508,46 +463,33 @@ describe("the roadmap as months (ADR-0026)", () => {
         title: `Due ${n}`,
         dueOn: "2026-11-12",
       });
-    const html = drawn(
-      <Calendar
-        tasks={[1, 2, 3, 4, 5, 6].map(due)}
-        month="2026-11"
-        today={TODAY}
-        taskHref={taskHref}
-        monthHref={() => "#"}
-      />,
-    );
+    const html = drawCalendar({
+      tasks: [1, 2, 3, 4, 5, 6].map(due),
+      month: "2026-11",
+      monthHref: () => "#",
+    });
     expect(html.split('sc-calendar-task-title">Due ').length - 1).toBe(3);
     expect(html).toContain('class="sc-calendar-more" aria-expanded="false">3 more</button>');
     // One more than the day shows is shown whole: a button would take the room of the task.
-    const four = drawn(
-      <Calendar
-        tasks={[1, 2, 3, 4].map(due)}
-        month="2026-11"
-        today={TODAY}
-        taskHref={taskHref}
-        monthHref={() => "#"}
-      />,
-    );
+    const four = drawCalendar({
+      tasks: [1, 2, 3, 4].map(due),
+      month: "2026-11",
+      monthHref: () => "#",
+    });
     expect(four.split('sc-calendar-task-title">Due ').length - 1).toBe(4);
     expect(four).not.toContain("sc-calendar-more");
   });
 
   it("marks the target day of a goal on the calendar when told where its page is", () => {
-    const html = drawn(
-      <Calendar
-        tasks={[]}
-        month="2026-11"
-        today={TODAY}
-        goals={[
-          aGoal(),
-          aGoal({ id: ids(31), title: "Let go", state: "dropped", dueOn: "2026-11-20" }),
-        ]}
-        taskHref={taskHref}
-        goalHref={(item) => `/projects/web/roadmap/${item.id}`}
-        monthHref={(month) => `/projects/web/calendar?month=${month}`}
-      />,
-    );
+    const html = drawCalendar({
+      month: "2026-11",
+      goals: [
+        aGoal(),
+        aGoal({ id: ids(31), title: "Let go", state: "dropped", dueOn: "2026-11-20" }),
+      ],
+      goalHref: (item) => `/projects/web/roadmap/${item.id}`,
+      monthHref: (month) => `/projects/web/calendar?month=${month}`,
+    });
     expect(html).toContain("sc-calendar-goal");
     expect(html).toContain(`href="/projects/web/roadmap/${aGoal().id}"`);
     expect(html).toContain("Ship v1 &lt;b&gt;now&lt;/b&gt;");
@@ -558,48 +500,34 @@ describe("the roadmap as months (ADR-0026)", () => {
     expect(html).toMatch(
       /class="sc-calendar-legend" aria-label="Legend">[\s\S]*?<dt><svg class="sc-icon sc-icon-xs sc-calendar-flag"[\s\S]*?<\/svg><\/dt><dd>A goal&#x27;s target day<\/dd>/,
     );
-    const unmarked = drawn(
-      <Calendar
-        tasks={[]}
-        month="2026-11"
-        today={TODAY}
-        goals={[aGoal()]}
-        taskHref={taskHref}
-        monthHref={(month) => `/projects/web/calendar?month=${month}`}
-      />,
-    );
+    const unmarked = drawCalendar({
+      month: "2026-11",
+      goals: [aGoal()],
+      monthHref: (month) => `/projects/web/calendar?month=${month}`,
+    });
     expect(unmarked).not.toContain("sc-calendar-goal");
     expect(unmarked).not.toContain("sc-calendar-flag");
     // A month whose days hold no goal's target day says nothing of the mark.
-    const later = drawn(
-      <Calendar
-        tasks={[]}
-        month="2027-03"
-        today={TODAY}
-        goals={[aGoal()]}
-        taskHref={taskHref}
-        goalHref={(item) => `/projects/web/roadmap/${item.id}`}
-        monthHref={(month) => `/projects/web/calendar?month=${month}`}
-      />,
-    );
+    const later = drawCalendar({
+      month: "2027-03",
+      goals: [aGoal()],
+      goalHref: (item) => `/projects/web/roadmap/${item.id}`,
+      monthHref: (month) => `/projects/web/calendar?month=${month}`,
+    });
     expect(later).not.toContain("sc-calendar-flag");
   });
 
   it("keeps a goal's row in every day of its week, so that a bar lies level under the goals", () => {
     // A goal on a Sunday and a task across that week: the bar's pieces on the other days would
     // lie a row higher than the first, and the title running along it would cross what is there.
-    const html = drawn(
-      <Calendar
-        tasks={[aTask({ startsOn: "2026-11-15", dueOn: "2026-11-18", title: "Across" })]}
-        month="2026-11"
-        today={TODAY}
-        goals={[aGoal(), aGoal({ id: ids(32), title: "Second", dueOn: "2026-11-15" })]}
-        taskHref={taskHref}
-        goalHref={(item) => `/projects/web/roadmap/${item.id}`}
-        monthHref={(month) => `/projects/web/calendar?month=${month}`}
-        weekStart="sunday"
-      />,
-    );
+    const html = drawCalendar({
+      tasks: [aTask({ startsOn: "2026-11-15", dueOn: "2026-11-18", title: "Across" })],
+      month: "2026-11",
+      goals: [aGoal(), aGoal({ id: ids(32), title: "Second", dueOn: "2026-11-15" })],
+      goalHref: (item) => `/projects/web/roadmap/${item.id}`,
+      monthHref: (month) => `/projects/web/calendar?month=${month}`,
+      weekStart: "sunday",
+    });
     // Two goals on the 15th: the six other days of that week keep two rows each, and no other week any.
     expect(html.match(/sc-calendar-goal sc-calendar-goal-held/g)).toHaveLength(12);
     const weeks = html.split("<tr>").filter((row) => row.includes("sc-calendar-cell"));
@@ -687,17 +615,8 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
   });
 
   it("marks on a calendar what is shown for its review, and says what the mark means", () => {
-    const calendar = (reviewOf?: (item: RestTask) => boolean) =>
-      drawn(
-        <Calendar
-          tasks={[named, waiting]}
-          month="2026-10"
-          today={TODAY}
-          taskHref={taskHref}
-          monthHref={(month) => month}
-          reviewOf={reviewOf}
-        />,
-      );
+    const calendar = (reviewOf?: (item: RestTaskBrief) => boolean) =>
+      drawCalendar({ tasks: [named, waiting], reviewOf });
     const html = calendar((item) => item.id === named.id);
     expect(html).toMatch(
       /sc-calendar-stamp[^>]*>[\s\S]*?<span class="sc-calendar-task-title">Named</,
@@ -722,16 +641,7 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
       startsOn: "2026-10-20",
       dueOn: "2026-10-22",
     });
-    const barred = drawn(
-      <Calendar
-        tasks={[across]}
-        month="2026-10"
-        today={TODAY}
-        taskHref={taskHref}
-        monthHref={(month) => month}
-        reviewOf={(item) => item.id === across.id}
-      />,
-    );
+    const barred = drawCalendar({ tasks: [across], reviewOf: (item) => item.id === across.id });
     expect(count(barred, "sc-calendar-stamp-again")).toBe(2);
     expect(count(barred, 'aria-label="As reviewer"')).toBe(1);
     // Nothing is said of a mark nothing carries, nor where the calendar is narrowed to nobody:
@@ -744,32 +654,18 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
       expect(html).toContain("<dd>In review</dd>");
     }
     // Nor of a mark the month shown does not hold: the task is reviewed in another month.
-    const later = drawn(
-      <Calendar
-        tasks={[named, waiting]}
-        month="2027-03"
-        today={TODAY}
-        taskHref={taskHref}
-        monthHref={(month) => month}
-        reviewOf={(item) => item.id === named.id}
-      />,
-    );
+    const later = drawCalendar({
+      tasks: [named, waiting],
+      month: "2027-03",
+      reviewOf: (item) => item.id === named.id,
+    });
     expect(later).not.toContain("sc-calendar-review");
     expect(later).not.toContain("sc-calendar-legend");
   });
 
   it("says by a mark's fill whose turn a task up for review is (ADR-0276)", () => {
-    const month = (tasks: RestTask[], reviewOf: (item: RestTask) => boolean) =>
-      drawn(
-        <Calendar
-          tasks={tasks}
-          month="2026-10"
-          today={TODAY}
-          taskHref={taskHref}
-          monthHref={(month) => month}
-          reviewOf={reviewOf}
-        />,
-      );
+    const month = (tasks: RestTask[], reviewOf: (item: RestTaskBrief) => boolean) =>
+      drawCalendar({ tasks, reviewOf });
     // Its judge's to give the verdict now: the stamp is inked, a reader who does not see it is
     // told so, and the legend has a line for it after the stamp's.
     const judged = month([named, waiting], () => true);
