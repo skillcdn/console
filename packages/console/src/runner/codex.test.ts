@@ -1518,8 +1518,13 @@ describe("the codex driver", () => {
         kind: "error",
         text: "The product's process ended on SIGKILL.\n[the end, 4000 at most]",
       },
-      // What the turn was at is not known: nothing is sent again.
-      { type: "cannot_go_on", state: "failed", reason: "crashed" },
+      // How the process ended is all there is to say: the runner knows what the turn was at.
+      {
+        type: "cannot_go_on",
+        state: "failed",
+        reason: "crashed",
+        exit: { code: null, signal: "SIGKILL" },
+      },
       { type: "ended", how: "crashed" },
     ]);
     expect(asked).toEqual([{ length: 16_000, most: 4000, more: true }]);

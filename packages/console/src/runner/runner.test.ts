@@ -3365,12 +3365,13 @@ describe.concurrent("the runner", () => {
     // the product never took it, and that it is sent again.
     expect(first.console.events()).toEqual([
       [1, "person", "Hold the release."],
+      [2, "status", expect.stringContaining("the runner was ended from outside.")],
       [
-        2,
+        3,
         "status",
         "The session ended before the product took what it was sent: #1. It is sent again.",
       ],
-      [3, "status", "The session ended: exited."],
+      [4, "status", "The session ended: exited."],
     ]);
     expect(first.log).toContain(
       "#1 not taken when session 0199c4d8-0000-7000-8000-000000000001 ended: sent again",
@@ -3406,15 +3407,18 @@ describe.concurrent("the runner", () => {
     // record as read, or as never read: the record says that it is sent again.
     expect(second.saved.at(-1)).toMatchObject({ delivered: 1, conversation: "c-1" });
     expect(second.console.says.delivered).toBe(1);
+    const cut = /cut at work,? at .*: the runner was ended from outside\.$/;
     expect(second.console.events()).toEqual([
-      [1, "person", "Hold the release."],
-      [2, "status", "The product started."],
+      [1, "status", expect.stringMatching(cut)],
+      [2, "person", "Hold the release."],
+      [3, "status", "The product started."],
+      [4, "status", expect.stringMatching(cut)],
       [
-        3,
+        5,
         "status",
         "The session ended before the product took what it was sent: #2. It is sent again.",
       ],
-      [4, "status", "The session ended: exited."],
+      [6, "status", "The session ended: exited."],
     ]);
 
     // The runner after that is sent the second alone: nothing twice to a product that took it.
@@ -3451,11 +3455,14 @@ describe.concurrent("the runner", () => {
       began: expect.any(Number),
       // The version the product started as, and since when the agent is owed no word of it (ADR-0206).
       product: { started: "2.1.0", said: expect.any(Number), under: "0.5.0" },
+      // The runner ended with the agent at work (ADR-0321).
+      atWork: expect.objectContaining({ ended: "stopped", signals: [1] }),
     });
-    expect(console.events()).toEqual([
-      [1, "person", "Hold the release."],
-      [2, "status", "The product started."],
-      [3, "status", "The session ended: exited."],
+    expect(console.events().map(([, , text]) => text)).toEqual([
+      "Hold the release.",
+      expect.stringContaining("the runner was ended from outside."),
+      "The product started.",
+      "The session ended: exited.",
     ]);
   });
 
@@ -3520,32 +3527,6 @@ describe.concurrent("the runner", () => {
     const next = await sessionOf(stopped.product, 2);
     await until("the message", () => next.sent.length === 1);
     expect(next.sent[0]?.text).toContain("#1 · tell · Jane · 14:02]\nLook at the build.");
-  });
-
-  it("says on the record that the first message was never taken where the product ends by itself before it took it", async ({
-    setup,
-  }) => {
-    const { console, product, saved } = setup();
-    console.signal({ text: "Hold the release." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    // The product's process ends, with no word that it could not start: nothing is sent again,
-    // and the record, which holds the message since it was handed over, says it was not taken.
-    session.emit({ type: "ended", how: "exited" });
-    await until("the end of the session", () => console.ended.length === 1);
-    await until("the transcript", () => console.events().length === 3);
-    expect(console.events()).toEqual([
-      [1, "person", "Hold the release."],
-      [
-        2,
-        "status",
-        "The session ended before the product took what it was sent: #1. Whoever sent it says it again where it still matters.",
-      ],
-      [3, "status", "The session ended: exited."],
-    ]);
-    await until("the signal to be counted", () => saved.at(-1)?.delivered === 1);
-    await sleep(60);
-    expect(product.sessions).toHaveLength(1);
   });
 
   it("counts what the record says was never read, and what the runner acted on, behind what the product still owes a word of", async ({
@@ -3693,12 +3674,13 @@ describe.concurrent("the runner", () => {
     held.runner.stop();
     await held.done;
     // Asked once more at the session's end, whatever the hold, and refused: what waited went
-    // with the session, and the runner's line says how many, the session's end among them.
+    // with the session, and the runner's line says how many, that the agent was cut and the
+    // session's end among them.
     expect(held.console.says.asked.events).toBe(before + 2);
     expect(held.console.events()).toHaveLength(1);
     expect(held.log.filter((line) => line === kept)).toHaveLength(1);
     expect(held.log).toContain(
-      `3 events of session ${id} were let go unsent when it ended: the console takes no more of it within the hour (transcript.too_many)`,
+      `4 events of session ${id} were let go unsent when it ended: the console takes no more of it within the hour (transcript.too_many)`,
     );
     expect(held.log.indexOf(kept)).toBeLessThan(
       held.log.findIndex((line) => line.includes("were let go unsent when it ended")),
@@ -7117,7 +7099,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
   it("tells once of every version from the one kept, where a second update came before the first was told: A to C, and not A to B and B to C", async ({
     setup,
   }) => {
-    // Updated from 0.4.8 to 0.5.0: owed, handed over, and never taken, since the product ended.
+    // Updated from 0.4.8 to 0.5.0: owed, handed over, and never taken, since the agent was stopped.
     let installed = "0.5.0";
     const b = setup({
       changelog: read().changelog,
@@ -7128,7 +7110,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     const session = await sessionOf(b.product);
     await until("the message", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain("was updated, from 0.4.8 to 0.5.0.");
-    session.emit({ type: "ended", how: "crashed" });
+    b.console.signal({ kind: "stop" });
     await until("the end of the session", () => b.console.ended.length === 1);
     // Then updated again, to 0.5.1, before any message carried it again.
     installed = "0.5.1";

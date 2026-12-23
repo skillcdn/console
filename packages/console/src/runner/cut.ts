@@ -1,0 +1,177 @@
+// Work that was cut (ADR-0321, docs/specs/runner/a-sessions-life.md): an agent was at work when
+// its machine, its runner or its product went away. What is kept of it on disk, how often it is
+// gone on with, and the words of it: to the agent, and on a session's record. The runner does
+// the rest.
+
+/**
+ * What the agent is at work with, in the runner's state file from before a turn is begun until
+ * nothing is at work any more. A power cut writes nothing, so that it stands there when a runner
+ * starts is all the proof there is that the agent was cut.
+ */
+export interface AtWork {
+  /** Since when the agent is at work without a pause. */
+  readonly since: number;
+  /** When the runner last wrote that it is: with the heartbeats, so that a cut is dated within one. */
+  readonly seen: number;
+  /** The session it is at work in. */
+  readonly session: string;
+  /** Whether a turn is under way; where none is, sub-agents are at work in the background. */
+  readonly turn: boolean;
+  /** The numbers of the signals the turn was begun with, or was handed since. */
+  readonly signals: readonly number[];
+  /** The last tool call of the agent's own in the turn, on one line, bounded and its secrets out. */
+  readonly call?: string | undefined;
+  /** How the runner ended that ended with the agent at work: left out by one that had no time to say. */
+  readonly ended?: "stopped" | "updated" | "changed" | undefined;
+}
+
+/**
+ * What cut it, as far as it is known: the machine started again, `booted`; the runner ended, by
+ * a word from outside, for an update or for its `runner.json`, or `lost`, with nothing that says
+ * why; or the product's process ended, `detail` saying how.
+ */
+export const CUT_BY = ["machine", "stopped", "updated", "changed", "lost", "product"] as const;
+export type CutBy = (typeof CUT_BY)[number];
+
+/** Work that was cut and that the agent is not done with since. */
+export interface Cut {
+  /** Since when the agent had been at work, and when it was cut, or when the runner last knew it to be at work. */
+  readonly since: number;
+  readonly at: number;
+  readonly by: CutBy;
+  readonly booted?: number | undefined;
+  readonly detail?: string | undefined;
+  /** As `AtWork` has them; the signals of the cuts before it in a row among them. */
+  readonly turn: boolean;
+  readonly signals: readonly number[];
+  readonly call?: string | undefined;
+  /** How many times in a row the agent was cut: counted anew once nothing is at work any more. */
+  readonly times: number;
+  /** Before when the runner does not bring the agent back by itself: from the second in a row on. */
+  readonly until?: number | undefined;
+  /** The session that was cut, until its record says so. */
+  readonly session?: string | undefined;
+}
+
+/**
+ * How many times in a row the runner goes on with cut work by itself: at once, and after the
+ * first and the second cool-down. What brings the machine or the product down each time would
+ * bring it down for ever.
+ */
+export const MAX_GOES_ON = 3;
+
+/** How many signals the words name by their numbers before they count the rest. */
+const MAX_NAMED = 40;
+
+type Moment = (iso: string) => string;
+
+const ordinal = (count: number): string =>
+  `${count}${count === 2 ? "nd" : count === 3 ? "rd" : "th"}`;
+
+/** What cut it, as a clause. */
+function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment): string {
+  switch (cut.by) {
+    case "machine":
+      return `the machine started again${cut.booted === undefined ? "" : ` at ${moment(new Date(cut.booted).toISOString())}`}`;
+    case "stopped":
+      return "the runner was ended from outside";
+    case "updated":
+      return "the runner ended for an update of its command";
+    case "changed":
+      return "the runner ended for a runner.json that changed";
+    case "product":
+      return `the product's process ended ${cut.detail ?? "by itself"}`;
+    default:
+      return "the runner ended, and nothing says why";
+  }
+}
+
+/** When it was cut: to the moment where the runner saw it, and about when where it was gone by then. */
+const whenOf = (cut: Pick<Cut, "by" | "at">, moment: Moment): string =>
+  `${cut.by === "machine" || cut.by === "lost" ? "about" : "at"} ${moment(new Date(cut.at).toISOString())}`;
+
+/**
+ * What the agent is told where the runner goes on with work that was cut, ahead of what reached
+ * it meanwhile and without a header: when it was cut and why, what is gone, what to look at
+ * before it goes on, and what it had been handed. The last tool call is named as something to
+ * read, behind `>`: a turn that ends its own runner or its own machine is cut by what it ran.
+ */
+export function cutWords(
+  cut: Cut,
+  options: {
+    readonly moment: Moment;
+    /** How many signals follow in the message. */
+    readonly follow: number;
+    /** The numbers of those the turn had been handed that are named and do not follow. */
+    readonly named: readonly number[];
+    /** Whether what the turn had been handed is among what follows. */
+    readonly again: boolean;
+    /** Whether the conversation goes on: one that does not holds nothing of what the agent was at. */
+    readonly resumed: boolean;
+  },
+): string {
+  const { moment, named } = options;
+  const lines = [
+    `${cut.turn ? "Your turn was cut" : "Your turn was over, and the sub-agents at work in your background were cut"} ${whenOf(cut, moment)}: ${causeOf(cut, moment)}. You had been at work since ${moment(new Date(cut.since).toISOString())}. Every command and every sub-agent you had running is gone. The runner brings you back.`,
+  ];
+  if (cut.times > 1) {
+    lines.push(
+      `It is the ${ordinal(cut.times)} cut in a row${cut.times > MAX_GOES_ON ? ", after which the runner waits for a message" : ""}: where what you do may be why, do it another way.`,
+    );
+  }
+  lines.push(
+    `The last ${cut.call === undefined ? "command run" : "thing you ran"} may be what cut it: look whether it has done its work before you run it again.`,
+  );
+  if (cut.call !== undefined) {
+    lines.push(`> ${cut.call}`);
+  }
+  lines.push(
+    "Look first at what may be half done, a commit, a push, a file, a message you sent, and then go on with what you were doing. Where it was done, nothing is asked of you.",
+  );
+  if (!options.resumed) {
+    lines.push(
+      "This conversation holds nothing of the one before: what you were doing is in your desk, from its AGENTS.md on, and on the board (console work).",
+    );
+  }
+  if (named.length > 0) {
+    const rest = named.length - MAX_NAMED;
+    lines.push(
+      `What the turn had been handed stands above in this conversation and is not said again: ${named
+        .slice(0, MAX_NAMED)
+        .map((number) => `#${number}`)
+        .join(
+          ", ",
+        )}${rest > 0 ? ` and ${rest} more` : ""} (console agent signals me --json reads them).`,
+    );
+  }
+  lines.push(
+    options.follow === 0
+      ? "Nothing reached you meanwhile."
+      : options.again
+        ? "What the turn had been handed and what reached you meanwhile follow, in the order they came."
+        : "What reached you meanwhile follows, in the order it came.",
+  );
+  return lines.join("\n");
+}
+
+/**
+ * What the record of the session that was cut says of it: when and why, and, from the second in a
+ * row on, what the runner does. That the agent is back is on the record of the session after.
+ */
+export function cutLine(
+  cut: Pick<Cut, "at" | "by" | "booted" | "detail" | "times" | "until">,
+  moment: Moment,
+): string {
+  const row = `It is the ${ordinal(cut.times)} cut in a row: the runner`;
+  const next =
+    cut.times > MAX_GOES_ON
+      ? ` ${row} no longer brings the agent back by itself.`
+      : cut.until === undefined
+        ? ""
+        : ` ${row} waits until ${moment(new Date(cut.until).toISOString())} before it brings the agent back.`;
+  return `The agent was cut at work, ${whenOf(cut, moment)}: ${causeOf(cut, moment)}.${next}`;
+}
+
+/** What the record of the session after it says: that the runner began it, for what was cut when and why. */
+export const cutBackLine = (cut: Cut, moment: Moment): string =>
+  `The runner brought the agent back, which was cut at work ${whenOf(cut, moment)}: ${causeOf(cut, moment)}.`;

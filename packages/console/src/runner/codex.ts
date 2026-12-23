@@ -1302,6 +1302,7 @@ function sessionOf(
           // What it wrote of a sign-in counts before the conversation opened alone: after, a
           // turn says so itself, and a line written long before is no reason for this end.
           reason: ready ? "crashed" : SIGN_IN.test(errors) ? "sign_in" : "start",
+          ...(ready ? { exit: { code: exit.code, signal: exit.signal } } : {}),
         },
       );
     }

@@ -2504,6 +2504,7 @@ export const en = {
           start: "its product did not start",
           crashed: "its product crashed",
           usage_limit: "its product's usage limit is reached",
+          cut_again: "its work was cut each time it was brought back",
           no_heartbeat: "its runner is not heard from",
         },
         /** The reason `usage_limit` where its product said which window the limit stands in, by the name the usage shows (ADR-0232): "its product's usage limit is reached (5 hours)". */

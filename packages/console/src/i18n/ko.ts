@@ -2346,6 +2346,7 @@ export const ko: Messages = {
           start: "제품이 시작되지 않았습니다",
           crashed: "제품이 비정상 종료했습니다",
           usage_limit: "제품의 사용량 한도에 닿았습니다",
+          cut_again: "이어 줄 때마다 하던 일이 끊겼습니다",
           no_heartbeat: "러너가 응답하지 않습니다",
         },
         usageLimitIn: (window: string) => `제품의 사용량 한도에 닿았습니다 (${window})`,

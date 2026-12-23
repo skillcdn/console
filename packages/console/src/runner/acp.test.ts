@@ -1932,7 +1932,12 @@ describe("the acp driver", () => {
         kind: "error",
         text: "The product's process ended with code 1.\npanic: out of memory",
       },
-      { type: "cannot_go_on", state: "failed", reason: "crashed" },
+      {
+        type: "cannot_go_on",
+        state: "failed",
+        reason: "crashed",
+        exit: { code: 1, signal: null },
+      },
       { type: "ended", how: "crashed" },
     ]);
 

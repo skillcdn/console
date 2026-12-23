@@ -1100,10 +1100,12 @@ function sessionOf(
           ? notStarted(exit.error, command)
           : `The product's process ended${exit.signal === null ? ` with code ${exit.code}` : ` on ${exit.signal}`}.${shown.length === 0 ? "" : `\n${shown}`}`;
       yield { type: "event", kind: "error", text };
+      const reason = SIGN_IN.test(said) ? "sign_in" : state.began ? "crashed" : "start";
       yield {
         type: "cannot_go_on",
         state: "failed",
-        reason: SIGN_IN.test(said) ? "sign_in" : state.began ? "crashed" : "start",
+        reason,
+        ...(reason === "crashed" ? { exit: { code: exit.code, signal: exit.signal } } : {}),
       };
     }
     yield { type: "ended", how: clean ? "exited" : "crashed" };

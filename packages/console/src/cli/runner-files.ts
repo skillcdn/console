@@ -1,5 +1,6 @@
 import { parseVersion } from "../compat.js";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
+import { type AtWork, CUT_BY, type Cut, type CutBy } from "../runner/cut.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
 import { hasForbiddenCodePoint } from "../text.js";
 
@@ -25,6 +26,99 @@ const productLineOf = (value: unknown): string | undefined =>
 /** How long a moment the state holds may be, and the longest lead a runner says a sign-in's end at, in days. */
 const MAX_INSTANT_LENGTH = 40;
 const MAX_SIGN_IN_LEAD = 366;
+
+/**
+ * A moment in milliseconds since the epoch, or nothing for anything else: a number past what a
+ * date holds would fail the runner at every start, where it says the moment in words.
+ */
+const momentOf = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value < 1e14
+    ? value
+    : undefined;
+
+/** A signal's numbers, no more than a runner writes down. */
+const numbersOf = (value: unknown): number[] =>
+  Array.isArray(value)
+    ? value.filter((number): number is number => momentOf(number) !== undefined).slice(-50)
+    : [];
+
+/** How long the line that names a tool call may be, and how the product's process ended (ADR-0321). */
+const MAX_CALL_LENGTH = 200;
+const MAX_DETAIL_LENGTH = 60;
+
+const wordsOf = (value: unknown, most: number): string | undefined =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= most &&
+  !/[\r\n]/.test(value) &&
+  !hasForbiddenCodePoint(value)
+    ? value
+    : undefined;
+
+/** What an agent at work and one that was cut have in common, as the state writes it. */
+function workOf(json: Readonly<Record<string, unknown>>) {
+  const session =
+    typeof json.session === "string" && /^[0-9a-f-]{1,64}$/i.test(json.session)
+      ? json.session
+      : undefined;
+  const call = wordsOf(json.call, MAX_CALL_LENGTH);
+  return {
+    since: momentOf(json.since),
+    session,
+    rest: {
+      turn: json.turn !== false,
+      signals: numbersOf(json.signals),
+      ...(call === undefined ? {} : { call }),
+    },
+  };
+}
+
+const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : undefined;
+
+/** What the agent was at work with when the state was written (ADR-0321); nothing where it does not read. */
+function atWorkOf(value: unknown): AtWork | undefined {
+  const json = recordOf(value);
+  if (json === undefined) {
+    return undefined;
+  }
+  const { since, session, rest } = workOf(json);
+  const seen = momentOf(json.seen);
+  const ended = (["stopped", "updated", "changed"] as const).find((how) => how === json.ended);
+  return since === undefined || seen === undefined || session === undefined
+    ? undefined
+    : { since, seen, session, ...rest, ...(ended === undefined ? {} : { ended }) };
+}
+
+/** The work that was cut and not done with (ADR-0321); nothing where it does not read. */
+function cutOf(value: unknown): Cut | undefined {
+  const json = recordOf(value);
+  if (json === undefined) {
+    return undefined;
+  }
+  const { since, session, rest } = workOf(json);
+  const at = momentOf(json.at);
+  const by = CUT_BY.find((one): one is CutBy => one === json.by);
+  const times = momentOf(json.times);
+  const booted = momentOf(json.booted);
+  const until = momentOf(json.until);
+  const detail = wordsOf(json.detail, MAX_DETAIL_LENGTH);
+  return since === undefined || at === undefined || by === undefined || times === undefined
+    ? undefined
+    : {
+        since,
+        at,
+        by,
+        times,
+        ...rest,
+        ...(booted === undefined ? {} : { booted }),
+        ...(until === undefined ? {} : { until }),
+        ...(detail === undefined ? {} : { detail }),
+        ...(session === undefined ? {} : { session }),
+      };
+}
 
 /** What the runner keeps between its own restarts, as its file says it; nothing for a file that does not read. */
 export function runnerStateOf(text: string | undefined): RunnerState | undefined {
@@ -63,14 +157,8 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   if (typeof delivered !== "number" || !Number.isSafeInteger(delivered) || delivered < 0) {
     return undefined;
   }
-  /**
-   * A moment in milliseconds since the epoch, or nothing for anything else: a number past what
-   * a date holds would fail the runner at every start, where it says the moment in words.
-   */
-  const momentOf = (value: unknown): number | undefined =>
-    typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value < 1e14
-      ? value
-      : undefined;
+  const atWork = atWorkOf("atWork" in json ? json.atWork : undefined);
+  const cut = cutOf("cut" in json ? json.cut : undefined);
   const since =
     typeof limited === "object" && limited !== null && "since" in limited
       ? momentOf(limited.since)
@@ -132,6 +220,10 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // The version up to which the agent was told what an update asks of an account (ADR-0187):
     // a version as the package spells one, or nothing, as a file of before has it.
     ...(typeof version === "string" && parseVersion(version) !== undefined ? { version } : {}),
+    // What the agent was at work with as the state was written, and the work that was cut and
+    // that it is not done with (ADR-0321).
+    ...(atWork === undefined ? {} : { atWork }),
+    ...(cut === undefined ? {} : { cut }),
     // The product as a runner kept it current (ADR-0206): the version it last started as, when
     // the agent was last told, the version of the command that told it, and the version it was
     // last asked of to tell whom it reports to, each left out where it reads as none.

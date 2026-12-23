@@ -23,6 +23,7 @@ import {
   type as osType,
   release,
   totalmem,
+  uptime,
   userInfo,
 } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -88,6 +89,11 @@ export interface RunnerHost {
    * no machine.
    */
   readonly load?: (() => Promise<LoadLook>) | undefined;
+  /**
+   * When the machine started, in milliseconds since the epoch, by its own clock (ADR-0321). Left
+   * out by a host that touches no machine.
+   */
+  readonly booted?: (() => number) | undefined;
   /** A file under the desk, as text; nothing where there is none. */
   readText(path: string): Promise<string | undefined>;
   /** Writes a file under the desk for its owner alone, its folders made on the way: a text, or bytes as they are. */
@@ -275,6 +281,8 @@ export function createRunnerHost(
           () => false,
         ),
     },
+    // Read again at every start of a runner: the clock may have been set since.
+    booted: () => Math.round(Date.now() - uptime() * 1000),
     load: createLoadLook({
       platform: process.platform,
       uid,
@@ -351,7 +359,8 @@ export function createRunnerHost(
       // under a name of its own, so that two writes at once never share one.
       const beside = `${full}.${randomBytes(6).toString("hex")}.tmp`;
       try {
-        await writeFile(beside, text, { mode: 0o600, flag: "wx" });
+        // On the disk before it has the name: a power cut leaves the file there was or this one.
+        await writeFile(beside, text, { mode: 0o600, flag: "wx", flush: true });
         await takeName(beside, full);
       } catch (error) {
         await rm(beside, { force: true }).catch(() => undefined);

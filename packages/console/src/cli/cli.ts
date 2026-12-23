@@ -6195,6 +6195,7 @@ const runner: Command = async (args, io) => {
       // runner whose own version is not known has no stretch of versions to read it for.
       changelog: io.version === undefined ? undefined : io.changelog,
       now: io.now,
+      booted: host.booted,
       random: host.random,
       time: (iso) => clock.format(new Date(iso)),
       // What a wake source shows of the agent at its messenger is in the workspace's language (ADR-0170).

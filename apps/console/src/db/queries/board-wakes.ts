@@ -890,7 +890,10 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   const reason = (AGENT_STATE_REASONS as readonly string[]).includes(event.data.detail ?? "")
     ? event.data.detail
     : undefined;
-  const detail = limited || reason === undefined ? "" : ` (${reason})`;
+  // Its work was cut each time its runner brought it back (ADR-0321): what that means and what
+  // its manager can do about it stand in no word of the list.
+  const cut = state === "failed" && reason === "cut_again";
+  const detail = limited || cut || reason === undefined ? "" : ` (${reason})`;
   const sentence = (inWindow: string | undefined): string => {
     const stands =
       state === "running"
@@ -901,7 +904,9 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
             ? "was refused"
             : limited
               ? `${limitOf(inWindow)}; its runner brings it back by itself`
-              : state;
+              : cut
+                ? "was cut in the middle of its work each time its runner brought it back, by the end of its machine, its runner or its product. Its runner no longer brings it back by itself, and tries a message of yours at once"
+                : state;
     return `The agent account ${called}, which reports to you, ${stands}${detail}. See how it stands: console agent ${account.handle ?? login}`;
   };
   const members = await membersToTell(database, event.workspaceId, concerned.ids());

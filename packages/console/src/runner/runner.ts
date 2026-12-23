@@ -31,6 +31,15 @@ import {
   updateWordsOf,
 } from "./changelog.js";
 import { type RunnerConfig, STATUS_AFTER } from "./config.js";
+import {
+  type AtWork,
+  type Cut,
+  type CutBy,
+  cutBackLine,
+  cutLine,
+  cutWords,
+  MAX_GOES_ON,
+} from "./cut.js";
 import { createJobs, type JobsKept } from "./jobs.js";
 import {
   type LastingSeen,
@@ -103,7 +112,8 @@ import {
 // what the product does, and says every thirty seconds that it is there. It restarts nothing by
 // itself: an agent that cannot go on waits, and a supervisor's signal is what is tried next,
 // but for an agent its product's usage limit stopped, which the runner brings back by itself
-// when the limit resets (ADR-0150).
+// when the limit resets (ADR-0150), and one that was cut at work by the end of its machine, its
+// runner or its product, which it brings back once it is up (ADR-0321).
 // The one thing it ends for by itself is an update of the command it runs from (ADR-0101): when
 // no turn is under way, for the service that keeps it to start it again with the new one.
 //
@@ -346,6 +356,14 @@ export interface RunnerState {
    * by its number and when it started: a process is said once, whichever runner said it.
    */
   readonly lasting?: readonly string[] | undefined;
+  /**
+   * What the agent is at work with, for as long as it is (ADR-0321): written before a turn is
+   * begun, so that it stands here where the machine, the runner or the product went away
+   * meanwhile, and a runner started after knows that the agent was cut.
+   */
+  readonly atWork?: AtWork | undefined;
+  /** The work that was cut and that the agent is not done with since, with how many times in a row (ADR-0321). */
+  readonly cut?: Cut | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -419,6 +437,11 @@ export interface RunnerOptions {
       >)
     | undefined;
   readonly now: () => number;
+  /**
+   * When the machine started, in milliseconds since the epoch: what says that a runner before
+   * this one ended with its machine (ADR-0321). Left out, that is said of none.
+   */
+  readonly booted?: (() => number | undefined) | undefined;
   readonly random: () => number;
   /** A moment as a header says it: the hour and the minute in the workspace's zone. */
   readonly time: (iso: string) => string;
@@ -670,8 +693,12 @@ interface OpenSession {
    * has them said whole again, and not named.
    */
   readonly summarized: Set<number>;
-  /** Whether the agent was handed word that it is back from a usage limit, and has not answered since. */
+  /** Whether the agent was handed word that it is back, from a usage limit or after it was cut, and has not answered since. */
   returning: boolean;
+  /** How the product's process ended, where its driver knows nothing more of why (ADR-0321): its last event follows. */
+  exit?: { readonly code: number | null; readonly signal: string | null } | undefined;
+  /** Whether the driver said that the agent cannot go on, and no turn was begun since: an end after it is explained. */
+  cannot: boolean;
   /** How many sub-agents are at work in its background, as the driver said last (ADR-0162). */
   background: number;
   /**
@@ -733,7 +760,7 @@ type Message =
       /** For an agent that cannot go on: how many of the last messages the product took the agent had not answered. */
       readonly unread?: number | undefined;
     }
-  /** The agent answered again, after it was handed word that it is back from a usage limit. */
+  /** The agent answered again, after it was handed word that it is back. */
   | { readonly t: "answered"; readonly session: OpenSession }
   | { readonly t: "deliver" }
   | { readonly t: "flush" }
@@ -1011,6 +1038,19 @@ export function createRunner(options: RunnerOptions): Runner {
         readonly tried: Set<number>;
       }
     | undefined;
+  /**
+   * What the agent is at work with, while it is (ADR-0321). And the work that was cut and that
+   * the agent is not done with since, with how far the word of it is: owed to the agent, handed
+   * to it, or read, once the agent said or did something after.
+   */
+  let atWork: AtWork | undefined;
+  let cut: Cut | undefined;
+  let cutWord: "owed" | "handed" | "read" = "owed";
+  /**
+   * The number of the last signal there was when the console first answered this runner, and
+   * until when the stream is waited for to bring the signals up to it (ADR-0321).
+   */
+  let sentMeanwhile: { readonly number: number; readonly until: number } | undefined;
   /** What the agent was told of each window of its product's allowance: the mark it had reached, and when that window resets. */
   let usageTold = new Map<string, ToldOfUsage>();
   /** What the product last said of each window of its allowance, which the console is told with the heartbeat (ADR-0156). */
@@ -1159,8 +1199,6 @@ export function createRunner(options: RunnerOptions): Runner {
    * among them.
    */
   const shownAs: NonNullable<RunnerConfig["status"]> = config.status ?? {};
-  /** Since when the agent is at work without a pause: a turn under way, or something that goes on in its session with none. */
-  let atWorkSince: number | undefined;
   /**
    * What each wake source raised that the stream has not brought back yet: when it was raised,
    * and its number once the console took it. A message that reached the runner is on its way
@@ -1193,7 +1231,23 @@ export function createRunner(options: RunnerOptions): Runner {
       .sort((one, other) => one - other)
       .slice(0, MAX_KEPT);
 
-  const persist = async (): Promise<void> => {
+  /**
+   * Writes the state down, one write at a time: whoever asks waits for a write that began after
+   * it asked, so that what stands in the file is never older than what was asked for last.
+   */
+  let saving: Promise<void> = Promise.resolve();
+  let toSave: Promise<void> | undefined;
+  const persist = (): Promise<void> => {
+    if (toSave === undefined) {
+      saving = saving.then(() => {
+        toSave = undefined;
+        return save();
+      });
+      toSave = saving;
+    }
+    return toSave;
+  };
+  const save = async (): Promise<void> => {
     const kept = keptOf();
     keptSaved = kept.join(",");
     try {
@@ -1224,6 +1278,8 @@ export function createRunner(options: RunnerOptions): Runner {
           ? {}
           : { signIn: signInKept }),
         ...(lastingTold.length === 0 ? {} : { lasting: lastingTold }),
+        ...(atWork === undefined ? {} : { atWork }),
+        ...(cut === undefined ? {} : { cut }),
       });
     } catch {
       log("the runner's state could not be written; it goes on from the console's record");
@@ -1846,6 +1902,195 @@ export function createRunner(options: RunnerOptions): Runner {
     target.background > 0 || target.own || options.now() < target.reportBy;
 
   /**
+   * Whether the agent is at work in a session (ADR-0321): a turn is under way, or something goes
+   * on with none. Not where a usage limit stopped it: the product takes no request, a sub-agent's
+   * neither, and the limit has a way back of its own (ADR-0150).
+   */
+  const working = (target: OpenSession | undefined): target is OpenSession =>
+    target !== undefined &&
+    (target.turn || goesOn(target)) &&
+    !(limited !== undefined && !limited.handed);
+
+  /**
+   * Writes down that the agent is at work, before the product is started for a message, and
+   * before a message is handed to one that runs (ADR-0321): what stands in the state file when
+   * the machine loses its power.
+   */
+  const begins = async (id: string, signals: readonly RestSignal[]): Promise<void> => {
+    const now = options.now();
+    atWork = {
+      since: atWork?.since ?? now,
+      seen: now,
+      session: id,
+      turn: true,
+      signals: [...(atWork?.signals ?? []), ...signals.map((signal) => signal.number)].slice(
+        -MAX_KEPT,
+      ),
+      ...(atWork?.call === undefined ? {} : { call: atWork.call }),
+    };
+    await persist();
+  };
+
+  /**
+   * Holds what is written down of the agent's work to how it is (ADR-0321): looked at after
+   * whatever the runner did. Taken away once nothing is at work any more, and with it the count
+   * of the cuts in a row, since the agent is done with what was cut; written again with the
+   * heartbeats while it stands, so that a cut is dated.
+   */
+  const markWork = async (): Promise<void> => {
+    if (!working(session)) {
+      if (atWork === undefined && (cut === undefined || cutWord === "owed")) {
+        return;
+      }
+      atWork = undefined;
+      if (cutWord !== "owed") {
+        cut = undefined;
+        cutWord = "owed";
+      }
+      await persist();
+      return;
+    }
+    const now = options.now();
+    const turn = session.turn || session.own;
+    if (
+      atWork?.session === session.id &&
+      atWork.turn === turn &&
+      now - atWork.seen < timing.heartbeatMs
+    ) {
+      return;
+    }
+    atWork = {
+      since: atWork?.since ?? now,
+      seen: now,
+      session: session.id,
+      turn,
+      // What a turn that is over was handed is answered.
+      signals: turn ? (atWork?.signals ?? []) : [],
+      ...(turn && atWork?.call !== undefined ? { call: atWork.call } : {}),
+    };
+    await persist();
+  };
+
+  /**
+   * Whether what the product took is in the conversation the agent goes on in (ADR-0321): there
+   * it is named to an agent that was cut, and where it is not, or the driver does not vouch for
+   * it (`can.holdsTaken`), it is said whole again.
+   */
+  const holdsHanded = (): boolean =>
+    driver.can.resume && driver.can.holdsTaken === true && conversation !== undefined;
+
+  /** Whether the agent was cut and was not told yet, and whether the runner brings it back for it by itself (ADR-0321). */
+  const owesCut = (): boolean => cut !== undefined && cutWord === "owed";
+  const goesBack = (): boolean => owesCut() && (cut?.times ?? 0) <= MAX_GOES_ON;
+
+  /**
+   * Whether the stream brought what was sent while the runner was away (ADR-0321): a stop or a
+   * reset among it is taken before anything is gone on with, and the rest goes in one message
+   * with it. Waited for no longer than a moment once the console answered, and until it does.
+   */
+  const caughtUp = (): boolean =>
+    sentMeanwhile !== undefined &&
+    (handled >= sentMeanwhile.number || options.now() >= sentMeanwhile.until);
+
+  /**
+   * Notes that the agent was cut (ADR-0321): how many times in a row, and from the second on
+   * until when the runner waits before it goes on. Kept before anything is handed over again.
+   */
+  const cutShort = (
+    mark: AtWork,
+    by: CutBy,
+    more: { readonly at: number; readonly booted?: number; readonly detail?: string },
+  ): Cut => {
+    const times = (cut?.times ?? 0) + 1;
+    const noted: Cut = {
+      since: mark.since,
+      by,
+      ...more,
+      turn: mark.turn,
+      signals: [...new Set([...(cut?.signals ?? []), ...mark.signals])].slice(-MAX_KEPT),
+      ...(mark.call === undefined ? {} : { call: mark.call }),
+      times,
+      ...(times === 1 ? {} : { until: cooled({ tries: times - 2, until: 0 }).until }),
+      session: mark.session,
+    };
+    cut = noted;
+    cutWord = "owed";
+    atWork = undefined;
+    return noted;
+  };
+
+  /**
+   * Has the runner go on with what was cut (ADR-0321): a few seconds after, in which a machine
+   * that goes down ends the runner too and the cut is counted once; from the second in a row on
+   * after the cool-down; and past the last it goes on with, no more by itself.
+   */
+  const goOn = (): void => {
+    if (cut === undefined) {
+      return;
+    }
+    const now = options.now();
+    if (cut.until !== undefined && cut.until > now && (waits?.until ?? 0) < cut.until) {
+      waits = { tries: cut.times - 1, until: cut.until };
+    }
+    if (goesBack() || pending.length > 0) {
+      scheduleDeliver(waits?.until ?? now + timing.reconnectMs);
+    }
+  };
+
+  /** Lets go of what was cut (ADR-0321): a supervisor or the account itself decided otherwise meanwhile. */
+  const letCutGo = (why: string): void => {
+    if (cut === undefined) {
+      return;
+    }
+    if (owesCut()) {
+      log(`the agent was cut at work, and is not brought back for it: ${why}`);
+      if (waits !== undefined && waits.until === cut.until) {
+        waits = undefined;
+      }
+    }
+    cut = undefined;
+    cutWord = "owed";
+  };
+
+  /**
+   * Says on the record of the session that was cut that it was (ADR-0321), where the runner of
+   * then had no time to: the session is open still at the console, and is ended with the line.
+   * Said once the console answers, and before the next session takes that one over.
+   */
+  const noteCut = async (): Promise<void> => {
+    const about = cut?.session;
+    if (cut === undefined || about === undefined) {
+      return;
+    }
+    try {
+      const before = await client.agentSession("me", about, abort.signal);
+      if (before.endedAt === null) {
+        await client.sendTranscript(about, {
+          events: [
+            {
+              n: before.events + 1,
+              kind: "status",
+              at: new Date(options.now()).toISOString(),
+              // A stop that stands leaves nothing to say of what the runner does next.
+              text: cutLine(held ? { ...cut, times: 1, until: undefined } : cut, moment),
+              data: { cut: cut.by, times: cut.times },
+            },
+          ],
+        });
+        await client.endAgentSession(about, { how: "crashed" });
+      }
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status === 0) {
+        return;
+      }
+      log(`the record of session ${about} does not say that it was cut (${codeOf(error)})`);
+    }
+    const { session: _said, ...rest } = cut;
+    cut = rest;
+    await persist();
+  };
+
+  /**
    * Whether an ending is held still for what goes on in the session (ADR-0162): for as long as
    * the runner waits for it, counted from when it first held an ending so, and said on the
    * record once where sub-agents are what it waits for, and once more where it waited in vain.
@@ -1899,6 +2144,13 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const calling = (target: OpenSession, event: Extract<DriverEvent, { type: "event" }>): void => {
     const id = typeof event.data?.id === "string" ? event.data.id : undefined;
+    // A turn that ends its own runner or its own machine is cut by what it ran last: written
+    // down as the call begins, its secrets out before it is cut to a line (ADR-0321).
+    if (event.kind === "tool_call" && atWork?.session === target.id) {
+      const tool = typeof event.data?.tool === "string" ? event.data.tool : "a tool";
+      atWork = { ...atWork, call: oneLine(redact(`${tool}: ${event.text}`)) };
+      void persist();
+    }
     if (event.kind === "tool_call" && id !== undefined) {
       target.calls.add(id);
       if (
@@ -1939,8 +2191,12 @@ export function createRunner(options: RunnerOptions): Runner {
           target.reportBy = options.now() + timing.reportMs;
         } else if (event.type === "turn_started") {
           target.own = true;
+          target.cannot = false;
+          // Written down as every turn is (ADR-0321).
+          push({ t: "shown" });
         } else if (event.type === "cannot_go_on") {
-          target.own = false;
+          // A turn the product began is under way still where its process alone ended.
+          target.own &&= event.exit !== undefined;
           target.calls.clear();
           // Counted here, in the order the product wrote: the queue is behind what is read.
           push({ t: "driver", session: target, event, unread: target.unread });
@@ -2027,6 +2283,7 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       return undefined;
     }
+    await begins(created.id, pending);
     const started: OpenSession = {
       id: created.id,
       mark: makeMark(options.random),
@@ -2055,6 +2312,7 @@ export function createRunner(options: RunnerOptions): Runner {
       unread: 0,
       summarized: new Set(),
       returning: false,
+      cannot: false,
       background: 0,
       own: false,
       reportBy: 0,
@@ -2103,6 +2361,10 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     session = undefined;
+    if (!stopped) {
+      // Ended by the runner that lives on: nothing is left at work that it was cut from (ADR-0321).
+      atWork = undefined;
+    }
     if (!already) {
       await target.driver.stop().catch(() => undefined);
     }
@@ -2274,6 +2536,7 @@ export function createRunner(options: RunnerOptions): Runner {
     !renew &&
     ownReset === undefined &&
     limited === undefined &&
+    cut === undefined &&
     (waits === undefined || (wakeOwed && options.now() >= waits.until)) &&
     !pending.some((signal) => !signalWaits(signal)) &&
     deliverAt === undefined &&
@@ -2342,6 +2605,11 @@ export function createRunner(options: RunnerOptions): Runner {
       scheduleDeliver(rereadBy);
       return;
     }
+    // One that was cut is brought back so too (ADR-0321), once what was sent meanwhile is here.
+    if (owesCut() && !caughtUp()) {
+      scheduleDeliver();
+      return;
+    }
     // What waits begins no turn (ADR-0214): it is held until something that wakes goes with
     // it, a word of the runner's own among that, or a supervisor's act has the agent read what
     // it was sent. A turn under way takes it as any signal, where the product takes a message
@@ -2356,6 +2624,7 @@ export function createRunner(options: RunnerOptions): Runner {
       !joins &&
       !carries &&
       !back &&
+      !goesBack() &&
       !(woken && wakes())
     ) {
       return;
@@ -2382,20 +2651,24 @@ export function createRunner(options: RunnerOptions): Runner {
         ((config.conversation === "daily" && signal.key === "day") ||
           (config.conversation !== "continuous" && signal.key === "week")),
     );
-    // An agent that is back from a usage limit goes on in the conversation it was stopped in:
-    // what it was doing is there, and the day after begins the next one.
+    // An agent that is back from a usage limit, or after it was cut, goes on in the conversation
+    // it was stopped in: what it was doing is there, and the day after begins the next one.
     // Not with sub-agents at work in its background either (ADR-0162): the conversation they
     // report to goes on, as it does under a turn.
     if (
       anew &&
       session?.turn !== true &&
       (session === undefined || !goesOn(session)) &&
-      limited === undefined
+      limited === undefined &&
+      !owesCut()
     ) {
       await end("restarted");
       letGo();
     }
-    const target = session ?? (await begin());
+    // Whether the message goes into a conversation that holds what the agent was at.
+    const resumed = session !== undefined || (driver.can.resume && conversation !== undefined);
+    const open = session;
+    const target = open ?? (await begin());
     if (target === undefined) {
       // Tried again when the cool-down ends, or when a supervisor says something: a wake of
       // the runner's own too, which nothing pending brings back.
@@ -2500,6 +2773,9 @@ export function createRunner(options: RunnerOptions): Runner {
     // said in the turn that follows anyway and in none of its own. The stretch is looked for
     // here too: a timer that counts no time the machine sleeps in fires a while after it woke.
     const returned = back ? limited : undefined;
+    // That it was cut is said alone where both are owed (ADR-0321): the agent did nothing since,
+    // so that nothing the limit stopped is left to say.
+    const gone = owesCut() ? cut : undefined;
     look();
     const told = slept;
     // What an update asks of the account (ADR-0187), until the product took a message that
@@ -2511,6 +2787,7 @@ export function createRunner(options: RunnerOptions): Runner {
     // (ADR-0214) is in the message and began nothing.
     const unsent =
       returned === undefined &&
+      gone === undefined &&
       !batch.some((signal) => !signalWaits(signal)) &&
       !(batch.length > 0 && (joins || carries));
     // To keep its product current (ADR-0206), and of a newer command (ADR-0204), until the
@@ -2564,7 +2841,26 @@ export function createRunner(options: RunnerOptions): Runner {
     const lasted = lastingOwed();
     const text = [
       intro,
-      returned === undefined
+      gone === undefined
+        ? undefined
+        : runnerSays(
+            target.mark,
+            cutWords(gone, {
+              moment,
+              follow: batch.length,
+              // What follows is not named, nor what is kept for a later message.
+              named: holdsHanded()
+                ? gone.signals.filter(
+                    (number) =>
+                      !reread.has(number) &&
+                      ![...batch, ...pending].some((signal) => signal.number === number),
+                  )
+                : [],
+              again: batch.some((signal) => gone.signals.includes(signal.number)),
+              resumed,
+            }),
+          ),
+      returned === undefined || gone !== undefined
         ? undefined
         : runnerSays(
             target.mark,
@@ -2588,6 +2884,10 @@ export function createRunner(options: RunnerOptions): Runner {
     ]
       .filter((part) => part !== undefined)
       .join("\n\n");
+    if (open !== undefined) {
+      await begins(open.id, batch);
+      open.cannot = false;
+    }
     try {
       await target.driver.send({ text, images, priority });
     } catch (error) {
@@ -2666,6 +2966,17 @@ export function createRunner(options: RunnerOptions): Runner {
       returned.handed = true;
       returned.taken = false;
       target.returning = true;
+    }
+    if (gone !== undefined) {
+      cutWord = "handed";
+      target.returning = true;
+      record(target, "status", cutBackLine(gone, moment), {
+        cut: "back",
+        times: gone.times,
+        kept: batch.length,
+      });
+      log(`the agent is brought back to what was cut, with ${batch.length} kept for it`);
+    } else if (returned !== undefined) {
       record(
         target,
         "status",
@@ -3050,6 +3361,7 @@ export function createRunner(options: RunnerOptions): Runner {
         signal.by?.id === options.account
       ) {
         ownReset = signal;
+        letCutGo("it had reset itself");
         return;
       }
       if (!pending.some((kept) => kept.number === signal.number)) {
@@ -3069,6 +3381,7 @@ export function createRunner(options: RunnerOptions): Runner {
     switch (signal.kind) {
       case "stop": {
         held = true;
+        letCutGo("a supervisor stopped it");
         if (session !== undefined) {
           // What the product had not taken is on the record before the stop that leaves it
           // unread; what a product that had not started was handed waits for the restart.
@@ -3111,6 +3424,9 @@ export function createRunner(options: RunnerOptions): Runner {
           // for the first.
           const earlier = ownReset;
           ownReset = signal;
+          if (owesCut()) {
+            letCutGo("it had reset itself");
+          }
           if (earlier !== undefined && session !== undefined) {
             record(
               session,
@@ -3127,6 +3443,7 @@ export function createRunner(options: RunnerOptions): Runner {
         waits = undefined;
         // A supervisor starts it now, whatever a limit said: the product says so again where it still stands.
         limited = undefined;
+        letCutGo(`a supervisor ${signal.kind === "reset" ? "reset" : "restarted"} it`);
         await end(signal.kind === "reset" ? "reset" : "restarted");
         if (signal.kind === "reset") {
           letGo();
@@ -3194,6 +3511,9 @@ export function createRunner(options: RunnerOptions): Runner {
             }
           } else if (session !== undefined && stops) {
             await stopTurn(session);
+          } else if (goesBack()) {
+            // The turn it was to stop is the one that was cut: nothing of it is gone on with.
+            letCutGo("a supervisor interrupted it");
           }
           await account(signal);
           return;
@@ -3258,6 +3578,10 @@ export function createRunner(options: RunnerOptions): Runner {
     target.taken = [];
     target.sent = [];
     target.returning = false;
+    // Handed word that it was cut, and stopped before it read that: owed still (ADR-0321).
+    if (cutWord === "handed") {
+      cutWord = "owed";
+    }
     const again = [...unanswered, ...untaken].filter(
       (signal, index, all) =>
         all.findIndex((one) => one.number === signal.number) === index &&
@@ -3312,15 +3636,23 @@ export function createRunner(options: RunnerOptions): Runner {
     scheduleDeliver(waits.until);
   };
 
-  /** The agent answered again after a usage limit: it is back, and stands as running. */
+  /** The agent answered again after a usage limit, or after it was cut (ADR-0321): it is back, and stands as running. */
   const onAnswered = async (target: OpenSession): Promise<void> => {
-    if (target !== session || limited === undefined) {
+    const back = cutWord === "handed" ? cut : undefined;
+    if (target !== session || (limited === undefined && back === undefined)) {
       return;
     }
-    limited = undefined;
-    waits = undefined;
-    await persist();
-    log("the agent is back from its usage limit");
+    if (back !== undefined) {
+      cutWord = "read";
+    }
+    if (limited !== undefined || waits?.until === back?.until) {
+      waits = undefined;
+    }
+    if (limited !== undefined) {
+      limited = undefined;
+      await persist();
+      log("the agent is back from its usage limit");
+    }
     setState("running", "resumed");
     // What stayed kept while a supervisor's signal was tried is the agent's now.
     if (pending.length > 0) {
@@ -3382,6 +3714,7 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     await end("reset");
     letGo();
+    letCutGo("it had reset itself");
     // Where a supervisor reset the agent meanwhile, the first message says so: the account's
     // words are read under their own header all the same.
     resetBy ??= {
@@ -3644,8 +3977,15 @@ export function createRunner(options: RunnerOptions): Runner {
         return;
       }
       case "cannot_go_on": {
+        // The product's process ended with the agent at work, and nothing says more of why: what
+        // it was at is gone on with, once the end is heard (ADR-0321).
+        if (event.exit !== undefined && working(target)) {
+          target.exit = event.exit;
+          return;
+        }
         // Reported, and nothing restarted: a supervisor's signal is tried at once, the rest after the cool-down.
         target.turn = false;
+        target.cannot = true;
         if (event.reason === "usage_limit") {
           await limitReached(target, event.until, unread);
           return;
@@ -3694,6 +4034,10 @@ export function createRunner(options: RunnerOptions): Runner {
           target.handed = [];
           // What was let go is on the record as that, and is delivered: it is sent no more.
           await count(gone);
+          // Nor did it take the word that the agent was cut (ADR-0321).
+          if (cutWord === "handed") {
+            cutWord = "owed";
+          }
         }
         target.sent = [];
         waits = cooled(waits);
@@ -3703,12 +4047,16 @@ export function createRunner(options: RunnerOptions): Runner {
           versionMayBeWhy(target);
           await changeMayBeWhy(target);
         }
-        if (pending.length > 0) {
+        if (pending.length > 0 || goesBack()) {
           scheduleDeliver(waits.until);
         }
         return;
       }
       case "ended": {
+        if (limited === undefined && !target.cannot && working(target)) {
+          await productGone(target, event.how);
+          return;
+        }
         // A product that ended before it took the word that it is back took nothing of what
         // that word was handed with: it is kept, and handed over again with the word, as what
         // a limit kept from being read is. Left to the session's end, it would be written as
@@ -3746,13 +4094,63 @@ export function createRunner(options: RunnerOptions): Runner {
           scheduleDeliver(waits.until);
           return;
         }
-        if (pending.length > 0 && waits === undefined) {
+        if ((pending.length > 0 || goesBack()) && waits === undefined) {
           scheduleDeliver();
         }
         return;
       }
       default:
     }
+  };
+
+  /**
+   * The product's process ended with the agent at work, and no word of it or of its driver says
+   * why (ADR-0321): the agent was cut, as it is by the end of the runner or the machine, and is
+   * brought back the same way. What the product had not taken is handed over again, and what it
+   * had is in the conversation, or is handed over again where that does not go on.
+   */
+  const productGone = async (target: OpenSession, how: "exited" | "crashed"): Promise<void> => {
+    const now = options.now();
+    const taken = holdsHanded() ? [] : target.taken.flat();
+    await leave(target, "next");
+    pending = [...pending, ...taken].sort((one, other) => one.number - other.number);
+    const { exit } = target;
+    const { session: _said, ...noted } = cutShort(
+      {
+        since: now,
+        seen: now,
+        signals: target.sent.map((signal) => signal.number),
+        ...atWork,
+        session: target.id,
+        turn: target.turn || target.own,
+      },
+      "product",
+      {
+        at: now,
+        ...(exit === undefined
+          ? {}
+          : {
+              detail:
+                exit.signal === null ? `with code ${exit.code}` : `on ${oneLine(exit.signal, 40)}`,
+            }),
+      },
+    );
+    // Said here, on the record of the session itself.
+    cut = noted;
+    record(target, "status", cutLine(noted, moment), { cut: noted.by, times: noted.times });
+    log(
+      `the product ended with the agent at work (${noted.detail ?? how}): ${noted.times} in a row`,
+    );
+    if (how === "crashed") {
+      versionMayBeWhy(target);
+      await changeMayBeWhy(target);
+    }
+    await persist();
+    await end(how, true);
+    if (!goesBack()) {
+      setState("failed", "cut_again");
+    }
+    goOn();
   };
 
   /** The product as the console is told of it: its version as the product said it last, where that is a line the console takes. */
@@ -3946,6 +4344,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * behind it. Whether it was said.
    */
   const sayToAgent = async (target: OpenSession, words: string): Promise<boolean> => {
+    await begins(target.id, []);
+    target.cannot = false;
     try {
       await target.driver.send({
         text: `[console ${target.mark} · runner]\n${words}`,
@@ -4053,9 +4453,9 @@ export function createRunner(options: RunnerOptions): Runner {
         : { state: "limited", until: limited.until };
     }
     if (
-      atWorkSince !== undefined &&
+      atWork !== undefined &&
       shownAs !== false &&
-      now - atWorkSince >= (shownAs.after ?? STATUS_AFTER) * 1000
+      now - atWork.since >= (shownAs.after ?? STATUS_AFTER) * 1000
     ) {
       return { state: "working" };
     }
@@ -4108,8 +4508,6 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     const now = options.now();
-    const active = session !== undefined && (session.turn || goesOn(session));
-    atWorkSince = active ? (atWorkSince ?? now) : undefined;
     for (const [name, one] of shows) {
       const status = statusFor(name, now);
       const word = `${status.state} ${status.state === "limited" ? (status.until ?? "") : ""}`;
@@ -4200,11 +4598,14 @@ export function createRunner(options: RunnerOptions): Runner {
       tooOldSaid = false;
       refused = false;
       sayOver("heartbeat", "the console takes the heartbeat again");
+      sentMeanwhile ??= { number: answer.latest, until: options.now() + timing.reconnectMs };
+      await noteCut();
       // A stop that stands at the console and that this runner did not see: it was sent before
       // the runner started. One still on its way down the stream is acted on when it arrives,
       // with its words.
       if (answer.state === "stopped" && !held && answer.latest <= handled) {
         held = true;
+        letCutGo("a supervisor stopped it");
         await end("stopped");
         stands = { state: "stopped", reason: "stop", at: options.now() };
       }
@@ -4822,7 +5223,44 @@ export function createRunner(options: RunnerOptions): Runner {
           `the product's usage limit stopped the agent before this runner started: tried again at ${new Date(waits.until).toISOString()}`,
         );
       }
-      if ((kept?.began ?? 0) > began) {
+      // The agent was at work when the runner before this one ended (ADR-0321), whatever ended
+      // it; or it was cut before that, and not brought back yet.
+      cut = kept?.cut;
+      if (kept?.atWork !== undefined || cut !== undefined) {
+        const now = options.now();
+        const booted = options.booted?.();
+        const last = Math.min(kept?.atWork?.seen ?? cut?.at ?? now, now);
+        const withMachine = booted !== undefined && booted > last && booted <= now;
+        if (kept?.atWork !== undefined) {
+          cutShort(
+            kept.atWork,
+            withMachine ? "machine" : (kept.atWork.ended ?? "lost"),
+            withMachine ? { at: last, booted } : { at: last },
+          );
+        } else if (cut !== undefined && cut.until === undefined && withMachine) {
+          // Cut by the end of a product that its machine ended, a moment before the runner.
+          cut = { ...cut, by: "machine", booted };
+        }
+        if (cut?.until !== undefined) {
+          cut = { ...cut, until: Math.min(cut.until, now + timing.maxCoolDownMs) };
+        }
+        if (cut !== undefined && !holdsHanded()) {
+          // Nothing says that the next conversation holds what the turn was handed: taken from
+          // the stream once more.
+          for (const number of cut.signals) {
+            reread.add(number);
+          }
+        }
+        if (!goesBack()) {
+          limited = undefined;
+          waits = undefined;
+          stands = { state: "failed", reason: "cut_again", at: last };
+        }
+        log(
+          `the agent was cut at work, ${cut?.times ?? 1} in a row: ${goesBack() ? (cut?.until === undefined || cut.until <= now ? "it is brought back" : `it is brought back at ${new Date(cut.until).toISOString()}`) : "it is no longer brought back by itself"}`,
+        );
+      }
+      if ((kept?.began ?? 0) > began || kept?.atWork !== undefined) {
         // Kept as it is taken, once everything else the file said is in place again.
         await persist();
       }
@@ -4868,6 +5306,12 @@ export function createRunner(options: RunnerOptions): Runner {
           held = true;
           stands = { state: "stopped", reason: "stop", at: options.now() };
         }
+        sentMeanwhile = { number: first.latest, until: options.now() + timing.reconnectMs };
+        await noteCut();
+        if (held) {
+          letCutGo("a supervisor stopped it");
+          await persist();
+        }
       } catch (error) {
         log(`the console did not take the first heartbeat (${codeOf(error)}); the runner goes on`);
       }
@@ -4881,6 +5325,7 @@ export function createRunner(options: RunnerOptions): Runner {
       rereadBy = options.now() + timing.reconnectMs;
       handled = delivered;
       said = `${stands.state} ${stands.reason} `;
+      goOn();
       if (waits !== undefined) {
         scheduleDeliver(waits.until);
       }
@@ -5045,6 +5490,7 @@ export function createRunner(options: RunnerOptions): Runner {
           } catch (error) {
             log(`the runner could not do what it was about to (${codeOf(error)}); it goes on`);
           }
+          await markWork();
           // Whatever was done may have changed how the agent stands to whoever waits for it,
           // and so does the time that passed: looked at once a second at the least.
           showStatus();
@@ -5062,6 +5508,16 @@ export function createRunner(options: RunnerOptions): Runner {
         // What the wake sources showed of the agent is taken back while its session ends
         // (ADR-0170): a runner that is gone shows nothing.
         const shown = showLast();
+        // The agent at work when the runner ends is cut, and the runner started after brings it
+        // back (ADR-0321): what is written down of its work stands, with how the runner ended.
+        await markWork();
+        if (atWork !== undefined && session !== undefined) {
+          const at = options.now();
+          atWork = { ...atWork, seen: at, ended: how };
+          record(session, "status", cutLine({ at, by: how, times: 1 }, moment), { cut: how });
+          log("the runner ends with the agent at work: the runner started after brings it back");
+          await persist();
+        }
         // A session ended for an update goes on, in the runner started after, as one a
         // supervisor restarted does: with the same conversation.
         await end(how === "stopped" ? "exited" : "restarted");

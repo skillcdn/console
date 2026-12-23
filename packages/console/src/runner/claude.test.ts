@@ -1720,7 +1720,12 @@ describe("the claude driver", () => {
         kind: "error",
         text: "The product's process ended on SIGSEGV.\na stack trace",
       },
-      { type: "cannot_go_on", state: "failed", reason: "crashed" },
+      {
+        type: "cannot_go_on",
+        state: "failed",
+        reason: "crashed",
+        exit: { code: null, signal: "SIGSEGV" },
+      },
       { type: "ended", how: "crashed" },
     ]);
 

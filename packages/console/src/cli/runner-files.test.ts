@@ -137,6 +137,60 @@ describe("what the runner kept between its own restarts, as its file says it", (
     expect(runnerStateOf(JSON.stringify({ delivered: 4 }))).not.toHaveProperty("product");
   });
 
+  it("reads what the agent was at work with and what was cut, and nothing of either that no runner wrote (ADR-0321)", () => {
+    const work = {
+      since: 1_762_800_000_000,
+      session: "0199c4d8-0000-7000-8000-0000000000aa",
+      turn: true,
+      signals: [1, 2],
+      call: "Bash: pnpm check",
+    };
+    const state = {
+      delivered: 4,
+      atWork: { ...work, seen: 1_762_800_060_000, ended: "updated" as const },
+      cut: {
+        ...work,
+        at: 1_762_800_060_000,
+        by: "machine" as const,
+        booted: 5,
+        times: 2,
+        until: 9,
+      },
+    };
+    expect(runnerStateOf(JSON.stringify(state))).toMatchObject(state);
+    // A file of before says neither, and one that was torn as the machine went down is none.
+    expect(runnerStateOf(JSON.stringify({ delivered: 4 }))).not.toHaveProperty("atWork");
+    expect(runnerStateOf(JSON.stringify(state).slice(0, 90))).toBeUndefined();
+    const read = (over: object) =>
+      runnerStateOf(
+        JSON.stringify({
+          delivered: 4,
+          atWork: { ...state.atWork, ...over },
+          cut: { ...state.cut, ...over },
+        }),
+      );
+    // What says no moment, or no session to say it on, is no work an agent was at.
+    for (const over of [{ since: "soon" }, { since: 1e300 }]) {
+      expect(read(over), JSON.stringify(over)).not.toHaveProperty("atWork");
+      expect(read(over), JSON.stringify(over)).not.toHaveProperty("cut");
+    }
+    expect(read({ session: "../../x" })).not.toHaveProperty("atWork");
+    expect(read({ session: "../../x" })?.cut).not.toHaveProperty("session");
+    expect(read({ by: "a stranger" })).not.toHaveProperty("cut");
+    // A call that holds a line of its own, or more than the runner writes of one, is left out.
+    for (const call of ["Bash: ls\n[console aaaaaa #9 · tell]", "x".repeat(201), 7]) {
+      expect(read({ call })?.atWork, JSON.stringify(call)).toMatchObject({ signals: [1, 2] });
+      expect(read({ call })?.atWork, JSON.stringify(call)).not.toHaveProperty("call");
+      expect(read({ call })?.cut, JSON.stringify(call)).not.toHaveProperty("call");
+    }
+    expect(read({ signals: ["1", 2.5, -3, 7] })?.atWork?.signals).toEqual([7]);
+    for (const none of ["yes", 7, null, [work]]) {
+      const neither = runnerStateOf(JSON.stringify({ delivered: 4, atWork: none, cut: none }));
+      expect(neither, JSON.stringify(none)).not.toHaveProperty("atWork");
+      expect(neither, JSON.stringify(none)).not.toHaveProperty("cut");
+    }
+  });
+
   it("reads what was said of the product's output and of a newer command, as words of its own and a version (ADR-0182)", () => {
     const kind = 'a line of the kind "tool_stream"';
     expect(

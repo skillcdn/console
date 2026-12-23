@@ -1114,6 +1114,7 @@ function sessionOf(
       const errors = child.errors().trim();
       // Its end, cut after the secrets are out, so that none stands at the cut.
       const shown = errorsShown(errors, options.cutEnd ?? plainCutEnd);
+      const reason = SIGN_IN.test(errors) ? "sign_in" : began ? "crashed" : "start";
       emit(
         {
           type: "event",
@@ -1126,7 +1127,8 @@ function sessionOf(
         {
           type: "cannot_go_on",
           state: "failed",
-          reason: SIGN_IN.test(errors) ? "sign_in" : began ? "crashed" : "start",
+          reason,
+          ...(reason === "crashed" ? { exit: { code: exit.code, signal: exit.signal } } : {}),
         },
       );
     }

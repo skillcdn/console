@@ -1,0 +1,466 @@
+import { describe, expect } from "vitest";
+import type { RestSignal } from "../schemas.js";
+import { WITHHELD } from "./redact.js";
+import type { RunnerState } from "./runner.js";
+import {
+  type FakeConsole,
+  heldClock,
+  it,
+  type Made,
+  MIRA,
+  type Over,
+  STARTED,
+  sessionOf,
+  sleep,
+  TOKEN,
+  until,
+} from "./testing/runner.js";
+import type { DriverEvent } from "./types.js";
+
+// An agent that is cut at work, by the end of its machine, of its runner or of its product, is
+// brought back by the runner (ADR-0321). A runner that vanished is one the test starts another
+// from the state of, as it stood on the disk: it said nothing, and its console heard nothing.
+
+const CRASHED: DriverEvent[] = [
+  { type: "event", kind: "error", text: "The product's process ended with code 137." },
+  {
+    type: "cannot_go_on",
+    state: "failed",
+    reason: "crashed",
+    exit: { code: 137, signal: null },
+  },
+  { type: "ended", how: "crashed" },
+];
+const SESSION = "0199c4d8-0000-7000-8000-0000000000aa";
+const SINCE = Date.UTC(2026, 10, 10, 4, 40, 10);
+const SEEN = Date.UTC(2026, 10, 10, 5, 2, 30);
+/** What stands on the disk of a machine that lost its power with the agent at a turn. */
+const AT_WORK: RunnerState = {
+  delivered: 2,
+  conversation: "c-1",
+  driver: "claude",
+  atWork: { since: SINCE, seen: SEEN, session: SESSION, turn: true, signals: [1, 2] },
+};
+/** A console that sent two signals before, which were delivered, and since then what a test says. */
+const meanwhile =
+  (...signals: Partial<RestSignal>[]) =>
+  (console: FakeConsole): void => {
+    console.says.delivered = 2;
+    for (const signal of [{ text: "First." }, { text: "Second." }, ...signals]) {
+      console.signal(signal);
+    }
+  };
+/** The runner started after another, from what that one left on the disk. */
+const after = (one: Made): RunnerState | undefined => one.saved.at(-1);
+/** An agent at a turn it was sent one signal for, which it took. */
+async function atWork(made: Made, index = 1) {
+  if (index === 1) {
+    made.console.signal({ text: "Build it." });
+  }
+  const session = await sessionOf(made.product, index);
+  await until("the message", () => session.sent.length === 1);
+  session.emit(...STARTED, { type: "taken" });
+  await until("the signal to be counted", () => made.saved.at(-1)?.delivered === 1);
+  return session;
+}
+/** Nothing is begun: given the time in which a runner that brought its agent back would have. */
+async function staysAtRest(made: Made): Promise<void> {
+  await until("the first heartbeat", () => made.console.beats.length > 1);
+  await sleep(120);
+  expect(made.product.sessions).toHaveLength(0);
+}
+
+describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
+  it("is known by what stands on the disk from before its turn is begun until it is over", async ({
+    setup,
+  }) => {
+    const before: (RunnerState["atWork"] | undefined)[] = [];
+    const made: Made = setup({
+      driver: { onStart: () => before.push(made.saved.at(-1)?.atWork) },
+    });
+    const session = await atWork(made);
+    expect(before).toEqual([expect.objectContaining({ turn: true, signals: [1] })]);
+    // What joins the turn stands there too, and the time it was last seen moves on.
+    made.console.signal({ text: "And test it." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(after(made)?.atWork).toMatchObject({ turn: true, signals: [1, 2] });
+    const { since, seen } = after(made)?.atWork ?? { since: 0, seen: 0 };
+    await until("a later look", () => (after(made)?.atWork?.seen ?? 0) > seen);
+    expect(after(made)?.atWork?.since).toBe(since);
+    session.emit({ type: "taken" }, { type: "turn_completed" });
+    await until("the turn to be over", () => after(made)?.atWork === undefined);
+    // Ended at rest, and begun again: nothing is gone on with.
+    made.runner.stop();
+    await made.done;
+    await staysAtRest(setup({ state: after(made) }));
+  });
+
+  it("is brought back by the runner started after its machine lost its power, with what was sent meanwhile in the one message", async ({
+    setup,
+  }) => {
+    const made = setup({
+      state: AT_WORK,
+      booted: () => SEEN + 35_000,
+      before: meanwhile({ kind: "wake", source: "board", key: "#12", text: "Task 12 is yours." }),
+    });
+    const session = await sessionOf(made.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.options.resume).toBe("c-1");
+    expect(session.sent[0]?.text.split("\n\n")[1]).toBe(
+      [
+        "[console ssssss · runner]",
+        "Your turn was cut about 2026-11-10T05:02:30.000Z: the machine started again at 2026-11-10T05:03:05.000Z. You had been at work since 2026-11-10T04:40:10.000Z. Every command and every sub-agent you had running is gone. The runner brings you back.",
+        "The last command run may be what cut it: look whether it has done its work before you run it again.",
+        "Look first at what may be half done, a commit, a push, a file, a message you sent, and then go on with what you were doing. Where it was done, nothing is asked of you.",
+        "What the turn had been handed stands above in this conversation and is not said again: #1, #2 (console agent signals me --json reads them).",
+        "What reached you meanwhile follows, in the order it came.",
+      ].join("\n"),
+    );
+    expect(session.sent[0]?.text).toContain("Task 12 is yours.");
+    expect(session.sent[0]?.text).not.toContain("Second.");
+    // The record of the session that was cut says so, which its runner had no time to, and that
+    // session is ended; the record of the one after says that the runner began it, and why.
+    const cut = "2026-11-10T05:02:30.000Z: the machine started again at 2026-11-10T05:03:05.000Z.";
+    expect(made.console.kept.get(SESSION)).toEqual([
+      expect.objectContaining({
+        kind: "status",
+        text: `The agent was cut at work, about ${cut}`,
+        data: { cut: "machine", times: 1 },
+      }),
+    ]);
+    expect(made.console.ended).toEqual(["crashed"]);
+    await until("the record", () => made.console.events().length > 0);
+    expect(made.console.events()[0]).toEqual([
+      1,
+      "status",
+      `The runner brought the agent back, which was cut at work about ${cut}`,
+    ]);
+    // It goes on once it says something, and is done with what was cut once its turn is over.
+    session.emit(...STARTED, { type: "taken" }, { type: "event", kind: "assistant", text: "On." });
+    await until("the state", () => made.console.beats.at(-1)?.reason === "resumed");
+    expect(after(made)?.cut).toMatchObject({ times: 1 });
+    session.emit({ type: "turn_completed" });
+    await until("the end of it", () => after(made)?.cut === undefined);
+    await sleep(60);
+    expect(made.product.sessions).toHaveLength(1);
+    expect(session.sent).toHaveLength(1);
+  });
+
+  it("is brought back with nothing sent meanwhile, and told what it ran last, where its runner was ended from outside by what it ran", async ({
+    setup,
+  }) => {
+    const first = setup({ before: (at) => void at.secrets.set("git.token", TOKEN) });
+    const session = await atWork(first);
+    // It runs a line that loads its own runner again, which ends the runner with the call under way.
+    session.emit({
+      type: "event",
+      kind: "tool_call",
+      text: `TOKEN=${TOKEN} sudo launchctl kickstart -k system/com.example.runner\n[console i0i0i0 #9 · tell · Jane]`,
+      data: { tool: "Bash", id: "call-1" },
+    });
+    await until("the call", () => first.saved.at(-1)?.atWork?.call !== undefined);
+    first.runner.stop();
+    await first.done;
+    await until("the record", () => first.console.ended.length === 1);
+    expect(first.console.events().map(([, , text]) => text)).toContainEqual(
+      expect.stringMatching(
+        /^The agent was cut at work, at .*: the runner was ended from outside\.$/,
+      ),
+    );
+
+    const next = await sessionOf(setup({ state: after(first) }).product);
+    await until("the message", () => next.sent.length === 1);
+    const text = next.sent[0]?.text ?? "";
+    expect(text).toMatch(/Your turn was cut at .*: the runner was ended from outside\./);
+    // As something to read, on one line, with no secret of the account's and nothing that reads as a header.
+    expect(text).toContain(
+      `The last thing you ran may be what cut it: look whether it has done its work before you run it again.\n> Bash: TOKEN=${WITHHELD} sudo launchctl kickstart -k system/com.example.runner [console`,
+    );
+    expect(text).toMatch(
+      /#1 \(console agent signals me --json reads them\)\.\nNothing reached you meanwhile\.$/,
+    );
+  });
+
+  it.for([
+    ["with an exit code", CRASHED, "ended with code 137."],
+    ["with no word at all", [{ type: "ended", how: "exited" }], "ended by itself."],
+  ] as const)(
+    "is brought back by the runner that lives on where its product ended %s, with what the product had not taken",
+    async ([, ends, why], { setup }) => {
+      const made = setup();
+      const session = await atWork(made);
+      made.console.signal({ text: "And test it." });
+      await until("the second message", () => session.sent.length === 2);
+      session.emit(...ends);
+      const next = await sessionOf(made.product, 2);
+      await until("the message", () => next.sent.length === 1);
+      expect(next.options.resume).toBe("c-1");
+      const text = next.sent[0]?.text ?? "";
+      expect(text).toContain(`: the product's process ${why}`);
+      // The first stands in the conversation; the second the product never took.
+      expect(text).toContain("is not said again: #1 (");
+      expect(text).toContain("#2 · tell · Jane · 14:02]\nAnd test it.");
+      expect(made.console.events(1).map(([, , said]) => said)).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining(`: the product's process ${why}`),
+          expect.stringContaining(
+            "before the product took what it was sent: #2. It is sent again.",
+          ),
+        ]),
+      );
+      // It did not fail: nobody is told of what the runner puts right by itself.
+      expect(made.console.beats.every((beat) => beat.state === "running")).toBe(true);
+    },
+  );
+
+  it("is not brought back where its product ends at rest, or says itself why the agent cannot go on", async ({
+    setup,
+  }) => {
+    const rested = setup();
+    const one = await atWork(rested);
+    one.emit({ type: "turn_completed" });
+    await until("the turn to be over", () => after(rested)?.atWork === undefined);
+    one.emit(...CRASHED);
+    await until("the state", () => rested.console.beats.at(-1)?.reason === "crashed");
+
+    const refused = setup();
+    const other = await atWork(refused);
+    other.emit(
+      { type: "cannot_go_on", state: "refused", reason: "model_refused" },
+      { type: "ended", how: "crashed" },
+    );
+    await until("the end", () => refused.console.ended.length === 1);
+    await sleep(100);
+    for (const made of [rested, refused]) {
+      expect(made.product.sessions).toHaveLength(1);
+      expect(after(made)?.cut).toBeUndefined();
+    }
+  });
+
+  it("is at work while its sub-agents are, its own turn over, and until the last of them ended", async ({
+    setup,
+  }) => {
+    const made = setup({ reportMs: 30 });
+    const session = await atWork(made);
+    session.emit({ type: "background", agents: 2 }, { type: "turn_completed" });
+    await until("the turn to be over", () => after(made)?.atWork?.turn === false);
+    const next = await sessionOf(setup({ state: after(made) }).product);
+    await until("the message", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain(
+      "Your turn was over, and the sub-agents at work in your background were cut about ",
+    );
+    expect(next.sent[0]?.text).not.toContain("had been handed");
+    session.emit({ type: "background", agents: 0 });
+    await until("rest", () => after(made)?.atWork === undefined);
+  });
+
+  it.for([
+    ["a stop", { kind: "stop" }],
+    ["a restart", { kind: "restart" }],
+    ["a reset", { kind: "reset" }],
+    ["an interruption with no words", { kind: "interrupt" }],
+  ] as const)(
+    "is not woken where a supervisor sent %s meanwhile",
+    async ([, signal], { setup }) => {
+      const made = setup({ state: AT_WORK, before: meanwhile(signal) });
+      await staysAtRest(made);
+      expect(after(made)).not.toHaveProperty("atWork");
+      expect(after(made)).not.toHaveProperty("cut");
+      // The record of the session that was cut says that it was all the same.
+      expect(made.console.kept.get(SESSION)).toHaveLength(1);
+    },
+  );
+
+  it("is not woken where the console says that it stands stopped, and begins anew where it had reset itself", async ({
+    setup,
+  }) => {
+    await staysAtRest(
+      setup({
+        state: AT_WORK,
+        before: (at) => {
+          meanwhile()(at);
+          at.says.state = "stopped";
+        },
+      }),
+    );
+    const made = setup({
+      state: { ...AT_WORK, delivered: 3, kept: [3] },
+      account: MIRA.id,
+      before: (at) => {
+        meanwhile({ kind: "reset", by: MIRA, text: "Begin with task 7." })(at);
+        at.says.delivered = 3;
+      },
+    });
+    const session = await sessionOf(made.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.options.resume).toBeUndefined();
+    expect(session.sent[0]?.text).toContain("Begin with task 7.");
+    expect(session.sent[0]?.text).not.toContain("was cut");
+  });
+
+  it("is gone on with at once, then after a cool-down and one twice as long, across runners, and then no more by itself", async ({
+    setup,
+  }) => {
+    const time = heldClock();
+    const start = time.hold(SEEN + 60_000);
+    const MINUTE = 60_000;
+    const over: Over = { now: time.now, coolDownMs: 15 * MINUTE, maxCoolDownMs: 240 * MINUTE };
+    let state: RunnerState | undefined = AT_WORK;
+    // Each is brought back, and cut again before it said a word: by the end of its runner, and
+    // once by the end of its product under the runner that lives on.
+    for (const [times, wait] of [
+      [1, 0],
+      [2, 15 * MINUTE],
+      [3, 30 * MINUTE],
+    ] as const) {
+      const now = time.hold();
+      const made = setup({ ...over, state, before: meanwhile() });
+      if (wait > 0) {
+        await until("the count", () => after(made)?.cut?.times === times);
+        expect(after(made)?.cut?.until).toBe(now + wait);
+        await staysAtRest(made);
+        expect(made.console.beats.at(-1)?.state).toBe("running");
+        time.hold(now + wait);
+      }
+      const session = await sessionOf(made.product);
+      await until("the message", () => session.sent.length === 1);
+      expect(
+        session.sent[0]?.text.includes(`It is the ${times === 2 ? "2nd" : "3rd"} cut in a row`),
+      ).toBe(times > 1);
+      state = after(made);
+      expect(state?.cut?.times).toBe(times);
+      if (times === 3) {
+        session.emit(...STARTED, { type: "taken" }, ...CRASHED);
+        await until("the count", () => after(made)?.cut?.times === 4);
+        // Whoever the account reports to is told: it stands as failed, for a reason of its own.
+        await until("the state", () => made.console.beats.at(-1)?.reason === "cut_again");
+        expect(made.console.beats.at(-1)?.state).toBe("failed");
+        state = after(made);
+      }
+    }
+    expect(time.hold()).toBe(start + 45 * MINUTE);
+
+    // So it is under the runner started after: nothing by itself, what arrives by itself after
+    // the cool-down, and a supervisor's word at once.
+    const last = setup({ ...over, state, before: meanwhile() });
+    await staysAtRest(last);
+    expect(last.console.beats[0]).toMatchObject({ state: "failed", reason: "cut_again" });
+    last.console.signal({ kind: "wake", source: "board", key: "#12", text: "Task 12 is yours." });
+    await sleep(80);
+    expect(last.product.sessions).toHaveLength(0);
+    last.console.signal({ text: "Try it in two steps." });
+    const session = await sessionOf(last.product);
+    await until("the message", () => session.sent.length === 1);
+    for (const words of [
+      "It is the 4th cut in a row, after which the runner waits for a message: where what you do may be why, do it another way.",
+      "Task 12 is yours.",
+      "Try it in two steps.",
+    ]) {
+      expect(session.sent[0]?.text).toContain(words);
+    }
+    // A turn that completes ends the count.
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await until("the state", () => last.console.beats.at(-1)?.reason === "completed");
+    expect(after(last)?.cut).toBeUndefined();
+  });
+
+  it.for([
+    ["does not go on", { resume: false }],
+    ["is not vouched for", { holdsTaken: false }],
+  ] as const)(
+    "is said again whole what its turn had been handed where the conversation %s",
+    async ([, driver], { setup }) => {
+      const texts: string[] = [];
+      // After its runner's end, from the stream once more; and under one that lives on.
+      const next = await sessionOf(setup({ driver, state: AT_WORK, before: meanwhile() }).product);
+      await until("the message", () => next.sent.length === 1);
+      texts.push(next.sent[0]?.text ?? "");
+      expect(texts[0]).toContain("Second.");
+      const made = setup({ driver });
+      (await atWork(made)).emit(...CRASHED);
+      const other = await sessionOf(made.product, 2);
+      await until("the message", () => other.sent.length === 1);
+      texts.push(other.sent[0]?.text ?? "");
+      expect(texts[1]).toContain("Build it.");
+      for (const text of texts) {
+        expect(text).toContain(
+          "What the turn had been handed and what reached you meanwhile follow",
+        );
+        expect(text).not.toContain("is not said again");
+        expect(text.includes("This conversation holds nothing of the one before")).toBe(
+          "resume" in driver,
+        );
+      }
+    },
+  );
+
+  it("waits for its usage limit where it was cut as well, and is told then that it was cut alone", async ({
+    setup,
+  }) => {
+    const time = heldClock();
+    const now = time.hold(SEEN + 60_000);
+    const made = setup({
+      now: time.now,
+      state: { ...AT_WORK, limited: { since: SINCE, until: now + 3_600_000 } },
+      before: meanwhile(),
+    });
+    await staysAtRest(made);
+    expect(made.console.beats.at(-1)).toMatchObject({ state: "failed", reason: "usage_limit" });
+    time.hold(now + 3_600_100);
+    const session = await sessionOf(made.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("Your turn was cut about ");
+    expect(session.sent[0]?.text).not.toContain("usage limit");
+    // The limit stops it again before it read that: the word is owed still, and said at the reset.
+    session.emit(...STARTED, {
+      type: "cannot_go_on",
+      state: "failed",
+      reason: "usage_limit",
+      until: now + 7_200_000,
+    });
+    await until("the limit", () => after(made)?.limited?.until === now + 7_200_000);
+    expect(after(made)).toMatchObject({ cut: { times: 1 } });
+    expect(after(made)).not.toHaveProperty("atWork");
+    time.hold(now + 7_200_100);
+    await until("the message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain("Your turn was cut about ");
+  });
+
+  it("is told it after the product did not start with the word of it, once the cool-down is over", async ({
+    setup,
+  }) => {
+    const made = setup({ state: AT_WORK, before: meanwhile() });
+    const session = await sessionOf(made.product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(
+      { type: "cannot_go_on", state: "failed", reason: "sign_in" },
+      { type: "ended", how: "crashed" },
+    );
+    const next = await sessionOf(made.product, 2);
+    await until("the message", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain("Your turn was cut about ");
+    expect(after(made)?.cut?.times).toBe(1);
+  });
+
+  it("is brought back after an update of the command only where the runner waited for its sub-agents in vain", async ({
+    setup,
+  }) => {
+    for (const vain of [false, true]) {
+      let installed = "0.5.0";
+      const made = setup({
+        installed: async () => installed,
+        ...(vain ? { subagentsMs: 40 } : { reportMs: 20 }),
+      });
+      const session = await atWork(made);
+      session.emit({ type: "background", agents: vain ? 1 : 0 }, { type: "turn_completed" });
+      installed = "0.5.1";
+      expect(await made.done).toBe("updated");
+      expect(after(made)?.atWork?.ended).toBe(vain ? "updated" : undefined);
+      if (vain) {
+        const next = await sessionOf(setup({ state: after(made) }).product);
+        await until("the message", () => next.sent.length === 1);
+        expect(next.sent[0]?.text).toContain("the runner ended for an update of its command.");
+      }
+    }
+  });
+});

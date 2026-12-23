@@ -78,13 +78,16 @@ export type DriverEvent =
   /**
    * The agent cannot go on: the model refused, or the product failed; with why, in the
    * heartbeat's words. For a usage limit (`usage_limit`), `until` is when the product says the
-   * limit resets, where it says: the runner brings the agent back then by itself.
+   * limit resets, where it says: the runner brings the agent back then by itself. `exit` is how
+   * the product's process ended, where that is all there is to say of why (ADR-0321): `ended`
+   * follows, and an agent that was at work is brought back for it.
    */
   | {
       readonly type: "cannot_go_on";
       readonly state: "refused" | "failed";
       readonly reason: AgentStateReason;
       readonly until?: number | undefined;
+      readonly exit?: { readonly code: number | null; readonly signal: string | null } | undefined;
     }
   /**
    * How much of what the product's subscription allows is used, as the product said it: a

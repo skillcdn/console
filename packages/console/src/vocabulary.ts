@@ -178,8 +178,9 @@ export type SignInEnd = (typeof SIGN_IN_ENDS)[number];
  * Why an agent account stands as it does (ADR-0085), one of a short list and never what was
  * said: the runner's word for what it reports, `stop` for a supervisor's, `no_heartbeat` for an
  * account the console has not heard from. `usage_limit` is the product's subscription used up
- * until a window of it resets (ADR-0150): the one the runner brings the agent back from by
- * itself.
+ * until a window of it resets (ADR-0150), which the runner brings the agent back from by
+ * itself. `cut_again` is work that was cut each time the runner went on with it, by the end of
+ * the machine, the runner or the product (ADR-0321).
  */
 export const AGENT_STATE_REASONS = [
   "started",
@@ -192,6 +193,7 @@ export const AGENT_STATE_REASONS = [
   "start",
   "crashed",
   "usage_limit",
+  "cut_again",
   "no_heartbeat",
 ] as const;
 

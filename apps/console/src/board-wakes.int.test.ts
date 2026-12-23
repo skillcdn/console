@@ -1021,6 +1021,7 @@ describe("the board's wakes (ADR-0085)", () => {
       ["failed", "usage_limit", true],
       ["running", "resumed", true],
       ["failed", "crashed", false],
+      ["failed", "cut_again", false],
       ["refused", "model_refused", false],
       ["unheard", "no_heartbeat", false],
       ["stopped", "stop", false],
@@ -1075,6 +1076,12 @@ describe("the board's wakes (ADR-0085)", () => {
     await wakes.sweep();
     expect((await signalsOf("otis"))[0]?.text).toBe(
       "The agent account @mira, which reports to you, failed (crashed). See how it stands: console agent mira",
+    );
+    // Cut again each time it was brought back (ADR-0321): what that is, and what is of use.
+    await stands("failed", "cut_again");
+    await wakes.sweep();
+    expect((await signalsOf("otis"))[0]?.text).toBe(
+      "The agent account @mira, which reports to you, was cut in the middle of its work each time its runner brought it back, by the end of its machine, its runner or its product. Its runner no longer brings it back by itself, and tries a message of yours at once. See how it stands: console agent mira",
     );
 
     // The end of its sign-in to its product is close (ADR-0261): its manager is told by whose
