@@ -1,0 +1,81 @@
+import { keep as keepLatest } from "./messenger-kept.js";
+
+// What the `discord` wake source keeps from one run to the next (`WakeHost.kept`, ADR-0166,
+// ADR-0322): the names, the shape each holds, and their bounds, in the one place every part of
+// the source reads them from. An id of Discord's carries its moment, so what Slack's source
+// keeps as a moment is kept here as the id of a message; and an id is of one thing in all of
+// Discord, so a thread is named by its own and never by its channel too. Never a secret, and
+// never a word of a message.
+
+/** The id of the last message a wake brought from a place: a channel outside its threads, a direct conversation, or a thread. */
+export const broughtAs = (place: string): string => `brought:${place}`;
+/** A message a wake carried: `woke`, or `said` among what was said before another. */
+export const carriedAs = (message: string): string => `carried:${message}`;
+/** The id of the message whose wake last said in full, of a place, what the agent judges by whether to answer. */
+export const judgedAs = (place: string): string => `judged:${place}`;
+/** The id of the message whose wake last said in full, of a place, how an answer is sent there (ADR-0248): said once for a place in a conversation of the agent's. */
+export const answeredAs = (place: string): string => `answered:${place}`;
+/**
+ * The id of the message that had the account follow a place by itself (ADR-0322, ADR-0323): a
+ * channel it wrote in or was named in, and a thread it let go by its word and wrote in or was
+ * named in after that.
+ */
+export const followedAs = (place: string): string => `followed:${place}`;
+/** The moment of the account's word of a thread that the source brought about last, in milliseconds: a word is acted on once. */
+export const saidAs = (thread: string): string => `said:${thread}`;
+/** A direct conversation the source heard in, with the id of the last message heard there: Discord lists a bot none of them. */
+export const directAs = (channel: string): string => `direct:${channel}`;
+/** A channel in which something was written that woke nobody and was not handed over yet (ADR-0216), with the id of the first such message. */
+export const freshAs = (channel: string): string => `fresh:${channel}`;
+
+const ID = "[0-9]{17,20}";
+const KEPT_ID = new RegExp(`^(?:brought|judged|answered|followed|direct|fresh):${ID}$`);
+const KEPT_MESSAGE = new RegExp(`^carried:${ID}$`);
+const KEPT_SAID = new RegExp(`^said:${ID}$`);
+const KEPT_DIRECT = new RegExp(`^direct:${ID}$`);
+const KEPT_FRESH = new RegExp(`^fresh:${ID}$`);
+const SNOWFLAKE = new RegExp(`^${ID}$`);
+const MOMENT = /^[0-9]{1,16}$/;
+
+/** How many direct conversations are kept by name, the latest heard in: they are kept apart from the latest names of every other kind. */
+export const DISCORD_DIRECT_MOST = 200;
+
+/**
+ * Holds what the source kept to its own shapes (ADR-0166): it is read back from a file of the
+ * desk, where anything may stand, and compared as it is. An id that is none under a place would
+ * count everything said there as brought, for good; anything that does not fit is nothing kept
+ * for that name.
+ */
+export function discordKeptFits(kept: Map<string, string>): void {
+  for (const [name, value] of [...kept]) {
+    const fits = KEPT_ID.test(name)
+      ? SNOWFLAKE.test(value)
+      : KEPT_MESSAGE.test(name)
+        ? value === "woke" || value === "said"
+        : KEPT_SAID.test(name) && MOMENT.test(value);
+    if (!fits) {
+      kept.delete(name);
+    }
+  }
+}
+
+/**
+ * Whether a name is kept apart from the latest so many: a channel that waits to be handed over
+ * gathered, and a direct conversation. They are written seldom, a busy hour's names would let
+ * them go, and without them what was noted would be lost and a direct conversation not found
+ * again after a gap.
+ */
+const keptApart = (name: string): boolean => KEPT_FRESH.test(name) || KEPT_DIRECT.test(name);
+
+/** Keeps a name as the latest, and lets go of the oldest past the most (`MAX_KEPT`), but for what is kept apart. */
+export const keepDiscord = (kept: Map<string, string>, name: string, value: string): void =>
+  keepLatest(kept, name, value, keptApart);
+
+/** Keeps a direct conversation as the latest heard in, and lets go of the oldest of them past their own bound. */
+export function keepDirect(kept: Map<string, string>, channel: string, message: string): void {
+  keepDiscord(kept, directAs(channel), message);
+  const direct = [...kept.keys()].filter((name) => KEPT_DIRECT.test(name));
+  for (const oldest of direct.slice(0, Math.max(0, direct.length - DISCORD_DIRECT_MOST))) {
+    kept.delete(oldest);
+  }
+}

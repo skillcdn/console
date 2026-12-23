@@ -6,9 +6,9 @@ import { ownRunnerModules } from "./modules.js";
 describe("the package's modules of the runner", () => {
   const modules = ownRunnerModules({ user: "mira" });
 
-  it("are the drivers of three products, the console's own source of wakes and a messenger's, and the OS account as the boundary", () => {
+  it("are the drivers of three products, the console's own source of wakes and two messengers', and the OS account as the boundary", () => {
     expect(modules.drivers.names()).toEqual(["acp", "claude", "codex"]);
-    expect(modules.wakeSources.names()).toEqual(["console", "slack"]);
+    expect(modules.wakeSources.names()).toEqual(["console", "discord", "slack"]);
     expect(modules.boundaries.names()).toEqual(["os-user"]);
     expect(modules.boundaries.get("os-user")?.user()).toBe("mira");
   });

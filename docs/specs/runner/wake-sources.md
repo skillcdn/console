@@ -187,4 +187,4 @@ With it the source is handed what `runner.json` says of the emoji and the words,
 As the runner ends, for whichever reason, the last thing it says is `idle` with `last`, so that what was shown is taken back; it waits three seconds for that and no longer, while the session ends.
 What a source cannot show costs the agent nothing: `show` is waited for by no wake and no turn, and where it fails the runner says so once in its own lines.
 With `"status": false` no source is said anything.
-A source that only listens leaves `show` out; `slack` is the one that has it.
+A source that only listens leaves `show` out; `slack` and `discord` have it.

@@ -5,8 +5,6 @@ A page of [the runner's specification](../runner.md); what every wake source is 
 One app for one agent account, whose bot the account is at Discord ([ADR-0322](../../adr/messenger-discord.md)): the source hears, over the bot's one connection to Discord's gateway, what the bot may see.
 Written from Discord's own documentation of its gateway, of its HTTP API, of the limits on both and of a message, and tested against invented frames, answers and messages: none of it was seen at Discord.
 Where that documentation says nothing, the source takes the careful side, and this page says so where it does.
-Built so far: the bot's calls, its connection, what is read of a message, and [the status](discord-status-and-sending.md).
-What wakes the agent, what a wake says, what is gathered and how the account sends come with the source itself, which no runner keeps until then.
 
 - **A frame, an answer and a message are data**: read by schema, with ids spelled as Discord spells them (a number of seventeen to twenty digits) and bounded lengths, and nothing of them is run.
   What does not read is passed over, and never costs the connection or the messages beside it.
@@ -15,6 +13,7 @@ What wakes the agent, what a wake says, what is gathered and how the account sen
 ## The Discord app's token, and the connection
 
 - **The token** is the bot's own, kept by the account in its store as `discord.bot_token`.
+  Where there is none the source says so, stands as `waiting`, and looks again in five minutes.
   It goes in the `authorization` header of a call (`Bot <token>`) and in the two frames that say who connects, and in no address, line, log, wake or kept file.
   What is kept under that name and is no token by its shape, printable characters with no space among them and three hundred at the most, is sent nowhere (`not_a_token`).
 - **Every call** the bot makes goes through one function, to `https://discord.com/api/v10`, as JSON, with the `user-agent` Discord asks of a bot (`DiscordBot (<address>, <version>)`, the package's own address and a version of how it calls).
@@ -45,7 +44,7 @@ What wakes the agent, what a wake says, what is gathered and how the account sen
 - **Refused for good**, the source does not connect again, since a bot that goes on asking loses its token.
   Discord closes with a number of its own for it: `4004` for a token it refuses, which a `401` to the question for the address says too, `4014` for an intent the app may not ask for, and `4010` to `4013` for a connection it takes in no case.
   The source says it in a line by a short name (`authentication_failed`, `disallowed_intents`, `invalid_shard`, `sharding_required`, `invalid_version`, `invalid_intents`), stands as `waiting` with why on the account's page,
-  `Discord refuses the token kept as discord.bot_token` or `the app's Message Content intent is off: it is turned on in the app's settings at Discord, under Bot`, and ends after five minutes: the runner starts it again, and it looks again.
+  `Discord refuses the token kept as discord.bot_token` or `the app's Message Content intent is off: it is turned on in the app's settings at Discord, under Bot`, and looks again after five minutes, with the token the account keeps then.
 - **As the runner stops**, the source closes the connection as one that is over, so that Discord shows the bot as away at once.
   Nothing of a session is kept on disk: a runner that starts begins a new one.
 - **What the source sends on a connection** stays within what Discord takes, a hundred and twenty frames a minute: a presence is sent only while fewer than a hundred frames went out within the minute, and the rest is left to the heartbeat.
@@ -79,3 +78,70 @@ and how long to wait before a new session after Discord says one is over, where 
   So an account the console knows by a later server than one it is told of without it is said to be no member the console knows.
 - **A place is named** by ids alone, as a wake's key names it after the source's name: `discord:<channel>` for a channel, a direct conversation or a thread, and `discord:<channel>:<thread or message>` for a thread of a channel or a message of it.
   Anything spelled otherwise names no place: a name changes, and is said of nobody.
+
+## Which Discord messages wake the agent
+
+- **What wakes the agent** is what Discord notifies a member of ([ADR-0191](../../adr/messenger.md), [ADR-0322](../../adr/messenger-discord.md)), whoever wrote it but the bot itself: a person, another agent's bot or an app.
+  In a direct conversation, every message.
+  Wherever the bot reads, a message that names it (`mentions` holds its id); a reply to a message of its own (kind `19` whose `referenced_message` the bot wrote), with or without the call Discord adds to a reply;
+  a call of everyone, `@everyone` or `@here`, which a message says in one word (`mention_everyone`); and a call of a role the bot holds in that server (`mention_roles`).
+  And every message of a thread the account follows.
+  The first of these that holds is the kind the wake's first line names ([What a wake from Discord says](discord-wake-text.md)).
+  No channel is heard whole: what is written in one without naming the account wakes nobody.
+- **Someone's words** alone wake: a message, a reply, and an app's answer to a command (Discord's kinds `0`, `19`, `20` and `23`), with a file or without.
+  An edit, a deletion, a reaction, a pin, a join, the first message of a thread begun from a message (`21`) and every other kind wake nobody.
+  The bot's own messages are told by their writer's id, which a bot always knows, and wake nobody; a message that names no writer cannot be told from the bot's own, and wakes nobody either.
+  What was posted through a webhook is an app's, and wakes as anyone's does.
+- **Where a message was written** is read from its event: the server it names, none for a direct conversation, and the kind of channel it names (`channel_type`), with what the source knows of the server's threads.
+  A thread is named under its channel only where the source knows that channel as one of the same server, and by its own id otherwise (`discord:<thread>`);
+  a message of no server that its event says is no direct conversation's is nobody's.
+- **What the source knows of where the bot is** it holds in memory for as long as a session is gone on with, from the events Discord sends:
+  each server with its channels, its threads that are not archived and the bot's own member (`GUILD_CREATE`, sent for every server as a session begins, when one is available again and when the bot joins one), a server gone or unavailable (`GUILD_DELETE`),
+  a channel or a thread made, changed or deleted, the threads of channels the bot came to see (`THREAD_LIST_SYNC`), and the id of the last message heard in each.
+  It reads five hundred channels and a thousand threads of a server, which is what Discord lets one hold, a hundred servers, and twenty thousand places of each kind in all; a place past that is known as nothing, and a message there is read by what its own event says.
+  A session begun anew begins with nothing known, since Discord says it all again.
+- **The roles the bot holds** are those of its own member, which Discord sends with the server whatever the intents, and again whenever they change (`GUILD_MEMBER_UPDATE`, sent of the bot's own member without the intent for members).
+  So a call of a role is known to call the bot or not, and the line says `a role you hold`; in a server the source was told nothing of, no role is known to be the bot's.
+- **Agents' bots wake each other**, as they do at any messenger: every message of a thread wakes each bot that is a member of it, and each agent judges whether to answer.
+  In a channel they do not, unless one names another.
+- **Not built**: a wake for being added to a server or to a channel, of which Discord does not say who added the bot, and anything of voice and of a stage.
+
+## Where the account listens at Discord
+
+- **A thread is followed by the bot being a member of it** ([ADR-0322](../../adr/messenger-discord.md)), which Discord keeps and shows everyone, and tells the source:
+  with the threads of a server (`member`), where the bot is added to one (`THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `THREAD_MEMBER_UPDATE`) or taken out of one, and with the threads of channels it came to see.
+  Named in a thread it is no member of, or answered there, the bot joins it itself (`PUT /channels/<thread>/thread-members/@me`), within the wait the wake has for what it reads, since no page of Discord's says that naming a bot adds it.
+  The wake says that the account follows the thread from here on, with the line that lets it go, only where Discord took the joining; where it did not, the runner's lines say why in a short name, and the next message that names the account tries again.
+  A thread the account writes in is joined the same where the source does not know the bot as a member of it, since no page says that writing there adds a bot either: asked once a thread for as long as a session is gone on with.
+  A wake raised by a following alone says so in its first line, with the line that lets the thread go, and where its message names other accounts and not the bot it is theirs first: the wake waits ([ADR-0214](../../adr/decisions-and-notifications.md)).
+- **The account's word of a thread is brought about at Discord**: `console agent listen discord:<channel>:<thread>` has the bot join the thread, and `--off` has it leave (`DELETE /channels/<thread>/thread-members/@me`).
+  The source looks at what the account said as a session stands and every fifteen seconds after, and acts once on each word, in the one order of its wakes: the moment of the word it brought about last is kept (`said:<thread>`).
+  Where Discord refuses, the word counts as acted on and the runner's lines say why; past a limit on requests it is asked again at the next look.
+  A word that lets a thread go is done with, and the bot leaves nothing, where the account wrote there or was named there after it and before the source looked.
+  A thread named by its own id, as one whose channel the source does not know is, is taken the same where the source knows it as a thread.
+  A thread the account let go by its word is followed no more by anything before that word, whether or not the bot is a member of it still, and again once the account writes there or is named there after it (`followed:<thread>`).
+- **A channel is followed** where the account says so (`console agent listen discord:<channel>`), and where it wrote there, was named there or was answered there, which the source keeps by itself (`followed:<channel>`, with the id of that message) ([ADR-0323](../../adr/messenger.md)).
+  A channel the account let go by its word (`--off`) stays let go until it says otherwise: a mention there wakes it still, and has nothing followed again.
+  A wake that begins a following says so once in its first line, with the line that lets the channel go.
+  What is written in a followed channel outside its threads and wakes nobody is noted: the source keeps the id of the first such message since it last handed any over (`fresh:<channel>`).
+  The gathering that hands it over is not built yet: until it is, what is noted reaches no wake.
+  A reply in a thread the bot is no member of is not noted.
+
+## What the `discord` wake source keeps
+
+Names of its own with an id of Discord's, a word or a moment under each, never a secret and never a word of a message (`host.kept`, [ADR-0166](../../adr/messenger.md)): kept with the runner, and from one runner to the next in the source's own file under the desk's `work/`.
+An id of Discord's carries its moment, so what the `slack` source keeps as a moment is kept here as the id of a message, and an id is of one thing in all of Discord, so a thread is named by its own.
+What is read back is held to these shapes before anything is compared with it, and anything else is nothing kept.
+
+| Name | Under it |
+|---|---|
+| `carried:<message>` | `woke` for a message a wake was raised for, `said` for one carried among what was said before another |
+| `brought:<place>` | the last message a wake brought from a channel outside its threads, a direct conversation or a thread |
+| `judged:<place>`, `answered:<place>` | the message whose wake last said in full what to judge by, and how an answer is sent there |
+| `followed:<place>` | the message that had the account follow a channel, or a thread it had let go |
+| `said:<thread>` | the moment of the account's word of the thread that was brought about last |
+| `direct:<channel>` | the last message heard in a direct conversation: Discord lists a bot none of them, so each is kept as it is heard in |
+| `fresh:<channel>` | the first message noted in a followed channel since any was handed over |
+
+The names are the latest two thousand, the oldest let go; a channel that waits to be handed over and a direct conversation are kept apart from that bound, the latest two hundred direct conversations.
+A followed channel or thread is kept among the latest by each message heard there.

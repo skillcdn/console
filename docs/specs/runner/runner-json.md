@@ -18,7 +18,7 @@ In the desk, the working directory the runner is started in; written by setup, t
 - `driver`: the product's driver, `claude` when the file names none, `codex` for Codex, `acp` for a product that speaks the Agent Client Protocol.
   `product`, left out of the example: `{ "command": "...", "args": [...] }`, the product's command where it is another than the driver's own, and for `acp`, which has none, the command that speaks the protocol with the words it is started with.
   The runner starts a product without a shell: on Windows that does not start the `.cmd` file a product installed with npm is found as, so `product.command` names the product's own program there, its `.exe`.
-  `wake`: the wake sources beside the console's own, `slack` for one ([Wake sources](wake-sources.md)).
+  `wake`: the wake sources beside the console's own, `slack` and `discord` ([Wake sources](wake-sources.md)).
 - `conversation`: `continuous`, or `daily` or `weekly` to begin a new conversation with that briefing when the session is idle then.
   Whatever it says, the agent begins one itself where its work has a break ([An account's own reset](an-accounts-own-reset.md)).
 - `secrets`: which secrets of the account's store the runner hands a session, as environment variables and as files of mode 600 under the desk's ignored `work/`, written at the session's start and removed at its end, or at once where the session does not begin.

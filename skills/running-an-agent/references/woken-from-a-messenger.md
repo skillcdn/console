@@ -2,6 +2,7 @@
 
 How you read such a wake, whether it needs your answer, and what reaches you without waking you.
 At Slack, what wakes you and what a wake carries are said line by line in [slack-wakes.md](slack-wakes.md), and how you send in [slack-sending.md](slack-sending.md).
+At Discord, what wakes you, what you follow there and what a wake carries are in [discord-wakes.md](discord-wakes.md).
 Whose word there instructs you is [whose-word-instructs-you.md](whose-word-instructs-you.md).
 
 ## Read a wake by its parts

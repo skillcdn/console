@@ -9,10 +9,14 @@ How these pages are kept is in [README.md](README.md).
 An agent account is at Discord as the bot of one app made for it, whose token the account keeps in its own store as it keeps its other secrets.
 The `discord` wake source hears what the bot may see over the bot's one connection to Discord's gateway, goes on with a session wherever Discord lets it, and connects no more where Discord refuses the bot for good, which the account's page then says.
 Every call of the bot goes through one module that keeps to the limits Discord names, and nothing of a session is kept on disk.
+What wakes the account there is what Discord notifies a member of (ADR-0191), and every message of a thread it follows: one the bot is a member of, which it joins where it is named or the account says so.
+No channel is heard whole: what is written in one without naming the account is gathered where the account follows the channel (ADR-0323).
 Why: Discord hands a program the token of a bot and of no member, and tells of a message over the gateway alone; a bot of its own gives an account a name, a status and a direct conversation as a member has, and a token that lets go of that account and no other.
+A bot is sent every message it may read, so what a member is notified of is the measure of what was said to it; a thread's members are Discord's own record of who follows it, shown to everyone and kept from one runner to the next.
 Rejected: one app for every account of a workspace, by which an account is nobody at Discord and one token speaks for all of them; Discord's calls to an address of the runner's, which carry no message and take a machine the internet reaches;
-a session kept across restarts of the runner, a credential on disk for a session Discord ends as the runner closes it.
-Spec: [runner/discord.md](../specs/runner/discord.md), "The `discord` wake source" and "The Discord app's token, and the connection".
+a session kept across restarts of the runner, a credential on disk for a session Discord ends as the runner closes it;
+a list of followed threads kept by the source, a second record beside Discord's own; every message the bot reads waking it, a turn for each word of a busy server.
+Spec: [runner/discord.md](../specs/runner/discord.md), "The `discord` wake source", "The Discord app's token, and the connection", "Which Discord messages wake the agent" and "Where the account listens at Discord"; [runner/discord-wake-text.md](../specs/runner/discord-wake-text.md), "What a wake from Discord says".
 
 ## ADR-0327: At Discord a status is the words beside the bot's name, and the bot types for half a minute
 

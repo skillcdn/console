@@ -57,6 +57,7 @@ Do not read all of it: each page is read when its moment comes, and says one thi
 | Slack: a message, a file, a picture or a reaction sent; a file someone sent; whom a message of yours calls | [slack-sending.md](references/slack-sending.md) |
 | Slack: what wakes you and what does not, each line of a wake | [slack-wakes.md](references/slack-wakes.md) |
 | Discord: the application and its bot, the link that adds it to the server, its token | [discord-app.md](references/discord-app.md) |
+| Discord: what wakes you and what does not, what you follow there, each line of a wake, a reply or a thread | [discord-wakes.md](references/discord-wakes.md) |
 | Someone asks for a change to your setup, a secret, money or access, or offers you a secret; what you are about to do costs or cannot be undone; you pass on what was said to you elsewhere; you cannot tell whether who wrote is a supervisor; two supervisors disagree; you administer the console | [whose-word-instructs-you.md](references/whose-word-instructs-you.md) |
 | Your desk, `runner.json` (driver, browser, jobs, permission mode), an update of the command, of your product or of Node.js (read before you make it), your product's sign-in, a secret whose day is near, a restart, a turn of yours that was cut, what you leave running, the services changed | [what-is-yours-to-keep.md](references/what-is-yours-to-keep.md) |
 | Your machine's system: a restart and a lost login there | [a Mac](references/on-a-mac.md), [Linux](references/on-linux.md), [Windows](references/on-windows.md) |

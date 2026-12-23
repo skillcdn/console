@@ -1,6 +1,7 @@
 import { createAcpDriver } from "./acp.js";
 import { createClaudeDriver } from "./claude.js";
 import { createCodexDriver } from "./codex.js";
+import { discord } from "./discord.js";
 import { launchd } from "./launchd.js";
 import { launchdDaemon } from "./launchd-daemon.js";
 import { createRunnerModules, type RunnerModules } from "./registry.js";
@@ -11,8 +12,8 @@ import { taskScheduler } from "./task-scheduler.js";
 /**
  * The modules the package ships (ADR-0085): the drivers `claude` and `codex`, and `acp` for
  * whichever product speaks the Agent Client Protocol; `console`, the console's own
- * stream of signals, which every runner listens to, and `slack`, which raises a wake for what
- * is said to the agent at that messenger; `launchd`, `systemd-user` and `task-scheduler`, the
+ * stream of signals, which every runner listens to, and `slack` and `discord`, each of which
+ * raises a wake for what is said to the agent at that messenger; `launchd`, `systemd-user` and `task-scheduler`, the
  * services that keep a runner running on macOS, on Linux and on Windows, and `launchd-daemon`,
  * the one a setup writes for a Mac nobody is logged in at where it is named (ADR-0189); and
  * `os-user`, the boundary that keeps one agent apart from another by the OS account each runs
@@ -25,6 +26,7 @@ export function ownRunnerModules(machine: { readonly user: string }): RunnerModu
   modules.drivers.register("codex", createCodexDriver);
   modules.wakeSources.register("console", { name: "console" });
   modules.wakeSources.register("slack", slack);
+  modules.wakeSources.register("discord", discord);
   modules.services.register("launchd", launchd);
   modules.services.register("launchd-daemon", launchdDaemon);
   modules.services.register("systemd-user", systemdUser);
