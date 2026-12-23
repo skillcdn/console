@@ -28,9 +28,10 @@ export interface AtWork {
 }
 
 /**
- * What cut it, as far as it is known: the machine started again, `booted`; the runner ended, by
- * a word from outside, for an update or for its `runner.json`, or `lost`, with nothing that says
- * why; or the product's process ended, `detail` saying how.
+ * What cut it, as far as it is known: the runner ended, by a word from outside, for an update or
+ * for its `runner.json`; the product's process ended, `detail` saying how; the `machine` started
+ * again, where nothing else is known; or it was `lost`, with nothing that says why. `booted` is
+ * when the machine started again since, whatever cut it.
  */
 export const CUT_BY = ["machine", "stopped", "updated", "changed", "lost", "product"] as const;
 export type CutBy = (typeof CUT_BY)[number];
@@ -73,25 +74,26 @@ const MAX_NAMED = 40;
 
 type Moment = (iso: string) => string;
 
-const ordinal = (count: number): string =>
-  `${count}${count === 2 ? "nd" : count === 3 ? "rd" : "th"}`;
+function ordinal(count: number): string {
+  const ends =
+    count % 100 >= 11 && count % 100 <= 13 ? undefined : ["st", "nd", "rd"][(count % 10) - 1];
+  return `${count}${ends ?? "th"}`;
+}
 
-/** What cut it, as a clause. */
+/** What cut it, as a clause: what ended the product or the runner, and that the machine started again where it did since. */
 function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment): string {
-  switch (cut.by) {
-    case "machine":
-      return `the machine started again${cut.booted === undefined ? "" : ` at ${moment(new Date(cut.booted).toISOString())}`}`;
-    case "stopped":
-      return "the runner was ended from outside";
-    case "updated":
-      return "the runner ended for an update of its command";
-    case "changed":
-      return "the runner ended for a runner.json that changed";
-    case "product":
-      return `the product's process ended ${cut.detail ?? "by itself"}`;
-    default:
-      return "the runner ended, and nothing says why";
+  const again = `the machine started again${cut.booted === undefined ? "" : ` at ${moment(new Date(cut.booted).toISOString())}`}`;
+  if (cut.by === "machine") {
+    return again;
   }
+  const why = {
+    stopped: "the runner was ended from outside",
+    updated: "the runner ended for an update of its command",
+    changed: "the runner ended for a runner.json that changed",
+    product: `the product's process ended ${cut.detail ?? "by itself"}`,
+    lost: "the runner ended, and nothing says why",
+  }[cut.by];
+  return cut.booted === undefined ? why : `${why}, and ${again}`;
 }
 
 /**
@@ -99,8 +101,8 @@ function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment): st
  * product ended alone all but a command that was left running apart, a server say, which would
  * be started a second time by an agent that is told it is gone.
  */
-const goneOf = (cut: Pick<Cut, "by">): string =>
-  cut.by === "machine"
+const goneOf = (cut: Pick<Cut, "by" | "booted">): string =>
+  cut.by === "machine" || cut.booted !== undefined
     ? "Every command and every sub-agent you had running is gone."
     : "Every sub-agent you had running is gone, and so is every command but one you left running on its own.";
 

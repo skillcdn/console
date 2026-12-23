@@ -5376,10 +5376,11 @@ export function createRunner(options: RunnerOptions): Runner {
         const now = options.now();
         const booted = options.booted?.();
         const last = Math.min(kept?.atWork?.seen ?? cut?.at ?? now, now);
-        const withMachine = booted !== undefined && booted > last && booted <= now;
-        if (kept?.atWork === undefined && cut?.until === undefined && withMachine) {
-          // Cut by the end of a product that its machine ended, a moment before the runner.
-          cut = cut === undefined ? undefined : { ...cut, by: "machine", booted };
+        // Said beside what ended the product or the runner, where that is known: a machine that
+        // goes down ends either first, and one that started again days after is no reason why.
+        const again = booted !== undefined && booted > last && booted <= now ? { booted } : {};
+        if (kept?.atWork === undefined && cut !== undefined) {
+          cut = { ...cut, ...again };
         }
         settleCut(
           kept?.atWork === undefined
@@ -5387,8 +5388,8 @@ export function createRunner(options: RunnerOptions): Runner {
             : {
                 mark: kept.atWork,
                 at: last,
-                by: withMachine ? "machine" : (kept.atWork.ended ?? "lost"),
-                ...(withMachine ? { booted } : {}),
+                by: kept.atWork.ended ?? (again.booted === undefined ? "lost" : "machine"),
+                ...again,
               },
         );
         for (const number of cut?.signals ?? []) {

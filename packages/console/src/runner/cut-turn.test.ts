@@ -1,6 +1,7 @@
 import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
 import type { RestSignal } from "../schemas.js";
+import { cutLine } from "./cut.js";
 import { WITHHELD } from "./redact.js";
 import type { RunnerState } from "./runner.js";
 import {
@@ -239,11 +240,56 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
         .product,
     );
     await until("the message", () => next.sent.length === 1);
-    expect(next.sent[0]?.text).toContain(": the machine started again at ");
+    expect(next.sent[0]?.text).toMatch(
+      /: the product's process ended with code 137, and the machine started again at \S+\. You had/,
+    );
     expect(next.sent[0]?.text).toContain(
       "Every command and every sub-agent you had running is gone.",
     );
     expect(next.sent[0]?.text).not.toContain("in a row");
+  });
+
+  it("is told what ended its runner, and that the machine started again since where it did", async ({
+    setup,
+  }) => {
+    const text = async (ended: "stopped" | undefined, booted: number) => {
+      const atWork = { ...AT_WORK.atWork, since: SINCE, seen: SEEN, session: SESSION, turn: true };
+      const next = await sessionOf(
+        setup({
+          state: { ...AT_WORK, atWork: { ...atWork, signals: [1, 2], ended } },
+          booted: () => booted,
+          before: meanwhile(),
+        }).product,
+      );
+      await until("the message", () => next.sent.length === 1);
+      return next.sent[0]?.text ?? "";
+    };
+    // A day after somebody ended the runner, the machine is no reason why the turn was cut.
+    const day = SEEN + 86_400_000;
+    const stopped = await text("stopped", day);
+    expect(stopped).toContain(
+      `was cut at 2026-11-10T05:02:30.000Z: the runner was ended from outside, and the machine started again at ${new Date(day).toISOString()}. You`,
+    );
+    expect(stopped).toContain("Every command and every sub-agent you had running is gone.");
+    // Started before it was cut, the machine has nothing to do with it.
+    const lived = await text("stopped", SINCE);
+    expect(lived).toContain(": the runner was ended from outside. You");
+    expect(lived).toContain("every command but one you left running on its own");
+    expect(await text(undefined, day)).toContain(
+      `was cut about 2026-11-10T05:02:30.000Z: the machine started again at ${new Date(day).toISOString()}. You`,
+    );
+  });
+
+  it.for([
+    [2, "2nd"],
+    [11, "11th"],
+    [21, "21st"],
+    [23, "23rd"],
+    [112, "112th"],
+  ] as const)("says that it is cut %i in a row as the %s", ([times, words]) => {
+    expect(cutLine({ at: SEEN, by: "lost", times, until: SEEN }, (iso) => iso)).toContain(
+      `It is the ${words} cut in a row`,
+    );
   });
 
   it("is not brought back where its product ends at rest, or says itself why the agent cannot go on", async ({
