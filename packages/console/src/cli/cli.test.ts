@@ -43,6 +43,7 @@ import type { Listen, ServeHandler } from "./serve.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
 import {
   ANSWERED,
+  BOB,
   CATEGORY,
   COMMAND_SESSION,
   COMMENT,
@@ -1862,7 +1863,6 @@ describe("the console command", () => {
     // the decision it waits for.
     const ON_TASK = `GET ${IN}/runs?task=${TASK.id}&open=true&brief=true`;
     const MINE_ON_TASK = `GET ${IN}/runs?task=${TASK.id}&open=true&mine=true&brief=true`;
-    const BOB = COMMENT.author;
     const waiting = { ...RUN, startedAt: "2026-10-08T09:00:00.000Z", waitingFor: DECISION.id };
     const busy = (open: unknown[], mine: unknown[]) =>
       fakeConsole({
@@ -3021,12 +3021,6 @@ describe("the console command", () => {
     expect(await runCli(["ask", "Alone?", "--option", "a"], few.io)).toBe(EXIT.usage);
 
     // Addressed to another person of the project (ADR-0042): the login is looked up, the id sent.
-    const BOB = {
-      ...PERSON,
-      id: "0199c4d8-0000-7000-8000-000000000002",
-      login: "bob",
-      name: "Bob",
-    };
     const addressed = fakeConsole({
       [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
       "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
@@ -3176,12 +3170,6 @@ describe("the console command", () => {
       symbol: null,
       glyph: null,
       icon: null,
-    };
-    const BOB = {
-      ...PERSON,
-      id: "0199c4d8-0000-7000-8000-000000000002",
-      login: "bob",
-      name: "Bob",
     };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/decisions?limit=50&offset=0": {
@@ -3782,12 +3770,6 @@ describe("the console command", () => {
   });
 
   it("addresses a waiting decision anew with --to, each person once, and refuses to do two things at once", async () => {
-    const BOB = {
-      ...PERSON,
-      id: "0199c4d8-0000-7000-8000-000000000002",
-      login: "bob",
-      name: "Bob",
-    };
     const passed = { ...DECISION, decider: BOB, deciders: [BOB, PERSON] };
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/me": { body: ME },
@@ -3815,7 +3797,6 @@ describe("the console command", () => {
     // A desk names no project, and the wake that brings an answer names the decision alone:
     // the write finds the decision's project as the read does (ADR-0068).
     const HR = "/api/v1/projects/hr";
-    const BOB = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
     const grown = { ...ANSWERED, outcome: "Done as answered." };
     const passed = { ...DECISION, decider: BOB, deciders: [BOB] };
     const { fetch, calls } = fakeConsole({
@@ -3922,7 +3903,6 @@ describe("the console command", () => {
 describe("the plan on the command line", () => {
   /** Noon on 2026-10-11 by this machine's clock: the day the tests count from. */
   const NOON = Date.parse("2026-10-11T12:00:00");
-  const BOB = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
 
   it("narrows the tasks by what is due, one's own, a category and a goal", async () => {
     const { fetch, calls } = fakeConsole({
@@ -4415,12 +4395,6 @@ describe("a page at a time", () => {
 });
 
 describe("configuring, as the person", () => {
-  const BOB = {
-    ...PERSON,
-    id: "0199c4d8-0000-7000-8000-000000000002",
-    login: "bob",
-    name: "Bob Example",
-  };
   const OPS = {
     ...PROJECT,
     id: "0199c4d8-0000-7000-8000-000000000051",
@@ -8193,7 +8167,6 @@ describe("configuring, as the person", () => {
 });
 
 describe("a member named by login, by @handle or by a handle alone", () => {
-  const BOB = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob", name: "Bob" };
   const MIRA = {
     ...PERSON,
     id: "0199c4d8-0000-7000-8000-000000000009",
@@ -14244,7 +14217,6 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     glyph: null,
     icon: null,
   };
-  const BOB = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
   const happened = (over: Record<string, unknown>) => ({
     id: 41,
     kind: "task.commented",
@@ -15229,7 +15201,6 @@ describe("this week on the command line (ADR-0039)", () => {
 
 describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
   const AT = "/api/v1/plugins/hello";
-  const BOB = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
   const PLUGIN = {
     key: "hello",
     name: { en: "Hello", ko: "헬로" },
@@ -16668,7 +16639,6 @@ describe("the command where the library of a pack's reads does not load (ADR-017
 });
 
 describe("who judges a task, and a verdict in one act, on the command line (ADR-0215)", () => {
-  const BOB = { ...PERSON, id: "0199c4d8-0000-7000-8000-000000000002", login: "bob" };
   const NOOR = {
     ...PERSON,
     id: "0199c4d8-0000-7000-8000-000000000003",

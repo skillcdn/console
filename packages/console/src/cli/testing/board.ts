@@ -17,7 +17,7 @@ import {
 export { ENGINEERING as CATEGORY, WHEN } from "../../testing/fixtures.js";
 
 export const PERSON = person();
-export const BOB = person({ id: idOf(2), login: "bob" });
+export const BOB = person({ id: idOf(2), login: "bob", name: "Bob Example" });
 
 export const TASK = aTask({
   title: "Fix the parser",
