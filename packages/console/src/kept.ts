@@ -68,8 +68,8 @@ export interface KeptOptions<T> {
    * How often the beat reads it again: `often`, with every beat, where left out; `told`, for
    * what `on` names, every few minutes while the window hears those names and with every beat
    * while it does not; `seldom`, every few minutes, for what changes seldom and is not small,
-   * and with every beat where a page shows it and nothing tells of it; `asked`, never, for what
-   * something else says when to read. A window that comes back into view reads what is read
+   * and with every beat while nothing tells of it and a page said that it shows it (`shown`),
+   * which `useRead` never says; `asked`, never, for what something else says when to read. A window that comes back into view reads what is read
    * often, what was named meanwhile, and what is read seldom and named by nothing where a beat
    * has passed since its last read.
    */

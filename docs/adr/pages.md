@@ -26,7 +26,8 @@ Spec: [package.md](../architecture/package.md), "The package and custom consoles
 
 ## ADR-0304: What the pages show is kept current by one keeper, told of every write and every name
 
-Every piece a page shows is kept by one keeper: read again after every write the window's client made, when the console names it as changed (ADR-0316), when the window comes back into view, and on a beat while it is in view, slow for what is named and quicker for the rest and wherever no names arrive.
+Who is signed in, the workspace's lists, a page's project and what it keeps of its own are kept by one keeper: read again after every write the window's client made, when the console names it as changed (ADR-0316), when the window comes back into view, and on a beat while it is in view, slow for what is named and quicker for the rest and wherever no names arrive.
+What a page of a project reads by itself, a task's discussion, the record, a decision, the archive, the documents and the rules, hangs on its last event in the feed the keeper holds: read again when that is another, not tried again where it failed.
 One read of a piece is under way at a time and a failed one is tried again; what others did is read at a pace, and what the window itself did at once.
 No action names what is read after it, and a window out of view reads nothing.
 Why: a count and the list under it disagreed because each re-read was written by hand beside an action, never tried again and never ordered; a rule that hangs on the client cannot be forgotten by a new page or action.

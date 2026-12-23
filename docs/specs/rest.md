@@ -1088,7 +1088,7 @@ The names (`CHANGE_NAMES`):
 A name nobody has said yet may be told by a later console, and a reader lets pass what it does not know.
 A thing is named to whoever may see it at that moment, asked again each time, and to nobody else: whoever may not is sent nothing, not even a message without names.
 So a member taken off a project is told `projects` and hears nothing of the project from then on.
-A member whose people are narrowed to those of their projects ([ADR-0035](../adr/workspace.md)) is told of no change of `people`, `teams` and `agents`, which would say that something happened to somebody they do not see: `untold` names the three, and they are read now and then.
+A member whose people are narrowed to those of their projects ([ADR-0035](../adr/workspace.md)) is told of no change of `people`, `teams` and `agents` but of their own role and the workspace's settings, since another would say that something happened to somebody they do not see: `untold` names the three, and they are read now and then.
 The stream ends with the session or the token that opened it, and with its person.
 
 Changes that come together are told together: the board is looked at a fifth of a second after a change, once for every stream of the process, and not again within a second of the last look, so that an import of hundreds of tasks is a few messages.
