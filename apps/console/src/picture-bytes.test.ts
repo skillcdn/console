@@ -638,11 +638,19 @@ describe("the ways into the board's files", () => {
         }
         return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [path] : [];
       });
-    const keeping = files(source)
-      .filter((file) => /\bblobs\s*\.\s*put\(/.test(readFileSync(file, "utf8")))
-      .map((file) => relative(source, file).replaceAll("\\", "/"));
+    const texts = files(source).map(
+      (file) => [relative(source, file).replaceAll("\\", "/"), readFileSync(file, "utf8")] as const,
+    );
+    const holding = (what: RegExp) =>
+      texts
+        .filter(([, text]) => what.test(text))
+        .map(([file]) => file)
+        .toSorted();
     // The transcript keeps what a session held on a shelf of its own, apart from the board's files.
-    expect(keeping.sort()).toEqual(["db/queries/transcript.ts", "picture-bytes.ts"]);
+    expect(holding(/\bblobs\s*\.\s*put\(/)).toEqual([
+      "db/queries/transcript.ts",
+      "picture-bytes.ts",
+    ]);
     const transcript = readFileSync(join(source, "db/queries/transcript.ts"), "utf8");
     for (const [put] of transcript.matchAll(/\bblobs\.put\([^;]*;/g)) {
       expect(put).toMatch(/shelf|transcript:/);
@@ -655,10 +663,7 @@ describe("the ways into the board's files", () => {
       /export async function addTranscriptFile\([^)]*readonly picture: \(\) => KeptBytes;[^)]*\)/s,
     );
     // And nothing but keptBytesOf says bytes are kept so: no cast past it anywhere else.
-    const said = files(source)
-      .filter((file) => /\bas\s+KeptBytes\b/.test(readFileSync(file, "utf8")))
-      .map((file) => relative(source, file).replaceAll("\\", "/"));
-    expect(said).toEqual(["picture-bytes.ts"]);
+    expect(holding(/\bas\s+KeptBytes\b/)).toEqual(["picture-bytes.ts"]);
   });
 });
 
@@ -714,16 +719,16 @@ describe("what keeping a picture costs", () => {
   // A file is cut into as many parts as its sender likes, a few bytes each. Keeping it costs one
   // copy of the file, which what is kept is written into, however many parts there are. What is
   // counted here is what the call asks for, never the clock, which says another thing on a busy
-  // machine.
-  const LARGEST = 10 * 1024 * 1024;
+  // machine: a tenth of the largest file is parts enough, a hundred thousand of them and more.
+  const SIZE = 1024 * 1024;
 
-  /** A file of about the largest size: its start, the same few bytes over and over, and its end. */
+  /** A file of about that size: its start, the same few bytes over and over, and its end. */
   function repeated(
     start: Uint8Array,
     part: Uint8Array,
     end: Uint8Array = new Uint8Array(0),
   ): Uint8Array {
-    const times = Math.floor((LARGEST - start.length - end.length) / part.length);
+    const times = Math.floor((SIZE - start.length - end.length) / part.length);
     return joined(start, Buffer.alloc(times * part.length, part), end);
   }
 

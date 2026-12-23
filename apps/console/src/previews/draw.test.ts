@@ -51,6 +51,8 @@ beforeEach(() => {
   decoded.jpeg = 0;
 });
 
+// One picture here is a screenful, as they come; the others are small, and drawn smaller still.
+const SMALL = 128;
 const bounds = (edge: number): Omit<DrawRequest, "bytes"> => ({
   edge,
   bytesAtMost: edge * edge,
@@ -134,12 +136,12 @@ describe("a preview of a PNG", () => {
   });
 
   it("of a drawing stays a PNG, its colours averaged over the pixels each new one covers", () => {
-    const answer = drawn(pngOf(800, 600, quarters(800, 600)));
-    expect(answer).toMatchObject({ type: "image/png", width: 512, height: 384 });
-    near(colourAt(answer, 10, 10), [255, 0, 0]);
-    near(colourAt(answer, 500, 10), [0, 255, 0]);
-    near(colourAt(answer, 10, 380), [0, 0, 255]);
-    near(colourAt(answer, 500, 380), [255, 255, 0]);
+    const answer = drawn(pngOf(200, 150, quarters(200, 150)), SMALL);
+    expect(answer).toMatchObject({ type: "image/png", width: 128, height: 96 });
+    near(colourAt(answer, 3, 3), [255, 0, 0]);
+    near(colourAt(answer, 124, 3), [0, 255, 0]);
+    near(colourAt(answer, 3, 92), [0, 0, 255]);
+    near(colourAt(answer, 124, 92), [255, 255, 0]);
     // Black and white columns, two to each new pixel: grey.
     const stripes: PixelAt = (x) => (x % 2 === 0 ? [0, 0, 0, 255] : [255, 255, 255, 255]);
     near(colourAt(drawn(pngOf(1024, 4, stripes)), 100, 1), [128, 128, 128], 2);
@@ -147,8 +149,8 @@ describe("a preview of a PNG", () => {
 
   it("keeps its transparency, and carries its colour profile and nothing else written beside it", () => {
     const profile = rgbProfile();
-    const clear: PixelAt = (x) => (x < 400 ? [200, 30, 30, 255] : [0, 0, 0, 0]);
-    const picture = pngOf(800, 400, clear, {
+    const clear: PixelAt = (x) => (x < 100 ? [200, 30, 30, 255] : [0, 0, 0, 0]);
+    const picture = pngOf(200, 100, clear, {
       alpha: true,
       chunks: [
         pngProfile(profile),
@@ -156,10 +158,10 @@ describe("a preview of a PNG", () => {
         pngChunk("gAMA", Uint8Array.of(0, 0, 0xb1, 0x8f)),
       ],
     });
-    const answer = drawn(picture);
+    const answer = drawn(picture, SMALL);
     expect(answer.type).toBe("image/png");
-    near(colourAt(answer, 50, 50), [200, 30, 30, 255]);
-    expect(colourAt(answer, 450, 50)[3]).toBe(0);
+    near(colourAt(answer, 12, 12), [200, 30, 30, 255]);
+    expect(colourAt(answer, 112, 12)[3]).toBe(0);
     const carried = chunkData(answer.bytes, "iCCP");
     expect(carried).toBeDefined();
     const nul = carried?.indexOf(0) ?? 0;
@@ -172,10 +174,10 @@ describe("a preview of a PNG", () => {
 
   it("written as a JPEG, is laid over white where it was clear", () => {
     const grainy = noise(3);
-    const half: PixelAt = (x, y) => (x < 600 ? grainy(x, y) : [10, 10, 10, 0]);
-    const answer = drawn(pngOf(1200, 800, half, { alpha: true }));
+    const half: PixelAt = (x, y) => (x < 150 ? grainy(x, y) : [10, 10, 10, 0]);
+    const answer = drawn(pngOf(300, 200, half, { alpha: true }), SMALL, { bytesAtMost: 10_000 });
     expect(answer.type).toBe("image/jpeg");
-    near(colourAt(answer, 480, 200), [255, 255, 255]);
+    near(colourAt(answer, 120, 50), [255, 255, 255]);
   });
 
   it("of a palette with a transparent entry, and of sixteen bits a sample, is in its colours", () => {
@@ -216,24 +218,24 @@ describe("a preview of a PNG", () => {
 
 describe("a preview of a JPEG", () => {
   it("is turned as its camera said, and says no turn of its own", () => {
-    const answer = drawn(jpegOf(800, 600, quarters(800, 600), { orientation: 6 }));
-    expect(answer).toMatchObject({ width: 384, height: 512 });
+    const answer = drawn(jpegOf(200, 150, quarters(200, 150), { orientation: 6 }), SMALL);
+    expect(answer).toMatchObject({ width: 96, height: 128 });
     // A quarter turn clockwise: what was at the bottom left is at the top left.
-    near(colourAt(answer, 20, 20), [0, 0, 255], 40);
-    near(colourAt(answer, 360, 20), [255, 0, 0], 40);
-    near(colourAt(answer, 20, 490), [255, 255, 0], 40);
-    near(colourAt(answer, 360, 490), [0, 255, 0], 40);
+    near(colourAt(answer, 5, 5), [0, 0, 255], 40);
+    near(colourAt(answer, 90, 5), [255, 0, 0], 40);
+    near(colourAt(answer, 5, 122), [255, 255, 0], 40);
+    near(colourAt(answer, 90, 122), [0, 255, 0], 40);
   });
 
   it("carries its colour profile, whole across the parts it came in", () => {
     const profile = rgbProfile(150_000);
-    const answer = drawn(jpegOf(700, 300, quarters(700, 300), { profile, profilePart: 60_000 }));
+    const answer = drawn(jpegOf(140, 60, quarters(140, 60), { profile, profilePart: 60_000 }));
     expect(jpegProfile(answer.bytes)).toEqual(profile);
   });
 
   it("leaves out a profile it did not get whole", () => {
     const profile = rgbProfile(150_000);
-    const picture = jpegOf(700, 300, quarters(700, 300), { profile, profilePart: 60_000 });
+    const picture = jpegOf(140, 60, quarters(140, 60), { profile, profilePart: 60_000 });
     // The second of three parts, its name spoiled.
     const second = Buffer.from(picture).indexOf("ICC_PROFILE\0\u0002", 0, "latin1");
     const spoiled = Uint8Array.from(picture);
@@ -354,7 +356,7 @@ describe("a picture refused", () => {
 
   it("that cannot be written within the bytes is not one", () => {
     expect(
-      drawPreview({ bytes: pngOf(600, 600, noise()), ...bounds(512), bytesAtMost: 1000 }),
+      drawPreview({ bytes: pngOf(150, 150, noise()), ...bounds(SMALL), bytesAtMost: 500 }),
     ).toEqual({
       kind: "none",
       reason: "failed",
