@@ -1,5 +1,14 @@
 import { describe, expect } from "vitest";
-import { heldClock, it, MIRA, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import {
+  heldClock,
+  it,
+  MIRA,
+  STARTED,
+  sessionOf,
+  sleep,
+  until,
+  usageLimit,
+} from "./testing/runner.js";
 
 // The runner and what changes under it: a newer command, and a runner.json that changed.
 
@@ -46,10 +55,8 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     let version = "0.5.0";
-    const { console, product, done, log, saved } = setup({ installed: async () => version });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, done, log, saved, begun } = setup({ installed: async () => version });
+    const session = await begun();
     session.emit(...STARTED);
     await until("the transcript", () => console.events().length >= 2);
     // Updated in the middle of a turn: the runner sees it, and waits for the turn.
@@ -67,7 +74,7 @@ describe.concurrent("the runner", () => {
     // The session ended as one a supervisor restarted: the conversation is kept for the next.
     expect(console.ended).toEqual(["restarted"]);
     expect(saved.at(-1)).toMatchObject({ delivered: 1, conversation: "c-1" });
-    const record = console.events().map(([, kind, text]) => `${kind}: ${text}`);
+    const record = console.record();
     expect(record).toContain(
       "status: The command the runner runs from was updated, from 0.5.0 to 0.5.1: the runner ends, to be started again with it.",
     );
@@ -92,12 +99,10 @@ describe.concurrent("the runner", () => {
   it("tells its agent, once, what installs the version the console takes when the console refuses the runner as too old", async ({
     setup,
   }) => {
-    const { console, product, log } = setup({
+    const { console, log, begun } = setup({
       updateCommand: () => "npm install -g @skillcdn/console@0.5.3",
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(...STARTED, { type: "turn_completed" });
     console.says.tooOld = true;
     await until("the agent to be told", () => session.sent.length === 2);
@@ -114,9 +119,7 @@ describe.concurrent("the runner", () => {
     expect(session.sent).toHaveLength(2);
     // A runner that cannot say what installs it tells the agent whom to tell.
     const bare = setup();
-    bare.console.signal({ text: "Begin." });
-    const other = await sessionOf(bare.product);
-    await until("the message", () => other.sent.length === 1);
+    const other = await bare.begun();
     other.emit(...STARTED, { type: "turn_completed" });
     bare.console.says.tooOld = true;
     await until("the agent to be told", () => other.sent.length === 2);
@@ -130,10 +133,8 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     let version = "0.5.0";
-    const { console, product, log } = setup({ installed: async () => version });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { log, begun } = setup({ installed: async () => version });
+    const session = await begun();
     // Three changes of what the product runs with, each said to the console at once: three
     // looks at the manifest within a moment of the update.
     const updated = Date.now();
@@ -154,17 +155,13 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     let version = "0.5.0";
-    const { console, product, done, log, saved } = setup({
+    const { console, done, log, saved, begun } = setup({
       installed: async () => version,
       updateCommand: () => "npm install -g @skillcdn/console@0.5.3",
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(...STARTED, { type: "turn_completed" });
-    await until("the turn to end", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await console.turnOver();
     // The console refuses the runner as too old: the agent is told what installs the version it takes.
     console.says.tooOld = true;
     await until("the agent to be told", () => session.sent.length === 2);
@@ -195,10 +192,8 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     let version = "0.5.0";
-    const { console, product, done, log } = setup({ installed: async () => version });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, done, log, begun } = setup({ installed: async () => version });
+    const session = await begun();
     session.emit(...STARTED);
     version = "0.5.1";
     await until("the update to be seen", () =>
@@ -216,10 +211,8 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     let now: "same" | "changed" = "same";
-    const { console, product, done, log, saved } = setup({ reconfigured: async () => now });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, done, log, saved, begun } = setup({ reconfigured: async () => now });
+    const session = await begun();
     session.emit(...STARTED);
     await until("the transcript", () => console.events().length >= 2);
     // Changed in the middle of a turn, by the agent itself as likely as not: seen twice, a
@@ -235,7 +228,7 @@ describe.concurrent("the runner", () => {
     // The session ended as one a supervisor restarted: the conversation is kept for the next.
     expect(console.ended).toEqual(["restarted"]);
     expect(saved.at(-1)).toMatchObject({ delivered: 1, conversation: "c-1" });
-    const record = console.events().map(([, kind, text]) => `${kind}: ${text}`);
+    const record = console.record();
     expect(record).toContain(
       "status: The desk's runner.json changed: the runner ends, and starts again with it.",
     );
@@ -251,10 +244,8 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     let now: "same" | { readonly problem: string } = "same";
-    const { console, product, done, log, runner } = setup({ reconfigured: async () => now });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, done, log, runner, begun } = setup({ reconfigured: async () => now });
+    const session = await begun();
     session.emit(
       ...STARTED,
       { type: "event", kind: "assistant", text: "Begun." },
@@ -288,10 +279,8 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     let now: "same" | "changed" | { readonly problem: string } = "same";
-    const { console, product, done, log, runner } = setup({ reconfigured: async () => now });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, done, log, runner, begun } = setup({ reconfigured: async () => now });
+    const session = await begun();
     session.emit(...STARTED);
     // Changed in a turn, and seen so twice: the runner would end when the turn does.
     now = "changed";
@@ -321,10 +310,8 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     let now: "same" | "changed" = "same";
-    const { console, product, done, log, runner } = setup({ reconfigured: async () => now });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, done, log, runner, begun } = setup({ reconfigured: async () => now });
+    const session = await begun();
     session.emit(...STARTED);
     // Seen changed twice in a turn: the runner would end when the turn does.
     now = "changed";
@@ -386,13 +373,11 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     setup,
   }) => {
     let version = "0.5.0";
-    const { console, product, log, saved } = setup({
+    const { console, log, saved, begun } = setup({
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(says(session.sent[0]?.text)).toBe(false);
     // The agent is at work when the console moves on: nothing is said into its turn.
     session.emit(...STARTED, { type: "taken" });
@@ -446,10 +431,8 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     await until("it to be kept", () => saved.at(-1)?.newer === "0.5.2");
     expect(saved.at(-1)?.delivered).toBe(0);
     session.emit({ type: "turn_completed" });
-    await until("the record", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
-    expect(console.events().map(([, kind, text]) => `${kind}: ${text}`)).toContain(
+    await console.turnOver();
+    expect(console.record()).toContain(
       "status: The runner woke the agent to say that a newer command exists: the console runs 0.5.2, and the runner runs from 0.5.0.",
     );
     // Once: at rest again it is not woken for that version, and the next message says nothing of it.
@@ -492,14 +475,12 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     setup,
   }) => {
     let version = "0.5.0";
-    const { console, product } = setup({
+    const { begun } = setup({
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
       reportMs: 50,
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(
       ...STARTED,
       { type: "taken" },
@@ -518,13 +499,11 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     setup,
   }) => {
     let version = "0.5.0";
-    const { console, product } = setup({
+    const { console, begun } = setup({
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(
       ...STARTED,
       { type: "taken" },
@@ -545,7 +524,7 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
   }) => {
     for (const about of ["reset", "runner.json", "update"] as const) {
       let changed = false;
-      const { console, product, done } = setup({
+      const { console, product, done, begun } = setup({
         account: MIRA.id,
         productEveryMs: 300,
         consoleVersion: () => "0.5.2",
@@ -553,9 +532,7 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
         installed: async () => (about === "update" && changed ? "0.5.1" : "0.5.0"),
         reconfigured: async () => (about === "runner.json" && changed ? "changed" : "same"),
       });
-      console.signal({ text: "Begin." });
-      const session = await sessionOf(product);
-      await until("the message", () => session.sent.length === 1);
+      const session = await begun();
       // The newer command is told with this one: what is owed after it is the product's word.
       session.emit(...STARTED, { type: "taken" });
       if (about === "reset") {
@@ -582,13 +559,11 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     setup,
   }) => {
     let version = "0.5.0";
-    const { console, product } = setup({
+    const { begun } = setup({
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(...STARTED, { type: "taken" });
     version = "0.5.2";
     await sleep(150);
@@ -603,21 +578,19 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
   }) => {
     let version = "0.5.0";
     const time = heldClock();
-    const { console, product } = setup({
+    const { console, begun } = setup({
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
       now: time.now,
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     // The clock stands until the test moves it past the reset.
     const resets = time.hold() + 400;
     session.emit(
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "error", text: "You've hit your 5-hour limit" },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: resets },
+      usageLimit(resets),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     version = "0.5.2";
@@ -685,16 +658,14 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
   it("says nothing a second time for a version a runner before it told the agent of, and wakes nobody for it", async ({
     setup,
   }) => {
-    const { console, product } = setup({
+    const { product, begun } = setup({
       consoleVersion: () => "0.5.2",
       updateCommand: () => INSTALL,
       state: { delivered: 0, conversation: undefined, newer: "0.5.2" },
     });
     await sleep(120);
     expect(product.sessions).toHaveLength(0);
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(says(session.sent[0]?.text)).toBe(false);
   });
 
@@ -716,12 +687,10 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
       ["nothing that installs it", { consoleVersion: () => "0.5.2" }],
       ["a runner told no version", { updateCommand: () => INSTALL }],
     ] as const) {
-      const { console, product } = setup(over);
+      const { product, begun } = setup(over);
       await sleep(100);
       expect(product.sessions, name).toHaveLength(0);
-      console.signal({ text: "Begin." });
-      const session = await sessionOf(product);
-      await until("the message", () => session.sent.length === 1);
+      const session = await begun();
       expect(says(session.sent[0]?.text), name).toBe(false);
     }
   });
@@ -806,15 +775,13 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
   }) => {
     const play = played();
     let version = "0.5.0";
-    const { console, product, done } = setup({
+    const { console, done, begun } = setup({
       consoleVersion: () => version,
       updateCommand: () => `npm install -g @skillcdn/console@${version}`,
       installed: play.installed,
       install: play.install,
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(...STARTED, { type: "taken" });
     version = "0.6.0";
     console.says.tooOld = true;
@@ -833,19 +800,15 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
   }) => {
     const play = played({ fails: "npm ended in 243" });
     let version = "0.5.0";
-    const { console, product, log } = setup({
+    const { console, log, begun } = setup({
       consoleVersion: () => version,
       updateCommand: () => `npm install -g @skillcdn/console@${version}`,
       installed: play.installed,
       install: play.install,
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(...STARTED, { type: "turn_completed" });
-    await until("the turn to end", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await console.turnOver();
     version = "0.6.0";
     console.says.tooOld = true;
     await until("the agent to be told", () => session.sent.length === 2);
@@ -888,19 +851,15 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
   }) => {
     for (const seen of ["0.4.9", "0.5.0", "0.6.0-rc.1", "latest"]) {
       const play = played();
-      const { console, product, log } = setup({
+      const { console, log, begun } = setup({
         consoleVersion: () => seen,
         updateCommand: () => "npm install -g @skillcdn/console@0.6.0",
         installed: play.installed,
         install: play.install,
       });
-      console.signal({ text: "Begin." });
-      const session = await sessionOf(product);
-      await until("the message", () => session.sent.length === 1);
+      const session = await begun();
       session.emit(...STARTED, { type: "turn_completed" });
-      await until("the turn to end", () =>
-        console.events().some(([, , text]) => text === "The turn completed."),
-      );
+      await console.turnOver();
       console.says.tooOld = true;
       await until("the agent to be told", () => session.sent.length === 2);
       expect(session.sent[1]?.text, seen).toContain(

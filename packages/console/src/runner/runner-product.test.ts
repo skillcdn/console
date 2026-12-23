@@ -30,10 +30,8 @@ describe.concurrent("the runner, of a version of its product the driver was not 
   it("says that the version may be why where the product failed, once, on the record and in its lines", async ({
     setup,
   }) => {
-    const { console, product, log } = setup({ driver: { version: "2.1.9" } });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, log, begun } = setup({ driver: { version: "2.1.9" } });
+    const session = await begun();
     // No standing word of it: a version that works on is said nowhere but as the version it is.
     expect(console.beats.at(-1)?.product).toMatchObject({ version: "2.1.9", tried: false });
     session.emit(
@@ -53,9 +51,7 @@ describe.concurrent("the runner, of a version of its product the driver was not 
     setup,
   }) => {
     const ended = setup({ driver: { version: "2.1.9" } });
-    ended.console.signal({ text: "Begin." });
-    const session = await sessionOf(ended.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await ended.begun();
     session.emit(NEWER, { type: "ended", how: "crashed" });
     await until("the end of the session", () => ended.console.ended.length === 1);
     expect(said(ended.console)).toEqual([WHY]);
@@ -84,9 +80,7 @@ describe.concurrent("the runner, of a version of its product the driver was not 
   }) => {
     // A version the driver was tried with: a crash is a crash.
     const tried = setup();
-    tried.console.signal({ text: "Begin." });
-    const first = await sessionOf(tried.product);
-    await until("the message", () => first.sent.length === 1);
+    const first = await tried.begun();
     first.emit(
       ...STARTED,
       { type: "cannot_go_on", state: "failed", reason: "crashed" },
@@ -98,9 +92,7 @@ describe.concurrent("the runner, of a version of its product the driver was not 
     // so does a process that ends badly after one of them.
     for (const reason of ["sign_in", "model_refused", "usage_limit"] as const) {
       const explained = setup({ driver: { version: "2.1.9" } });
-      explained.console.signal({ text: "Begin." });
-      const session = await sessionOf(explained.product);
-      await until("the message", () => session.sent.length === 1);
+      const session = await explained.begun();
       session.emit(
         NEWER,
         { type: "cannot_go_on", state: reason === "model_refused" ? "refused" : "failed", reason },
@@ -115,10 +107,8 @@ describe.concurrent("the runner, of a version of its product the driver was not 
     setup,
   }) => {
     const what = 'a line of the kind "tool_stream"';
-    const { console, product, log, saved } = setup({ driver: { version: "2.1.9" } });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, log, saved, begun } = setup({ driver: { version: "2.1.9" } });
+    const session = await begun();
     session.emit(NEWER, { type: "unknown", what }, { type: "unknown", what });
     await until("the kind to be kept", () => saved.some((state) => state.unknown !== undefined));
     expect(saved.at(-1)?.unknown).toEqual([what]);
@@ -145,24 +135,16 @@ describe.concurrent("the runner, of a version of its product the driver was not 
       driver: { version: "2.1.9" },
       state: { delivered: 0, conversation: undefined, unknown: [what] },
     });
-    again.console.signal({ text: "Begin." });
-    const session = await sessionOf(again.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await again.begun();
     session.emit(NEWER, { type: "unknown", what }, { type: "turn_completed" });
-    await until("the turn's end on the record", () =>
-      again.console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await again.console.turnOver();
     expect(said(again.console)).toEqual([]);
     expect(again.log.filter((line) => line.includes("does not read"))).toHaveLength(1);
     // A version the driver was tried with: what it passes over there is nothing to say on.
     const tried = setup();
-    tried.console.signal({ text: "Begin." });
-    const other = await sessionOf(tried.product);
-    await until("the message", () => other.sent.length === 1);
+    const other = await tried.begun();
     other.emit(...STARTED, { type: "unknown", what }, { type: "turn_completed" });
-    await until("the turn's end on the record", () =>
-      tried.console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await tried.console.turnOver();
     expect(said(tried.console)).toEqual([]);
     expect(tried.log.filter((line) => line.includes("does not read"))).toEqual([
       `the product wrote ${what}, which the driver does not read`,
@@ -214,10 +196,8 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
     expect(saved.at(-1)?.product?.said).toBeGreaterThan(Date.now() - 60_000);
     expect(saved.at(-1)?.delivered).toBe(0);
     session.emit({ type: "turn_completed" });
-    await until("the record", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
-    expect(console.events().map(([, kind, text]) => `${kind}: ${text}`)).toContain(
+    await console.turnOver();
+    expect(console.record()).toContain(
       "status: The runner woke the agent to keep its product current: Claude Code last started as 2.1.0.",
     );
     // The product on the machine is the version the session runs: it goes on, and nothing is said twice.
@@ -323,9 +303,7 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
     const fresh = setup();
     await sleep(150);
     expect(fresh.product.sessions).toHaveLength(0);
-    fresh.console.signal({ text: "Begin." });
-    const first = await sessionOf(fresh.product);
-    await until("the message", () => first.sent.length === 1);
+    const first = await fresh.begun();
     expect(says(first.sent[0]?.text)).toBe(false);
     // The version its product starts as is noted from its first session on.
     first.emit(...STARTED, { type: "taken" });
@@ -336,10 +314,8 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
   it("tells an agent at work with the next message it hands over, ahead of it, and says nothing into its turn", async ({
     setup,
   }) => {
-    const { console, product } = setup({ productEveryMs: 600 });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup({ productEveryMs: 600 });
+    const session = await begun();
     expect(says(session.sent[0]?.text)).toBe(false);
     session.emit(...STARTED, { type: "taken" });
     // A week, as this test has one, goes by while the agent works.
@@ -395,7 +371,7 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
     session.emit({ type: "turn_completed" });
     await until("the session to end", () => console.ended.length === 1);
     expect(console.ended).toEqual(["restarted"]);
-    expect(console.events().map(([, kind, text]) => `${kind}: ${text}`)).toContain(
+    expect(console.record()).toContain(
       "status: The product was updated, from Claude Code 2.1.0 to 2.1.4: this session ends once nothing goes on in it, and the next one starts with the new version, in the same conversation.",
     );
     expect(log.some((line) => line.startsWith("the product on the machine is 2.1.4 now"))).toBe(
@@ -422,9 +398,7 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
         .events()
         .some(([, , text]) => String(text).startsWith("The product did not start"));
     const changed = setup({ state: told(), driver: { version: "2.1.4" } });
-    changed.console.signal({ text: "Begin." });
-    const session = await sessionOf(changed.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await changed.begun();
     session.emit({ type: "cannot_go_on", state: "failed", reason: "start" });
     await until("the record", () => failed(changed));
     expect(changed.console.events().map(([, , text]) => text)).toContain(
@@ -435,18 +409,14 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
     );
     // The version that last started, which did not start now: its version is not why.
     const same = setup({ state: told() });
-    same.console.signal({ text: "Begin." });
-    const other = await sessionOf(same.product);
-    await until("the message", () => other.sent.length === 1);
+    const other = await same.begun();
     other.emit({ type: "cannot_go_on", state: "failed", reason: "start" });
     await until("the state", () => same.console.beats.at(-1)?.state === "failed");
     await sleep(60);
     expect(failed(same)).toBe(false);
     // A product that started under the new version and failed later is the version that ran.
     const ran = setup({ state: told(), driver: { version: "2.1.4" } });
-    ran.console.signal({ text: "Begin." });
-    const third = await sessionOf(ran.product);
-    await until("the message", () => third.sent.length === 1);
+    const third = await ran.begun();
     third.emit(
       { type: "running", model: "opus", effort: "high", version: "2.1.4" },
       { type: "taken" },
@@ -506,9 +476,7 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     await until("it to be kept", () => saved.at(-1)?.signIn?.said === 3);
     expect(saved.at(-1)?.signIn?.end).toBe(end);
     session.emit({ type: "turn_completed" });
-    await until("the record", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await console.turnOver();
     const woke = [...console.kept.values()].flat().find((event) => event.data?.woken !== undefined);
     expect(woke?.text).toBe(
       `The runner woke the agent to renew its product's sign-in, which ends ${end}.`,
@@ -568,14 +536,12 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     setup,
   }) => {
     let end = new Date(Date.now() + 30 * DAY).toISOString();
-    const { console, product } = setup({
+    const { console, begun } = setup({
       signInLookMs: 20,
       state: NOTHING_KEPT,
       driver: { signIn: { ends: async () => ({ endsAt: end }) } },
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(...STARTED, { type: "taken" });
     // The end comes within a lead while a turn goes on.
     end = new Date(Date.now() + 0.5 * DAY).toISOString();
@@ -593,7 +559,7 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     setup,
   }) => {
     const asked: number[] = [];
-    const { console, product, saved, log } = setup({
+    const { console, product, saved, log, begun } = setup({
       config: { secrets: { env: { PRODUCT_TOKEN: "product.token" }, files: {} } },
       before: (at) => at.secrets.set("product.token", "an-invented-value-of-a-test"),
       state: NOTHING_KEPT,
@@ -610,9 +576,7 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     });
     await sleep(150);
     expect(product.sessions).toHaveLength(0);
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(session.sent[0]?.text).toContain(
       "Your product signs in with your secret product.token, which carries no day, so your runner cannot tell you before it ends. Set it again with the day it ends: console secret product.token | console secret product.token --set --expires <day>, which prints nothing.",
     );

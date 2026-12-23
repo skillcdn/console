@@ -9,6 +9,7 @@ import {
   sessionOf,
   sleep,
   until,
+  usageLimit,
 } from "./testing/runner.js";
 import type { AgentStatus, DriverEvent, WakeHost, WakeSource } from "./types.js";
 
@@ -24,13 +25,9 @@ describe.concurrent("the runner, with sub-agents at work in the background", () 
   const said = (text: string): DriverEvent => ({ type: "event", kind: "assistant", text });
   /** A session whose agent started sub-agents in the background and ended its turn. */
   async function atWork(made: Made, agents = 1) {
-    made.console.signal({ text: "Begin." });
-    const session = await sessionOf(made.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await made.begun();
     session.emit(...STARTED, ...(agents === 0 ? [] : [background(agents)]), said("Started."), DONE);
-    await until("the turn to be over", () =>
-      made.console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await made.console.turnOver();
     return session;
   }
   /** A model chosen, which the product takes when it starts: what ends a session that is idle. */
@@ -38,8 +35,7 @@ describe.concurrent("the runner, with sub-agents at work in the background", () 
     made.console.signal({ kind: "set", set: { model: "sonnet", effort: "low" } });
     await until("the driver to be asked", () => session.state.set.length === 1);
   }
-  const recordOf = (console: FakeConsole, index = 1) =>
-    console.events(index).map(([, kind, text]) => `${kind}: ${text}`);
+  const recordOf = (console: FakeConsole, index = 1) => console.record(index);
 
   it("holds a model chosen until no sub-agent is at work and its report was read, and says on the record that it waits", async ({
     setup,
@@ -319,15 +315,7 @@ describe.concurrent("the runner, with sub-agents at work in the background", () 
     limited.console.signal({ text: "Go on." });
     await until("the message", () => second.sent.length === 2);
     await choose(limited, second);
-    second.emit(
-      { type: "taken" },
-      {
-        type: "cannot_go_on",
-        state: "failed",
-        reason: "usage_limit",
-        until: Date.now() + 60_000,
-      },
-    );
+    second.emit({ type: "taken" }, usageLimit(Date.now() + 60_000));
     await until("the state to be said", () =>
       limited.console.beats.some((beat) => beat.reason === "usage_limit"),
     );
@@ -395,16 +383,6 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
       },
     };
   }
-  /** A clock the test moves on, so that the half minute a turn is given passes when the test says so. */
-  function clock() {
-    let ahead = 0;
-    return {
-      now: () => Date.now() + ahead,
-      pass(ms: number): void {
-        ahead += ms;
-      },
-    };
-  }
   /** Past the half minute a turn is given before the agent is said to be at work. */
   const HALF_MINUTE = 31_000;
 
@@ -459,7 +437,7 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
     setup,
   }) => {
     const at = chat();
-    const time = clock();
+    const time = heldClock();
     const { console, product } = setup({ sources: [at.source], now: time.now });
     console.signal({ text: "Begin." });
     console.signal({ kind: "wake", by: null, source: "board", key: "#7" });
@@ -481,7 +459,7 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
     setup,
   }) => {
     const at = chat();
-    const time = clock();
+    const time = heldClock();
     const { product } = setup({ sources: [at.source], now: time.now });
     await at.raise();
     const session = await sessionOf(product);
@@ -503,15 +481,11 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
     setup,
   }) => {
     const at = chat();
-    const time = clock();
-    const { console, product } = setup({ sources: [at.source], now: time.now, reportMs: 40 });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const time = heldClock();
+    const { console, begun } = setup({ sources: [at.source], now: time.now, reportMs: 40 });
+    const session = await begun();
     session.emit(...STARTED, { type: "background", agents: 2 }, { type: "turn_completed" });
-    await until("the turn's end", () =>
-      console.events().some(([, , said]) => said === "The turn completed."),
-    );
+    await console.turnOver();
     expect(at.states()).toEqual(["idle"]);
     time.pass(HALF_MINUTE);
     await until("the agent to be shown at work", () => at.states().at(-1) === "working");
@@ -527,17 +501,11 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
     setup,
   }) => {
     const at = chat();
-    const time = clock();
-    const { console, product } = setup({ sources: [at.source], now: time.now });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const time = heldClock();
+    const { begun } = setup({ sources: [at.source], now: time.now });
+    const session = await begun();
     const resets = time.now() + 30_000;
-    session.emit(
-      ...STARTED,
-      { type: "taken" },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: resets },
-    );
+    session.emit(...STARTED, { type: "taken" }, usageLimit(resets));
     await until("the limit to be shown", () => at.states().at(-1) === "limited");
     expect(at.shown.at(-1)).toEqual({ state: "limited", until: resets });
     // What reaches the agent meanwhile is kept, and is nothing it thinks over.
@@ -558,15 +526,9 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
 
   it("shows a usage limit of no known end until the agent is back from it", async ({ setup }) => {
     const at = chat();
-    const { console, product } = setup({ sources: [at.source] });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    session.emit(
-      ...STARTED,
-      { type: "taken" },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit" },
-    );
+    const { console, begun } = setup({ sources: [at.source] });
+    const session = await begun();
+    session.emit(...STARTED, { type: "taken" }, usageLimit());
     await until("the limit to be shown", () => at.states().at(-1) === "limited");
     expect(at.shown.at(-1)).toEqual({ state: "limited" });
     // A supervisor's word is tried at once, and the agent answers: the limit is over.
@@ -586,22 +548,20 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
     // in its background, a turn ended three minutes later, and the account stood as running,
     // shown as at work, an hour and a half before the product took a request again.
     const at = chat();
-    const time = clock();
-    const { console, product, saved } = setup({
+    const time = heldClock();
+    const { console, saved, begun } = setup({
       sources: [at.source],
       now: time.now,
       reportMs: 40,
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     const resets = time.now() + 91 * 60_000;
     session.emit(
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
       { type: "background", agents: 1 },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: resets },
+      usageLimit(resets),
     );
     await until("the limit to be shown", () => at.states().at(-1) === "limited");
     // Three minutes on the sub-agent is done, and the product begins a turn of its own for
@@ -613,9 +573,7 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
       { type: "event", kind: "error", text: "The turn ended with an error." },
       { type: "turn_completed" },
     );
-    await until("the turn's end", () =>
-      console.events().some(([, , said]) => said === "The turn completed."),
-    );
+    await console.turnOver();
     await sleep(120);
     expect(console.beats.at(-1)).toMatchObject({
       state: "failed",

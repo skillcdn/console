@@ -70,6 +70,14 @@ export function heldClock() {
       held = at ?? held ?? Date.now() + ahead;
       return held;
     },
+    /** Lets so much time go by at once, held or not, as a machine's clock does over a sleep. */
+    pass(ms: number): void {
+      if (held === undefined) {
+        ahead += ms;
+      } else {
+        held += ms;
+      }
+    },
     /** Sets it running again from a moment. */
     runFrom(at: number): void {
       ahead = at - Date.now();
@@ -440,6 +448,13 @@ export function fakeConsole() {
       };
     },
   };
+  /** The events the console has of the session begun `index`th, as number, kind and text. */
+  const events = (index = 1) =>
+    (kept.get(`0199c4d8-0000-7000-8000-00000000000${index}`) ?? []).map((event) => [
+      event.n,
+      event.kind,
+      event.text,
+    ]);
   return {
     client,
     beats,
@@ -481,13 +496,15 @@ export function fakeConsole() {
       }
       return signal;
     },
-    /** The events the console has of the session begun `index`th, as kind and text. */
-    events: (index = 1) =>
-      (kept.get(`0199c4d8-0000-7000-8000-00000000000${index}`) ?? []).map((event) => [
-        event.n,
-        event.kind,
-        event.text,
-      ]),
+    events,
+    /** The same as lines, `kind: text`. */
+    record: (index = 1) => events(index).map(([, kind, text]) => `${kind}: ${text}`),
+    /** Waits until so many turns of the first session are over on the record. */
+    turnOver: (turns = 1) =>
+      until(
+        "the turn to be over",
+        () => events().filter(([, , text]) => text === "The turn completed.").length >= turns,
+      ),
   };
 }
 
@@ -656,7 +673,14 @@ function start(over: Over) {
     },
   });
   const done = runner.run();
-  return { console, product, saved, files, log, gitted, handedGit, runner, done };
+  /** The agent's first session, once the message that begins it is in it. */
+  const begun = async (text = "Begin."): Promise<FakeSession> => {
+    console.signal({ text });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    return session;
+  };
+  return { console, product, saved, files, log, gitted, handedGit, runner, done, begun };
 }
 
 /**
@@ -690,3 +714,11 @@ export const STARTED: DriverEvent[] = [
   { type: "conversation", id: "c-1" },
   { type: "event", kind: "status", text: "The product started." },
 ];
+
+/** How a driver says that a usage limit stopped the agent, and until when where the product said it. */
+export const usageLimit = (until?: number): DriverEvent => ({
+  type: "cannot_go_on",
+  state: "failed",
+  reason: "usage_limit",
+  ...(until === undefined ? {} : { until }),
+});

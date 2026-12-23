@@ -1,5 +1,5 @@
 import { describe, expect } from "vitest";
-import { it, MIRA, STARTED, sessionOf, sleep, TOKEN, until } from "./testing/runner.js";
+import { heldClock, it, MIRA, STARTED, sessionOf, sleep, TOKEN, until } from "./testing/runner.js";
 import type { CommandEnd, RunCommand } from "./types.js";
 
 // The runner and its machine: its load, the desk's autosave, the jobs of runner.json, and the
@@ -117,7 +117,7 @@ describe.concurrent("the runner", () => {
     const lasting = [{ pid: 4242, started, name: "node", memory: 400 * 1024 ** 2, days: 17 }];
     const NOTE =
       "A process of your OS account has run for more than a day outside your session: node (400 MB, 17 days). End it where you no longer use it; console agent me says what your account holds on this machine.";
-    const { console, product, saved, log } = setup({
+    const { console, product, saved, log, begun } = setup({
       loadFirstMs: 0,
       loadEveryMs: 60_000,
       load: async () => ({ load, lasting }),
@@ -126,9 +126,7 @@ describe.concurrent("the runner", () => {
     // Nobody is woken for it: it waits for a message.
     await sleep(120);
     expect(product.sessions).toHaveLength(0);
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(session.sent[0]?.text).toContain(NOTE);
     await until("the list kept", () => saved.some((state) => state.lasting !== undefined));
     expect(saved.at(-1)?.lasting).toEqual([`4242:${started}`]);
@@ -166,7 +164,7 @@ describe.concurrent("the runner", () => {
     };
     const fresh = { pid: 5151, started, name: "python3", memory: 200 * 1024 ** 2, days: 2 };
     let seen = [old];
-    const { console, product, saved } = setup({
+    const { console, saved, begun } = setup({
       // Kept by the runner before this one: the same process, its start read half a minute apart.
       state: { delivered: 0, conversation: undefined, lasting: [`4242:${started}`] },
       loadFirstMs: 0,
@@ -174,9 +172,7 @@ describe.concurrent("the runner", () => {
       load: async () => ({ load, lasting: seen }),
     });
     await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(session.sent[0]?.text).not.toContain("more than a day");
     // Another passes its day: it alone is said, with the message after the look that found it.
     seen = [old, fresh];
@@ -280,11 +276,9 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     // The clock the runner reads is the test's, which leaps as a machine's does over a sleep.
-    let ahead = 0;
-    const { console, product, log, runner, done } = setup({ now: () => Date.now() + ahead });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const time = heldClock();
+    const { console, log, runner, done, begun } = setup({ now: time.now });
+    const session = await begun();
     session.emit(
       ...STARTED,
       { type: "event", kind: "assistant", text: "Begun." },
@@ -294,7 +288,7 @@ describe.concurrent("the runner", () => {
     await sleep(120);
     expect(log.filter((line) => line.includes("did not run"))).toEqual([]);
     // The machine sleeps for three hours: the runner's next timer finds the clock that far on.
-    ahead = 3 * 60 * 60_000;
+    time.pass(3 * 60 * 60_000);
     await until("the runner's own line", () => log.some((line) => line.includes("did not run")));
     expect(log.filter((line) => line.includes("did not run"))).toEqual([
       expect.stringMatching(
@@ -324,19 +318,17 @@ describe.concurrent("the runner", () => {
   it("says the stretches it did not run in together, where one followed another before a message", async ({
     setup,
   }) => {
-    let ahead = 0;
-    const { console, product, log } = setup({ now: () => Date.now() + ahead });
+    const time = heldClock();
+    const { console, log, begun } = setup({ now: time.now });
     const stretches = () => log.filter((line) => line.includes("did not run")).length;
     await until("the stream to be asked for", () => console.streams.length === 1);
     // Asleep for three hours, awake for a moment, as a machine is that wakes to look at its
     // network, and asleep for two more: nothing was handed over in between.
-    ahead = 3 * 60 * 60_000;
+    time.pass(3 * 60 * 60_000);
     await until("the first stretch", () => stretches() === 1);
-    ahead += 2 * 60 * 60_000;
+    time.pass(2 * 60 * 60_000);
     await until("the second stretch", () => stretches() === 2);
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     // A session's first message says what a header is first, what every account holds to
     // (ADR-0158, ADR-0160) and what becomes of a turn's last words (ADR-0217), then this,
     // then what woke the agent.
@@ -350,16 +342,14 @@ describe.concurrent("the runner", () => {
   }) => {
     // A timer that counts no time the machine sleeps in fires a while after the machine woke:
     // here it does not fire at all, and what woke the agent is handed over first.
-    let ahead = 0;
-    const { console, product, log } = setup({
-      now: () => Date.now() + ahead,
+    const time = heldClock();
+    const { console, log, begun } = setup({
+      now: time.now,
       heartbeatMs: 60_000,
     });
     await until("the stream to be asked for", () => console.streams.length === 1);
-    ahead = 8 * 60 * 60_000;
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    time.pass(8 * 60 * 60_000);
+    const session = await begun();
     expect(session.sent[0]?.text).toContain("The runner did not run from ");
     expect(session.sent[0]?.text).toContain(", 8 hours: this machine was asleep");
     expect(log.filter((line) => line.includes("did not run"))).toHaveLength(1);

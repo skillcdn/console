@@ -1,16 +1,5 @@
 import { describe, expect } from "vitest";
-import { DEFAULT_RUNNER_CONFIG } from "./config.js";
-import { createRunner } from "./runner.js";
-import {
-  fakeConsole,
-  fakeDriver,
-  heldClock,
-  it,
-  STARTED,
-  sessionOf,
-  sleep,
-  until,
-} from "./testing/runner.js";
+import { heldClock, it, STARTED, sessionOf, sleep, until, usageLimit } from "./testing/runner.js";
 import type { DriverEvent, WakeSource } from "./types.js";
 
 // The runner under its product's usage limit, and what the agent's conversation holds since.
@@ -22,10 +11,8 @@ describe.concurrent("the runner", () => {
     // The clock stands where the test holds it, so that the cool-down is over when the test
     // says and not when a slow run's pauses outlast it.
     const time = heldClock();
-    const { console, product } = setup({ now: time.now });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, product, begun } = setup({ now: time.now });
+    const session = await begun();
     const refused = time.hold();
     session.emit(...STARTED, { type: "cannot_go_on", state: "refused", reason: "model_refused" });
     await until("the state", () => console.beats.at(-1)?.state === "refused");
@@ -101,10 +88,8 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     const time = heldClock();
-    const { console, product, saved, log } = setup({ now: time.now });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, product, saved, log, begun } = setup({ now: time.now });
+    const session = await begun();
     // The agent read it and worked, and then a request was refused: the limit resets in a moment,
     // which the clock does not reach until the test moves it there.
     const resets = time.hold() + 250;
@@ -113,7 +98,7 @@ describe.concurrent("the runner", () => {
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
       { type: "event", kind: "error", text: "You've hit your 5-hour limit" },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: resets },
+      usageLimit(resets),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     expect(console.beats.at(-1)).toMatchObject({
@@ -158,10 +143,8 @@ describe.concurrent("the runner", () => {
     expect(saved.at(-1)?.limited).toBeUndefined();
     expect(console.says.delivered).toBe(3);
     session.emit({ type: "turn_completed" });
-    await until("the record", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
-    expect(console.events().map(([, kind, text]) => `${kind}: ${text}`)).toEqual(
+    await console.turnOver();
+    expect(console.record()).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/^status: The product's usage limit stopped the agent until /),
         expect.stringMatching(
@@ -178,10 +161,8 @@ describe.concurrent("the runner", () => {
   it("hands over again what the agent never read when a usage limit stopped it, and nothing it had answered", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun();
     session.emit(...STARTED, { type: "taken" }, { type: "event", kind: "tool_call", text: "ls" });
     // Handed over in the turn: one the product took and the agent never came to, a sub-agent's
     // line being no answer of its own, and one the product had not taken yet.
@@ -193,12 +174,7 @@ describe.concurrent("the runner", () => {
     );
     console.signal({ text: "And that." });
     await until("the third", () => session.sent.length === 3);
-    session.emit({
-      type: "cannot_go_on",
-      state: "failed",
-      reason: "usage_limit",
-      until: Date.now() + 120,
-    });
+    session.emit(usageLimit(Date.now() + 120));
     await until("the agent to be brought back", () => session.sent.length === 4);
     const back = session.sent[3]?.text ?? "";
     expect(back).not.toContain("Begin.");
@@ -230,17 +206,15 @@ describe.concurrent("the runner", () => {
   it("brings the agent back with nothing to hand it, after the cool-down where the product names no reset", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun();
     const stopped = Date.now();
     session.emit(
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
       // A moment that is past names no reset: neither does a product that says none.
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: stopped - 5000 },
+      usageLimit(stopped - 5000),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     expect(console.beats.at(-1)).toMatchObject({ until: null });
@@ -254,10 +228,7 @@ describe.concurrent("the runner", () => {
     expect(session.sent[1]?.text).not.toContain("#");
     // Refused again: twice as long, and the agent is told from when the first refusal stopped it.
     const again = Date.now();
-    session.emit(
-      { type: "taken" },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit" },
-    );
+    session.emit({ type: "taken" }, usageLimit());
     await until("the runner to try once more", () => session.sent.length === 3);
     expect(Date.now() - again).toBeGreaterThanOrEqual(370);
     expect(session.sent[2]?.text).toContain(
@@ -270,24 +241,20 @@ describe.concurrent("the runner", () => {
   it("keeps a usage limit of no known end where a turn the runner began none of ends, and ends it where the turn of its own try does", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, saved, begun } = setup();
+    const session = await begun();
     const stopped = Date.now();
     session.emit(
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit" },
+      usageLimit(),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     // A turn the product began by itself ends, which the runner handed nothing for: it says
     // nothing of the allowance, and no answer of the agent's came with it.
     session.emit({ type: "turn_started" }, { type: "turn_completed" });
-    await until("the turn's end", () =>
-      console.events().some(([, , said]) => said === "The turn completed."),
-    );
+    await console.turnOver();
     await sleep(60);
     expect(console.beats.at(-1)).toMatchObject({
       state: "failed",
@@ -313,10 +280,8 @@ describe.concurrent("the runner", () => {
   it("keeps a usage limit where a turn ends that the product began before it took a supervisor's word tried ahead of the reset", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, saved, begun } = setup();
+    const session = await begun();
     // The limit resets in an hour: nothing in this test happens because it reset, however
     // slowly the machine runs it.
     const resets = Date.now() + 3_600_000;
@@ -324,7 +289,7 @@ describe.concurrent("the runner", () => {
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: resets },
+      usageLimit(resets),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     // A supervisor's word is tried at once, with the word that the limit stopped the agent.
@@ -354,19 +319,12 @@ describe.concurrent("the runner", () => {
   it("tries a supervisor's word alone under a usage limit, keeps the rest undelivered, and starts at once for a restart", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, product, saved, begun } = setup();
+    const session = await begun();
     // The limit resets in an hour: nothing in this test happens because it reset, however
     // slowly the machine runs it.
     const resets = Date.now() + 3_600_000;
-    const limit: DriverEvent = {
-      type: "cannot_go_on",
-      state: "failed",
-      reason: "usage_limit",
-      until: resets,
-    };
+    const limit: DriverEvent = usageLimit(resets);
     session.emit(
       ...STARTED,
       { type: "taken" },
@@ -432,15 +390,13 @@ describe.concurrent("the runner", () => {
   it("brings the agent back again where the product ended before it answered the word that it is back", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, product, begun } = setup();
+    const session = await begun();
     session.emit(
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: Date.now() + 100 },
+      usageLimit(Date.now() + 100),
     );
     // Brought back at the reset, and the product ends there and then, having answered nothing
     // and refused nothing: a crash, say.
@@ -469,15 +425,13 @@ describe.concurrent("the runner", () => {
   it("hands over again, with the word that it is back, what the product ended on before it took it", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, product, begun } = setup();
+    const session = await begun();
     session.emit(
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: Date.now() + 150 },
+      usageLimit(Date.now() + 150),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     // Two wakes of the board arrive under the limit, and are kept for the reset.
@@ -517,19 +471,8 @@ describe.concurrent("the runner", () => {
   }) => {
     // A runner that met the limit: the word it was handed was taken, and so delivered, and never read.
     const first = setup();
-    first.console.signal({ text: "Begin." });
-    const session = await sessionOf(first.product);
-    await until("the message", () => session.sent.length === 1);
-    session.emit(
-      ...STARTED,
-      { type: "taken" },
-      {
-        type: "cannot_go_on",
-        state: "failed",
-        reason: "usage_limit",
-        until: Date.now() + 60_000,
-      },
-    );
+    const session = await first.begun();
+    session.emit(...STARTED, { type: "taken" }, usageLimit(Date.now() + 60_000));
     await until("the state file", () => first.saved.at(-1)?.limited !== undefined);
     expect(first.saved.at(-1)).toMatchObject({ delivered: 1, kept: [1] });
 
@@ -571,52 +514,24 @@ describe.concurrent("the runner", () => {
   });
 
   it("brings the agent back by the clock, where the timer for it rings late over a sleep", async ({
-    onTestFinished,
+    setup,
   }) => {
-    const console = fakeConsole();
-    const product = fakeDriver();
     // The clock the runner reads is the test's, which leaps as a machine's does over a sleep.
-    let ahead = 0;
-    const runner = createRunner({
-      client: console.client,
-      driver: product.driver,
-      config: DEFAULT_RUNNER_CONFIG,
-      cwd: "/d",
-      machine: { name: "m", os: "o", user: "u" },
-      version: "0.5.0",
-      now: () => Date.now() + ahead,
-      random: () => 0.1,
-      time: () => "14:02",
-      files: { write: async () => undefined, remove: async () => undefined },
-      state: { load: async () => undefined, save: async () => undefined },
-      log: () => undefined,
-      timing: { heartbeatMs: 40, batchMs: 10, groupWindowMs: 10, reconnectMs: 10 },
-    });
-    const done = runner.run();
-    onTestFinished(async () => {
-      runner.stop();
-      await done;
-    });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const time = heldClock();
+    const { console, begun } = setup({ now: time.now });
+    const session = await begun();
     // The limit resets in an hour: no timer rings for it while the test runs.
     session.emit(
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
-      {
-        type: "cannot_go_on",
-        state: "failed",
-        reason: "usage_limit",
-        until: Date.now() + 3_600_000,
-      },
+      usageLimit(Date.now() + 3_600_000),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     await sleep(100);
     expect(session.sent).toHaveLength(1);
     // The machine slept past the reset: the clock says so at the next heartbeat, and the timer does not.
-    ahead = 3_700_000;
+    time.pass(3_700_000);
     await until("the agent to be brought back", () => session.sent.length === 2);
     expect(session.sent[1]?.text).toContain("The limit reset");
   });
@@ -624,10 +539,8 @@ describe.concurrent("the runner", () => {
   it("tells the agent of its allowance at a mark, once and at once: in the turn under way, or in a turn of its own", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun();
     const resetsAt = Date.now() + 3_600_000;
     const usage = (used: number): DriverEvent => ({
       type: "usage",
@@ -655,9 +568,7 @@ describe.concurrent("the runner", () => {
     // allowance: said at once all the same, in a turn of its own, and not kept for a message
     // that may come after the limit.
     session.emit({ type: "turn_completed" });
-    await until("the turn's end", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await console.turnOver();
     session.emit(usage(0.93));
     await until("the runner's word", () => session.sent.length === 3);
     expect(session.sent[2]?.text).toMatch(
@@ -681,10 +592,8 @@ describe.concurrent("the runner", () => {
   it("tells the console with its heartbeat what the product said of its allowance, whatever the share (ADR-0156)", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun();
     // Before the product says anything, the runner says that it knows of no window.
     await until("a heartbeat", () => console.beats.length >= 2);
     expect(console.beats.at(-1)?.usage).toEqual([]);
@@ -716,10 +625,8 @@ describe.concurrent("the runner", () => {
   it("counts as told only what it could say: a mark met under a usage limit is said when the agent is back", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun();
     const week: DriverEvent = {
       type: "usage",
       windows: [{ name: "weekly", used: 0.85, resetsAt: Date.now() + 86_400_000 }],
@@ -728,7 +635,7 @@ describe.concurrent("the runner", () => {
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit", until: Date.now() + 100 },
+      usageLimit(Date.now() + 100),
       week,
     );
     await until("the agent to be brought back", () => session.sent.length === 2);
@@ -781,21 +688,14 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     };
     return { seen, source };
   };
-  const limit = (until = Date.now() + 120): DriverEvent => ({
-    type: "cannot_go_on",
-    state: "failed",
-    reason: "usage_limit",
-    until,
-  });
+  const limit = (until = Date.now() + 120): DriverEvent => usageLimit(until);
   const NAMED = "above in this conversation, handed to you before and not said again";
 
   it("says whole, in a session begun after, what the product took as its limit was reached: nothing says before a session's first message that it went on with the conversation", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { product, begun } = setup();
+    const first = await begun();
     // Taken, the limit, and then the product's process ends: the next session is another.
     first.emit(...STARTED, { type: "taken" }, limit(), { type: "ended", how: "exited" });
     const second = await sessionOf(product, 2);
@@ -810,10 +710,8 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
   it("says whole what a driver that does not vouch for its product's conversation said was taken", async ({
     setup,
   }) => {
-    const { console, product } = setup({ driver: { holdsTaken: false } });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { begun } = setup({ driver: { holdsTaken: false } });
+    const session = await begun();
     session.emit(...STARTED, { type: "taken" }, limit());
     await until("the agent to be brought back", () => session.sent.length === 2);
     const back = session.sent[1]?.text ?? "";
@@ -825,10 +723,8 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
   it("says whole what the product took before it put the conversation in fewer words", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { begun } = setup();
+    const session = await begun();
     // Taken, then the conversation is put in fewer words, then the limit: the words of the
     // message stand in a summary at best.
     session.emit(...STARTED, { type: "taken" }, { type: "compacted" }, limit());
@@ -841,10 +737,8 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
   it("forgets what it named at a reset: the new conversation is said it whole", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, begun } = setup();
+    const first = await begun();
     first.emit(...STARTED, { type: "taken" }, limit(Date.now() + 60_000));
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     console.signal({ kind: "reset", text: "Start over." });
@@ -862,9 +756,7 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     // Named where the agent answers a supervisor's word tried ahead of the reset: the session
     // is the one whose product took the signal.
     const answering = setup();
-    answering.console.signal({ text: "Begin." });
-    const first = await sessionOf(answering.product);
-    await until("the message", () => first.sent.length === 1);
+    const first = await answering.begun();
     first.emit(...STARTED, { type: "taken" }, limit(Date.now() + 60_000));
     await until("the state", () => answering.console.beats.at(-1)?.reason === "usage_limit");
     answering.console.signal({ text: "Are you there?" });
@@ -877,9 +769,7 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     // A turn that completed before it was handed over again: the agent was done with all it
     // had, and what is handed over after is said whole, whatever the conversation holds.
     const done = setup();
-    done.console.signal({ text: "Begin." });
-    const second = await sessionOf(done.product);
-    await until("the message", () => second.sent.length === 1);
+    const second = await done.begun();
     second.emit(...STARTED, { type: "taken" }, limit(Date.now() + 60_000));
     await until("the state", () => done.console.beats.at(-1)?.reason === "usage_limit");
     done.console.signal({ text: "Are you there?" });
@@ -959,17 +849,13 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     setup,
   }) => {
     const { seen, source } = watching();
-    const { console, product } = setup({ sources: [source], driver: { resume: false } });
+    const { console, product, begun } = setup({ sources: [source], driver: { resume: false } });
     await until("the source to listen", () => seen.began !== undefined);
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const first = await begun();
     const one = seen.began?.() ?? 0;
     expect(one).toBeGreaterThan(0);
     first.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
-    await until("the turn", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await console.turnOver();
     console.signal({ kind: "restart", text: "" });
     await until("the session to end", () => console.ended.length === 1);
     await sleep(5);
@@ -991,19 +877,15 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
       ["weekly", "week"],
     ] as const) {
       const { seen, source } = watching();
-      const { console, product, runner, done } = setup({
+      const { console, product, runner, done, begun } = setup({
         sources: [source],
         config: { conversation },
       });
       await until("the source to listen", () => seen.began !== undefined);
-      console.signal({ text: "Begin." });
-      const first = await sessionOf(product);
-      await until("the message", () => first.sent.length === 1);
+      const first = await begun();
       const one = seen.began?.() ?? 0;
       first.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
-      await until("the turn", () =>
-        console.events().some(([, , text]) => text === "The turn completed."),
-      );
+      await console.turnOver();
       await sleep(5);
       const between = Date.now();
       console.signal({ kind: "wake", by: null, source: "schedule", key, text: "The briefing." });
@@ -1021,11 +903,9 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     setup,
   }) => {
     const { seen, source } = watching();
-    const { console, product, runner, done, saved } = setup({ sources: [source] });
+    const { console, runner, done, saved, begun } = setup({ sources: [source] });
     await until("the source to listen", () => seen.began !== undefined);
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     session.emit(...STARTED, { type: "taken" });
     await until("the count", () => console.says.delivered === 1);
     // A wake from the messenger, raised ten minutes ago, is handed over in the turn, and the
@@ -1045,9 +925,7 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     await until("the moment to move", () => seen.began?.() === raised - 60_000);
     expect(saved.at(-1)).toMatchObject({ began: raised - 60_000 });
     session.emit({ type: "taken" }, { type: "turn_completed" });
-    await until("the turn", () =>
-      console.events().some(([, , text]) => text === "The turn completed."),
-    );
+    await console.turnOver();
     // Said as the runner ends, behind what ended the session: heard all the same.
     await sleep(5);
     const before = Date.now();

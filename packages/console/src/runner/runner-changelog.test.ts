@@ -52,7 +52,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     setup,
   }) => {
     const { asked, changelog } = read();
-    const { console, product, saved, log } = setup({
+    const { console, product, saved, log, begun } = setup({
       changelog,
       state: { delivered: 0, conversation: undefined, version: "0.4.8" },
     });
@@ -61,9 +61,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     await sleep(100);
     expect(product.sessions).toHaveLength(0);
     expect(saved.some((state) => state.version === "0.5.0")).toBe(false);
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     const first = session.sent[0]?.text ?? "";
     expect(first).toMatch(
       /\[console [a-z0-9]{6} \u00b7 runner\]\nThe command this runner runs from was updated, /,
@@ -111,9 +109,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
       changelog: first.changelog,
       state: { delivered: 0, conversation: undefined, version: "0.4.9" },
     });
-    one.console.signal({ text: "Begin." });
-    const session = await sessionOf(one.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await one.begun();
     expect(session.sent[0]?.text).toContain("was updated, from 0.4.9 to 0.5.0.");
     session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     await until("the version to be kept", () => one.saved.at(-1)?.version === "0.5.0");
@@ -125,9 +121,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
       changelog: second.changelog,
       state: { delivered: 0, conversation: undefined, version: one.saved.at(-1)?.version },
     });
-    two.console.signal({ text: "Again." });
-    const again = await sessionOf(two.product);
-    await until("the message", () => again.sent.length === 1);
+    const again = await two.begun("Again.");
     expect(again.sent[0]?.text).not.toContain("was updated");
     expect(second.asked.times).toBe(0);
   });
@@ -136,13 +130,11 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     setup,
   }) => {
     const { changelog } = read();
-    const { console, product, saved } = setup({
+    const { saved, begun } = setup({
       changelog,
       state: { delivered: 0, conversation: "c-0" },
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     const first = session.sent[0]?.text ?? "";
     expect(first).toContain(
       "The command this runner runs from was updated to 0.5.0, from a version that did not keep which it was.",
@@ -160,11 +152,9 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     setup,
   }) => {
     const { asked, changelog } = read();
-    const { console, product, saved } = setup({ changelog });
+    const { saved, begun } = setup({ changelog });
     await until("the version to be kept", () => saved.at(-1)?.version === "0.5.0");
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(session.sent[0]?.text).not.toContain("was updated");
     expect(asked.times).toBe(0);
     expect(saved.every((state) => state.version === "0.5.0")).toBe(true);
@@ -179,14 +169,12 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
         ["0.4.9", ["Agent accounts: said to the runner of before."]],
       ]),
     );
-    const { console, product, saved, log } = setup({
+    const { saved, log, begun } = setup({
       changelog,
       state: { delivered: 0, conversation: undefined, version: "0.4.9" },
     });
     await until("the version to be kept", () => saved.at(-1)?.version === "0.5.0");
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(session.sent[0]?.text).not.toContain("was updated");
     expect(asked.times).toBe(1);
     expect(log.some((line) => line.includes("asks of an agent account"))).toBe(false);
@@ -201,14 +189,12 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
       ["a runner whose version is none", "0.4.9", "of a checkout"],
     ] as const) {
       const { asked, changelog } = read();
-      const { console, product, saved } = setup({
+      const { saved, begun } = setup({
         changelog,
         version,
         state: { delivered: 0, conversation: undefined, version: kept },
       });
-      console.signal({ text: "Begin." });
-      const session = await sessionOf(product);
-      await until("the message", () => session.sent.length === 1);
+      const session = await begun();
       expect(session.sent[0]?.text, name).not.toContain("was updated");
       session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
       await until("the turn to be counted", () => saved.at(-1)?.delivered === 1);
@@ -224,13 +210,11 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     setup,
   }) => {
     const { changelog } = read();
-    const { console, product, saved } = setup({
+    const { console, product, saved, begun } = setup({
       changelog,
       state: { delivered: 0, conversation: undefined, version: "0.4.9" },
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(session.sent[0]?.text).toContain("was updated, from 0.4.9 to 0.5.0.");
     // The product ends there and then, having taken nothing: the message is on the record as
     // never read, and the word it carried reached nobody.
@@ -309,9 +293,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     // Started again by its service, on the new command, from what the one before kept.
     const { asked, changelog } = read();
     const after = setup({ changelog, state: before.saved.at(-1) });
-    after.console.signal({ text: "Begin." });
-    const session = await sessionOf(after.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await after.begun();
     expect(session.sent[0]?.text).toContain(
       'was updated, from 0.4.9 to 0.5.0. What an agent account set up before does itself for that, as the package\'s changelog says under each version, its words behind ">":\n\n0.5.0\n> add the scope `reactions:write` to your messenger app, and install it again.\n\nDo each once',
     );
@@ -328,9 +310,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
       state: { delivered: 0, conversation: undefined, version: "0.4.8" },
       installed: async () => installed,
     });
-    b.console.signal({ text: "Begin." });
-    const session = await sessionOf(b.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await b.begun();
     expect(session.sent[0]?.text).toContain("was updated, from 0.4.8 to 0.5.0.");
     session.emit({ type: "ended", how: "crashed" });
     await until("the end of the session", () => b.console.ended.length === 1);
@@ -345,9 +325,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
       changelog: read().changelog,
       state: { delivered: 0, conversation: undefined, version: b.saved.at(-1)?.version },
     });
-    c.console.signal({ text: "Again." });
-    const next = await sessionOf(c.product);
-    await until("the message", () => next.sent.length === 1);
+    const next = await c.begun("Again.");
     const text = next.sent[0]?.text ?? "";
     expect(text).toContain(
       'was updated, from 0.4.8 to 0.5.1. What an agent account set up before does itself for that, as the package\'s changelog says under each version, its words behind ">":\n\n0.4.9\n> put `status` in your `runner.json`.\n\n0.5.0\n> add the scope `reactions:write` to your messenger app, and install it again.\n\n0.5.1\n> of a version this runner does not run from yet.\n\nDo each once',
@@ -363,9 +341,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
       changelog: read().changelog,
       state: { delivered: 0, conversation: undefined, version: "0.5.0" },
     });
-    told.console.signal({ text: "Begin." });
-    const session = await sessionOf(told.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await told.begun();
     expect(session.sent[0]?.text).toContain("was updated, from 0.5.0 to 0.5.1.");
     session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     await until("the version to be kept", () => told.saved.at(-1)?.version === "0.5.1");
@@ -380,9 +356,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
         changelog,
         state: { delivered: 0, conversation: undefined, version: kept },
       });
-      again.console.signal({ text: "Begin." });
-      const next = await sessionOf(again.product);
-      await until("the message", () => next.sent.length === 1);
+      const next = await again.begun();
       expect(next.sent[0]?.text, version).not.toContain("was updated");
       expect(asked.times, version).toBe(0);
       next.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
@@ -408,13 +382,11 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
       ],
       ["a reader that says nothing", async () => undefined, "the package's CHANGELOG.md"],
     ] as const) {
-      const { console, product, saved, log } = setup({
+      const { console, saved, log, begun } = setup({
         changelog,
         state: { delivered: 0, conversation: undefined, version: "0.4.9" },
       });
-      console.signal({ text: "Begin." });
-      const session = await sessionOf(product);
-      await until("the message", () => session.sent.length === 1);
+      const session = await begun();
       const first = session.sent[0]?.text ?? "";
       expect(first, name).toContain(
         `\nThe command this runner runs from was updated, from 0.4.9 to 0.5.0. This runner could not read the package's changelog, at ${where}, to say what that asks of an agent account set up before: read every paragraph and list item that begins "Agent accounts:" under the versions after 0.4.9 up to 0.5.0, there or at https://github.com/skillcdn/console/blob/main/packages/console/CHANGELOG.md. Do each once`,
@@ -445,12 +417,10 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
   });
 
   it("says nothing and keeps no version where it is told of no changelog", async ({ setup }) => {
-    const { console, product, saved } = setup({
+    const { saved, begun } = setup({
       state: { delivered: 0, conversation: undefined },
     });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     expect(session.sent[0]?.text).not.toContain("was updated");
     session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     await until("the turn to be counted", () => saved.at(-1)?.delivered === 1);
@@ -480,7 +450,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     setup,
   }) => {
     const { changelog } = read(LONG);
-    const { console, product, files, saved, log } = setup({
+    const { console, files, saved, log, begun } = setup({
       changelog,
       state: { delivered: 0, conversation: undefined, version: "0.4.8" },
     });
@@ -505,9 +475,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     );
     expect(file.split("\n").filter((line) => line.startsWith("["))).toEqual([]);
     expect(file).not.toContain("There is more");
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     const first = session.sent[0]?.text ?? "";
     expect(first).toContain(
       "\nThe command this runner runs from was updated, from 0.4.8 to 0.5.0. What that asks of an agent account set up before comes to more than a message carries: 11 items of the package's changelog, 4 of 0.4.9 and 7 of 0.5.0, which the runner wrote whole to work/update-0.4.8-to-0.5.0.md. Read that file whole before anything else; then do each once what you are at allows, and say to whom you report to what you cannot do.\n",
@@ -534,15 +502,13 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     setup,
   }) => {
     const { changelog } = read(LONG);
-    const { console, product, files, log } = setup({
+    const { files, log, begun } = setup({
       changelog,
       state: { delivered: 0, conversation: undefined, version: "0.4.8" },
     });
     // Refused before the runner, which reads its state first, comes to write it.
     files.refused.add("update-0.4.8-to-0.5.0.md");
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     const first = session.sent[0]?.text ?? "";
     expect(files.written).toEqual([]);
     expect(first).toContain(`> older 3: ${"x ".repeat(400).trim()}\n`);
@@ -589,9 +555,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
         version: before.saved.at(-1)?.version ?? "0.5.0",
       },
     });
-    after.console.signal({ text: "Begin." });
-    const session = await sessionOf(after.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await after.begun();
     expect(session.sent[0]?.text).toContain(
       'was updated, from 0.5.0 to 0.5.1. What an agent account set up before does itself for that, as the package\'s changelog says under each version, its words behind ">":\n\n0.5.1\n> of a version this runner does not run from yet.\n\nDo each once',
     );

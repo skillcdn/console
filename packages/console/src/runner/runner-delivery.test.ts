@@ -8,10 +8,8 @@ describe.concurrent("the runner", () => {
   it("writes a message handed over in a turn on the record when the product takes it, and not before", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "A long task." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun("A long task.");
     // The product waited for a message: the first is on the record at once.
     session.emit(...STARTED, { type: "taken" });
     await until("the transcript", () => console.events().length === 2);
@@ -43,10 +41,8 @@ describe.concurrent("the runner", () => {
   it("says on the record that a message was never read where the session ends before the product takes it", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "A long task." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun("A long task.");
     session.emit(...STARTED, { type: "taken" });
     console.signal({ text: "And say which failed." });
     await until("the second message", () => session.sent.length === 2);
@@ -68,10 +64,8 @@ describe.concurrent("the runner", () => {
   it("stops the turn for an interrupt without words, so that what the agent was sent is read now, and sends no message of its own", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "A long task." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun("A long task.");
     session.emit(...STARTED, { type: "taken" });
     console.signal({ text: "Read this first." });
     await until("the second message", () => session.sent.length === 2);
@@ -107,10 +101,8 @@ describe.concurrent("the runner", () => {
   it("takes the account's own reset when the turn it was sent in is over, and begins the new conversation with its words (ADR-0154)", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup({ account: MIRA.id });
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, saved, begun } = setup({ account: MIRA.id });
+    const first = await begun();
     first.emit(...STARTED, { type: "taken" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
     // In the middle of the turn it is sent in: nothing ends. It is counted as delivered and
@@ -201,10 +193,8 @@ describe.concurrent("the runner", () => {
   it("holds the account's own reset while the agent cannot go on, and takes it once a turn completed again", async ({
     setup,
   }) => {
-    const { console, product } = setup({ account: MIRA.id });
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, begun } = setup({ account: MIRA.id });
+    const first = await begun();
     first.emit(...STARTED, { type: "taken" });
     console.signal({ kind: "reset", by: MIRA, text: "Done with this." });
     await sleep(60);
@@ -228,10 +218,8 @@ describe.concurrent("the runner", () => {
   it("lets the account's own reset go with a stop where the agent could not go on, so that a restart begins no new conversation", async ({
     setup,
   }) => {
-    const { console, product, saved, log } = setup({ account: MIRA.id });
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, saved, log, begun } = setup({ account: MIRA.id });
+    const first = await begun();
     first.emit(...STARTED, { type: "taken" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
     console.signal({ kind: "reset", by: MIRA, text: "Done with this." });
@@ -263,10 +251,8 @@ describe.concurrent("the runner", () => {
   it("takes the account's own reset at once where no turn is under way, and a supervisor's at once whatever is", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup({ account: MIRA.id });
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, saved, begun } = setup({ account: MIRA.id });
+    const first = await begun();
     first.emit(...STARTED, { type: "turn_completed" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
     // Whoever is at the machine asks on the account's command while the agent rests.
@@ -291,10 +277,8 @@ describe.concurrent("the runner", () => {
   it("lets the account's own reset go where a supervisor stopped the agent before its turn was over, and says so of one a second stood for", async ({
     setup,
   }) => {
-    const { console, product, saved, log, runner, done } = setup({ account: MIRA.id });
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, saved, log, runner, done, begun } = setup({ account: MIRA.id });
+    const first = await begun();
     first.emit(...STARTED, { type: "taken" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
     // Two of its own, one after the other: the second stands for the first, which is let go,
@@ -397,9 +381,7 @@ describe.concurrent("the runner", () => {
   }) => {
     // A signal is handed over, and the product is still starting: it has said nothing.
     const first = setup();
-    first.console.signal({ text: "Hold the release." });
-    const starting = await sessionOf(first.product);
-    await until("the message", () => starting.sent.length === 1);
+    await first.begun("Hold the release.");
     // The runner is ended: its service stopped, the process that keeps it gone.
     first.runner.stop();
     expect(await first.done).toBe("stopped");
@@ -482,10 +464,8 @@ describe.concurrent("the runner", () => {
   it("hears what the product said as its session was ended: a message it took then is taken, and is not sent again", async ({
     setup,
   }) => {
-    const { console, product, runner, done, saved } = setup();
-    console.signal({ text: "Hold the release." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, runner, done, saved, begun } = setup();
+    const session = await begun("Hold the release.");
     // The product comes up as the runner is ended, and says what it runs with, the
     // conversation and that it took the message: its words stand behind the runner's end.
     runner.stop();
@@ -509,10 +489,8 @@ describe.concurrent("the runner", () => {
   it("hands what a product that had taken nothing was sent to the session that follows, where a supervisor ends the session", async ({
     setup,
   }) => {
-    const { console, product, saved, log } = setup();
-    console.signal({ text: "Hold the release." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, saved, log, begun } = setup();
+    await begun("Hold the release.");
     // The product is still starting, and a supervisor restarts the agent.
     console.signal({ kind: "restart", text: "Go on." });
     const second = await sessionOf(product, 2);
@@ -545,9 +523,7 @@ describe.concurrent("the runner", () => {
 
     // A stop is no other: what the product had not started with waits for the restart.
     const stopped = setup();
-    stopped.console.signal({ text: "Look at the build." });
-    const starting = await sessionOf(stopped.product);
-    await until("the message", () => starting.sent.length === 1);
+    await stopped.begun("Look at the build.");
     stopped.console.signal({ kind: "stop", text: "Wait." });
     await until("the stop", () => stopped.console.ended.length === 1);
     await sleep(60);
@@ -572,10 +548,8 @@ describe.concurrent("the runner", () => {
   it("says on the record that the first message was never taken where the product ends by itself before it took it", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup();
-    console.signal({ text: "Hold the release." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, product, saved, begun } = setup();
+    const session = await begun("Hold the release.");
     // The product's process ends, with no word that it could not start: nothing is sent again,
     // and the record, which holds the message since it was handed over, says it was not taken.
     session.emit({ type: "ended", how: "exited" });
@@ -598,10 +572,8 @@ describe.concurrent("the runner", () => {
   it("counts what the record says was never read, and what the runner acted on, behind what the product still owes a word of", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup();
-    console.signal({ text: "First." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, saved, begun } = setup();
+    const session = await begun("First.");
     session.emit(...STARTED);
     // A second message in the turn, and a choice the runner takes itself: neither is counted
     // while the first is not said taken, since signals are counted in order.

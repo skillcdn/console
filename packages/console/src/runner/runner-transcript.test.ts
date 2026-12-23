@@ -107,10 +107,8 @@ describe.concurrent("the runner", () => {
   it("hands in the pictures an event carries, and goes on from where the console stands after a gap or a refusal", async ({
     setup,
   }) => {
-    const { console, product, log } = setup();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, log, begun } = setup();
+    const session = await begun();
     await until("the first event", () => console.events().length === 1);
     // The console is away for one batch: kept, and sent with the next.
     console.says.refuse = new ApiError(0, "network", "The server could not be reached.");
@@ -237,7 +235,7 @@ describe.concurrent("the runner", () => {
       "a model with spaces",
       ...Array.from({ length: 60 }, (_, index) => `model-${index}`),
     ];
-    const { console, product, log } = setup({
+    const { console, log, begun } = setup({
       driver: { offers: { models, efforts: ["low", "high (slow)"] } },
     });
     await until("the first heartbeat", () => console.beats.length >= 1);
@@ -247,9 +245,7 @@ describe.concurrent("the runner", () => {
     expect(log).toContain(
       "13 of the models and the levels of effort the product offers are not said to the console: it takes a name of letters, digits and . _ : [ ] - and 50 of each",
     );
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun();
     // A model named as a cloud provider names one, and a version that is no line.
     session.emit(
       {
@@ -816,9 +812,7 @@ describe.concurrent("the runner", () => {
 
     // Refused for the first time as the session ends: nothing is kept, and no line says so.
     const last = setup();
-    last.console.signal({ text: "Begin." });
-    const other = await sessionOf(last.product);
-    await until("the message", () => other.sent.length === 1);
+    const other = await last.begun();
     other.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     await until("the transcript", () => last.console.events().length === 3);
     last.console.says.full.events = true;
@@ -832,9 +826,7 @@ describe.concurrent("the runner", () => {
 
     // A console that is away as the session ends takes none either, and the line says which.
     const away = setup();
-    away.console.signal({ text: "Begin." });
-    const third = await sessionOf(away.product);
-    await until("the message", () => third.sent.length === 1);
+    const third = await away.begun();
     third.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     await until("the transcript", () => away.console.events().length === 3);
     away.console.says.away = true;

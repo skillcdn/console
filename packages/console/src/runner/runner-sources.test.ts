@@ -2,7 +2,7 @@ import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
 import type { KeptBySource } from "./runner.js";
-import { it, MIRA, STARTED, sessionOf, sleep, until, WHEN } from "./testing/runner.js";
+import { it, MIRA, STARTED, sessionOf, sleep, until, usageLimit, WHEN } from "./testing/runner.js";
 import type { DriverEvent, WakeHost, WakeSource } from "./types.js";
 
 // The runner and its wake sources: what they raise, what they keep, and what waits.
@@ -153,15 +153,13 @@ describe.concurrent("the runner", () => {
       },
     };
     // A runner that goes on with a conversation a runner before it kept says when that began.
-    const { console, product, saved } = setup({
+    const { console, product, saved, begun } = setup({
       sources: [source],
       state: { delivered: 0, conversation: "c-0", driver: "claude", began: 1_762_800_000_000 },
     });
     await until("the source to listen", () => began !== undefined);
     expect(began?.()).toBe(1_762_800_000_000);
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const first = await begun();
     first.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
     // The session went on with the conversation kept: it began when it did.
@@ -209,14 +207,12 @@ describe.concurrent("the runner", () => {
         await host.wait(60_000, signal);
       },
     };
-    const { console, product } = setup({ sources: [source] });
+    const { begun } = setup({ sources: [source] });
     await until("the source to listen", () => began !== undefined);
     // Nothing says when: a source counts everything as held, as it did.
     expect(began?.()).toBe(0);
     const before = Date.now();
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    await begun();
     expect(began?.()).toBeGreaterThanOrEqual(before);
   });
 
@@ -231,11 +227,9 @@ describe.concurrent("the runner", () => {
         await host.wait(60_000, signal);
       },
     };
-    const { console, product } = setup({ sources: [source] });
+    const { console, product, begun } = setup({ sources: [source] });
     await until("the source to listen", () => began !== undefined);
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const first = await begun();
     first.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     // Stopped, the agent is handed nothing: a wake from the messenger waits, raised a while ago.
     console.signal({ kind: "stop", text: "" });
@@ -726,14 +720,12 @@ describe.concurrent("the runner, of what it keeps on the machine (ADR-0166)", ()
       },
     };
     let offset = 3_600_000;
-    const { console, product, saved } = setup({
+    const { saved, begun } = setup({
       sources: [source],
       now: () => Date.now() + offset,
     });
     await until("the source to listen", () => began !== undefined);
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    await begun();
     // Begun by a clock an hour ahead.
     expect(began?.()).toBeGreaterThan(Date.now() + 3_000_000);
     // The clock is put right.
@@ -817,16 +809,14 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
   it("holds one while the agent rests: no session begins, nothing is delivered, and the next signal that wakes carries what was held in one message, the oldest first", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup();
+    const { console, product, saved, begun } = setup();
     console.signal(news(MOVED));
     console.signal({ text: "The release went out.", waits: true });
     await sleep(150);
     expect(product.sessions).toHaveLength(0);
     expect(console.begun).toEqual([]);
     expect(console.says.delivered).toBe(0);
-    console.signal({ text: "Begin the review." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun("Begin the review.");
     const text = session.sent[0]?.text ?? "";
     const places = [MOVED, "The release went out.", "Begin the review."].map((words) =>
       text.indexOf(words),
@@ -845,7 +835,7 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
   it("hands one over within a turn while a tool call of the agent's own is under way, and holds one that comes as the turn's last answer is written, which begins no turn after", async ({
     setup,
   }) => {
-    const { console, product } = setup();
+    const { console, begun } = setup();
     const call = (id: string): Extract<DriverEvent, { type: "event" }> => ({
       type: "event",
       kind: "tool_call",
@@ -858,9 +848,7 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
       text: "made",
       data: { id, error: false },
     });
-    console.signal({ text: "Begin the review." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun("Begin the review.");
     session.emit(...STARTED, { type: "taken" }, call("t1"));
     // Read when the call is done, in the same turn.
     console.signal(news(MOVED));
@@ -898,12 +886,10 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
   it("holds one through the turn of a product that takes a message only when the turn is over, and begins no turn for it after", async ({
     setup,
   }) => {
-    const { console, product } = setup({ driver: { steer: false } });
+    const { console, product, begun } = setup({ driver: { steer: false } });
     const sent = (): string[] =>
       product.sessions.flatMap((one) => one.sent.map((message) => message.text));
-    console.signal({ text: "Begin the review." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun("Begin the review.");
     session.emit(...STARTED, { type: "taken" });
     console.signal(news(MOVED));
     await sleep(150);
@@ -943,9 +929,7 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
     expect(second.console.streams).toEqual([0]);
     await sleep(150);
     expect(second.product.sessions).toHaveLength(0);
-    second.console.signal({ text: "Begin the review." });
-    const session = await sessionOf(second.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await second.begun("Begin the review.");
     expect(session.sent[0]?.text).toContain(MOVED);
     // The choice was acted on again, which changes nothing: the session starts with it.
     expect(session.options.model).toBe("sonnet");
@@ -984,9 +968,7 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
       await sleep(150);
       expect(restarted.product.sessions, kind).toHaveLength(0);
       expect(restarted.console.says.delivered, kind).toBe(0);
-      restarted.console.signal({ text: "Begin." });
-      const second = await sessionOf(restarted.product);
-      await until("the message", () => second.sent.length === 1);
+      const second = await restarted.begun();
       expect(second.sent[0]?.text).toContain(MOVED);
       expect(second.sent[0]?.text.includes("You were reset by Jane"), kind).toBe(kind === "reset");
       second.emit(...STARTED, { type: "taken" });
@@ -1014,7 +996,7 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
     expect(text.indexOf("A newer command exists")).toBeLessThan(text.indexOf(MOVED));
     session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     await until("it to be delivered", () => console.says.delivered === 1);
-    expect(console.events().map(([, kind, words]) => `${kind}: ${words}`)).toContain(
+    expect(console.record()).toContain(
       "status: The runner woke the agent to say that a newer command exists: the console runs 0.5.2, and the runner runs from 0.5.0.",
     );
   });
@@ -1033,15 +1015,13 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
         shown.push(status.state);
       },
     };
-    const { console, product } = setup({ sources: [source] });
+    const { console, product, begun } = setup({ sources: [source] });
     await until("the wake to be raised", () => console.raised.length === 1);
     expect(console.raised[0]).toMatchObject({ source: "messenger", waits: true });
     await sleep(200);
     expect(product.sessions).toHaveLength(0);
     expect(shown.at(-1) ?? "idle").toBe("idle");
-    console.signal({ text: "Begin the review." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await begun("Begin the review.");
     expect(session.sent[0]?.text).toContain("Posted by an app.");
     expect(session.sent[0]?.text).toContain("Begin the review.");
   });
@@ -1050,15 +1030,9 @@ describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
     setup,
   }) => {
     // A limit that names no reset is tried again after the cool-down, here longer than the test.
-    const { console, product } = setup({ coolDownMs: 20_000 });
-    console.signal({ text: "Begin." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    session.emit(
-      ...STARTED,
-      { type: "taken" },
-      { type: "cannot_go_on", state: "failed", reason: "usage_limit" },
-    );
+    const { console, product, begun } = setup({ coolDownMs: 20_000 });
+    const session = await begun();
+    session.emit(...STARTED, { type: "taken" }, usageLimit());
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     const before = session.sent.length;
     console.signal({ text: "The release went out.", waits: true });

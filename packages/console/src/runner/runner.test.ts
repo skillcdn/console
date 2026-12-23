@@ -1,10 +1,8 @@
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
-import { DEFAULT_RUNNER_CONFIG } from "./config.js";
 import { AT_A_CHAT } from "./message.js";
-import { createRunner, type RunnerClient } from "./runner.js";
-import { fakeConsole, fakeDriver, it, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import { it, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
 
 // The runner itself: its heartbeat, its first session, what it hands over and how it is stopped
 // and reset. What it does beside that is in the files `runner-*.test.ts`, one a subject.
@@ -75,10 +73,8 @@ describe.concurrent("the runner", () => {
   it("begins a session when there is something to deliver, and hands it over under a header", async ({
     setup,
   }) => {
-    const { console, product, saved } = setup();
-    console.signal({ text: "Hold the release." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, saved, begun } = setup();
+    const session = await begun("Hold the release.");
     expect(session.options).toEqual({
       cwd: "/home/mira/desk",
       env: {},
@@ -197,10 +193,8 @@ describe.concurrent("the runner", () => {
   it("writes what a turn read and wrote on the status it ends with, where the product counted it (ADR-0233, ADR-0265)", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "First." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun("First.");
     session.emit(...STARTED, {
       type: "turn_completed",
       tokens: { read: 86098, cached: 63140, written: 53, context: 43093 },
@@ -232,10 +226,8 @@ describe.concurrent("the runner", () => {
   it("stops the turn under way for an interrupt, and gives its words at once", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "A long task." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    const { console, begun } = setup();
+    const session = await begun("A long task.");
     console.signal({ kind: "interrupt", text: "Stop that." });
     await until("the interrupt", () => session.sent.length === 2);
     expect(session.sent[1]).toMatchObject({ priority: "now" });
@@ -251,10 +243,8 @@ describe.concurrent("the runner", () => {
   it("stops for a supervisor and stays stopped: what arrives is kept until a restart, which goes on with the conversation", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, begun } = setup();
+    const first = await begun();
     first.emit(...STARTED, { type: "turn_completed" });
     await until("the conversation", () => console.events().length >= 2);
 
@@ -384,10 +374,8 @@ describe.concurrent("the runner", () => {
   });
 
   it("begins a new conversation for a reset, and says who reset it", async ({ setup }) => {
-    const { console, product, saved } = setup();
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, saved, begun } = setup();
+    const first = await begun();
     // The product took the message, as a driver says of every one it reads, and is at work.
     first.emit(...STARTED, { type: "taken" });
     await until("the conversation", () => saved.at(-1)?.conversation === "c-1");
@@ -410,10 +398,8 @@ describe.concurrent("the runner", () => {
   it("takes the model and the effort chosen for it at the next session, which begins when no turn is under way", async ({
     setup,
   }) => {
-    const { console, product } = setup();
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, begun } = setup();
+    const first = await begun();
     first.emit(...STARTED);
     await until("the transcript", () => console.events().length >= 2);
     // Mid-turn: the choice waits for the turn to complete.
@@ -431,9 +417,7 @@ describe.concurrent("the runner", () => {
     expect(console.begun[1]).toMatchObject({ model: "sonnet", effort: "low", resumed: true });
     // A product that takes them in a running session keeps its session.
     const live = setup({ driver: { set: true } });
-    live.console.signal({ text: "Begin." });
-    const session = await sessionOf(live.product);
-    await until("the message", () => session.sent.length === 1);
+    const session = await live.begun();
     session.emit(...STARTED, { type: "turn_completed" });
     live.console.signal({ kind: "set", set: { model: "sonnet", effort: null } });
     await until("the driver to be asked", () => session.state.set.length === 1);
@@ -468,10 +452,8 @@ describe.concurrent("the runner", () => {
   it("begins a new conversation with the day where runner.json says daily, when the agent is idle then", async ({
     setup,
   }) => {
-    const { console, product } = setup({ config: { conversation: "daily" } });
-    console.signal({ text: "Begin." });
-    const first = await sessionOf(product);
-    await until("the message", () => first.sent.length === 1);
+    const { console, product, begun } = setup({ config: { conversation: "daily" } });
+    const first = await begun();
     first.emit(...STARTED, { type: "turn_completed" });
     await until("the transcript", () => console.events().length >= 2);
     console.signal({
@@ -509,49 +491,25 @@ describe.concurrent("the runner", () => {
   });
 
   it("asks for its stream again when it ends, from the last signal it received", async ({
-    onTestFinished,
+    setup,
   }) => {
-    const console = fakeConsole();
-    const product = fakeDriver();
     let asked = 0;
-    const stream = console.client.signalStream;
-    const client: RunnerClient = {
-      ...console.client,
-      signalStream: (after, abort) => {
-        asked += 1;
-        if (asked === 1) {
-          return (async function* () {
-            yield* [] as RestSignal[];
-            throw new ApiError(0, "network", "The stream of signals ended before its end.");
-          })();
-        }
-        return stream(after, abort);
+    const { log, begun } = setup({
+      before: (at) => {
+        const stream = at.client.signalStream;
+        at.client.signalStream = (after, abort) => {
+          asked += 1;
+          if (asked === 1) {
+            return (async function* () {
+              yield* [] as RestSignal[];
+              throw new ApiError(0, "network", "The stream of signals ended before its end.");
+            })();
+          }
+          return stream(after, abort);
+        };
       },
-    };
-    const log: string[] = [];
-    const runner = createRunner({
-      client,
-      driver: product.driver,
-      config: DEFAULT_RUNNER_CONFIG,
-      cwd: "/d",
-      machine: { name: "m", os: "o", user: "u" },
-      version: "0.5.0",
-      now: () => Date.now(),
-      random: () => 0.1,
-      time: () => "14:02",
-      files: { write: async () => undefined, remove: async () => undefined },
-      state: { load: async () => undefined, save: async () => undefined },
-      log: (line) => log.push(line),
-      timing: { heartbeatMs: 40, batchMs: 10, groupWindowMs: 10, reconnectMs: 10 },
     });
-    const done = runner.run();
-    onTestFinished(async () => {
-      runner.stop();
-      await done;
-    });
-    console.signal({ text: "After the stream came back." });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
+    await begun("After the stream came back.");
     expect(asked).toBeGreaterThanOrEqual(2);
     expect(log.some((line) => line.includes("the stream of signals ended (network)"))).toBe(true);
   });
