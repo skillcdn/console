@@ -3529,6 +3529,32 @@ describe.concurrent("the runner", () => {
     expect(next.sent[0]?.text).toContain("#1 · tell · Jane · 14:02]\nLook at the build.");
   });
 
+  it("says on the record that the first message was never taken where the product ends by itself before it took it", async ({
+    setup,
+  }) => {
+    const { console, product, saved } = setup();
+    console.signal({ text: "Hold the release." });
+    const session = await sessionOf(product);
+    await until("the message", () => session.sent.length === 1);
+    // The product's process ends, with no word that it could not start: nothing is sent again,
+    // and the record, which holds the message since it was handed over, says it was not taken.
+    session.emit({ type: "ended", how: "exited" });
+    await until("the end of the session", () => console.ended.length === 1);
+    await until("the transcript", () => console.events().length === 3);
+    expect(console.events()).toEqual([
+      [1, "person", "Hold the release."],
+      [
+        2,
+        "status",
+        "The session ended before the product took what it was sent: #1. Whoever sent it says it again where it still matters.",
+      ],
+      [3, "status", "The session ended: exited."],
+    ]);
+    await until("the signal to be counted", () => saved.at(-1)?.delivered === 1);
+    await sleep(60);
+    expect(product.sessions).toHaveLength(1);
+  });
+
   it("counts what the record says was never read, and what the runner acted on, behind what the product still owes a word of", async ({
     setup,
   }) => {
@@ -7099,7 +7125,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
   it("tells once of every version from the one kept, where a second update came before the first was told: A to C, and not A to B and B to C", async ({
     setup,
   }) => {
-    // Updated from 0.4.8 to 0.5.0: owed, handed over, and never taken, since the agent was stopped.
+    // Updated from 0.4.8 to 0.5.0: owed, handed over, and never taken, since the product ended.
     let installed = "0.5.0";
     const b = setup({
       changelog: read().changelog,

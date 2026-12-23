@@ -529,8 +529,6 @@ export interface Over {
   outboxBytes?: number;
   /** The clock the runner reads; the machine's own where left out. */
   now?: () => number;
-  /** When the machine started (ADR-0321); a runner that is told nothing of it where left out. */
-  booted?: () => number;
   /** The language of the workspace, where the runner is told one. */
   language?: string;
   /** How often the runner's heartbeat timer fires; every forty milliseconds where left out. */
@@ -542,8 +540,6 @@ export interface Over {
   productEveryMs?: number;
   /** How long the first cool-down lasts; 200 milliseconds where left out. */
   coolDownMs?: number;
-  /** How long the longest lasts; half a second, or the first where that is longer, where left out. */
-  maxCoolDownMs?: number;
   /** How long the runner waits for the console to take a picture; its own duration where left out. */
   pictureMs?: number;
   /** How often the runner looks at its product's sign-in; every six hours where left out. */
@@ -599,7 +595,6 @@ function start(over: Over) {
     consoleVersion: over.consoleVersion,
     reconfigured: over.reconfigured,
     now: over.now ?? (() => Date.now()),
-    booted: over.booted,
     random: () => 0.5,
     time: () => "14:02",
     language: over.language,
@@ -643,7 +638,7 @@ function start(over: Over) {
       batchMs: 10,
       groupWindowMs: 25,
       coolDownMs: over.coolDownMs ?? 200,
-      maxCoolDownMs: over.maxCoolDownMs ?? Math.max(500, over.coolDownMs ?? 0),
+      maxCoolDownMs: Math.max(500, over.coolDownMs ?? 0),
       reconnectMs: 10,
       holdMs: 150,
       maxHoldMs: 300,

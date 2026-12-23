@@ -15,20 +15,5 @@ export default defineConfig({
     // The runner's tests wait on short timers and share nothing, so those of a file run side by
     // side: what this bounds is what waits at once, not what computes.
     maxConcurrency: 16,
-    projects: [
-      { extends: true, test: { name: "command", include: COMMAND } },
-      {
-        extends: true,
-        test: {
-          name: "pages",
-          exclude: COMMAND,
-          // What these tests read, they read again and again: the schemas, the words of every
-          // language, the components. A worker loads it once for all of its files and not once
-          // for each, which took most of their time. It asks that a file leaves nothing behind:
-          // a clock or a global that a test replaces is put back after it.
-          isolate: false,
-        },
-      },
-    ],
   },
 });
