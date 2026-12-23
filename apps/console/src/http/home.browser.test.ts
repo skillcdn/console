@@ -84,6 +84,17 @@ const CUT_WORDS = `(() => {
   return cut;
 })()`;
 
+/** The projects whose count of what waits lies over their mark, by name, with how far. */
+const COUNTS_OVER_MARKS = `(() =>
+  [...document.querySelectorAll(".sc-tile-project")].flatMap((pane) => {
+    const count = pane.querySelector(".sc-tile-count")?.getBoundingClientRect();
+    const mark = pane.querySelector(".sc-mark").getBoundingClientRect();
+    if (count === undefined || count.bottom <= mark.top || count.left >= mark.right - 0.5) {
+      return [];
+    }
+    return [pane.querySelector(".sc-tile-name").textContent + " by " + (mark.right - count.left)];
+  }))()`;
+
 /** Where every tile stands and how far it reaches, by its id, as its style says. */
 const LAYOUT = `Object.fromEntries(
   [...document.querySelectorAll("[data-tile]")].map((tile) => [
@@ -256,9 +267,13 @@ describe("the front page in a browser (ADR-0061)", () => {
     await page.context().close();
   });
 
-  it("shows a tile's words whole or not at all, at every width", async () => {
+  it("shows a tile's words whole or not at all, and its count beside its mark, at every width", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     const icon = await made(page, "icon");
+    await sent(page, "POST", "/api/v1/projects/icon/decisions", {
+      question: "Which way?",
+      options: [{ label: "One" }, { label: "Other" }],
+    });
     const card = await made(page, "card");
     await page.evaluate(async (tile) => {
       await fetch(`/api/v1/projects/card`, {
@@ -279,12 +294,13 @@ describe("the front page in a browser (ADR-0061)", () => {
       });
     }, card);
     await page.goto(`${console_.origin}/`);
-    await page.waitForSelector(`[data-tile="${icon}"]`);
+    await page.waitForSelector(`[data-tile="${icon}"] .sc-tile-count`);
     for (let width = 320; width <= 2000; width += 40) {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(40);
       expect(await page.evaluate(CUT_WORDS), `at ${width} pixels`).toEqual([]);
       expect(await page.evaluate(NAMES_GONE), `at ${width} pixels`).toBe(0);
+      expect(await page.evaluate(COUNTS_OVER_MARKS), `at ${width} pixels`).toEqual([]);
     }
     await page.context().close();
   });

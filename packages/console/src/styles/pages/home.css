@@ -130,8 +130,19 @@ a.sc-tile-glance:focus-visible {
   right: var(--sc-space-2);
 }
 
-/* On a low cell the name keeps to one line, on the lowest in smaller words. */
+/* On a low cell the name keeps to one line, on the lowest in smaller words. What waits stands
+   closer to the corner there, and the mark gives it way, by as much as the cell is short of room
+   for the two, so that neither lies over the other. */
 @container sc-tile (height < 7.75rem) {
+  .sc-tile-project:not(.sc-tile-project-card) .sc-tile-count {
+    top: var(--sc-space-1);
+    right: var(--sc-space-1);
+  }
+
+  .sc-tile-project:not(.sc-tile-project-card):has(.sc-tile-count) .sc-tile-mark {
+    padding-inline-end: max(0px, 3.25rem - 53cqw);
+  }
+
   .sc-tile-project:not(.sc-tile-project-card) .sc-tile-name {
     -webkit-line-clamp: 1;
   }
