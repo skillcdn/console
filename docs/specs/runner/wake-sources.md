@@ -17,16 +17,41 @@ interface WakeSource {
     host: Pick<WakeHost, "secret" | "fetch" | "writers">,
     where: string,
     options: { limit?: number; after?: string; now: number; signal: AbortSignal },
-  ): Promise<{ ok: true; parts: WakePart[] } | { ok: false; why: string }>;
+  ): Promise<{ ok: true; parts: WakePart[] } | { ok: false; why: string; says?: string }>;
   /** Sends the account's words where one of its wakes was raised, for `console agent say`, and checks first where it is told the last message read there. */
   say?(
     host: Pick<WakeHost, "secret" | "fetch" | "writers">,
     where: string,
-    options: { words: string; seen?: string; now: number; signal: AbortSignal },
+    options: {
+      words: string;
+      seen?: string;
+      /** A thread to open by this name and send the words into, and whether only its members read it. */
+      thread?: string;
+      private?: boolean;
+      now: number;
+      signal: AbortSignal;
+    },
   ): Promise<
-    | { sent: true; message: string; crossed?: WakePart[] }
+    | {
+        sent: true;
+        message: string;
+        /** In how many messages the words went, where in more than one; the place a thread was opened at; what is said beside. */
+        parts?: number;
+        place?: string;
+        notes?: string[];
+        crossed?: WakePart[];
+      }
     | { sent: false; since: WakePart[]; seen: string }
-    | { sent: false; why: string; unknown?: true }
+    | {
+        sent: false;
+        why: string;
+        unknown?: boolean;
+        /** The source's own sentence for it, with what the account can do. */
+        says?: string;
+        /** Where some of the words stand: how many of how many messages, the last of them, the words not sent, the place where a thread was opened. */
+        stands?: { parts: number; of: number; seen: string; rest: string; place?: string };
+        notes?: string[];
+      }
   >;
   /** Shows how the agent stands, where the source's messenger has a place for it: the runner decides which, the source how. */
   show?(
@@ -180,12 +205,19 @@ The runner writes nothing there: what a `runner.json` of before names under `cha
 Until the record is read, the source is handed no place, and leaves no conversation out.
 
 **A source may read** (`read`), for the account's own command `console agent messages` ([cli/agent-signals.md](../cli/agent-signals.md#commands-for-an-agent-accounts-signals-and-messages)):
-the latest of what was said where one of its wakes was raised, named as the wake's key names it after the source's name, answered as parts, or as why nothing was read in a short name, `no_token` where the account keeps nothing to read with, `not_a_conversation` and `not_a_moment` where what was named is none, and otherwise the messenger's own word.
+the latest of what was said where one of its wakes was raised, named as the wake's key names it after the source's name, answered as parts, or as why nothing was read in a short name, `no_token` where the account keeps nothing to read with, `not_a_conversation` and `not_a_moment` where what was named is none, and otherwise the messenger's own word or a short name of the source's.
+With the short name a source may give a sentence of its own (`says`), what is so and what the account can do, which the command prints in place of its own; never a word the messenger wrote.
 
 **A source may send** (`say`), for the account's own command `console agent say` ([cli/agent-signals.md](../cli/agent-signals.md#commands-for-an-agent-accounts-signals-and-messages), [ADR-0192](../../adr/messenger.md)): the account's words to the place a wake's key names after the source's name, as the account itself.
 Told the last message the account read there (`seen`), it checks at the moment of sending and sends nothing where anyone else wrote there since.
 It answers that the words were sent, under which moment, and what others wrote between the check and the sending where they did; or what was written since, as parts, with the moment to send after;
 or why nothing was sent, in a short name, `no_token`, `not_a_conversation`, `not_a_moment`, `no_words`, `too_long`, and otherwise the messenger's own word, with `unknown` where the messenger was asked to send and gave no answer that can be read: the words may stand there all the same, and the command says so in place of `Nothing was sent`.
+Here too a source may give its own sentence for a refusal (`says`).
+
+A source whose messenger holds less in a message than one sending takes sends the words as several ([ADR-0326](../../adr/messenger-discord.md)), and answers in how many (`parts`).
+Where it stopped among them, it answers how many stand, the last of them and the words not sent (`stands`), which the command keeps as it keeps words a check refused and sends with `--again` after what stands.
+Asked for a thread by a name (`thread`, and `private` for one only its members read), a source at whose messenger a thread is another thing than a reply opens it and sends there, and answers the place it made (`place`), named as a key names one after the source's name; what it has to say beside, an account it could not add say, is a line each (`notes`).
+A source whose messenger has no such thread sends nothing and says so (`no_threads`), as `slack` does, where a reply is the thread.
 
 **A source may show how the agent stands** (`show`, [ADR-0170](../../adr/messenger.md)), to whoever waits for it at the source's messenger: someone who wrote to an agent sees nothing of a turn until its answer, and takes a long one for an agent that is away.
 The runner decides which of four it is, for each source that listens, and the source decides how it is shown:

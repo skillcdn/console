@@ -246,6 +246,7 @@ import {
   formatVersionLine,
   formatWork,
   formatWorkspace,
+  gathersWhere,
   type KeeperCalled,
   localized,
   moment,
@@ -7425,7 +7426,10 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
           ? `Nothing was read: ${named[2]} names no conversation as a wake of the ${named[1]} wake source does (not_a_conversation). ${AGENT_MESSAGES_USAGE}`
           : read.why === "not_a_moment"
             ? `Nothing was read: ${after} is the moment of no message, as a wake of the ${named[1]} wake source says one (not_a_moment).`
-            : `Nothing was read: the messenger did not answer the ${named[1]} wake source with the conversation (${read.why}).`,
+            : read.says !== undefined
+              ? // The source's own sentence for it, with what the account can do.
+                `Nothing was read (${read.why}): ${read.says}`
+              : `Nothing was read: the messenger did not answer the ${named[1]} wake source with the conversation (${read.why}).`,
     );
   }
   answer(io, session, { key, parts: read.parts }, () => partLines(read.parts));
@@ -7464,7 +7468,31 @@ const partLines = (parts: readonly WakePart[]): string =>
   parts.map((part) => ("says" in part ? part.says : quotedLines(part.words).join("\n"))).join("\n");
 
 const AGENT_SAY_USAGE =
-  "Say where, as a wake's header names it after messenger, with your words on standard input, or with --again for the words a refusal kept: console agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--again]";
+  "Say where, as a wake's header names it after messenger, with your words on standard input, or with --again for the words a refusal kept: console agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--thread <name> [--private]] [--again]";
+
+/**
+ * The line that sends to a place next, as this one was given: with the thread it was to open,
+ * where that is still to open, and with where the console is. Where a word of them has no
+ * spelling every shell takes, the command without them, and the flags it wants named.
+ */
+function sayLine(command: string, values: Values, opens = true): string {
+  const thread = opens ? text(values, "thread") : undefined;
+  const secret = thread !== undefined && on(values, "private");
+  const where = whereGiven(values);
+  const flags = [
+    ...(thread === undefined ? [] : ["--thread", thread]),
+    ...(secret ? ["--private"] : []),
+  ];
+  const names = [
+    ...(thread === undefined ? [] : ["--thread"]),
+    ...(secret ? ["--private"] : []),
+    ...where.filter((_, index) => index % 2 === 0),
+  ];
+  return (
+    commandLine(command, [...flags, ...where]) ??
+    `${command}, with ${names.join(" and ")} as this command was given, quoted for your shell`
+  );
+}
 
 // Sends the account's words where a wake from the messenger was raised, as the account itself
 // (ADR-0192): by the wake source the key begins with, with a secret of the account's own store.
@@ -7475,10 +7503,16 @@ const AGENT_SAY_USAGE =
 // never from an argument, where a shell would read them first. Words so refused are kept on
 // this machine (ADR-0218), for the account and the place, until they are sent: the line printed
 // sends them with --again, under the same check, and nobody writes them out a second time.
+// Where a messenger takes the words as several messages and stops among them (ADR-0326), the
+// command says how many stand and keeps what is left the same way, under the place they stand
+// in. A thread is opened by a name (--thread) where the source opens one, and the answer names
+// the place it made.
 const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, {
     seen: { type: "string" },
     again: { type: "boolean" },
+    thread: { type: "string" },
+    private: { type: "boolean" },
   });
   const key = theOne(positionals, AGENT_SAY_USAGE);
   const named = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(key);
@@ -7491,12 +7525,19 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   }
   const seen = text(values, "seen");
   const again = on(values, "again");
+  const thread = text(values, "thread");
+  const secret = on(values, "private");
+  if (secret && thread === undefined) {
+    throw misuse(
+      `--private goes with --thread: it opens a thread only its members read, under a conversation named alone. With your words on standard input: ${lineToRun(`console agent say ${key} --thread "<name>" --private`, values)}`,
+    );
+  }
   // Kept words go only where a check refused them, and under the check again, by the moment
   // the line names (ADR-0218): without one they would go unchecked, after whatever was written
   // there since.
   if (again && seen === undefined) {
     throw misuse(
-      `--again sends the words kept under the same check, by the moment of the last message you read there, as the line the refusal printed names it: ${lineToRun(`console agent say ${key} --seen <moment> --again`, values)}\nconsole agent messages ${key} shows what stands there, with each message's moment.`,
+      `--again sends the words kept under the same check, by the moment of the last message you read there, as the line the refusal printed names it: ${sayLine(`console agent say ${key} --seen <moment> --again`, values)}\nconsole agent messages ${key} shows what stands there, with each message's moment.`,
     );
   }
   const sending = `console agent say ${key}${seen === undefined ? "" : ` --seen ${seen}`}`;
@@ -7506,7 +7547,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   const typed = again ? await (io.stdinSoFar ?? io.readStdin)() : await io.readStdin();
   if (again && typed.trim() !== "") {
     throw misuse(
-      `Words are on standard input, and --again sends the words kept: say one of the two. The words kept, with nothing piped: ${lineToRun(`${sending} --again`, values)}\nNew words, on standard input: ${lineToRun(sending, values)}`,
+      `Words are on standard input, and --again sends the words kept: say one of the two. The words kept, with nothing piped: ${sayLine(`${sending} --again`, values)}\nNew words, on standard input: ${sayLine(sending, values)}`,
     );
   }
   if (!again && typed.trim() === "") {
@@ -7518,27 +7559,41 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   // piped again. The pair's account is whatever --account or a binding names, which nothing
   // checked against its token, so words are never kept under it.
   const store = io.unsent;
-  const place =
-    store === undefined || session.via !== "login" || session.account === undefined
+  const account = session.via === "login" ? session.account : undefined;
+  const placeOf = (at: string) =>
+    store === undefined || account === undefined
       ? undefined
-      : { url: session.url, account: session.account, key };
+      : { url: session.url, account, key: at };
+  const place = placeOf(key);
   const kept =
     again && store !== undefined && place !== undefined ? await store.load(place) : undefined;
   if (again && kept === undefined) {
     throw misuse(
-      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, until they are sent. With your words on standard input: ${lineToRun(sending, values)}`,
+      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent. With your words on standard input: ${sayLine(sending, values)}`,
     );
   }
   const words = kept?.words ?? typed;
   const said = await source.say(messengerHost(session, io, named[1]), named[2], {
     words,
     ...(seen === undefined ? {} : { seen }),
+    ...(thread === undefined ? {} : { thread }),
+    ...(secret ? { private: true } : {}),
     now: io.now(),
     signal: AbortSignal.timeout(60_000),
   });
+  /** What the source says beside its answer, a line each. */
+  const noted = (notes: readonly string[] | undefined): string =>
+    (notes ?? []).map((note) => `\n${note}.`).join("");
   if (said.sent) {
     // Sent: what was kept for the place is of before, whichever words went.
     const cleared = store === undefined || place === undefined || (await store.remove(place));
+    // The place the source made by opening a thread, named whole, as the next line names it.
+    const opened = said.place === undefined ? undefined : `${named[1]}:${said.place}`;
+    const from = kept === undefined ? "" : ` the words kept at ${moment(kept.keptAt)}`;
+    const as =
+      said.parts === undefined
+        ? `as the message ${said.message}`
+        : `as ${said.parts} messages, the last the message ${said.message}`;
     answer(
       io,
       session,
@@ -7546,10 +7601,13 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         key,
         sent: true,
         message: said.message,
+        ...(said.parts === undefined ? {} : { parts: said.parts }),
+        ...(opened === undefined ? {} : { place: opened }),
+        ...(said.notes === undefined ? {} : { notes: said.notes }),
         ...(said.crossed === undefined ? {} : { crossed: said.crossed }),
       },
       () =>
-        `Sent to ${key}${kept === undefined ? "" : ` the words kept at ${moment(kept.keptAt)}`}, as the message ${said.message}.${said.crossed === undefined ? "" : `\n${partLines(said.crossed)}`}${cleared ? "" : `\nThe words kept for ${key} could not be taken away on this machine: send none there with --again until another sending there is refused.`}`,
+        `${opened === undefined ? `Sent to ${key}${from}` : `Opened the thread ${opened} and sent there${from}`}, ${as}.${noted(said.notes)}${said.crossed === undefined ? "" : `\n${partLines(said.crossed)}`}${cleared ? "" : `\nThe words kept for ${key} could not be taken away on this machine: send none there with --again until another sending there is refused.`}`,
     );
     return EXIT.ok;
   }
@@ -7564,8 +7622,60 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     const next = `console agent say ${key} --seen ${said.seen}`;
     answer(io, session, { key, sent: false, since: said.since, seen: said.seen }, () =>
       keeps
-        ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until they are sent, or until another sending there is refused. To send them after these, as they are:\n${lineToRun(`${next} --again`, values)}`
-        : `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\n${lineToRun(next, values)}`,
+        ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until they are sent, or until another sending there is refused. To send them after these, as they are:\n${sayLine(`${next} --again`, values)}`
+        : `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\n${sayLine(next, values)}`,
+    );
+    return EXIT.failed;
+  }
+  if (said.stands !== undefined) {
+    // Some of the words stand, or the thread they were to stand in does: what is left is kept
+    // under the place they stand in, in the room of whatever was kept there, and whatever was
+    // kept for the place named is of before.
+    const stands = said.stands;
+    const there = stands.place === undefined ? key : `${named[1]}:${stands.place}`;
+    const where = placeOf(there);
+    const keeps =
+      store !== undefined &&
+      where !== undefined &&
+      (await store.save(where, { words: stands.rest, keptAt: new Date(io.now()).toISOString() }));
+    // What was kept before holds words that stand now: sent again, they would stand twice.
+    if (store !== undefined && place !== undefined && there !== key) {
+      await store.remove(place);
+    }
+    if (store !== undefined && where !== undefined && !keeps) {
+      await store.remove(where);
+    }
+    // No thread is opened by the next line: where one was asked for, it stands already.
+    const next = `console agent say ${there} --seen ${stands.seen}`;
+    const which = stands.parts === 0 ? "first" : "next";
+    const stood =
+      stands.parts === 0
+        ? `The thread ${there} was opened${said.unknown === true ? "" : ", and none of your words stand in it"}`
+        : `Sent in part: ${stands.parts} of the ${stands.of} messages your words go as ${stands.parts === 1 ? "stands" : "stand"} at ${there}, the last the message ${stands.seen}`;
+    const why =
+      said.unknown === true
+        ? `It is not known whether the ${which} was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and it may stand there. Read what stands there before you send again:\nconsole agent messages ${there} --after ${stands.seen}`
+        : `The ${which} was not sent (${said.why})${said.says === undefined ? "." : `: ${said.says}`}`;
+    const then =
+      said.unknown === true
+        ? keeps
+          ? `What was not known to be sent, and what follows it, is kept on this machine. Where it does not stand there, send it as it is:\n${sayLine(`${next} --again`, values, false)}\nWhere it does, send what is left of your words on standard input, by the moment of the last message that stands.`
+          : `Send what is left of your words on standard input, by the moment of the last message that stands:\n${sayLine(`console agent say ${there} --seen <moment>`, values, false)}`
+        : keeps
+          ? `The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:\n${sayLine(`${next} --again`, values, false)}`
+          : `To send what is left of your words after what stands, on standard input:\n${sayLine(next, values, false)}`;
+    answer(
+      io,
+      session,
+      {
+        key,
+        sent: false,
+        why: said.why,
+        ...(said.unknown === true ? { unknown: true } : {}),
+        stands: { parts: stands.parts, of: stands.of, seen: stands.seen, place: there },
+        ...(said.notes === undefined ? {} : { notes: said.notes }),
+      },
+      () => `${stood}. ${why}${noted(said.notes)}\n${then}`,
     );
     return EXIT.failed;
   }
@@ -7584,9 +7694,12 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
           ? `Nothing was sent: ${seen} is the moment of no message, as a wake of the ${named[1]} wake source says one (not_a_moment).`
           : said.why === "no_words"
             ? `Nothing was sent: there are no words on standard input (no_words). ${AGENT_SAY_USAGE}`
-            : said.why === "too_long"
-              ? `Nothing was sent: the words are more than one message of the ${named[1]} wake source carries (too_long). Send them in parts, or as a file.`
-              : `Nothing was sent: the messenger answered the ${named[1]} wake source with ${said.why}.`,
+            : said.says !== undefined
+              ? // The source's own sentence for it, with what the account can do.
+                `Nothing was sent (${said.why}): ${said.says}`
+              : said.why === "too_long"
+                ? `Nothing was sent: the words are more than one message of the ${named[1]} wake source carries (too_long). Send them in parts, or as a file.`
+                : `Nothing was sent: the messenger answered the ${named[1]} wake source with ${said.why}.`,
   );
 };
 
@@ -7613,7 +7726,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     const found = await session.client.listens("me");
     answer(io, session, found, () =>
       found.items.length === 0
-        ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written where you are a member is handed to you gathered, where your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every).\nFollow a thread: console agent listen <source>:<conversation>:<thread>\nLeave a conversation out of what is gathered: console agent listen <source>:<conversation> --off"
+        ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written is handed to you gathered, once an hour unless your runner.json names another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\nFollow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\nLeave one out of what is gathered, or let a thread go: the same with --off"
         : found.items.map(formatListenLine).join("\n"),
     );
     return EXIT.ok;
@@ -7630,7 +7743,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
   const place = source.place(where.place);
   if (place === undefined) {
     throw misuse(
-      `${where.place} names no conversation as a wake of the ${where.source} wake source does: one is named by its id there, never by its name, and a thread of it by its moment after a colon. ${AGENT_LISTEN_USAGE}`,
+      `${where.place} names no conversation as a wake of the ${where.source} wake source does: one is named by its id there, never by its name, and a thread of it after a colon. ${AGENT_LISTEN_USAGE}`,
     );
   }
   const session = await open(io, values);
@@ -7638,11 +7751,28 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     listens: [{ ...where, ...(off ? { off: true } : {}) }],
   });
   const taken = "Your runner takes it with its next heartbeat, within half a minute.";
+  if (where.source === "discord") {
+    // Discord's own kinds: a bot reads with the token it listens with, so no other is named;
+    // a thread is followed by the bot being a member of it, which everyone there sees; and a
+    // thread whose channel a wake did not know is named by its own id, as a channel is.
+    const wakes =
+      "a mention, a reply to a message of yours, a call of everyone or of a role you hold, a message in a thread you follow";
+    answer(io, session, found, () =>
+      place.thread === undefined
+        ? off
+          ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: console agent listen ${key}`
+          : `You follow ${key}: what is written there outside its threads, to nobody by name, is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
+        : off
+          ? `The thread ${key} is let go: your bot leaves it, and what is written there wakes you no more, until you write there or are named there again. ${taken}`
+          : `You follow the thread ${key}: your bot joins it, which Discord shows everyone there, and what is written there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,
+    );
+    return EXIT.ok;
+  }
   answer(io, session, found, () =>
     place.thread === undefined
       ? off
         ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: console agent listen ${key}`
-        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, where your account reads that conversation and your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
+        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
       : off
         ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}`
         : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,

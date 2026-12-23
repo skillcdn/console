@@ -28,6 +28,7 @@ import {
   isSnowflake,
   snowflakeBefore,
 } from "./discord-rest.js";
+import { readOf, sayOf } from "./discord-say.js";
 import { discordPresenceOf, discordTypingOf, showDiscordStatus } from "./discord-status.js";
 import { raiseDiscordWake } from "./discord-wake.js";
 import { wakeQueue } from "./messenger-queue.js";
@@ -320,4 +321,8 @@ export const discord: WakeSource = {
   },
   place: discordPlaceOf,
   show: (host, status, options) => showDiscordStatus(host, status, options),
+  // How the account writes and reads there by its own command (ADR-0192, ADR-0326): the lines
+  // a wake ends with and names what was said before with are taken as they are written.
+  say: sayOf,
+  read: readOf,
 };

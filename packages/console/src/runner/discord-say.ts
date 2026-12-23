@@ -1,0 +1,1060 @@
+import { randomUUID } from "node:crypto";
+import { discordClientOf } from "./discord-gateway.js";
+import {
+  type DiscordMessage,
+  discordAccountsOf,
+  discordMessageOf,
+  discordPlaceOf,
+  discordSaidOf,
+  discordWriterOf,
+} from "./discord-message.js";
+import {
+  DISCORD_BOT_TOKEN,
+  DISCORD_CHANNEL,
+  DISCORD_MESSAGE_MOST,
+  DISCORD_READ_MOST,
+  type DiscordAsk,
+  type DiscordChannel,
+  type DiscordClient,
+  type DiscordRefusal,
+  discordClient,
+  isDiscordThread,
+  isSnowflake,
+  snowflakeBefore,
+} from "./discord-rest.js";
+import { discordTypingOf } from "./discord-status.js";
+import { wakeTextOf } from "./message.js";
+import {
+  carriedOf,
+  MAX_BEFORE_MOST,
+  MAX_WAKE_TEXT,
+  partsOf,
+  stretchOf,
+} from "./messenger-words.js";
+import { NO_WRITERS, type Writers, writersOf } from "./messenger-writers.js";
+import type { WakeHost, WakePart, WakeRead, WakeSaid, WakeSource } from "./types.js";
+
+// How an agent account writes and reads at Discord by its own command (ADR-0192, ADR-0326):
+// `sayOf` and `readOf`, the `say` and the `read` of the `discord` wake source. A place is named
+// as a wake's key names it after the source's name, by ids alone: a channel, a direct
+// conversation or a thread by itself, or a channel and after it a thread of it or the message
+// of it that is answered. Words longer than Discord holds in a message go as several, cut where
+// a reader would cut them; a thread is opened where the account asks for one by a name. What
+// Discord answers is data: read by schema, bounded, never run, and nothing it writes in words
+// reaches a line of the source's. Written from Discord's documentation of its messages and its
+// threads, and tested against invented answers: none of it was seen at Discord.
+
+/** The most one sending takes, in characters: what one takes at Slack, so that words written for one messenger go at the other. */
+export const DISCORD_SAY_MOST = 12_000;
+/** In how many messages one sending goes at the most: what twelve thousand characters come to, cut as they are here, and one to spare. */
+export const DISCORD_PARTS_MOST = 10;
+/** How many messages a read prints where none is said, and at the most. */
+export const DISCORD_MESSAGES_DEFAULT = 20;
+export const DISCORD_MESSAGES_MOST = 50;
+/** How near the end of what a message holds a line's end, or a space, is cut at, in characters. */
+const CUT_NEAR = 500;
+/** What opens and closes a block of code, as Discord reads Markdown. */
+const FENCE = "```";
+/** How long a limit on requests is waited out for one call, in milliseconds: the parts of one sending go within Discord's count of a channel's messages. */
+const PATIENCE_MS = 15_000;
+/** The most a read prints, in characters, and how many of the messages written since a sending shows. */
+const MAX_READ_LENGTH = 12_000;
+const MAX_SINCE = 5;
+/** How many of the accounts the words name are added to a private thread, and the most a thread's name holds. */
+const MAX_ADDED = 20;
+const NAME_MOST = 100;
+
+type Host = Parameters<NonNullable<WakeSource["say"]>>[0] &
+  // Whoever runs the source has these besides, and the account's own command has none of them.
+  Partial<Pick<WakeHost, "kept" | "wait" | "now">>;
+type SayOptions = Parameters<NonNullable<WakeSource["say"]>>[2];
+type ReadOptions = Parameters<NonNullable<WakeSource["read"]>>[2];
+
+/**
+ * The calls of the bot. Where the source listens, inside the runner, they are the calls it
+ * listens with: one client keeps what Discord said of the bot's limits, whoever asked. In the
+ * account's own command nothing listens, and the calls are made with the token the account
+ * keeps now. Nothing where it keeps none.
+ */
+async function callsOf(host: Host): Promise<DiscordClient | undefined> {
+  const held = host.kept === undefined ? undefined : discordClientOf(host.kept);
+  if (held !== undefined) {
+    return held;
+  }
+  const token = await host.secret(DISCORD_BOT_TOKEN);
+  return token === undefined ? undefined : discordClient(host, token);
+}
+
+/** A block of code in the words, as Discord reads one: from three backticks to the next three. */
+interface Block {
+  /** Where the fence that opens it begins, where what it holds begins, and where the fence that closes it begins and ends: the end of the words where none closes it. */
+  readonly start: number;
+  readonly body: number;
+  readonly close: number;
+  readonly end: number;
+  /** What opens it again in the next message: the fence, with the language it named. */
+  readonly opens: string;
+}
+
+/**
+ * The blocks of code in the words, in order. Outside a block a backslash takes the character
+ * after it, so that a backtick written to be shown opens nothing; inside one nothing does, and
+ * the next three backticks close it. A word directly after the fence, alone on its line, is the
+ * language Discord colours the block by.
+ */
+function blocksOf(text: string): Block[] {
+  const blocks: Block[] = [];
+  let at = 0;
+  for (;;) {
+    let start = -1;
+    for (let index = at; index < text.length; index += 1) {
+      const code = text.charCodeAt(index);
+      if (code === 0x5c) {
+        index += 1;
+      } else if (code === 0x60 && text.startsWith(FENCE, index)) {
+        start = index;
+        break;
+      }
+    }
+    if (start === -1) {
+      return blocks;
+    }
+    const inside = start + FENCE.length;
+    const language = /^[A-Za-z0-9_+#.-]{1,24}(?=\n)/.exec(text.slice(inside, inside + 25))?.[0];
+    const body = language === undefined ? inside : inside + language.length + 1;
+    const found = text.indexOf(FENCE, body);
+    const close = found === -1 ? text.length : found;
+    const end = found === -1 ? text.length : found + FENCE.length;
+    blocks.push({ start, body, close, end, opens: `${FENCE}${language ?? ""}\n` });
+    if (found === -1) {
+      return blocks;
+    }
+    at = end;
+  }
+}
+
+/** Where a message ends and the next begins: at the end of a line where one is near, else at a space, else where the message is full, never within a character that takes two. */
+function cutAt(text: string, from: number, limit: number): { end: number; next: number } {
+  const near = Math.max(from + 1, limit - CUT_NEAR);
+  const line = text.lastIndexOf("\n", limit);
+  if (line >= near) {
+    return { end: line, next: line + 1 };
+  }
+  const space = text.lastIndexOf(" ", limit);
+  if (space >= near) {
+    return { end: space, next: space + 1 };
+  }
+  const last = text.charCodeAt(limit - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit;
+  return { end, next: end };
+}
+
+/** One of the messages the words of a sending go as. */
+export interface DiscordPart {
+  /** What the message holds, within what Discord takes of one. */
+  readonly content: string;
+  /** Where in the words it begins, and what it begins with besides: the fence of a block of code that was open there. */
+  readonly from: number;
+  readonly opens: string;
+}
+
+/**
+ * The words of one sending as the messages they go as (ADR-0326), each within the two thousand
+ * characters Discord holds in one, counted as a text's length is, which is never fewer than
+ * Discord counts. A message ends at the end of a line where one is within the last quarter of
+ * it, else at a space there, else where it is full. A block of code open where a message ends
+ * is closed in it and opened again in the next with its language, so that each message shows
+ * as code what was written as code; one that would only begin or only end there is kept whole
+ * on one side. Nothing for words that come to more messages than one sending goes as.
+ */
+export function discordPartsOf(words: string): DiscordPart[] | undefined {
+  const blocks = blocksOf(words);
+  const parts: DiscordPart[] = [];
+  let from = 0;
+  let opens = "";
+  while (from < words.length) {
+    const room = DISCORD_MESSAGE_MOST - opens.length;
+    if (words.length - from <= room) {
+      parts.push({ content: `${opens}${words.slice(from)}`, from, opens });
+      break;
+    }
+    // Room is kept for the fence that closes a block, should the message end inside one.
+    let { end, next } = cutAt(words, from, from + room - FENCE.length - 1);
+    const block = blocks.find((one) => one.start < end && end < one.end);
+    let content: string;
+    let then = "";
+    if (block !== undefined && end <= block.body) {
+      // Within the line that opens it: the block begins the next message.
+      next = block.start;
+      end = words.charCodeAt(block.start - 1) === 0x0a ? block.start - 1 : block.start;
+      content = `${opens}${words.slice(from, end).trimEnd()}`;
+    } else if (block !== undefined) {
+      const kept = words.slice(from, Math.min(end, block.close));
+      const closed = `${opens}${kept.trimEnd()}\n${FENCE}`;
+      if (end > block.close || words.slice(next, block.close).trim() === "") {
+        // Nothing of the block is left for the next message: it ends here, by a fence in
+        // place of its own.
+        next = block.end;
+        content = closed;
+      } else {
+        content = kept.endsWith("\n") ? `${opens}${kept}${FENCE}` : `${opens}${kept}\n${FENCE}`;
+        then = block.opens;
+      }
+    } else {
+      content = `${opens}${words.slice(from, end).trimEnd()}`;
+    }
+    // Between two messages the empty lines say nothing: outside a block they are left out.
+    if (then === "") {
+      while (words.charCodeAt(next) === 0x0a || words.charCodeAt(next) === 0x0d) {
+        next += 1;
+      }
+    }
+    if (content.trim() !== "") {
+      if (parts.length === DISCORD_PARTS_MOST) {
+        return undefined;
+      }
+      parts.push({ content, from, opens });
+    }
+    from = next;
+    opens = then;
+  }
+  return parts.length > DISCORD_PARTS_MOST ? undefined : parts;
+}
+
+/** Where the account writes or reads, as Discord has it. */
+interface Place {
+  /** The channel the key names first. */
+  readonly channel: string;
+  /** Where messages are written and read: the channel itself, or the thread named under it. */
+  readonly target: string;
+  /** The thread, where the key names one under its channel, with what Discord said of it. */
+  readonly thread: string | undefined;
+  readonly known: DiscordChannel | undefined;
+  /** The message of the channel that is answered, where the key names one outside a thread. */
+  readonly reply: string | undefined;
+}
+
+/**
+ * The place a key names. A second id is a thread where Discord answers a thread of that channel
+ * by it, and a message of the channel where Discord knows no channel by it: a thread begun from
+ * a message has the message's id, so one name serves both, and the thread is where the talk
+ * went on. What Discord answers a channel of its own by, or a thread of another channel, names
+ * nothing here.
+ */
+async function placeOf(
+  client: DiscordClient,
+  named: { readonly conversation: string; readonly thread?: string | undefined },
+  ask: DiscordAsk,
+): Promise<{ readonly ok: true; readonly place: Place } | DiscordRefusal> {
+  const channel = named.conversation;
+  if (named.thread === undefined) {
+    return {
+      ok: true,
+      place: { channel, target: channel, thread: undefined, known: undefined, reply: undefined },
+    };
+  }
+  const under = await client.channel(named.thread, ask);
+  if (!under.ok) {
+    return under.why === "unknown_channel"
+      ? {
+          ok: true,
+          place: {
+            channel,
+            target: channel,
+            thread: undefined,
+            known: undefined,
+            reply: named.thread,
+          },
+        }
+      : under;
+  }
+  const known = under.channel;
+  if (known.id !== named.thread) {
+    return { ok: false, why: "unreadable", refused: false };
+  }
+  return isDiscordThread(known.type) && known.parent === channel
+    ? {
+        ok: true,
+        place: { channel, target: known.id, thread: known.id, known, reply: undefined },
+      }
+    : { ok: false, why: "not_a_conversation", refused: true };
+}
+
+/** What was asked of Discord when it refused, by which the source says what the account can do. */
+type Act = "find" | "read" | "send" | "open" | "open-private" | "post";
+
+/** What the bot may not do there, by what was asked: the permission is named as Discord's settings name it. */
+const NOT_PERMITTED: Readonly<Record<Act, string>> = {
+  find: "your bot may not see that place: whoever manages the channel gives it View Channel.",
+  read: "your bot may not read there: whoever manages the channel gives it View Channel and Read Message History.",
+  send: "your bot may not write there: whoever manages the channel gives it Send Messages, and Send Messages in Threads for a thread.",
+  open: "your bot may not open a thread there: whoever manages the channel gives it Create Public Threads. Without --thread your words go as a message or a reply.",
+  "open-private":
+    "your bot may not open a private thread there: whoever manages the channel gives it Create Private Threads.",
+  post: "your bot may not post in that forum: whoever manages it gives it Send Messages there.",
+};
+
+/** What a kind of channel does not take, by what was asked. */
+const NOT_THAT_KIND: Readonly<Record<Act, string>> = {
+  find: "that is no place a message is written in.",
+  read: "that channel holds no messages of its own, as a forum holds none: read a post of it by its thread, discord:<channel>:<thread>.",
+  send: 'that channel takes no message of its own, as a forum takes none: a forum takes a post, opened with --thread "<title>".',
+  open: "no thread opens in that kind of conversation. Send without --thread.",
+  "open-private":
+    "no private thread opens in that kind of channel: Discord has them in a text channel alone.",
+  post: "that channel takes no post.",
+};
+
+/** The source's own sentence for a refusal, by its short name, where it has one: what is so, and what the account can do. Never a word Discord wrote. */
+const SAYS: Readonly<Record<string, string>> = {
+  missing_access:
+    "your bot does not see that place at Discord: it is not in the server, or the channel or the thread is closed to it. Whoever manages the channel lets it in, and a member of a private thread adds it.",
+  thread_archived:
+    "the thread is archived, and Discord did not open it for your message, as it does for one that is not locked. Whoever manages threads there opens it; or write in its channel.",
+  thread_locked:
+    "the thread is locked: only whoever manages threads there writes in it. Write in its channel, or ask them to open it.",
+  cannot_message_user:
+    "that account takes no direct message of your bot's: it closed them, shares no server with the bot, or blocked it. Write where both of you are.",
+  unknown_channel:
+    "no such channel or thread is at Discord now: it is gone, or its id is none your bot sees. Write in the channel it was under, or where your last wake came from.",
+  unknown_message: "that message is gone, and no thread opens from it. Write to its channel.",
+  thread_exists: "a thread hangs from that message already: write in it, without --thread.",
+  too_many_threads:
+    "the server holds as many open threads as Discord lets it. Send without --thread, or once one was archived.",
+  thread_full: "the thread holds as many members as Discord lets one.",
+  // A limit Discord numbers, where it did not say for how long: with the seconds, `LIMITS` says it.
+  slowmode: "the channel takes one message of an account in a while (slow mode). Send again later.",
+  write_limit:
+    "the channel takes no more written in it for now, a limit Discord keeps on a channel. Send again later.",
+  no_history_permission:
+    "your bot may not answer a message there, since it may not read what was written: whoever manages the channel gives it Read Message History. To the channel itself, discord:<channel>, it sends without.",
+  blocked_by_moderation: "the server's own moderation refused the words. Say it otherwise.",
+  blocked_link: "the server's own moderation refused a link in the words. Say it without.",
+  unauthorized:
+    "Discord refuses the token kept as discord.bot_token. references/discord-app.md of the skill running-an-agent says how another is made.",
+  not_a_token:
+    "what is kept as discord.bot_token is no token by its shape. Keep the bot's token again: console secret discord.bot_token --set.",
+  // The source's own refusals, before Discord is asked to write.
+  too_long: `the words are more than ${DISCORD_SAY_MOST.toLocaleString("en-US")} characters, the most one sending takes at Discord, where they go as messages of ${DISCORD_MESSAGE_MOST.toLocaleString("en-US")} each. Send them in several, or as a file.`,
+  not_a_name: `a thread's name at Discord is one line of 1 to ${NAME_MOST} characters.`,
+  private_without_thread:
+    '--private goes with --thread "<name>": it opens a thread only its members read.',
+  private_in_forum:
+    "a post of a forum is read by everyone who reads the forum: none is private. Send without --private, or open a private thread in a text channel.",
+  already_a_thread:
+    "that place is a thread already, and no thread opens in one. Write in it without --thread, or name its channel to open another beside it.",
+  no_threads_there:
+    "no thread opens in that kind of conversation, a direct one among them. Send without --thread.",
+};
+
+/**
+ * A limit Discord numbers, as the sentence that says for how long begins: every other limit is
+ * one on the bot's own requests.
+ */
+const LIMITS: Readonly<Record<string, string>> = {
+  slowmode: "the channel takes one message of an account in a while (slow mode).",
+  write_limit:
+    "the channel takes no more written in it for now, a limit Discord keeps on a channel.",
+  direct_conversations_too_fast:
+    "Discord takes no more direct conversations opened by your bot for now.",
+};
+const LIMIT_OF_THE_BOT = "Discord takes no more of your bot's requests for now.";
+
+/** What is said where a thread was asked for and nothing says whether it was opened. */
+const OPEN_UNANSWERED =
+  "Discord gave no answer to read when it was asked to open the thread: one may stand there with none of your words in it. Look before you open another.";
+
+function saysOf(refusal: DiscordRefusal, act: Act): string | undefined {
+  if (refusal.why === "missing_permissions") {
+    return NOT_PERMITTED[act];
+  }
+  if (
+    refusal.why === "wrong_channel_kind" ||
+    refusal.why === "not_a_text_channel" ||
+    refusal.why === "forum_channel"
+  ) {
+    return NOT_THAT_KIND[act];
+  }
+  // A limit, which Discord names the seconds of wherever it refuses for one: said for each,
+  // the limit of a channel's among them, so that the agent knows when to send again.
+  if (refusal.after !== undefined) {
+    const after = Number.isFinite(refusal.after) ? Math.max(1, Math.ceil(refusal.after)) : 1;
+    const limit = Object.hasOwn(LIMITS, refusal.why) ? LIMITS[refusal.why] : LIMIT_OF_THE_BOT;
+    return `${limit} Again in ${stretchOf(after)}${after >= 3600 ? " or more" : ""}.`;
+  }
+  // By a name of the source's own alone: a name it has no sentence for says nothing.
+  return Object.hasOwn(SAYS, refusal.why) ? SAYS[refusal.why] : undefined;
+}
+
+/** An answer that nothing was sent, or that nothing says whether it was. */
+type Unsent = Extract<WakeSaid, { readonly why: string }>;
+
+/** That nothing was sent, by a short name, with the source's own sentence for it where it has one. */
+function unsent(refusal: DiscordRefusal, act: Act): Unsent {
+  const says = saysOf(refusal, act);
+  return { sent: false, why: refusal.why, ...(says === undefined ? {} : { says }) };
+}
+
+/** The source's own refusal, before Discord is asked to write. */
+function refused(why: string, says = SAYS[why]): Unsent {
+  return { sent: false, why, ...(says === undefined ? {} : { says }) };
+}
+
+/** The messages of an answer that read, each once, the oldest first. */
+function messagesOf(raw: readonly unknown[]): DiscordMessage[] {
+  const read = new Map<string, DiscordMessage>();
+  for (const one of raw) {
+    const message = discordMessageOf(one);
+    if (message !== undefined && !read.has(message.id)) {
+      read.set(message.id, message);
+    }
+  }
+  return [...read.values()].sort((one, other) =>
+    one.id === other.id ? 0 : snowflakeBefore(one.id, other.id) ? -1 : 1,
+  );
+}
+
+/** Where a place is, as a line of the source's says it. */
+const placeSaid = (place: Place): string =>
+  place.thread === undefined
+    ? `in the conversation ${place.channel}`
+    : `in the thread ${place.thread} of the conversation ${place.channel}`;
+
+/** Who wrote, as the console says it, and the servers the console is asked by. */
+interface Who {
+  readonly writers: Writers;
+  readonly server: string | undefined;
+  readonly servers: readonly string[];
+}
+
+/**
+ * Asks the console who wrote these messages (ADR-0164), by the server the place is of, which
+ * an answer of a read does not say: a thread's own answer says it, and a channel is asked for
+ * it. A direct conversation is of no server, so the bot's servers are asked for, the first few.
+ * Whatever of it cannot be learned costs the console's word alone: the lines are then as
+ * Discord has them.
+ */
+async function whoOf(
+  host: Host,
+  client: DiscordClient,
+  place: Place,
+  messages: readonly DiscordMessage[],
+  ask: DiscordAsk,
+): Promise<Who> {
+  const nobody: Who = { writers: NO_WRITERS, server: undefined, servers: [] };
+  if (host.writers === undefined || messages.length === 0) {
+    return nobody;
+  }
+  let known = place.known;
+  if (known === undefined) {
+    const channel = await client.channel(place.channel, ask);
+    if (!channel.ok) {
+      return nobody;
+    }
+    known = channel.channel;
+  }
+  const server = known.server;
+  let servers: readonly string[] = [];
+  if (server === undefined) {
+    const listed = await client.servers(ask);
+    servers = listed.ok ? listed.servers : [];
+  }
+  const writers = await writersOf(
+    host,
+    messages.flatMap((message) =>
+      discordAccountsOf({ author: message.author, server: message.server ?? server }, servers),
+    ),
+    ask.until,
+  );
+  return { writers, server, servers };
+}
+
+/** A message as the account's own command shows one: behind a line that says how long ago it was written, by whom and under which id, its words as a wake carries them. */
+function shownMessage(
+  message: DiscordMessage,
+  now: number,
+  who: Who,
+  most: number,
+  note = "",
+): WakePart[] {
+  const carried = carriedOf(discordSaidOf(message.shown), most);
+  const answers =
+    message.type === 19 && message.reference?.message !== undefined && !message.reference.forward
+      ? `, in answer to the message ${message.reference.message}`
+      : "";
+  const from = discordWriterOf(
+    { author: message.author, server: message.server ?? who.server },
+    who.writers,
+    who.servers,
+  );
+  return [
+    {
+      says: `${stretchOf(Math.max(0, Math.floor((now - message.at) / 1000)))} ago, from ${from}, the message ${message.id}${note}${answers}${
+        carried.length > most ? ` (cut after ${most} of its ${carried.length} characters)` : ""
+      }`,
+    },
+    ...partsOf(carried),
+  ];
+}
+
+/** Messages as a sending shows them, the oldest first: the last few, behind the line that leads them. */
+async function shownOf(
+  host: Host,
+  client: DiscordClient,
+  place: Place,
+  messages: readonly DiscordMessage[],
+  leads: (shown: number) => string,
+  now: number,
+  ask: DiscordAsk,
+): Promise<WakePart[]> {
+  const latest = messages.slice(-MAX_SINCE);
+  const who = await whoOf(host, client, place, latest, ask);
+  return [
+    { says: leads(latest.length) },
+    ...latest.flatMap((message) => shownMessage(message, now, who, MAX_BEFORE_MOST)),
+  ];
+}
+
+/**
+ * What others wrote in a place after a message, and before another where one is given
+ * (ADR-0192): in a thread, a direct conversation or a channel named alone, every message
+ * there. Where the place is a message of a channel that is answered outside a thread, the
+ * channel whole would refuse nearly every answer in a busy one, so what counts is what answers
+ * that message, what its writer wrote, and what names the account. Others are everyone but the
+ * bot itself, and only someone's words count: a join, a pin or a thread begun is none. With
+ * them, the id of the latest message read there, whoever wrote it. Discord answers a hundred
+ * at once: where as many were written since, the latest are read besides, and `more` says so.
+ */
+async function sinceOf(
+  client: DiscordClient,
+  place: Place,
+  after: string,
+  own: string,
+  writer: string | undefined,
+  ask: DiscordAsk,
+  upTo?: string,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly others: readonly DiscordMessage[];
+      readonly latest: string;
+      readonly more: boolean;
+    }
+  | DiscordRefusal
+> {
+  const read = await client.messages(place.target, { after, limit: DISCORD_READ_MOST }, ask);
+  if (!read.ok) {
+    return read;
+  }
+  const raw = [...read.messages];
+  const more = raw.length >= DISCORD_READ_MOST;
+  if (more) {
+    const latest = await client.messages(place.target, { limit: DISCORD_READ_MOST }, ask);
+    if (!latest.ok) {
+      return latest;
+    }
+    raw.push(...latest.messages);
+  }
+  const written = messagesOf(raw).filter(
+    (message) =>
+      snowflakeBefore(after, message.id) &&
+      (upTo === undefined || snowflakeBefore(message.id, upTo)),
+  );
+  return {
+    ok: true,
+    others: written.filter(
+      (message) =>
+        message.words &&
+        message.author !== undefined &&
+        message.author.id !== own &&
+        (place.reply === undefined ||
+          (message.reference?.message === place.reply && !message.reference.forward) ||
+          message.author.id === writer ||
+          message.mentions.includes(own)),
+    ),
+    latest: written.at(-1)?.id ?? after,
+    more,
+  };
+}
+
+/** How many wrote, as a line says it. */
+const countSaid = (count: number, more: boolean): string =>
+  more
+    ? `others wrote ${DISCORD_READ_MOST} messages or more`
+    : count === 1
+      ? "another wrote 1 message"
+      : `others wrote ${count} messages`;
+
+/** What of a channel counts where a message of it is answered outside a thread, as a line says it. */
+const countedSaid = (place: Place): string =>
+  place.reply === undefined
+    ? ""
+    : `, of what answers the message ${place.reply}, what its writer wrote and what names you`;
+
+/** The accounts the words name, each once, as Discord writes a name. */
+function namedIn(words: string): string[] {
+  const named = new Set<string>();
+  for (const [, account] of words.matchAll(/<@!?([0-9]{17,20})>/g)) {
+    if (account !== undefined) {
+      named.add(account);
+    }
+  }
+  return [...named];
+}
+
+/** The thread an answer names, where it is one of that channel, and the one asked for where its id is known beforehand: anything else Discord answers is written into by nobody. */
+const threadOf = (made: DiscordChannel, channel: string, id?: string): string | undefined =>
+  isDiscordThread(made.type) && made.parent === channel && (id === undefined || made.id === id)
+    ? made.id
+    : undefined;
+
+/**
+ * Sends one message, under a word of its own for this sending: where Discord gives no answer
+ * that reads, it is asked once more under the same word, and then answers the message it made
+ * the first time or makes it now, never a second. So "not known whether it was sent" is left
+ * for where Discord answers neither time.
+ */
+async function sendOnce(
+  client: DiscordClient,
+  target: string,
+  words: { readonly content: string; readonly replyTo?: string | undefined },
+  ask: DiscordAsk,
+): Promise<{ readonly ok: true; readonly id: string } | DiscordRefusal> {
+  const nonce = randomUUID().replaceAll("-", "").slice(0, 25);
+  const first = await client.send(target, { ...words, nonce }, ask);
+  return first.ok || first.refused ? first : client.send(target, { ...words, nonce }, ask);
+}
+
+/**
+ * Sends the account's words at Discord, as its bot, for the account's own command (ADR-0192,
+ * ADR-0326).
+ *
+ * - **Where.** To a channel, a direct conversation or a thread named alone, a message; to a
+ *   thread named under its channel, a message in the thread; to a message of a channel, a
+ *   reply to it, which calls its writer. With `thread`, a thread is opened first and the words
+ *   go into it: from the message where one is named, under the channel where it is named
+ *   alone, one everyone of the channel reads or, with `private`, one only its members read, to
+ *   which each account the words name is added; in a forum it is a post, whose first message
+ *   the words are. The answer names the thread as a place.
+ * - **In parts.** Words longer than a message holds go as several (`discordPartsOf`), in order,
+ *   each after the one before stood; the first alone is the reply. Where one is not sent, the
+ *   answer says how many stand and hands back the words from there on.
+ * - **Checked once.** Told the last message the account read there (`seen`), it reads the place
+ *   before anything is opened or sent, and sends nothing where another wrote since
+ *   (`sinceOf`); what was written between that and its own last message is said with the
+ *   answer that it was sent.
+ *
+ * The words go as they are written: whom they name is called as Discord calls them for anyone,
+ * and what the bot may not call, Discord leaves uncalled. A place, a moment, a name and the
+ * words are held to their shapes before Discord is asked.
+ */
+export async function sayOf(host: Host, where: string, options: SayOptions): Promise<WakeSaid> {
+  const named = discordPlaceOf(where);
+  if (named === undefined) {
+    return { sent: false, why: "not_a_conversation" };
+  }
+  const seen = options.seen;
+  if (seen !== undefined && !isSnowflake(seen)) {
+    return { sent: false, why: "not_a_moment" };
+  }
+  const secret = options.private === true;
+  if (secret && options.thread === undefined) {
+    return refused("private_without_thread");
+  }
+  const name = options.thread?.replaceAll(/\s+/g, " ").trim();
+  if (name !== undefined && (name === "" || [...name].length > NAME_MOST)) {
+    return refused("not_a_name");
+  }
+  // What a pipe adds around the words is none of them.
+  const words = options.words.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+  if (words === "") {
+    return { sent: false, why: "no_words" };
+  }
+  const parts = words.length > DISCORD_SAY_MOST ? undefined : discordPartsOf(words);
+  const lead = parts?.[0];
+  if (parts === undefined || lead === undefined) {
+    return refused("too_long");
+  }
+  const client = await callsOf(host);
+  if (client === undefined) {
+    return { sent: false, why: "no_token" };
+  }
+  const ask: DiscordAsk = { until: options.signal, patience: PATIENCE_MS };
+  const found = await placeOf(client, named, ask);
+  if (!found.ok) {
+    return found.why === "not_a_conversation"
+      ? { sent: false, why: found.why }
+      : unsent(found, "find");
+  }
+  const place = found.place;
+
+  // How a thread is opened, by what the place is.
+  let opens: "from" | "under" | "post" | undefined;
+  if (name !== undefined) {
+    if (place.thread !== undefined) {
+      return refused("already_a_thread");
+    }
+    if (place.reply !== undefined) {
+      if (secret) {
+        return refused(
+          "private_from_message",
+          `a private thread hangs from no message. Name the channel alone: discord:${place.channel}, with --thread and --private.`,
+        );
+      }
+      opens = "from";
+    } else {
+      const channel = await client.channel(place.channel, ask);
+      if (!channel.ok) {
+        return unsent(channel, "find");
+      }
+      const kind = channel.channel.type;
+      if (isDiscordThread(kind)) {
+        return refused("already_a_thread");
+      }
+      if (kind === DISCORD_CHANNEL.forum || kind === DISCORD_CHANNEL.media) {
+        if (secret) {
+          return refused("private_in_forum");
+        }
+        opens = "post";
+      } else if (kind === DISCORD_CHANNEL.text || kind === DISCORD_CHANNEL.announcement) {
+        opens = "under";
+      } else {
+        return refused("no_threads_there");
+      }
+    }
+  }
+
+  // The check, once, before anything is opened or sent. A forum holds no messages of its own,
+  // and a post answers nobody: nothing is there to check.
+  let own: string | undefined;
+  let writer: string | undefined;
+  if (seen !== undefined && opens !== "post") {
+    const me = await client.me(ask);
+    if (!me.ok) {
+      return unsent(me, "read");
+    }
+    own = me.id;
+    if (place.reply !== undefined) {
+      const answered = await client.message(place.channel, place.reply, ask);
+      if (answered.ok) {
+        const message = discordMessageOf(answered.message);
+        writer = message?.id === place.reply ? message.author?.id : undefined;
+      } else if (answered.why !== "unknown_message") {
+        return unsent(answered, "read");
+      }
+    }
+    const since = await sinceOf(client, place, seen, own, writer, ask);
+    if (!since.ok) {
+      return unsent(since, "read");
+    }
+    if (since.others.length > 0) {
+      const count = since.others.length;
+      return {
+        sent: false,
+        seen: since.latest,
+        since: await shownOf(
+          host,
+          client,
+          place,
+          since.others,
+          (shown) =>
+            `Not sent: since the message ${seen}, ${countSaid(count, since.more)} ${placeSaid(place)} at Discord${countedSaid(place)}${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}${shown < count ? `, and the rest with console agent messages discord:${where} --after ${seen}` : ""}. A line that begins with > is what someone wrote`,
+          options.now,
+          ask,
+        ),
+      };
+    }
+  }
+
+  let target = place.target;
+  let opened: string | undefined;
+  let stood = 0;
+  let last: string | undefined;
+  const notes: string[] = [];
+  // The sign that the bot types ends where it wrote, for a source that runs here: the account's
+  // own command has none, and there Discord takes the sign away itself.
+  const wrote = (): void => {
+    if (host.kept !== undefined) {
+      const typing = discordTypingOf(host.kept);
+      typing.wrote(place.channel);
+      typing.wrote(target);
+    }
+  };
+  if (name !== undefined && opens === "post") {
+    const made = await client.post(place.channel, { name, content: lead.content }, ask);
+    if (!made.ok) {
+      // A post is made with its first message: with no answer to read, the words may stand.
+      return made.refused ? unsent(made, "post") : { sent: false, why: made.why, unknown: true };
+    }
+    const thread = threadOf(made.channel, place.channel);
+    if (thread === undefined) {
+      return { sent: false, why: "unreadable", unknown: true };
+    }
+    target = thread;
+    opened = `${place.channel}:${thread}`;
+    stood = 1;
+    // A post's first message has the id of its thread.
+    last = made.message ?? thread;
+    wrote();
+  } else if (name !== undefined && opens !== undefined) {
+    const made =
+      opens === "from" && place.reply !== undefined
+        ? await client.threadFrom(place.channel, place.reply, { name }, ask)
+        : // Its members may add others: by Discord's documentation, nobody who does not manage
+          // threads adds anyone to a thread that is not so, the bot that opened it included.
+          await client.thread(
+            place.channel,
+            { name, private: secret, ...(secret ? { invitable: true } : {}) },
+            ask,
+          );
+    if (!made.ok) {
+      return made.refused
+        ? unsent(made, secret ? "open-private" : "open")
+        : { sent: false, why: made.why, says: OPEN_UNANSWERED };
+    }
+    const thread = threadOf(
+      made.channel,
+      place.channel,
+      opens === "from" ? place.reply : undefined,
+    );
+    if (thread === undefined) {
+      return { sent: false, why: "unreadable", says: OPEN_UNANSWERED };
+    }
+    target = thread;
+    opened = `${place.channel}:${thread}`;
+    if (secret) {
+      // Added before the words are sent, so that whoever they name is there to be called.
+      const accounts = namedIn(words);
+      const not: string[] = [];
+      for (const account of accounts.slice(0, MAX_ADDED)) {
+        const added = await client.add(thread, account, ask);
+        if (!added.ok) {
+          not.push(`${account} (${added.why})`);
+        }
+      }
+      if (not.length > 0) {
+        notes.push(
+          `Not added to the thread, which Discord refused or did not answer: the account${not.length === 1 ? "" : "s"} ${not.join(", ")}`,
+        );
+      }
+      if (accounts.length > MAX_ADDED) {
+        notes.push(
+          `Not added to the thread: ${accounts.length - MAX_ADDED} more of the accounts your words name, since one sending adds ${MAX_ADDED}`,
+        );
+      }
+    }
+  }
+
+  const reply = opened === undefined ? place.reply : undefined;
+  for (let index = stood; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (part === undefined) {
+      break;
+    }
+    const sent = await sendOnce(
+      client,
+      target,
+      { content: part.content, ...(index === 0 && reply !== undefined ? { replyTo: reply } : {}) },
+      ask,
+    );
+    if (!sent.ok) {
+      const why: Unsent = sent.refused
+        ? unsent(sent, "send")
+        : { sent: false, why: sent.why, unknown: true };
+      // Nothing stands and no thread was opened: nothing was sent, or nothing says.
+      if (index === 0 && opened === undefined) {
+        return why;
+      }
+      return {
+        ...why,
+        stands: {
+          parts: index,
+          of: parts.length,
+          // After the last message that stands; in a thread just opened, after the thread itself.
+          seen: last ?? target,
+          rest: `${part.opens}${words.slice(part.from)}`,
+          ...(opened === undefined ? {} : { place: opened }),
+        },
+        ...(notes.length === 0 ? {} : { notes }),
+      };
+    }
+    last = sent.id;
+    if (index === 0) {
+      wrote();
+    }
+  }
+  if (last === undefined) {
+    return { sent: false, why: "no_words" };
+  }
+
+  // What was written between the check and the sending, which no check sees: said after, so
+  // that the agent knows its message crossed another. A read that fails costs the sending nothing.
+  let crossed: WakePart[] | undefined;
+  if (seen !== undefined && own !== undefined) {
+    const between = await sinceOf(client, place, seen, own, writer, ask, last);
+    if (between.ok && between.others.length > 0) {
+      const count = between.others.length;
+      crossed = await shownOf(
+        host,
+        client,
+        place,
+        between.others,
+        (shown) =>
+          `While it was sent, ${countSaid(count, between.more)} ${placeSaid(place)}${countedSaid(place)}${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}: yours crossed ${count === 1 ? "it" : "them"}. A line that begins with > is what someone wrote`,
+        options.now,
+        ask,
+      );
+    }
+  }
+  return {
+    sent: true,
+    message: last,
+    ...(parts.length > 1 ? { parts: parts.length } : {}),
+    ...(opened === undefined ? {} : { place: opened }),
+    ...(notes.length === 0 ? {} : { notes }),
+    ...(crossed === undefined ? {} : { crossed }),
+  };
+}
+
+/** That nothing was read, by a short name, with the source's own sentence for it where it has one. */
+function unread(refusal: DiscordRefusal): WakeRead {
+  const says = saysOf(refusal, "read");
+  return { ok: false, why: refusal.why, ...(says === undefined ? {} : { says }) };
+}
+
+/**
+ * What was said in a place at Discord, for the account's own command: each message behind a
+ * line of the source's own that says how long ago it was written, by whom, under which id and
+ * which message it answers, its words as a wake carries them and what hangs under it apart.
+ *
+ * - **The latest** of a channel, a direct conversation or a thread, the oldest first, twenty
+ *   where nothing says how many and fifty at the most; in a thread begun from a message, that
+ *   message first where the read reaches the thread's beginning.
+ * - **From a message on**, where the place is a message of a channel that is answered outside
+ *   a thread: the message itself and what was written in the channel after it, where a line
+ *   says which of it answers a message.
+ * - **After a message** (`after`), what was written after it alone, the first of it: where more
+ *   may follow, the first line names the command that reads on.
+ *
+ * So much of it all together as a command prints: of the latest the newest are kept, of what
+ * is read onward the oldest, and the first line says what was left out.
+ */
+export async function readOf(host: Host, where: string, options: ReadOptions): Promise<WakeRead> {
+  const named = discordPlaceOf(where);
+  if (named === undefined) {
+    return { ok: false, why: "not_a_conversation" };
+  }
+  const after = options.after;
+  if (after !== undefined && !isSnowflake(after)) {
+    return { ok: false, why: "not_a_moment" };
+  }
+  const client = await callsOf(host);
+  if (client === undefined) {
+    return { ok: false, why: "no_token" };
+  }
+  const limit =
+    options.limit === undefined || !Number.isFinite(options.limit)
+      ? DISCORD_MESSAGES_DEFAULT
+      : Math.min(Math.max(Math.trunc(options.limit), 1), DISCORD_MESSAGES_MOST);
+  const ask: DiscordAsk = { until: options.signal, patience: PATIENCE_MS };
+  const found = await placeOf(client, named, ask);
+  if (!found.ok) {
+    return found.why === "not_a_conversation" ? { ok: false, why: found.why } : unread(found);
+  }
+  const place = found.place;
+
+  // The message a place is named by, where the read begins with it.
+  let first: DiscordMessage | undefined;
+  let from = after;
+  if (place.reply !== undefined && after === undefined) {
+    const one = await client.message(place.channel, place.reply, ask);
+    if (one.ok) {
+      const message = discordMessageOf(one.message);
+      first = message?.id === place.reply ? message : undefined;
+    } else if (one.why !== "unknown_message") {
+      return unread(one);
+    }
+    from = place.reply;
+  }
+  const asked = first === undefined ? limit : limit - 1;
+  let raw: readonly unknown[] = [];
+  if (asked > 0) {
+    const read = await client.messages(
+      place.target,
+      from === undefined ? { limit: asked } : { after: from, limit: asked },
+      ask,
+    );
+    if (!read.ok) {
+      return unread(read);
+    }
+    raw = read.messages;
+  }
+  const full = asked > 0 && raw.length >= asked;
+  const listed = messagesOf(raw).filter(
+    (message) => from === undefined || snowflakeBefore(from, message.id),
+  );
+  const said = [
+    ...(first === undefined ? [] : [{ message: first, note: "" }]),
+    ...listed.flatMap((message) =>
+      // The first message of a thread begun from a message says nothing itself, and brings the
+      // message the thread is of.
+      message.starter
+        ? message.referenced
+          ? [{ message: message.referenced, note: ", which the thread was begun from" }]
+          : []
+        : message.words
+          ? [{ message, note: "" }]
+          : [],
+    ),
+  ];
+  const who = await whoOf(
+    host,
+    client,
+    place,
+    said.map((one) => one.message),
+    ask,
+  );
+  // Read onward, the oldest are kept and the rest is read next; of the latest, the newest are.
+  const onward = from !== undefined;
+  const shown: WakePart[][] = [];
+  let length = 0;
+  let last: string | undefined;
+  for (const one of onward ? said : said.toReversed()) {
+    const parts = shownMessage(one.message, options.now, who, MAX_WAKE_TEXT, one.note);
+    length += wakeTextOf(parts, Number.MAX_SAFE_INTEGER).length + 1;
+    if (shown.length > 0 && length > MAX_READ_LENGTH) {
+      break;
+    }
+    if (onward) {
+      shown.push(parts);
+      last = one.message.id;
+    } else {
+      shown.unshift(parts);
+    }
+  }
+  const left = said.length - shown.length;
+  const count = shown.length;
+  const messages = count === 1 ? "message" : `${count} messages`;
+  // Where every message of a full answer was shown, the next is after the newest read, which
+  // may be one that is nobody's words.
+  const next = left === 0 ? (listed.at(-1)?.id ?? last) : last;
+  const says = onward
+    ? `${count === 0 ? "Nothing is said" : `The first ${messages}`} ${
+        after === undefined ? `from the message ${from} on` : `after ${after}`
+      } ${placeSaid(place)} at Discord${count < 2 ? "" : ", the oldest first"}${
+        (full || left > 0) && next !== undefined
+          ? `; read on with console agent messages discord:${where} --after ${next}`
+          : ""
+      }`
+    : `${count === 0 ? "Nothing is said" : `The last ${messages}`} ${placeSaid(place)} at Discord${
+        count < 2 ? "" : ", the oldest first"
+      }${full ? "; there may be more before" : ""}${
+        left === 0
+          ? ""
+          : `; ${left} before ${count === 1 ? "it" : "these"} left out, past what one reading holds`
+      }`;
+  return {
+    ok: true,
+    parts: [{ says: `${says}. A line that begins with > is what someone wrote` }, ...shown.flat()],
+  };
+}

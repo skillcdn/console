@@ -493,10 +493,32 @@ export function formatRunnerJob(job: NonNullable<RestAgentRunner["jobs"]>[number
 
 /**
  * The secret a wake source of the package's own reads a conversation with, by the source's
- * name: what an account whose store lacks it keeps. A source of somebody else's keeps its token
- * under a name of its own, which it says to its account and the command does not know.
+ * name, where that is another than the one it listens with: what an account whose store lacks
+ * it keeps. A source of somebody else's keeps its token under a name of its own, which it says
+ * to its account and the command does not know.
  */
 const GATHERS_WITH: ReadonlyMap<string, string> = new Map([["slack", "slack.user_token"]]);
+
+/**
+ * The sources of the package's own that read a conversation with the token they listen with:
+ * a bot at Discord reads every channel it sees, and nothing else is kept for its gathering.
+ */
+const READS_AS_IT_LISTENS: ReadonlySet<string> = new Set(["discord"]);
+
+/**
+ * Where what is written in a conversation an account follows is gathered for it, as a clause
+ * of the line that answers the following (ADR-0323): by the source that listens there, with
+ * the secret to keep where the package ships a source that reads with one of its own.
+ */
+export function gathersWhere(source: string): string {
+  if (READS_AS_IT_LISTENS.has(source)) {
+    return "where your bot reads that channel";
+  }
+  const kept = GATHERS_WITH.get(source);
+  return `where your account reads that conversation and your store keeps the token that reads it${
+    kept === undefined ? "" : ` (${kept})`
+  }`;
+}
 
 /**
  * How a wake source's gathering stands (ADR-0216), as its runner last said: whether it runs,

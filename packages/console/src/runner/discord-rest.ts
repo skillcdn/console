@@ -319,6 +319,10 @@ export interface DiscordClient {
   >;
   /** The bot's own account. */
   me(ask: DiscordAsk): Promise<{ readonly ok: true; readonly id: string } | DiscordRefusal>;
+  /** The servers the bot is in, by their ids, as Discord lists them: the first two hundred. */
+  servers(
+    ask: DiscordAsk,
+  ): Promise<{ readonly ok: true; readonly servers: readonly string[] } | DiscordRefusal>;
   /** A channel or a thread, by its id. */
   channel(
     id: string,
@@ -630,6 +634,20 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
       }
       const id = isObject(answer.json) ? snowflakeOf(answer.json.id) : undefined;
       return id === undefined ? UNREADABLE : { ok: true, id };
+    },
+    async servers(ask) {
+      const answer = await call({ method: "GET", path: "/users/@me/guilds", ...ask });
+      if (!answer.ok) {
+        return answer;
+      }
+      return Array.isArray(answer.json)
+        ? {
+            ok: true,
+            servers: answer.json
+              .slice(0, 200)
+              .flatMap((one) => (isObject(one) && isSnowflake(one.id) ? [one.id] : [])),
+          }
+        : UNREADABLE;
     },
     async channel(id, ask) {
       return isSnowflake(id)

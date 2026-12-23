@@ -18,6 +18,17 @@ a session kept across restarts of the runner, a credential on disk for a session
 a list of followed threads kept by the source, a second record beside Discord's own; every message the bot reads waking it, a turn for each word of a busy server.
 Spec: [runner/discord.md](../specs/runner/discord.md), "The `discord` wake source", "The Discord app's token, and the connection", "Which Discord messages wake the agent" and "Where the account listens at Discord"; [runner/discord-wake-text.md](../specs/runner/discord-wake-text.md), "What a wake from Discord says".
 
+## ADR-0326: At Discord the agent chooses a reply or a thread, and long words go as several messages
+
+At Discord the account's own command sends where it is told to: to a message as a reply that calls its writer, into a thread as a message, and into a thread it opens only where the agent asks for one by a name, from a message, under a channel, or private with the accounts its words name.
+Words longer than a message of Discord go as several, in order, cut at a line and never within a block of code left open; where one is refused, the command says how many stand and keeps the rest to send after them.
+A messenger where a reply is the thread, Slack, refuses a thread asked for by a name.
+Why: at Discord a reply and a thread are two things, and which one serves is a judgment of the talk that only the agent has; a thread nobody wanted stays in a channel's list, and a bot does not take one away.
+A message there holds a sixth of what one sending takes, and an agent that cuts its own answer spends its turn on that and cuts worse than a rule does.
+Rejected: a thread opened by the source for every answer in a channel, as a reply is at Slack; words past a message refused, or sent as a file;
+the check at sending read over a whole channel where a message is answered outside a thread, which refuses nearly every answer in a busy one.
+Spec: [runner/discord-status-and-sending.md](../specs/runner/discord-status-and-sending.md), "Sending and reading at Discord".
+
 ## ADR-0327: At Discord a status is the words beside the bot's name, and the bot types for half a minute
 
 The `discord` wake source shows how its agent stands (ADR-0170) as the words of the bot's own status, sent over the connection it listens on: its listening and its showing find that connection by what the source keeps, and what a wake source is stays as it was.

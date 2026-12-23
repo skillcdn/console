@@ -2326,6 +2326,14 @@ async function sayOf(
   where: string,
   options: Parameters<NonNullable<WakeSource["say"]>>[2],
 ): Promise<WakeSaid> {
+  // At Slack a reply is the thread (ADR-0326): none is opened by a name, and nothing is sent.
+  if (options.thread !== undefined || options.private === true) {
+    return {
+      sent: false,
+      why: "no_threads",
+      says: "at Slack a reply is the thread: send to the message, as slack:<conversation>:<its moment>, without --thread.",
+    };
+  }
   const named = NAMED.exec(where);
   const channel = named?.[1];
   if (channel === undefined) {

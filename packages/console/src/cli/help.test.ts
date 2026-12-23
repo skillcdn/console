@@ -101,19 +101,25 @@ describe("the help of the command (ADR-0167)", () => {
     [
       "agent messages",
       "console agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>]",
-      [],
+      ["discord:<channel>:<id>", "--limit: 50 at the most at Discord"],
     ],
     [
       "agent say",
-      "console agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--again]",
-      [],
+      "console agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--thread <name> [--private]] [--again]",
+      [
+        "--thread <name>, at Discord, 1 to 100 characters: opens a thread of that name",
+        "With --private, under a channel: one only its members read",
+        "go as several, in order",
+        "references/slack-sending.md and references/discord-sending.md",
+      ],
     ],
     [
       "agent listen",
       "console agent listen [<source>:<conversation>[:<thread>]] [--off]",
       [
         "listen slack:C0123ABCD --off: that conversation is left out",
-        "where its store keeps the token that reads it (slack.user_token)",
+        "at Slack where it is a member and its store keeps slack.user_token, at Discord in a channel it follows",
+        "At Discord (discord:<channel>:<thread>) to follow a thread is to be its member",
       ],
     ],
     ["secret", "console secret", ["\n  accept, decline: A secret a member offered you"]],

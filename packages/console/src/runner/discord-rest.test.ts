@@ -779,4 +779,21 @@ describe("what the source asks of the bot and its servers", () => {
     expect(threads.ok && threads.threads.map((one) => one.id)).toEqual([MESSAGE]);
     expect(await client.threads(SERVER, ask)).toMatchObject({ why: "unreadable" });
   });
+
+  it("reads the servers the bot is in by their ids, and nothing else of them", async () => {
+    const at = fakeHost([
+      { json: [{ id: SERVER, name: "a name\nof anyone's" }, { id: "none" }, null, { id: OTHER }] },
+      { json: { id: SERVER } },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    expect(await client.servers({ until: until() })).toEqual({
+      ok: true,
+      servers: [SERVER, OTHER],
+    });
+    expect(at.asked[0]).toMatchObject({
+      method: "GET",
+      url: "https://discord.com/api/v10/users/@me/guilds",
+    });
+    expect(await client.servers({ until: until() })).toMatchObject({ why: "unreadable" });
+  });
 });

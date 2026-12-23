@@ -454,7 +454,7 @@ describe("configuring, as the person", () => {
       // --again with nothing kept is a mistake, answered with the line that sends words.
       await refuses(
         ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"],
-        `Nothing is kept to send to slack:G0TEAM: words are kept where a sending there was refused because another wrote since, until they are sent. With your words on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
+        `Nothing is kept to send to slack:G0TEAM: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent. With your words on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
         mira(""),
       );
       expect(posts()).toEqual([]);
@@ -686,15 +686,16 @@ describe("configuring, as the person", () => {
       });
       const nowhere = await empty.cli("agent listen");
       expect(nowhere.out()).toContain("You said nothing of where you listen.");
-      // Gathered only where the account keeps the token that reads it, which the command does not ask.
+      // Where it is gathered is said for each messenger the package ships a source of: the
+      // command does not ask which the workspace names, nor what the account keeps.
       expect(nowhere.out()).toContain(
-        "handed to you gathered, where your store keeps the token that reads it (slack.user_token),",
+        "handed to you gathered, once an hour unless your runner.json names another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\n",
       );
       expect(nowhere.out()).toContain(
-        "Follow a thread: console agent listen <source>:<conversation>:<thread>\n",
+        "Follow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\n",
       );
       expect(nowhere.out()).toContain(
-        "Leave a conversation out of what is gathered: console agent listen <source>:<conversation> --off\n",
+        "Leave one out of what is gathered, or let a thread go: the same with --off\n",
       );
     });
   });

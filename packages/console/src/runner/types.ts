@@ -467,11 +467,12 @@ export type RaisedWake = {
  * (`console agent messages`): the parts to print, as a wake carries them, or why it read
  * nothing, in a short name: `no_token` where the account keeps nothing to read with,
  * `not_a_conversation` and `not_a_moment` where what was named is none, and otherwise the
- * messenger's own word.
+ * messenger's own word. `says` is the source's own sentence for it, where it has one: why, and
+ * what the account can do about it, never a word the messenger wrote.
  */
 export type WakeRead =
   | { readonly ok: true; readonly parts: readonly WakePart[] }
-  | { readonly ok: false; readonly why: string };
+  | { readonly ok: false; readonly why: string; readonly says?: string | undefined };
 
 /**
  * What a source answers the account's own command that sends (`console agent say`, ADR-0192):
@@ -479,18 +480,47 @@ export type WakeRead =
  * and the sending, where they did; that nothing was sent because others wrote there since the
  * message the account read last, with what they wrote, as parts to print, and the moment to
  * send again after; or why nothing was sent, in a short name: `no_token`, `not_a_conversation`,
- * `not_a_moment`, `no_words`, `too_long`, and otherwise the messenger's own word. `unknown`
- * says that the messenger was asked to send and gave no answer that can be read: the words may
- * stand there all the same, and whoever sends again without looking sends them twice.
+ * `not_a_moment`, `no_words`, `too_long`, `no_threads` where a thread was asked of a messenger
+ * that opens none by a name, and otherwise the messenger's own word. `unknown` says that the
+ * messenger was asked to send and gave no answer that can be read: the words may stand there
+ * all the same, and whoever sends again without looking sends them twice.
+ *
+ * A source whose messenger holds less in a message than a sending takes sends the words as
+ * several, in order (ADR-0326): `parts` says how many where they were more than one, and
+ * `message` is the last. `place` names where the words stand where the sending made the place,
+ * a thread it opened, as a wake's key names one after the source's name. Where one of several
+ * messages was not sent, or the first into a thread just opened, `stands` says what does:
+ * how many of how many, the moment to send the rest after, and the words not sent, which the
+ * command keeps as it keeps words a check refused (ADR-0218). `says` is the source's own
+ * sentence for why, with what the account can do, and `notes` what else it says, a line each:
+ * never a word the messenger wrote.
  */
 export type WakeSaid =
   | {
       readonly sent: true;
       readonly message: string;
       readonly crossed?: readonly WakePart[] | undefined;
+      readonly parts?: number | undefined;
+      readonly place?: string | undefined;
+      readonly notes?: readonly string[] | undefined;
     }
   | { readonly sent: false; readonly since: readonly WakePart[]; readonly seen: string }
-  | { readonly sent: false; readonly why: string; readonly unknown?: true | undefined };
+  | {
+      readonly sent: false;
+      readonly why: string;
+      readonly says?: string | undefined;
+      readonly unknown?: true | undefined;
+      readonly stands?:
+        | {
+            readonly parts: number;
+            readonly of: number;
+            readonly seen: string;
+            readonly rest: string;
+            readonly place?: string | undefined;
+          }
+        | undefined;
+      readonly notes?: readonly string[] | undefined;
+    };
 
 /** An account at a source's messenger, as a message names whoever wrote it: by the messenger's ids for the workspace and the account. */
 export interface WakeAccount {
@@ -726,6 +756,14 @@ export interface WakeSource {
       readonly words: string;
       /** The moment of the last message the account read there, as the messenger spells one; left out, nothing is checked. */
       readonly seen?: string | undefined;
+      /**
+       * The name of a thread to open there and send the words into (ADR-0326), at a messenger
+       * where a thread is another thing than a reply; a source whose messenger has none such
+       * sends nothing and says so (`no_threads`). Left out, none is opened.
+       */
+      readonly thread?: string | undefined;
+      /** With `thread`: a thread only its members read, the accounts the words name among them. */
+      readonly private?: boolean | undefined;
       /** The moment it is asked at, in milliseconds since the epoch: how long ago a message was written is said by it. */
       readonly now: number;
       readonly signal: AbortSignal;

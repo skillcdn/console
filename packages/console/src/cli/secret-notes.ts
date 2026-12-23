@@ -26,6 +26,14 @@ const SHAPES: readonly {
     says: "a member's token of Slack begins with xoxp-",
   },
   {
+    // Copied on a page that shows the app's id, its public key and its client secret beside
+    // it, each of another shape. Discord's documentation shows a bot's token as three parts
+    // with a dot between each and promises no shape: one of another is kept all the same.
+    name: "discord.bot_token",
+    shape: /^[\w-]+\.[\w-]+\.[\w-]+$/,
+    says: "a bot's token of Discord is three parts with a dot between each, which the app's id, its public key and its client secret are not",
+  },
+  {
     name: "git.token",
     host: "github",
     shape: /^(gh[pousr]_|github_pat_)/,
