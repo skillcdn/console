@@ -27,6 +27,16 @@ function fakeFetch(answers: Record<string, { status?: number; body?: unknown }>)
   return { send, calls };
 }
 
+/** A client whose every read is answered the same two bytes, under the headers given. */
+function answering(headers: Record<string, string>) {
+  const asked: string[] = [];
+  const send: FetchLike = async (url) => {
+    asked.push(url);
+    return new Response(new Uint8Array([1, 2]), { headers });
+  };
+  return { client: createClient({ baseUrl: "https://console.test", fetch: send }), asked };
+}
+
 describe("createClient", () => {
   it("asks under the base URL, parses the answer, and sends the cookie along", async () => {
     const { send, calls } = fakeFetch({
@@ -456,6 +466,52 @@ describe("createClient", () => {
     expect(project.fileUrl(run.artifacts[0]?.id ?? "")).toBe(
       "https://console.test/api/v1/projects/web/files/0199c4d8-0000-7000-8000-000000000041",
     );
+  });
+
+  it.each([
+    [
+      "an exact name",
+      `attachment; filename="r.md"; filename*=UTF-8''r%C3%A9sum%C3%A9.md`,
+      "résumé.md",
+    ],
+    ["a plain name", 'attachment; filename="report.md"', "report.md"],
+    // A percent that is no code: the plain name is what there is, and else the file's own id.
+    [
+      "a name that does not decode",
+      `attachment; filename="r.md"; filename*=UTF-8''r%E9.md`,
+      "r.md",
+    ],
+    ["nothing that decodes", "attachment; filename*=UTF-8''r%ZZ.md", "f1"],
+    ["empty names", `attachment; filename=""; filename*=UTF-8''`, "f1"],
+    ["no name", "attachment", "f1"],
+  ])("names a file by %s in what the console says of it", async (_, disposition, name) => {
+    const { client } = answering({ "content-disposition": disposition });
+    expect((await client.project("web").readFile("f1")).name).toBe(name);
+  });
+
+  it("reads a picture's preview at its size, and the file itself where the console draws none (ADR-0287)", async () => {
+    const drawn = answering({ "content-type": "image/webp", "x-preview": "1024" });
+    expect(await drawn.client.project("web").readFilePreview("f1", 1024)).toEqual({
+      name: "f1",
+      contentType: "image/webp",
+      bytes: new Uint8Array([1, 2]),
+      preview: 1024,
+    });
+    expect(drawn.asked).toEqual(["https://console.test/api/v1/projects/web/files/f1?preview=1024"]);
+    // The file whole, with why, or for want of a word of it that its kind is not drawn.
+    for (const [headers, reason] of [
+      [{ "x-preview": "none", "x-preview-reason": "too_large" }, "too_large"],
+      [{ "x-preview": "none" }, "unsupported"],
+      [{}, "unsupported"],
+      [{ "x-preview": "512" }, "unsupported"],
+    ] as const) {
+      const { client } = answering({ "content-type": "image/svg+xml; charset=utf-8", ...headers });
+      expect(await client.project("web").readFilePreview("f1", 1024)).toMatchObject({
+        contentType: "image/svg+xml",
+        preview: "none",
+        reason,
+      });
+    }
   });
 
   it("says where a file put on a decision is read at the decision's own address, wherever the decision is (ADR-0068)", () => {

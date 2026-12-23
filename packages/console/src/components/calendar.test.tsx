@@ -117,11 +117,30 @@ describe("the calendar", () => {
 });
 
 describe("a task planned across days", () => {
+  const week = Array.from({ length: 7 }, (_, index) => ({
+    day: `2026-10-${String(11 + index).padStart(2, "0")}`,
+    inMonth: true,
+  }));
+
+  it("shares no day of a lane: a bar that begins the day another ends lies in another lane", () => {
+    const across = (number: number, startsOn: string, dueOn: string) =>
+      aTask({ id: idOf(20 + number), number, startsOn, dueOn });
+    const segments = weekSegments(week, [
+      across(1, "2026-10-11", "2026-10-13"),
+      across(2, "2026-10-13", "2026-10-15"),
+      across(3, "2026-10-14", "2026-10-15"),
+      across(4, "2026-10-16", "2026-10-17"),
+    ]);
+    // The third begins the day after the first ends, and takes the lane it left.
+    expect(segments.map(({ task, lane }) => [task.number, lane])).toEqual([
+      [1, 0],
+      [2, 1],
+      [3, 0],
+      [4, 0],
+    ]);
+  });
+
   it("lies across its days as a bar in a lane of its own, cut to each week, and the legend says what the marks mean", () => {
-    const week = Array.from({ length: 7 }, (_, index) => ({
-      day: `2026-10-${String(11 + index).padStart(2, "0")}`,
-      inMonth: true,
-    }));
     const a = aTask({ id: idOf(11), number: 1, startsOn: "2026-10-09", dueOn: "2026-10-13" });
     const b = aTask({ id: idOf(12), number: 2, startsOn: "2026-10-12", dueOn: "2026-10-20" });
     const c = aTask({ id: idOf(13), number: 3, startsOn: "2026-10-15", dueOn: "2026-10-16" });
