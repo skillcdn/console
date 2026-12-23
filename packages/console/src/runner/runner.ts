@@ -2126,10 +2126,14 @@ export function createRunner(options: RunnerOptions): Runner {
   const lineOfCut = (of: Cut): string =>
     cutLine(held || cut === undefined ? { ...of, times: 1, until: undefined } : of, moment);
 
+  /** The line of a cut on the record of the session that was cut, by its number: tried again it keeps that, which the console takes once. */
+  let cutEvent: { readonly session: string; readonly n: number } | undefined;
+
   /**
    * Says on the record of the session that was cut that it was (ADR-0321), where the runner of
    * then had no time to: the session is open still at the console, and is ended with the line.
-   * Said once the console answers, and before the next session takes that one over.
+   * Said once the console answers, tried again where it is unwell, and before the next session
+   * takes that one over.
    */
   const noteCut = async (): Promise<void> => {
     const about = cut?.session;
@@ -2139,10 +2143,13 @@ export function createRunner(options: RunnerOptions): Runner {
     try {
       const before = await client.agentSession("me", about, abort.signal);
       if (before.endedAt === null) {
+        if (cutEvent?.session !== about) {
+          cutEvent = { session: about, n: before.events + 1 };
+        }
         await client.sendTranscript(about, {
           events: [
             {
-              n: before.events + 1,
+              n: cutEvent.n,
               kind: "status",
               at: new Date(options.now()).toISOString(),
               text: lineOfCut(cut),
@@ -2153,14 +2160,21 @@ export function createRunner(options: RunnerOptions): Runner {
         await client.endAgentSession(about, { how: "crashed" });
       }
     } catch (error) {
-      if (!(error instanceof ApiError) || error.status === 0) {
+      if (
+        !(error instanceof ApiError) ||
+        error.status === 0 ||
+        error.status === 429 ||
+        error.status >= 500
+      ) {
         return;
       }
       log(`the record of session ${about} does not say that it was cut (${codeOf(error)})`);
     }
-    const { session: _said, ...rest } = cut;
-    cut = rest;
-    await persist();
+    if (cut?.session === about) {
+      const { session: _said, ...rest } = cut;
+      cut = rest;
+      await persist();
+    }
   };
 
   /**
@@ -2339,6 +2353,7 @@ export function createRunner(options: RunnerOptions): Runner {
 
   /** Begins a session: the product started, and the console told. Nothing where either could not be. */
   const begin = async (): Promise<OpenSession | undefined> => {
+    await noteCut();
     if (await readSecrets()) {
       await lookAtSignIn();
     }

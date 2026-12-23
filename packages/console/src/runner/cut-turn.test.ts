@@ -1,6 +1,7 @@
 import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
-import type { RestSignal } from "../schemas.js";
+import { ApiError } from "../client.js";
+import type { RestAgentSessionEndInput, RestAgentSessionInput, RestSignal } from "../schemas.js";
 import { cutLine } from "./cut.js";
 import { WITHHELD } from "./redact.js";
 import type { RunnerState } from "./runner.js";
@@ -776,4 +777,47 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     expect(call.isWellFormed()).toBe(true);
     expect(runnerStateOf(JSON.stringify(after(first)))?.atWork?.call).toBe(call);
   });
+
+  it.for([
+    ["takes no line of it", "transcript"],
+    ["does not end it", "end"],
+  ] as const)(
+    "has the record of its session say once that it was cut, before the next session begins, where the console %s at first",
+    async ([, what], { setup }) => {
+      const order: string[] = [];
+      const made = setup({
+        state: AT_WORK,
+        // Nothing but the start and the next session asks again.
+        heartbeatMs: 60_000,
+        before: (at) => {
+          meanwhile()(at);
+          const unwell = new ApiError(503, "unavailable", "Not now.");
+          const { beginAgentSession, endAgentSession } = at.client;
+          let refuses = what === "end";
+          if (what === "transcript") {
+            at.says.refuse = unwell;
+          }
+          Object.assign(at.client, {
+            beginAgentSession: async (input: RestAgentSessionInput) => {
+              order.push("begun");
+              return beginAgentSession(input);
+            },
+            endAgentSession: async (id: string, input: RestAgentSessionEndInput) => {
+              if (refuses) {
+                refuses = false;
+                throw unwell;
+              }
+              order.push(id === SESSION ? "ended" : "another ended");
+              return endAgentSession(id, input);
+            },
+          });
+        },
+      });
+      await sessionOf(made.product);
+      expect(order).toEqual(["ended", "begun"]);
+      expect(made.console.kept.get(SESSION)).toEqual([
+        expect.objectContaining({ n: 1, data: { cut: "lost" } }),
+      ]);
+    },
+  );
 });
