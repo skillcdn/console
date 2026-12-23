@@ -7,58 +7,12 @@ import {
 } from "./agent-stream.js";
 import type { RestTranscriptEvent } from "./api.js";
 import { ApiError } from "./client.js";
+import { fakeStreams } from "./testing/fakes.js";
+import { aTranscriptEvent } from "./testing/fixtures.js";
 
 const SESSION = "0199c4d8-0000-7000-8000-0000000000a1";
 
-const event = (n: number, text = `event ${n}`): RestTranscriptEvent => ({
-  n,
-  at: `2026-11-14T03:00:${String(n % 60).padStart(2, "0")}.000Z`,
-  kind: "assistant",
-  text,
-  whole: null,
-  data: {},
-  files: [],
-  sealed: null,
-});
-
-/** A stream as a browser has one, driven by the test: opened, sent an event, failed, closed for good. */
-class FakeSource {
-  static made: FakeSource[] = [];
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  closed = false;
-  readonly listeners = new Map<string, (message: { data: unknown }) => void>();
-  readonly url: string;
-  constructor(url: string) {
-    this.url = url;
-    FakeSource.made.push(this);
-  }
-  addEventListener(name: string, listener: (message: { data: unknown }) => void): void {
-    this.listeners.set(name, listener);
-  }
-  close(): void {
-    this.closed = true;
-    this.readyState = 2;
-  }
-  opens(): void {
-    this.readyState = 1;
-    this.onopen?.();
-  }
-  /** The browser lost the stream and is opening it again by itself. */
-  drops(): void {
-    this.readyState = 0;
-    this.onerror?.();
-  }
-  /** The browser gave the stream up: an answer that is no stream, a 502 while the console restarts. */
-  givesUp(): void {
-    this.readyState = 2;
-    this.onerror?.();
-  }
-  sends(name: string, data: unknown): void {
-    this.listeners.get(name)?.({ data: JSON.stringify(data) });
-  }
-}
+const event = (n: number) => aTranscriptEvent(n, { text: `event ${n}` });
 
 interface Page {
   readonly items: RestTranscriptEvent[];
@@ -66,6 +20,7 @@ interface Page {
 }
 
 function setup(pages: (after: number) => Page | Promise<Page>, open = true) {
+  const { opened, EventSource } = fakeStreams();
   const asked: number[] = [];
   const events: RestTranscriptEvent[] = [];
   const standings: StreamStanding[] = [];
@@ -92,10 +47,11 @@ function setup(pages: (after: number) => Page | Promise<Page>, open = true) {
     onEnded: () => {
       ended += 1;
     },
-    EventSource: FakeSource,
+    EventSource,
   });
   return {
     stop,
+    opened,
     asked,
     events,
     standings,
@@ -112,7 +68,6 @@ const settle = async (): Promise<void> => {
 describe("followSession", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    FakeSource.made = [];
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -127,17 +82,17 @@ describe("followSession", () => {
     await settle();
     expect(followed.asked).toEqual([0, 2]);
     expect(followed.events.map((one) => one.n)).toEqual([1, 2, 3]);
-    expect(FakeSource.made).toHaveLength(1);
-    expect(FakeSource.made[0]?.url).toBe(`/stream/mira/${SESSION}?after=3`);
-    FakeSource.made[0]?.opens();
+    expect(followed.opened).toHaveLength(1);
+    expect(followed.opened[0]?.url).toBe(`/stream/mira/${SESSION}?after=3`);
+    followed.opened[0]?.opens();
     expect(followed.standings.at(-1)).toBe("live");
     // What the stream says twice, as it does when the browser opens it again, is shown once.
-    FakeSource.made[0]?.sends("event", event(3));
-    FakeSource.made[0]?.sends("event", event(4));
-    FakeSource.made[0]?.sends("event", { not: "an event" });
+    followed.opened[0]?.sends("event", event(3));
+    followed.opened[0]?.sends("event", event(4));
+    followed.opened[0]?.sends("event", { not: "an event" });
     expect(followed.events.map((one) => one.n)).toEqual([1, 2, 3, 4]);
     followed.stop();
-    expect(FakeSource.made[0]?.closed).toBe(true);
+    expect(followed.opened[0]?.closed).toBe(true);
   });
 
   it("opens a stream that closed for good again, from the last event read, and says so meanwhile", async () => {
@@ -148,22 +103,22 @@ describe("followSession", () => {
         : { items: [event(2), event(3)].filter((one) => one.n > after), more: false },
     );
     await settle();
-    const first = FakeSource.made[0];
+    const first = followed.opened[0];
     first?.opens();
     // The console restarts: the browser is answered something that is no stream, and gives up.
     restarted = true;
     first?.givesUp();
     expect(first?.closed).toBe(true);
-    expect(FakeSource.made).toHaveLength(1);
+    expect(followed.opened).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(STREAM_RETRY_MS);
     // What was missed is read first, and the stream is opened after it.
     expect(followed.asked).toEqual([0, 1]);
     expect(followed.events.map((one) => one.n)).toEqual([1, 2, 3]);
-    expect(FakeSource.made).toHaveLength(2);
-    expect(FakeSource.made[1]?.url).toBe(`/stream/mira/${SESSION}?after=3`);
+    expect(followed.opened).toHaveLength(2);
+    expect(followed.opened[1]?.url).toBe(`/stream/mira/${SESSION}?after=3`);
     await vi.advanceTimersByTimeAsync(STREAM_GRACE_MS);
     expect(followed.standings.at(-1)).toBe("lost");
-    FakeSource.made[1]?.opens();
+    followed.opened[1]?.opens();
     expect(followed.standings.at(-1)).toBe("live");
     expect(followed.problems()).toBe(0);
     followed.stop();
@@ -178,12 +133,12 @@ describe("followSession", () => {
       return { items: [event(1)], more: false };
     });
     await settle();
-    FakeSource.made[0]?.opens();
+    followed.opened[0]?.opens();
     down = true;
-    FakeSource.made[0]?.givesUp();
+    followed.opened[0]?.givesUp();
     await vi.advanceTimersByTimeAsync(STREAM_RETRY_MS);
     expect(followed.asked).toHaveLength(2);
-    expect(FakeSource.made).toHaveLength(1);
+    expect(followed.opened).toHaveLength(1);
     // The next try waits twice as long.
     await vi.advanceTimersByTimeAsync(STREAM_RETRY_MS);
     expect(followed.asked).toHaveLength(2);
@@ -194,7 +149,7 @@ describe("followSession", () => {
     expect(followed.problems()).toBe(0);
     down = false;
     await vi.advanceTimersByTimeAsync(4 * STREAM_RETRY_MS);
-    expect(FakeSource.made).toHaveLength(2);
+    expect(followed.opened).toHaveLength(2);
     followed.stop();
   });
 
@@ -207,13 +162,13 @@ describe("followSession", () => {
       return { items: [event(1)], more: false };
     });
     await settle();
-    FakeSource.made[0]?.opens();
+    followed.opened[0]?.opens();
     // The console ends the stream with the session, and refuses the browser that opens it again.
     over = true;
-    FakeSource.made[0]?.givesUp();
+    followed.opened[0]?.givesUp();
     await vi.advanceTimersByTimeAsync(20 * STREAM_RETRY_MS);
     expect(followed.asked).toHaveLength(2);
-    expect(FakeSource.made).toHaveLength(1);
+    expect(followed.opened).toHaveLength(1);
     expect(followed.standings.at(-1)).toBe("waiting");
     expect([followed.events.length, followed.problems()]).toEqual([1, 0]);
     followed.stop();
@@ -222,19 +177,19 @@ describe("followSession", () => {
   it("says nothing of a stream the browser opened again by itself within a moment", async () => {
     const followed = setup(() => ({ items: [event(1)], more: false }));
     await settle();
-    const stream = FakeSource.made[0];
+    const stream = followed.opened[0];
     stream?.opens();
     stream?.drops();
     await vi.advanceTimersByTimeAsync(STREAM_GRACE_MS - 1);
     stream?.opens();
     await vi.advanceTimersByTimeAsync(STREAM_GRACE_MS);
     expect(followed.standings).not.toContain("lost");
-    expect(FakeSource.made).toHaveLength(1);
+    expect(followed.opened).toHaveLength(1);
     // One that stays away longer is said to be lost, and is still the browser's to open again.
     stream?.drops();
     await vi.advanceTimersByTimeAsync(STREAM_GRACE_MS);
     expect(followed.standings.at(-1)).toBe("lost");
-    expect(FakeSource.made).toHaveLength(1);
+    expect(followed.opened).toHaveLength(1);
     followed.stop();
   });
 
@@ -246,21 +201,21 @@ describe("followSession", () => {
     expect(followed.problems()).toBe(1);
     await vi.advanceTimersByTimeAsync(10 * STREAM_RETRY_MS);
     expect(followed.asked).toHaveLength(1);
-    expect(FakeSource.made).toHaveLength(0);
+    expect(followed.opened).toHaveLength(0);
     followed.stop();
   });
 
   it("ends with the session, and opens nothing again", async () => {
     const followed = setup(() => ({ items: [event(1)], more: false }));
     await settle();
-    const stream = FakeSource.made[0];
+    const stream = followed.opened[0];
     stream?.opens();
     stream?.sends("end", { whatever: "the session" });
     expect(stream?.closed).toBe(true);
     expect(followed.ended()).toBe(1);
     expect(followed.standings.at(-1)).toBe("waiting");
     await vi.advanceTimersByTimeAsync(10 * STREAM_RETRY_MS);
-    expect(FakeSource.made).toHaveLength(1);
+    expect(followed.opened).toHaveLength(1);
     followed.stop();
   });
 
@@ -268,16 +223,16 @@ describe("followSession", () => {
     const over = setup(() => ({ items: [event(1)], more: false }), false);
     await settle();
     expect(over.events).toHaveLength(1);
-    expect(FakeSource.made).toHaveLength(0);
+    expect(over.opened).toHaveLength(0);
     over.stop();
 
     const followed = setup(() => ({ items: [event(1)], more: false }));
     await settle();
-    FakeSource.made[0]?.opens();
-    FakeSource.made[0]?.givesUp();
+    followed.opened[0]?.opens();
+    followed.opened[0]?.givesUp();
     followed.stop();
     await vi.advanceTimersByTimeAsync(10 * STREAM_RETRY_MS);
-    expect(FakeSource.made).toHaveLength(1);
+    expect(followed.opened).toHaveLength(1);
     expect(followed.asked).toHaveLength(1);
   });
 });

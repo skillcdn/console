@@ -2,38 +2,13 @@ import { describe, expect, it } from "vitest";
 import { STREAM_RETRY_MOST_MS, STREAM_RETRY_MS } from "./agent-stream.js";
 import { CHANGES_HIDDEN_MS, CHANGES_SILENT_MS, followChanges } from "./changes-stream.js";
 import { createKeeper, KEPT_AGAIN_MS, KEPT_PACE_MS } from "./kept.js";
+import { fakeStreams } from "./testing/fakes.js";
 import { createStage, settled } from "./testing/stage.js";
 
 /** What a test sees of a window that follows the names: its streams, and what it was told. */
 function followed(random = 0.5) {
   const stage = createStage();
-  const opened: Source[] = [];
-  /** A stream as a browser has one, driven by the test. */
-  class Source {
-    readyState = 0;
-    onopen: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    closed = false;
-    readonly #listeners = new Map<string, (message: { readonly data: unknown }) => void>();
-    readonly url: string;
-    constructor(url: string) {
-      this.url = url;
-      opened.push(this);
-    }
-    addEventListener(name: string, listener: (message: { readonly data: unknown }) => void) {
-      this.#listeners.set(name, listener);
-    }
-    close() {
-      this.closed = true;
-    }
-    says(event: string, data: unknown = { names: [] }) {
-      this.#listeners.get(event)?.({ data: JSON.stringify(data) });
-    }
-    /** The connection is lost, or was answered something that is no stream: a refusal, a gateway's page. */
-    fails() {
-      this.onerror?.();
-    }
-  }
+  const { opened, EventSource } = fakeStreams();
   const names: { readonly names: readonly string[]; readonly all: boolean }[] = [];
   const live: (readonly string[] | false)[] = [];
   const versions: string[] = [];
@@ -50,7 +25,7 @@ function followed(random = 0.5) {
       keeper.live(hears, untold);
     },
     onVersion: (version) => versions.push(version),
-    EventSource: Source,
+    EventSource,
     view: stage.view,
     now: stage.now,
     later: stage.later,
@@ -79,13 +54,13 @@ describe("the stream of names a window holds (ADR-0316)", () => {
     const { last, live, names, opened, versions } = followed();
     expect(opened.map((source) => source.url)).toEqual(["changes"]);
     // Open is not enough: a proxy may hold back whatever is said.
-    last().onopen?.();
+    last().opens();
     expect(live).toEqual([]);
-    last().says("hello", { names: ["project:web"], untold: ["people"], version: "0.8.1" });
+    last().sends("hello", { names: ["project:web"], untold: ["people"], version: "0.8.1" });
     expect(live).toEqual([["people"]]);
     expect(versions).toEqual(["0.8.1"]);
-    last().says("changed", { names: ["me"] });
-    last().says("changed", "not what a console says");
+    last().sends("changed", { names: ["me"] });
+    last().sends("changed", "not what a console says");
     expect(names).toEqual([
       { names: ["project:web"], all: false },
       { names: ["me"], all: false },
@@ -94,14 +69,14 @@ describe("the stream of names a window holds (ADR-0316)", () => {
 
   it("is let go of a while after the window went out of view, and opened with how long that was", async () => {
     const { last, live, names, opened, hide, show, pass } = followed();
-    last().says("hello");
+    last().sends("hello", { names: [] });
     hide();
     await pass(CHANGES_HIDDEN_MS - 1);
     await show();
     // Whoever only looked something up elsewhere comes back to the same stream.
     expect([opened.length, last().closed]).toEqual([1, false]);
     await pass(CHANGES_HIDDEN_MS);
-    last().says("beat");
+    last().sends("beat", { names: [] });
     hide();
     await pass(CHANGES_HIDDEN_MS);
     expect([opened.length, last().closed]).toEqual([1, true]);
@@ -111,7 +86,7 @@ describe("the stream of names a window holds (ADR-0316)", () => {
     await show();
     expect(last().url).toBe("changes?away=630");
     // What no event says cannot be named for the time nobody listened: it is read again.
-    last().says("hello", { names: ["projects"] });
+    last().sends("hello", { names: ["projects"] });
     expect(names.at(-1)).toEqual({
       names: ["projects", "me", "tokens", "agent:", "plugin:"],
       all: false,
@@ -121,7 +96,7 @@ describe("the stream of names a window holds (ADR-0316)", () => {
 
   it("is not opened by a window nobody looks at", async () => {
     const { last, opened, hide, show, pass } = followed();
-    last().fails();
+    last().givesUp();
     hide();
     await pass(STREAM_RETRY_MOST_MS * 4);
     expect(opened).toHaveLength(1);
@@ -131,7 +106,7 @@ describe("the stream of names a window holds (ADR-0316)", () => {
 
   it("says that more happened than was named", () => {
     const { last, names } = followed();
-    last().says("hello", { names: [], all: true });
+    last().sends("hello", { names: [], all: true });
     expect(names).toEqual([{ names: [], all: true }]);
   });
 
@@ -142,7 +117,7 @@ describe("the stream of names a window holds (ADR-0316)", () => {
     let wait = STREAM_RETRY_MS;
     for (const turn of [1, 2, 3, 4, 5, 6]) {
       const failed = last();
-      failed.fails();
+      failed.givesUp();
       expect(failed.closed).toBe(true);
       await pass(wait - 1);
       expect(opened).toHaveLength(turn);
@@ -151,8 +126,8 @@ describe("the stream of names a window holds (ADR-0316)", () => {
       wait = Math.min(wait * 2, STREAM_RETRY_MOST_MS);
     }
     // Once it stood, the next loss is mended as soon as the first.
-    last().says("hello");
-    last().fails();
+    last().sends("hello", { names: [] });
+    last().givesUp();
     await pass(STREAM_RETRY_MS);
     expect(opened).toHaveLength(8);
   });
@@ -164,7 +139,7 @@ describe("the stream of names a window holds (ADR-0316)", () => {
     "waits as long as its own chance says (%d), so that no two windows come at one moment",
     async (chance, wait) => {
       const { last, opened, pass } = followed(chance);
-      last().fails();
+      last().givesUp();
       await pass(wait - 1);
       expect(opened).toHaveLength(1);
       await pass(1);
@@ -175,16 +150,16 @@ describe("the stream of names a window holds (ADR-0316)", () => {
   it("is taken for dead where it says nothing for longer than two beats, whether it ever spoke or not", async () => {
     // A proxy that never flushes: the stream is open, and nothing of it ever arrives.
     const buffered = followed();
-    buffered.last().onopen?.();
+    buffered.last().opens();
     await buffered.pass(CHANGES_SILENT_MS + STREAM_RETRY_MS);
     expect(buffered.opened).toHaveLength(2);
     expect(buffered.live).toEqual([]);
 
     const dead = followed();
-    dead.last().says("hello");
+    dead.last().sends("hello", { names: [] });
     for (let beat = 0; beat < 4; beat += 1) {
       await dead.pass(CHANGES_SILENT_MS - 1);
-      dead.last().says("beat");
+      dead.last().sends("beat", { names: [] });
     }
     expect(dead.opened).toHaveLength(1);
     await dead.pass(CHANGES_SILENT_MS);
@@ -195,8 +170,8 @@ describe("the stream of names a window holds (ADR-0316)", () => {
 
   it("asks who is signed in where it was ended for good, and does not come back at once", async () => {
     const { last, live, names, opened, pass, stop } = followed();
-    last().says("hello");
-    last().says("end");
+    last().sends("hello", { names: [] });
+    last().sends("end", { names: [] });
     expect(names.at(-1)).toEqual({ names: ["me"], all: false });
     expect(live).toEqual([[], false]);
     await pass(CHANGES_SILENT_MS - 1);
@@ -207,12 +182,22 @@ describe("the stream of names a window holds (ADR-0316)", () => {
     expect(opened).toHaveLength(1);
   });
 
+  it("hears nothing more of a stream it let go of", () => {
+    const { last, live, names } = followed();
+    last().sends("hello", { names: [] });
+    last().givesUp();
+    last().sends("changed", { names: ["project:web"] });
+    last().sends("hello", { names: [] });
+    expect(names).toEqual([{ names: [], all: false }]);
+    expect(live).toEqual([[], false]);
+  });
+
   it("lets go of everything when it is stopped", async () => {
     const { last, opened, pass, show, stop } = followed();
-    last().says("hello");
+    last().sends("hello", { names: [] });
     stop();
     expect(last().closed).toBe(true);
-    last().fails();
+    last().givesUp();
     await show();
     await pass(CHANGES_SILENT_MS * 2);
     expect(opened).toHaveLength(1);
@@ -221,10 +206,10 @@ describe("the stream of names a window holds (ADR-0316)", () => {
 
 describe("a page whose window hears no names", () => {
   it.each<[string, (window: ReturnType<typeof followed>) => void]>([
-    ["a proxy keeps every word of its stream", (window) => window.last().onopen?.()],
+    ["a proxy keeps every word of its stream", (window) => window.last().opens()],
     [
       "the console refuses it a stream, as one more than its person may hold",
-      (window) => window.last().fails(),
+      (window) => window.last().givesUp(),
     ],
   ])("stays current by the beat where %s, and by the names once it hears them", async (_, away) => {
     const window = followed();
@@ -252,9 +237,9 @@ describe("a page whose window hears no names", () => {
     await window.pass(CHANGES_SILENT_MS + STREAM_RETRY_MOST_MS * 2);
     expect(window.opened.length).toBeGreaterThan(1);
     const reads = shown.length;
-    window.last().says("hello");
+    window.last().sends("hello", { names: [] });
     board.title = "Told of";
-    window.last().says("changed", { names: ["project:web"] });
+    window.last().sends("changed", { names: ["project:web"] });
     await window.pass(KEPT_PACE_MS);
     await settled();
     expect(shown.slice(reads)).toEqual(["Told of"]);

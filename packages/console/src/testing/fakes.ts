@@ -30,3 +30,54 @@ export const neverPlugin = (answers: Partial<PluginClient> = {}): PluginClient =
  */
 export const neverClient = (answers: Partial<ConsoleClient> = {}): ConsoleClient =>
   never<ConsoleClient>("client", { project: () => neverProject(), onWrite: undefined, ...answers });
+
+/** A stream as a browser has one, driven by the test: opened, sent something, lost, closed for good. */
+class FakeSource {
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  closed = false;
+  readonly url: string;
+  readonly #listeners = new Map<string, (message: { readonly data: unknown }) => void>();
+  constructor(url: string) {
+    this.url = url;
+  }
+  addEventListener(name: string, listener: (message: { readonly data: unknown }) => void): void {
+    this.#listeners.set(name, listener);
+  }
+  close(): void {
+    this.closed = true;
+    this.readyState = 2;
+  }
+  opens(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  /** The browser lost the stream and is opening it again by itself. */
+  drops(): void {
+    this.readyState = 0;
+    this.onerror?.();
+  }
+  /** The browser gave the stream up: an answer that is no stream, a refusal, a gateway's page while the console restarts. */
+  givesUp(): void {
+    this.readyState = 2;
+    this.onerror?.();
+  }
+  sends(name: string, data: unknown): void {
+    this.#listeners.get(name)?.({ data: JSON.stringify(data) });
+  }
+}
+
+/** A browser's `EventSource` for one test, and every stream it opened, the first first. */
+export function fakeStreams() {
+  const opened: FakeSource[] = [];
+  return {
+    opened,
+    EventSource: class extends FakeSource {
+      constructor(url: string) {
+        super(url);
+        opened.push(this);
+      }
+    },
+  };
+}
