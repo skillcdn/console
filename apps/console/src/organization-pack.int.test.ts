@@ -11,14 +11,13 @@ import {
   restSkillLoadSchema,
   restSkillRowsSchema,
   restSkillsSchema,
-  restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { type Address, formatAddress, type RestMount, type RestSkill } from "@skillcdn/core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { beforeAll, describe, expect, it } from "vitest";
 import { type Pack, PackError, type PackSource } from "./ports/skill-source.js";
+import { apiOf, bearer, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { createHarness } from "./testing/harness.js";
 
 // The organization's pack, read where no project is named (ADR-0113): the reads of a project's
 // pack under /api/v1/workspace/skills, for every member of the workspace. In a database of its
@@ -26,7 +25,6 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const ORG = REST_ROUTES.workspaceSkills;
-const JSON_HEADERS = { origin: SIGN_IN_URL, "content-type": "application/json" };
 
 function mountOf(address: Address): RestMount {
   return {
@@ -203,19 +201,18 @@ const source: PackSource = {
   },
 };
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider()],
+  admins: ["alice"],
+  skills: { address: "/gh/Acme/skills", source },
+});
+const { get, send, readAs, tokenOf } = apiOf(h);
+
 let admin: string;
 let member: string;
 let apart: string;
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider()],
-    admins: ["alice"],
-    skills: { address: "/gh/Acme/skills", source },
-  });
   admin = await h.signIn("alice");
   member = await h.signIn("bob");
   apart = await h.signIn("carol");
@@ -226,36 +223,24 @@ beforeAll(async () => {
     visibility: "private",
     skillsAddress: "/gh/acme/closed",
   });
-  const set = await h.request(REST_ROUTES.workspacePackToken, {
-    method: "PUT",
-    headers: { cookie: admin, ...JSON_HEADERS },
-    body: JSON.stringify({ token: "scdn_repo_org" }),
-  });
+  const set = await send(admin, "PUT", REST_ROUTES.workspacePackToken, { token: "scdn_repo_org" });
   expect(set.status).toBe(200);
 });
 
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
-});
-
-const get = (path: string, headers: Record<string, string>) => h.request(path, { headers });
 const codeOf = async (response: Response) =>
   restErrorSchema.parse(await response.json()).error.code;
 
 describe("the organization's pack, read where no project is named (ADR-0113)", () => {
   it("is read by every member of the workspace, one in no project too, with the workspace's token", async () => {
     // Carol is in no project: the one there is, is private and not hers.
-    const hers = restProjectsSchema.parse(
-      await (await get(REST_ROUTES.projects, { cookie: apart })).json(),
-    );
+    const hers = await readAs(restProjectsSchema, apart, REST_ROUTES.projects);
     expect(hers.items).toEqual([]);
-    expect((await get(projectPath("closed", "skills"), { cookie: apart })).status).toBe(404);
+    expect((await get(apart, projectPath("closed", "skills"))).status).toBe(404);
 
     tokens.length = 0;
     asked.length = 0;
     const headers = { cookie: apart };
-    const listed = restSkillsSchema.parse(await (await get(ORG, headers)).json());
+    const listed = await readAs(restSkillsSchema, headers, ORG);
     expect(listed).toMatchObject({
       address: "/gh/acme/skills",
       source: "https://skillcdn.test",
@@ -265,32 +250,24 @@ describe("the organization's pack, read where no project is named (ADR-0113)", (
     });
     expect(listed.items.map((item) => item.path)).toEqual(["review/SKILL.md"]);
     // Every read of a project's pack has its twin, answered in the same envelope.
-    const one = restSkillLoadSchema.parse(
-      await (await get(`${ORG}/one?path=review%2FSKILL.md`, headers)).json(),
-    );
+    const one = await readAs(restSkillLoadSchema, headers, `${ORG}/one?path=review%2FSKILL.md`);
     expect(one.read?.status === "ready" ? one.read.skill.body : undefined).toBe("Read the diff.");
-    const file = restSkillFileSchema.parse(
-      await (await get(`${ORG}/file?path=review%2Fguide.md`, headers)).json(),
-    );
+    const file = await readAs(restSkillFileSchema, headers, `${ORG}/file?path=review%2Fguide.md`);
     expect(file.read).toMatchObject({ kind: "file", content: "How to review." });
-    const found = restSkillFindSchema.parse(
-      await (await get(`${ORG}/find?query=review&limit=5`, headers)).json(),
-    );
+    const found = await readAs(restSkillFindSchema, headers, `${ORG}/find?query=review&limit=5`);
     expect(found.status).toBe("ready");
-    const rows = restSkillRowsSchema.parse(
-      await (await get(`${ORG}/rows?path=review%2Fcodes.md`, headers)).json(),
-    );
+    const rows = await readAs(restSkillRowsSchema, headers, `${ORG}/rows?path=review%2Fcodes.md`);
     expect(rows.read?.status === "ready" ? rows.read.rowCount : undefined).toBe(1);
-    const code = restSkillCodeSchema.parse(
-      await (await get(`${ORG}/code?path=review`, headers)).json(),
-    );
+    const code = await readAs(restSkillCodeSchema, headers, `${ORG}/code?path=review`);
     expect(code.read?.status === "ready" ? code.read.blocks[0]?.text : undefined).toBe(
       "pnpm check\n",
     );
     // An outline names the workspace's own routes for its tables and its code, never the
     // deployment's, which the console's token does not read, and never a project's.
-    const outlined = restSkillBrowseSchema.parse(
-      await (await get(`${ORG}/browse?path=review%2Fcodes.md`, headers)).json(),
+    const outlined = await readAs(
+      restSkillBrowseSchema,
+      headers,
+      `${ORG}/browse?path=review%2Fcodes.md`,
     );
     expect(outlined.read?.status === "ready" ? outlined.read.outline?.data : undefined).toEqual({
       rows: `${ORG}/rows?path=review%2Fcodes.md`,
@@ -315,29 +292,21 @@ describe("the organization's pack, read where no project is named (ADR-0113)", (
     expect(JSON.stringify(h.logs)).not.toContain("Read the diff.");
 
     // What is asked wrong is refused here, as on a project's routes.
-    expect((await get(`${ORG}/one`, headers)).status).toBe(400);
-    expect((await get(`${ORG}/find`, headers)).status).toBe(400);
-    expect((await get(`${ORG}/rows?limit=5001`, headers)).status).toBe(400);
+    expect((await get(headers, `${ORG}/one`)).status).toBe(400);
+    expect((await get(headers, `${ORG}/find`)).status).toBe(400);
+    expect((await get(headers, `${ORG}/rows?limit=5001`)).status).toBe(400);
     // A skill that is not there is the pack's own refusal.
     expect(
-      restSkillLoadSchema.parse(
-        await (await get(`${ORG}/one?path=nothing%2FSKILL.md`, headers)).json(),
-      ),
+      await readAs(restSkillLoadSchema, headers, `${ORG}/one?path=nothing%2FSKILL.md`),
     ).toMatchObject({ status: "not_found", refusal: { code: "skill.not_found" }, read: null });
   });
 
   it("is read through an agent's token as its person, and by nobody who is not in", async () => {
     // A person's agent, with the token they made: the same pack.
-    const made = await h.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { cookie: member, ...JSON_HEADERS },
-      body: JSON.stringify({ name: "Codex on the desk" }),
-    });
-    expect(made.status).toBe(201);
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
-    const bearer = { authorization: `Bearer ${token}` };
-    expect(restSkillsSchema.parse(await (await get(ORG, bearer)).json()).status).toBe("ready");
-    expect((await get(`${ORG}/one?path=review%2FSKILL.md`, bearer)).status).toBe(200);
+    const token = await tokenOf(member, "Codex on the desk");
+    const codex = bearer(token);
+    expect((await readAs(restSkillsSchema, codex, ORG)).status).toBe("ready");
+    expect((await get(codex, `${ORG}/one?path=review%2FSKILL.md`)).status).toBe(200);
 
     // Nobody signed in, and a token the console does not know, read none of it.
     for (const path of [
@@ -350,47 +319,40 @@ describe("the organization's pack, read where no project is named (ADR-0113)", (
       `${ORG}/code`,
     ]) {
       expect((await h.request(path)).status, path).toBe(401);
-      expect((await get(path, { authorization: "Bearer cns_t_unknown" })).status, path).toBe(401);
+      expect((await get({ authorization: "Bearer cns_t_unknown" }, path)).status, path).toBe(401);
     }
 
     // Someone who is out reads none of it, by their session or by their agent's token, and is
     // told why through the token, which the console keeps (ADR-0044); back in, they read again.
-    const people = restPeopleSchema.parse(
-      await (await get(REST_ROUTES.people, { cookie: admin })).json(),
-    );
+    const people = await readAs(restPeopleSchema, admin, REST_ROUTES.people);
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     const standing = (status: string) =>
-      h.request(`${REST_ROUTES.people}/${bobId}`, {
-        method: "PATCH",
-        headers: { cookie: admin, ...JSON_HEADERS },
-        body: JSON.stringify({ status }),
-      });
+      send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, { status });
     expect((await standing("deactivated")).status).toBe(200);
     try {
-      expect((await get(ORG, { cookie: member })).status).toBe(401);
-      const out = await get(`${ORG}/one?path=review%2FSKILL.md`, bearer);
+      expect((await get(member, ORG)).status).toBe(401);
+      const out = await get(codex, `${ORG}/one?path=review%2FSKILL.md`);
       expect(out.status).toBe(403);
       expect(await codeOf(out)).toBe("auth.deactivated");
     } finally {
       expect((await standing("active")).status).toBe(200);
     }
-    expect((await get(ORG, bearer)).status).toBe(200);
+    expect((await get(codex, ORG)).status).toBe(200);
   });
 
   it("says what a pack with no token, and a console with no address, say of themselves", async () => {
     // The workspace's token taken away: the private pack is served to the console no more.
-    const removed = await h.request(REST_ROUTES.workspacePackToken, {
-      method: "DELETE",
-      headers: { cookie: admin, origin: SIGN_IN_URL },
-    });
+    const removed = await send(admin, "DELETE", REST_ROUTES.workspacePackToken);
     expect(removed.status).toBe(200);
-    const unserved = restSkillsSchema.parse(await (await get(ORG, { cookie: apart })).json());
+    const unserved = await readAs(restSkillsSchema, apart, ORG);
     expect(unserved).toMatchObject({ address: "/gh/acme/skills", status: "not_found", items: [] });
     // A console that names no address for the organization's skills has no pack to read there.
-    const bare = createHarness(testDatabase, { providers: [createFixtureProvider()] });
+    const bare = createHarness(h.testDatabase, { providers: [createFixtureProvider()] });
+    const on = apiOf(bare);
     const cookie = await bare.signIn("carol");
-    expect(
-      restSkillsSchema.parse(await (await bare.request(ORG, { headers: { cookie } })).json()),
-    ).toMatchObject({ address: null, status: "none" });
+    expect(await on.readAs(restSkillsSchema, cookie, ORG)).toMatchObject({
+      address: null,
+      status: "none",
+    });
   });
 });

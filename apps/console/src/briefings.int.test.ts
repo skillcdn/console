@@ -15,22 +15,26 @@ import {
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
-import { agentRunners, agentSecretOffers, workspaces } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
-import { BoardWakes } from "./jobs/board-wakes.js";
+import { agentRunners, agentSecretOffers } from "./db/schema.js";
+import type { BoardWakes } from "./jobs/board-wakes.js";
+import { apiOf, bearer, boardOf, JSON_HEADERS, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // The briefings of an agent account and the hours it keeps (ADR-0085), and the wake
 // before a secret's day (ADR-0087): what the worker's pass sends on the schedule. On a database
 // of its own, in a workspace nine hours ahead of the clock everyone shares, with a clock the
 // test moves and the pass run by hand.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  clock: { now: () => now },
+});
+const { get, send, readAs, sendAs, makeAgent } = apiOf(h);
+
 let wakes: BoardWakes;
 let alice: string;
 let bob: string;
@@ -38,23 +42,12 @@ let mira: string;
 let miraId: string;
 let now = new Date("2026-11-10T00:30:00.000Z");
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...fromPages(cookie), ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 const MIRA = agentPath("mira");
-const agentOf = async (cookie: string) =>
-  restAgentSchema.parse(await (await get({ cookie }, MIRA)).json());
+const agentOf = async (cookie: string) => await readAs(restAgentSchema, cookie, MIRA);
 /** What the schedule and the console sent the account, the oldest first; never what the board did. */
 const scheduled = async () =>
-  restSignalsSchema
-    .parse(await (await get({ cookie: alice }, `${agentPath("mira", "signals")}?limit=100`)).json())
-    .items.filter((signal) => signal.source !== "board")
+  (await readAs(restSignalsSchema, alice, `${agentPath("mira", "signals")}?limit=100`)).items
+    .filter((signal) => signal.source !== "board")
     .map((signal) => ({ source: signal.source, key: signal.key, text: signal.text }))
     .reverse();
 /** What the pass sends at a moment, and nothing of what was sent before. */
@@ -66,40 +59,17 @@ const at = async (moment: string) => {
 };
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-    clock: { now: () => now },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
   await send(alice, "PATCH", REST_ROUTES.workspace, { timeZone: "Asia/Seoul" });
-  miraId = restAgentSchema.parse(
-    await (
-      await send(alice, "POST", REST_ROUTES.agents, {
-        host: "gh",
-        login: "carol",
-        handle: "mira",
-        name: "Mira",
-      })
-    ).json(),
-  ).person.id;
+  miraId = await makeAgent(alice, { login: "carol", handle: "mira", name: "Mira" });
   mira = await h.signIn("carol");
-  const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
-  wakes = new BoardWakes({
-    database: testDatabase.database,
-    workspaceId: async () => workspace?.id ?? "",
-    clock: { now: () => now },
-    logger: pino({ level: "silent" }),
-  });
+  wakes = wakesOf(h, { now: () => now });
 });
 
 afterAll(async () => {
   await wakes?.close();
-  await testDatabase?.drop();
 });
 
 describe("the briefings of an agent account (ADR-0085)", () => {
@@ -110,7 +80,7 @@ describe("the briefings of an agent account (ADR-0085)", () => {
 
   it("sends the day's briefing at the day's start, in the workspace's zone, once a day", async () => {
     // Its runner is heard from: a machine is set up for it.
-    await drizzleOf(testDatabase.database)
+    await drizzleOf(h.database)
       .update(agentRunners)
       .set({ heardAt: now })
       .where(eq(agentRunners.personId, miraId));
@@ -120,16 +90,12 @@ describe("the briefings of an agent account (ADR-0085)", () => {
       state: "ready",
       workerIds: [miraId],
     });
-    const planned = restTaskSchema.parse(
-      await (
-        await send(alice, "POST", projectPath("ops", "tasks"), {
-          title: "Cut the release",
-          state: "ready",
-          workerIds: [miraId],
-          dueOn: "2026-11-10",
-        })
-      ).json(),
-    );
+    const planned = await sendAs(restTaskSchema, alice, "POST", projectPath("ops", "tasks"), {
+      title: "Cut the release",
+      state: "ready",
+      workerIds: [miraId],
+      dueOn: "2026-11-10",
+    });
     expect(await at("2026-11-10T00:30:00.000Z")).toEqual([
       {
         source: "schedule",
@@ -177,24 +143,23 @@ describe("the briefings of an agent account (ADR-0085)", () => {
     expect((await agentOf(mira)).hours).toEqual({ dayStart: "09:00", dayEnd: null });
     expect((await agentOf(bob)).hours).toBeUndefined();
     // The account keeps its own start; a supervisor its end.
-    const own = await send(mira, "PATCH", MIRA, { dayStart: "07:30" });
-    expect(own.status).toBe(200);
-    expect(restAgentSchema.parse(await own.json()).hours).toEqual({
+    expect(
+      (await sendAs(restAgentSchema, mira, "PATCH", MIRA, { dayStart: "07:30" }, 200)).hours,
+    ).toEqual({
       dayStart: "07:30",
       dayEnd: null,
     });
-    const ended = await send(alice, "PATCH", MIRA, { dayEnd: "18:00" });
-    expect(restAgentSchema.parse(await ended.json()).hours).toEqual({
+    expect(
+      (await sendAs(restAgentSchema, alice, "PATCH", MIRA, { dayEnd: "18:00" })).hours,
+    ).toEqual({
       dayStart: "07:30",
       dayEnd: "18:00",
     });
     // The board is told once for each change, and what is so already says nothing.
     const changes = async () =>
-      restEventsSchema
-        .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-        .items.flatMap((event) =>
-          event.kind === "person.updated" ? [event.data.fields ?? []] : [],
-        );
+      (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items.flatMap(
+        (event) => (event.kind === "person.updated" ? [event.data.fields ?? []] : []),
+      );
     const before = await changes();
     expect(before.slice(-2)).toEqual([["dayStart"], ["dayEnd"]]);
     expect((await send(alice, "PATCH", MIRA, { dayStart: "07:30", dayEnd: "18:00" })).status).toBe(
@@ -230,8 +195,9 @@ describe("the briefings of an agent account (ADR-0085)", () => {
     ]);
     expect(await at("2026-11-17T12:00:00.000Z")).toEqual([]);
     // Taken away, the hours are the usual ones again.
-    const usual = await send(alice, "PATCH", MIRA, { dayStart: null, dayEnd: null });
-    expect(restAgentSchema.parse(await usual.json()).hours).toEqual({
+    expect(
+      (await sendAs(restAgentSchema, alice, "PATCH", MIRA, { dayStart: null, dayEnd: null })).hours,
+    ).toEqual({
       dayStart: "09:00",
       dayEnd: null,
     });
@@ -271,22 +237,24 @@ describe("the briefings of an agent account (ADR-0085)", () => {
 describe("the wakes an agent account raises for itself (ADR-0145)", () => {
   const OWN = agentPath("me", "wakes");
   const kept = async (cookie: string, path = OWN) =>
-    restOwnWakesSchema.parse(await (await get({ cookie }, path)).json()).items;
+    (await readAs(restOwnWakesSchema, cookie, path)).items;
   /** The account's own wakes on its record, the oldest first: who sent each, and what it says. */
   const own = async () =>
-    restSignalsSchema
-      .parse(
-        await (await get({ cookie: alice }, `${agentPath("mira", "signals")}?limit=100`)).json(),
-      )
-      .items.filter((signal) => signal.kind === "wake" && signal.by?.login === "carol")
+    (await readAs(restSignalsSchema, alice, `${agentPath("mira", "signals")}?limit=100`)).items
+      .filter((signal) => signal.kind === "wake" && signal.by?.login === "carol")
       .map((signal) => ({ source: signal.source, key: signal.key, text: signal.text }))
       .reverse();
 
   it("raises one now, as a signal of its record that the account itself sent", async () => {
     now = new Date("2026-11-18T01:00:00.000Z");
-    const raised = await send(mira, "POST", OWN, { text: "Chrome is installed; go on with #28." });
-    expect(raised.status).toBe(201);
-    const answer = restOwnWakeRaisedSchema.parse(await raised.json());
+    const answer = await sendAs(
+      restOwnWakeRaisedSchema,
+      mira,
+      "POST",
+      OWN,
+      { text: "Chrome is installed; go on with #28." },
+      201,
+    );
     expect(answer.kept).toBeNull();
     expect(answer.signal?.number).toBeGreaterThan(0);
     // A wake, by the account, with its words as it said them: nothing a supervisor's signal is.
@@ -311,12 +279,11 @@ describe("the wakes an agent account raises for itself (ADR-0145)", () => {
     expect((await foreign("POST", OWN)).status).toBe(403);
     expect((await foreign("DELETE", agentPath("me", "wakes", "wake"))).status).toBe(403);
     // Nor a token the account made: the account itself, signed in.
-    const made = await send(mira, "POST", REST_ROUTES.tokens, { name: "a helper" });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
-    const helper = await h.request(OWN, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, ...JSON_HEADERS },
-      body: JSON.stringify({ text: "As a helper." }),
+    const token = (
+      await sendAs(restTokenCreatedSchema, mira, "POST", REST_ROUTES.tokens, { name: "a helper" })
+    ).secret;
+    const helper = await send(bearer(token), "POST", OWN, {
+      text: "As a helper.",
     });
     expect(helper.status).toBe(403);
     expect(restErrorSchema.parse(await helper.json()).error.code).toBe("agent.own_command");
@@ -362,7 +329,7 @@ describe("the wakes an agent account raises for itself (ADR-0145)", () => {
     ]);
     // Its supervisors read what it keeps, and nobody else does.
     expect(await kept(alice, agentPath("mira", "wakes"))).toHaveLength(2);
-    expect((await get({ cookie: bob }, agentPath("mira", "wakes"))).status).not.toBe(200);
+    expect((await get(bob, agentPath("mira", "wakes"))).status).not.toBe(200);
     // Nothing is on the record until its moment: a pass before it raises none.
     const before = (await own()).length;
     now = new Date("2026-11-18T01:44:00.000Z");
@@ -407,15 +374,20 @@ describe("the wakes an agent account raises for itself (ADR-0145)", () => {
 describe("a secret offered to an agent account, in the worker's pass (ADR-0169)", () => {
   it("ends an offer whose days ran out, its value gone from the row, and wakes nobody for it", async () => {
     now = new Date("2026-11-25T03:00:00.000Z");
-    const made = await send(bob, "POST", agentPath("mira", "secret-offers"), {
-      name: "late.key",
-      value: `value-${randomUUID()}`,
-    });
-    expect(made.status).toBe(201);
-    const offer = restAgentSecretOfferSchema.parse(await made.json());
+    const offer = await sendAs(
+      restAgentSecretOfferSchema,
+      bob,
+      "POST",
+      agentPath("mira", "secret-offers"),
+      {
+        name: "late.key",
+        value: `value-${randomUUID()}`,
+      },
+      201,
+    );
     const row = async () =>
       (
-        await drizzleOf(testDatabase.database)
+        await drizzleOf(h.database)
           .select({
             state: agentSecretOffers.state,
             sealed: agentSecretOffers.sealed,

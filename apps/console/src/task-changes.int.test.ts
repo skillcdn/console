@@ -4,51 +4,45 @@ import {
   MAX_BODY_DIFF_LINE_LENGTH,
   MAX_BODY_LENGTH,
   projectPath,
-  REST_ROUTES,
   restEventsSchema,
   restGoalSchema,
-  restMeSchema,
   restTaskSchema,
 } from "@skillcdn/console/api";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // What a change to a task tells (ADR-0257): the event that names the fields says what each was
 // and became, and of the body the lines that changed, within a bound. Read through the API, as
 // a page, the command and a plugin's hook read it. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+});
+const { send, readAs, sendAs, idOf } = apiOf(h);
+
 let alice: string;
 let aliceId: string;
 let bobId: string;
 
 const TASKS = projectPath("notices", "tasks");
-const send = (method: string, path: string, body: unknown) =>
-  h.request(path, {
-    method,
-    headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
 const written = async (body: unknown) => {
-  const response = await send("POST", TASKS, body);
-  expect(response.status, await response.clone().text()).toBe(201);
-  return restTaskSchema.parse(await response.json());
+  return await sendAs(restTaskSchema, alice, "POST", TASKS, body, 201);
 };
 /** The event a change of a task wrote: the one after everything the task's feed held before it. */
 const changed = async (id: string, patch: unknown) => {
   const feed = async () =>
-    restEventsSchema.parse(
-      await (
-        await h.request(`${projectPath("notices", "events")}?task=${id}&after=0`, {
-          headers: { cookie: alice },
-        })
-      ).json(),
+    (
+      await readAs(
+        restEventsSchema,
+        alice,
+        `${projectPath("notices", "events")}?task=${id}&after=0`,
+      )
     ).items;
   const before = (await feed()).length;
-  const response = await send("PATCH", `${TASKS}/${id}`, patch);
+  const response = await send(alice, "PATCH", `${TASKS}/${id}`, patch);
   expect(response.status, await response.clone().text()).toBe(200);
   const after = (await feed()).slice(before);
   expect(after.map((event) => event.kind)).toEqual(["task.updated"]);
@@ -56,32 +50,17 @@ const changed = async (id: string, patch: unknown) => {
 };
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-  });
   alice = await h.signIn("alice");
-  const idOf = async (cookie: string) =>
-    restMeSchema.parse(await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json())
-      .person?.id ?? "";
   aliceId = await idOf(alice);
   bobId = await idOf(await h.signIn("bob"));
   await h.project(alice, { key: "notices", name: "Notices", visibility: "workspace" });
 });
 
-afterAll(async () => {
-  await testDatabase?.drop();
-});
-
 describe("what a change to a task tells (ADR-0257)", () => {
   it("says what each field was and became: a day, the priority, the category, who works on it and who judges it", async () => {
-    const goal = restGoalSchema.parse(
-      await (
-        await send("POST", projectPath("notices", "goals"), { title: "Say what changed" })
-      ).json(),
-    );
+    const goal = await sendAs(restGoalSchema, alice, "POST", projectPath("notices", "goals"), {
+      title: "Say what changed",
+    });
     const parent = await written({ title: "The larger piece" });
     const task = await written({
       title: "Write the notice",

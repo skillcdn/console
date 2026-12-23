@@ -3,7 +3,6 @@ import {
   NOTIFICATION_KINDS,
   projectPath,
   REST_ROUTES,
-  restAgentSchema,
   restMeSchema,
   restNotificationSettingsSchema,
   restNotificationsReadSchema,
@@ -15,24 +14,28 @@ import {
   TASK_KINDS_OF,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { deleteNotificationsBefore, followsOfTask } from "./db/queries/notifications.js";
 import { endUnheardRuns } from "./db/queries/runs.js";
-import { runs, workspaces } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
-import { BoardWakes } from "./jobs/board-wakes.js";
+import { runs } from "./db/schema.js";
+import type { BoardWakes } from "./jobs/board-wakes.js";
+import { apiOf, boardOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // Whom the board tells of what happens on it (ADR-0157): the notifications the worker makes of
 // the feed, for a person and an agent account by the same rules, what a member chose to be
 // told of, whether one task tells them anything, and what they read. On a database of its own,
 // with the worker's pass run by hand.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob", "eli"],
+  clock: { now: () => now },
+});
+const { send, readAs, sendAs, idOf, makeAgent } = apiOf(h);
+
 let wakes: BoardWakes;
 let alice: string;
 let bob: string;
@@ -43,18 +46,9 @@ let eliId: string;
 let miraId: string;
 let now = new Date("2026-11-10T09:00:00.000Z");
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...fromPages(cookie), ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 const TASKS = projectPath("ops", "tasks");
 const task = async (cookie: string, body: unknown) =>
-  restTaskSchema.parse(await (await send(cookie, "POST", TASKS, body)).json());
+  await sendAs(restTaskSchema, cookie, "POST", TASKS, body);
 const comment = (cookie: string, id: string, body: string) =>
   send(cookie, "POST", `${projectPath("ops", "tasks", id)}/comments`, { body });
 const SETTINGS = `${REST_ROUTES.notifications}/settings`;
@@ -63,14 +57,14 @@ const follow = (cookie: string, id: string, on: boolean) =>
   send(cookie, "PUT", `${projectPath("ops", "tasks", id)}/follow`, { on });
 /** Whether a task tells a member anything, as it stands and as their settings alone have it. */
 const bell = async (cookie: string, id: string) =>
-  restTaskFollowSchema.parse(
-    await (await get(cookie, `${projectPath("ops", "tasks", id)}/follow`)).json(),
-  );
+  await readAs(restTaskFollowSchema, cookie, `${projectPath("ops", "tasks", id)}/follow`);
 /** A member's notifications after the worker's next pass: why each, what happened, and whether it is read. */
 const told = async (cookie: string, query = "") => {
   await wakes.sweep();
-  const page = restNotificationsSchema.parse(
-    await (await get(cookie, `${REST_ROUTES.notifications}${query}`)).json(),
+  const page = await readAs(
+    restNotificationsSchema,
+    cookie,
+    `${REST_ROUTES.notifications}${query}`,
   );
   return {
     ...page,
@@ -84,47 +78,22 @@ const told = async (cookie: string, query = "") => {
   };
 };
 const unreadOf = async (cookie: string) =>
-  restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json()).notifications?.unread;
+  (await readAs(restMeSchema, cookie, REST_ROUTES.me)).notifications?.unread;
 const signals = async (handle: string) =>
-  restSignalsSchema
-    .parse(await (await get(alice, agentPath(handle, "signals"))).json())
-    .items.map((signal) => signal.text)
+  (await readAs(restSignalsSchema, alice, agentPath(handle, "signals"))).items
+    .map((signal) => signal.text)
     .reverse();
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob", "eli"],
-    clock: { now: () => now },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   eli = await h.signIn("eli");
-  const idOf = async (cookie: string) =>
-    restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json()).person?.id ?? "";
   bobId = await idOf(bob);
   eliId = await idOf(eli);
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
-  miraId = restAgentSchema.parse(
-    await (
-      await send(alice, "POST", REST_ROUTES.agents, {
-        host: "gh",
-        login: "carol",
-        handle: "mira",
-        name: "Mira",
-      })
-    ).json(),
-  ).person.id;
+  miraId = await makeAgent(alice, { login: "carol", handle: "mira", name: "Mira" });
   mira = await h.signIn("carol");
-  const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
-  wakes = new BoardWakes({
-    database: testDatabase.database,
-    workspaceId: async () => workspace?.id ?? "",
-    clock: { now: () => now },
-    logger: pino({ level: "silent" }),
-  });
+  wakes = wakesOf(h, { now: () => now });
   // What making the account wrote is read and behind.
   await wakes.sweep();
   await send(mira, "POST", `${REST_ROUTES.notifications}/read`, { all: true });
@@ -132,12 +101,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await wakes?.close();
-  await testDatabase?.drop();
 });
 
 describe("what a member is told of (ADR-0157)", () => {
   it("answers what a member who chose nothing is told of, by what they are", async () => {
-    const person = restNotificationSettingsSchema.parse(await (await get(bob, SETTINGS)).json());
+    const person = await readAs(restNotificationSettingsSchema, bob, SETTINGS);
     expect(person.kinds).toEqual({
       assigned: false,
       ready: false,
@@ -157,7 +125,7 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(person.projectsOff).toEqual([]);
     expect(person.ownAgents).toBe(false);
     // An agent account is told of what asks something of it: nobody attends it.
-    const account = restNotificationSettingsSchema.parse(await (await get(mira, SETTINGS)).json());
+    const account = await readAs(restNotificationSettingsSchema, mira, SETTINGS);
     expect(Object.keys(account.kinds).filter((kind) => account.kinds[kind])).toEqual([
       "ready",
       "review",
@@ -239,11 +207,12 @@ describe("what a member is told of (ADR-0157)", () => {
     // Neither both nor neither, and never from another origin on a session.
     expect((await read(bob, {})).status).toBe(400);
     expect((await read(bob, { ids: [first], all: true })).status).toBe(400);
-    const foreign = await h.request(`${REST_ROUTES.notifications}/read`, {
-      method: "POST",
-      headers: { cookie: bob, origin: "https://elsewhere.example", ...JSON_HEADERS },
-      body: JSON.stringify({ all: true }),
-    });
+    const foreign = await send(
+      { cookie: bob, origin: "https://elsewhere.example" },
+      "POST",
+      `${REST_ROUTES.notifications}/read`,
+      { all: true },
+    );
     expect(foreign.status).toBe(403);
   });
 
@@ -291,7 +260,7 @@ describe("what a member is told of (ADR-0157)", () => {
     // the choice: Bob is told by his kinds as before, and not of everything.
     expect(await turned(eli, watched.id, false)).toEqual({ on: false, usual: false, all: false });
     expect(await turned(bob, watched.id, true)).toEqual({ on: true, usual: true, all: false });
-    expect(await followsOfTask(testDatabase.database, watched.id)).toEqual(new Map());
+    expect(await followsOfTask(h.database, watched.id)).toEqual(new Map());
     await comment(alice, watched.id, "And the old one is off.");
     await send(alice, "PATCH", projectPath("ops", "tasks", watched.id), {
       title: "Move the registry to the new host, and the mirror",
@@ -303,7 +272,7 @@ describe("what a member is told of (ADR-0157)", () => {
     // Turned to what it is already, it stays so, and still nothing is kept.
     expect(await turned(bob, watched.id, true)).toEqual({ on: true, usual: true, all: false });
     expect(await turned(eli, watched.id, false)).toEqual({ on: false, usual: false, all: false });
-    expect(await followsOfTask(testDatabase.database, watched.id)).toEqual(new Map());
+    expect(await followsOfTask(h.database, watched.id)).toEqual(new Map());
     // Whoever is nothing to a task has it off whatever kinds they turn on: a kind tells of
     // one's own tasks.
     await choose(eli, { kinds: { commented: true } });
@@ -323,7 +292,7 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(await bell(eli, shared.id)).toEqual({ on: true, usual: true, all: true });
     // Turned on again, it is as the settings have it, and nothing is kept.
     expect(await turned(eli, shared.id, true)).toEqual({ on: true, usual: true, all: false });
-    expect(await followsOfTask(testDatabase.database, shared.id)).toEqual(new Map());
+    expect(await followsOfTask(h.database, shared.id)).toEqual(new Map());
     await choose(eli, { kinds: { commented: false } });
     expect(await bell(eli, shared.id)).toEqual({ on: false, usual: false, all: false });
     await choose(eli, { reset: true });
@@ -384,18 +353,18 @@ describe("what a member is told of (ADR-0157)", () => {
   it("tells whose run the console ended that it is over as of work that is theirs to begin, a person who turned that on and no member who muted the task (ADR-0299)", async () => {
     const RUNS = projectPath("ops", "runs");
     const take = async (cookie: string, id: string) =>
-      restRunSchema.parse(await (await send(cookie, "POST", RUNS, { taskId: id })).json());
+      await sendAs(restRunSchema, cookie, "POST", RUNS, { taskId: id });
     /**
      * The console's look at the runs, with the one just taken last heard from thirteen hours
      * ago: written so on its row, since every test of this file shares the one clock.
      */
     const endQuiet = async (run: { readonly id: string }) => {
       const heard = new Date(now.getTime() - 13 * 3_600_000);
-      await drizzleOf(testDatabase.database)
+      await drizzleOf(h.database)
         .update(runs)
         .set({ lastHeardAt: heard, updatedAt: heard })
         .where(eq(runs.id, run.id));
-      return endUnheardRuns(testDatabase.database, {
+      return endUnheardRuns(h.database, {
         before: new Date(now.getTime() - 12 * 3_600_000),
         now,
         summary: "Not heard from for 12 hours; the console ended the run.",
@@ -554,7 +523,7 @@ describe("what a member is told of (ADR-0157)", () => {
       choose(bob, { kinds: { changed: true } }),
       choose(bob, { ownAgents: false }),
     ]);
-    const both = restNotificationSettingsSchema.parse(await (await get(bob, SETTINGS)).json());
+    const both = await readAs(restNotificationSettingsSchema, bob, SETTINGS);
     expect(both.kinds).toMatchObject({ archived: true, changed: true, commented: true });
     expect(both.ownAgents).toBe(false);
     expect(both.projectsOff).toEqual([{ key: "ops", name: "Operations" }]);
@@ -585,10 +554,8 @@ describe("what a member is told of (ADR-0157)", () => {
     const before = (await told(eli)).said.length;
     expect(before).toBeGreaterThan(0);
     now = new Date("2026-11-11T09:00:00.000Z");
-    expect(
-      await deleteNotificationsBefore(testDatabase.database, new Date("2026-11-09T00:00:00Z")),
-    ).toBe(0);
-    expect(await deleteNotificationsBefore(testDatabase.database, now)).toBeGreaterThan(0);
+    expect(await deleteNotificationsBefore(h.database, new Date("2026-11-09T00:00:00Z"))).toBe(0);
+    expect(await deleteNotificationsBefore(h.database, now)).toBeGreaterThan(0);
     expect((await told(eli)).said).toEqual([]);
     expect(eliId).not.toBe("");
   });

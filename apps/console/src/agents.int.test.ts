@@ -6,26 +6,32 @@ import {
   restAgentProposalsSchema,
   restAgentSchema,
   restAgentsSchema,
-  restErrorSchema,
   restEventsSchema,
-  restMeSchema,
   restPeopleSchema,
   restPersonSchema,
   restTaskSchema,
   rollAvatar,
 } from "@skillcdn/console/api";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { createHarness } from "./testing/harness.js";
 
 // The agent accounts of the directory (ADR-0084): made by an administrator, a member before
 // anyone signed in with it, bound to its provider's account at its first sign-in, and under the
 // rules a person is under, an administrator's among them (ADR-0180; `agent-admins.int.test.ts`
 // has an account that administers at work). On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
+  // The operator names an agent's login an administrator too: it is made one at its
+  // sign-in, as a person's is (ADR-0180).
+  admins: ["alice", "erin@mail.test"],
+  domains: ["acme.test"],
+  listed: ["alice", "bob"],
+});
+const { get, send, readAs, sendAs, personOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let aliceId: string;
@@ -41,25 +47,6 @@ const PARTS: RestAvatarParts = {
   vein: 7,
 };
 
-const JSON_HEADERS = { "content-type": "application/json" };
-/** The headers of a request from the console's own pages, as a signed-in person's browser sends one. */
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
-const send = (cookie: string, method: string, path: string, body: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...fromPages(cookie), ...JSON_HEADERS },
-    body: JSON.stringify(body),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-const meOf = async (cookie: string) => {
-  const { person } = restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json());
-  if (person === null) {
-    throw new Error("the cookie carries nobody's session");
-  }
-  return person;
-};
 const account = (fields: Record<string, unknown>) => ({
   host: "gh",
   name: "Mira",
@@ -75,28 +62,15 @@ const list = async (key: string, personId: string) => {
   expect(listed.status, key).toBeLessThan(300);
 };
 const eventsOf = async (cookie: string) =>
-  restEventsSchema.parse(await (await get(cookie, `${REST_ROUTES.events}?after=0`)).json()).items;
+  (await readAs(restEventsSchema, cookie, `${REST_ROUTES.events}?after=0`)).items;
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
-    // The operator names an agent's login an administrator too: it is made one at its
-    // sign-in, as a person's is (ADR-0180).
-    admins: ["alice", "erin@mail.test"],
-    domains: ["acme.test"],
-    listed: ["alice", "bob"],
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
-  aliceId = (await meOf(alice)).id;
-  bobId = (await meOf(bob)).id;
+  aliceId = (await personOf(alice)).id;
+  bobId = (await personOf(bob)).id;
   await h.project(alice, { key: "ops", name: "Operations", visibility: "private" });
   await h.project(alice, { key: "lab", name: "The lab", visibility: "private" });
-});
-
-afterAll(async () => {
-  await testDatabase?.drop();
 });
 
 describe("an agent account (ADR-0084)", () => {
@@ -117,14 +91,14 @@ describe("an agent account (ADR-0084)", () => {
     expect(byMember.status).toBe(403);
     expect(await errorOf(byMember)).toBe("auth.forbidden");
 
-    const made = await send(
+    const agent = await sendAs(
+      restAgentSchema,
       alice,
       "POST",
       REST_ROUTES.agents,
       account({ login: "carol", handle: "mira", title: "Release engineer", avatarSeed: "s-1" }),
+      201,
     );
-    expect(made.status).toBe(201);
-    const agent = restAgentSchema.parse(await made.json());
     expect(agent.person).toMatchObject({
       login: "carol",
       name: "Mira",
@@ -148,13 +122,12 @@ describe("an agent account (ADR-0084)", () => {
 
     // Listed among the agent accounts, read by its handle, and among the people, where a login
     // let in that nobody signed in with is no longer one of the listings.
-    const listed = restAgentsSchema.parse(await (await get(bob, REST_ROUTES.agents)).json());
+    const listed = await readAs(restAgentsSchema, bob, REST_ROUTES.agents);
     expect(listed.items.map((item) => item.person.handle)).toEqual(["mira"]);
-    const one = await get(bob, agentPath("mira"));
-    expect(restAgentSchema.parse(await one.json()).person.id).toBe(miraId);
+    expect((await readAs(restAgentSchema, bob, agentPath("mira"))).person.id).toBe(miraId);
     expect((await get(bob, agentPath("nobody"))).status).toBe(404);
     expect((await get(bob, agentPath("new"))).status).toBe(404);
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     expect(people.items.find((person) => person.id === miraId)).toMatchObject({
       kind: "agent",
       invited: true,
@@ -185,16 +158,16 @@ describe("an agent account (ADR-0084)", () => {
     expect(early.status).toBe(400);
     expect(await errorOf(early)).toBe("task.invalid_worker");
     await list("ops", miraId);
-    const task = await send(alice, "POST", projectPath("ops", "tasks"), cut);
-    expect(task.status).toBe(201);
-    expect(restTaskSchema.parse(await task.json()).workers.map((worker) => worker.handle)).toEqual([
-      "mira",
-    ]);
+    expect(
+      (
+        await sendAs(restTaskSchema, alice, "POST", projectPath("ops", "tasks"), cut, 201)
+      ).workers.map((worker) => worker.handle),
+    ).toEqual(["mira"]);
   });
 
   it("is bound to its provider's account at its first sign-in, its name and picture the console's", async () => {
     mira = await h.signIn("carol");
-    const me = await meOf(mira);
+    const me = await personOf(mira);
     // The row an administrator made, known by the provider's account from now on; what the
     // provider calls the account, `Carol`, is not written over the console's name.
     expect(me).toMatchObject({
@@ -207,7 +180,7 @@ describe("an agent account (ADR-0084)", () => {
       role: "member",
     });
     expect(me).not.toHaveProperty("invited");
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     expect(people.items.filter((person) => person.login === "carol")).toHaveLength(1);
     // The first sign-in is the joining.
     const joined = (await eventsOf(alice)).filter((event) => event.kind === "person.joined");
@@ -216,12 +189,13 @@ describe("an agent account (ADR-0084)", () => {
     expect((await get(mira, projectPath("ops"))).status).toBe(200);
     expect((await get(mira, projectPath("lab"))).status).toBe(404);
     // A second sign-in changes nothing of what it is.
-    const again = await meOf(await h.signIn("carol"));
+    const again = await personOf(await h.signIn("carol"));
     expect(again).toMatchObject({ id: miraId, name: "Mira", kind: "agent" });
   });
 
   it("is the same row when its domain lets it in, and an administrator by the operator's naming, as a person is", async () => {
-    const dave = await send(
+    const dexMade = await sendAs(
+      restAgentSchema,
       alice,
       "POST",
       REST_ROUTES.agents,
@@ -233,15 +207,14 @@ describe("an agent account (ADR-0084)", () => {
         // Said of a login nobody carries, it asks nothing: the account is made as any is.
         convert: true,
       }),
+      201,
     );
-    expect(dave.status).toBe(201);
-    const dexMade = restAgentSchema.parse(await dave.json());
     // A Workspace makes its own addresses: nothing is held of its first sign-in (ADR-0126).
     expect(dexMade.firstSignIn).toBeUndefined();
     dexId = dexMade.person.id;
     await list("lab", dexId);
     dex = await h.signIn("dave");
-    expect(await meOf(dex)).toMatchObject({
+    expect(await personOf(dex)).toMatchObject({
       id: dexId,
       kind: "agent",
       name: "Dex",
@@ -250,37 +223,40 @@ describe("an agent account (ADR-0084)", () => {
       email: "dave@acme.test",
     });
 
-    const erin = await send(
-      alice,
-      "POST",
-      REST_ROUTES.agents,
-      account({
-        host: "google",
-        login: "erin@mail.test",
-        handle: "echo",
-        name: "Echo",
-      }),
-    );
-    expect(erin.status).toBe(201);
-    echoId = restAgentSchema.parse(await erin.json()).person.id;
+    echoId = (
+      await sendAs(
+        restAgentSchema,
+        alice,
+        "POST",
+        REST_ROUTES.agents,
+        account({
+          host: "google",
+          login: "erin@mail.test",
+          handle: "echo",
+          name: "Echo",
+        }),
+        201,
+      )
+    ).person.id;
     await list("lab", echoId);
     // Made a member, as every account is; the operator's naming writes the role at its sign-in.
-    expect(
-      restAgentSchema.parse(await (await get(alice, agentPath("echo"))).json()).person,
-    ).toMatchObject({ role: "member" });
+    expect((await readAs(restAgentSchema, alice, agentPath("echo"))).person).toMatchObject({
+      role: "member",
+    });
     echo = await h.signIn("erin");
-    expect(await meOf(echo)).toMatchObject({
+    expect(await personOf(echo)).toMatchObject({
       kind: "agent",
       handle: "echo",
       role: "admin",
     });
     // And an administrator takes the role away again, as a person's: the rest of this file has
     // Echo a member.
-    const unmade = await send(alice, "PATCH", `${REST_ROUTES.people}/${echoId}`, {
-      role: "member",
-    });
-    expect(restPersonSchema.parse(await unmade.json())).toMatchObject({ role: "member" });
-    expect(await meOf(echo)).toMatchObject({ kind: "agent", role: "member" });
+    expect(
+      await sendAs(restPersonSchema, alice, "PATCH", `${REST_ROUTES.people}/${echoId}`, {
+        role: "member",
+      }),
+    ).toMatchObject({ role: "member" });
+    expect(await personOf(echo)).toMatchObject({ kind: "agent", role: "member" });
   });
 
   it("refuses a handle taken or reserved, a login that is one already, and a manager that is none", async () => {
@@ -303,16 +279,17 @@ describe("an agent account (ADR-0084)", () => {
     // A login as the host spells one, at a provider the deployment has.
     const address = await post({ login: "zed@acme.test" });
     expect(address.status).toBe(400);
-    const only = createHarness(testDatabase, {
+    const only = createHarness(h.testDatabase, {
       providers: [createFixtureProvider("gh")],
       admins: ["alice"],
       listed: ["alice", "bob"],
     });
-    const unknown = await only.request(REST_ROUTES.agents, {
-      method: "POST",
-      headers: { ...fromPages(await only.signIn("alice")), ...JSON_HEADERS },
-      body: JSON.stringify(account({ host: "google", login: "zed@acme.test", handle: "zed" })),
-    });
+    const unknown = await apiOf(only).send(
+      await only.signIn("alice"),
+      "POST",
+      REST_ROUTES.agents,
+      account({ host: "google", login: "zed@acme.test", handle: "zed" }),
+    );
     expect(unknown.status).toBe(400);
     expect(await errorOf(unknown)).toBe("agent.unknown_host");
   });
@@ -328,7 +305,7 @@ describe("an agent account (ADR-0084)", () => {
     );
     expect(own.status).toBe(409);
     expect(await errorOf(own)).toBe("person.last_admin");
-    expect((await meOf(alice)).kind ?? "person").toBe("person");
+    expect((await personOf(alice)).kind ?? "person").toBe("person");
     const updatedBefore = (await eventsOf(alice)).filter(
       (event) => event.kind === "person.updated",
     ).length;
@@ -345,21 +322,21 @@ describe("an agent account (ADR-0084)", () => {
       expect(unasked.status).toBe(409);
       expect(await errorOf(unasked)).toBe("agent.login_is_member");
     }
-    expect(await meOf(bob)).toMatchObject({ id: bobId, login: "bob" });
-    expect((await meOf(bob)).kind ?? "person").toBe("person");
-    expect((await meOf(bob)).handle ?? null).toBeNull();
+    expect(await personOf(bob)).toMatchObject({ id: bobId, login: "bob" });
+    expect((await personOf(bob)).kind ?? "person").toBe("person");
+    expect((await personOf(bob)).handle ?? null).toBeNull();
     expect((await eventsOf(alice)).filter((event) => event.kind === "person.updated")).toHaveLength(
       updatedBefore,
     );
 
-    const made = await send(
+    const agent = await sendAs(
+      restAgentSchema,
       alice,
       "POST",
       REST_ROUTES.agents,
       account({ login: "bob", handle: "bolt", name: "Bolt", convert: true }),
+      201,
     );
-    expect(made.status).toBe(201);
-    const agent = restAgentSchema.parse(await made.json());
     // The member's own row, with everything it did: it has signed in, so nobody is invited.
     expect(agent.person).toMatchObject({
       id: bobId,
@@ -372,7 +349,7 @@ describe("an agent account (ADR-0084)", () => {
     const updated = (await eventsOf(alice)).filter((event) => event.kind === "person.updated");
     expect(updated.at(-1)?.data).toMatchObject({ login: "bob", handle: "bolt", fields: ["kind"] });
     // The session it holds is the account's still.
-    expect(await meOf(bob)).toMatchObject({ id: bobId, kind: "agent", handle: "bolt" });
+    expect(await personOf(bob)).toMatchObject({ id: bobId, kind: "agent", handle: "bolt" });
     // Made the account, it is listed nowhere it was not: Operations lists it as any member.
     await list("ops", bobId);
 
@@ -419,11 +396,10 @@ describe("an agent account (ADR-0084)", () => {
   });
   it("is supervised by the administrators and the line above it, and a member sees their own line whatever the projects say", async () => {
     const agentsOf = async (cookie: string) =>
-      restAgentsSchema.parse(await (await get(cookie, REST_ROUTES.agents)).json()).items;
+      (await readAs(restAgentsSchema, cookie, REST_ROUTES.agents)).items;
     const seenBy = async (cookie: string) =>
-      restPeopleSchema
-        .parse(await (await get(cookie, REST_ROUTES.people)).json())
-        .items.map((person) => person.handle ?? person.login)
+      (await readAs(restPeopleSchema, cookie, REST_ROUTES.people)).items
+        .map((person) => person.handle ?? person.login)
         .sort();
     const patch = (id: string, body: unknown) =>
       send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, body);
@@ -558,24 +534,40 @@ describe("an agent account (ADR-0084)", () => {
     // from the seed given, or from one of its own.
     const [first] = items;
     const { avatarParts: _, ...rest } = account({});
-    const seeded = await send(alice, "POST", REST_ROUTES.agents, {
-      ...rest,
-      login: "zed",
-      handle: first?.handle,
-      name: first?.name,
-      avatarSeed: first?.seed,
-    });
-    expect(seeded.status).toBe(201);
-    expect(restAgentSchema.parse(await seeded.json()).person.avatarParts).toEqual(
-      first?.avatarParts,
-    );
-    const unseeded = await send(alice, "POST", REST_ROUTES.agents, {
-      ...rest,
-      login: "yan",
-      handle: "yan",
-    });
-    expect(unseeded.status).toBe(201);
-    expect(restAgentSchema.parse(await unseeded.json()).person.avatarParts).toMatchObject({
+    expect(
+      (
+        await sendAs(
+          restAgentSchema,
+          alice,
+          "POST",
+          REST_ROUTES.agents,
+          {
+            ...rest,
+            login: "zed",
+            handle: first?.handle,
+            name: first?.name,
+            avatarSeed: first?.seed,
+          },
+          201,
+        )
+      ).person.avatarParts,
+    ).toEqual(first?.avatarParts);
+    expect(
+      (
+        await sendAs(
+          restAgentSchema,
+          alice,
+          "POST",
+          REST_ROUTES.agents,
+          {
+            ...rest,
+            login: "yan",
+            handle: "yan",
+          },
+          201,
+        )
+      ).person.avatarParts,
+    ).toMatchObject({
       set: 1,
     });
   });
@@ -613,7 +605,10 @@ describe("an agent account (ADR-0084)", () => {
     expect((await keep(alice, "mira", { title: null })).status).toBe(200);
     expect((await eventsOf(alice)).at(-1)?.data).toMatchObject({ fields: ["title"] });
     // The name survives a sign-in, as the console's own.
-    expect(await meOf(await h.signIn("carol"))).toMatchObject({ name: "Mira Kim", title: null });
+    expect(await personOf(await h.signIn("carol"))).toMatchObject({
+      name: "Mira Kim",
+      title: null,
+    });
 
     // Whoever sees it and does not supervise it reads it, and keeps nothing of it; nobody keeps
     // an account that is none, and a patch names something a persona has.

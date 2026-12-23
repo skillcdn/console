@@ -9,15 +9,13 @@ import {
   restErrorSchema,
   restPeopleSchema,
   restReachedDecisionSchema,
-  restTokenCreatedSchema,
 } from "@skillcdn/console/api";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { markPluginItem } from "./db/queries/plugin-board.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { apiOf, bearer, boardOf, formOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
 // A file put on a decision (ADR-0055), read at the decision's own address (ADR-0068): by whoever
@@ -27,39 +25,14 @@ import { tinyPng } from "./testing/picture-bytes.js";
 // nor to whom the decision does not reach, both refused with the same answer. A person's own
 // decision is the project's (ADR-0077): it reaches nobody who is out of the project.
 
-let testDatabase: TestDatabase;
-let h: Harness;
-
-beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider(), createFixtureProvider("google")],
-    listed: ["alice", "bob", "carol", "dave@acme.test"],
-    admins: ["alice"],
-  });
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider(), createFixtureProvider("google")],
+  listed: ["alice", "bob", "carol", "dave@acme.test"],
+  admins: ["alice"],
 });
-
-afterAll(async () => {
-  await testDatabase?.drop();
-});
+const { get, send, readAs, sendAs, tokenOf } = apiOf(h);
 
 const PNG = tinyPng();
-
-/** A request from the console's own pages, as the browser of a signed-in person sends one. */
-const send = (cookie: string, method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: {
-      cookie,
-      origin: SIGN_IN_URL,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
-/** A request an agent makes with its token, from wherever it runs. */
-const bearer = (secret: string, path: string) =>
-  h.request(path, { headers: { authorization: `Bearer ${secret}` } });
 
 /** A decision raised in a project with files put on it, as one form (ADR-0055). */
 async function raise(
@@ -68,25 +41,14 @@ async function raise(
   decision: unknown,
   files: readonly { name: string; type: string; bytes: Uint8Array | string }[],
 ): Promise<RestDecision> {
-  const form = new FormData();
-  form.set("decision", JSON.stringify(decision));
-  for (const file of files) {
-    form.append("file", new File([file.bytes], file.name, { type: file.type }), file.name);
-  }
-  const response = await h.request(projectPath(project, "decisions"), {
-    method: "POST",
-    headers: { cookie, origin: SIGN_IN_URL },
-    body: form,
-  });
-  expect(response.status, await response.clone().text()).toBe(201);
-  return restDecisionSchema.parse(await response.json());
-}
-
-/** The secret of a token a person makes on the console's own pages, for an agent of theirs. */
-async function tokenOf(cookie: string, name: string): Promise<string> {
-  const response = await send(cookie, "POST", REST_ROUTES.tokens, { name });
-  expect(response.status, await response.clone().text()).toBe(201);
-  return restTokenCreatedSchema.parse(await response.json()).secret;
+  return await sendAs(
+    restDecisionSchema,
+    cookie,
+    "POST",
+    projectPath(project, "decisions"),
+    formOf({ decision }, files),
+    201,
+  );
 }
 
 describe("a file put on a decision, at the decision's own address (ADR-0068)", () => {
@@ -95,7 +57,7 @@ describe("a file put on a decision, at the decision's own address (ADR-0068)", (
     const bob = await h.signIn("bob");
     const carol = await h.signIn("carol");
     const dave = await h.signIn("dave");
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     const idOf = (login: string) => people.items.find((person) => person.login === login)?.id ?? "";
     const [bobId, carolId, daveId] = [idOf("bob"), idOf("carol"), idOf("dave@acme.test")];
     expect([bobId, carolId, daveId]).not.toContain("");
@@ -147,11 +109,11 @@ describe("a file put on a decision, at the decision's own address (ADR-0068)", (
       [{ name: "why.txt", type: "text/plain", bytes: "w\n" }],
     );
     // The mark a plugin leaves on a decision it raised (ADR-0052), here on one that carries files.
-    const workspace = await ensureWorkspace(testDatabase.database, {
+    const workspace = await ensureWorkspace(h.database, {
       name: "Acme",
       now: new Date(),
     });
-    await markPluginItem(drizzleOf(testDatabase.database), {
+    await markPluginItem(drizzleOf(h.database), {
       workspaceId: workspace.id,
       key: "leave",
       kind: "decision",
@@ -267,18 +229,18 @@ describe("a file put on a decision, at the decision's own address (ADR-0068)", (
 
     // An agent's token reads what its person reads, and no more.
     const bobsAgent = await tokenOf(bob, "Bob's agent");
-    const throughAgent = await bearer(bobsAgent, decisionFilePath(forBob.id, picture.id));
+    const throughAgent = await get(bearer(bobsAgent), decisionFilePath(forBob.id, picture.id));
     expect(throughAgent.status).toBe(200);
     expect(new Uint8Array(await throughAgent.arrayBuffer())).toEqual(PNG);
-    expect(await refused(await bearer(bobsAgent, decisionFilePath(forBob.id, secret.id)))).toEqual(
-      notFound,
-    );
-    expect(await refused(await bearer(bobsAgent, decisionFilePath(own.id, secret.id)))).toEqual(
-      notFound,
-    );
+    expect(
+      await refused(await get(bearer(bobsAgent), decisionFilePath(forBob.id, secret.id))),
+    ).toEqual(notFound);
+    expect(
+      await refused(await get(bearer(bobsAgent), decisionFilePath(own.id, secret.id))),
+    ).toEqual(notFound);
     const carolsAgent = await tokenOf(carol, "Carol's agent");
     expect(
-      await refused(await bearer(carolsAgent, decisionFilePath(forBob.id, picture.id))),
+      await refused(await get(bearer(carolsAgent), decisionFilePath(forBob.id, picture.id))),
     ).toEqual(notFound);
 
     // A plugin's decision reaches whoever manages a decider, up the reporting line (ADR-0068):
@@ -303,24 +265,26 @@ describe("a file put on a decision, at the decision's own address (ADR-0068)", (
     expect(await refused(await get(carol, decisionFilePath(ours.id, ourFile.id)))).toEqual(
       notFound,
     );
-    const reached = restReachedDecisionSchema.parse(
-      await (await get(carol, decisionPath(forBob.id))).json(),
-    );
+    const reached = await readAs(restReachedDecisionSchema, carol, decisionPath(forBob.id));
     expect(reached.decision.plugin).toBe("leave");
     const byManager = await get(carol, decisionFilePath(forBob.id, picture.id));
     expect(byManager.status).toBe(200);
     expect(new Uint8Array(await byManager.arrayBuffer())).toEqual(PNG);
-    expect((await bearer(carolsAgent, decisionFilePath(forBob.id, notes.id))).status).toBe(200);
+    expect((await get(bearer(carolsAgent), decisionFilePath(forBob.id, notes.id))).status).toBe(
+      200,
+    );
     const davesAgent = await tokenOf(dave, "Dave's agent");
-    const upTheLine = await bearer(davesAgent, decisionFilePath(forBob.id, notes.id));
+    const upTheLine = await get(bearer(davesAgent), decisionFilePath(forBob.id, notes.id));
     expect(upTheLine.status).toBe(200);
     expect(await upTheLine.text()).toBe("a\n");
     expect((await get(dave, decisionFilePath(forBob.id, picture.id))).status).toBe(200);
     // Still the decision's own files alone, and nothing of the project.
-    expect(await refused(await bearer(davesAgent, decisionFilePath(forBob.id, secret.id)))).toEqual(
-      notFound,
-    );
+    expect(
+      await refused(await get(bearer(davesAgent), decisionFilePath(forBob.id, secret.id))),
+    ).toEqual(notFound);
     expect(await refused(await get(carol, decisionFilePath(own.id, secret.id)))).toEqual(notFound);
-    expect((await bearer(davesAgent, projectPath("vault", "files", picture.id))).status).toBe(404);
+    expect((await get(bearer(davesAgent), projectPath("vault", "files", picture.id))).status).toBe(
+      404,
+    );
   });
 });

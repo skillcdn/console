@@ -5,18 +5,15 @@ import {
   type RestAvatarParts,
   restAgentSchema,
   restAgentsSchema,
-  restErrorSchema,
   restManagerSchema,
-  restMeSchema,
   restPersonSchema,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { people as peopleTable } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { apiOf, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // An agent account that administers the workspace (ADR-0180): made an administrator as a person
 // is, under an administrator's rules whole, a supervisor of the other agent accounts and never
@@ -24,8 +21,13 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 // relation between members has a case of its own (docs/agreement/code.md, "Relations between
 // members"). On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob", "dana"],
+});
+const { get, send, readAs, sendAs, personOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let dana: string;
@@ -46,25 +48,6 @@ const PARTS: RestAvatarParts = {
   vein: 7,
 };
 
-const JSON_HEADERS = { "content-type": "application/json" };
-/** The headers of a request from the console's own pages, as a signed-in member's browser sends one. */
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...fromPages(cookie), ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-const meOf = async (cookie: string) => {
-  const { person } = restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json());
-  if (person === null) {
-    throw new Error("the cookie carries nobody's session");
-  }
-  return person;
-};
 const patch = (cookie: string, id: string, body: unknown) =>
   send(cookie, "PATCH", `${REST_ROUTES.people}/${id}`, body);
 const account = (fields: Record<string, unknown>) => ({
@@ -73,47 +56,41 @@ const account = (fields: Record<string, unknown>) => ({
   ...fields,
 });
 const agentsOf = async (cookie: string) =>
-  restAgentsSchema.parse(await (await get(cookie, REST_ROUTES.agents)).json()).items;
+  (await readAs(restAgentsSchema, cookie, REST_ROUTES.agents)).items;
 const supervisedBy = async (cookie: string, id: string) =>
   (await agentsOf(cookie)).find((agent) => agent.person.id === id)?.supervised;
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob", "dana"],
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   dana = await h.signIn("dana");
-  aliceId = (await meOf(alice)).id;
-  bobId = (await meOf(bob)).id;
-  danaId = (await meOf(dana)).id;
+  aliceId = (await personOf(alice)).id;
+  bobId = (await personOf(bob)).id;
+  danaId = (await personOf(dana)).id;
   await h.project(alice, { key: "ops", name: "Operations", visibility: "private" });
   await h.project(alice, { key: "lab", name: "The lab", visibility: "private" });
   // Mira reports to Bob, Otis to Alice: neither is in the other's line.
-  const made = await send(
-    alice,
-    "POST",
-    REST_ROUTES.agents,
-    account({ login: "carol", handle: "mira", name: "Mira", managerId: bobId }),
-  );
-  expect(made.status).toBe(201);
-  miraId = restAgentSchema.parse(await made.json()).person.id;
+  miraId = (
+    await sendAs(
+      restAgentSchema,
+      alice,
+      "POST",
+      REST_ROUTES.agents,
+      account({ login: "carol", handle: "mira", name: "Mira", managerId: bobId }),
+      201,
+    )
+  ).person.id;
   mira = await h.signIn("carol");
-  const other = await send(
-    alice,
-    "POST",
-    REST_ROUTES.agents,
-    account({ login: "acme-otis", handle: "otis", name: "Otis" }),
-  );
-  expect(other.status).toBe(201);
-  otisId = restAgentSchema.parse(await other.json()).person.id;
-});
-
-afterAll(async () => {
-  await testDatabase?.drop();
+  otisId = (
+    await sendAs(
+      restAgentSchema,
+      alice,
+      "POST",
+      REST_ROUTES.agents,
+      account({ login: "acme-otis", handle: "otis", name: "Otis" }),
+      201,
+    )
+  ).person.id;
 });
 
 describe("an agent account that administers (ADR-0180)", () => {
@@ -129,7 +106,7 @@ describe("an agent account that administers (ADR-0180)", () => {
       role: "admin",
       managerId: bobId,
     });
-    expect(await meOf(mira)).toMatchObject({ kind: "agent", role: "admin" });
+    expect(await personOf(mira)).toMatchObject({ kind: "agent", role: "admin" });
   });
 
   it("is under an administrator's rules whole: it sees every project, configures the workspace and makes an account", async () => {
@@ -147,14 +124,18 @@ describe("an agent account that administers (ADR-0180)", () => {
     const reporting = await patch(mira, danaId, { managerId: bobId });
     expect(restPersonSchema.parse(await reporting.json()).managerId).toBe(bobId);
     // It makes an agent account, which it answers for unless it names another.
-    const made = await send(
-      mira,
-      "POST",
-      REST_ROUTES.agents,
-      account({ login: "acme-pax", handle: "pax", name: "Pax" }),
-    );
-    expect(made.status).toBe(201);
-    expect(restAgentSchema.parse(await made.json()).person.managerId).toBe(miraId);
+    expect(
+      (
+        await sendAs(
+          restAgentSchema,
+          mira,
+          "POST",
+          REST_ROUTES.agents,
+          account({ login: "acme-pax", handle: "pax", name: "Pax" }),
+          201,
+        )
+      ).person.managerId,
+    ).toBe(miraId);
   });
 
   it("supervises another agent account out of its line, as any administrator does", async () => {
@@ -203,7 +184,7 @@ describe("an agent account that administers (ADR-0180)", () => {
     const among = await patch(mira, miraId, { title: "Keeps the console", managerId: aliceId });
     expect(among.status).toBe(403);
     expect(await managerOf(miraId)).toBe(bobId);
-    expect((await meOf(mira)).title ?? null).toBeNull();
+    expect((await personOf(mira)).title ?? null).toBeNull();
     expect(await supervisedBy(bob, miraId)).toBe(true);
     // Another administrator names it, and it names another account's, as any administrator does.
     expect((await patch(alice, miraId, { managerId: aliceId })).status).toBe(200);
@@ -231,11 +212,11 @@ describe("an agent account that administers (ADR-0180)", () => {
   });
 
   it("is not among the administrators who stand in for its own manager", async () => {
-    const ofMira = restManagerSchema.parse(await (await get(mira, REST_ROUTES.meManager)).json());
+    const ofMira = await readAs(restManagerSchema, mira, REST_ROUTES.meManager);
     expect(ofMira.manager?.id).toBe(bobId);
     expect(ofMira.administrators.map((person) => person.id)).toEqual([aliceId]);
     // Another account is told of it among them, as of any administrator.
-    const ofBob = restManagerSchema.parse(await (await get(bob, REST_ROUTES.meManager)).json());
+    const ofBob = await readAs(restManagerSchema, bob, REST_ROUTES.meManager);
     expect(ofBob.administrators.map((person) => person.id).sort()).toEqual(
       [aliceId, miraId].sort(),
     );
@@ -261,8 +242,8 @@ describe("the person who administers (ADR-0180)", () => {
       expect(converted.status).toBe(409);
       expect(await errorOf(converted)).toBe("person.last_admin");
     }
-    expect(await meOf(alice)).toMatchObject({ role: "admin", status: "active" });
-    expect((await meOf(alice)).kind ?? "person").toBe("person");
+    expect(await personOf(alice)).toMatchObject({ role: "admin", status: "active" });
+    expect((await personOf(alice)).kind ?? "person").toBe("person");
   });
 
   it("lets an account that administers be unmade while a person administers", async () => {
@@ -284,26 +265,30 @@ describe("the person who administers (ADR-0180)", () => {
   });
 
   it("keeps the role through a conversion: an administrator made an agent account administers still", async () => {
-    const made = await send(
-      alice,
-      "POST",
-      REST_ROUTES.agents,
-      account({ login: "dana", handle: "dara", name: "Dara", convert: true }),
-    );
-    expect(made.status).toBe(201);
-    expect(restAgentSchema.parse(await made.json()).person).toMatchObject({
+    expect(
+      (
+        await sendAs(
+          restAgentSchema,
+          alice,
+          "POST",
+          REST_ROUTES.agents,
+          account({ login: "dana", handle: "dara", name: "Dara", convert: true }),
+          201,
+        )
+      ).person,
+    ).toMatchObject({
       id: danaId,
       kind: "agent",
       role: "admin",
     });
     // The session it holds is the account's, and an administrator's still.
-    expect(await meOf(dana)).toMatchObject({ kind: "agent", role: "admin" });
+    expect(await personOf(dana)).toMatchObject({ kind: "agent", role: "admin" });
     expect((await get(dana, projectPath("lab"))).status).toBe(200);
   });
 
   it("leaves the last administrator of all in, where no person administers any more", async () => {
     // The organization takes its people out without asking the console: said here as it writes it.
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     await handle
       .update(peopleTable)
       .set({ status: "deactivated", deactivatedAt: new Date() })

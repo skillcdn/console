@@ -12,97 +12,54 @@ import {
   restTaskBriefsSchema,
   restTaskSchema,
   restTasksSchema,
-  restTokenCreatedSchema,
 } from "@skillcdn/console/api";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf, bearer, boardOf, errorOf, formOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { createHarness, type Harness } from "./testing/harness.js";
 
 // An agent at work through the REST API, as the command line drives it: with a token and no
 // origin, as its person, in a project.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider()],
+  live: true,
+  feed: { heartbeatMs: 200, pollMs: 60_000 },
+  // How long a read that waits is held: long enough that the answer written below lands
+  // within it on a machine busy with the whole check, where at 400 milliseconds the read came
+  // back empty-handed first.
+  agents: { waitMs: 1500 },
+});
+const { get, send, readAs, sendAs, tokenOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let aliceToken: string;
 /** The project the tests work in, open to the workspace, under its key. */
 const IN = projectPath("web");
 
-const JSON_HEADERS = { "content-type": "application/json" };
-
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider()],
-    live: true,
-    feed: { heartbeatMs: 200, pollMs: 60_000 },
-    // How long a read that waits is held: long enough that the answer written below lands
-    // within it on a machine busy with the whole check, where at 400 milliseconds the read came
-    // back empty-handed first.
-    agents: { waitMs: 1500 },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
-  aliceToken = await tokenFor(h, alice, "Claude Code on the laptop");
+  aliceToken = await tokenOf(alice, "Claude Code on the laptop");
   await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
 });
 
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
-});
-
-async function tokenFor(on: Harness, cookie: string, name: string): Promise<string> {
-  const made = await on.request(REST_ROUTES.tokens, {
-    method: "POST",
-    headers: { cookie, origin: SIGN_IN_URL, ...JSON_HEADERS },
-    body: JSON.stringify({ name }),
-  });
-  expect(made.status).toBe(201);
-  return restTokenCreatedSchema.parse(await made.json()).secret;
-}
-
-/** A request from a person's browser, on the console's own pages. */
-const asPerson = (cookie: string, method: "GET" | "POST", path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { cookie, origin: SIGN_IN_URL, ...(body === undefined ? {} : JSON_HEADERS) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-
-/** A request from an agent: its token, no origin, as the command line sends one. */
-const asAgent = (token: string, method: "GET" | "POST", path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : JSON_HEADERS) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-
 async function writeTask(cookie: string, body: unknown, at = IN) {
-  const written = await asPerson(cookie, "POST", `${at}/tasks`, body);
-  expect(written.status).toBe(201);
-  return restTaskSchema.parse(await written.json());
+  return await sendAs(restTaskSchema, cookie, "POST", `${at}/tasks`, body, 201);
 }
 
 const readTask = async (ref: string) =>
-  restTaskSchema.parse(await (await asAgent(aliceToken, "GET", `${IN}/tasks/${ref}`)).json());
+  await readAs(restTaskSchema, bearer(aliceToken), `${IN}/tasks/${ref}`);
 const readRun = async (id: string) =>
-  restRunSchema.parse(await (await asAgent(aliceToken, "GET", `${IN}/runs/${id}`)).json());
+  await readAs(restRunSchema, bearer(aliceToken), `${IN}/runs/${id}`);
 const startRun = async (token: string, taskId: string, at = IN) => {
-  const taken = await asAgent(token, "POST", `${at}/runs`, { taskId });
-  expect(taken.status).toBe(201);
-  return restRunSchema.parse(await taken.json());
+  return await sendAs(restRunSchema, bearer(token), "POST", `${at}/runs`, { taskId }, 201);
 };
 
 describe("runs", () => {
   it("begin when an agent takes a task, carry what it reports and hands in, wait for a decision, and end", async () => {
-    const nothing = await asAgent(aliceToken, "GET", `${IN}/tasks`);
-    expect(restTasksSchema.parse(await nothing.json()).items).toEqual([]);
+    expect((await readAs(restTasksSchema, bearer(aliceToken), `${IN}/tasks`)).items).toEqual([]);
 
     // A person writes a task; the agent reads it by its number, as people say it.
     const task = await writeTask(bob, {
@@ -114,7 +71,7 @@ describe("runs", () => {
       id: task.id,
       body: "It fails on empty input.",
     });
-    expect((await asAgent(aliceToken, "GET", `${IN}/tasks/999999`)).status).toBe(404);
+    expect((await get(bearer(aliceToken), `${IN}/tasks/999999`)).status).toBe(404);
 
     // The agent takes it, called what Alice called its token: the task is hers and at work.
     const run = await startRun(aliceToken, task.id);
@@ -134,39 +91,62 @@ describe("runs", () => {
     expect(run.lastHeardAt).toBe(run.startedAt);
 
     // It reports and hands in; a report says something, and only https is handed in.
-    const reported = await asAgent(aliceToken, "POST", `${IN}/runs/${run.id}/reports`, {
-      body: "# Found it\n\nThe parser trusts its input.",
-    });
-    expect(reported.status).toBe(201);
-    expect(restRunSchema.parse(await reported.json()).reports).toHaveLength(1);
-    const silent = await asAgent(aliceToken, "POST", `${IN}/runs/${run.id}/reports`, {
+    expect(
+      (
+        await sendAs(
+          restRunSchema,
+          bearer(aliceToken),
+          "POST",
+          `${IN}/runs/${run.id}/reports`,
+          {
+            body: "# Found it\n\nThe parser trusts its input.",
+          },
+          201,
+        )
+      ).reports,
+    ).toHaveLength(1);
+    const silent = await send(bearer(aliceToken), "POST", `${IN}/runs/${run.id}/reports`, {
       body: "  \n",
     });
     expect(silent.status).toBe(400);
-    const handed = await asAgent(aliceToken, "POST", `${IN}/runs/${run.id}/artifacts`, {
+    expect(
+      (
+        await sendAs(
+          restRunSchema,
+          bearer(aliceToken),
+          "POST",
+          `${IN}/runs/${run.id}/artifacts`,
+          {
+            url: "https://github.com/acme/app/pull/3",
+            label: "the fix",
+          },
+          201,
+        )
+      ).artifacts[0],
+    ).toMatchObject({
       url: "https://github.com/acme/app/pull/3",
       label: "the fix",
     });
-    expect(handed.status).toBe(201);
-    expect(restRunSchema.parse(await handed.json()).artifacts[0]).toMatchObject({
-      url: "https://github.com/acme/app/pull/3",
-      label: "the fix",
-    });
-    const insecure = await asAgent(aliceToken, "POST", `${IN}/runs/${run.id}/artifacts`, {
+    const insecure = await send(bearer(aliceToken), "POST", `${IN}/runs/${run.id}/artifacts`, {
       url: "http://insecure.test/x",
     });
     expect(insecure.status).toBe(400);
     expect(await errorOf(insecure)).toBe("request.invalid");
 
     // It asks: the decision is about the run's task, and the run waits.
-    const asked = await asAgent(aliceToken, "POST", `${IN}/decisions`, {
-      question: "Keep the old behaviour?",
-      body: "Both are defensible.",
-      options: [{ label: "Keep it" }, { label: "Change it" }],
-      runId: run.id,
-    });
-    expect(asked.status).toBe(201);
-    const decision = restDecisionSchema.parse(await asked.json());
+    const decision = await sendAs(
+      restDecisionSchema,
+      bearer(aliceToken),
+      "POST",
+      `${IN}/decisions`,
+      {
+        question: "Keep the old behaviour?",
+        body: "Both are defensible.",
+        options: [{ label: "Keep it" }, { label: "Change it" }],
+        runId: run.id,
+      },
+      201,
+    );
     expect(decision).toMatchObject({
       taskId: task.id,
       taskNumber: task.number,
@@ -178,13 +158,19 @@ describe("runs", () => {
     // A read that waits comes back when the server's while is over, the decision still waiting,
     // and at once when a person answers on the board meanwhile.
     const began = Date.now();
-    const stillWaiting = await asAgent(aliceToken, "GET", `${IN}/decisions/${decision.id}?wait=30`);
-    expect(stillWaiting.status).toBe(200);
-    expect(restDecisionSchema.parse(await stillWaiting.json()).answer).toBeNull();
+    expect(
+      (
+        await readAs(
+          restDecisionSchema,
+          bearer(aliceToken),
+          `${IN}/decisions/${decision.id}?wait=30`,
+        )
+      ).answer,
+    ).toBeNull();
     expect(Date.now() - began).toBeGreaterThanOrEqual(1200);
-    const pending = asAgent(aliceToken, "GET", `${IN}/decisions/${decision.id}?wait=30`);
+    const pending = get(bearer(aliceToken), `${IN}/decisions/${decision.id}?wait=30`);
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const answered = await asPerson(bob, "POST", `${IN}/decisions/${decision.id}/answer`, {
+    const answered = await send(bob, "POST", `${IN}/decisions/${decision.id}/answer`, {
       option: "2",
       note: "Change it, carefully.",
     });
@@ -195,37 +181,40 @@ describe("runs", () => {
     // Answered on the board by the person, not through an agent (ADR-0056).
     expect(outcome.answer?.agent).toBeNull();
     expect(await readRun(run.id)).toMatchObject({ status: "running", waitingFor: null });
-    expect((await asAgent(aliceToken, "GET", `${IN}/decisions/${decision.id}?wait=x`)).status).toBe(
+    expect((await get(bearer(aliceToken), `${IN}/decisions/${decision.id}?wait=x`)).status).toBe(
       400,
     );
 
     // It finishes: the task goes up for review, and the run takes nothing more.
-    const finished = await asAgent(aliceToken, "POST", `${IN}/runs/${run.id}/end`, {
-      status: "finished",
-      summary: "Done: the parser refuses empty input.",
-    });
-    expect(finished.status).toBe(200);
-    expect(restRunSchema.parse(await finished.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restRunSchema,
+        bearer(aliceToken),
+        "POST",
+        `${IN}/runs/${run.id}/end`,
+        {
+          status: "finished",
+          summary: "Done: the parser refuses empty input.",
+        },
+        200,
+      ),
+    ).toMatchObject({
       status: "finished",
       summary: "Done: the parser refuses empty input.",
       endedAt: expect.any(String),
     });
     expect(await readTask(task.id)).toMatchObject({ state: "in_review", openRuns: 0 });
-    const late = await asAgent(aliceToken, "POST", `${IN}/runs/${run.id}/reports`, {
+    const late = await send(bearer(aliceToken), "POST", `${IN}/runs/${run.id}/reports`, {
       body: "late",
     });
     expect(late.status).toBe(409);
     expect(await errorOf(late)).toBe("run.over");
-    const onTask = restRunsSchema.parse(
-      await (await asAgent(aliceToken, "GET", `${IN}/runs?task=${task.id}`)).json(),
-    );
+    const onTask = await readAs(restRunsSchema, bearer(aliceToken), `${IN}/runs?task=${task.id}`);
     expect(onTask.items.map((item) => item.id)).toEqual([run.id]);
 
     // The board was told of all of it: as Alice, through the agent, the move its end made of
     // the task among it; and the task's history says so for what the run did to the task itself.
-    const events = restEventsSchema.parse(
-      await (await asPerson(bob, "GET", `${IN}/events?run=${run.id}`)).json(),
-    );
+    const events = await readAs(restEventsSchema, bob, `${IN}/events?run=${run.id}`);
     expect(events.items.map((event) => event.kind)).toEqual([
       "run.started",
       "run.reported",
@@ -249,9 +238,7 @@ describe("runs", () => {
     expect(events.items.find((event) => event.kind === "decision.answered")).toMatchObject({
       agent: null,
     });
-    const history = restEventsSchema.parse(
-      await (await asPerson(bob, "GET", `${IN}/events?task=${task.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, bob, `${IN}/events?task=${task.id}`);
     expect(history.items.map((event) => [event.kind, event.agent])).toEqual([
       ["task.created", null],
       ["run.started", "Claude Code on the laptop"],
@@ -269,40 +256,36 @@ describe("runs", () => {
   it("are listed by task, open or over, and as one's own: a person's, or those begun with one token", async () => {
     const task = await writeTask(alice, { title: "Write the docs" });
     const other = await writeTask(alice, { title: "Write the tests" });
-    const codex = await tokenFor(h, alice, "Codex");
+    const codex = await tokenOf(alice, "Codex");
     const mine = await startRun(aliceToken, task.id);
     const theirs = await startRun(codex, other.id);
     const list = async (token: string, query: string) =>
-      restRunsSchema
-        .parse(await (await asAgent(token, "GET", `${IN}/runs${query}`)).json())
-        .items.map((item) => item.id);
+      (await readAs(restRunsSchema, bearer(token), `${IN}/runs${query}`)).items.map(
+        (item) => item.id,
+      );
     expect(await list(aliceToken, "?open=true&mine=true")).toEqual([mine.id]);
     expect(await list(codex, "?open=true&mine=true")).toEqual([theirs.id]);
     // On a session, one's own runs are all those for the person.
-    const ofAlice = restRunsSchema.parse(
-      await (await asPerson(alice, "GET", `${IN}/runs?mine=true&open=true`)).json(),
-    );
+    const ofAlice = await readAs(restRunsSchema, alice, `${IN}/runs?mine=true&open=true`);
     expect(ofAlice.items.map((item) => item.id).sort()).toEqual([mine.id, theirs.id].sort());
-    expect(
-      restRunsSchema.parse(await (await asPerson(bob, "GET", `${IN}/runs?mine=true`)).json()).items,
-    ).toEqual([]);
+    expect((await readAs(restRunsSchema, bob, `${IN}/runs?mine=true`)).items).toEqual([]);
     // By the person they are for, whichever token asks and whichever began them; not with `mine`.
     const forAlice = `person=${mine.person.id}`;
     expect(await list(codex, `?open=true&${forAlice}`)).toEqual([theirs.id, mine.id]);
     expect(await list(codex, `?person=${task.id}`)).toEqual([]);
     for (const refused of [`${forAlice}&mine=true`, "person=alice"]) {
-      expect((await asAgent(codex, "GET", `${IN}/runs?${refused}`)).status, refused).toBe(400);
+      expect((await get(bearer(codex), `${IN}/runs?${refused}`)).status, refused).toBe(400);
     }
-    const failed = await asAgent(codex, "POST", `${IN}/runs/${theirs.id}/end`, {
+    const failed = await send(bearer(codex), "POST", `${IN}/runs/${theirs.id}/end`, {
       status: "failed",
       summary: "Could not.",
     });
     expect(failed.status).toBe(200);
     expect(await list(codex, "?open=true&mine=true")).toEqual([]);
     expect(await list(codex, "?open=false&mine=true")).toEqual([theirs.id]);
-    expect((await asAgent(codex, "GET", `${IN}/runs?open=maybe`)).status).toBe(400);
+    expect((await get(bearer(codex), `${IN}/runs?open=maybe`)).status).toBe(400);
     expect(
-      (await asAgent(aliceToken, "POST", `${IN}/runs/${mine.id}/end`, { status: "abandoned" }))
+      (await send(bearer(aliceToken), "POST", `${IN}/runs/${mine.id}/end`, { status: "abandoned" }))
         .status,
     ).toBe(200);
   });
@@ -321,13 +304,13 @@ describe("runs", () => {
     }
     // Two reports on the first run, one on the second, none on the third.
     for (const runId of [taken[0]?.runId, taken[0]?.runId, taken[1]?.runId]) {
-      const reported = await asAgent(aliceToken, "POST", `${AT}/runs/${runId}/reports`, {
+      const reported = await send(bearer(aliceToken), "POST", `${AT}/runs/${runId}/reports`, {
         body: said,
       });
       expect(reported.status).toBe(201);
     }
     const read = async (path: string) => {
-      const answered = await asAgent(aliceToken, "GET", path);
+      const answered = await get(bearer(aliceToken), path);
       expect(answered.status).toBe(200);
       const text = await answered.text();
       return { json: JSON.parse(text) as unknown, bytes: text.length };
@@ -359,7 +342,7 @@ describe("runs", () => {
     expect(restRunsSchema.parse((await read(`${AT}/runs?brief=false`)).json).items).toEqual(
       runsWhole.items,
     );
-    expect((await asAgent(aliceToken, "GET", `${AT}/runs?brief=yes`)).status).toBe(400);
+    expect((await get(bearer(aliceToken), `${AT}/runs?brief=yes`)).status).toBe(400);
 
     const tasksWhole = await read(`${AT}/tasks`);
     const tasksBrief = await read(`${AT}/tasks?brief=true`);
@@ -376,19 +359,19 @@ describe("runs", () => {
     expect(restTaskBriefsSchema.parse(tasksWhole.json)).toEqual(
       restTaskBriefsSchema.parse(tasksBrief.json),
     );
-    expect((await asAgent(aliceToken, "GET", `${AT}/tasks?brief=yes`)).status).toBe(400);
+    expect((await get(bearer(aliceToken), `${AT}/tasks?brief=yes`)).status).toBe(400);
   });
 
   it("keep a run to its agent and its project, refuse a closed task and a decision from another's run, and let a person give up on one", async () => {
-    const bobToken = await tokenFor(h, bob, "Bob's agent");
+    const bobToken = await tokenOf(bob, "Bob's agent");
     const task = await writeTask(alice, { title: "Write the changelog" });
     const run = await startRun(aliceToken, task.id);
-    const notYours = await asAgent(bobToken, "POST", `${IN}/runs/${run.id}/reports`, {
+    const notYours = await send(bearer(bobToken), "POST", `${IN}/runs/${run.id}/reports`, {
       body: "mine?",
     });
     expect(notYours.status).toBe(403);
     expect(await errorOf(notYours)).toBe("run.not_yours");
-    const notYourAsk = await asAgent(bobToken, "POST", `${IN}/decisions`, {
+    const notYourAsk = await send(bearer(bobToken), "POST", `${IN}/decisions`, {
       question: "May I?",
       options: [{ label: "a" }, { label: "b" }],
       runId: run.id,
@@ -396,13 +379,11 @@ describe("runs", () => {
     expect(notYourAsk.status).toBe(400);
     expect(await errorOf(notYourAsk)).toBe("decision.invalid_run");
     // Reading is everyone's in the project; another project does not find the run at all.
-    expect((await asAgent(bobToken, "GET", `${IN}/runs/${run.id}`)).status).toBe(200);
+    expect((await get(bearer(bobToken), `${IN}/runs/${run.id}`)).status).toBe(200);
     await h.project(alice, { key: "docs", name: "The docs", visibility: "workspace" });
-    expect((await asAgent(bobToken, "GET", `${projectPath("docs")}/runs/${run.id}`)).status).toBe(
-      404,
-    );
-    const elsewhere = await asAgent(
-      aliceToken,
+    expect((await get(bearer(bobToken), `${projectPath("docs")}/runs/${run.id}`)).status).toBe(404);
+    const elsewhere = await send(
+      bearer(aliceToken),
       "POST",
       `${projectPath("docs")}/runs/${run.id}/reports`,
       {
@@ -412,34 +393,35 @@ describe("runs", () => {
     expect(elsewhere.status).toBe(404);
     expect(await errorOf(elsewhere)).toBe("run.not_found");
     // A task of one project cannot be taken from another.
-    const crossed = await asAgent(aliceToken, "POST", `${projectPath("docs")}/runs`, {
+    const crossed = await send(bearer(aliceToken), "POST", `${projectPath("docs")}/runs`, {
       taskId: task.id,
     });
     expect(crossed.status).toBe(404);
     expect(await errorOf(crossed)).toBe("run.task_not_found");
 
     const closed = await writeTask(alice, { title: "Old news", state: "done" });
-    const refused = await asAgent(aliceToken, "POST", `${IN}/runs`, { taskId: closed.id });
+    const refused = await send(bearer(aliceToken), "POST", `${IN}/runs`, { taskId: closed.id });
     expect(refused.status).toBe(409);
     expect(await errorOf(refused)).toBe("run.task_closed");
-    const nowhere = await asAgent(aliceToken, "POST", `${IN}/runs`, {
+    const nowhere = await send(bearer(aliceToken), "POST", `${IN}/runs`, {
       taskId: "0199c4d8-0000-7000-8000-000000000099",
     });
     expect(nowhere.status).toBe(404);
     expect(await errorOf(nowhere)).toBe("run.task_not_found");
-    const tooLong = await asAgent(aliceToken, "POST", `${IN}/runs`, {
+    const tooLong = await send(bearer(aliceToken), "POST", `${IN}/runs`, {
       taskId: task.id,
       agent: "x".repeat(500),
     });
     expect(tooLong.status).toBe(400);
     expect(
-      (await asAgent(aliceToken, "POST", `${IN}/runs/not-a-run/reports`, { body: "x" })).status,
+      (await send(bearer(aliceToken), "POST", `${IN}/runs/not-a-run/reports`, { body: "x" }))
+        .status,
     ).toBe(404);
 
     // A person gives up on a run that will not come back: the one it is for, or anyone's as an
     // owner of the project, signed in or through their agent (ADR-0021); a member never on another's.
     const giveUp = (cookie: string, id: string) =>
-      asPerson(cookie, "POST", `${IN}/runs/${id}/end`, { status: "abandoned" });
+      send(cookie, "POST", `${IN}/runs/${id}/end`, { status: "abandoned" });
     const byBob = await giveUp(bob, run.id);
     expect(byBob.status).toBe(403);
     expect(await errorOf(byBob)).toBe("run.not_yours");
@@ -453,35 +435,42 @@ describe("runs", () => {
     // Given up, the task is back as the take found it: written with no state, an idea (ADR-0114).
     expect((await readTask(task.id)).state).toBe("idea");
     // Giving up is the person's own doing, not an agent's: the event names no agent.
-    const ended = restEventsSchema
-      .parse(await (await asPerson(bob, "GET", `${IN}/events?run=${run.id}`)).json())
-      .items.find((event) => event.kind === "run.ended");
+    const ended = (await readAs(restEventsSchema, bob, `${IN}/events?run=${run.id}`)).items.find(
+      (event) => event.kind === "run.ended",
+    );
     expect(ended).toMatchObject({ agent: null, data: { status: "abandoned" } });
     expect(ended?.actor?.login).toBe("Alice");
 
     // An administrator owns every project, and so may give up on anyone's run there: signed in,
     // or through their agent, which is then named on it.
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["carol"],
     });
     const carol = await named.signIn("carol");
-    const carolToken = await tokenFor(named, carol, "Carol's agent");
+    const carolToken = await apiOf(named).tokenOf(carol, "Carol's agent");
     const second = await startRun(aliceToken, task.id);
-    const byAdminToken = await asAgent(carolToken, "POST", `${IN}/runs/${second.id}/end`, {
-      status: "abandoned",
-    });
-    expect(byAdminToken.status).toBe(200);
-    expect(restRunSchema.parse(await byAdminToken.json()).status).toBe("abandoned");
-    const takenOver = restEventsSchema
-      .parse(await (await asPerson(bob, "GET", `${IN}/events?run=${second.id}`)).json())
-      .items.find((event) => event.kind === "run.ended");
+    expect(
+      (
+        await sendAs(
+          restRunSchema,
+          bearer(carolToken),
+          "POST",
+          `${IN}/runs/${second.id}/end`,
+          {
+            status: "abandoned",
+          },
+          200,
+        )
+      ).status,
+    ).toBe("abandoned");
+    const takenOver = (
+      await readAs(restEventsSchema, bob, `${IN}/events?run=${second.id}`)
+    ).items.find((event) => event.kind === "run.ended");
     expect(takenOver).toMatchObject({ agent: "Carol's agent", data: { status: "abandoned" } });
     const third = await startRun(aliceToken, task.id);
-    const byAdmin = await named.request(`${IN}/runs/${third.id}/end`, {
-      method: "POST",
-      headers: { cookie: carol, origin: SIGN_IN_URL, ...JSON_HEADERS },
-      body: JSON.stringify({ status: "abandoned" }),
+    const byAdmin = await apiOf(named).send(carol, "POST", `${IN}/runs/${third.id}/end`, {
+      status: "abandoned",
     });
     expect(byAdmin.status).toBe(200);
     await named.close();
@@ -500,22 +489,13 @@ describe("runs", () => {
       label?: string,
       at = IN,
     ) => {
-      const form = new FormData();
-      if (file !== undefined) {
-        form.set(
-          "file",
-          new File([new Uint8Array(file.bytes ?? bytes)], file.name, { type: file.type ?? "" }),
-          file.name,
-        );
-      }
-      if (label !== undefined) {
-        form.set("label", label);
-      }
-      return h.request(`${at}/runs/${runId}/files`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}` },
-        body: form,
-      });
+      const files = file === undefined ? [] : [{ type: "", bytes, ...file }];
+      return send(
+        bearer(token),
+        "POST",
+        `${at}/runs/${runId}/files`,
+        formOf(label === undefined ? {} : { label }, files),
+      );
     };
 
     // A file is handed in as the parts of a form: the bytes under their hash, the rest on the run.
@@ -542,7 +522,7 @@ describe("runs", () => {
 
     // Read back by the agent and by any person of the project, as it was, shown in place for a
     // kind a browser may show, and never sniffed; and not through another project.
-    const byAgent = await asAgent(aliceToken, "GET", `${IN}/files/${id}`);
+    const byAgent = await get(bearer(aliceToken), `${IN}/files/${id}`);
     expect(byAgent.status).toBe(200);
     expect(await byAgent.text()).toBe(content);
     expect(byAgent.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
@@ -553,13 +533,11 @@ describe("runs", () => {
     expect(byAgent.headers.get("x-content-type-options")).toBe("nosniff");
     expect(byAgent.headers.get("content-security-policy")).toContain("sandbox");
     expect(byAgent.headers.get("cache-control")).toBe("no-store");
-    const byPerson = await h.request(`${IN}/files/${id}`, { headers: { cookie: bob } });
+    const byPerson = await get(bob, `${IN}/files/${id}`);
     expect(byPerson.status).toBe(200);
     expect(await byPerson.text()).toBe(content);
     expect((await h.request(`${IN}/files/${id}`)).status).toBe(401);
-    expect((await asAgent(aliceToken, "GET", `${projectPath("docs")}/files/${id}`)).status).toBe(
-      404,
-    );
+    expect((await get(bearer(aliceToken), `${projectPath("docs")}/files/${id}`)).status).toBe(404);
 
     // A kind a browser might run is handed over as bytes, to be saved; the same bytes handed in
     // again are kept once; a file without a label is called by its name on the board.
@@ -567,7 +545,7 @@ describe("runs", () => {
     expect(page.status).toBe(201);
     const [, html] = restRunSchema.parse(await page.json()).artifacts;
     expect(html?.file).toMatchObject({ contentType: "text/html", sha256 });
-    const asBytes = await asAgent(aliceToken, "GET", `${IN}/files/${html?.id ?? ""}`);
+    const asBytes = await get(bearer(aliceToken), `${IN}/files/${html?.id ?? ""}`);
     expect(asBytes.headers.get("content-type")).toBe("application/octet-stream");
     expect(asBytes.headers.get("content-disposition")).toMatch(
       /^attachment; filename="page\.html"/,
@@ -581,9 +559,7 @@ describe("runs", () => {
       contentType: "application/octet-stream",
       size: 4,
     });
-    const events = restEventsSchema.parse(
-      await (await asPerson(bob, "GET", `${IN}/events?run=${run.id}`)).json(),
-    );
+    const events = await readAs(restEventsSchema, bob, `${IN}/events?run=${run.id}`);
     expect(
       events.items
         .filter((event) => event.kind === "run.handed_in")
@@ -606,7 +582,7 @@ describe("runs", () => {
     });
     expect(huge.status).toBe(413);
     expect(await errorOf(huge)).toBe("request.too_large");
-    const bobToken = await tokenFor(h, bob, "Bob's agent");
+    const bobToken = await tokenOf(bob, "Bob's agent");
     const notYours = await upload(bobToken, run.id, { name: "mine.md" });
     expect(notYours.status).toBe(403);
     expect(await errorOf(notYours)).toBe("run.not_yours");
@@ -618,16 +594,18 @@ describe("runs", () => {
       projectPath("docs"),
     );
     expect(crossed.status).toBe(404);
-    const link = await asAgent(aliceToken, "POST", `${IN}/runs/${run.id}/artifacts`, {
-      url: "https://github.com/acme/app/pull/4",
-    });
-    const linkId = restRunSchema.parse(await link.json()).artifacts.at(-1)?.id ?? "";
-    expect((await asAgent(aliceToken, "GET", `${IN}/files/${linkId}`)).status).toBe(404);
+    const linkId =
+      (
+        await sendAs(restRunSchema, bearer(aliceToken), "POST", `${IN}/runs/${run.id}/artifacts`, {
+          url: "https://github.com/acme/app/pull/4",
+        })
+      ).artifacts.at(-1)?.id ?? "";
+    expect((await get(bearer(aliceToken), `${IN}/files/${linkId}`)).status).toBe(404);
     expect(
-      (await asAgent(aliceToken, "GET", `${IN}/files/0199c4d8-0000-7000-8000-0000000000ff`)).status,
+      (await get(bearer(aliceToken), `${IN}/files/0199c4d8-0000-7000-8000-0000000000ff`)).status,
     ).toBe(404);
-    expect((await asAgent(aliceToken, "GET", `${IN}/files/not-an-id`)).status).toBe(404);
-    const ended = await asAgent(aliceToken, "POST", `${IN}/runs/${run.id}/end`, {
+    expect((await get(bearer(aliceToken), `${IN}/files/not-an-id`)).status).toBe(404);
+    const ended = await send(bearer(aliceToken), "POST", `${IN}/runs/${run.id}/end`, {
       status: "finished",
     });
     expect(ended.status).toBe(200);
@@ -643,25 +621,35 @@ describe("a run open on a task", () => {
     const task = await writeTask(bob, { title: "Index the docs", state: "ready" });
     const first = await startRun(aliceToken, task.id);
     expect(first.lastHeardAt).toBe(first.startedAt);
-    const reported = await asAgent(aliceToken, "POST", `${IN}/runs/${first.id}/reports`, {
-      body: "Half way.",
-    });
-    expect(restRunSchema.parse(await reported.json()).lastHeardAt > first.lastHeardAt).toBe(true);
+    expect(
+      (
+        await sendAs(restRunSchema, bearer(aliceToken), "POST", `${IN}/runs/${first.id}/reports`, {
+          body: "Half way.",
+        })
+      ).lastHeardAt > first.lastHeardAt,
+    ).toBe(true);
     // Another take, as another agent: the first run ends as abandoned, with a word that says so.
-    const again = await asAgent(aliceToken, "POST", `${IN}/runs`, {
-      taskId: task.id,
-      agent: "another",
-    });
-    expect(again.status).toBe(201);
-    const second = restRunSchema.parse(await again.json());
+    const second = await sendAs(
+      restRunSchema,
+      bearer(aliceToken),
+      "POST",
+      `${IN}/runs`,
+      {
+        taskId: task.id,
+        agent: "another",
+      },
+      201,
+    );
     expect(second).toMatchObject({ status: "running", agent: "another" });
     expect(await readRun(first.id)).toMatchObject({
       status: "abandoned",
       summary: "Taken over by another.",
     });
     expect(await readTask(task.id)).toMatchObject({ state: "in_progress", openRuns: 1 });
-    const history = restEventsSchema.parse(
-      await (await asAgent(aliceToken, "GET", `${IN}/events?run=${first.id}`)).json(),
+    const history = await readAs(
+      restEventsSchema,
+      bearer(aliceToken),
+      `${IN}/events?run=${first.id}`,
     );
     expect(history.items.map((event) => [event.kind, event.agent, event.data.agent])).toEqual([
       ["run.started", "Claude Code on the laptop", "Claude Code on the laptop"],
@@ -669,21 +657,23 @@ describe("a run open on a task", () => {
       ["run.taken_over", "another", "Claude Code on the laptop"],
     ]);
     // The first agent learns on its next command that its run is over.
-    const late = await asAgent(aliceToken, "POST", `${IN}/runs/${first.id}/reports`, {
+    const late = await send(bearer(aliceToken), "POST", `${IN}/runs/${first.id}/reports`, {
       body: "Still here?",
     });
     expect(late.status).toBe(409);
     expect(await errorOf(late)).toBe("run.over");
     // A page of the runs: the newest first, and whether there is more.
-    const page = restRunsSchema.parse(
-      await (await asAgent(aliceToken, "GET", `${IN}/runs?task=${task.id}&limit=1`)).json(),
+    const page = await readAs(
+      restRunsSchema,
+      bearer(aliceToken),
+      `${IN}/runs?task=${task.id}&limit=1`,
     );
     expect(page.items.map((run) => run.id)).toEqual([second.id]);
     expect(page.more).toBe(true);
-    const rest = restRunsSchema.parse(
-      await (
-        await asAgent(aliceToken, "GET", `${IN}/runs?task=${task.id}&limit=1&offset=1`)
-      ).json(),
+    const rest = await readAs(
+      restRunsSchema,
+      bearer(aliceToken),
+      `${IN}/runs?task=${task.id}&limit=1&offset=1`,
     );
     expect(rest.items.map((run) => run.id)).toEqual([first.id]);
     expect(rest.more).toBe(false);
@@ -694,7 +684,7 @@ describe("a run that ends without finishing (ADR-0114)", () => {
   it("puts the task up for review when it failed, and back as the take found it when it was given up", async () => {
     const task = await writeTask(bob, { title: "Port the importer", state: "ready" });
     const end = (id: string, body: unknown) =>
-      asAgent(aliceToken, "POST", `${IN}/runs/${id}/end`, body);
+      send(bearer(aliceToken), "POST", `${IN}/runs/${id}/end`, body);
     // The agent could not do it: the task goes up for review, for a person to look at why.
     const failed = await startRun(aliceToken, task.id);
     const ended = await end(failed.id, { status: "failed", summary: "The importer is gone." });
@@ -710,8 +700,10 @@ describe("a run that ends without finishing (ADR-0114)", () => {
     expect((await end(left.id, { status: "abandoned" })).status).toBe(200);
     expect(await readTask(task.id)).toMatchObject({ state: "in_review", openRuns: 0 });
     // The task's history says who moved it each time: the agent, by the name of its run.
-    const history = restEventsSchema.parse(
-      await (await asAgent(aliceToken, "GET", `${IN}/events?task=${task.id}`)).json(),
+    const history = await readAs(
+      restEventsSchema,
+      bearer(aliceToken),
+      `${IN}/events?task=${task.id}`,
     );
     expect(
       history.items
@@ -730,11 +722,10 @@ describe("the move a run's end makes of its task", () => {
   it("names the run, with the first words it ended with where it puts the task up for review", async () => {
     const task = await writeTask(bob, { title: "Draw the importer's page", state: "ready" });
     const end = (id: string, body: unknown) =>
-      asAgent(aliceToken, "POST", `${IN}/runs/${id}/end`, body);
+      send(bearer(aliceToken), "POST", `${IN}/runs/${id}/end`, body);
     const moves = async () =>
-      restEventsSchema
-        .parse(await (await asAgent(aliceToken, "GET", `${IN}/events?task=${task.id}`)).json())
-        .items.filter((event) => event.kind === "task.moved")
+      (await readAs(restEventsSchema, bearer(aliceToken), `${IN}/events?task=${task.id}`)).items
+        .filter((event) => event.kind === "task.moved")
         .map((event) => ({
           to: event.data.to,
           run: event.runId,
@@ -755,11 +746,7 @@ describe("the move a run's end makes of its task", () => {
     const silent = await startRun(aliceToken, task.id);
     expect((await end(silent.id, { status: "finished" })).status).toBe(200);
     // A person's own move names no run and quotes nothing.
-    const byHand = await h.request(`${IN}/tasks/${task.id}`, {
-      method: "PATCH",
-      headers: { cookie: bob, origin: SIGN_IN_URL, ...JSON_HEADERS },
-      body: JSON.stringify({ state: "ready" }),
-    });
+    const byHand = await send(bob, "PATCH", `${IN}/tasks/${task.id}`, { state: "ready" });
     expect(byHand.status, await byHand.clone().text()).toBe(200);
     // Given up from ready: back to ready, the run named, nothing quoted, since nothing went up.
     const dropped = await startRun(aliceToken, task.id);
@@ -797,18 +784,14 @@ describe("the workers of a task taken (ADR-0037)", () => {
     const task = await writeTask(bob, { title: "Write the page" });
     const run = await startRun(aliceToken, task.id);
     const handIn = (on: Harness, url: string) =>
-      on.request(`${IN}/runs/${run.id}/artifacts`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${aliceToken}`, ...JSON_HEADERS },
-        body: JSON.stringify({ url }),
-      });
+      apiOf(on).send(bearer(aliceToken), "POST", `${IN}/runs/${run.id}/artifacts`, { url });
     const REFUSED = {
       code: "request.invalid",
       message: "url: a link is over https; over http, only an address of this console is taken",
     };
     // A console on one machine is served over plain http, and a page of its own is handed in
     // by its address, which is what a take and a written page print.
-    const local = createHarness(testDatabase, {
+    const local = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       origin: "http://127.0.0.1:11199",
     });
@@ -865,30 +848,32 @@ describe("a read that waits for a decision (ADR-0077)", () => {
   it("tells whoever was taken out of the project meanwhile nothing of the answer", async () => {
     await h.project(alice, { key: "vault", name: "The vault", visibility: "private" });
     const VAULT = projectPath("vault");
-    const me = await h.request(REST_ROUTES.me, { headers: { cookie: bob } });
+    const me = await get(bob, REST_ROUTES.me);
     const bobId = ((await me.json()) as { person: { id: string } }).person.id;
-    const listed = await asPerson(alice, "POST", `${VAULT}/members`, {
+    const listed = await send(alice, "POST", `${VAULT}/members`, {
       personId: bobId,
       role: "member",
     });
     expect(listed.status, await listed.clone().text()).toBe(201);
-    const bobToken = await tokenFor(h, bob, "Claude Code on the desktop");
-    const asked = await asPerson(alice, "POST", `${VAULT}/decisions`, {
-      question: "Open the vault?",
-      options: [{ label: "Yes" }, { label: "No" }],
-    });
-    expect(asked.status, await asked.clone().text()).toBe(201);
-    const decision = restDecisionSchema.parse(await asked.json());
+    const bobToken = await tokenOf(bob, "Claude Code on the desktop");
+    const decision = await sendAs(
+      restDecisionSchema,
+      alice,
+      "POST",
+      `${VAULT}/decisions`,
+      {
+        question: "Open the vault?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      },
+      201,
+    );
 
     // Bob's agent waits; bob is taken out of the private project, then the answer is given.
-    const pending = asAgent(bobToken, "GET", `${VAULT}/decisions/${decision.id}?wait=30`);
+    const pending = get(bearer(bobToken), `${VAULT}/decisions/${decision.id}?wait=30`);
     await new Promise((resolve) => setTimeout(resolve, 100));
-    const removed = await h.request(`${VAULT}/members/${bobId}`, {
-      method: "DELETE",
-      headers: { cookie: alice, origin: SIGN_IN_URL },
-    });
+    const removed = await send(alice, "DELETE", `${VAULT}/members/${bobId}`);
     expect(removed.status).toBe(204);
-    const answered = await asPerson(alice, "POST", `${VAULT}/decisions/${decision.id}/answer`, {
+    const answered = await send(alice, "POST", `${VAULT}/decisions/${decision.id}/answer`, {
       option: "1",
       note: "Only for the auditors.",
     });
@@ -900,7 +885,7 @@ describe("a read that waits for a decision (ADR-0077)", () => {
 
   it("tells whoever stopped being an administrator meanwhile nothing of the answer, at the decision's own address", async () => {
     // A console of its own that names alice its administrator, held as this file's console is.
-    const on = createHarness(testDatabase, {
+    const on = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       live: true,
       feed: { heartbeatMs: 200, pollMs: 60_000 },
@@ -910,29 +895,26 @@ describe("a read that waits for a decision (ADR-0077)", () => {
     try {
       const admin = await on.signIn("alice");
       const member = await on.signIn("bob");
-      const send = (cookie: string, method: "POST" | "PATCH", path: string, body: unknown) =>
-        on.request(path, {
-          method,
-          headers: { cookie, origin: SIGN_IN_URL, ...JSON_HEADERS },
-          body: JSON.stringify(body),
-        });
+      const { get, send, sendAs, idOf, tokenOf } = apiOf(on);
       await on.project(admin, { key: "safe", name: "The safe", visibility: "private" });
       const SAFE = projectPath("safe");
-      const me = await on.request(REST_ROUTES.me, { headers: { cookie: member } });
-      const bobId = ((await me.json()) as { person: { id: string } }).person.id;
+      const bobId = await idOf(member);
       const made = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, { role: "admin" });
       expect(made.status, await made.clone().text()).toBe(200);
-      const bobToken = await tokenFor(on, member, "Claude Code on the server");
-      const asked = await send(admin, "POST", `${SAFE}/decisions`, {
-        question: "Open the safe?",
-        options: [{ label: "Yes" }, { label: "No" }],
-      });
-      expect(asked.status, await asked.clone().text()).toBe(201);
-      const decision = restDecisionSchema.parse(await asked.json());
+      const bobToken = await tokenOf(member, "Claude Code on the server");
+      const decision = await sendAs(
+        restDecisionSchema,
+        admin,
+        "POST",
+        `${SAFE}/decisions`,
+        {
+          question: "Open the safe?",
+          options: [{ label: "Yes" }, { label: "No" }],
+        },
+        201,
+      );
       // An administrator sees every project, the safe too, until he is one no longer.
-      const pending = on.request(`${REST_ROUTES.decisions}/${decision.id}?wait=30`, {
-        headers: { authorization: `Bearer ${bobToken}` },
-      });
+      const pending = get(bearer(bobToken), `${REST_ROUTES.decisions}/${decision.id}?wait=30`);
       await new Promise((resolve) => setTimeout(resolve, 100));
       const unmade = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, {
         role: "member",

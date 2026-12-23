@@ -7,14 +7,14 @@ import {
   restErrorSchema,
 } from "@skillcdn/console/api";
 import pino from "pino";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { pictureSizeOf } from "./picture-size.js";
 import type { BlobStore } from "./ports/blob-store.js";
 import { Previews } from "./previews/previews.js";
+import { apiOf, boardOf, formOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, PREVIEW_THREAD, SIGN_IN_URL } from "./testing/harness.js";
+import { PREVIEW_THREAD } from "./testing/harness.js";
 import { pngChunk, tinyGif } from "./testing/picture-bytes.js";
 import { jpegOf, pngHeader, pngOf, pngOfChunks, quarters } from "./testing/picture-pixels.js";
 
@@ -22,14 +22,11 @@ import { jpegOf, pngHeader, pngOf, pngOfChunks, quarters } from "./testing/pictu
 // file, answered under its own kind with the policies of every file, after the address has found
 // the file and decided the asker may read it; where none is drawn, the file itself, said so.
 
-let testDatabase: TestDatabase;
-let h: Harness;
-let previews: Previews;
 const read = { blobs: 0 };
+const previews = new Previews({ worker: PREVIEW_THREAD, logger: pino({ level: "silent" }) });
 
-beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  const kept = createPgBlobStore(testDatabase.database);
+const h = boardOf(process.env.TEST_DATABASE_URL, ({ database }) => {
+  const kept = createPgBlobStore(database);
   // The store, counted: a request refused reads nothing of it.
   const blobs: BlobStore = {
     put: (...args) => kept.put(...args),
@@ -39,49 +36,35 @@ beforeAll(async () => {
       return kept.get(...args);
     },
   };
-  previews = new Previews({ worker: PREVIEW_THREAD, logger: pino({ level: "silent" }) });
-  h = createHarness(testDatabase, {
+  return {
     providers: [createFixtureProvider()],
     listed: ["alice", "bob", "carol"],
     admins: ["alice"],
     blobs,
     previews,
-  });
+  };
 });
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
-});
+const { get, sendAs } = apiOf(h);
 
 beforeEach(() => {
   read.blobs = 0;
   vi.restoreAllMocks();
 });
 
-const get = (cookie: string | undefined, path: string) =>
-  h.request(path, { headers: cookie === undefined ? {} : { cookie } });
-
 async function raise(
   cookie: string,
   project: string,
   files: readonly { name: string; type: string; bytes: Uint8Array }[],
 ): Promise<RestDecision> {
-  const form = new FormData();
-  form.set(
-    "decision",
-    JSON.stringify({ question: "Which?", options: [{ label: "This" }, { label: "That" }] }),
+  const decision = { question: "Which?", options: [{ label: "This" }, { label: "That" }] };
+  return await sendAs(
+    restDecisionSchema,
+    cookie,
+    "POST",
+    projectPath(project, "decisions"),
+    formOf({ decision }, files),
+    201,
   );
-  for (const file of files) {
-    form.append("file", new File([file.bytes], file.name, { type: file.type }), file.name);
-  }
-  const response = await h.request(projectPath(project, "decisions"), {
-    method: "POST",
-    headers: { cookie, origin: SIGN_IN_URL },
-    body: form,
-  });
-  expect(response.status, await response.clone().text()).toBe(201);
-  return restDecisionSchema.parse(await response.json());
 }
 
 const fileOf = (decision: RestDecision, name: string): string =>
@@ -216,7 +199,7 @@ describe("a picture's preview, asked of a file's address", () => {
   it("asked by nobody, or by a person the file is closed to, does no work: nothing read, nothing drawn", async () => {
     const asked = vi.spyOn(previews, "of");
     const at = `${decisionFilePath(decision.id, fileOf(decision, "photo.jpg"))}?preview=2048`;
-    expect([401, 404]).toContain((await get(undefined, at)).status);
+    expect([401, 404]).toContain((await get({}, at)).status);
     const carol = await h.signIn("carol");
     expect((await get(carol, at)).status).toBe(404);
     expect(

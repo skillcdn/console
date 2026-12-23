@@ -3,18 +3,16 @@ import {
   projectPath,
   REST_ROUTES,
   type RestChanges,
-  restAgentSchema,
   restAgentsSchema,
   restChangesSchema,
   restEventsSchema,
-  restMeSchema,
   restPersonSchema,
   restTaskSchema,
   restTasksSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { desc, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, drizzleOf } from "./db/client.js";
 import {
   accountsWatchedBy,
@@ -24,15 +22,13 @@ import {
 } from "./db/queries/changes.js";
 import { latestEventId, recordEvent } from "./db/queries/events.js";
 import { projects, tasks } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { apiOf, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { createHarness, type Harness } from "./testing/harness.js";
 
 // The names of what changed, as a window hears them while it is looked at (ADR-0316): what is
 // told, to whom, and when the telling ends.
 
-let testDatabase: TestDatabase;
-let h: Harness;
 let alice: string;
 let bob: string;
 let bobId: string;
@@ -52,25 +48,16 @@ const OPTIONS = {
   live: true,
 };
 
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  ...OPTIONS,
+  feed: { gatherMs: 20, restMs: 50, heartbeatMs: 150, pollMs: 60_000 },
+});
+const { get, send, readAs, sendAs, idOf, tokenOf, makeAgent } = apiOf(h);
+/** A write that is taken: one that is refused changes nothing, and nothing would be told of it. */
 const done = async (answer: Promise<Response>) => {
   const response = await answer;
   expect(response.ok, await response.clone().text()).toBe(true);
   return response;
-};
-const meOf = async (cookie: string) => {
-  const { person } = restMeSchema.parse(
-    await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json(),
-  );
-  if (person === null) {
-    throw new Error("the cookie carries nobody's session");
-  }
-  return person;
 };
 const writeTask = (path: string, title: string) =>
   done(send(alice, "POST", `${path}/tasks`, { title }));
@@ -145,7 +132,7 @@ function windowOf(response: Response) {
 }
 
 /** Opens a stream and waits for its greeting. */
-async function open(headers: Record<string, string>, away?: number, harness = h) {
+async function open(headers: Record<string, string>, away?: number, harness: Harness = h) {
   const query = away === undefined ? "" : `?away=${away}`;
   const response = await harness.request(`${REST_ROUTES.changes}${query}`, { headers });
   expect(response.status).toBe(200);
@@ -158,7 +145,7 @@ async function open(headers: Record<string, string>, away?: number, harness = h)
 }
 
 /** A stream that heard whatever the tests before did, and has it behind it. */
-async function openQuiet(headers: Record<string, string>, harness = h) {
+async function openQuiet(headers: Record<string, string>, harness: Harness = h) {
   const window = await open(headers, undefined, harness);
   await window.beats();
   window.told.length = 0;
@@ -166,21 +153,11 @@ async function openQuiet(headers: Record<string, string>, harness = h) {
 }
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    ...OPTIONS,
-    feed: { gatherMs: 20, restMs: 50, heartbeatMs: 150, pollMs: 60_000 },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
-  bobId = (await meOf(bob)).id;
+  bobId = await idOf(bob);
   await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
   await h.project(alice, { key: "vault", name: "The vault", visibility: "private" });
-});
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
 });
 
 describe("the names of what changed", () => {
@@ -214,11 +191,11 @@ describe("the names of what changed", () => {
   });
 
   it("are not looked for one by one where a window was away for more than so many changes", async () => {
-    const [task] = await drizzleOf(testDatabase.database).select().from(tasks).limit(1);
+    const [task] = await drizzleOf(h.database).select().from(tasks).limit(1);
     const workspaceId = task?.workspaceId ?? "";
-    const through = await latestEventId(testDatabase.database, workspaceId);
+    const through = await latestEventId(h.database, workspaceId);
     const since = (within: number, from: Date) =>
-      listChangesSince(testDatabase.database, workspaceId, from, through, within);
+      listChangesSince(h.database, workspaceId, from, through, within);
     const whole = await since(1_000, new Date(0));
     expect(whole).toMatchObject({ far: false });
     expect(whole.items.length).toBeGreaterThan(3);
@@ -230,8 +207,7 @@ describe("the names of what changed", () => {
   it("say what is a member's own to that member alone", async () => {
     const bobs = await open({ cookie: bob });
     const carols = await openQuiet({ cookie: await h.signIn("carol") });
-    const made = await done(send(bob, "POST", REST_ROUTES.tokens, { name: "a watcher" }));
-    restTokenCreatedSchema.parse(await made.json());
+    await tokenOf(bob, "a watcher");
     await bobs.hears("tokens");
     // A decision that waits for Bob.
     await done(
@@ -251,21 +227,13 @@ describe("the names of what changed", () => {
   it("tell of an agent account whoever supervises it, and of a plugin nobody where there is none", async () => {
     const window = await open({ cookie: alice });
     const bobs = await open({ cookie: bob });
-    const made = await done(
-      send(alice, "POST", REST_ROUTES.agents, {
-        host: "gh",
-        login: "dana",
-        handle: "mira",
-        name: "Mira",
-      }),
-    );
-    expect(restAgentSchema.parse(await made.json()).person.handle).toBe("mira");
+    await makeAgent(alice, { login: "dana", handle: "mira", name: "Mira" });
     await window.hears("agents", "people");
     await done(
       send(alice, "POST", agentPath("mira", "signals"), { kind: "tell", text: "Good morning" }),
     );
     await window.hears("agent:mira");
-    await drizzleOf(testDatabase.database).transaction((tx) => tellPlugin(tx, "hello"));
+    await drizzleOf(h.database).transaction((tx) => tellPlugin(tx, "hello"));
     await window.hears("plugin:hello");
     await bobs.beats();
     expect(bobs.names()).not.toContain("agent:mira");
@@ -275,7 +243,7 @@ describe("the names of what changed", () => {
   });
 
   it("are gathered: a hundred changes at once are told in a few messages", async () => {
-    const slower = createHarness(testDatabase, {
+    const slower = createHarness(h.testDatabase, {
       ...OPTIONS,
       feed: { gatherMs: 200, restMs: 1_000, heartbeatMs: 25_000, pollMs: 60_000 },
     });
@@ -298,7 +266,7 @@ describe("the names of what changed", () => {
 
   it("wait for a change numbered before another and committed after it (ADR-0125)", async () => {
     await writeTask(VAULT, "Slow to commit");
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     const [task] = await handle.select().from(tasks).where(eq(tasks.title, "Slow to commit"));
     if (task === undefined) {
       throw new Error("the task is not there");
@@ -343,14 +311,14 @@ describe("the names of what changed", () => {
   it("refuses to say where the feed stands in a process that never saw it settle, so that no page begins from nothing (ADR-0125)", async () => {
     // Another process of the deployment: a pool of its own, which has read no feed yet.
     const database = createDatabase({
-      connectionString: testDatabase.connectionString,
+      connectionString: h.testDatabase.connectionString,
       maxConnections: 4,
     });
     const other = createHarness(
-      { ...testDatabase, database },
+      { ...h.testDatabase, database },
       { providers: [createFixtureProvider()] },
     );
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     const [task] = await handle.select().from(tasks).where(eq(tasks.title, "Slow to commit"));
     if (task === undefined) {
       throw new Error("the task is not there");
@@ -430,30 +398,28 @@ describe("whom a name is told", () => {
     const members = await Promise.all(
       ["alice", "bob", "carol", "dana"].map(async (login) => {
         const cookie = await h.signIn(login);
-        return { cookie, id: (await meOf(cookie)).id };
+        return { cookie, id: await idOf(cookie) };
       }),
     );
     const ids = members.map((member) => member.id);
-    const [web, vault] = await drizzleOf(testDatabase.database)
+    const [web, vault] = await drizzleOf(h.database)
       .select()
       .from(projects)
       .orderBy(desc(projects.key));
     const mira = members[3]?.id ?? "";
-    const seen = await projectsSeenBy(testDatabase.database, ids, [web?.id ?? "", vault?.id ?? ""]);
-    const watched = await accountsWatchedBy(testDatabase.database, ids, [mira]);
+    const seen = await projectsSeenBy(h.database, ids, [web?.id ?? "", vault?.id ?? ""]);
+    const watched = await accountsWatchedBy(h.database, ids, [mira]);
     for (const { cookie, id } of members) {
       const answered: string[] = [];
       for (const key of ["vault", "web"]) {
-        if ((await h.request(projectPath(key), { headers: { cookie } })).ok) {
+        if ((await get(cookie, projectPath(key))).ok) {
           answered.push(key);
         }
       }
       expect(seen.flatMap((one) => (one.personId === id ? [one.key] : [])).sort()).toEqual(
         answered,
       );
-      const agents = restAgentsSchema.parse(
-        await (await h.request(REST_ROUTES.agents, { headers: { cookie } })).json(),
-      ).items;
+      const agents = (await readAs(restAgentsSchema, cookie, REST_ROUTES.agents)).items;
       const supervises = agents.some((one) => one.person.id === mira && one.supervised);
       expect(watched.some((one) => one.personId === id)).toBe(supervises || id === mira);
     }
@@ -517,14 +483,12 @@ describe("whom a name is told", () => {
 });
 
 describe("a project read by its number (ADR-0317)", () => {
-  const read = async (path: string) =>
-    await (await done(h.request(path, { headers: { cookie: bob } }))).json();
-  const tasksOf = async (query: string) =>
-    restTasksSchema.parse(await read(`${WEB}/tasks?${query}`));
-  const eventsAfter = async (after: number, query = "") =>
-    restEventsSchema.parse(await read(`${WEB}/events?after=${after}&tasks=true${query}`));
-  const make = async (title: string) =>
-    restTaskSchema.parse(await (await writeTask(WEB, title)).json());
+  const read = async (path: string) => await (await done(get(bob, path))).json();
+  const tasksOf = (query: string) => readAs(restTasksSchema, bob, `${WEB}/tasks?${query}`);
+  const eventsAfter = (after: number, query = "") =>
+    readAs(restEventsSchema, bob, `${WEB}/events?after=${after}&tasks=true${query}`);
+  const make = (title: string) =>
+    sendAs(restTaskSchema, alice, "POST", `${WEB}/tasks`, { title }, 201);
 
   it("answers the tasks its events are about as they are now, those put away among them, and no other", async () => {
     const titled = await make("To be titled");
@@ -601,9 +565,9 @@ describe("the stream of names ends", () => {
   });
 
   it("with the token it was opened with, taken back", async () => {
-    const made = restTokenCreatedSchema.parse(
-      await (await done(send(bob, "POST", REST_ROUTES.tokens, { name: "a console" }))).json(),
-    );
+    const made = await sendAs(restTokenCreatedSchema, bob, "POST", REST_ROUTES.tokens, {
+      name: "a console",
+    });
     const window = await open({ authorization: `Bearer ${made.secret}` });
     await done(send(bob, "DELETE", `${REST_ROUTES.tokens}/${made.token.id}`));
     await window.ends();
@@ -612,12 +576,12 @@ describe("the stream of names ends", () => {
 
   it("with the member, taken out of the workspace", async () => {
     const carol = await h.signIn("carol");
-    const { id } = await meOf(carol);
+    const id = await idOf(carol);
     const window = await open({ cookie: carol });
-    const out = await done(
-      send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, { status: "deactivated" }),
-    );
-    expect(restPersonSchema.parse(await out.json()).status).toBe("deactivated");
+    const out = await sendAs(restPersonSchema, alice, "PATCH", `${REST_ROUTES.people}/${id}`, {
+      status: "deactivated",
+    });
+    expect(out.status).toBe("deactivated");
     await window.ends();
     expect(window.told.at(-1)?.event).toBe("end");
   });

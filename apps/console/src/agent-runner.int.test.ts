@@ -1,7 +1,5 @@
 import {
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   MAX_RUNNER_LASTING,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
@@ -11,8 +9,6 @@ import {
   REST_ROUTES,
   restAgentSchema,
   restAgentsSchema,
-  restClaimSchema,
-  restConnectionSchema,
   restErrorSchema,
   restEventsSchema,
   restRunnerHeartbeatInputSchema,
@@ -24,7 +20,7 @@ import {
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { noteUnheardRunners, recordHeartbeat, sendSignal } from "./db/queries/agent-runners.js";
 import { putMessengerAccount, removeMessengerAccount } from "./db/queries/messenger-accounts.js";
@@ -32,12 +28,21 @@ import { findPerson } from "./db/queries/people.js";
 import { purgeInstall } from "./db/queries/plugins.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { agentRunners, people, pluginInstalls } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { RUNNER_UNHEARD_MS, RunnerWatch } from "./jobs/runner-watch.js";
 import { keptBytesOf } from "./picture-bytes.js";
 import { Plugins } from "./plugins/registry.js";
+import {
+  apiOf,
+  bearer,
+  boardOf,
+  errorOf,
+  formOf,
+  fromPages,
+  JSON_HEADERS,
+  tail,
+} from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { SIGN_IN_URL } from "./testing/harness.js";
 import { jpegFromACamera, PLANTED, readAsText, tinyGif, tinyPng } from "./testing/picture-bytes.js";
 
 // What passes between the console and an agent account's runner (ADR-0085, docs/specs/runner.md):
@@ -45,26 +50,32 @@ import { jpegFromACamera, PLANTED, readAsText, tinyGif, tinyPng } from "./testin
 // numbered per account; the stream its runner receives them on; and the note of a runner not
 // heard from. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+/** The plugins the console has the packages of, by key: of plugins that are rows alone here. */
+let loaded: string[] = ["messenger", "other"];
+
+const h = boardOf(process.env.TEST_DATABASE_URL, ({ database }) => ({
+  plugins: Object.assign(
+    Plugins.none(
+      database,
+      () => ensureWorkspace(database, { name: "Acme", now: new Date() }),
+      { now: () => new Date() },
+      pino({ level: "silent" }),
+    ),
+    { loaded: () => loaded },
+  ),
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  live: true,
+  feed: { heartbeatMs: 300, pollMs: 60_000 },
+}));
+const { get, send, readAs, sendAs, commandOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let mira: string;
 /** The secret of Mira's command, signed in as the account itself: her runner's one credential. */
 let command: string;
-
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
 
 const RUNNER = agentPath("me", "runner");
 const SIGNALS = agentPath("mira", "signals");
@@ -95,16 +106,13 @@ const beat = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const heartbeat = async (over: Record<string, unknown> = {}) =>
-  restRunnerHeartbeatSchema.parse(
-    await (await send(bearer(command), "PUT", RUNNER, beat(over))).json(),
-  );
+  await sendAs(restRunnerHeartbeatSchema, bearer(command), "PUT", RUNNER, beat(over));
 const signal = async (headers: Record<string, string>, body: unknown) =>
-  restSignalSchema.parse(await (await send(headers, "POST", SIGNALS, body)).json());
+  await sendAs(restSignalSchema, headers, "POST", SIGNALS, body);
 /** How the workspace's feed tells of the agent's states, oldest first: who said so, and what. */
 const stateEvents = async () =>
-  restEventsSchema
-    .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-    .items.filter((event) => event.kind === "agent.state_changed")
+  (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items
+    .filter((event) => event.kind === "agent.state_changed")
     .map((event) => ({
       by: event.actor?.login ?? null,
       state: event.data.state,
@@ -112,64 +120,7 @@ const stateEvents = async () =>
       detail: event.data.detail,
     }));
 const agentOf = async (headers: Record<string, string>) =>
-  restAgentSchema.parse(await (await get(headers, agentPath("mira"))).json());
-
-/** A command signed in as whoever the cookie carries: the secret of its session. */
-async function commandOf(cookie: string): Promise<string> {
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(cookie), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  if (claim.status !== "signed_in") {
-    throw new Error("the command was not signed in");
-  }
-  return claim.secret;
-}
-
-/** Reads an SSE stream a chunk at a time and hands back what it has seen so far. */
-function tail(response: Response) {
-  const reader = response.body?.getReader();
-  if (reader === undefined) {
-    throw new Error("no body to read");
-  }
-  const decoder = new TextDecoder();
-  let text = "";
-  let ended = false;
-  return {
-    /** Waits until the stream has carried `predicate` true, or it ended, or the deadline passes. */
-    async until(predicate: (text: string) => boolean, timeoutMs = 5000): Promise<string> {
-      const deadline = Date.now() + timeoutMs;
-      while (!predicate(text) && !ended) {
-        if (Date.now() > deadline) {
-          throw new Error(`the stream did not carry what was waited for:\n${text}`);
-        }
-        const { done, value, timedOut } = await Promise.race([
-          reader.read().then((read) => ({ ...read, timedOut: false })),
-          new Promise<{ done: true; value: undefined; timedOut: true }>((resolve) =>
-            setTimeout(
-              () => resolve({ done: true, value: undefined, timedOut: true }),
-              deadline - Date.now(),
-            ),
-          ),
-        ]);
-        if (value !== undefined) {
-          text += decoder.decode(value, { stream: true });
-        } else if (done) {
-          ended = !timedOut;
-          break;
-        }
-      }
-      return text;
-    },
-    cancel: () => reader.cancel(),
-    /** Whether the server ended the stream, as against the deadline passing. */
-    get ended() {
-      return ended;
-    },
-  };
-}
+  await readAs(restAgentSchema, headers, agentPath("mira"));
 
 /** The signals a stream carried, parsed, each with the id it was sent under. */
 const signalsOf = (text: string) =>
@@ -182,30 +133,12 @@ const signalsOf = (text: string) =>
       signal: restSignalSchema.parse(JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "")),
     }));
 
-/** The plugins the console has the packages of, by key: of plugins that are rows alone here. */
-let loaded: string[] = ["messenger", "other"];
-
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  const plugins = Plugins.none(
-    testDatabase.database,
-    () => ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() }),
-    { now: () => new Date() },
-    pino({ level: "silent" }),
-  );
-  h = createHarness(testDatabase, {
-    plugins: Object.assign(plugins, { loaded: () => loaded }),
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-    live: true,
-    feed: { heartbeatMs: 300, pollMs: 60_000 },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   await h.project(alice, { key: "ops", name: "Operations", visibility: "private" });
   // Alice makes the account, and is whom it reports to: its supervisor. Bob sees it and is none.
-  await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+  await send(alice, "POST", REST_ROUTES.agents, {
     host: "gh",
     login: "carol",
     handle: "mira",
@@ -215,11 +148,6 @@ beforeAll(async () => {
   command = await commandOf(mira);
 });
 
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
-});
-
 describe("an agent account's runner (ADR-0085)", () => {
   it("says how its agent stands with a heartbeat, on the account's command and nothing else", async () => {
     // Before any runner said anything, the console says nothing of how the agent stands.
@@ -227,9 +155,9 @@ describe("an agent account's runner (ADR-0085)", () => {
 
     // The record begins with the console's first message to the account, written with it
     // (ADR-0181), which waits: the runner is answered that one signal is there, and none taken.
-    const first = await send(bearer(command), "PUT", RUNNER, beat());
-    expect(first.status).toBe(200);
-    expect(restRunnerHeartbeatSchema.parse(await first.json())).toEqual({
+    expect(
+      await sendAs(restRunnerHeartbeatSchema, bearer(command), "PUT", RUNNER, beat(), 200),
+    ).toEqual({
       latest: 1,
       delivered: 0,
       settings: { model: null, effort: null },
@@ -245,11 +173,12 @@ describe("an agent account's runner (ADR-0085)", () => {
     ]);
 
     // Neither the account's browser nor a token it made is its runner; a person has none.
-    const browser = await send(fromPages(mira), "PUT", RUNNER, beat());
+    const browser = await send(mira, "PUT", RUNNER, beat());
     expect(browser.status).toBe(403);
     expect(await errorOf(browser)).toBe("agent.own_command");
-    const made = await send(fromPages(mira), "POST", REST_ROUTES.tokens, { name: "a helper" });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
+    const token = (
+      await sendAs(restTokenCreatedSchema, mira, "POST", REST_ROUTES.tokens, { name: "a helper" })
+    ).secret;
     const helper = await send(bearer(token), "PUT", RUNNER, beat());
     expect(helper.status).toBe(403);
     expect(await errorOf(helper)).toBe("agent.own_command");
@@ -279,9 +208,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect(beside.supervised).toBe(false);
     expect(beside.state?.state).toBe("running");
     expect(beside.runner).toBeNull();
-    const listed = restAgentsSchema.parse(
-      await (await get({ cookie: bob }, REST_ROUTES.agents)).json(),
-    );
+    const listed = await readAs(restAgentsSchema, bob, REST_ROUTES.agents);
     expect(
       listed.items.map((item) => [item.person.handle, item.state?.state, item.runner]),
     ).toEqual([["mira", "running", null]]);
@@ -450,9 +377,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     await heartbeat({ reason: "resumed", load: { at, account, machine } });
     // Alice administers: the account's share, and the room of the machine it is on.
     expect((await agentOf({ cookie: alice })).runner?.load).toEqual({ at, account, machine });
-    const listed = restAgentsSchema.parse(
-      await (await get({ cookie: alice }, REST_ROUTES.agents)).json(),
-    );
+    const listed = await readAs(restAgentsSchema, alice, REST_ROUTES.agents);
     expect(listed.items.find((one) => one.person.handle === "mira")?.runner?.load).toEqual({
       at,
       account,
@@ -464,7 +389,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect((await agentOf({ cookie: bob })).runner).toBeNull();
     // A supervisor who administers nothing reads the account's share alone, by itself and in
     // the list: a machine holds other accounts' work too.
-    const db = drizzleOf(testDatabase.database);
+    const db = drizzleOf(h.database);
     const row = async (login: string) =>
       (
         await db
@@ -480,9 +405,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     await reportsTo(bobId);
     try {
       expect((await agentOf({ cookie: bob })).runner?.load).toEqual({ at, account });
-      const bobs = restAgentsSchema.parse(
-        await (await get({ cookie: bob }, REST_ROUTES.agents)).json(),
-      );
+      const bobs = await readAs(restAgentsSchema, bob, REST_ROUTES.agents);
       expect(bobs.items.find((one) => one.person.handle === "mira")?.runner?.load).toEqual({
         at,
         account,
@@ -558,9 +481,8 @@ describe("an agent account's runner (ADR-0085)", () => {
   it("keeps when the product's sign-in ends, as the runner last said, and tells the feed once when the end is close (ADR-0261)", async () => {
     const ahead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
     const signInEvents = async () =>
-      restEventsSchema
-        .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-        .items.filter((event) => event.kind === "agent.sign_in_ending")
+      (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items
+        .filter((event) => event.kind === "agent.sign_in_ending")
         .map((event) => ({
           own: event.actor !== null && event.actor.login === event.data.login,
           handle: event.data.handle,
@@ -634,9 +556,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect((await agentOf({ cookie: bob })).usage).toEqual(windows);
     expect((await agentOf({ cookie: bob })).runner).toBeNull();
     expect((await agentOf(bearer(command))).usage).toEqual(windows);
-    const listed = restAgentsSchema.parse(
-      await (await get({ cookie: bob }, REST_ROUTES.agents)).json(),
-    );
+    const listed = await readAs(restAgentsSchema, bob, REST_ROUTES.agents);
     expect(listed.items[0]?.usage).toEqual(windows);
     // A product says a window at a time: the one named takes the place of the one kept under
     // its name, and the other stands while its reset is still to come.
@@ -770,13 +690,20 @@ describe("an agent account's runner (ADR-0085)", () => {
   });
 
   it("numbers the signals a supervisor sends, with who sent them, and keeps them off the board's feed", async () => {
-    const told = await send(fromPages(alice), "POST", SIGNALS, {
-      kind: "tell",
-      text: "  Hold the release until the migration is checked.  ",
-    });
-    expect(told.status).toBe(201);
     // The next number of the record, after the console's first message.
-    expect(restSignalSchema.parse(await told.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restSignalSchema,
+        alice,
+        "POST",
+        SIGNALS,
+        {
+          kind: "tell",
+          text: "  Hold the release until the migration is checked.  ",
+        },
+        201,
+      ),
+    ).toMatchObject({
       number: 2,
       kind: "tell",
       by: { login: "Alice" },
@@ -789,8 +716,11 @@ describe("an agent account's runner (ADR-0085)", () => {
       attachments: [],
     });
     // Through an agent of the supervisor's own, which the signal names (ADR-0021, ADR-0056).
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.tokens, { name: "Claude Code" });
-    const alicesAgent = restTokenCreatedSchema.parse(await made.json()).secret;
+    const alicesAgent = (
+      await sendAs(restTokenCreatedSchema, alice, "POST", REST_ROUTES.tokens, {
+        name: "Claude Code",
+      })
+    ).secret;
     expect(await signal(bearer(alicesAgent), { kind: "wake" })).toMatchObject({
       number: 3,
       kind: "wake",
@@ -805,13 +735,13 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect((await agentOf({ cookie: alice })).runner).toMatchObject({ delivered: 2, latest: 3 });
 
     // Only a supervisor sends one; from a browser, from the console's own pages.
-    const beside = await send(fromPages(bob), "POST", SIGNALS, { kind: "tell", text: "Hello" });
+    const beside = await send(bob, "POST", SIGNALS, { kind: "tell", text: "Hello" });
     expect(beside.status).toBe(403);
     expect(await errorOf(beside)).toBe("auth.forbidden");
     const elsewhere = await send({ cookie: alice }, "POST", SIGNALS, { kind: "wake" });
     expect(elsewhere.status).toBe(403);
     expect(await errorOf(elsewhere)).toBe("auth.forbidden_origin");
-    const nobody = await send(fromPages(alice), "POST", agentPath("nobody", "signals"), {
+    const nobody = await send(alice, "POST", agentPath("nobody", "signals"), {
       kind: "wake",
     });
     expect(nobody.status).toBe(404);
@@ -831,13 +761,13 @@ describe("an agent account's runner (ADR-0085)", () => {
       { kind: "set", set: { model: "--dangerously" } },
       { text: "No kind" },
     ]) {
-      const response = await send(fromPages(alice), "POST", SIGNALS, body);
+      const response = await send(alice, "POST", SIGNALS, body);
       expect(response.status, JSON.stringify(body).slice(0, 60)).toBe(400);
       expect(await errorOf(response)).toBe("request.invalid");
     }
 
     // The record, the newest first, for its supervisors and for the account itself.
-    const record = restSignalsSchema.parse(await (await get({ cookie: alice }, SIGNALS)).json());
+    const record = await readAs(restSignalsSchema, alice, SIGNALS);
     expect(record.items.map((item) => [item.number, item.kind, item.source, item.key])).toEqual([
       [3, "wake", "person", null],
       [2, "tell", "person", null],
@@ -847,14 +777,10 @@ describe("an agent account's runner (ADR-0085)", () => {
     // With how far the record is delivered, as the runner last said: the tell, not the wake
     // after it.
     expect(record.delivered).toBe(2);
-    const page = restSignalsSchema.parse(
-      await (await get({ cookie: alice }, `${SIGNALS}?limit=1`)).json(),
-    );
+    const page = await readAs(restSignalsSchema, alice, `${SIGNALS}?limit=1`);
     expect(page.items.map((item) => item.number)).toEqual([3]);
     expect(page.more).toBe(true);
-    const before = restSignalsSchema.parse(
-      await (await get({ cookie: alice }, `${SIGNALS}?before=3`)).json(),
-    );
+    const before = await readAs(restSignalsSchema, alice, `${SIGNALS}?before=3`);
     expect(before.items.map((item) => item.number)).toEqual([2, 1]);
     for (const query of [
       "limit=0",
@@ -864,18 +790,18 @@ describe("an agent account's runner (ADR-0085)", () => {
       "before=1.5",
       "before=3000000000",
     ]) {
-      expect((await get({ cookie: alice }, `${SIGNALS}?${query}`)).status, query).toBe(400);
+      expect((await get(alice, `${SIGNALS}?${query}`)).status, query).toBe(400);
     }
-    expect((await get({ cookie: bob }, SIGNALS)).status).toBe(403);
+    expect((await get(bob, SIGNALS)).status).toBe(403);
     for (const headers of [bearer(command), { cookie: mira }]) {
-      const mine = restSignalsSchema.parse(await (await get(headers, OWN_SIGNALS)).json());
+      const mine = await readAs(restSignalsSchema, headers, OWN_SIGNALS);
       expect(mine.items.map((item) => item.number)).toEqual([3, 2, 1]);
       expect(mine.delivered).toBe(2);
     }
-    expect((await get({ cookie: bob }, OWN_SIGNALS)).status).toBe(404);
+    expect((await get(bob, OWN_SIGNALS)).status).toBe(404);
 
     // A signal is the account's, not the board's: the feed carries none of it.
-    const events = await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).text();
+    const events = await (await get(alice, `${REST_ROUTES.events}?after=0`)).text();
     expect(events).not.toContain("Hold the release");
   });
 
@@ -916,7 +842,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     });
     // What the product does not offer is refused, and changes nothing.
     for (const set of [{ model: "gpt" }, { effort: "max" }, { model: "opus", effort: "max" }]) {
-      const refused = await send(fromPages(alice), "POST", SIGNALS, { kind: "set", set });
+      const refused = await send(alice, "POST", SIGNALS, { kind: "set", set });
       expect(refused.status).toBe(400);
       expect(await errorOf(refused)).toBe("signal.not_offered");
     }
@@ -956,9 +882,10 @@ describe("an agent account's runner (ADR-0085)", () => {
 
   it("streams the signals to the runner from where it left off, as they are sent", async () => {
     const latest = (await heartbeat()).latest;
-    const stream = await h.request(`${STREAM}?after=${latest - 2}`, {
-      headers: { ...bearer(command), accept: "text/event-stream" },
-    });
+    const stream = await get(
+      { ...bearer(command), accept: "text/event-stream" },
+      `${STREAM}?after=${latest - 2}`,
+    );
     expect(stream.status).toBe(200);
     expect(stream.headers.get("content-type")).toContain("text/event-stream");
     const reading = tail(stream);
@@ -981,9 +908,10 @@ describe("an agent account's runner (ADR-0085)", () => {
     await reading.cancel();
 
     // Where the runner says it was wins over the query, as a connection made again says it.
-    const again = await h.request(`${STREAM}?after=0`, {
-      headers: { ...bearer(command), "last-event-id": String(latest) },
-    });
+    const again = await get(
+      { ...bearer(command), "last-event-id": String(latest) },
+      `${STREAM}?after=0`,
+    );
     const resumed = tail(again);
     expect(
       signalsOf(await resumed.until((carried) => carried.includes("data:"))).map(
@@ -993,10 +921,10 @@ describe("an agent account's runner (ADR-0085)", () => {
     await resumed.cancel();
 
     // The stream is the runner's alone.
-    const browser = await get({ cookie: mira }, `${STREAM}?after=0`);
+    const browser = await get(mira, `${STREAM}?after=0`);
     expect(browser.status).toBe(403);
     expect(await errorOf(browser)).toBe("agent.own_command");
-    expect((await get({ cookie: alice }, `${STREAM}?after=0`)).status).toBe(404);
+    expect((await get(alice, `${STREAM}?after=0`)).status).toBe(404);
     expect((await get({}, `${STREAM}?after=0`)).status).toBe(401);
     for (const after of ["-1", "x", "1.5", "3000000000"]) {
       expect((await get(bearer(command), `${STREAM}?after=${after}`)).status, after).toBe(400);
@@ -1020,9 +948,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     const after = await heartbeat();
     expect(after).toMatchObject({ latest: told.number, delivered: before.latest });
     // A runner that begins from what the console says it took finds the signal on its stream.
-    const reading = tail(
-      await h.request(`${STREAM}?after=${after.delivered}`, { headers: bearer(command) }),
-    );
+    const reading = tail(await get(bearer(command), `${STREAM}?after=${after.delivered}`));
     expect(
       signalsOf(await reading.until((text) => text.includes(`id: ${told.number}`))).at(-1)?.signal
         .text,
@@ -1032,7 +958,7 @@ describe("an agent account's runner (ADR-0085)", () => {
 
   it("ends a stream whose command was signed out", async () => {
     const other = await commandOf(mira);
-    const stream = await h.request(`${STREAM}?after=0`, { headers: bearer(other) });
+    const stream = await get(bearer(other), `${STREAM}?after=0`);
     const reading = tail(stream);
     await reading.until((text) => text.includes("id: 1"));
     expect((await send(bearer(other), "DELETE", REST_ROUTES.meToken)).status).toBe(204);
@@ -1046,7 +972,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     const told = (await stateEvents()).length;
     // Heard from a moment ago: nothing to note.
     expect(
-      await noteUnheardRunners(testDatabase.database, {
+      await noteUnheardRunners(h.database, {
         before: new Date(Date.now() - RUNNER_UNHEARD_MS),
         now: new Date(),
       }),
@@ -1054,7 +980,7 @@ describe("an agent account's runner (ADR-0085)", () => {
     // Five minutes and more later, the worker's pass notes it, once.
     const later = { now: () => new Date(Date.now() + RUNNER_UNHEARD_MS + 60_000) };
     const watch = new RunnerWatch({
-      database: testDatabase.database,
+      database: h.database,
       clock: later,
       logger: pino({ level: "silent" }),
     });
@@ -1081,16 +1007,16 @@ describe("an agent account's runner (ADR-0085)", () => {
   it("carries the files a supervisor sends with a tell, read by the account's runner and its supervisors", async () => {
     const PNG = tinyPng();
     const GIF = tinyGif();
-    const form = (signal: unknown, files: readonly [Uint8Array, string, string][]) => {
-      const body = new FormData();
-      if (signal !== undefined) {
-        body.set("signal", JSON.stringify(signal));
-      }
-      for (const [bytes, name, type] of files) {
-        body.append("file", new File([Uint8Array.from(bytes)], name, { type }));
-      }
-      return h.request(SIGNALS, { method: "POST", headers: fromPages(alice), body });
-    };
+    const form = (signal: unknown, files: readonly [Uint8Array, string, string][]) =>
+      send(
+        alice,
+        "POST",
+        SIGNALS,
+        formOf(
+          signal === undefined ? {} : { signal },
+          files.map(([bytes, name, type]) => ({ name, type, bytes })),
+        ),
+      );
     const CSV = new TextEncoder().encode("week,orders\n2026-W45,1297\n");
     const PAGE = new TextEncoder().encode("<script>alert(1)</script>");
     const DRAWING = new TextEncoder().encode("<svg onload=alert(1)>");
@@ -1121,7 +1047,7 @@ describe("an agent account's runner (ADR-0085)", () => {
       agentPath(who, "signals", String(number), "files", id);
 
     // Its supervisors read them, shown in place and never run; and the account's runner, for the product.
-    const read = await get({ cookie: alice }, file(told.number, first?.id ?? ""));
+    const read = await get(alice, file(told.number, first?.id ?? ""));
     expect(read.status).toBe(200);
     expect(read.headers.get("content-type")).toBe("image/png");
     expect(read.headers.get("x-content-type-options")).toBe("nosniff");
@@ -1138,7 +1064,7 @@ describe("an agent account's runner (ADR-0085)", () => {
       [fifth, DRAWING, "x.svg"],
     ] as const) {
       for (const read of [
-        await get({ cookie: alice }, file(told.number, attachment?.id ?? "")),
+        await get(alice, file(told.number, attachment?.id ?? "")),
         await get(bearer(command), file(told.number, attachment?.id ?? "", "me")),
       ]) {
         expect(read.status, name).toBe(200);
@@ -1151,24 +1077,19 @@ describe("an agent account's runner (ADR-0085)", () => {
         expect(new Uint8Array(await read.arrayBuffer())).toEqual(bytes);
       }
     }
-    expect((await get({ cookie: bob }, file(told.number, first?.id ?? ""))).status).toBe(403);
-    expect((await get({ cookie: bob }, file(told.number, first?.id ?? "", "me"))).status).toBe(404);
+    expect((await get(bob, file(told.number, first?.id ?? ""))).status).toBe(403);
+    expect((await get(bob, file(told.number, first?.id ?? "", "me"))).status).toBe(404);
     // A picture is its own signal's, and nothing else's.
-    expect((await get({ cookie: alice }, file(told.number - 1, first?.id ?? ""))).status).toBe(404);
-    expect((await get({ cookie: alice }, file(told.number, "not-an-id"))).status).toBe(404);
+    expect((await get(alice, file(told.number - 1, first?.id ?? ""))).status).toBe(404);
+    expect((await get(alice, file(told.number, "not-an-id"))).status).toBe(404);
     expect(
-      (await get({ cookie: alice }, file(told.number, "0199c4d8-0000-7000-8000-00000000dead")))
-        .status,
+      (await get(alice, file(told.number, "0199c4d8-0000-7000-8000-00000000dead"))).status,
     ).toBe(404);
 
     // The record and the stream carry what was sent with it.
-    const record = restSignalsSchema.parse(
-      await (await get({ cookie: alice }, `${SIGNALS}?limit=1`)).json(),
-    );
+    const record = await readAs(restSignalsSchema, alice, `${SIGNALS}?limit=1`);
     expect(record.items[0]?.attachments).toEqual(told.attachments);
-    const stream = await h.request(`${STREAM}?after=${told.number - 1}`, {
-      headers: bearer(command),
-    });
+    const stream = await get(bearer(command), `${STREAM}?after=${told.number - 1}`);
     const reading = tail(stream);
     const carried = signalsOf(await reading.until((text) => text.includes("data:")));
     expect(carried[0]?.signal.attachments).toEqual(told.attachments);
@@ -1252,7 +1173,7 @@ describe("an agent account's runner (ADR-0085)", () => {
       agent: null,
       text: "A mention at Slack, from the member U0TOM:\nCan you look?",
     });
-    const record = restSignalsSchema.parse(await (await get({ cookie: alice }, SIGNALS)).json());
+    const record = await readAs(restSignalsSchema, alice, SIGNALS);
     expect(record.items[0]?.number).toBe(signal.number);
     // A runner tells its own agent nothing in anyone's name: a wake alone, from the messenger alone.
     // What a supervisor sends is refused in words (ADR-0180), as the account's own command sends
@@ -1300,54 +1221,62 @@ describe("an agent account's runner (ADR-0085)", () => {
   });
 
   it("takes an interrupt with no words, which stops the turn so that what the agent was sent is read now", async () => {
-    const wordless = await send(fromPages(alice), "POST", SIGNALS, { kind: "interrupt" });
-    expect(wordless.status).toBe(201);
-    expect(restSignalSchema.parse(await wordless.json())).toMatchObject({
+    expect(
+      await sendAs(restSignalSchema, alice, "POST", SIGNALS, { kind: "interrupt" }, 201),
+    ).toMatchObject({
       kind: "interrupt",
       text: "",
       attachments: [],
     });
     // A tell with none is still refused: it would tell the agent nothing.
-    const silent = await send(fromPages(alice), "POST", SIGNALS, { kind: "tell" });
+    const silent = await send(alice, "POST", SIGNALS, { kind: "tell" });
     expect(silent.status).toBe(400);
     expect(await errorOf(silent)).toBe("request.invalid");
   });
 
   it("keeps whether a signal waits as whoever raised it said: a supervisor of a tell, its runner of a wake (ADR-0214)", async () => {
     // A supervisor's word that changes nothing of what the agent does now.
-    const quiet = await send(fromPages(alice), "POST", SIGNALS, {
-      kind: "tell",
-      text: "The release went out.",
-      waits: true,
-    });
-    expect(quiet.status).toBe(201);
-    const told = restSignalSchema.parse(await quiet.json());
+    const told = await sendAs(
+      restSignalSchema,
+      alice,
+      "POST",
+      SIGNALS,
+      {
+        kind: "tell",
+        text: "The release went out.",
+        waits: true,
+      },
+      201,
+    );
     expect(told).toMatchObject({ kind: "tell", text: "The release went out.", waits: true });
     // Left out or said false it wakes, and reads as a signal always did.
     for (const body of [
       { kind: "tell", text: "Look at this." },
       { kind: "tell", text: "Look at this.", waits: false },
     ]) {
-      const plain = await send(fromPages(alice), "POST", SIGNALS, body);
-      expect(plain.status).toBe(201);
-      expect(restSignalSchema.parse(await plain.json()).waits).toBeUndefined();
+      expect(
+        (await sendAs(restSignalSchema, alice, "POST", SIGNALS, body, 201)).waits,
+      ).toBeUndefined();
     }
     // The runner's own source says so of a wake it raises.
-    const raised = await send(bearer(command), "POST", OWN_SIGNALS, {
-      kind: "wake",
-      source: "messenger",
-      key: "slack:C0OPS:1762800000.000200",
-      text: "Said in a channel the account listens to:\nThe build is green again.",
-      waits: true,
-    });
-    expect(raised.status).toBe(201);
-    const heard = restSignalSchema.parse(await raised.json());
+    const heard = await sendAs(
+      restSignalSchema,
+      bearer(command),
+      "POST",
+      OWN_SIGNALS,
+      {
+        kind: "wake",
+        source: "messenger",
+        key: "slack:C0OPS:1762800000.000200",
+        text: "Said in a channel the account listens to:\nThe build is green again.",
+        waits: true,
+      },
+      201,
+    );
     expect(heard).toMatchObject({ kind: "wake", source: "messenger", waits: true });
     // No other kind may wait: what changes what the agent does is never held back. Refused
     // as input that is not valid, and nothing is sent.
-    const before = restSignalsSchema.parse(
-      await (await get({ cookie: alice }, `${SIGNALS}?limit=1`)).json(),
-    ).items[0]?.number;
+    const before = (await readAs(restSignalsSchema, alice, `${SIGNALS}?limit=1`)).items[0]?.number;
     for (const body of [
       { kind: "wake", waits: true },
       { kind: "interrupt", text: "Stop.", waits: true },
@@ -1357,7 +1286,7 @@ describe("an agent account's runner (ADR-0085)", () => {
       { kind: "set", set: { effort: null }, waits: true },
       { kind: "tell", text: "Hello.", waits: "yes" },
     ]) {
-      const refused = await send(fromPages(alice), "POST", SIGNALS, body);
+      const refused = await send(alice, "POST", SIGNALS, body);
       expect(refused.status, JSON.stringify(body)).toBe(400);
       expect(await errorOf(refused)).toBe("request.invalid");
     }
@@ -1366,16 +1295,17 @@ describe("an agent account's runner (ADR-0085)", () => {
       [{ cookie: alice }, SIGNALS],
       [bearer(command), OWN_SIGNALS],
     ] as const) {
-      const record = restSignalsSchema.parse(await (await get(headers, `${path}?limit=4`)).json());
+      const record = await readAs(restSignalsSchema, headers, `${path}?limit=4`);
       expect(record.items[0]?.number).toBe(before);
       expect(
         record.items.filter((signal) => signal.waits === true).map((signal) => signal.number),
       ).toEqual([heard.number, told.number]);
     }
     // And so does the stream its runner reads them from, which is where the runner learns it.
-    const stream = await h.request(`${STREAM}?after=${told.number - 1}`, {
-      headers: { ...bearer(command), accept: "text/event-stream" },
-    });
+    const stream = await get(
+      { ...bearer(command), accept: "text/event-stream" },
+      `${STREAM}?after=${told.number - 1}`,
+    );
     const reading = tail(stream);
     const seen = signalsOf(await reading.until((text) => text.includes(`id: ${heard.number}`)));
     expect(seen.map((entry) => [entry.signal.number, entry.signal.waits === true])).toEqual([
@@ -1400,17 +1330,16 @@ describe("an agent account's runner (ADR-0085)", () => {
       until,
     });
     // The feed is told with the moment, for whoever tells people when the agent is back.
-    const told = restEventsSchema
-      .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-      .items.filter((event) => event.kind === "agent.state_changed")
+    const told = (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items
+      .filter((event) => event.kind === "agent.state_changed")
       .at(-1);
     expect(told?.data).toMatchObject({ state: "failed", detail: "usage_limit", until });
     // Told as the limit's moment moves, and not again while it stands: the week's window
     // refuses at the reset of the short one, and whoever tells people says the new moment.
     const stateChanges = async () =>
-      restEventsSchema
-        .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-        .items.filter((event) => event.kind === "agent.state_changed");
+      (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items.filter(
+        (event) => event.kind === "agent.state_changed",
+      );
     const before = (await stateChanges()).length;
     await heartbeat({ state: "failed", reason: "usage_limit", until });
     expect(await stateChanges()).toHaveLength(before);
@@ -1442,9 +1371,8 @@ describe("an agent account's runner (ADR-0085)", () => {
     const soon = new Date(Date.now() + 3_600_000).toISOString();
     const week = new Date(Date.now() + 5 * 86_400_000).toISOString();
     const lastTold = async () =>
-      restEventsSchema
-        .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-        .items.filter((event) => event.kind === "agent.state_changed")
+      (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items
+        .filter((event) => event.kind === "agent.state_changed")
         .at(-1)?.data;
     await heartbeat({ reason: "resumed" });
     // The short window, used up, ends when the limit does.
@@ -1491,9 +1419,8 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
   const OWN_RESET = agentPath("me", "reset");
   /** The resets on the account's record, the oldest first: who sent each, and what it says. */
   const resets = async () =>
-    restSignalsSchema
-      .parse(await (await get({ cookie: alice }, `${SIGNALS}?limit=100`)).json())
-      .items.filter((one) => one.kind === "reset")
+    (await readAs(restSignalsSchema, alice, `${SIGNALS}?limit=100`)).items
+      .filter((one) => one.kind === "reset")
       .map((one) => ({ by: one.by?.login ?? null, source: one.source, text: one.text }))
       .reverse();
 
@@ -1501,11 +1428,16 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
     await signal(fromPages(alice), { kind: "restart" });
     await heartbeat({ reason: "resumed" });
     const before = await resets();
-    const asked = await send(bearer(command), "POST", OWN_RESET, {
-      text: "  The release is out. Next: its notes.  ",
-    });
-    expect(asked.status).toBe(201);
-    const sent = restSignalSchema.parse(await asked.json());
+    const sent = await sendAs(
+      restSignalSchema,
+      bearer(command),
+      "POST",
+      OWN_RESET,
+      {
+        text: "  The release is out. Next: its notes.  ",
+      },
+      201,
+    );
     expect(sent).toMatchObject({
       kind: "reset",
       source: "person",
@@ -1515,7 +1447,7 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
       by: { login: "carol", kind: "agent", handle: "mira" },
     });
     // Its browser asks too, from the console's own pages.
-    expect((await send(fromPages(mira), "POST", OWN_RESET, { text: "Anew." })).status).toBe(201);
+    expect((await send(mira, "POST", OWN_RESET, { text: "Anew." })).status).toBe(201);
     expect((await resets()).slice(before.length)).toEqual([
       { by: "carol", source: "person", text: "The release is out. Next: its notes." },
       { by: "carol", source: "person", text: "Anew." },
@@ -1529,9 +1461,7 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
       ["reset", "carol"],
       ["reset", "carol"],
     ]);
-    const mine = restSignalsSchema.parse(
-      await (await get(bearer(command), `${OWN_SIGNALS}?limit=1`)).json(),
-    );
+    const mine = await readAs(restSignalsSchema, bearer(command), `${OWN_SIGNALS}?limit=1`);
     expect(mine.items[0]).toMatchObject({ kind: "reset", text: "Anew." });
     // How the agent stands does not change by it: the console has it as its runner says.
     expect((await agentOf({ cookie: alice })).state).toMatchObject({ state: "running" });
@@ -1540,8 +1470,8 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
   it("is the account's own and nobody else's, and says why", async () => {
     const before = await resets();
     // Nobody begins one for it this way: a supervisor sends a reset of their own, by the handle.
-    expect((await send(fromPages(alice), "POST", OWN_RESET, { text: "As it." })).status).toBe(404);
-    expect((await send(fromPages(bob), "POST", OWN_RESET, { text: "As it." })).status).toBe(404);
+    expect((await send(alice, "POST", OWN_RESET, { text: "As it." })).status).toBe(404);
+    expect((await send(bob, "POST", OWN_RESET, { text: "As it." })).status).toBe(404);
     // A page of another origin that the account has open asks nothing in its name.
     const foreign = await h.request(OWN_RESET, {
       method: "POST",
@@ -1550,8 +1480,9 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
     });
     expect(foreign.status).toBe(403);
     // Nor a token the account made: the account itself, signed in.
-    const made = await send(fromPages(mira), "POST", REST_ROUTES.tokens, { name: "a helper" });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
+    const token = (
+      await sendAs(restTokenCreatedSchema, mira, "POST", REST_ROUTES.tokens, { name: "a helper" })
+    ).secret;
     const helper = await send(bearer(token), "POST", OWN_RESET, { text: "As a helper." });
     expect(helper.status).toBe(403);
     expect(await errorOf(helper)).toBe("agent.own_command");
@@ -1576,13 +1507,14 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
     });
     expect(unread.status).toBe(400);
     // A kind, a sender or a source it names are not its to say: the signal is a reset, its own.
-    const named = await send(bearer(command), "POST", OWN_RESET, {
-      text: "Anew.",
-      kind: "restart",
-      by: "alice",
-      source: "board",
-    });
-    expect(restSignalSchema.parse(await named.json())).toMatchObject({
+    expect(
+      await sendAs(restSignalSchema, bearer(command), "POST", OWN_RESET, {
+        text: "Anew.",
+        kind: "restart",
+        by: "alice",
+        source: "board",
+      }),
+    ).toMatchObject({
       kind: "reset",
       source: "person",
       by: { login: "carol" },
@@ -1598,9 +1530,7 @@ describe("a new conversation an agent account begins for itself (ADR-0154)", () 
     const refused = await send(bearer(command), "POST", OWN_RESET, { text: "Begin anew." });
     expect(refused.status).toBe(409);
     expect(await errorOf(refused)).toBe("agent.stopped");
-    expect((await send(fromPages(mira), "POST", OWN_RESET, { text: "Begin anew." })).status).toBe(
-      409,
-    );
+    expect((await send(mira, "POST", OWN_RESET, { text: "Begin anew." })).status).toBe(409);
     // Nothing was recorded, and the agent is stopped still, whatever its runner says.
     expect(await resets()).toEqual(before);
     expect((await heartbeat()).state).toBe("stopped");
@@ -1627,7 +1557,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
   const ids = new Map<string, string>();
   const now = new Date("2026-03-02T09:00:00.000Z");
   const install = (key: string, state: string, consent: string[]) =>
-    drizzleOf(testDatabase.database)
+    drizzleOf(h.database)
       .insert(pluginInstalls)
       .values({
         workspaceId,
@@ -1642,7 +1572,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
         set: { state, consent },
       });
   const put = (plugin: string, login: string, account: string, team = "T0ACME") =>
-    putMessengerAccount(testDatabase.database, {
+    putMessengerAccount(h.database, {
       workspaceId,
       plugin,
       messenger: "slack",
@@ -1656,7 +1586,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     });
 
   beforeAll(async () => {
-    const rows = await drizzleOf(testDatabase.database)
+    const rows = await drizzleOf(h.database)
       .select({ id: people.id, login: people.login, workspaceId: people.workspaceId })
       .from(people);
     for (const row of rows) {
@@ -1733,7 +1663,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     // Whoever the account reports to supervises it, an administrator or not, and no longer
     // once it reports to someone else.
     const manager = (login: string) =>
-      send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${ids.get("carol")}`, {
+      send(alice, "PATCH", `${REST_ROUTES.people}/${ids.get("carol")}`, {
         managerId: ids.get(login),
       });
     expect((await manager("bob")).status).toBe(200);
@@ -1750,7 +1680,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
   });
 
   it("reads the line whole, both ways: the manager, every level above, an administrator in the line or out of it, a report and every level below", async () => {
-    const db = drizzleOf(testDatabase.database);
+    const db = drizzleOf(h.database);
     const reportsTo = (login: string, manager: string | null) =>
       db
         .update(people)
@@ -1780,7 +1710,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
       ids.set(login, row?.id ?? "");
     }
     // Another agent account, made as the first was: Alice's, until it reports to Bob below.
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+    const made = await send(alice, "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "nova",
       handle: "nova",
@@ -1839,7 +1769,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
       if (login !== "nova") {
         await reportsTo(login, null);
       }
-      await removeMessengerAccount(testDatabase.database, {
+      await removeMessengerAccount(h.database, {
         workspaceId,
         plugin: "messenger",
         messenger: "slack",
@@ -1852,7 +1782,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
   });
 
   it("has an agent account that administers supervise another account, and no account supervise itself (ADR-0180)", async () => {
-    const db = drizzleOf(testDatabase.database);
+    const db = drizzleOf(h.database);
     const role = (login: string, to: "admin" | "member") =>
       db
         .update(people)
@@ -1878,7 +1808,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     // As it was for the tests after this one.
     await role("carol", "member");
     await role("nova", "member");
-    await removeMessengerAccount(testDatabase.database, {
+    await removeMessengerAccount(h.database, {
       workspaceId,
       plugin: "messenger",
       messenger: "slack",
@@ -1907,7 +1837,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     expect(await put("other", "Alice", "U0ELSE")).toBe("another_plugins");
     expect((await one("U0ALICE"))?.member?.login).toBe("Alice");
     expect(
-      await putMessengerAccount(testDatabase.database, {
+      await putMessengerAccount(h.database, {
         workspaceId,
         plugin: "messenger",
         messenger: "slack",
@@ -1922,7 +1852,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     ).toBe("not_a_person");
     // The bound on what a workspace keeps holds.
     expect(
-      await putMessengerAccount(testDatabase.database, {
+      await putMessengerAccount(h.database, {
         workspaceId,
         plugin: "messenger",
         messenger: "slack",
@@ -1937,7 +1867,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     ).toBe("too_many");
     // A member deactivated is nobody, whatever was said of their account.
     const active = (status: string) =>
-      send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${ids.get("bob")}`, { status });
+      send(alice, "PATCH", `${REST_ROUTES.people}/${ids.get("bob")}`, { status });
     expect((await active("deactivated")).status).toBe(200);
     expect(await one("U0BOB")).toMatchObject({ told: true, member: null });
     expect((await active("active")).status).toBe(200);
@@ -1953,7 +1883,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     expect(await put("messenger", "Alice", "U0ALICE")).toBe("another_plugins");
     // Purged, what it said is gone with it: a package installed later under its key has said
     // nothing, and the plugin before it may say it again.
-    await purgeInstall(testDatabase.database, {
+    await purgeInstall(h.database, {
       workspaceId,
       key: "other",
       boardProjectId: undefined,
@@ -1984,7 +1914,7 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
     await install("messenger", "disabled", ["people:read", "people:accounts"]);
     const [said] = await Promise.all([
       put("other", "Alice", "U0ALICE"),
-      purgeInstall(testDatabase.database, {
+      purgeInstall(h.database, {
         workspaceId,
         key: "messenger",
         boardProjectId: undefined,
@@ -2007,8 +1937,8 @@ describe("who wrote at a messenger, as the console answers an agent account (ADR
 
   it("names no member the account may not see, but for its own line", async () => {
     const visibility = (peopleVisibility: string) =>
-      send(fromPages(alice), "PATCH", REST_ROUTES.workspace, { peopleVisibility });
-    const db = drizzleOf(testDatabase.database);
+      send(alice, "PATCH", REST_ROUTES.workspace, { peopleVisibility });
+    const db = drizzleOf(h.database);
     // A stranger in no project of the account's, and one two levels above it in the line.
     for (const login of ["stranger", "chief"]) {
       const [row] = await db
@@ -2080,15 +2010,15 @@ describe("when the reason an agent account stands for was said", () => {
   const at = (clock: string) => new Date(`2027-01-10T${clock}.000Z`);
   /** A heartbeat taken at a moment of the test's own clock, as the route takes one. */
   const say = async (over: Record<string, unknown>, now: Date) => {
-    const [row] = await drizzleOf(testDatabase.database)
+    const [row] = await drizzleOf(h.database)
       .select()
       .from(people)
       .where(eq(people.handle, "mira"));
-    const account = await findPerson(testDatabase.database, row?.workspaceId ?? "", row?.id ?? "");
+    const account = await findPerson(h.database, row?.workspaceId ?? "", row?.id ?? "");
     if (account === undefined) {
       throw new Error("no account");
     }
-    await recordHeartbeat(testDatabase.database, {
+    await recordHeartbeat(h.database, {
       account,
       heartbeat: restRunnerHeartbeatInputSchema.parse(beat(over)),
       now,
@@ -2161,7 +2091,7 @@ describe("when the reason an agent account stands for was said", () => {
       key: undefined,
       set: undefined,
     } as const;
-    await sendSignal(testDatabase.database, {
+    await sendSignal(h.database, {
       ...stop,
       kind: "stop",
       text: "",
@@ -2170,7 +2100,7 @@ describe("when the reason an agent account stands for was said", () => {
     expect(await moments()).toEqual(["stopped", "stop", "17:00:00", "17:00:00"]);
     await say({ reason: "completed", reasonAt: at("16:30:00").toISOString() }, at("17:01:00"));
     expect(await moments()).toEqual(["stopped", "stop", "17:00:00", "17:00:00"]);
-    await sendSignal(testDatabase.database, {
+    await sendSignal(h.database, {
       ...stop,
       kind: "restart",
       text: "",
@@ -2179,7 +2109,7 @@ describe("when the reason an agent account stands for was said", () => {
     await say({ reason: "resumed", reasonAt: at("17:02:30").toISOString() }, at("17:03:00"));
     expect(await moments()).toEqual(["running", "resumed", "17:03:00", "17:03:00"]);
     // Not heard from: noted by the console, at its moment.
-    await noteUnheardRunners(testDatabase.database, {
+    await noteUnheardRunners(h.database, {
       before: at("17:30:00"),
       now: at("18:00:00"),
     });
@@ -2187,7 +2117,7 @@ describe("when the reason an agent account stands for was said", () => {
   });
 
   it("answers no moment for a reason of before the console kept one", async () => {
-    await drizzleOf(testDatabase.database).update(agentRunners).set({ reasonAt: null });
+    await drizzleOf(h.database).update(agentRunners).set({ reasonAt: null });
     const state = (await agentOf({ cookie: bob })).state;
     expect(state).toMatchObject({ state: "unheard", reason: "no_heartbeat", reasonAt: null });
   });

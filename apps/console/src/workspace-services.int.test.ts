@@ -2,62 +2,43 @@ import {
   agentLoginOf,
   REST_ROUTES,
   restAgentSchema,
-  restErrorSchema,
   restEventsSchema,
   restMeSchema,
   restTokenCreatedSchema,
   restWorkspaceSchema,
 } from "@skillcdn/console/api";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { createHarness } from "./testing/harness.js";
 
 // The services a workspace's agents work with (ADR-0089): its short name, its domain, and a
 // service for each of what an agent needs an account at, named by an administrator, read by
 // everyone, and what an agent account's login is put together from. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+});
+const { send, readAs, sendAs } = apiOf(h);
+
 let alice: string;
 let bob: string;
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-const patch = (cookie: string, body: unknown) =>
-  send(fromPages(cookie), "PATCH", REST_ROUTES.workspace, body);
+const patch = (cookie: string, body: unknown) => send(cookie, "PATCH", REST_ROUTES.workspace, body);
 const workspaceOf = async (cookie: string) =>
-  restMeSchema.parse(await (await get({ cookie }, REST_ROUTES.me)).json()).workspace;
+  (await readAs(restMeSchema, cookie, REST_ROUTES.me)).workspace;
 /** What the workspace's feed says changed, oldest first. */
 const changes = async () =>
-  restEventsSchema
-    .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-    .items.filter((event) => event.kind === "workspace.updated")
+  (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items
+    .filter((event) => event.kind === "workspace.updated")
     .map((event) => event.data.fields);
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
-});
-
-afterAll(async () => {
-  await testDatabase?.drop();
 });
 
 describe("the services a workspace's agents work with (ADR-0089)", () => {
@@ -94,7 +75,7 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     ]);
     // Nobody signed in is told none of the three: what the organization's accounts are named
     // from and where they are kept is its members' to read. The sign-in page has what it needs.
-    const nobody = restMeSchema.parse(await (await get({}, REST_ROUTES.me)).json());
+    const nobody = await readAs(restMeSchema, {}, REST_ROUTES.me);
     expect(nobody.person).toBeNull();
     expect(nobody.workspace).not.toHaveProperty("handle");
     expect(nobody.workspace).not.toHaveProperty("domain");
@@ -122,11 +103,14 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     expect(await workspaceOf(alice)).toMatchObject({ handle: "acme", domain: null });
 
     // Through an administrator's agent too (ADR-0021); never by a member.
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.tokens, { name: "Claude Code" });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
+    const token = (
+      await sendAs(restTokenCreatedSchema, alice, "POST", REST_ROUTES.tokens, {
+        name: "Claude Code",
+      })
+    ).secret;
     expect(
       (
-        await send({ authorization: `Bearer ${token}` }, "PATCH", REST_ROUTES.workspace, {
+        await send(bearer(token), "PATCH", REST_ROUTES.workspace, {
           domain: "acme.example",
         })
       ).status,
@@ -194,18 +178,14 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
 
   it("refuse an identity service of a provider this deployment signs nobody in through", async () => {
     // The same workspace, on a deployment that signs people in at the git host alone.
-    const narrow = createHarness(testDatabase, {
+    const narrow = createHarness(h.testDatabase, {
       providers: [createFixtureProvider("gh")],
       admins: ["alice"],
       listed: ["alice", "bob"],
     });
     const cookie = await narrow.signIn("alice");
     const ask = (identity: unknown) =>
-      narrow.request(REST_ROUTES.workspace, {
-        method: "PATCH",
-        headers: { ...fromPages(cookie), ...JSON_HEADERS },
-        body: JSON.stringify({ services: { identity } }),
-      });
+      apiOf(narrow).send(cookie, "PATCH", REST_ROUTES.workspace, { services: { identity } });
     const refused = await ask({ kind: "google-workspace" });
     expect(refused.status).toBe(400);
     expect(await errorOf(refused)).toBe("workspace.identity_unavailable");
@@ -225,13 +205,22 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     // account is made with it, and whoever signs in with that address is the agent.
     const derived = agentLoginOf(workspace, "mira");
     expect(derived).toEqual({ host: "google", login: "mira@acme.example" });
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
-      ...derived,
-      handle: "mira",
-      name: "Mira",
-    });
-    expect(made.status).toBe(201);
-    expect(restAgentSchema.parse(await made.json()).person).toMatchObject({
+    expect(
+      (
+        await sendAs(
+          restAgentSchema,
+          alice,
+          "POST",
+          REST_ROUTES.agents,
+          {
+            ...derived,
+            handle: "mira",
+            name: "Mira",
+          },
+          201,
+        )
+      ).person,
+    ).toMatchObject({
       handle: "mira",
       login: "mira@acme.example",
       invited: true,

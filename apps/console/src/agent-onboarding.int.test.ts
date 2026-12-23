@@ -1,7 +1,5 @@
 import {
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   MAX_AGENT_ELSEWHERE,
   MAX_ELSEWHERE_NAME_LENGTH,
   MAX_SIGNAL_LENGTH,
@@ -11,9 +9,6 @@ import {
   REST_ROUTES,
   restAgentSchema,
   restAgentsSchema,
-  restClaimSchema,
-  restConnectionSchema,
-  restErrorSchema,
   restEventsSchema,
   restMembersSchema,
   restRunnerHeartbeatSchema,
@@ -23,62 +18,37 @@ import {
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { workspaces } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
+import { apiOf, bearer, boardOf, errorOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // The onboarding of an agent account (ADR-0181): the console's first message to it, left on its
 // record when the account is made, in no project, and handed to the first runner that connects;
 // and the accounts it holds elsewhere (ADR-0089), which the account records of itself and a
 // supervisor may. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+});
+const { get, send, readAs, sendAs, commandOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
 const MIRA = agentPath("mira");
-const agentOf = async (cookie: string) =>
-  restAgentSchema.parse(await (await get({ cookie }, MIRA)).json());
+const agentOf = async (cookie: string) => await readAs(restAgentSchema, cookie, MIRA);
 const record = (headers: Record<string, string>, accounts: unknown) =>
   send(headers, "PATCH", MIRA, { accounts });
 /** How many times the feed says the account's accounts changed. */
 const recordings = async () =>
-  restEventsSchema
-    .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-    .items.filter(
-      (event) => event.kind === "person.updated" && event.data.fields?.includes("accounts"),
-    ).length;
-
-/** A command signed in as whoever the cookie carries: the secret of its session, a runner's one credential. */
-async function commandOf(cookie: string): Promise<string> {
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(cookie), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  if (claim.status !== "signed_in") {
-    throw new Error("the command was not signed in");
-  }
-  return claim.secret;
-}
+  (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items.filter(
+    (event) => event.kind === "person.updated" && event.data.fields?.includes("accounts"),
+  ).length;
 
 /**
  * What a runner's stream carries from after a signal on, read until the stream has been quiet
@@ -114,17 +84,11 @@ async function streamed(secret: string, after: number) {
 }
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
   await h.project(alice, { key: "vault", name: "Vault", visibility: "private" });
-  await send(fromPages(alice), "PATCH", REST_ROUTES.workspace, {
+  await send(alice, "PATCH", REST_ROUTES.workspace, {
     handle: "acme",
     domain: "acme.example",
     services: {
@@ -135,13 +99,9 @@ beforeAll(async () => {
   });
 });
 
-afterAll(async () => {
-  await testDatabase?.drop();
-});
-
 describe("the onboarding of an agent account (ADR-0181)", () => {
   it("makes the account in no project and with no task, and leaves it the console's first message", async () => {
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+    const made = await send(alice, "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "carol",
       handle: "mira",
@@ -151,21 +111,17 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     expect(made.status).toBe(201);
     // No task was made with it, in any project.
     for (const key of ["ops", "vault"]) {
-      const tasks = restTasksSchema.parse(
-        await (await get({ cookie: alice }, projectPath(key, "tasks"))).json(),
-      ).items;
+      const tasks = (await readAs(restTasksSchema, alice, projectPath(key, "tasks"))).items;
       expect(tasks, key).toEqual([]);
     }
     // Nor is it listed in a project: a private one lists it once someone adds it, as any member.
-    const listed = restMembersSchema.parse(
-      await (await get({ cookie: alice }, projectPath("vault", "members"))).json(),
-    ).items;
+    const listed = (await readAs(restMembersSchema, alice, projectPath("vault", "members"))).items;
     expect(listed.map((member) => member.person.login)).not.toContain("carol");
 
     // The message is on the account's record at once, written with the account and by no job:
     // a wake of the console's own, by nobody, under the reference its header names.
     const signalsOf = async (cookie = alice) =>
-      restSignalsSchema.parse(await (await get({ cookie }, agentPath("mira", "signals"))).json());
+      await readAs(restSignalsSchema, cookie, agentPath("mira", "signals"));
     const record = await signalsOf();
     expect(record.items).toHaveLength(1);
     expect(record.items[0]).toMatchObject({
@@ -206,9 +162,9 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     expect(words.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
 
     // The board has nothing to wake it with: the worker's pass adds no signal.
-    const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
+    const [workspace] = await drizzleOf(h.database).select().from(workspaces).limit(1);
     const wakes = new BoardWakes({
-      database: testDatabase.database,
+      database: h.database,
       workspaceId: async () => workspace?.id ?? "",
       clock: { now: () => new Date() },
       logger: pino({ level: "silent" }),
@@ -218,7 +174,7 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     expect((await signalsOf()).items).toHaveLength(1);
 
     // Its supervisors read the record, and a member who supervises nothing of it does not.
-    expect((await get({ cookie: bob }, agentPath("mira", "signals"))).status).not.toBe(200);
+    expect((await get(bob, agentPath("mira", "signals"))).status).not.toBe(200);
   });
 
   it("hands the message to the first runner that connects, once", async () => {
@@ -233,48 +189,48 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     ]);
     expect(first[0]?.text).toContain("This is the console's first message to you, @mira");
     // The runner says it is delivered, and the record holds that.
-    const beat = restRunnerHeartbeatSchema.parse(
-      await (
-        await send(bearer(command), "PUT", agentPath("me", "runner"), {
-          state: "running",
-          reason: "started",
-          delivered: 1,
-          session: null,
-          machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
-          runner: "0.6.0",
-          product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
-          offers: {
-            models: ["opus", "sonnet"],
-            efforts: ["low", "medium", "high"],
-            steer: true,
-            images: true,
-            resume: true,
-          },
-          running: { model: null, effort: null },
-          sources: [],
-          usage: [],
-          reasonAt: new Date().toISOString(),
-          signIn: null,
-        })
-      ).json(),
+    const beat = await sendAs(
+      restRunnerHeartbeatSchema,
+      bearer(command),
+      "PUT",
+      agentPath("me", "runner"),
+      {
+        state: "running",
+        reason: "started",
+        delivered: 1,
+        session: null,
+        machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+        runner: "0.6.0",
+        product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+        offers: {
+          models: ["opus", "sonnet"],
+          efforts: ["low", "medium", "high"],
+          steer: true,
+          images: true,
+          resume: true,
+        },
+        running: { model: null, effort: null },
+        sources: [],
+        usage: [],
+        reasonAt: new Date().toISOString(),
+        signIn: null,
+      },
     );
     expect(beat.delivered).toBe(1);
     // A runner started after reads on from what is delivered, and is not sent it again; the
     // account reads it on its record whenever it wants it back.
     expect(await streamed(command, beat.delivered)).toEqual([]);
-    const own = restSignalsSchema.parse(
-      await (await get(bearer(command), agentPath("me", "signals"))).json(),
-    );
+    const own = await readAs(restSignalsSchema, bearer(command), agentPath("me", "signals"));
     expect(own.items.map((signal) => signal.key)).toEqual([ONBOARDING_KEY]);
     expect(own.delivered).toBe(1);
   });
 
   it("reads past a project named with the account, and makes it in none", async () => {
     // Made through an administrator's agent, with a field the console does not read.
-    const token = restTokenCreatedSchema.parse(
-      await (
-        await send(fromPages(alice), "POST", REST_ROUTES.tokens, { name: "Claude Code" })
-      ).json(),
+    const token = (
+      await sendAs(restTokenCreatedSchema, alice, "POST", REST_ROUTES.tokens, {
+        name: "Claude Code",
+      })
     ).secret;
     const second = await send(bearer(token), "POST", REST_ROUTES.agents, {
       host: "gh",
@@ -285,17 +241,11 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     });
     expect(second.status).toBe(201);
     // Not listed in the project named, and no task there.
-    const listed = restMembersSchema.parse(
-      await (await get({ cookie: alice }, projectPath("vault", "members"))).json(),
-    ).items;
+    const listed = (await readAs(restMembersSchema, alice, projectPath("vault", "members"))).items;
     expect(listed.map((member) => member.person.login)).not.toContain("dana");
-    expect(
-      restTasksSchema.parse(
-        await (await get({ cookie: alice }, projectPath("vault", "tasks"))).json(),
-      ).items,
-    ).toEqual([]);
+    expect((await readAs(restTasksSchema, alice, projectPath("vault", "tasks"))).items).toEqual([]);
     // A project that is not there is no refusal either: the field is read as nothing.
-    const third = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+    const third = await send(alice, "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "erin",
       handle: "pax",
@@ -304,7 +254,7 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     });
     expect(third.status).toBe(201);
     // Nor is what is no key of a project: the field is not read, whatever it holds.
-    const odd = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+    const odd = await send(alice, "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "finn",
       handle: "wren",
@@ -314,9 +264,7 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     expect(odd.status).toBe(201);
     // Each account has its own first message, and no other.
     for (const handle of ["noor", "pax", "wren"]) {
-      const record = restSignalsSchema.parse(
-        await (await get({ cookie: alice }, agentPath(handle, "signals"))).json(),
-      );
+      const record = await readAs(restSignalsSchema, alice, agentPath(handle, "signals"));
       expect(
         record.items.map((signal) => signal.key),
         handle,
@@ -327,10 +275,9 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
 
   it("makes the account and its message together, or neither", async () => {
     // A handle that is taken makes nothing: no account, and no message on anyone's record.
-    const before = restSignalsSchema.parse(
-      await (await get({ cookie: alice }, agentPath("mira", "signals"))).json(),
-    ).items.length;
-    const refused = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+    const before = (await readAs(restSignalsSchema, alice, agentPath("mira", "signals"))).items
+      .length;
+    const refused = await send(alice, "POST", REST_ROUTES.agents, {
       host: "gh",
       login: "gus",
       handle: "mira",
@@ -339,14 +286,12 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     expect(refused.status).toBe(409);
     expect(await errorOf(refused)).toBe("agent.handle_taken");
     expect(
-      restSignalsSchema.parse(
-        await (await get({ cookie: alice }, agentPath("mira", "signals"))).json(),
-      ).items,
+      (await readAs(restSignalsSchema, alice, agentPath("mira", "signals"))).items,
     ).toHaveLength(before);
     expect(
-      restAgentsSchema
-        .parse(await (await get({ cookie: alice }, REST_ROUTES.agents)).json())
-        .items.map((agent) => agent.person.login),
+      (await readAs(restAgentsSchema, alice, REST_ROUTES.agents)).items.map(
+        (agent) => agent.person.login,
+      ),
     ).not.toContain("gus");
   });
 });
@@ -368,7 +313,7 @@ describe("the accounts an agent account holds elsewhere (ADR-0089)", () => {
     });
     // Its persona stays a supervisor's to keep, alone or beside an account.
     for (const patch of [{ name: "Mirabel" }, { name: "Mirabel", accounts: { mail: "m@x" } }]) {
-      const refused = await send(fromPages(carol), "PATCH", MIRA, patch);
+      const refused = await send(carol, "PATCH", MIRA, patch);
       expect(refused.status).toBe(403);
       expect(await errorOf(refused)).toBe("auth.forbidden");
     }
@@ -382,9 +327,7 @@ describe("the accounts an agent account holds elsewhere (ADR-0089)", () => {
     // Whoever sees the account reads them: they say what it is called, and no secret.
     expect((await agentOf(bob)).accounts).toEqual({ github: "acme-mira", slack: "U0123 (mira)" });
     // The list of the accounts says nothing of them.
-    const listed = restAgentsSchema.parse(
-      await (await get({ cookie: alice }, REST_ROUTES.agents)).json(),
-    ).items;
+    const listed = (await readAs(restAgentsSchema, alice, REST_ROUTES.agents)).items;
     expect(listed.every((agent) => agent.accounts === undefined)).toBe(true);
   });
 

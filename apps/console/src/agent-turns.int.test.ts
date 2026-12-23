@@ -1,22 +1,16 @@
 import {
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   REST_ROUTES,
   restAgentSchema,
   restAgentSessionSchema,
   restAgentTurnsSchema,
-  restClaimSchema,
-  restConnectionSchema,
-  restErrorSchema,
   restSignalSchema,
   restTranscriptBatchSchema,
   TRANSCRIPT_COMPACTED_WORDS,
 } from "@skillcdn/console/api";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // What an agent account's turns cost, read off its transcript without its content (ADR-0233,
 // ADR-0265): each turn with what woke it and whether that waited, the tools the account and its
@@ -24,8 +18,13 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 // a session that went on with it and from a compaction a runner of before said in words alone;
 // read by the account's supervisors and the account, and by nobody else. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+});
+const { get, send, readAs, sendAs, commandOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let mira: string;
@@ -33,33 +32,19 @@ let mira: string;
 let command: string;
 let noorCommand: string;
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
 const TURNS = agentPath("mira", "turns");
 const turnsOf = async (headers: Record<string, string>, query = "", path = TURNS) =>
-  restAgentTurnsSchema.parse(await (await get(headers, `${path}${query}`)).json());
+  await readAs(restAgentTurnsSchema, headers, `${path}${query}`);
 
 const begin = async (resumed: boolean) =>
-  restAgentSessionSchema.parse(
-    await (
-      await send(bearer(command), "POST", agentPath("me", "sessions"), {
-        product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
-        model: "opus",
-        effort: null,
-        resumed,
-        machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
-      })
-    ).json(),
+  (
+    await sendAs(restAgentSessionSchema, bearer(command), "POST", agentPath("me", "sessions"), {
+      product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+      model: "opus",
+      effort: null,
+      resumed,
+      machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+    })
   ).id;
 /** The events of a session as its runner reports them, a second apart from `minute` on. */
 const append = async (
@@ -67,46 +52,30 @@ const append = async (
   minute: number,
   events: readonly (readonly [string, string, Record<string, unknown>?])[],
 ) => {
-  const answered = await send(
-    bearer(command),
-    "POST",
-    agentPath("me", "sessions", session, "events"),
-    {
-      events: events.map(([kind, text, data], index) => ({
-        n: index + 1,
-        kind,
-        at: new Date(Date.UTC(2031, 2, 2, 9, minute, index)).toISOString(),
-        text,
-        ...(data === undefined ? {} : { data }),
-      })),
-    },
-  );
-  expect(restTranscriptBatchSchema.parse(await answered.json()).last).toBe(events.length);
+  expect(
+    (
+      await sendAs(
+        restTranscriptBatchSchema,
+        bearer(command),
+        "POST",
+        agentPath("me", "sessions", session, "events"),
+        {
+          events: events.map(([kind, text, data], index) => ({
+            n: index + 1,
+            kind,
+            at: new Date(Date.UTC(2031, 2, 2, 9, minute, index)).toISOString(),
+            text,
+            ...(data === undefined ? {} : { data }),
+          })),
+        },
+      )
+    ).last,
+  ).toBe(events.length);
 };
 const moment = (minute: number, second: number) =>
   new Date(Date.UTC(2031, 2, 2, 9, minute, second)).toISOString();
 
-/** A command signed in as whoever the cookie carries: the secret of its session. */
-async function commandOf(cookie: string): Promise<string> {
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(cookie), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  if (claim.status !== "signed_in") {
-    throw new Error("the command was not signed in");
-  }
-  return claim.secret;
-}
-
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   // Alice makes both accounts and is whom they report to. Bob sees them and supervises neither.
@@ -114,22 +83,16 @@ beforeAll(async () => {
     ["gh", "carol", "mira", "Mira"],
     ["google", "erin@mail.test", "noor", "Noor"],
   ] as const) {
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+    await sendAs(restAgentSchema, alice, "POST", REST_ROUTES.agents, {
       host,
       login,
       handle,
       name,
     });
-    restAgentSchema.parse(await made.json());
   }
   mira = await h.signIn("carol");
   command = await commandOf(mira);
   noorCommand = await commandOf(await h.signIn("erin"));
-});
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
 });
 
 describe("an agent account's turns (ADR-0233)", () => {
@@ -137,12 +100,15 @@ describe("an agent account's turns (ADR-0233)", () => {
     // Two words from Alice, the second to wait for the next that wakes the agent.
     const numbers: number[] = [];
     for (const waits of [false, true]) {
-      const sent = await send(fromPages(alice), "POST", agentPath("mira", "signals"), {
-        kind: "tell",
-        text: "Look at the report.",
-        ...(waits ? { waits } : {}),
-      });
-      numbers.push(restSignalSchema.parse(await sent.json()).number);
+      numbers.push(
+        (
+          await sendAs(restSignalSchema, alice, "POST", agentPath("mira", "signals"), {
+            kind: "tell",
+            text: "Look at the report.",
+            ...(waits ? { waits } : {}),
+          })
+        ).number,
+      );
     }
     const handed = (number: number | undefined) => ({
       signal: number ?? null,
@@ -223,7 +189,7 @@ describe("an agent account's turns (ADR-0233)", () => {
     expect(read.more).toBe(false);
     // The answer as it was sent says nowhere how many bytes the conversation is: it is said in
     // tokens (ADR-0265).
-    expect(await (await get({ cookie: alice }, TURNS)).text()).not.toContain('"size"');
+    expect(await (await get(alice, TURNS)).text()).not.toContain('"size"');
     // The turn the product last counted ended before the compaction: what it read stands, and
     // it says nothing of how large what is left is.
     expect(read.conversation).toEqual({
@@ -246,7 +212,7 @@ describe("an agent account's turns (ADR-0233)", () => {
     expect(later.items).toEqual([]);
     expect(later.conversation).toEqual(read.conversation);
     for (const query of ["limit=0", "limit=1000", "limit=x", "since=yesterday", "before=x"]) {
-      expect((await get({ cookie: alice }, `${TURNS}?${query}`)).status, query).toBe(400);
+      expect((await get(alice, `${TURNS}?${query}`)).status, query).toBe(400);
     }
   });
 
@@ -272,7 +238,7 @@ describe("an agent account's turns (ADR-0233)", () => {
       expect(await errorOf(refused)).toBe("auth.forbidden");
     }
     expect((await get({}, TURNS)).status).toBe(401);
-    expect((await get({ cookie: alice }, agentPath("nobody", "turns"))).status).toBe(404);
+    expect((await get(alice, agentPath("nobody", "turns"))).status).toBe(404);
     // An account with no session yet has no conversation.
     const none = await turnsOf({ cookie: alice }, "", agentPath("noor", "turns"));
     expect(none).toMatchObject({ items: [], more: false, conversation: null });
@@ -283,16 +249,14 @@ describe("an agent account's turns (ADR-0233)", () => {
     const as = bearer(noorCommand);
     const PATH = agentPath("noor", "turns");
     const open = async (resumed: boolean) =>
-      restAgentSessionSchema.parse(
-        await (
-          await send(as, "POST", agentPath("me", "sessions"), {
-            product: { driver: "codex", name: "Codex", version: "0.174.0", tried: true },
-            model: null,
-            effort: null,
-            resumed,
-            machine: { name: "box", os: "Linux", user: "noor" },
-          })
-        ).json(),
+      (
+        await sendAs(restAgentSessionSchema, as, "POST", agentPath("me", "sessions"), {
+          product: { driver: "codex", name: "Codex", version: "0.174.0", tried: true },
+          model: null,
+          effort: null,
+          resumed,
+          machine: { name: "box", os: "Linux", user: "noor" },
+        })
       ).id;
     let n = 0;
     const batch = async (

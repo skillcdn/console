@@ -1,16 +1,10 @@
 import {
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   REST_ROUTES,
   type RestAgentSession,
   restAgentSchema,
   restAgentSessionSchema,
   restAgentSessionsSchema,
-  restClaimSchema,
-  restConnectionSchema,
-  restErrorSchema,
-  restMeSchema,
   restTranscriptBatchSchema,
   restTranscriptEventSchema,
   restTranscriptEventsSchema,
@@ -18,14 +12,13 @@ import {
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { drizzleOf } from "./db/client.js";
 import { attachedMonths, putAwayMonths } from "./db/queries/transcript.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { TranscriptArchivist } from "./jobs/transcript-archivist.js";
+import { apiOf, bearer, boardOf, errorOf, formOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
 // How old an event of a transcript is, and who reads it then (ADR-0230): whoever reads the
@@ -44,12 +37,23 @@ const begunAt = Date.now();
 /** How many days from today the console's clock stands. */
 let offset = 0;
 const clock = { now: () => new Date(TODAY + offset * DAY + (Date.now() - begunAt)) };
+
+const h = boardOf(process.env.TEST_DATABASE_URL, (testDatabase) => ({
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice", "dana"],
+  listed: ["alice", "bob", "eli", "dana"],
+  live: true,
+  feed: { heartbeatMs: 300, pollMs: 60_000 },
+  clock,
+  // Signed in once, a quarter of a year before today, and kept.
+  sessionTtlMs: 400 * DAY,
+  blobs: createPgBlobStore(testDatabase.database),
+}));
+const { get, send, readAs, sendAs, idOf, commandOf, makeAgent } = apiOf(h);
 const on = (days: number) => {
   offset = days;
 };
 
-let testDatabase: TestDatabase;
-let h: Harness;
 /** The people: Mira reports to Bob, Bob to Eli, Eli to Alice, who administers; Dana administers out of the line. */
 const cookies: Record<"alice" | "bob" | "eli" | "dana" | "mira" | "noor", string> = {
   alice: "",
@@ -71,21 +75,7 @@ let noors: string;
 /** The pictures of Mira's session that goes on, received a month back, a week back and today. */
 const pictures: string[] = [];
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-const idOf = async (cookie: string) =>
-  restMeSchema.parse(await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json()).person
-    ?.id ?? "";
-const raw = (statement: string) => drizzleOf(testDatabase.database).execute(sql.raw(statement));
+const raw = (statement: string) => drizzleOf(h.database).execute(sql.raw(statement));
 
 /** A whole picture, as a session's pictures are kept without what is beside their image (ADR-0278). */
 const PNG = tinyPng();
@@ -93,63 +83,51 @@ const PNG = tinyPng();
 const LONG = "w".repeat(40_000);
 
 const begin = async (command: string) =>
-  restAgentSessionSchema.parse(
-    await (
-      await send(bearer(command), "POST", agentPath("me", "sessions"), {
-        product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
-        model: "opus",
-        effort: null,
-        resumed: false,
-        machine: { name: "mac-mini", os: "macOS 15.1", user: "agent" },
-      })
-    ).json(),
+  (
+    await sendAs(restAgentSessionSchema, bearer(command), "POST", agentPath("me", "sessions"), {
+      product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+      model: "opus",
+      effort: null,
+      resumed: false,
+      machine: { name: "mac-mini", os: "macOS 15.1", user: "agent" },
+    })
   ).id;
 const append = async (command: string, session: string, n: number, files: string[] = []) => {
-  const answered = await send(
-    bearer(command),
-    "POST",
-    agentPath("me", "sessions", session, "events"),
-    {
-      events: [
+  expect(
+    (
+      await sendAs(
+        restTranscriptBatchSchema,
+        bearer(command),
+        "POST",
+        agentPath("me", "sessions", session, "events"),
         {
-          n,
-          kind: "assistant",
-          at: "2031-01-01T00:00:00.000Z",
-          text: n === 1 ? `Event ${n}.` : LONG,
-          ...(files.length === 0 ? {} : { files }),
+          events: [
+            {
+              n,
+              kind: "assistant",
+              at: "2031-01-01T00:00:00.000Z",
+              text: n === 1 ? `Event ${n}.` : LONG,
+              ...(files.length === 0 ? {} : { files }),
+            },
+          ],
         },
-      ],
-    },
-  );
-  expect(restTranscriptBatchSchema.parse(await answered.json()).last).toBe(n);
+      )
+    ).last,
+  ).toBe(n);
 };
-const upload = async (command: string, session: string, name: string) => {
-  const form = new FormData();
-  form.set("file", new File([Uint8Array.from(PNG)], name, { type: "image/png" }));
-  const answered = await h.request(agentPath("me", "sessions", session, "files"), {
-    method: "POST",
-    headers: bearer(command),
-    body: form,
-  });
-  expect(answered.status).toBe(201);
-  return restTranscriptFileSchema.parse(await answered.json()).id;
-};
+const upload = async (command: string, session: string, name: string) =>
+  (
+    await sendAs(
+      restTranscriptFileSchema,
+      bearer(command),
+      "POST",
+      agentPath("me", "sessions", session, "files"),
+      formOf({}, [{ name, type: "image/png", bytes: PNG }]),
+      201,
+    )
+  ).id;
 const end = (command: string, session: string) =>
   send(bearer(command), "POST", agentPath("me", "sessions", session, "end"), { how: "stopped" });
-
-/** A command signed in as whoever the cookie carries: the secret of its session. */
-async function commandOf(cookie: string): Promise<string> {
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(cookie), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  if (claim.status !== "signed_in") {
-    throw new Error("the command was not signed in");
-  }
-  return claim.secret;
-}
 
 /** What a reader is answered of a session: the session, and the numbers of the events they read of it. */
 async function readOf(
@@ -160,37 +138,23 @@ async function readOf(
   readonly session: RestAgentSession;
   readonly events: number[];
 }> {
-  const one = await h.request(agentPath(handle, "sessions", session), { headers });
-  expect(one.status).toBe(200);
-  const events = await h.request(agentPath(handle, "sessions", session, "events"), { headers });
-  expect(events.status).toBe(200);
   return {
-    session: restAgentSessionSchema.parse(await one.json()),
-    events: restTranscriptEventsSchema.parse(await events.json()).items.map((event) => event.n),
+    session: await readAs(restAgentSessionSchema, headers, agentPath(handle, "sessions", session)),
+    events: (
+      await readAs(
+        restTranscriptEventsSchema,
+        headers,
+        agentPath(handle, "sessions", session, "events"),
+      )
+    ).items.map((event) => event.n),
   };
 }
 const textStatus = async (headers: Record<string, string>, session: string, n: number) =>
-  (
-    await h.request(agentPath("mira", "sessions", session, "events", String(n), "text"), {
-      headers,
-    })
-  ).status;
+  (await get(headers, agentPath("mira", "sessions", session, "events", String(n), "text"))).status;
 const pictureStatus = async (headers: Record<string, string>, file: string) =>
-  (await h.request(agentPath("mira", "sessions", going, "files", file), { headers })).status;
+  (await get(headers, agentPath("mira", "sessions", going, "files", file))).status;
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice", "dana"],
-    listed: ["alice", "bob", "eli", "dana"],
-    live: true,
-    feed: { heartbeatMs: 300, pollMs: 60_000 },
-    clock,
-    // Signed in once, a quarter of a year before today, and kept.
-    sessionTtlMs: 400 * DAY,
-    blobs: createPgBlobStore(testDatabase.database),
-  });
   on(-80);
   for (const who of ["alice", "bob", "eli", "dana"] as const) {
     cookies[who] = await h.signIn(who);
@@ -213,13 +177,7 @@ beforeAll(async () => {
     managerId: bobId,
   });
   expect(mira.status).toBe(201);
-  const noor = await send(admin, "POST", REST_ROUTES.agents, {
-    host: "gh",
-    login: "acme-otis",
-    handle: "noor",
-    name: "Noor",
-  });
-  const noorId = restAgentSchema.parse(await noor.json()).person.id;
+  const noorId = await makeAgent(admin, { login: "acme-otis", handle: "noor", name: "Noor" });
   expect(restAgentSchema.parse(await mira.json()).person.id).not.toBe(noorId);
   // Noor administers: it supervises Mira, as any administrator does, and never itself.
   expect(
@@ -258,11 +216,6 @@ beforeAll(async () => {
     await append(miraCommand, going, n, [picture]);
     await append(noorCommand, noors, n);
   }
-});
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
 });
 
 describe("who reads an event of a transcript, by its age (ADR-0230)", () => {
@@ -310,12 +263,15 @@ describe("who reads an event of a transcript, by its age (ADR-0230)", () => {
 
   it("has the account read its own last week alone, by its handle and as itself", async () => {
     await expectReads({ cookie: cookies.mira }, lastWeek);
-    const own = await h.request(agentPath("me", "sessions", going, "events"), {
-      headers: bearer(miraCommand),
-    });
-    expect(restTranscriptEventsSchema.parse(await own.json()).items.map((one) => one.n)).toEqual([
-      3,
-    ]);
+    expect(
+      (
+        await readAs(
+          restTranscriptEventsSchema,
+          bearer(miraCommand),
+          agentPath("me", "sessions", going, "events"),
+        )
+      ).items.map((one) => one.n),
+    ).toEqual([3]);
   });
 
   it("has an account that administers read another's last thirty days, and its own as far", async () => {
@@ -337,10 +293,10 @@ describe("who reads an event of a transcript, by its age (ADR-0230)", () => {
       expect(await textStatus({ cookie: cookies[who] }, pastMonth, 2)).toBe(404);
     }
     // The list says the same of each session as the session does.
-    const listed = restAgentSessionsSchema.parse(
-      await (
-        await h.request(agentPath("mira", "sessions"), { headers: { cookie: cookies.bob } })
-      ).json(),
+    const listed = await readAs(
+      restAgentSessionsSchema,
+      cookies.bob,
+      agentPath("mira", "sessions"),
     );
     expect(listed.items.map((one) => [one.id, one.away, one.older])).toEqual([
       [going, false, { upTo: 2, kept: "administrators" }],
@@ -350,11 +306,9 @@ describe("who reads an event of a transcript, by its age (ADR-0230)", () => {
   });
 
   it("streams from after what its reader does not read, and seals nothing past thirty days", async () => {
-    const stream = await h.request(
+    const stream = await get(
+      { cookie: cookies.bob, "last-event-id": "1" },
       `${agentPath("mira", "sessions", going, "events", "stream")}?after=0`,
-      {
-        headers: { cookie: cookies.bob, "last-event-id": "1" },
-      },
     );
     expect(stream.status).toBe(200);
     const reader = stream.body?.getReader();
@@ -376,7 +330,7 @@ describe("who reads an event of a transcript, by its age (ADR-0230)", () => {
     // An administrator seals what they read, and finds nothing older.
     const seal = (n: number) =>
       send(
-        fromPages(cookies.alice),
+        cookies.alice,
         "POST",
         agentPath("mira", "sessions", going, "events", String(n), "seal"),
         {
@@ -414,13 +368,13 @@ describe("the worker's putting away of a month past (ADR-0230)", () => {
     august = await begin(miraCommand);
     await append(miraCommand, august, 1);
     const archivist = new TranscriptArchivist({
-      database: testDatabase.database,
+      database: h.database,
       clock,
       logger: pino({ level: "silent" }),
       afterDays: 30,
     });
     await archivist.sweep();
-    const attached = await attachedMonths(testDatabase.database);
+    const attached = await attachedMonths(h.database);
     expect(attached.has("2031-04")).toBe(false);
     expect(attached.has("2031-05")).toBe(true);
     expect(attached.has("2031-08")).toBe(true);
@@ -438,11 +392,11 @@ describe("the worker's putting away of a month past (ADR-0230)", () => {
     expect(read.events).toEqual([]);
     // A second pass changes nothing.
     expect(
-      await putAwayMonths(testDatabase.database, {
+      await putAwayMonths(h.database, {
         before: new Date(clock.now().getTime() - 30 * DAY),
       }),
     ).toEqual([]);
-    expect(await attachedMonths(testDatabase.database)).toEqual(attached);
+    expect(await attachedMonths(h.database)).toEqual(attached);
     await archivist.close();
   });
 
@@ -450,9 +404,9 @@ describe("the worker's putting away of a month past (ADR-0230)", () => {
     const before = () => new Date(clock.now().getTime() - 30 * DAY);
     // Noor's session of May was last heard from on day 45 and is open still: not on day 74.
     on(74);
-    expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual([]);
+    expect(await putAwayMonths(h.database, { before: before() })).toEqual([]);
     on(76);
-    expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual(["2031-05"]);
+    expect(await putAwayMonths(h.database, { before: before() })).toEqual(["2031-05"]);
     expect((await readOf({ cookie: cookies.alice }, "mira", going)).session.away).toBe(true);
     expect(await counted("events_2031_05")).toBe(9);
     // Its runner, come back, is told that the month is put away.
@@ -472,9 +426,9 @@ describe("the worker's putting away of a month past (ADR-0230)", () => {
     // Mira's session of August ends now: its month waits thirty days more, and so it waits.
     on(125);
     expect((await end(miraCommand, august)).status).toBe(200);
-    expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual([]);
+    expect(await putAwayMonths(h.database, { before: before() })).toEqual([]);
     on(156);
-    expect(await putAwayMonths(testDatabase.database, { before: before() })).toEqual(["2031-08"]);
+    expect(await putAwayMonths(h.database, { before: before() })).toEqual(["2031-08"]);
   });
 
   it("reads a month brought back by the rules of its age, and puts it away again", async () => {
@@ -485,7 +439,7 @@ describe("the worker's putting away of a month past (ADR-0230)", () => {
     expect(read.session).toMatchObject({ away: true, older: { upTo: 2, kept: "away" } });
     expect(read.events).toEqual([]);
     expect(
-      await putAwayMonths(testDatabase.database, {
+      await putAwayMonths(h.database, {
         before: new Date(clock.now().getTime() - 30 * DAY),
       }),
     ).toEqual(["2031-04"]);

@@ -94,61 +94,47 @@ import {
 } from "@skillcdn/core";
 import { eq } from "drizzle-orm";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createDirectorySource } from "./adapters/directory-packs.js";
 import { MAX_WAITING_PER_ADDRESS } from "./auth/connect.js";
 import { drizzleOf } from "./db/client.js";
 import { archiveStaleTasks } from "./db/queries/tasks.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { people as peopleTable, tasks } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { PROXY_HEADER_PRESETS } from "./http/client-place.js";
 import { Archivist } from "./jobs/archivist.js";
 import { OrganizationSync } from "./jobs/organization-sync.js";
 import type { PictureSource } from "./ports/picture-source.js";
 import { type Pack, type PackConnector, PackError, type PackSource } from "./ports/skill-source.js";
+import {
+  apiOf,
+  bearer,
+  boardOf,
+  errorOf,
+  formOf,
+  fromPages,
+  JSON_HEADERS,
+  lazily,
+} from "./testing/api.js";
 import { createFixtureOrganization } from "./testing/fixture-organization.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, HARNESS_VERSION, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, { providers: [createFixtureProvider()] });
+const { get, send, readAs, sendAs } = apiOf(h);
+
 let alice: string;
 let bob: string;
 /** The project the board's tests work in, open to the workspace, under its key. */
 const IN = projectPath("web");
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, { providers: [createFixtureProvider()] });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
 });
 
-afterAll(async () => {
-  await testDatabase?.drop();
-});
-
-/** A request from the console's own pages, as the browser of a signed-in person sends one. */
-const send = (
-  cookie: string,
-  method: "POST" | "PATCH" | "PUT" | "DELETE",
-  path: string,
-  body?: unknown,
-) =>
-  h.request(path, {
-    method,
-    headers: {
-      cookie,
-      origin: SIGN_IN_URL,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
 const parseAddressOrThrow = (text: string): Address => {
   const parsed = parseAddress(text);
   if (!parsed.ok) {
@@ -157,29 +143,19 @@ const parseAddressOrThrow = (text: string): Address => {
   return parsed.value;
 };
 
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-
 async function createTask(cookie: string, body: unknown, at = IN): Promise<RestTask> {
-  const response = await send(cookie, "POST", `${at}/tasks`, body);
-  expect(response.status).toBe(201);
-  return restTaskSchema.parse(await response.json());
+  return await sendAs(restTaskSchema, cookie, "POST", `${at}/tasks`, body, 201);
 }
 
 // The newest event, read from the end: a project's feed grows past one page over these tests.
 const latestEventIn = async (cookie: string, at = IN) =>
-  restEventsSchema
-    .parse(await (await get(cookie, `${at}/events?latest=true&limit=1`)).json())
-    .items.at(-1)?.id ?? 0;
+  (await readAs(restEventsSchema, cookie, `${at}/events?latest=true&limit=1`)).items.at(-1)?.id ??
+  0;
 
 describe("who may ask", () => {
   it("reads no more of a patch of the person or the workspace than one can hold", async () => {
     for (const path of [REST_ROUTES.me, REST_ROUTES.workspace]) {
-      const huge = await h.request(path, {
-        method: "PATCH",
-        headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-        body: JSON.stringify({ language: "x".repeat(300 * 1024) }),
-      });
+      const huge = await send(alice, "PATCH", path, { language: "x".repeat(300 * 1024) });
       expect(huge.status, path).toBe(413);
       expect(await errorOf(huge)).toBe("request.too_large");
     }
@@ -204,22 +180,19 @@ describe("who may ask", () => {
       expect(response.status, path).toBe(401);
       expect(await errorOf(response)).toBe("auth.required");
     }
-    expect((await h.request(`${IN}/tasks`, { method: "POST" })).status).toBe(403);
+    expect((await send({}, "POST", `${IN}/tasks`)).status).toBe(403);
   });
 
   it("takes a change only from the console's own pages", async () => {
-    const elsewhere = await h.request(`${IN}/tasks`, {
-      method: "POST",
-      headers: { cookie: alice, origin: "https://evil.test", "content-type": "application/json" },
-      body: JSON.stringify({ title: "Planted" }),
-    });
+    const elsewhere = await send(
+      { cookie: alice, origin: "https://evil.test" },
+      "POST",
+      `${IN}/tasks`,
+      { title: "Planted" },
+    );
     expect(elsewhere.status).toBe(403);
     expect(await errorOf(elsewhere)).toBe("auth.forbidden_origin");
-    const noOrigin = await h.request(`${IN}/tasks`, {
-      method: "POST",
-      headers: { cookie: alice, "content-type": "application/json" },
-      body: JSON.stringify({ title: "Planted" }),
-    });
+    const noOrigin = await send({ cookie: alice }, "POST", `${IN}/tasks`, { title: "Planted" });
     expect(noOrigin.status).toBe(403);
   });
 });
@@ -251,12 +224,12 @@ describe("projects", () => {
       openRuns: 0,
     });
     // Alice sees both; Bob only the open one, as a member; a private project is nothing to him.
-    const mine = restProjectsSchema.parse(await (await get(alice, REST_ROUTES.projects)).json());
+    const mine = await readAs(restProjectsSchema, alice, REST_ROUTES.projects);
     expect(mine.items.map((project) => [project.key, project.role])).toEqual([
       ["docs", "owner"],
       ["web", "owner"],
     ]);
-    const his = restProjectsSchema.parse(await (await get(bob, REST_ROUTES.projects)).json());
+    const his = await readAs(restProjectsSchema, bob, REST_ROUTES.projects);
     expect(his.items.map((project) => [project.key, project.role])).toEqual([["web", "member"]]);
     for (const path of [
       projectPath("docs"),
@@ -272,9 +245,9 @@ describe("projects", () => {
       expect(response.status, path).toBe(404);
       expect(await errorOf(response)).toBe("project.not_found");
     }
-    const one = restProjectSchema.parse(await (await get(alice, projectPath("docs"))).json());
+    const one = await readAs(restProjectSchema, alice, projectPath("docs"));
     expect(one).toEqual(docs);
-    const open = restProjectSchema.parse(await (await get(bob, IN)).json());
+    const open = await readAs(restProjectSchema, bob, IN);
     // A project that chose no mark has none: the pages choose one from its key and name.
     expect(open).toMatchObject({
       key: "web",
@@ -288,13 +261,7 @@ describe("projects", () => {
   it("carry an image for their mark: set and taken away by an owner, served to whoever may see the project, and never believed to be what it says", async () => {
     const png = tinyPng();
     const upload = (cookie: string, bytes: Uint8Array, type = "image/png", at = IN) => {
-      const form = new FormData();
-      form.set("file", new File([bytes], "mark.png", { type }), "mark.png");
-      return h.request(`${at}/icon`, {
-        method: "POST",
-        headers: { cookie, origin: SIGN_IN_URL },
-        body: form,
-      });
+      return send(cookie, "POST", `${at}/icon`, formOf({}, [{ name: "mark.png", type, bytes }]));
     };
     const byMember = await upload(bob, png);
     expect(byMember.status).toBe(403);
@@ -325,9 +292,7 @@ describe("projects", () => {
     });
     // The same image again changes nothing and writes nothing.
     expect((await upload(alice, png)).status).toBe(200);
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?after=${before}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${IN}/events?after=${before}`);
     expect(since.items.map((event) => [event.kind, event.data])).toEqual([
       ["project.updated", { key: "web", name: "The web app", fields: ["icon"] }],
     ]);
@@ -339,17 +304,15 @@ describe("projects", () => {
     expect(served.headers.get("x-content-type-options")).toBe("nosniff");
     expect(served.headers.get("content-disposition")).toContain("inline");
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(png);
-    const cached = await h.request(`${IN}/icon`, {
-      headers: { cookie: bob, "if-none-match": `"${sha256}"` },
-    });
+    const cached = await get({ cookie: bob, "if-none-match": `"${sha256}"` }, `${IN}/icon`);
     expect(cached.status).toBe(304);
     // A project one may not see has no image to speak of; one without an image says so.
     expect(await errorOf(await get(bob, `${projectPath("docs")}/icon`))).toBe("project.not_found");
     expect(await errorOf(await get(alice, `${projectPath("docs")}/icon`))).toBe("project.no_icon");
 
-    const removed = await send(alice, "DELETE", `${IN}/icon`);
-    expect(removed.status).toBe(200);
-    expect(restProjectSchema.parse(await removed.json()).icon).toBeNull();
+    expect(
+      (await sendAs(restProjectSchema, alice, "DELETE", `${IN}/icon`, undefined, 200)).icon,
+    ).toBeNull();
     const gone = await get(bob, `${IN}/icon`);
     expect(gone.status).toBe(404);
     expect(await errorOf(gone)).toBe("project.no_icon");
@@ -357,35 +320,48 @@ describe("projects", () => {
   });
 
   it("are configured by an owner signed in: never by a member, never with a token", async () => {
-    const changed = await send(alice, "PATCH", projectPath("docs"), {
-      name: "Documentation",
-      visibility: "workspace",
-      skillsAddress: null,
-    });
-    expect(changed.status).toBe(200);
-    expect(restProjectSchema.parse(await changed.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restProjectSchema,
+        alice,
+        "PATCH",
+        projectPath("docs"),
+        {
+          name: "Documentation",
+          visibility: "workspace",
+          skillsAddress: null,
+        },
+        200,
+      ),
+    ).toMatchObject({
       name: "Documentation",
       visibility: "workspace",
       skillsAddress: null,
     });
     // The mark is set and given up like the rest, and the board hears which fields changed.
-    const marked = await send(alice, "PATCH", projectPath("docs"), { color: "pink", symbol: "D" });
-    expect(restProjectSchema.parse(await marked.json())).toMatchObject({
+    expect(
+      await sendAs(restProjectSchema, alice, "PATCH", projectPath("docs"), {
+        color: "pink",
+        symbol: "D",
+      }),
+    ).toMatchObject({
       color: "pink",
       symbol: "D",
     });
     const sinceMarked = await latestEventIn(alice, projectPath("docs"));
-    const unmarked = await send(alice, "PATCH", projectPath("docs"), { color: null, symbol: null });
-    expect(restProjectSchema.parse(await unmarked.json())).toMatchObject({
+    expect(
+      await sendAs(restProjectSchema, alice, "PATCH", projectPath("docs"), {
+        color: null,
+        symbol: null,
+      }),
+    ).toMatchObject({
       color: null,
       symbol: null,
     });
     expect(
-      restEventsSchema
-        .parse(
-          await (await get(alice, `${projectPath("docs")}/events?after=${sinceMarked}`)).json(),
-        )
-        .items.map((event) => [event.kind, event.data]),
+      (
+        await readAs(restEventsSchema, alice, `${projectPath("docs")}/events?after=${sinceMarked}`)
+      ).items.map((event) => [event.kind, event.data]),
     ).toEqual([
       ["project.updated", { key: "docs", name: "Documentation", fields: ["color", "symbol"] }],
     ]);
@@ -395,20 +371,21 @@ describe("projects", () => {
     expect(await errorOf(byMember)).toBe("auth.forbidden");
     // An owner's agent configures as its owner does (ADR-0021), named on what it did; a
     // member's agent is a member.
-    const { secret } = restTokenCreatedSchema.parse(
-      await (await send(alice, "POST", REST_ROUTES.tokens, { name: "an owner's agent" })).json(),
-    );
-    const auth = { authorization: `Bearer ${secret}`, "content-type": "application/json" };
-    const byToken = await h.request(projectPath("docs"), {
-      method: "PATCH",
-      headers: auth,
-      body: JSON.stringify({ name: "Mine" }),
+    const { secret } = await sendAs(restTokenCreatedSchema, alice, "POST", REST_ROUTES.tokens, {
+      name: "an owner's agent",
     });
-    expect(byToken.status).toBe(200);
-    expect(restProjectSchema.parse(await byToken.json()).name).toBe("Mine");
-    const renamed = restEventsSchema
-      .parse(await (await get(alice, `${projectPath("docs")}/events?after=0`)).json())
-      .items.at(-1);
+    const byToken = await sendAs(
+      restProjectSchema,
+      bearer(secret),
+      "PATCH",
+      projectPath("docs"),
+      { name: "Mine" },
+      200,
+    );
+    expect(byToken.name).toBe("Mine");
+    const renamed = (
+      await readAs(restEventsSchema, alice, `${projectPath("docs")}/events?after=0`)
+    ).items.at(-1);
     expect(renamed).toMatchObject({ kind: "project.updated", agent: "an owner's agent" });
     expect(renamed?.actor?.login).toBe("Alice");
     expect(
@@ -416,28 +393,25 @@ describe("projects", () => {
     ).toBe(200);
     // A member's agent makes no project, as its member may not (ADR-0045); an administrator's
     // does, as its administrator does (projects.int.test.ts).
-    const notByToken = await h.request(REST_ROUTES.projects, {
-      method: "POST",
-      headers: auth,
-      body: JSON.stringify({ key: "by-agent", name: "Made by an agent" }),
+    const notByToken = await send(bearer(secret), "POST", REST_ROUTES.projects, {
+      key: "by-agent",
+      name: "Made by an agent",
     });
     expect(notByToken.status).toBe(403);
     expect(await errorOf(notByToken)).toBe("auth.forbidden");
     expect((await h.project(alice, { key: "by-agent", name: "Made by an agent" })).role).toBe(
       "owner",
     );
-    const made = restEventsSchema.parse(
-      await (await get(alice, `${projectPath("by-agent")}/events?after=0`)).json(),
+    const made = (
+      await readAs(restEventsSchema, alice, `${projectPath("by-agent")}/events?after=0`)
     ).items;
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ kind: "project.created", agent: null });
-    const bobs = restTokenCreatedSchema.parse(
-      await (await send(bob, "POST", REST_ROUTES.tokens, { name: "a member's agent" })).json(),
-    );
-    const byMembersToken = await h.request(projectPath("docs"), {
-      method: "PATCH",
-      headers: { authorization: `Bearer ${bobs.secret}`, "content-type": "application/json" },
-      body: JSON.stringify({ name: "Mine" }),
+    const bobs = await sendAs(restTokenCreatedSchema, bob, "POST", REST_ROUTES.tokens, {
+      name: "a member's agent",
+    });
+    const byMembersToken = await send(bearer(bobs.secret), "PATCH", projectPath("docs"), {
+      name: "Mine",
     });
     expect(byMembersToken.status).toBe(403);
     expect(await errorOf(byMembersToken)).toBe("auth.forbidden");
@@ -461,18 +435,18 @@ describe("projects", () => {
 
   it("list their members, whom an owner adds, changes and removes, and tell the board", async () => {
     const docs = projectPath("docs");
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     const before = await latestEventIn(alice, docs);
     expect((await get(bob, docs)).status).toBe(404);
-    const added = await send(alice, "POST", `${docs}/members`, { personId: bobId });
-    expect(added.status).toBe(201);
-    expect(restMemberSchema.parse(await added.json())).toMatchObject({
+    expect(
+      await sendAs(restMemberSchema, alice, "POST", `${docs}/members`, { personId: bobId }, 201),
+    ).toMatchObject({
       person: { login: "bob" },
       role: "member",
     });
-    expect(restProjectSchema.parse(await (await get(bob, docs)).json()).role).toBe("member");
-    const listed = restMembersSchema.parse(await (await get(bob, `${docs}/members`)).json());
+    expect((await readAs(restProjectSchema, bob, docs)).role).toBe("member");
+    const listed = await readAs(restMembersSchema, bob, `${docs}/members`);
     expect(listed.items.map((member) => [member.person.login, member.role])).toEqual([
       ["Alice", "owner"],
       ["bob", "member"],
@@ -488,18 +462,25 @@ describe("projects", () => {
     // A member may not list others; an owner may make another an owner.
     const byMember = await send(bob, "POST", `${docs}/members`, { personId: bobId });
     expect(byMember.status).toBe(403);
-    const promoted = await send(alice, "PATCH", `${docs}/members/${bobId}`, { role: "owner" });
-    expect(promoted.status).toBe(200);
-    expect(restMemberSchema.parse(await promoted.json()).role).toBe("owner");
-    expect(restProjectSchema.parse(await (await get(bob, docs)).json()).role).toBe("owner");
+    expect(
+      (
+        await sendAs(
+          restMemberSchema,
+          alice,
+          "PATCH",
+          `${docs}/members/${bobId}`,
+          { role: "owner" },
+          200,
+        )
+      ).role,
+    ).toBe("owner");
+    expect((await readAs(restProjectSchema, bob, docs)).role).toBe("owner");
     const removed = await send(bob, "DELETE", `${docs}/members/${bobId}`);
     expect(removed.status).toBe(204);
     expect((await get(bob, docs)).status).toBe(404);
     expect((await send(alice, "DELETE", `${docs}/members/${bobId}`)).status).toBe(404);
     expect((await send(alice, "DELETE", `${docs}/members/nobody`)).status).toBe(404);
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${docs}/events?after=${before}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${docs}/events?after=${before}`);
     expect(since.items.map((event) => [event.kind, event.actor?.login, event.data])).toEqual([
       [
         "project.member_added",
@@ -516,23 +497,20 @@ describe("projects", () => {
   });
 
   it("are every one an administrator's, as owner", async () => {
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["carol"],
     });
+    const on = apiOf(named);
     const carol = await named.signIn("carol");
-    const all = restProjectsSchema.parse(
-      await (await named.request(REST_ROUTES.projects, { headers: { cookie: carol } })).json(),
-    );
+    const all = await on.readAs(restProjectsSchema, carol, REST_ROUTES.projects);
     expect(all.items.map((project) => [project.key, project.role])).toEqual([
       ["docs", "owner"],
       ["by-agent", "owner"],
       ["web", "owner"],
     ]);
-    const renamed = await named.request(projectPath("docs"), {
-      method: "PATCH",
-      headers: { cookie: carol, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ description: "Kept by the administrators too." }),
+    const renamed = await on.send(carol, "PATCH", projectPath("docs"), {
+      description: "Kept by the administrators too.",
     });
     expect(renamed.status).toBe(200);
   });
@@ -572,10 +550,10 @@ describe("tasks", () => {
     expect((await get(alice, `${IN}/tasks/${elsewhere.id}`)).status).toBe(404);
     expect((await get(alice, `${projectPath("docs")}/tasks/${first.id}`)).status).toBe(404);
 
-    const listed = restTasksSchema.parse(await (await get(alice, `${IN}/tasks`)).json());
+    const listed = await readAs(restTasksSchema, alice, `${IN}/tasks`);
     expect(listed.items.slice(0, 2).map((task) => task.id)).toEqual([second.id, first.id]);
     expect(listed.items.some((task) => task.id === elsewhere.id)).toBe(false);
-    const ready = restTasksSchema.parse(await (await get(alice, `${IN}/tasks?state=ready`)).json());
+    const ready = await readAs(restTasksSchema, alice, `${IN}/tasks?state=ready`);
     expect(ready.items.every((task) => task.state === "ready")).toBe(true);
     expect(ready.items.some((task) => task.id === second.id)).toBe(true);
     // How many the filter keeps, every page of it (ADR-0275).
@@ -583,25 +561,20 @@ describe("tasks", () => {
     expect(ready.total).toBe(ready.items.length);
     expect(ready.total).toBeLessThan(listed.items.length);
     // A page at a time, the newest first, and whether there is more after it.
-    const page = restTasksSchema.parse(await (await get(alice, `${IN}/tasks?limit=1`)).json());
+    const page = await readAs(restTasksSchema, alice, `${IN}/tasks?limit=1`);
     expect(page.items.map((task) => task.id)).toEqual([second.id]);
     expect(page.more).toBe(true);
     expect(page.total).toBe(listed.items.length);
     // The brief form counts as the whole one does.
     expect(
-      restTaskBriefsSchema.parse(
-        await (await get(alice, `${IN}/tasks?state=ready&brief=true&limit=1`)).json(),
-      ).total,
+      (await readAs(restTaskBriefsSchema, alice, `${IN}/tasks?state=ready&brief=true&limit=1`))
+        .total,
     ).toBe(ready.total);
-    const next = restTasksSchema.parse(
-      await (await get(alice, `${IN}/tasks?limit=1&offset=1`)).json(),
-    );
+    const next = await readAs(restTasksSchema, alice, `${IN}/tasks?limit=1&offset=1`);
     expect(next.items.map((task) => task.id)).toEqual([first.id]);
     expect(next.more).toBe(listed.items.length > 2);
     expect(
-      restTasksSchema.parse(
-        await (await get(alice, `${IN}/tasks?offset=${listed.items.length}`)).json(),
-      ),
+      await readAs(restTasksSchema, alice, `${IN}/tasks?offset=${listed.items.length}`),
     ).toEqual({ items: [], more: false, total: listed.items.length });
     for (const query of ["limit=0", "limit=501", "limit=x", "offset=-1"]) {
       const refused = await get(alice, `${IN}/tasks?${query}`);
@@ -611,9 +584,7 @@ describe("tasks", () => {
     const one = await get(bob, `${IN}/tasks/${second.id}`);
     expect(one.headers.get("cache-control")).toBe("no-store");
     expect(restTaskSchema.parse(await one.json())).toEqual(second);
-    expect(
-      restTaskSchema.parse(await (await get(bob, `${IN}/tasks/${second.number}`)).json()),
-    ).toEqual(second);
+    expect(await readAs(restTaskSchema, bob, `${IN}/tasks/${second.number}`)).toEqual(second);
   });
 
   it("refuse what the schema refuses, and say what is wrong", async () => {
@@ -635,10 +606,9 @@ describe("tasks", () => {
       expect(error.code).toBe("request.invalid");
       expect(error.message).toMatch(expected);
     }
-    const huge = await h.request(`${IN}/tasks`, {
-      method: "POST",
-      headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ title: "ok", body: "x".repeat(300_000) }),
+    const huge = await send(alice, "POST", `${IN}/tasks`, {
+      title: "ok",
+      body: "x".repeat(300_000),
     });
     expect(huge.status).toBe(413);
     expect(await errorOf(huge)).toBe("request.too_large");
@@ -652,7 +622,7 @@ describe("tasks", () => {
     expect(stranger.status).toBe(400);
     expect(await errorOf(stranger)).toBe("task.invalid_worker");
     // Bob is not in the private docs project: not a worker there, though a person of the workspace.
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     const outsider = await send(alice, "POST", `${projectPath("docs")}/tasks`, {
       title: "ok",
@@ -671,22 +641,30 @@ describe("tasks", () => {
     const task = await createTask(alice, { title: "Review the design" });
     const latest = await latestEventIn(alice);
 
-    const moved = await send(bob, "PATCH", `${IN}/tasks/${task.id}`, { state: "in_progress" });
-    expect(moved.status).toBe(200);
-    expect(restTaskSchema.parse(await moved.json()).state).toBe("in_progress");
-    const edited = await send(bob, "PATCH", `${IN}/tasks/${task.id}`, {
-      title: "Review the design, again",
-      priority: "urgent",
-    });
-    expect(restTaskSchema.parse(await edited.json())).toMatchObject({
+    expect(
+      (
+        await sendAs(
+          restTaskSchema,
+          bob,
+          "PATCH",
+          `${IN}/tasks/${task.id}`,
+          { state: "in_progress" },
+          200,
+        )
+      ).state,
+    ).toBe("in_progress");
+    expect(
+      await sendAs(restTaskSchema, bob, "PATCH", `${IN}/tasks/${task.id}`, {
+        title: "Review the design, again",
+        priority: "urgent",
+      }),
+    ).toMatchObject({
       title: "Review the design, again",
       priority: "urgent",
       state: "in_progress",
     });
 
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?after=${latest}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${IN}/events?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.actor?.login, event.taskId])).toEqual([
       ["task.moved", "bob", task.id],
       ["task.updated", "bob", task.id],
@@ -695,14 +673,10 @@ describe("tasks", () => {
       agent: null,
       data: { number: task.number, title: "Review the design", from: "idea", to: "in_progress" },
     });
-    expect(since.items[0]?.projectId).toBe(
-      restProjectSchema.parse(await (await get(alice, IN)).json()).id,
-    );
+    expect(since.items[0]?.projectId).toBe((await readAs(restProjectSchema, alice, IN)).id);
     expect(since.more).toBe(false);
     // The feed narrowed to the task is everything that happened to it.
-    const history = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?task=${task.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, alice, `${IN}/events?task=${task.id}`);
     expect(history.items.map((event) => event.kind)).toEqual([
       "task.created",
       "task.moved",
@@ -711,18 +685,17 @@ describe("tasks", () => {
     // Read from its newest, it is counted up to where the page ends (ADR-0275): read after a
     // number, as the stream reads, it is not.
     expect(history.total).toBeUndefined();
-    const newest = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?task=${task.id}&latest=true&limit=1`)).json(),
+    const newest = await readAs(
+      restEventsSchema,
+      alice,
+      `${IN}/events?task=${task.id}&latest=true&limit=1`,
     );
     expect(newest.items.map((event) => event.kind)).toEqual(["task.updated"]);
     expect(newest.total).toBe(3);
-    const earlier = restEventsSchema.parse(
-      await (
-        await get(
-          alice,
-          `${IN}/events?task=${task.id}&latest=true&limit=1&before=${newest.items[0]?.id}`,
-        )
-      ).json(),
+    const earlier = await readAs(
+      restEventsSchema,
+      alice,
+      `${IN}/events?task=${task.id}&latest=true&limit=1&before=${newest.items[0]?.id}`,
     );
     expect(earlier.items.map((event) => event.kind)).toEqual(["task.moved"]);
     expect(earlier.total).toBe(2);
@@ -742,14 +715,19 @@ describe("tasks", () => {
 describe("decisions", () => {
   it("are raised about a task or not, listed with the waiting first, and answered once", async () => {
     const task = await createTask(alice, { title: "Choose a database" });
-    const raised = await send(alice, "POST", `${IN}/decisions`, {
-      question: "Which one?",
-      body: "Both work.",
-      options: [{ label: "The first" }, { label: "The second" }],
-      taskId: task.id,
-    });
-    expect(raised.status).toBe(201);
-    const decision = restDecisionSchema.parse(await raised.json());
+    const decision = await sendAs(
+      restDecisionSchema,
+      alice,
+      "POST",
+      `${IN}/decisions`,
+      {
+        question: "Which one?",
+        body: "Both work.",
+        options: [{ label: "The first" }, { label: "The second" }],
+        taskId: task.id,
+      },
+      201,
+    );
     expect(decision).toMatchObject({
       question: "Which one?",
       options: [
@@ -760,28 +738,18 @@ describe("decisions", () => {
       answer: null,
     });
     expect(decision.raisedBy.login).toBe("Alice");
-    expect(
-      restTaskSchema.parse(await (await get(alice, `${IN}/tasks/${task.id}`)).json()).openDecisions,
-    ).toBe(1);
-    expect(restProjectSchema.parse(await (await get(alice, IN)).json()).openDecisions).toBe(1);
+    expect((await readAs(restTaskSchema, alice, `${IN}/tasks/${task.id}`)).openDecisions).toBe(1);
+    expect((await readAs(restProjectSchema, alice, IN)).openDecisions).toBe(1);
 
-    const open = restDecisionsSchema.parse(
-      await (await get(bob, `${IN}/decisions?open=true`)).json(),
-    );
+    const open = await readAs(restDecisionsSchema, bob, `${IN}/decisions?open=true`);
     expect(open.items.some((item) => item.id === decision.id)).toBe(true);
-    const about = restDecisionsSchema.parse(
-      await (await get(bob, `${IN}/decisions?task=${task.id}`)).json(),
-    );
+    const about = await readAs(restDecisionsSchema, bob, `${IN}/decisions?task=${task.id}`);
     expect(about.items.map((item) => item.id)).toEqual([decision.id]);
     expect(
-      restDecisionsSchema.parse(
-        await (await get(bob, `${IN}/decisions?task=${task.id}&limit=1`)).json(),
-      ),
+      await readAs(restDecisionsSchema, bob, `${IN}/decisions?task=${task.id}&limit=1`),
     ).toEqual({ items: about.items, more: false, total: 1 });
     expect(
-      restDecisionsSchema.parse(
-        await (await get(bob, `${IN}/decisions?task=${task.id}&offset=1`)).json(),
-      ),
+      await readAs(restDecisionsSchema, bob, `${IN}/decisions?task=${task.id}&offset=1`),
     ).toEqual({ items: [], more: false, total: 1 });
     // Another project does not find it.
     expect((await get(alice, `${projectPath("docs")}/decisions/${decision.id}`)).status).toBe(404);
@@ -789,12 +757,19 @@ describe("decisions", () => {
     const wrong = await send(bob, "POST", `${IN}/decisions/${decision.id}/answer`, { option: "3" });
     expect(wrong.status).toBe(400);
     expect(await errorOf(wrong)).toBe("decision.no_such_option");
-    const answered = await send(bob, "POST", `${IN}/decisions/${decision.id}/answer`, {
-      option: "2",
-      note: "Shorter.",
-    });
-    expect(answered.status).toBe(200);
-    const answer = restDecisionSchema.parse(await answered.json()).answer;
+    const answer = (
+      await sendAs(
+        restDecisionSchema,
+        bob,
+        "POST",
+        `${IN}/decisions/${decision.id}/answer`,
+        {
+          option: "2",
+          note: "Shorter.",
+        },
+        200,
+      )
+    ).answer;
     expect(answer).toMatchObject({ option: "2", note: "Shorter." });
     expect(answer?.by.login).toBe("bob");
     // Answered on the pages, the record names the person alone (ADR-0056).
@@ -805,50 +780,47 @@ describe("decisions", () => {
     expect(again.status).toBe(409);
     expect(await errorOf(again)).toBe("decision.answered");
     expect(
-      restDecisionSchema.parse(await (await get(alice, `${IN}/decisions/${decision.id}`)).json())
-        .answer?.option,
+      (await readAs(restDecisionSchema, alice, `${IN}/decisions/${decision.id}`)).answer?.option,
     ).toBe("2");
   });
 
   it("name the agent an answer, what followed, a task and a goal came through, and nobody when the person did it themselves (ADR-0056)", async () => {
-    const made = await send(alice, "POST", REST_ROUTES.tokens, { name: "the deputy" });
-    const { token, secret } = restTokenCreatedSchema.parse(await made.json());
-    const asAgent = (method: "POST" | "PATCH", path: string, body: unknown) =>
-      h.request(path, {
-        method,
-        headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    // A task written and a goal set through the agent name it; written on the pages, they name nobody.
-    const written = restTaskSchema.parse(
-      await (await asAgent("POST", `${IN}/tasks`, { title: "Through the agent" })).json(),
+    const { token, secret } = await sendAs(
+      restTokenCreatedSchema,
+      alice,
+      "POST",
+      REST_ROUTES.tokens,
+      { name: "the deputy" },
     );
+    // A task written and a goal set through the agent name it; written on the pages, they name nobody.
+    const written = await sendAs(restTaskSchema, bearer(secret), "POST", `${IN}/tasks`, {
+      title: "Through the agent",
+    });
     expect(written.agent).toBe("the deputy");
     expect(written.owner.login).toBe("Alice");
     expect((await createTask(alice, { title: "By hand" })).agent).toBeNull();
-    const set = restGoalSchema.parse(
-      await (await asAgent("POST", `${IN}/goals`, { title: "Through the agent" })).json(),
-    );
+    const set = await sendAs(restGoalSchema, bearer(secret), "POST", `${IN}/goals`, {
+      title: "Through the agent",
+    });
     expect(set.agent).toBe("the deputy");
     expect(set.createdBy.login).toBe("Alice");
-    const byHand = await send(alice, "POST", `${IN}/goals`, { title: "By hand" });
-    expect(restGoalSchema.parse(await byHand.json()).agent).toBeNull();
+    expect(
+      (await sendAs(restGoalSchema, alice, "POST", `${IN}/goals`, { title: "By hand" })).agent,
+    ).toBeNull();
     // An answer written in the person's name through the agent names it beside them.
-    const raised = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", `${IN}/decisions`, {
-          question: "Through whom?",
-          options: [{ label: "A" }, { label: "B" }],
-        })
-      ).json(),
-    );
-    const answered = await asAgent("POST", `${IN}/decisions/${raised.id}/answer`, { option: "1" });
+    const raised = await sendAs(restDecisionSchema, alice, "POST", `${IN}/decisions`, {
+      question: "Through whom?",
+      options: [{ label: "A" }, { label: "B" }],
+    });
+    const answered = await send(bearer(secret), "POST", `${IN}/decisions/${raised.id}/answer`, {
+      option: "1",
+    });
     expect(answered.status).toBe(200);
     const answer = restDecisionSchema.parse(await answered.json()).answer;
     expect(answer).toMatchObject({ option: "1", agent: "the deputy" });
     expect(answer?.by.login).toBe("Alice");
     // What followed names who wrote it, through what, and when; rewritten by hand, the person alone; cleared, nobody.
-    const grown = await asAgent("PATCH", `${IN}/decisions/${raised.id}`, {
+    const grown = await send(bearer(secret), "PATCH", `${IN}/decisions/${raised.id}`, {
       outcome: "It went well.",
     });
     expect(grown.status).toBe(200);
@@ -856,16 +828,18 @@ describe("decisions", () => {
     expect(record.outcomeBy?.login).toBe("Alice");
     expect(record.outcomeAgent).toBe("the deputy");
     expect(record.outcomeAt).not.toBeNull();
-    const rewritten = restDecisionSchema.parse(
-      await (
-        await send(bob, "PATCH", `${IN}/decisions/${raised.id}`, { outcome: "Bob says so." })
-      ).json(),
+    const rewritten = await sendAs(
+      restDecisionSchema,
+      bob,
+      "PATCH",
+      `${IN}/decisions/${raised.id}`,
+      { outcome: "Bob says so." },
     );
     expect(rewritten.outcomeBy?.login).toBe("bob");
     expect(rewritten.outcomeAgent).toBeNull();
-    const cleared = restDecisionSchema.parse(
-      await (await send(bob, "PATCH", `${IN}/decisions/${raised.id}`, { outcome: "" })).json(),
-    );
+    const cleared = await sendAs(restDecisionSchema, bob, "PATCH", `${IN}/decisions/${raised.id}`, {
+      outcome: "",
+    });
     expect(cleared).toMatchObject({
       outcome: null,
       outcomeBy: null,
@@ -873,19 +847,15 @@ describe("decisions", () => {
       outcomeAt: null,
     });
     // The token goes, so that the tokens' own tests find what they expect.
-    const gone = await h.request(`${REST_ROUTES.tokens}/${token.id}`, {
-      method: "DELETE",
-      headers: { cookie: alice, origin: SIGN_IN_URL },
-    });
+    const gone = await send(alice, "DELETE", `${REST_ROUTES.tokens}/${token.id}`);
     expect(gone.status).toBe(204);
   });
 
   it("are answered in the person's own words as one more option marked theirs, with an option or own and never both", async () => {
-    const raised = await send(alice, "POST", `${IN}/decisions`, {
+    const decision = await sendAs(restDecisionSchema, alice, "POST", `${IN}/decisions`, {
       question: "Which colour?",
       options: [{ label: "Red" }, { label: "Blue" }],
     });
-    const decision = restDecisionSchema.parse(await raised.json());
     const both = await send(bob, "POST", `${IN}/decisions/${decision.id}/answer`, {
       option: "1",
       own: "Green",
@@ -896,12 +866,17 @@ describe("decisions", () => {
       note: "Hm.",
     });
     expect(await errorOf(neither)).toBe("request.invalid");
-    const answered = await send(bob, "POST", `${IN}/decisions/${decision.id}/answer`, {
-      own: "  Green, as the brand is  ",
-      note: "Neither fits.",
-    });
-    expect(answered.status, await answered.clone().text()).toBe(200);
-    const own = restDecisionSchema.parse(await answered.json());
+    const own = await sendAs(
+      restDecisionSchema,
+      bob,
+      "POST",
+      `${IN}/decisions/${decision.id}/answer`,
+      {
+        own: "  Green, as the brand is  ",
+        note: "Neither fits.",
+      },
+      200,
+    );
     expect(own.options).toEqual([
       { id: "1", label: "Red" },
       { id: "2", label: "Blue" },
@@ -910,52 +885,41 @@ describe("decisions", () => {
     expect(own.answer).toMatchObject({ option: "3", note: "Neither fits." });
     expect(own.answer?.by.login).toBe("bob");
     // The board hears the label, as for an option given; the record reads back the same.
-    const events = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?after=0&decision=${decision.id}`)).json(),
+    const events = await readAs(
+      restEventsSchema,
+      alice,
+      `${IN}/events?after=0&decision=${decision.id}`,
     );
     expect(events.items.find((event) => event.kind === "decision.answered")?.data.option).toBe(
       "Green, as the brand is",
     );
     expect(
-      restDecisionSchema
-        .parse(await (await get(alice, `${IN}/decisions/${decision.id}`)).json())
-        .options.at(-1),
+      (await readAs(restDecisionSchema, alice, `${IN}/decisions/${decision.id}`)).options.at(-1),
     ).toEqual({ id: "3", label: "Green, as the brand is", own: true });
   });
 
   it("carry the files put on them when raised, as one form, read back at the project's address (ADR-0055)", async () => {
     const png = tinyPng();
-    const headers = { cookie: alice, origin: SIGN_IN_URL };
     const task = await createTask(alice, { title: "Choose a look" });
-    const formOf = (
-      decision: unknown,
-      files: readonly { name: string; type: string; bytes: Uint8Array | string }[],
-    ) => {
-      const data = new FormData();
-      if (decision !== undefined) {
-        data.set("decision", JSON.stringify(decision));
-      }
-      for (const file of files) {
-        data.append("file", new File([file.bytes], file.name, { type: file.type }), file.name);
-      }
-      return data;
-    };
-    const raised = await h.request(`${IN}/decisions`, {
-      method: "POST",
-      headers,
-      body: formOf(
-        {
-          question: "Which look?",
-          body: "The first: ![the first](first.png)",
-          options: [{ label: "The first" }, { label: "The second" }],
-          taskId: task.id,
-        },
-        [
-          { name: "first.png", type: "image/png", bytes: png },
-          { name: "notes.txt", type: "text/plain", bytes: "a\n" },
-        ],
-      ),
-    });
+    const raise = (decision: unknown, files: Parameters<typeof formOf>[1]) =>
+      send(
+        alice,
+        "POST",
+        `${IN}/decisions`,
+        formOf(decision === undefined ? {} : { decision }, files),
+      );
+    const raised = await raise(
+      {
+        question: "Which look?",
+        body: "The first: ![the first](first.png)",
+        options: [{ label: "The first" }, { label: "The second" }],
+        taskId: task.id,
+      },
+      [
+        { name: "first.png", type: "image/png", bytes: png },
+        { name: "notes.txt", type: "text/plain", bytes: "a\n" },
+      ],
+    );
     expect(raised.status, await raised.clone().text()).toBe(201);
     const decision = restDecisionSchema.parse(await raised.json());
     expect(decision).toMatchObject({ question: "Which look?", taskId: task.id, answer: null });
@@ -970,9 +934,7 @@ describe("decisions", () => {
     ]);
     // Read back whole in the listing, and the bytes at the project's one address for files,
     // by anyone who may see the project; another project's address finds nothing.
-    const listed = restDecisionsSchema.parse(
-      await (await get(bob, `${IN}/decisions?task=${task.id}`)).json(),
-    );
+    const listed = await readAs(restDecisionsSchema, bob, `${IN}/decisions?task=${task.id}`);
     expect(listed.items.map((item) => item.files)).toEqual([decision.files]);
     const [picture, notes] = decision.files ?? [];
     const bytes = await get(bob, `${IN}/files/${picture?.id}`);
@@ -983,67 +945,53 @@ describe("decisions", () => {
     expect(await (await get(bob, `${IN}/files/${notes?.id}`)).text()).toBe("a\n");
     expect((await get(alice, `${projectPath("docs")}/files/${picture?.id}`)).status).toBe(404);
     // The board is told once, with how many files came; a decision without files says nothing of them.
-    const history = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?task=${task.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, alice, `${IN}/events?task=${task.id}`);
     const told = history.items.filter((event) => event.kind === "decision.raised");
     expect(told).toHaveLength(1);
     expect(told[0]?.data).toMatchObject({ question: "Which look?", files: 2 });
-    const plain = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", `${IN}/decisions`, {
-          question: "Plain?",
-          options: [{ label: "a" }, { label: "b" }],
-        })
-      ).json(),
-    );
+    const plain = await sendAs(restDecisionSchema, alice, "POST", `${IN}/decisions`, {
+      question: "Plain?",
+      options: [{ label: "a" }, { label: "b" }],
+    });
     expect(plain.files).toEqual([]);
     // A form without its decision, an empty file, and too many files are refused whole.
     const options = [{ label: "a" }, { label: "b" }];
-    const bare = await h.request(`${IN}/decisions`, {
-      method: "POST",
-      headers,
-      body: formOf(undefined, [{ name: "x.png", type: "image/png", bytes: png }]),
-    });
+    const bare = await raise(undefined, [{ name: "x.png", type: "image/png", bytes: png }]);
     expect(bare.status).toBe(400);
     expect(await errorOf(bare)).toBe("request.invalid");
-    const empty = await h.request(`${IN}/decisions`, {
-      method: "POST",
-      headers,
-      body: formOf({ question: "Which?", options }, [
-        { name: "empty.png", type: "image/png", bytes: new Uint8Array() },
-      ]),
-    });
+    const empty = await raise({ question: "Which?", options }, [
+      { name: "empty.png", type: "image/png", bytes: new Uint8Array() },
+    ]);
     expect(empty.status).toBe(400);
-    const many = await h.request(`${IN}/decisions`, {
-      method: "POST",
-      headers,
-      body: formOf(
-        { question: "Which?", options },
-        Array.from({ length: MAX_FILES_PER_DECISION + 1 }, (_, n) => ({
-          name: `p${n}.png`,
-          type: "image/png",
-          bytes: png,
-        })),
-      ),
-    });
+    const many = await raise(
+      { question: "Which?", options },
+      Array.from({ length: MAX_FILES_PER_DECISION + 1 }, (_, n) => ({
+        name: `p${n}.png`,
+        type: "image/png",
+        bytes: png,
+      })),
+    );
     expect(many.status).toBe(400);
     expect(
-      restDecisionsSchema.parse(await (await get(bob, `${IN}/decisions?task=${task.id}`)).json())
-        .items,
+      (await readAs(restDecisionsSchema, bob, `${IN}/decisions?task=${task.id}`)).items,
     ).toHaveLength(1);
   });
 
   it("carry the keys the raiser gave the options, answered back on the event for a program to read", async () => {
-    const raised = await send(alice, "POST", `${IN}/decisions`, {
-      question: "Approve the leave?",
-      options: [
-        { label: "Approve", key: "approve" },
-        { label: "Reject", key: "reject" },
-      ],
-    });
-    expect(raised.status, await raised.clone().text()).toBe(201);
-    const decision = restDecisionSchema.parse(await raised.json());
+    const decision = await sendAs(
+      restDecisionSchema,
+      alice,
+      "POST",
+      `${IN}/decisions`,
+      {
+        question: "Approve the leave?",
+        options: [
+          { label: "Approve", key: "approve" },
+          { label: "Reject", key: "reject" },
+        ],
+      },
+      201,
+    );
     expect(decision.options).toEqual([
       { id: "1", label: "Approve", key: "approve" },
       { id: "2", label: "Reject", key: "reject" },
@@ -1052,9 +1000,7 @@ describe("decisions", () => {
       option: "1",
     });
     expect(answered.status).toBe(200);
-    const history = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?decision=${decision.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, alice, `${IN}/events?decision=${decision.id}`);
     expect(history.items.find((event) => event.kind === "decision.answered")?.data).toMatchObject({
       option: "Approve",
       optionKey: "approve",
@@ -1074,24 +1020,22 @@ describe("decisions", () => {
       options: [{ label: "a", key: "Not A Key" }, { label: "b" }],
     });
     expect(odd.status).toBe(400);
-    const mixed = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", `${IN}/decisions`, {
-          question: "Some?",
-          options: [{ label: "a", key: "first" }, { label: "b" }],
-        })
-      ).json(),
-    );
+    const mixed = await sendAs(restDecisionSchema, alice, "POST", `${IN}/decisions`, {
+      question: "Some?",
+      options: [{ label: "a", key: "first" }, { label: "b" }],
+    });
     expect(mixed.options.map((option) => option.key)).toEqual(["first", undefined]);
-    const own = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", `${IN}/decisions/${mixed.id}/answer`, { own: "Neither" })
-      ).json(),
+    const own = await sendAs(
+      restDecisionSchema,
+      alice,
+      "POST",
+      `${IN}/decisions/${mixed.id}/answer`,
+      { own: "Neither" },
     );
     expect(own.options.at(-1)).toEqual({ id: "3", label: "Neither", own: true });
-    const ownTold = restEventsSchema
-      .parse(await (await get(alice, `${IN}/events?decision=${mixed.id}`)).json())
-      .items.find((event) => event.kind === "decision.answered");
+    const ownTold = (
+      await readAs(restEventsSchema, alice, `${IN}/events?decision=${mixed.id}`)
+    ).items.find((event) => event.kind === "decision.answered");
     expect(ownTold?.data.option).toBe("Neither");
     expect(ownTold?.data.optionKey).toBeUndefined();
   });
@@ -1124,18 +1068,14 @@ describe("documents", () => {
   const DOC = `${IN}/docs`;
   const at = (path: string) => `${DOC}/${encodeURIComponent(path)}`;
   const write = async (cookie: string, path: string, body: unknown, status = 201) => {
-    const response = await h.request(at(path), {
-      method: "PUT",
-      headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    const response = await send(cookie, "PUT", at(path), body);
     expect(response.status, await response.clone().text()).toBe(status);
     return restDocumentSchema.parse(await response.json());
   };
   const read = async (cookie: string, path: string) =>
-    restDocumentSchema.parse(await (await get(cookie, at(path))).json());
+    await readAs(restDocumentSchema, cookie, at(path));
   const listing = async (cookie: string, query = "") =>
-    restDocumentsSchema.parse(await (await get(cookie, `${DOC}${query}`)).json());
+    await readAs(restDocumentsSchema, cookie, `${DOC}${query}`);
 
   it("are written at a path, versioned on every write, listed by folder, found by words, and read as the schema says", async () => {
     const first = await write(alice, "guides/onboarding", {
@@ -1176,10 +1116,10 @@ describe("documents", () => {
     expect(second.updatedBy.login).toBe("bob");
     expect(second.links).toEqual([{ path: "plan", title: null }]);
     // A write from a version the page has moved on from is refused.
-    const stale = await h.request(at("guides/onboarding"), {
-      method: "PUT",
-      headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ title: "Onboarding", body: "older", baseVersion: 1 }),
+    const stale = await send(alice, "PUT", at("guides/onboarding"), {
+      title: "Onboarding",
+      body: "older",
+      baseVersion: 1,
     });
     expect(stale.status).toBe(409);
     expect(await errorOf(stale)).toBe("document.conflict");
@@ -1222,14 +1162,10 @@ describe("documents", () => {
     ]);
     expect((await listing(bob, "?q=nothing-of-the-sort")).items).toEqual([]);
     // The versions, newest first, each as it was.
-    const versions = restVersionsSchema.parse(
-      await (await get(bob, `${at("guides/onboarding")}/versions`)).json(),
-    );
+    const versions = await readAs(restVersionsSchema, bob, `${at("guides/onboarding")}/versions`);
     expect(versions.items.map((version) => version.number)).toEqual([2, 1]);
     expect(versions.items[1]?.author.login).toBe("Alice");
-    const original = restVersionSchema.parse(
-      await (await get(bob, `${at("guides/onboarding")}/versions/1`)).json(),
-    );
+    const original = await readAs(restVersionSchema, bob, `${at("guides/onboarding")}/versions/1`);
     expect(original.body).toContain("guides/setup");
     const missing = await get(bob, `${at("guides/onboarding")}/versions/9`);
     expect(missing.status).toBe(404);
@@ -1237,9 +1173,7 @@ describe("documents", () => {
     const nowhere = await get(bob, `${at("nowhere/here")}/versions`);
     expect(await errorOf(nowhere)).toBe("document.not_found");
     // Everything that happened to the page.
-    const history = restEventsSchema.parse(
-      await (await get(bob, `${IN}/events?document=${first.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, bob, `${IN}/events?document=${first.id}`);
     expect(history.items.map((event) => event.kind)).toEqual([
       "document.written",
       "document.written",
@@ -1263,13 +1197,18 @@ describe("documents", () => {
       number: task.number,
       title: "Read the guide",
     });
-    const raised = await send(alice, "POST", `${IN}/decisions`, {
-      question: "Keep the guide?",
-      body: "It is at [onboarding](guides/onboarding).",
-      options: [{ label: "Keep it" }, { label: "Drop it" }],
-    });
-    expect(raised.status).toBe(201);
-    const decision = restDecisionSchema.parse(await raised.json());
+    const decision = await sendAs(
+      restDecisionSchema,
+      alice,
+      "POST",
+      `${IN}/decisions`,
+      {
+        question: "Keep the guide?",
+        body: "It is at [onboarding](guides/onboarding).",
+        options: [{ label: "Keep it" }, { label: "Drop it" }],
+      },
+      201,
+    );
     expect(decision.outcome).toBeNull();
     expect((await read(alice, "guides/onboarding")).backlinks).toContainEqual({
       kind: "decision",
@@ -1279,13 +1218,20 @@ describe("documents", () => {
       title: "Keep the guide?",
     });
     // The record grows: what followed, by anyone who works in the project, with its links.
-    const grown = await send(bob, "PATCH", `${IN}/decisions/${decision.id}`, {
-      outcome: "We kept it and wrote [the plan](plan) down.",
-    });
-    expect(grown.status).toBe(200);
-    expect(restDecisionSchema.parse(await grown.json()).outcome).toBe(
-      "We kept it and wrote [the plan](plan) down.",
-    );
+    expect(
+      (
+        await sendAs(
+          restDecisionSchema,
+          bob,
+          "PATCH",
+          `${IN}/decisions/${decision.id}`,
+          {
+            outcome: "We kept it and wrote [the plan](plan) down.",
+          },
+          200,
+        )
+      ).outcome,
+    ).toBe("We kept it and wrote [the plan](plan) down.");
     expect((await read(alice, "plan")).backlinks).toContainEqual({
       kind: "decision",
       id: decision.id,
@@ -1295,9 +1241,7 @@ describe("documents", () => {
     });
     const nothing = await send(bob, "PATCH", `${IN}/decisions/${decision.id}`, {});
     expect(nothing.status).toBe(200);
-    const record = restEventsSchema.parse(
-      await (await get(bob, `${IN}/events?decision=${decision.id}`)).json(),
-    );
+    const record = await readAs(restEventsSchema, bob, `${IN}/events?decision=${decision.id}`);
     expect(record.items.map((event) => event.kind)).toEqual([
       "decision.raised",
       "decision.updated",
@@ -1317,9 +1261,14 @@ describe("documents", () => {
   });
 
   it("are archived rather than deleted, kept out of the folders and the search, readable, and restored", async () => {
-    const put = await send(alice, "POST", `${at("plan")}/archive`);
-    expect(put.status).toBe(200);
-    const archived = restDocumentSchema.parse(await put.json());
+    const archived = await sendAs(
+      restDocumentSchema,
+      alice,
+      "POST",
+      `${at("plan")}/archive`,
+      undefined,
+      200,
+    );
     expect(archived.archivedAt).not.toBeNull();
     expect((await listing(bob)).items.map((item) => item.path)).toEqual([]);
     expect((await listing(bob, "?archived=true")).items.map((item) => item.path)).toEqual(["plan"]);
@@ -1327,25 +1276,21 @@ describe("documents", () => {
       "guides/onboarding",
     ]);
     expect((await read(bob, "plan")).archivedAt).not.toBeNull();
-    const refused = await h.request(at("plan"), {
-      method: "PUT",
-      headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ title: "The plan", body: "changed" }),
-    });
+    const refused = await send(alice, "PUT", at("plan"), { title: "The plan", body: "changed" });
     expect(refused.status).toBe(409);
     expect(await errorOf(refused)).toBe("document.archived");
     // The link to an archived page still says where it leads.
     expect((await read(bob, "guides/onboarding")).links).toEqual([
       { path: "plan", title: "The plan" },
     ]);
-    const again = await send(alice, "POST", `${at("plan")}/archive`);
-    expect(restDocumentSchema.parse(await again.json()).archivedAt).toEqual(archived.archivedAt);
-    const back = await send(bob, "POST", `${at("plan")}/restore`);
-    expect(restDocumentSchema.parse(await back.json()).archivedAt).toBeNull();
+    expect(
+      (await sendAs(restDocumentSchema, alice, "POST", `${at("plan")}/archive`)).archivedAt,
+    ).toEqual(archived.archivedAt);
+    expect(
+      (await sendAs(restDocumentSchema, bob, "POST", `${at("plan")}/restore`)).archivedAt,
+    ).toBeNull();
     expect((await listing(bob)).items.map((item) => item.path)).toEqual(["plan"]);
-    const history = restEventsSchema.parse(
-      await (await get(bob, `${IN}/events?document=${archived.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, bob, `${IN}/events?document=${archived.id}`);
     expect(history.items.map((event) => event.kind)).toEqual([
       "document.written",
       "document.archived",
@@ -1354,16 +1299,17 @@ describe("documents", () => {
   });
 
   it("take files, kept under their hash and read back under a policy that runs nothing", async () => {
-    const form = new FormData();
-    form.set("file", new File(["# Notes\n"], "notes.md", { type: "text/markdown" }), "notes.md");
-    form.set("label", "the notes");
-    const attached = await h.request(`${at("plan")}/files`, {
-      method: "POST",
-      headers: { cookie: alice, origin: SIGN_IN_URL },
-      body: form,
-    });
-    expect(attached.status, await attached.clone().text()).toBe(201);
-    const document = restDocumentSchema.parse(await attached.json());
+    const form = formOf({ label: "the notes" }, [
+      { name: "notes.md", type: "text/markdown", bytes: "# Notes\n" },
+    ]);
+    const document = await sendAs(
+      restDocumentSchema,
+      alice,
+      "POST",
+      `${at("plan")}/files`,
+      form,
+      201,
+    );
     expect(document.files).toHaveLength(1);
     const [file] = document.files;
     expect(file).toMatchObject({
@@ -1381,15 +1327,9 @@ describe("documents", () => {
     const wrong = await get(bob, `${at("guides/onboarding")}/files/${file?.id}`);
     expect(wrong.status).toBe(404);
     expect(await errorOf(wrong)).toBe("file.not_found");
-    const nowhere = await h.request(`${at("nowhere")}/files`, {
-      method: "POST",
-      headers: { cookie: alice, origin: SIGN_IN_URL },
-      body: form,
-    });
+    const nowhere = await send(alice, "POST", `${at("nowhere")}/files`, form);
     expect(nowhere.status).toBe(404);
-    const history = restEventsSchema.parse(
-      await (await get(bob, `${IN}/events?document=${document.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, bob, `${IN}/events?document=${document.id}`);
     expect(history.items.at(-1)).toMatchObject({
       kind: "document.file_attached",
       data: { path: "plan", title: "The plan", label: "the notes" },
@@ -1397,11 +1337,7 @@ describe("documents", () => {
   });
 
   it("refuse a path that is not one, are not found where the project is not, and name the agent that wrote", async () => {
-    const odd = await h.request(`${DOC}/Bad%20Path`, {
-      method: "PUT",
-      headers: { cookie: alice, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ title: "Odd", body: "" }),
-    });
+    const odd = await send(alice, "PUT", `${DOC}/Bad%20Path`, { title: "Odd", body: "" });
     expect(odd.status).toBe(400);
     expect(await errorOf(odd)).toBe("document.invalid_path");
     expect((await get(alice, `${DOC}/Bad`)).status).toBe(404);
@@ -1411,33 +1347,34 @@ describe("documents", () => {
     expect((await get(bob, `${projectPath("docs")}/docs`)).status).toBe(404);
     expect(await errorOf(await get(bob, `${projectPath("docs")}/docs`))).toBe("project.not_found");
     // An agent writes as its person, and the page and the feed name it.
-    const made = await send(alice, "POST", REST_ROUTES.tokens, { name: "the writer" });
-    const { token, secret } = restTokenCreatedSchema.parse(await made.json());
-    const written = await h.request(at("notes/from-the-agent"), {
-      method: "PUT",
-      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
-      body: JSON.stringify({ title: "From the agent", body: "Written mid-run." }),
-    });
-    expect(written.status).toBe(201);
-    const page = restDocumentSchema.parse(await written.json());
+    const { token, secret } = await sendAs(
+      restTokenCreatedSchema,
+      alice,
+      "POST",
+      REST_ROUTES.tokens,
+      { name: "the writer" },
+    );
+    const page = await sendAs(
+      restDocumentSchema,
+      bearer(secret),
+      "PUT",
+      at("notes/from-the-agent"),
+      { title: "From the agent", body: "Written mid-run." },
+      201,
+    );
     expect(page.agent).toBe("the writer");
     expect(page.updatedBy.login).toBe("Alice");
-    const history = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?document=${page.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, alice, `${IN}/events?document=${page.id}`);
     expect(history.items[0]).toMatchObject({ kind: "document.written", agent: "the writer" });
     // The token goes, so that the tokens' own tests find what they expect.
-    const gone = await h.request(`${REST_ROUTES.tokens}/${token.id}`, {
-      method: "DELETE",
-      headers: { cookie: alice, origin: SIGN_IN_URL },
-    });
+    const gone = await send(alice, "DELETE", `${REST_ROUTES.tokens}/${token.id}`);
     expect(gone.status).toBe(204);
   });
 });
 
 describe("people and the feeds", () => {
   it("list everyone who signed in, by login, each with their standing", async () => {
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     expect(people.items.map((person) => person.login)).toEqual(["Alice", "bob", "carol"]);
     expect(people.items[0]).toMatchObject({
       status: "active",
@@ -1447,22 +1384,16 @@ describe("people and the feeds", () => {
   });
 
   it("page a project's feed from a number on, keep the workspace's own apart, and refuse a cursor that is not one", async () => {
-    const page = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?after=0&limit=2`)).json(),
-    );
+    const page = await readAs(restEventsSchema, alice, `${IN}/events?after=0&limit=2`);
     expect(page.items).toHaveLength(2);
     expect(page.more).toBe(true);
     expect(page.items[0]?.kind).toBe("project.created");
     expect(page.items[0]?.data).toEqual({ key: "web", name: "The web app" });
-    const rest = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?after=${page.items[1]?.id}`)).json(),
-    );
+    const rest = await readAs(restEventsSchema, alice, `${IN}/events?after=${page.items[1]?.id}`);
     expect(rest.more).toBe(false);
     expect(rest.items.every((event) => event.projectId === page.items[0]?.projectId)).toBe(true);
     // Who joined, and who was made what, is the workspace's own: on no project's feed.
-    const own = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=0`)).json(),
-    );
+    const own = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`);
     // Carol's listing was given the role by the operator's grant before she signed in (ADR-0244).
     expect(own.items.map((event) => event.kind)).toEqual([
       "person.joined",
@@ -1491,17 +1422,12 @@ function movableClock() {
 describe("tokens", () => {
   const DAY_MS = 86_400_000;
   const make = async (cookie: string, body: unknown) => {
-    const response = await send(cookie, "POST", REST_ROUTES.tokens, body);
-    expect(response.status).toBe(201);
-    return restTokenCreatedSchema.parse(await response.json());
+    return await sendAs(restTokenCreatedSchema, cookie, "POST", REST_ROUTES.tokens, body, 201);
   };
   const remove = (cookie: string, id: string) =>
-    h.request(`${REST_ROUTES.tokens}/${id}`, {
-      method: "DELETE",
-      headers: { cookie, origin: SIGN_IN_URL },
-    });
+    send(cookie, "DELETE", `${REST_ROUTES.tokens}/${id}`);
   const listed = async (cookie: string) =>
-    restTokensSchema.parse(await (await get(cookie, REST_ROUTES.tokens)).json()).items;
+    (await readAs(restTokensSchema, cookie, REST_ROUTES.tokens)).items;
 
   it("are made on the console's own pages, listed newest first, and taken away", async () => {
     const { token, secret } = await make(alice, { name: "  Claude Code on the laptop  " });
@@ -1542,39 +1468,27 @@ describe("tokens", () => {
 
   it("act as their person over the API, with no origin needed, name the agent on what they do, and are noted as used", async () => {
     const { token, secret } = await make(alice, { name: "a script" });
-    const auth = { authorization: `Bearer ${secret}` };
-    const me = restMeSchema.parse(
-      await (await h.request(REST_ROUTES.me, { headers: auth })).json(),
-    );
+    const auth = bearer(secret);
+    const me = await readAs(restMeSchema, auth, REST_ROUTES.me);
     expect(me.person?.login).toBe("Alice");
     // With what: the token's name, so that a console of a person's own knows it holds one.
     expect(me.agent).toBe("a script");
     // The pages of a person's own console keep a language too (ADR-0065), and go on holding the token.
-    const kept = await h.request(REST_ROUTES.me, {
-      method: "PATCH",
-      headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ language: "ko" }),
-    });
-    const patched = restMeSchema.parse(await kept.json());
+    const patched = await sendAs(restMeSchema, auth, "PATCH", REST_ROUTES.me, { language: "ko" });
     expect(patched.agent).toBe("a script");
     expect(patched.language).toBe("ko");
     expect(patched.person?.language).toBe("ko");
-    await h.request(REST_ROUTES.me, {
-      method: "PATCH",
-      headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ language: null }),
-    });
-    const created = await h.request(`${IN}/tasks`, {
-      method: "POST",
-      headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ title: "Written by a script" }),
-    });
-    expect(created.status).toBe(201);
-    const task = restTaskSchema.parse(await created.json());
-    expect(task.owner.login).toBe("Alice");
-    const events = restEventsSchema.parse(
-      await (await h.request(`${IN}/events?task=${task.id}`, { headers: auth })).json(),
+    await send(auth, "PATCH", REST_ROUTES.me, { language: null });
+    const task = await sendAs(
+      restTaskSchema,
+      auth,
+      "POST",
+      `${IN}/tasks`,
+      { title: "Written by a script" },
+      201,
     );
+    expect(task.owner.login).toBe("Alice");
+    const events = await readAs(restEventsSchema, auth, `${IN}/events?task=${task.id}`);
     // Traceability: the person, and the agent they acted through.
     expect(events.items).toHaveLength(1);
     expect(events.items[0]).toMatchObject({ kind: "task.created", agent: "a script" });
@@ -1583,9 +1497,10 @@ describe("tokens", () => {
     expect(used?.lastUsedAt).not.toBeNull();
     expect(used?.client).toBeNull();
     // The command names its version, and the token keeps it (ADR-0025).
-    const named = await h.request(REST_ROUTES.projects, {
-      headers: { ...auth, "user-agent": `skillcdn-console/${HARNESS_VERSION} (cli)` },
-    });
+    const named = await get(
+      { ...auth, "user-agent": `skillcdn-console/${HARNESS_VERSION} (cli)` },
+      REST_ROUTES.projects,
+    );
     expect(named.status).toBe(200);
     // The note does not hold the answer up, so the listing is read once it has landed.
     await expect
@@ -1594,28 +1509,23 @@ describe("tokens", () => {
       })
       .toBe(HARNESS_VERSION);
     // A token sees the projects its person sees, and no more.
-    const projects = restProjectsSchema.parse(
-      await (await h.request(REST_ROUTES.projects, { headers: auth })).json(),
-    );
+    const projects = await readAs(restProjectsSchema, auth, REST_ROUTES.projects);
     expect(projects.items.map((project) => project.key)).toEqual(["docs", "by-agent", "web"]);
   });
 
   it("give themselves up: DELETE /api/v1/me/token with the token, never with a session", async () => {
     const { token, secret } = await make(alice, { name: "leaving" });
-    const auth = { authorization: `Bearer ${secret}` };
-    const bySession = await h.request(REST_ROUTES.meToken, {
-      method: "DELETE",
-      headers: { cookie: alice, origin: SIGN_IN_URL },
-    });
+    const auth = bearer(secret);
+    const bySession = await send(alice, "DELETE", REST_ROUTES.meToken);
     expect(bySession.status).toBe(400);
     expect(await errorOf(bySession)).toBe("request.invalid");
     expect((await listed(alice)).map((item) => item.id)).toContain(token.id);
-    const gone = await h.request(REST_ROUTES.meToken, { method: "DELETE", headers: auth });
+    const gone = await send(auth, "DELETE", REST_ROUTES.meToken);
     expect(gone.status).toBe(204);
     expect((await listed(alice)).map((item) => item.id)).not.toContain(token.id);
-    const again = await h.request(REST_ROUTES.meToken, { method: "DELETE", headers: auth });
+    const again = await send(auth, "DELETE", REST_ROUTES.meToken);
     expect(again.status).toBe(401);
-    expect((await h.request(`${IN}/tasks`, { headers: auth })).status).toBe(401);
+    expect((await get(auth, `${IN}/tasks`)).status).toBe(401);
   });
 
   it("are refused when they are nothing, taken away, expired, or no longer a member's", async () => {
@@ -1626,123 +1536,102 @@ describe("tokens", () => {
       "Bearer cns_s_not-a-token",
       "Token cns_t_x",
     ]) {
-      const response = await h.request(`${IN}/tasks`, { headers: { authorization: header } });
+      const response = await get({ authorization: header }, `${IN}/tasks`);
       expect(response.status, header).toBe(401);
       expect(await errorOf(response)).toBe("auth.required");
     }
     // A token that is nothing is refused beside a good session too: the token is the credential.
-    const beside = await h.request(`${IN}/tasks`, {
-      headers: { cookie: alice, authorization: "Bearer cns_t_nonsense" },
-    });
+    const beside = await get(
+      { cookie: alice, authorization: "Bearer cns_t_nonsense" },
+      `${IN}/tasks`,
+    );
     expect(beside.status).toBe(401);
     expect(beside.headers.getSetCookie()).toEqual([]);
 
     const { token, secret } = await make(alice, { name: "short-lived" });
     expect((await remove(alice, token.id)).status).toBe(204);
-    const gone = await h.request(`${IN}/tasks`, { headers: { authorization: `Bearer ${secret}` } });
+    const gone = await get(bearer(secret), `${IN}/tasks`);
     expect(gone.status).toBe(401);
 
     const clock = movableClock();
-    const later = createHarness(testDatabase, { providers: [createFixtureProvider()], clock });
+    const later = createHarness(h.testDatabase, { providers: [createFixtureProvider()], clock });
+    const onLater = apiOf(later);
     const cookie = await later.signIn("alice");
-    const made = await later.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ name: "a day", expiresInDays: 1 }),
+    const aDay = await onLater.sendAs(restTokenCreatedSchema, cookie, "POST", REST_ROUTES.tokens, {
+      name: "a day",
+      expiresInDays: 1,
     });
-    const aDay = restTokenCreatedSchema.parse(await made.json());
-    const bearer = { authorization: `Bearer ${aDay.secret}` };
-    expect((await later.request(`${IN}/tasks`, { headers: bearer })).status).toBe(200);
+    const aDays = bearer(aDay.secret);
+    expect((await onLater.get(aDays, `${IN}/tasks`)).status).toBe(200);
     clock.advance(2 * DAY_MS);
-    expect((await later.request(`${IN}/tasks`, { headers: bearer })).status).toBe(401);
-    const left = restTokensSchema.parse(
-      await (await later.request(REST_ROUTES.tokens, { headers: { cookie } })).json(),
-    );
+    expect((await onLater.get(aDays, `${IN}/tasks`)).status).toBe(401);
+    const left = await onLater.readAs(restTokensSchema, cookie, REST_ROUTES.tokens);
     expect(left.items.some((item) => item.id === aDay.token.id)).toBe(false);
     // One made without an expiry is good whenever.
-    const forever = restTokenCreatedSchema.parse(
-      await (
-        await later.request(REST_ROUTES.tokens, {
-          method: "POST",
-          headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-          body: JSON.stringify({ name: "forever", expiresInDays: null }),
-        })
-      ).json(),
+    const forever = await onLater.sendAs(
+      restTokenCreatedSchema,
+      cookie,
+      "POST",
+      REST_ROUTES.tokens,
+      { name: "forever", expiresInDays: null },
     );
     clock.advance(3650 * DAY_MS);
-    expect(
-      (
-        await later.request(`${IN}/tasks`, {
-          headers: { authorization: `Bearer ${forever.secret}` },
-        })
-      ).status,
-    ).toBe(200);
+    expect((await onLater.get(bearer(forever.secret), `${IN}/tasks`)).status).toBe(200);
 
     // Membership is decided on every request, for a token as for a session (ADR-0022):
     // deactivated, Bob's token is kept and refused with the reason (ADR-0044); back in, it is
     // Bob again, with nothing to connect anew.
     const { secret: whileIn } = await make(bob, { name: "while in" });
-    const admins = createHarness(testDatabase, {
+    const admins = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["carol"],
     });
+    const onAdmins = apiOf(admins);
     const carol = await admins.signIn("carol");
-    const bobId = restMeSchema.parse(await (await get(bob, REST_ROUTES.me)).json()).person?.id;
+    const bobId = (await readAs(restMeSchema, bob, REST_ROUTES.me)).person?.id;
     const standing = (status: string) =>
-      admins.request(`${REST_ROUTES.people}/${bobId}`, {
-        method: "PATCH",
-        headers: { cookie: carol, origin: SIGN_IN_URL, "content-type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
+      onAdmins.send(carol, "PATCH", `${REST_ROUTES.people}/${bobId}`, { status });
     expect((await standing("deactivated")).status).toBe(200);
-    const out = await h.request(`${IN}/tasks`, {
-      headers: { authorization: `Bearer ${whileIn}` },
-    });
+    const out = await get(bearer(whileIn), `${IN}/tasks`);
     expect(out.status).toBe(403);
     expect(await errorOf(out)).toBe("auth.deactivated");
     // `me` says why too, where nobody is otherwise an answer; a token the console does not
     // know is nobody there still.
-    const who = await h.request(REST_ROUTES.me, {
-      headers: { authorization: `Bearer ${whileIn}` },
-    });
+    const who = await get(bearer(whileIn), REST_ROUTES.me);
     expect(who.status).toBe(403);
     expect(restErrorSchema.parse(await who.json()).error.message).toContain("deactivated");
-    const unknown = await h.request(REST_ROUTES.me, {
-      headers: { authorization: "Bearer cns_t_not-a-token-the-console-knows-0000000000000000" },
-    });
-    expect(unknown.status).toBe(200);
-    expect(restMeSchema.parse(await unknown.json()).person).toBeNull();
+    expect(
+      (
+        await readAs(
+          restMeSchema,
+          { authorization: "Bearer cns_t_not-a-token-the-console-knows-0000000000000000" },
+          REST_ROUTES.me,
+        )
+      ).person,
+    ).toBeNull();
     expect((await standing("active")).status).toBe(200);
-    const back = await h.request(`${IN}/tasks`, {
-      headers: { authorization: `Bearer ${whileIn}` },
-    });
+    const back = await get(bearer(whileIn), `${IN}/tasks`);
     expect(back.status).toBe(200);
   });
 
   it("cannot be made, listed or taken away with a token, nor from elsewhere", async () => {
     const { token, secret } = await make(alice, { name: "a leak" });
-    const auth = { authorization: `Bearer ${secret}` };
-    const list = await h.request(REST_ROUTES.tokens, { headers: auth });
+    const auth = bearer(secret);
+    const list = await get(auth, REST_ROUTES.tokens);
     expect(list.status).toBe(403);
     expect(await errorOf(list)).toBe("auth.session_required");
-    const successor = await h.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ name: "a successor" }),
-    });
+    const successor = await send(auth, "POST", REST_ROUTES.tokens, { name: "a successor" });
     expect(successor.status).toBe(403);
-    const removal = await h.request(`${REST_ROUTES.tokens}/${token.id}`, {
-      method: "DELETE",
-      headers: auth,
-    });
+    const removal = await send(auth, "DELETE", `${REST_ROUTES.tokens}/${token.id}`);
     expect(removal.status).toBe(403);
     expect((await listed(alice)).some((item) => item.id === token.id)).toBe(true);
 
-    const elsewhere = await h.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { cookie: alice, origin: "https://evil.test", "content-type": "application/json" },
-      body: JSON.stringify({ name: "planted" }),
-    });
+    const elsewhere = await send(
+      { cookie: alice, origin: "https://evil.test" },
+      "POST",
+      REST_ROUTES.tokens,
+      { name: "planted" },
+    );
     expect(elsewhere.status).toBe(403);
     expect(await errorOf(elsewhere)).toBe("auth.forbidden_origin");
     expect((await h.request(REST_ROUTES.tokens)).status).toBe(401);
@@ -1776,15 +1665,15 @@ describe("tokens", () => {
 describe("the quotas", () => {
   it("bound what a workspace, a project, a task and a person hold at once, and say so", async () => {
     // An administrator, so that the workspace's own bound is met by making projects.
-    const counting = createHarness(testDatabase, {
+    const counting = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["carol"],
     });
+    const onCounting = apiOf(counting);
     const admin = await counting.signIn("carol");
-    const seen = restProjectsSchema.parse(
-      await (await counting.request(REST_ROUTES.projects, { headers: { cookie: admin } })).json(),
-    ).items.length;
-    const bounded = createHarness(testDatabase, {
+    const seen = (await onCounting.readAs(restProjectsSchema, admin, REST_ROUTES.projects)).items
+      .length;
+    const bounded = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["carol"],
       quotas: {
@@ -1798,21 +1687,16 @@ describe("the quotas", () => {
         streams: 2,
       },
     });
-    const as = (cookie: string, method: "POST" | "PUT", path: string, body: unknown) =>
-      bounded.request(path, {
-        method,
-        headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+    const onBounded = apiOf(bounded);
     try {
       // Projects, per workspace.
-      const made = await as(admin, "POST", REST_ROUTES.projects, {
+      const made = await onBounded.send(admin, "POST", REST_ROUTES.projects, {
         key: "bounded",
         name: "Bounded",
         visibility: "workspace",
       });
       expect(made.status).toBe(201);
-      const oneMore = await as(admin, "POST", REST_ROUTES.projects, {
+      const oneMore = await onBounded.send(admin, "POST", REST_ROUTES.projects, {
         key: "bounded-2",
         name: "x",
       });
@@ -1820,42 +1704,51 @@ describe("the quotas", () => {
       expect(await errorOf(oneMore)).toBe("project.too_many");
       const at = projectPath("bounded");
       // Tasks, per project, those put away counted.
-      const first = restTaskSchema.parse(
-        await (await as(admin, "POST", `${at}/tasks`, { title: "One" })).json(),
+      const first = await onBounded.sendAs(restTaskSchema, admin, "POST", `${at}/tasks`, {
+        title: "One",
+      });
+      expect((await onBounded.send(admin, "POST", `${at}/tasks`, { title: "Two" })).status).toBe(
+        201,
       );
-      expect((await as(admin, "POST", `${at}/tasks`, { title: "Two" })).status).toBe(201);
-      const third = await as(admin, "POST", `${at}/tasks`, { title: "Three" });
+      const third = await onBounded.send(admin, "POST", `${at}/tasks`, { title: "Three" });
       expect(third.status).toBe(409);
       expect(await errorOf(third)).toBe("task.too_many");
       // Goals and decisions, per project.
-      expect((await as(admin, "POST", `${at}/goals`, { title: "Ship" })).status).toBe(201);
-      const goal = await as(admin, "POST", `${at}/goals`, { title: "Ship again" });
+      expect((await onBounded.send(admin, "POST", `${at}/goals`, { title: "Ship" })).status).toBe(
+        201,
+      );
+      const goal = await onBounded.send(admin, "POST", `${at}/goals`, { title: "Ship again" });
       expect(goal.status).toBe(409);
       expect(await errorOf(goal)).toBe("goal.too_many");
       const ask = { question: "Which?", options: [{ label: "a" }, { label: "b" }] };
-      expect((await as(admin, "POST", `${at}/decisions`, ask)).status).toBe(201);
-      const decision = await as(admin, "POST", `${at}/decisions`, ask);
+      expect((await onBounded.send(admin, "POST", `${at}/decisions`, ask)).status).toBe(201);
+      const decision = await onBounded.send(admin, "POST", `${at}/decisions`, ask);
       expect(decision.status).toBe(409);
       expect(await errorOf(decision)).toBe("decision.too_many");
       // Pages, per project: a new version of a page is not a new page.
       const page = { title: "Guide", body: "First." };
-      expect((await as(admin, "PUT", `${at}/docs/guide`, page)).status).toBe(201);
+      expect((await onBounded.send(admin, "PUT", `${at}/docs/guide`, page)).status).toBe(201);
       expect(
-        (await as(admin, "PUT", `${at}/docs/guide`, { title: "Guide", body: "Second." })).status,
+        (
+          await onBounded.send(admin, "PUT", `${at}/docs/guide`, {
+            title: "Guide",
+            body: "Second.",
+          })
+        ).status,
       ).toBe(200);
-      const another = await as(admin, "PUT", `${at}/docs/other`, page);
+      const another = await onBounded.send(admin, "PUT", `${at}/docs/other`, page);
       expect(another.status).toBe(409);
       expect(await errorOf(another)).toBe("document.too_many");
       // Runs, per task.
-      expect((await as(admin, "POST", `${at}/runs`, { taskId: first.id })).status).toBe(201);
-      const run = await as(admin, "POST", `${at}/runs`, { taskId: first.id });
+      expect((await onBounded.send(admin, "POST", `${at}/runs`, { taskId: first.id })).status).toBe(
+        201,
+      );
+      const run = await onBounded.send(admin, "POST", `${at}/runs`, { taskId: first.id });
       expect(run.status).toBe(409);
       expect(await errorOf(run)).toBe("run.too_many");
       // Streams: per person, and per process for everyone.
       const stream = (cookie: string) =>
-        bounded.request(REST_ROUTES.changes, {
-          headers: { cookie, accept: "text/event-stream" },
-        });
+        onBounded.get({ cookie, accept: "text/event-stream" }, REST_ROUTES.changes);
       const admins = await stream(admin);
       expect(admins.status).toBe(200);
       const adminsSecond = await stream(admin);
@@ -1877,46 +1770,32 @@ describe("the quotas", () => {
   });
 
   it("bound the bytes of a project's files together where the deployment says, before any byte is kept", async () => {
-    const bounded = createHarness(testDatabase, {
+    const bounded = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["carol"],
       quotas: { fileBytesPerProject: 12 },
     });
+    const on = apiOf(bounded);
     try {
       const admin = await bounded.signIn("carol");
-      const headers = { cookie: admin, origin: SIGN_IN_URL };
-      const json = (method: "POST" | "PUT", path: string, body: unknown) =>
-        bounded.request(path, {
-          method,
-          headers: { ...headers, "content-type": "application/json" },
-          body: JSON.stringify(body),
-        });
-      const file = (path: string, bytes: number, body?: string) => {
-        const form = new FormData();
-        if (body !== undefined) {
-          form.set("body", body);
-        }
-        form.set(
-          "file",
-          new File(["x".repeat(bytes)], "notes.txt", { type: "text/plain" }),
-          "notes.txt",
+      const file = (path: string, bytes: number, body?: string) =>
+        on.send(
+          admin,
+          "POST",
+          path,
+          formOf(body === undefined ? {} : { body }, [
+            { name: "notes.txt", type: "text/plain", bytes: "x".repeat(bytes) },
+          ]),
         );
-        return bounded.request(path, { method: "POST", headers, body: form });
-      };
       const project = async (key: string) => {
-        const made = await json("POST", REST_ROUTES.projects, {
-          key,
-          name: key,
-          visibility: "workspace",
-        });
-        expect(made.status, await made.clone().text()).toBe(201);
+        await bounded.project(admin, { key, name: key, visibility: "workspace" });
         const at = projectPath(key);
-        const task = restTaskSchema.parse(
-          await (await json("POST", `${at}/tasks`, { title: "Draw" })).json(),
-        );
-        const run = restRunSchema.parse(
-          await (await json("POST", `${at}/runs`, { taskId: task.id })).json(),
-        );
+        const task = await on.sendAs(restTaskSchema, admin, "POST", `${at}/tasks`, {
+          title: "Draw",
+        });
+        const run = await on.sendAs(restRunSchema, admin, "POST", `${at}/runs`, {
+          taskId: task.id,
+        });
         return { at, task, run };
       };
       const { at, task, run } = await project("bounded-bytes");
@@ -1932,14 +1811,12 @@ describe("the quotas", () => {
       expect(await errorOf(commentOver)).toBe("project.too_many_bytes");
       // A page's file too, and nothing of it is kept.
       expect(
-        (await json("PUT", `${at}/docs/notes`, { title: "Notes", body: "Some." })).status,
+        (await on.send(admin, "PUT", `${at}/docs/notes`, { title: "Notes", body: "Some." })).status,
       ).toBe(201);
       const attached = await file(`${at}/docs/notes/files`, 1);
       expect(attached.status).toBe(409);
       expect(await errorOf(attached)).toBe("project.too_many_bytes");
-      const page = restDocumentSchema.parse(
-        await (await bounded.request(`${at}/docs/notes`, { headers: { cookie: admin } })).json(),
-      );
+      const page = await on.readAs(restDocumentSchema, admin, `${at}/docs/notes`);
       expect(page.files).toHaveLength(0);
       // The bound is each project's own.
       const other = await project("bounded-bytes-2");
@@ -1954,9 +1831,7 @@ describe("the feed read from the end", () => {
   it("answers the newest events, oldest first, and says whether there are earlier ones", async () => {
     const all: { id: number }[] = [];
     for (let after = 0; ; ) {
-      const page = restEventsSchema.parse(
-        await (await get(alice, `${IN}/events?after=${after}&limit=100`)).json(),
-      );
+      const page = await readAs(restEventsSchema, alice, `${IN}/events?after=${after}&limit=100`);
       all.push(...page.items);
       after = page.items.at(-1)?.id ?? after;
       if (!page.more) {
@@ -1964,32 +1839,28 @@ describe("the feed read from the end", () => {
       }
     }
     expect(all.length).toBeGreaterThan(2);
-    const newest = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?latest=true&limit=2`)).json(),
-    );
+    const newest = await readAs(restEventsSchema, alice, `${IN}/events?latest=true&limit=2`);
     expect(newest.items.map((event) => event.id)).toEqual(all.slice(-2).map((event) => event.id));
     expect(newest.more).toBe(true);
     // The project's feed read whole is counted by nobody: no page grows it by a press (ADR-0275).
     expect(newest.total).toBeUndefined();
-    const page = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?latest=true&after=5`)).json(),
-    );
+    const page = await readAs(restEventsSchema, alice, `${IN}/events?latest=true&after=5`);
     expect(page.items.map((event) => event.id)).toEqual(all.slice(-100).map((event) => event.id));
     expect(page.more).toBe(all.length > 100);
     expect((await get(alice, `${IN}/events?latest=maybe`)).status).toBe(400);
     // Read back a page at a time: the newest of those before the first one read, and then none.
     const first = newest.items[0]?.id ?? 0;
-    const before = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?latest=true&limit=2&before=${first}`)).json(),
+    const before = await readAs(
+      restEventsSchema,
+      alice,
+      `${IN}/events?latest=true&limit=2&before=${first}`,
     );
     expect(before.items.map((event) => event.id)).toEqual(
       all.slice(-4, -2).map((event) => event.id),
     );
     expect(before.more).toBe(all.length > 4);
     const start = all[0]?.id ?? 1;
-    const none = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?latest=true&before=${start}`)).json(),
-    );
+    const none = await readAs(restEventsSchema, alice, `${IN}/events?latest=true&before=${start}`);
     expect(none).toEqual({ items: [], more: false });
     expect((await get(alice, `${IN}/events?latest=true&before=0`)).status).toBe(400);
   });
@@ -2018,12 +1889,13 @@ describe("pictures from elsewhere (ADR-0048)", () => {
         };
       },
     };
-    const served = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       pictures: source,
     });
+    const on = apiOf(served);
     const at = (src: string) => `${REST_ROUTES.pictures}?src=${encodeURIComponent(src)}`;
-    expect((await served.request(at("https://img.example/x.png"))).status).toBe(401);
+    expect((await on.get({}, at("https://img.example/x.png"))).status).toBe(401);
     for (const bad of [
       "http://img.example/x.png",
       "https://u:p@img.example/x.png",
@@ -2031,13 +1903,11 @@ describe("pictures from elsewhere (ADR-0048)", () => {
       "",
       `https://img.example/${"x".repeat(MAX_URL_LENGTH)}`,
     ]) {
-      const refused = await served.request(at(bad), { headers: { cookie: alice } });
+      const refused = await on.get(alice, at(bad));
       expect(refused.status, bad).toBe(400);
       expect(await errorOf(refused)).toBe("request.invalid");
     }
-    const shown = await served.request(at("https://img.example/x.png"), {
-      headers: { cookie: alice },
-    });
+    const shown = await on.get(alice, at("https://img.example/x.png"));
     expect(shown.status).toBe(200);
     expect(shown.headers.get("content-type")).toBe("image/png");
     expect(shown.headers.get("cache-control")).toBe("private, max-age=86400");
@@ -2047,19 +1917,16 @@ describe("pictures from elsewhere (ADR-0048)", () => {
     expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
     expect(new Uint8Array(await shown.arrayBuffer())).toEqual(PNG);
     // Kept: a second look fetches nothing, and a browser that holds the picture is told so.
-    const again = await served.request(at("https://img.example/x.png"), {
-      headers: { cookie: alice, "if-none-match": etag },
-    });
+    const again = await on.get(
+      { cookie: alice, "if-none-match": etag },
+      at("https://img.example/x.png"),
+    );
     expect(again.status).toBe(304);
     expect(fetched).toEqual(["https://img.example/x.png"]);
-    const inside = await served.request(at("https://inside.example/inside.png"), {
-      headers: { cookie: alice },
-    });
+    const inside = await on.get(alice, at("https://inside.example/inside.png"));
     expect(inside.status).toBe(403);
     expect(await errorOf(inside)).toBe("picture.refused");
-    const gone = await served.request(at("https://img.example/gone.png"), {
-      headers: { cookie: alice },
-    });
+    const gone = await on.get(alice, at("https://img.example/gone.png"));
     expect(gone.status).toBe(502);
     expect(await errorOf(gone)).toBe("picture.unavailable");
     expect(gone.headers.get("cache-control")).toBe("no-store");
@@ -2067,24 +1934,15 @@ describe("pictures from elsewhere (ADR-0048)", () => {
 });
 
 describe("connecting an agent", () => {
-  const JSON_ONLY = { "content-type": "application/json" };
-  const begin = async (agent: string) => {
-    const response = await h.request(REST_ROUTES.connect, {
-      method: "POST",
-      headers: JSON_ONLY,
-      body: JSON.stringify({ agent }),
-    });
-    expect(response.status).toBe(201);
-    return restConnectionSchema.parse(await response.json());
-  };
-  const claim = (secret: string) =>
-    h.request(CLAIM_PATH, { method: "POST", headers: JSON_ONLY, body: JSON.stringify({ secret }) });
+  const begin = (agent: string) =>
+    sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, { agent }, 201);
+  const claim = (secret: string) => send({}, "POST", CLAIM_PATH, { secret });
 
   it("holds a bounded number of requests from one address, the oldest not yet approved making way (ADR-0047)", async () => {
     const from = (peer: string) =>
       h.request(
         REST_ROUTES.connect,
-        { method: "POST", headers: JSON_ONLY, body: JSON.stringify({ agent: "an agent" }) },
+        { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ agent: "an agent" }) },
         { peer },
       );
     const first = restConnectionSchema.parse(await (await from("203.0.113.7")).json());
@@ -2126,19 +1984,32 @@ describe("connecting an agent", () => {
     expect(restClaimSchema.parse(await waiting.json())).toMatchObject({ status: "pending" });
     // The page shows what asks to a person signed in, however they typed the code; nobody else.
     expect((await h.request(connectPath(connection.code))).status).toBe(401);
-    const seen = await get(bob, connectPath(connection.code.toLowerCase().replace("-", "")));
-    expect(seen.status).toBe(200);
-    expect(restConnectRequestSchema.parse(await seen.json())).toMatchObject({
+    expect(
+      await readAs(
+        restConnectRequestSchema,
+        bob,
+        connectPath(connection.code.toLowerCase().replace("-", "")),
+      ),
+    ).toMatchObject({
       code: connection.code,
       agent: "Claude Code on the laptop",
       approved: false,
     });
-    const approved = await send(bob, "POST", connectPath(connection.code, "approve"), {
-      name: "Claude Code",
-      expiresInDays: 7,
-    });
-    expect(approved.status).toBe(200);
-    expect(restConnectRequestSchema.parse(await approved.json()).approved).toBe(true);
+    expect(
+      (
+        await sendAs(
+          restConnectRequestSchema,
+          bob,
+          "POST",
+          connectPath(connection.code, "approve"),
+          {
+            name: "Claude Code",
+            expiresInDays: 7,
+          },
+          200,
+        )
+      ).approved,
+    ).toBe(true);
     const again = await send(bob, "POST", connectPath(connection.code, "approve"), {
       name: "Again",
     });
@@ -2157,10 +2028,7 @@ describe("connecting an agent", () => {
     ).toBe(7 * 86_400_000);
     expect((await claim(connection.secret)).status).toBe(404);
     expect((await get(bob, connectPath(connection.code))).status).toBe(404);
-    const me = await h.request(REST_ROUTES.me, {
-      headers: { authorization: `Bearer ${result.secret}` },
-    });
-    expect(restMeSchema.parse(await me.json())).toMatchObject({
+    expect(await readAs(restMeSchema, bearer(result.secret), REST_ROUTES.me)).toMatchObject({
       person: { login: "bob" },
       agent: result.token.name,
     });
@@ -2178,28 +2046,23 @@ describe("connecting an agent", () => {
     expect(await errorOf(await get(alice, connectPath("not-a-code")))).toBe("connect.not_found");
     expect(await errorOf(await claim("cns_c_nothing"))).toBe("connect.not_found");
     expect(await errorOf(await claim("cns_t_wrong-kind"))).toBe("connect.not_found");
-    const unnamed = await h.request(REST_ROUTES.connect, {
-      method: "POST",
-      headers: JSON_ONLY,
-      body: JSON.stringify({ agent: "" }),
-    });
+    const unnamed = await send({}, "POST", REST_ROUTES.connect, { agent: "" });
     expect(unnamed.status).toBe(400);
     // Approving is a person's own doing: never with a token, never from elsewhere.
     const pending = await begin("Claude Code elsewhere");
-    const made = restTokenCreatedSchema.parse(
-      await (await send(alice, "POST", REST_ROUTES.tokens, { name: "a connecting agent" })).json(),
-    );
-    const byToken = await h.request(connectPath(pending.code, "approve"), {
-      method: "POST",
-      headers: { authorization: `Bearer ${made.secret}`, ...JSON_ONLY },
-      body: JSON.stringify({ name: "x" }),
+    const made = await sendAs(restTokenCreatedSchema, alice, "POST", REST_ROUTES.tokens, {
+      name: "a connecting agent",
+    });
+    const byToken = await send(bearer(made.secret), "POST", connectPath(pending.code, "approve"), {
+      name: "x",
     });
     expect(await errorOf(byToken)).toBe("auth.session_required");
-    const elsewhere = await h.request(connectPath(pending.code, "approve"), {
-      method: "POST",
-      headers: { cookie: alice, origin: "https://evil.test", ...JSON_ONLY },
-      body: JSON.stringify({ name: "x" }),
-    });
+    const elsewhere = await send(
+      { cookie: alice, origin: "https://evil.test" },
+      "POST",
+      connectPath(pending.code, "approve"),
+      { name: "x" },
+    );
     expect(await errorOf(elsewhere)).toBe("auth.forbidden_origin");
     expect((await send(alice, "POST", connectPath(pending.code, "deny"))).status).toBe(204);
     expect((await send(alice, "DELETE", `${REST_ROUTES.tokens}/${made.token.id}`)).status).toBe(
@@ -2208,7 +2071,7 @@ describe("connecting an agent", () => {
   });
 
   it("lasts a quarter of an hour, and says when and where it was made, the command that made it, and whether that is the address the person asks from (ADR-0240)", async () => {
-    const proxied = createHarness(testDatabase, {
+    const proxied = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       proxy: {
         trustedProxies: [{ address: "10.0.0.0", prefix: 8, family: "ipv4" }],
@@ -2216,6 +2079,7 @@ describe("connecting an agent", () => {
         clientPlaceHeaders: PROXY_HEADER_PRESETS.cloudflare,
       },
     });
+    const on = apiOf(proxied);
     const PROXY = { peer: "10.0.0.2" };
     const person = await proxied.signIn("bob");
     const asked = async (headers: Record<string, string>) => {
@@ -2223,7 +2087,7 @@ describe("connecting an agent", () => {
         REST_ROUTES.connect,
         {
           method: "POST",
-          headers: { ...JSON_ONLY, ...headers },
+          headers: { ...JSON_HEADERS, ...headers },
           body: JSON.stringify({ agent: "Claude Code on a server" }),
         },
         PROXY,
@@ -2268,12 +2132,9 @@ describe("connecting an agent", () => {
     // console could tell, nothing is said of the address either.
     const other = await asked({ ...fromSeoul, "user-agent": "curl/8.10.1" });
     expect((await seen(other.code, fromSeoul)).command).toBeNull();
-    const nowhere = await proxied.request(REST_ROUTES.connect, {
-      method: "POST",
-      headers: JSON_ONLY,
-      body: JSON.stringify({ agent: "An agent" }),
+    const unplaced = await on.sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, {
+      agent: "An agent",
     });
-    const unplaced = restConnectionSchema.parse(await nowhere.json());
     expect(await seen(unplaced.code, fromSeoul)).toMatchObject({
       from: { address: null, country: null, region: null, city: null },
       command: null,
@@ -2284,7 +2145,7 @@ describe("connecting an agent", () => {
       connectPath(connection.code, "approve"),
       {
         method: "POST",
-        headers: { cookie: person, origin: SIGN_IN_URL, ...JSON_ONLY, ...fromSeoul },
+        headers: { ...fromPages(person), ...JSON_HEADERS, ...fromSeoul },
         body: JSON.stringify({ name: "Claude Code", expiresInDays: 1 }),
       },
       PROXY,
@@ -2294,87 +2155,56 @@ describe("connecting an agent", () => {
       sameAddress: true,
     });
     for (const code of [other.code, unplaced.code]) {
-      expect(
-        (
-          await proxied.request(connectPath(code, "deny"), {
-            method: "POST",
-            headers: { cookie: person, origin: SIGN_IN_URL },
-          })
-        ).status,
-      ).toBe(204);
+      expect((await on.send(person, "POST", connectPath(code, "deny"))).status).toBe(204);
     }
   });
 
   it("lets an administrator see and disconnect anyone's agents, and nobody else", async () => {
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
     });
+    const on = apiOf(named);
     const admin = await named.signIn("alice");
     const member = await named.signIn("bob");
-    const bobId = restMeSchema.parse(
-      await (await named.request(REST_ROUTES.me, { headers: { cookie: member } })).json(),
-    ).person?.id;
-    const aliceId = restMeSchema.parse(
-      await (await named.request(REST_ROUTES.me, { headers: { cookie: admin } })).json(),
-    ).person?.id;
+    const bobId = (await on.readAs(restMeSchema, member, REST_ROUTES.me)).person?.id;
+    const aliceId = (await on.readAs(restMeSchema, admin, REST_ROUTES.me)).person?.id;
     if (bobId === undefined || aliceId === undefined) {
       throw new Error("expected both people");
     }
-    const made = restTokenCreatedSchema.parse(
-      await (
-        await named.request(REST_ROUTES.tokens, {
-          method: "POST",
-          headers: { cookie: member, origin: SIGN_IN_URL, ...JSON_ONLY },
-          body: JSON.stringify({ name: "Bob's agent" }),
-        })
-      ).json(),
-    );
-    const seen = await named.request(personTokensPath(bobId), { headers: { cookie: admin } });
-    expect(seen.status).toBe(200);
-    expect(restTokensSchema.parse(await seen.json()).items.map((item) => item.id)).toContain(
-      made.token.id,
-    );
-    const byMember = await named.request(personTokensPath(aliceId), {
-      headers: { cookie: member },
+    const made = await on.sendAs(restTokenCreatedSchema, member, "POST", REST_ROUTES.tokens, {
+      name: "Bob's agent",
     });
+    expect(
+      (await on.readAs(restTokensSchema, admin, personTokensPath(bobId))).items.map(
+        (item) => item.id,
+      ),
+    ).toContain(made.token.id);
+    const byMember = await on.get(member, personTokensPath(aliceId));
     expect(await errorOf(byMember)).toBe("auth.forbidden");
-    const nobody = await named.request(personTokensPath("0199c4d8-0000-7000-8000-00000000dead"), {
-      headers: { cookie: admin },
-    });
+    const nobody = await on.get(admin, personTokensPath("0199c4d8-0000-7000-8000-00000000dead"));
     expect(await errorOf(nobody)).toBe("person.not_found");
-    const removed = await named.request(personTokensPath(bobId, made.token.id), {
-      method: "DELETE",
-      headers: { cookie: admin, origin: SIGN_IN_URL },
-    });
+    const removed = await on.send(admin, "DELETE", personTokensPath(bobId, made.token.id));
     expect(removed.status).toBe(204);
-    const after = await named.request(personTokensPath(bobId), { headers: { cookie: admin } });
-    expect(restTokensSchema.parse(await after.json()).items.map((item) => item.id)).not.toContain(
-      made.token.id,
-    );
+    expect(
+      (await on.readAs(restTokensSchema, admin, personTokensPath(bobId))).items.map(
+        (item) => item.id,
+      ),
+    ).not.toContain(made.token.id);
     // Bob's token is gone for Bob too; the agent that held it is nobody.
-    const gone = await named.request(REST_ROUTES.me, {
-      headers: { authorization: `Bearer ${made.secret}` },
-    });
-    expect(restMeSchema.parse(await gone.json()).person).toBeNull();
+    expect((await on.readAs(restMeSchema, bearer(made.secret), REST_ROUTES.me)).person).toBeNull();
   });
 
   it("gives tokens that expire within what the organization requires, wherever one is made", async () => {
-    const bounded = createHarness(testDatabase, {
+    const bounded = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       tokenDaysAtMost: 30,
     });
+    const on = apiOf(bounded);
     const cookie = await bounded.signIn("alice");
-    const me = restMeSchema.parse(
-      await (await bounded.request(REST_ROUTES.me, { headers: { cookie } })).json(),
-    );
+    const me = await on.readAs(restMeSchema, cookie, REST_ROUTES.me);
     expect(me.workspace.tokenDaysAtMost).toBe(30);
-    const make = (body: unknown) =>
-      bounded.request(REST_ROUTES.tokens, {
-        method: "POST",
-        headers: { cookie, origin: SIGN_IN_URL, ...JSON_ONLY },
-        body: JSON.stringify(body),
-      });
+    const make = (body: unknown) => on.send(cookie, "POST", REST_ROUTES.tokens, body);
     expect(await errorOf(await make({ name: "forever", expiresInDays: null }))).toBe(
       "token.expiry_at_most",
     );
@@ -2386,54 +2216,32 @@ describe("connecting an agent", () => {
     expect(made.status).toBe(201);
     const token = restTokenCreatedSchema.parse(await made.json());
     expect(
-      (
-        await bounded.request(`${REST_ROUTES.tokens}/${token.token.id}`, {
-          method: "DELETE",
-          headers: { cookie, origin: SIGN_IN_URL },
-        })
-      ).status,
+      (await on.send(cookie, "DELETE", `${REST_ROUTES.tokens}/${token.token.id}`)).status,
     ).toBe(204);
     // Approving a connection is bounded the same way.
-    const begun = restConnectionSchema.parse(
-      await (
-        await bounded.request(REST_ROUTES.connect, {
-          method: "POST",
-          headers: JSON_ONLY,
-          body: JSON.stringify({ agent: "an agent" }),
-        })
-      ).json(),
-    );
-    const approve = await bounded.request(connectPath(begun.code, "approve"), {
-      method: "POST",
-      headers: { cookie, origin: SIGN_IN_URL, ...JSON_ONLY },
-      body: JSON.stringify({ name: "an agent", expiresInDays: null }),
+    const begun = await on.sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, {
+      agent: "an agent",
+    });
+    const approve = await on.send(cookie, "POST", connectPath(begun.code, "approve"), {
+      name: "an agent",
+      expiresInDays: null,
     });
     expect(await errorOf(approve)).toBe("token.expiry_at_most");
-    expect(
-      (
-        await bounded.request(connectPath(begun.code, "deny"), {
-          method: "POST",
-          headers: { cookie, origin: SIGN_IN_URL },
-        })
-      ).status,
-    ).toBe(204);
+    expect((await on.send(cookie, "POST", connectPath(begun.code, "deny"))).status).toBe(204);
   });
 });
 
 describe("roles", () => {
   it("are changed by an administrator signed in, kept to at least one, and told to the workspace", async () => {
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
     });
+    const on = apiOf(named);
     const admin = await named.signIn("alice");
     const change = (cookie: string, id: string, body: unknown) =>
-      named.request(`${REST_ROUTES.people}/${id}`, {
-        method: "PATCH",
-        headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+      on.send(cookie, "PATCH", `${REST_ROUTES.people}/${id}`, body);
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     const aliceId = people.items.find((person) => person.login === "Alice")?.id ?? "";
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     const carolId = people.items.find((person) => person.login === "carol")?.id ?? "";
@@ -2444,27 +2252,26 @@ describe("roles", () => {
     const byMember = await change(bob, aliceId, { role: "member" });
     expect(byMember.status).toBe(403);
     expect(await errorOf(byMember)).toBe("auth.forbidden");
-    const { secret } = restTokenCreatedSchema.parse(
-      await (
-        await named.request(REST_ROUTES.tokens, {
-          method: "POST",
-          headers: { cookie: admin, origin: SIGN_IN_URL, "content-type": "application/json" },
-          body: JSON.stringify({ name: "an administrator's agent" }),
-        })
-      ).json(),
-    );
+    const { secret } = await on.sendAs(restTokenCreatedSchema, admin, "POST", REST_ROUTES.tokens, {
+      name: "an administrator's agent",
+    });
     // An administrator's agent says what a person is, as the administrator does (ADR-0021),
     // and is named on it; a member's agent may not.
-    const byToken = await named.request(`${REST_ROUTES.people}/${bobId}`, {
-      method: "PATCH",
-      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
-      body: JSON.stringify({ role: "admin" }),
-    });
-    expect(byToken.status).toBe(200);
-    expect(restPersonSchema.parse(await byToken.json()).role).toBe("admin");
-    const saidByAgent = restEventsSchema
-      .parse(await (await get(alice, `${REST_ROUTES.events}?after=0`)).json())
-      .items.at(-1);
+    expect(
+      (
+        await on.sendAs(
+          restPersonSchema,
+          bearer(secret),
+          "PATCH",
+          `${REST_ROUTES.people}/${bobId}`,
+          { role: "admin" },
+          200,
+        )
+      ).role,
+    ).toBe("admin");
+    const saidByAgent = (
+      await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)
+    ).items.at(-1);
     expect(saidByAgent).toMatchObject({
       kind: "person.role_changed",
       agent: "an administrator's agent",
@@ -2472,20 +2279,13 @@ describe("roles", () => {
     });
     expect(saidByAgent?.actor?.login).toBe("Alice");
     expect((await change(admin, bobId, { role: "member" })).status).toBe(200);
-    const bobsSecret = restTokenCreatedSchema.parse(
-      await (
-        await named.request(REST_ROUTES.tokens, {
-          method: "POST",
-          headers: { cookie: bob, origin: SIGN_IN_URL, "content-type": "application/json" },
-          body: JSON.stringify({ name: "a member's agent" }),
-        })
-      ).json(),
-    ).secret;
-    const byMembersToken = await named.request(`${REST_ROUTES.people}/${bobId}`, {
-      method: "PATCH",
-      headers: { authorization: `Bearer ${bobsSecret}`, "content-type": "application/json" },
-      body: JSON.stringify({ role: "admin" }),
-    });
+    const bobsSecret = await on.tokenOf(bob, "a member's agent");
+    const byMembersToken = await on.send(
+      bearer(bobsSecret),
+      "PATCH",
+      `${REST_ROUTES.people}/${bobId}`,
+      { role: "admin" },
+    );
     expect(byMembersToken.status).toBe(403);
     expect(await errorOf(byMembersToken)).toBe("auth.forbidden");
 
@@ -2494,9 +2294,7 @@ describe("roles", () => {
     expect(last.status).toBe(409);
     expect(await errorOf(last)).toBe("person.last_admin");
 
-    const before = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=0`)).json(),
-    );
+    const before = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`);
     const latest = before.items.at(-1)?.id ?? 0;
     const promoted = await change(admin, bobId, { role: "admin" });
     expect(promoted.status).toBe(200);
@@ -2505,15 +2303,13 @@ describe("roles", () => {
       role: "admin",
     });
     expect(
-      (await (await named.request(REST_ROUTES.me, { headers: { cookie: bob } })).json()) as {
+      (await (await on.get(bob, REST_ROUTES.me)).json()) as {
         person: { role: string };
       },
     ).toMatchObject({ person: { role: "admin" } });
     // Now Alice may step down, and the workspace is told of both.
     expect((await change(admin, aliceId, { role: "member" })).status).toBe(200);
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=${latest}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.actor?.login, event.data])).toEqual([
       ["person.role_changed", "Alice", { login: "bob", role: "admin" }],
       ["person.role_changed", "Alice", { login: "Alice", role: "member" }],
@@ -2525,41 +2321,32 @@ describe("roles", () => {
     ).toBe(404);
     expect((await change(bob, "nobody", { role: "admin" })).status).toBe(404);
     expect((await change(bob, aliceId, { role: "owner" })).status).toBe(400);
-    const after = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=${latest}`)).json(),
-    );
+    const after = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=${latest}`);
     expect(after.items).toHaveLength(2);
     // Alice, a member again, no longer owns the docs project by right of office; she is listed, so she still does.
-    expect(restProjectSchema.parse(await (await get(alice, projectPath("docs"))).json()).role).toBe(
-      "owner",
-    );
+    expect((await readAs(restProjectSchema, alice, projectPath("docs"))).role).toBe("owner");
     // Bob, an administrator now, owns every project.
     expect((await change(bob, aliceId, { role: "admin" })).status).toBe(200);
     expect((await change(admin, bobId, { role: "member" })).status).toBe(200);
   });
 
   it("keeps the reporting line: whom a person reports to, set by an administrator, never a loop, and told to the workspace", async () => {
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
     });
+    const on = apiOf(named);
     const admin = await named.signIn("alice");
     // Carol is in, whatever ran before this.
     await named.signIn("carol");
     const change = (cookie: string, id: string, body: unknown) =>
-      named.request(`${REST_ROUTES.people}/${id}`, {
-        method: "PATCH",
-        headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+      on.send(cookie, "PATCH", `${REST_ROUTES.people}/${id}`, body);
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     const aliceId = people.items.find((person) => person.login === "Alice")?.id ?? "";
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     const carolId = people.items.find((person) => person.login === "carol")?.id ?? "";
     expect(people.items.every((person) => person.managerId === null)).toBe(true);
-    const before = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=0`)).json(),
-    );
+    const before = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`);
     const latest = before.items.at(-1)?.id ?? 0;
 
     // A member may not; an administrator says bob reports to carol, and carol to alice.
@@ -2579,14 +2366,12 @@ describe("roles", () => {
       expect(await errorOf(refused)).toBe("person.invalid_manager");
     }
     // The line is on every person read, and comes off again; said twice, nothing is written.
-    const listed = restPeopleSchema.parse(await (await get(bob, REST_ROUTES.people)).json());
+    const listed = await readAs(restPeopleSchema, bob, REST_ROUTES.people);
     expect(listed.items.find((person) => person.login === "bob")?.managerId).toBe(carolId);
     expect((await change(admin, bobId, { managerId: carolId })).status).toBe(200);
     expect((await change(admin, bobId, { managerId: null })).status).toBe(200);
     expect((await change(admin, bobId, {})).status).toBe(400);
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=${latest}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.actor?.login, event.data])).toEqual([
       ["person.manager_changed", "Alice", { login: "bob", manager: "carol" }],
       ["person.manager_changed", "Alice", { login: "carol", manager: "Alice" }],
@@ -2596,24 +2381,19 @@ describe("roles", () => {
   });
 
   it("keep a work email an administrator writes, read by an administrator and the person alone, and told as changed, never what it is (ADR-0069)", async () => {
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
     });
+    const on = apiOf(named);
     const admin = await named.signIn("alice");
     const carol = await named.signIn("carol");
     const change = (cookie: string, id: string, body: unknown) =>
-      named.request(`${REST_ROUTES.people}/${id}`, {
-        method: "PATCH",
-        headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+      on.send(cookie, "PATCH", `${REST_ROUTES.people}/${id}`, body);
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     const carolId = people.items.find((person) => person.login === "carol")?.id ?? "";
-    const before = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=0`)).json(),
-    );
+    const before = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`);
     const latest = before.items.at(-1)?.id ?? 0;
     // A member may not write one, their own included; an administrator may, and it is kept lowercase.
     expect((await change(bob, bobId, { email: "bob@example.test" })).status).toBe(403);
@@ -2626,20 +2406,18 @@ describe("roles", () => {
     expect(await errorOf(taken)).toBe("person.email_taken");
     expect((await change(admin, carolId, { email: "nonsense" })).status).toBe(400);
     // An administrator reads everyone's; a member reads their own and nobody else's, here and on me.
-    const asAdmin = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const asAdmin = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     expect(asAdmin.items.find((person) => person.id === bobId)?.email).toBe("bob@example.test");
-    const asCarol = restPeopleSchema.parse(await (await get(carol, REST_ROUTES.people)).json());
+    const asCarol = await readAs(restPeopleSchema, carol, REST_ROUTES.people);
     expect(asCarol.items.find((person) => person.id === bobId)?.email).toBeUndefined();
     expect(asCarol.items.find((person) => person.id === carolId)?.email).toBeNull();
-    expect(restMeSchema.parse(await (await get(bob, REST_ROUTES.me)).json()).person?.email).toBe(
+    expect((await readAs(restMeSchema, bob, REST_ROUTES.me)).person?.email).toBe(
       "bob@example.test",
     );
     // The feed says that it changed, and never the address; cleared, it says so too.
     expect((await change(admin, bobId, { email: null })).status).toBe(200);
     expect((await change(admin, bobId, { email: null })).status).toBe(200);
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=${latest}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.data])).toEqual([
       ["person.email_changed", { login: "bob", set: true }],
       ["person.email_changed", { login: "bob", set: false }],
@@ -2714,7 +2492,7 @@ function mountOf(address: Address): RestMount {
 
 describe("skills", () => {
   it("are none without an address, the organization's with one, and a project's own when it names one", async () => {
-    const none = restSkillsSchema.parse(await (await get(alice, `${IN}/skills`)).json());
+    const none = await readAs(restSkillsSchema, alice, `${IN}/skills`);
     expect(none).toEqual({
       address: null,
       source: "https://skillcdn.ai",
@@ -2739,15 +2517,13 @@ describe("skills", () => {
         };
       },
     };
-    const served = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source },
     });
+    const on = apiOf(served);
     const cookie = await served.signIn("alice");
-    const read = async (at = IN) =>
-      restSkillsSchema.parse(
-        await (await served.request(`${at}/skills`, { headers: { cookie } })).json(),
-      );
+    const read = async (at = IN) => await on.readAs(restSkillsSchema, cookie, `${at}/skills`);
     const first = await read();
     expect(first).toMatchObject({
       address: "/gh/acme/skills",
@@ -2773,17 +2549,15 @@ describe("skills", () => {
     expect(await read()).toEqual(first);
     expect(asked).toEqual(["/gh/acme/skills"]);
     // A project that names its own address is read at it, and held on its own.
-    const named = await served.request(projectPath("docs"), {
-      method: "PATCH",
-      headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ skillsAddress: "/gh/acme/writing" }),
+    const named = await on.send(cookie, "PATCH", projectPath("docs"), {
+      skillsAddress: "/gh/acme/writing",
     });
     expect(named.status).toBe(200);
     const own = await read(projectPath("docs"));
     expect(own).toMatchObject({ address: "/gh/acme/writing", status: "ready" });
     expect(own.items[0]?.uri).toBe("skill://gh/acme/writing/review/SKILL.md");
     expect(asked).toEqual(["/gh/acme/skills", "/gh/acme/writing"]);
-    expect((await served.request(`${IN}/skills`)).status).toBe(401);
+    expect((await on.get({}, `${IN}/skills`)).status).toBe(401);
     await served.close();
   });
 });
@@ -2807,7 +2581,7 @@ describe("a pack served from the console's machine (ADR-0031)", () => {
           throw new Error("the deployment is not asked for a local address");
         },
       };
-      const served = createHarness(testDatabase, {
+      const served = createHarness(h.testDatabase, {
         providers: [createFixtureProvider()],
         skills: {
           address: "/local/acme/skills",
@@ -2819,11 +2593,10 @@ describe("a pack served from the console's machine (ADR-0031)", () => {
           }),
         },
       });
+      const on = apiOf(served);
       const cookie = await served.signIn("alice");
       const headers = { cookie };
-      const listed = restSkillsSchema.parse(
-        await (await served.request(`${IN}/skills`, { headers })).json(),
-      );
+      const listed = await on.readAs(restSkillsSchema, headers, `${IN}/skills`);
       expect(listed).toMatchObject({
         address: "/local/acme/skills",
         source: null,
@@ -2840,31 +2613,29 @@ describe("a pack served from the console's machine (ADR-0031)", () => {
         verified: true,
         repository: { host: "local", owner: "acme", name: "skills" },
       });
-      const one = restSkillLoadSchema.parse(
-        await (await served.request(`${IN}/skills/one?path=review%2FSKILL.md`, { headers })).json(),
+      const one = await on.readAs(
+        restSkillLoadSchema,
+        headers,
+        `${IN}/skills/one?path=review%2FSKILL.md`,
       );
       expect(one.status).toBe("ready");
       expect(one.read?.status === "ready" ? one.read.skill.body : "").toContain("Read the diff.");
       expect(
         one.read?.status === "ready" ? one.read.skill.ruleChain?.map((rule) => rule.body) : [],
       ).toEqual(["Be kind."]);
-      const found = restSkillFindSchema.parse(
-        await (await served.request(`${IN}/skills/find?query=review`, { headers })).json(),
-      );
+      const found = await on.readAs(restSkillFindSchema, headers, `${IN}/skills/find?query=review`);
       expect(
         found.read?.status === "ready" ? found.read.items.map((item) => item.path) : [],
       ).toEqual(["review/SKILL.md"]);
       // A pack that is not in the directory is not found, in the pack's own words; the
       // deployment is never asked for a local address.
-      const named = await served.request("/api/v1/projects", {
-        method: "POST",
-        headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-        body: JSON.stringify({ key: "packs", name: "Packs", skillsAddress: "/local/acme/missing" }),
+      const named = await on.send(cookie, "POST", "/api/v1/projects", {
+        key: "packs",
+        name: "Packs",
+        skillsAddress: "/local/acme/missing",
       });
       expect(named.status).toBe(201);
-      const missing = restSkillsSchema.parse(
-        await (await served.request(`${projectPath("packs")}/skills`, { headers })).json(),
-      );
+      const missing = await on.readAs(restSkillsSchema, headers, `${projectPath("packs")}/skills`);
       expect(missing).toMatchObject({
         status: "not_found",
         refusal: { code: "mount.repo_not_found" },
@@ -2880,9 +2651,9 @@ describe("a pack served from the console's machine (ADR-0031)", () => {
 
 describe("the schedule and the roadmap", () => {
   const personId = async (login: string) =>
-    restPeopleSchema
-      .parse(await (await get(alice, REST_ROUTES.people)).json())
-      .items.find((person) => person.login === login)?.id ?? "";
+    (await readAs(restPeopleSchema, alice, REST_ROUTES.people)).items.find(
+      (person) => person.login === login,
+    )?.id ?? "";
 
   it("keep a task's plan in days and its moments on the board, and narrow the board by them", async () => {
     const planned = await createTask(alice, {
@@ -2901,26 +2672,20 @@ describe("the schedule and the roadmap", () => {
       category: { key: "engineering", name: "Engineering", color: "blue" },
     });
     const bobId = await personId("bob");
-    const started = restTaskSchema.parse(
-      await (
-        await send(bob, "PATCH", `${IN}/tasks/${planned.id}`, {
-          state: "in_progress",
-          workerIds: [bobId],
-        })
-      ).json(),
-    );
+    const started = await sendAs(restTaskSchema, bob, "PATCH", `${IN}/tasks/${planned.id}`, {
+      state: "in_progress",
+      workerIds: [bobId],
+    });
     expect(started.startedAt).not.toBeNull();
     expect(started.doneAt).toBeNull();
-    const done = restTaskSchema.parse(
-      await (await send(bob, "PATCH", `${IN}/tasks/${planned.id}`, { state: "done" })).json(),
-    );
+    const done = await sendAs(restTaskSchema, bob, "PATCH", `${IN}/tasks/${planned.id}`, {
+      state: "done",
+    });
     expect(done.doneAt).not.toBeNull();
     expect(done.startedAt).toBe(started.startedAt);
 
     const ids = async (query: string) =>
-      restTasksSchema
-        .parse(await (await get(bob, `${IN}/tasks?${query}`)).json())
-        .items.map((task) => task.id);
+      (await readAs(restTasksSchema, bob, `${IN}/tasks?${query}`)).items.map((task) => task.id);
     expect(await ids("category=engineering")).toContain(planned.id);
     expect(await ids("category=design")).not.toContain(planned.id);
     expect(await ids("dueBy=2026-10-24")).toContain(planned.id);
@@ -2962,9 +2727,7 @@ describe("the schedule and the roadmap", () => {
     // Each person once, however often named.
     expect(crewed.workers.map((worker) => worker.id).sort()).toEqual([aliceId, bobId].sort());
     const ids = async (query: string) =>
-      restTasksSchema
-        .parse(await (await get(bob, `${IN}/tasks?${query}`)).json())
-        .items.map((task) => task.id);
+      (await readAs(restTasksSchema, bob, `${IN}/tasks?${query}`)).items.map((task) => task.id);
     expect(await ids(`worker=${aliceId}`)).toContain(crewed.id);
     expect(await ids(`worker=${bobId}`)).toContain(crewed.id);
     expect(await ids("unassigned=true")).not.toContain(crewed.id);
@@ -2978,22 +2741,16 @@ describe("the schedule and the roadmap", () => {
     // The patch names the workers whole: the same people in another order change nothing, and
     // those left out go.
     const latest = await latestEventIn(alice);
-    const same = restTaskSchema.parse(
-      await (
-        await send(alice, "PATCH", `${IN}/tasks/${crewed.id}`, {
-          workerIds: [aliceId, bobId].reverse(),
-        })
-      ).json(),
-    );
+    const same = await sendAs(restTaskSchema, alice, "PATCH", `${IN}/tasks/${crewed.id}`, {
+      workerIds: [aliceId, bobId].reverse(),
+    });
     expect(same.workers).toHaveLength(2);
     expect(await latestEventIn(alice)).toBe(latest);
-    const fewer = restTaskSchema.parse(
-      await (await send(alice, "PATCH", `${IN}/tasks/${crewed.id}`, { workerIds: [bobId] })).json(),
-    );
+    const fewer = await sendAs(restTaskSchema, alice, "PATCH", `${IN}/tasks/${crewed.id}`, {
+      workerIds: [bobId],
+    });
     expect(fewer.workers.map((worker) => worker.id)).toEqual([bobId]);
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?after=${latest}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${IN}/events?after=${latest}`);
     expect(since.items.map((event) => event.data)).toEqual([
       {
         number: crewed.number,
@@ -3005,9 +2762,9 @@ describe("the schedule and the roadmap", () => {
     ]);
     expect(await ids(`worker=${aliceId}`)).not.toContain(crewed.id);
     // Nobody at all; and more than a task takes.
-    const nobody = restTaskSchema.parse(
-      await (await send(alice, "PATCH", `${IN}/tasks/${crewed.id}`, { workerIds: [] })).json(),
-    );
+    const nobody = await sendAs(restTaskSchema, alice, "PATCH", `${IN}/tasks/${crewed.id}`, {
+      workerIds: [],
+    });
     expect(nobody.workers).toEqual([]);
     expect(await ids("unassigned=true")).toContain(crewed.id);
     const tooMany = await send(alice, "POST", `${IN}/tasks`, {
@@ -3019,14 +2776,19 @@ describe("the schedule and the roadmap", () => {
   });
 
   it("set goals by an owner, count their tasks live, and refuse a member", async () => {
-    const set = await send(alice, "POST", `${IN}/goals`, {
-      title: "Ship v1",
-      body: "What it means.",
-      state: "active",
-      dueOn: "2026-11-15",
-    });
-    expect(set.status).toBe(201);
-    const goal = restGoalSchema.parse(await set.json());
+    const goal = await sendAs(
+      restGoalSchema,
+      alice,
+      "POST",
+      `${IN}/goals`,
+      {
+        title: "Ship v1",
+        body: "What it means.",
+        state: "active",
+        dueOn: "2026-11-15",
+      },
+      201,
+    );
     expect(goal).toMatchObject({
       title: "Ship v1",
       state: "active",
@@ -3040,27 +2802,30 @@ describe("the schedule and the roadmap", () => {
     expect(await errorOf(byMember)).toBe("auth.forbidden");
     const part = await createTask(bob, { title: "Part of it", goalId: goal.id, state: "done" });
     expect(part.goalId).toBe(goal.id);
-    const listed = restGoalsSchema.parse(await (await get(bob, `${IN}/goals`)).json());
+    const listed = await readAs(restGoalsSchema, bob, `${IN}/goals`);
     expect(listed.items.find((item) => item.id === goal.id)?.taskCounts.done).toBe(1);
-    expect(
-      restGoalSchema.parse(await (await get(bob, `${IN}/goals/${goal.id}`)).json()).taskCounts.done,
-    ).toBe(1);
+    expect((await readAs(restGoalSchema, bob, `${IN}/goals/${goal.id}`)).taskCounts.done).toBe(1);
     const latest = await latestEventIn(alice);
-    const reached = await send(alice, "PATCH", `${IN}/goals/${goal.id}`, { state: "done" });
-    expect(reached.status).toBe(200);
-    expect(restGoalSchema.parse(await reached.json()).state).toBe("done");
+    expect(
+      (
+        await sendAs(
+          restGoalSchema,
+          alice,
+          "PATCH",
+          `${IN}/goals/${goal.id}`,
+          { state: "done" },
+          200,
+        )
+      ).state,
+    ).toBe("done");
     expect((await send(bob, "PATCH", `${IN}/goals/${goal.id}`, { state: "active" })).status).toBe(
       403,
     );
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?after=${latest}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${IN}/events?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.goalId, event.data])).toEqual([
       ["goal.updated", goal.id, { title: "Ship v1", fields: ["state"] }],
     ]);
-    const history = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?goal=${goal.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, alice, `${IN}/events?goal=${goal.id}`);
     expect(history.items.map((event) => event.kind)).toEqual(["goal.created", "goal.updated"]);
     for (const id of ["not-an-id", "0199c4d8-0000-7000-8000-000000000099"]) {
       const response = await get(alice, `${IN}/goals/${id}`);
@@ -3068,38 +2833,42 @@ describe("the schedule and the roadmap", () => {
       expect(await errorOf(response)).toBe("goal.not_found");
     }
     // A goal of another project is not one of this one.
-    const elsewhere = restGoalSchema.parse(
-      await (
-        await send(alice, "POST", `${projectPath("docs")}/goals`, { title: "The docs' own" })
-      ).json(),
-    );
+    const elsewhere = await sendAs(restGoalSchema, alice, "POST", `${projectPath("docs")}/goals`, {
+      title: "The docs' own",
+    });
     const across = await send(alice, "POST", `${IN}/tasks`, { title: "x", goalId: elsewhere.id });
     expect(across.status).toBe(400);
     expect(await errorOf(across)).toBe("task.invalid_goal");
   });
 
   it("plan a goal in days and sort it into a category, and narrow the roadmap by them (ADR-0026)", async () => {
-    const set = await send(alice, "POST", `${IN}/goals`, {
-      title: "Planned",
-      category: "design",
-      startsOn: "2026-10-01",
-      dueOn: "2026-12-31",
-    });
-    expect(set.status).toBe(201);
-    const planned = restGoalSchema.parse(await set.json());
+    const planned = await sendAs(
+      restGoalSchema,
+      alice,
+      "POST",
+      `${IN}/goals`,
+      {
+        title: "Planned",
+        category: "design",
+        startsOn: "2026-10-01",
+        dueOn: "2026-12-31",
+      },
+      201,
+    );
     expect(planned).toMatchObject({
       category: { key: "design", name: "Design", color: "pink" },
       startsOn: "2026-10-01",
       dueOn: "2026-12-31",
     });
-    const byCategory = restGoalsSchema.parse(
-      await (await get(bob, `${IN}/goals?category=design&state=planned`)).json(),
+    const byCategory = await readAs(
+      restGoalsSchema,
+      bob,
+      `${IN}/goals?category=design&state=planned`,
     );
     expect(byCategory.items.map((goal) => goal.id)).toEqual([planned.id]);
-    expect(
-      restGoalsSchema.parse(await (await get(bob, `${IN}/goals?category=engineering`)).json())
-        .items,
-    ).toEqual([]);
+    expect((await readAs(restGoalsSchema, bob, `${IN}/goals?category=engineering`)).items).toEqual(
+      [],
+    );
     for (const [body, code] of [
       [{ title: "x", category: "nope" }, "goal.invalid_category"],
       [{ title: "x", startsOn: "2026-12-31", dueOn: "2026-10-01" }, "goal.invalid_dates"],
@@ -3114,18 +2883,23 @@ describe("the schedule and the roadmap", () => {
       expect(await errorOf(response)).toBe("request.invalid");
     }
     const latest = await latestEventIn(alice);
-    const moved = await send(alice, "PATCH", `${IN}/goals/${planned.id}`, {
+    expect(
+      await sendAs(
+        restGoalSchema,
+        alice,
+        "PATCH",
+        `${IN}/goals/${planned.id}`,
+        {
+          category: null,
+          startsOn: null,
+        },
+        200,
+      ),
+    ).toMatchObject({
       category: null,
       startsOn: null,
     });
-    expect(moved.status).toBe(200);
-    expect(restGoalSchema.parse(await moved.json())).toMatchObject({
-      category: null,
-      startsOn: null,
-    });
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?after=${latest}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${IN}/events?after=${latest}`);
     expect(since.items.map((event) => event.data)).toEqual([
       { title: "Planned", fields: ["category", "startsOn"] },
     ]);
@@ -3133,12 +2907,15 @@ describe("the schedule and the roadmap", () => {
 
   it("page the roadmap, and keep the open goals or those whose title has the words", async () => {
     const page = async (query: string) =>
-      restGoalsSchema.parse(
-        await (await get(bob, `${IN}/goals${query === "" ? "" : `?${query}`}`)).json(),
-      );
-    const set = await send(alice, "POST", `${IN}/goals`, { title: "Reach the Moon Base" });
-    expect(set.status).toBe(201);
-    const moon = restGoalSchema.parse(await set.json());
+      await readAs(restGoalsSchema, bob, `${IN}/goals${query === "" ? "" : `?${query}`}`);
+    const moon = await sendAs(
+      restGoalSchema,
+      alice,
+      "POST",
+      `${IN}/goals`,
+      { title: "Reach the Moon Base" },
+      201,
+    );
     const whole = await page("");
     expect(whole.more).toBe(false);
     expect(whole.items.length).toBeGreaterThan(1);
@@ -3176,19 +2953,13 @@ describe("the schedule and the roadmap", () => {
       body: "A long body the plate's page never shows.",
       workerIds: [aliceId],
     });
-    const decision = restDecisionSchema.parse(
-      await (
-        await send(bob, "POST", `${IN}/decisions`, {
-          question: "Brief?",
-          body: "Context the plate's page does not show.",
-          options: [{ label: "Yes" }, { label: "No" }],
-          deciderId: aliceId,
-        })
-      ).json(),
-    );
-    const brief = restWorkBriefSchema.parse(
-      await (await get(alice, `${REST_ROUTES.work}?brief=true`)).json(),
-    );
+    const decision = await sendAs(restDecisionSchema, bob, "POST", `${IN}/decisions`, {
+      question: "Brief?",
+      body: "Context the plate's page does not show.",
+      options: [{ label: "Yes" }, { label: "No" }],
+      deciderId: aliceId,
+    });
+    const brief = await readAs(restWorkBriefSchema, alice, `${REST_ROUTES.work}?brief=true`);
     const mine = brief.tasks.find((item) => item.task.id === task.id);
     expect(mine?.task.title).toBe("Brief me");
     expect(mine?.task).not.toHaveProperty("body");
@@ -3196,13 +2967,15 @@ describe("the schedule and the roadmap", () => {
     expect(waiting?.decision.question).toBe("Brief?");
     expect(waiting?.decision).not.toHaveProperty("body");
     // The plate as the command reads it keeps the bodies.
-    const whole = restWorkSchema.parse(await (await get(alice, REST_ROUTES.work)).json());
+    const whole = await readAs(restWorkSchema, alice, REST_ROUTES.work);
     expect(whole.tasks.find((item) => item.task.id === task.id)?.task.body).toBe(
       "A long body the plate's page never shows.",
     );
     // Another person's plate, brief, for whoever oversees them.
-    const overseen = restPersonWorkBriefSchema.parse(
-      await (await get(alice, `${personWorkPath(aliceId)}?brief=true`)).json(),
+    const overseen = await readAs(
+      restPersonWorkBriefSchema,
+      alice,
+      `${personWorkPath(aliceId)}?brief=true`,
     );
     expect(overseen.tasks.find((item) => item.task.id === task.id)?.task).not.toHaveProperty(
       "body",
@@ -3245,15 +3018,11 @@ describe("the schedule and the roadmap", () => {
       state: "done",
     });
     expect((await send(alice, "POST", `${IN}/tasks/${putAway.id}/archive`)).ok).toBe(true);
-    const raised = restDecisionSchema.parse(
-      await (
-        await send(bob, "POST", `${IN}/decisions`, {
-          question: "On whose plate?",
-          options: [{ label: "Mine" }, { label: "Yours" }],
-        })
-      ).json(),
-    );
-    const work = restWorkSchema.parse(await (await get(alice, REST_ROUTES.work)).json());
+    const raised = await sendAs(restDecisionSchema, bob, "POST", `${IN}/decisions`, {
+      question: "On whose plate?",
+      options: [{ label: "Mine" }, { label: "Yours" }],
+    });
+    const work = await readAs(restWorkSchema, alice, REST_ROUTES.work);
     const titles = work.tasks.map((item) => [item.project.key, item.task.title]);
     expect(titles).toContainEqual(["web", "Mine, sooner"]);
     expect(titles).toContainEqual(["docs", "Mine in the docs"]);
@@ -3272,15 +3041,11 @@ describe("the schedule and the roadmap", () => {
     // The decisions on a plate are those addressed to the person (ADR-0042): Bob's own is not Alice's.
     expect(work.decisions.some((item) => item.decision.id === raised.id)).toBe(false);
     expect(work.decisions.every((item) => item.decision.answer === null)).toBe(true);
-    const forBob = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", `${IN}/decisions`, {
-          question: "On Bob's plate?",
-          options: [{ label: "Yes" }, { label: "No" }],
-          deciderId: bobId,
-        })
-      ).json(),
-    );
+    const forBob = await sendAs(restDecisionSchema, alice, "POST", `${IN}/decisions`, {
+      question: "On Bob's plate?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      deciderId: bobId,
+    });
     expect(forBob.decider.id).toBe(bobId);
     expect(raised.decider.id).toBe(bobId);
     const wrong = await send(alice, "POST", `${IN}/decisions`, {
@@ -3290,9 +3055,7 @@ describe("the schedule and the roadmap", () => {
     });
     expect(wrong.status).toBe(400);
     expect(await errorOf(wrong)).toBe("decision.invalid_decider");
-    const bobsOwn = restMyDecisionsSchema.parse(
-      await (await get(bob, REST_ROUTES.decisions)).json(),
-    );
+    const bobsOwn = await readAs(restMyDecisionsSchema, bob, REST_ROUTES.decisions);
     expect(bobsOwn.items.map((item) => [item.project.key, item.decision.id])).toEqual(
       expect.arrayContaining([
         ["web", raised.id],
@@ -3304,26 +3067,25 @@ describe("the schedule and the roadmap", () => {
     // How many, every page of it, for the page to say what is left (ADR-0275).
     expect(bobsOwn.total).toBe(bobsOwn.items.length);
     expect(
-      restMyDecisionsSchema.parse(await (await get(bob, `${REST_ROUTES.decisions}?limit=1`)).json())
-        .total,
+      (await readAs(restMyDecisionsSchema, bob, `${REST_ROUTES.decisions}?limit=1`)).total,
     ).toBe(bobsOwn.items.length);
-    const alicesOwn = restMyDecisionsSchema.parse(
-      await (await get(alice, REST_ROUTES.decisions)).json(),
-    );
+    const alicesOwn = await readAs(restMyDecisionsSchema, alice, REST_ROUTES.decisions);
     expect(alicesOwn.items.some((item) => item.decision.id === forBob.id)).toBe(false);
     // What Alice asked of others is read with `raised=true`: Bob's, and nothing of Bob's own asking.
-    const alicesAsked = restMyDecisionsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.decisions}?raised=true`)).json(),
+    const alicesAsked = await readAs(
+      restMyDecisionsSchema,
+      alice,
+      `${REST_ROUTES.decisions}?raised=true`,
     );
     expect(alicesAsked.items.map((item) => item.decision.id)).toEqual([forBob.id]);
     expect(alicesAsked.total).toBe(1);
     // How many wait for each is said with who is signed in, for the My decisions tab: Bob's
     // unanswered ones, nothing of Bob's for Alice, and one fewer once Bob has answered.
-    const bobsMe = restMeSchema.parse(await (await get(bob, REST_ROUTES.me)).json());
+    const bobsMe = await readAs(restMeSchema, bob, REST_ROUTES.me);
     const bobsWaiting = bobsOwn.items.filter((item) => item.decision.answer === null).length;
     expect(bobsWaiting).toBeGreaterThanOrEqual(2);
     expect(bobsMe.decisions).toEqual({ waiting: bobsWaiting });
-    const alicesMe = restMeSchema.parse(await (await get(alice, REST_ROUTES.me)).json());
+    const alicesMe = await readAs(restMeSchema, alice, REST_ROUTES.me);
     expect(alicesMe.decisions).toEqual({
       waiting: alicesOwn.items.filter((item) => item.decision.answer === null).length,
     });
@@ -3333,14 +3095,12 @@ describe("the schedule and the roadmap", () => {
       option: firstOption,
     });
     expect(answered.ok).toBe(true);
-    const bobsMeAfter = restMeSchema.parse(await (await get(bob, REST_ROUTES.me)).json());
+    const bobsMeAfter = await readAs(restMeSchema, bob, REST_ROUTES.me);
     expect(bobsMeAfter.decisions).toEqual({ waiting: bobsWaiting - 1 });
     // `open=false` answers the answered ones alone, as a project's list does, and `open=true`
     // those that wait: each counted by itself, for a page that shows them apart.
     const mine = async (cookie: string, query: string) =>
-      restMyDecisionsSchema.parse(
-        await (await get(cookie, `${REST_ROUTES.decisions}?${query}`)).json(),
-      );
+      await readAs(restMyDecisionsSchema, cookie, `${REST_ROUTES.decisions}?${query}`);
     const bobsRecord = await mine(bob, "open=false");
     expect(bobsRecord.items.map((item) => item.decision.id)).toContain(forBob.id);
     expect(bobsRecord.items.map((item) => item.decision.id)).not.toContain(raised.id);
@@ -3360,7 +3120,7 @@ describe("the schedule and the roadmap", () => {
     const waitingFirst = bobsAll.items.map((item) => item.decision.answer === null);
     expect(waitingFirst.lastIndexOf(true)).toBeLessThan(waitingFirst.indexOf(false));
     // Bob sees his own, and nothing of the docs project, which is not his to see.
-    const bobWork = restWorkSchema.parse(await (await get(bob, REST_ROUTES.work)).json());
+    const bobWork = await readAs(restWorkSchema, bob, REST_ROUTES.work);
     expect(bobWork.tasks.map((item) => item.task.id)).toEqual([bobs.id]);
     expect(
       (bobWork.closed ?? []).every((item) => item.task.workers.some((w) => w.id === bobId)),
@@ -3375,9 +3135,7 @@ describe("the schedule and the roadmap", () => {
     const aliceId = await personId("Alice");
     const bobId = await personId("bob");
     // Alice owns the web project, open to everyone of the workspace: Bob is in it, so his plate is hers to see.
-    const bobsPlate = restPersonWorkSchema.parse(
-      await (await get(alice, personWorkPath(bobId))).json(),
-    );
+    const bobsPlate = await readAs(restPersonWorkSchema, alice, personWorkPath(bobId));
     expect(bobsPlate.tasks.map((item) => item.task.title)).toContain("Bob's");
     expect(bobsPlate.tasks.every((item) => item.task.workers.some((w) => w.id === bobId))).toBe(
       true,
@@ -3400,9 +3158,7 @@ describe("the schedule and the roadmap", () => {
     await h.project(bob, { key: "bobs", name: "Bob's own", visibility: "private" });
     const listed = await send(bob, "POST", `${projectPath("bobs")}/members`, { personId: aliceId });
     expect(listed.status).toBe(201);
-    const alicesPlate = restPersonWorkSchema.parse(
-      await (await get(bob, personWorkPath(aliceId))).json(),
-    );
+    const alicesPlate = await readAs(restPersonWorkSchema, bob, personWorkPath(aliceId));
     const titles = alicesPlate.tasks.map((item) => [item.project.key, item.task.title]);
     expect(titles).toContainEqual(["web", "Mine, sooner"]);
     expect(titles).not.toContainEqual(["docs", "Mine in the docs"]);
@@ -3410,24 +3166,24 @@ describe("the schedule and the roadmap", () => {
     // What she closed comes too, within the same sight, for the week on her plate.
     expect((alicesPlate.closed ?? []).map((item) => item.task.title)).toContain("Mine, done");
     // An administrator sees everyone's, through their agent too.
-    const admins = createHarness(testDatabase, {
+    const admins = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["carol"],
     });
+    const on = apiOf(admins);
     const carol = await admins.signIn("carol");
-    const seen = await admins.request(personWorkPath(aliceId), { headers: { cookie: carol } });
-    expect(seen.status).toBe(200);
     expect(
-      restPersonWorkSchema
-        .parse(await seen.json())
-        .tasks.map((item) => [item.project.key, item.task.title]),
+      (await on.readAs(restPersonWorkSchema, carol, personWorkPath(aliceId))).tasks.map((item) => [
+        item.project.key,
+        item.task.title,
+      ]),
     ).toContainEqual(["docs", "Mine in the docs"]);
   });
 
   it("address a decision to several people, each of whom finds it as their own, the first answer ending it (ADR-0057)", async () => {
     // Carol is in, whatever ran before this, and works in the web project too, so that she may be named.
     const carol = await h.signIn("carol");
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     const carolId = people.items.find((person) => person.login === "carol")?.id ?? "";
     const listed = await send(alice, "POST", `${IN}/members`, {
@@ -3435,16 +3191,12 @@ describe("the schedule and the roadmap", () => {
       role: "member",
     });
     expect([201, 409]).toContain(listed.status);
-    const before = restMeSchema.parse(await (await get(carol, REST_ROUTES.me)).json()).decisions;
-    const raised = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", `${IN}/decisions`, {
-          question: "Either of you?",
-          options: [{ label: "Yes" }, { label: "No" }],
-          deciderIds: [bobId, carolId, bobId],
-        })
-      ).json(),
-    );
+    const before = (await readAs(restMeSchema, carol, REST_ROUTES.me)).decisions;
+    const raised = await sendAs(restDecisionSchema, alice, "POST", `${IN}/decisions`, {
+      question: "Either of you?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      deciderIds: [bobId, carolId, bobId],
+    });
     expect(raised.decider.id).toBe(bobId);
     expect(raised.deciders?.map((person) => person.id)).toEqual([bobId, carolId]);
     // Each finds it among their own and on their plate, with the count the pages say; the raiser
@@ -3453,20 +3205,20 @@ describe("the schedule and the roadmap", () => {
       [bob, bobId],
       [carol, carolId],
     ] as const) {
-      const own = restMyDecisionsSchema.parse(
-        await (await get(cookie, `${REST_ROUTES.decisions}?open=true`)).json(),
-      );
+      const own = await readAs(restMyDecisionsSchema, cookie, `${REST_ROUTES.decisions}?open=true`);
       expect(own.items.some((item) => item.decision.id === raised.id)).toBe(true);
       expect(
         own.items.every((item) => item.decision.deciders?.some((person) => person.id === id)),
       ).toBe(true);
-      const work = restWorkSchema.parse(await (await get(cookie, REST_ROUTES.work)).json());
+      const work = await readAs(restWorkSchema, cookie, REST_ROUTES.work);
       expect(work.decisions.some((item) => item.decision.id === raised.id)).toBe(true);
     }
-    const after = restMeSchema.parse(await (await get(carol, REST_ROUTES.me)).json()).decisions;
+    const after = (await readAs(restMeSchema, carol, REST_ROUTES.me)).decisions;
     expect(after?.waiting).toBe((before?.waiting ?? 0) + 1);
-    const asked = restMyDecisionsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.decisions}?raised=true`)).json(),
+    const asked = await readAs(
+      restMyDecisionsSchema,
+      alice,
+      `${REST_ROUTES.decisions}?raised=true`,
     );
     expect(asked.items.some((item) => item.decision.id === raised.id)).toBe(true);
     // A person who may not work here, or too many, is refused.
@@ -3490,7 +3242,7 @@ describe("the schedule and the roadmap", () => {
       option: raised.options[0]?.id,
     });
     expect(answered.status, await answered.clone().text()).toBe(200);
-    const bobsWork = restWorkSchema.parse(await (await get(bob, REST_ROUTES.work)).json());
+    const bobsWork = await readAs(restWorkSchema, bob, REST_ROUTES.work);
     expect(bobsWork.decisions.some((item) => item.decision.id === raised.id)).toBe(false);
     const again = await send(bob, "POST", `${IN}/decisions/${raised.id}/answer`, {
       option: raised.options[1]?.id,
@@ -3500,7 +3252,7 @@ describe("the schedule and the roadmap", () => {
 
   it("addresses a waiting decision anew, by anyone who works in the project, for those named and no longer for those left out (ADR-0096)", async () => {
     const carol = await h.signIn("carol");
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     const carolId = people.items.find((person) => person.login === "carol")?.id ?? "";
     const listed = await send(alice, "POST", `${IN}/members`, {
@@ -3508,42 +3260,43 @@ describe("the schedule and the roadmap", () => {
       role: "member",
     });
     expect([201, 409]).toContain(listed.status);
-    const raised = restDecisionSchema.parse(
-      await (
-        await send(alice, "POST", `${IN}/decisions`, {
-          question: "Is this the designer's to say?",
-          options: [{ label: "Yes" }, { label: "No" }],
-        })
-      ).json(),
-    );
+    const raised = await sendAs(restDecisionSchema, alice, "POST", `${IN}/decisions`, {
+      question: "Is this the designer's to say?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    });
     const mine = async (cookie: string) =>
-      restMyDecisionsSchema
-        .parse(await (await get(cookie, `${REST_ROUTES.decisions}?open=true`)).json())
-        .items.some((item) => item.decision.id === raised.id);
+      (
+        await readAs(restMyDecisionsSchema, cookie, `${REST_ROUTES.decisions}?open=true`)
+      ).items.some((item) => item.decision.id === raised.id);
     expect(await mine(alice)).toBe(true);
     expect(await mine(carol)).toBe(false);
-    const before = restMeSchema.parse(await (await get(carol, REST_ROUTES.me)).json()).decisions;
+    const before = (await readAs(restMeSchema, carol, REST_ROUTES.me)).decisions;
 
     // A colleague who works in the project passes it on, as they could have answered it.
-    const passed = await send(bob, "PUT", `${IN}/decisions/${raised.id}/deciders`, {
-      deciderIds: [carolId],
-    });
-    expect(passed.status, await passed.clone().text()).toBe(200);
-    const addressed = restDecisionSchema.parse(await passed.json());
+    const addressed = await sendAs(
+      restDecisionSchema,
+      bob,
+      "PUT",
+      `${IN}/decisions/${raised.id}/deciders`,
+      {
+        deciderIds: [carolId],
+      },
+      200,
+    );
     expect(addressed.decider.id).toBe(carolId);
     expect(addressed.deciders?.map((person) => person.id)).toEqual([carolId]);
     expect(addressed.raisedBy.id).toBe(raised.raisedBy.id);
     expect(await mine(carol)).toBe(true);
     expect(await mine(alice)).toBe(false);
-    const after = restMeSchema.parse(await (await get(carol, REST_ROUTES.me)).json()).decisions;
+    const after = (await readAs(restMeSchema, carol, REST_ROUTES.me)).decisions;
     expect(after?.waiting).toBe((before?.waiting ?? 0) + 1);
-    const asked = restMyDecisionsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.decisions}?raised=true`)).json(),
+    const asked = await readAs(
+      restMyDecisionsSchema,
+      alice,
+      `${REST_ROUTES.decisions}?raised=true`,
     );
     expect(asked.items.some((item) => item.decision.id === raised.id)).toBe(true);
-    const feed = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?latest=true&limit=1`)).json(),
-    );
+    const feed = await readAs(restEventsSchema, alice, `${IN}/events?latest=true&limit=1`);
     expect(feed.items[0]).toMatchObject({
       kind: "decision.addressed",
       decisionId: raised.id,
@@ -3568,11 +3321,12 @@ describe("the schedule and the roadmap", () => {
     );
     expect(await errorOf(missing)).toBe("decision.not_found");
     // Whoever is not signed in is told so, and nothing changes.
-    const unsigned = await h.request(`${IN}/decisions/${raised.id}/deciders`, {
-      method: "PUT",
-      headers: { origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ deciderIds: [bobId] }),
-    });
+    const unsigned = await send(
+      { origin: SIGN_IN_URL },
+      "PUT",
+      `${IN}/decisions/${raised.id}/deciders`,
+      { deciderIds: [bobId] },
+    );
     expect(unsigned.status).toBe(401);
 
     // Answered, it stays as it was addressed.
@@ -3590,31 +3344,21 @@ describe("the schedule and the roadmap", () => {
 
 describe("categories", () => {
   it("are read by anyone, and made, changed and removed by an administrator, themselves or through their agent", async () => {
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
     });
+    const on = apiOf(named);
     const admin = await named.signIn("alice");
     const asAdmin = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) =>
-      named.request(path, {
-        method,
-        headers: {
-          cookie: admin,
-          origin: SIGN_IN_URL,
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-    const listed = restCategoriesSchema.parse(
-      await (await get(bob, REST_ROUTES.categories)).json(),
-    );
+      on.send(admin, method, path, body);
+    const listed = await readAs(restCategoriesSchema, bob, REST_ROUTES.categories);
     expect(listed.items.map((category) => category.key)).toEqual(
       expect.arrayContaining(["engineering", "product", "design"]),
     );
     const latest =
-      restEventsSchema
-        .parse(await (await get(alice, `${REST_ROUTES.events}?after=0`)).json())
-        .items.at(-1)?.id ?? 0;
+      (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items.at(-1)?.id ??
+      0;
 
     const made = await asAdmin("POST", REST_ROUTES.categories, {
       key: "research",
@@ -3649,47 +3393,37 @@ describe("categories", () => {
       ).json(),
     );
     // An administrator's agent keeps them as the administrator does (ADR-0021).
-    const byToken = await named.request(REST_ROUTES.categories, {
-      method: "POST",
-      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
-      body: JSON.stringify({ key: "by-agent", name: "By an agent" }),
+    const byToken = await on.send(bearer(secret), "POST", REST_ROUTES.categories, {
+      key: "by-agent",
+      name: "By an agent",
     });
     expect(byToken.status).toBe(201);
-    const byAgent = restEventsSchema
-      .parse(await (await get(alice, `${REST_ROUTES.events}?after=0`)).json())
-      .items.at(-1);
+    const byAgent = (
+      await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)
+    ).items.at(-1);
     expect(byAgent).toMatchObject({
       kind: "category.created",
       agent: "an administrator's agent",
       data: { key: "by-agent", name: "By an agent" },
     });
-    const removedByToken = await named.request(`${REST_ROUTES.categories}/by-agent`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${secret}` },
-    });
+    const removedByToken = await on.send(
+      bearer(secret),
+      "DELETE",
+      `${REST_ROUTES.categories}/by-agent`,
+    );
     expect(removedByToken.status).toBe(204);
-    const bobsSecret = restTokenCreatedSchema.parse(
-      await (
-        await named.request(REST_ROUTES.tokens, {
-          method: "POST",
-          headers: { cookie: bob, origin: SIGN_IN_URL, "content-type": "application/json" },
-          body: JSON.stringify({ name: "a member's agent" }),
-        })
-      ).json(),
-    ).secret;
-    const byMembersToken = await named.request(REST_ROUTES.categories, {
-      method: "POST",
-      headers: { authorization: `Bearer ${bobsSecret}`, "content-type": "application/json" },
-      body: JSON.stringify({ key: "ops", name: "Ops" }),
+    const bobsSecret = await on.tokenOf(bob, "a member's agent");
+    const byMembersToken = await on.send(bearer(bobsSecret), "POST", REST_ROUTES.categories, {
+      key: "ops",
+      name: "Ops",
     });
     expect(byMembersToken.status).toBe(403);
     expect(await errorOf(byMembersToken)).toBe("auth.forbidden");
     expect(
       (
-        await named.request(REST_ROUTES.categories, {
-          method: "POST",
-          headers: { cookie: admin, "content-type": "application/json" },
-          body: JSON.stringify({ key: "ops", name: "Ops" }),
+        await on.send({ cookie: admin }, "POST", REST_ROUTES.categories, {
+          key: "ops",
+          name: "Ops",
         })
       ).status,
     ).toBe(403);
@@ -3709,11 +3443,10 @@ describe("categories", () => {
       200,
     );
     // A goal sorted into it keeps it too (ADR-0026), until the goal is moved out.
-    const aimed = restGoalSchema.parse(
-      await (
-        await send(alice, "POST", `${IN}/goals`, { title: "Research done", category: "research" })
-      ).json(),
-    );
+    const aimed = await sendAs(restGoalSchema, alice, "POST", `${IN}/goals`, {
+      title: "Research done",
+      category: "research",
+    });
     expect(aimed.category?.key).toBe("research");
     const stillInUse = await asAdmin("DELETE", `${REST_ROUTES.categories}/research`);
     expect(stillInUse.status).toBe(409);
@@ -3723,18 +3456,16 @@ describe("categories", () => {
     );
     expect((await asAdmin("DELETE", `${REST_ROUTES.categories}/research`)).status).toBe(204);
     expect(
-      restCategoriesSchema
-        .parse(await (await get(bob, REST_ROUTES.categories)).json())
-        .items.some((category) => category.key === "research"),
+      (await readAs(restCategoriesSchema, bob, REST_ROUTES.categories)).items.some(
+        (category) => category.key === "research",
+      ),
     ).toBe(false);
     for (const key of ["research", "Not-A-Key", "nothing"]) {
       const response = await asAdmin("PATCH", `${REST_ROUTES.categories}/${key}`, { name: "x" });
       expect(response.status, key).toBe(404);
       expect(await errorOf(response)).toBe("category.not_found");
     }
-    const since = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=${latest}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.data])).toEqual([
       ["category.created", { key: "research", name: "Research" }],
       ["category.created", { key: "by-agent", name: "By an agent" }],
@@ -3748,27 +3479,18 @@ describe("categories", () => {
 
 describe("who is in", () => {
   const admins = () =>
-    createHarness(testDatabase, { providers: [createFixtureProvider()], admins: ["carol"] });
+    createHarness(h.testDatabase, { providers: [createFixtureProvider()], admins: ["carol"] });
   const change = (
     h2: Harness,
     cookie: string,
     path: string,
     method: "POST" | "PATCH" | "DELETE",
     body?: unknown,
-  ) =>
-    h2.request(path, {
-      method,
-      headers: {
-        cookie,
-        origin: SIGN_IN_URL,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+  ) => apiOf(h2).send(cookie, method, path, body);
   const idOf = async (cookie: string, login: string) =>
-    restPeopleSchema
-      .parse(await (await get(cookie, REST_ROUTES.people)).json())
-      .items.find((person) => person.login.toLowerCase() === login)?.id ?? "";
+    (await readAs(restPeopleSchema, cookie, REST_ROUTES.people)).items.find(
+      (person) => person.login.toLowerCase() === login,
+    )?.id ?? "";
 
   it("lets a login in by listing it, for an administrator, and takes a listing away", async () => {
     const named = admins();
@@ -3778,10 +3500,9 @@ describe("who is in", () => {
     const byMember = await list(bob, { host: "gh", login: "dana" });
     expect(byMember.status).toBe(403);
     expect(await errorOf(byMember)).toBe("auth.forbidden");
-    const elsewhere = await named.request(REST_ROUTES.listings, {
-      method: "POST",
-      headers: { cookie: carol, "content-type": "application/json" },
-      body: JSON.stringify({ host: "gh", login: "dana" }),
+    const elsewhere = await apiOf(named).send({ cookie: carol }, "POST", REST_ROUTES.listings, {
+      host: "gh",
+      login: "dana",
     });
     expect(elsewhere.status).toBe(403);
     // A login as the host spells one, at a provider this deployment has.
@@ -3802,12 +3523,12 @@ describe("who is in", () => {
     const member = await list(carol, { host: "gh", login: "ALICE" });
     expect(member.status).toBe(409);
     expect(await errorOf(member)).toBe("listing.exists");
-    const people = restPeopleSchema.parse(await (await get(bob, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, bob, REST_ROUTES.people);
     expect(people.listed.map((item) => item.login)).toContain("Dana");
     expect(people.items.map((person) => person.login)).not.toContain("Dana");
-    const latest = restEventsSchema
-      .parse(await (await get(bob, `${REST_ROUTES.events}?after=0`)).json())
-      .items.at(-1);
+    const latest = (await readAs(restEventsSchema, bob, `${REST_ROUTES.events}?after=0`)).items.at(
+      -1,
+    );
     expect(latest).toMatchObject({ kind: "person.listed", data: { login: "Dana" } });
     expect(latest?.actor?.login).toBe("carol");
 
@@ -3818,12 +3539,10 @@ describe("who is in", () => {
     const gone = await removal(carol);
     expect(gone.status).toBe(404);
     expect(await errorOf(gone)).toBe("listing.not_found");
-    const after = restPeopleSchema.parse(await (await get(bob, REST_ROUTES.people)).json());
+    const after = await readAs(restPeopleSchema, bob, REST_ROUTES.people);
     expect(after.listed.map((item) => item.login)).not.toContain("Dana");
     expect(
-      restEventsSchema
-        .parse(await (await get(bob, `${REST_ROUTES.events}?after=0`)).json())
-        .items.at(-1),
+      (await readAs(restEventsSchema, bob, `${REST_ROUTES.events}?after=0`)).items.at(-1),
     ).toMatchObject({ kind: "person.unlisted", data: { login: "Dana" } });
   });
 
@@ -3859,16 +3578,15 @@ describe("who is in", () => {
     expect(listed.status).toBe(400);
     expect(await errorOf(listed)).toBe("member.invalid_person");
     // Still everyone's to see, as deactivated, those in first.
-    const people = restPeopleSchema.parse(await (await get(alice, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, alice, REST_ROUTES.people);
     expect(people.items.map((person) => [person.login, person.status])).toEqual([
       ["Alice", "active"],
       ["carol", "active"],
       ["bob", "deactivated"],
     ]);
     // What is already so writes nothing; back in, the listing is his again.
-    const before = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=0`)).json(),
-    ).items.length;
+    const before = (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items
+      .length;
     expect((await standing(carol, bobId, "deactivated")).status).toBe(200);
     const back = await standing(carol, bobId, "active");
     expect(back.status).toBe(200);
@@ -3876,9 +3594,7 @@ describe("who is in", () => {
       status: "active",
       deactivatedAt: null,
     });
-    const events = restEventsSchema.parse(
-      await (await get(alice, `${REST_ROUTES.events}?after=0`)).json(),
-    ).items;
+    const events = (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items;
     expect(events.length).toBe(before + 1);
     expect(events.at(-1)).toMatchObject({ kind: "person.reactivated", data: { login: "bob" } });
     expect((await get(bob, REST_ROUTES.people)).status).toBe(200);
@@ -3902,40 +3618,36 @@ describe("who is in", () => {
 describe("the organization at the git host", () => {
   it("says who is in, by the account's id, when the worker reads it; and nobody else may", async () => {
     const organization = createFixtureOrganization({ Alice: "1001", bob: "1002" });
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       organization,
       admins: ["carol"],
     });
+    const on = apiOf(named);
     const carol = await named.signIn("carol");
     const aliceIn = await named.signIn("alice");
     const bobIn = await named.signIn("bob");
     // Everything is asked of the harness that names the organization: the base one names none.
-    const read = (cookie: string, path: string) => named.request(path, { headers: { cookie } });
     const latest = async () =>
-      restEventsSchema
-        .parse(await (await read(carol, `${REST_ROUTES.events}?after=0`)).json())
-        .items.at(-1);
-    const people = restPeopleSchema.parse(await (await read(carol, REST_ROUTES.people)).json());
+      (await on.readAs(restEventsSchema, carol, `${REST_ROUTES.events}?after=0`)).items.at(-1);
+    const people = await on.readAs(restPeopleSchema, carol, REST_ROUTES.people);
     expect(people.organization).toEqual({ host: "gh", name: "acme", syncedAt: null });
     const bobId = people.items.find((person) => person.login === "bob")?.id ?? "";
     expect(people.items.find((person) => person.id === bobId)?.source).toBe("organization");
     // Not an administrator's to change.
-    const out = await named.request(`${REST_ROUTES.people}/${bobId}`, {
-      method: "PATCH",
-      headers: { cookie: carol, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ status: "deactivated" }),
+    const out = await on.send(carol, "PATCH", `${REST_ROUTES.people}/${bobId}`, {
+      status: "deactivated",
     });
     expect(out.status).toBe(409);
     expect(await errorOf(out)).toBe("person.of_organization");
 
-    const workspace = await ensureWorkspace(testDatabase.database, {
+    const workspace = await ensureWorkspace(h.database, {
       name: "Acme",
       now: new Date(),
     });
     const logs: Record<string, unknown>[] = [];
     const sync = new OrganizationSync({
-      database: testDatabase.database,
+      database: h.database,
       organization,
       workspaceId: async () => workspace.id,
       clock: { now: () => new Date() },
@@ -3947,14 +3659,14 @@ describe("the organization at the git host", () => {
     // Bob leaves the organization: out at once, and the board is told by nobody.
     organization.members.delete("bob");
     await sync.sync();
-    const after = restPeopleSchema.parse(await (await read(carol, REST_ROUTES.people)).json());
+    const after = await on.readAs(restPeopleSchema, carol, REST_ROUTES.people);
     expect(after.organization?.syncedAt).not.toBeNull();
     expect(after.items.find((person) => person.id === bobId)).toMatchObject({
       status: "deactivated",
       source: "organization",
     });
-    expect((await read(bobIn, REST_ROUTES.people)).status).toBe(401);
-    expect((await read(aliceIn, REST_ROUTES.people)).status).toBe(200);
+    expect((await on.get(bobIn, REST_ROUTES.people)).status).toBe(401);
+    expect((await on.get(aliceIn, REST_ROUTES.people)).status).toBe(200);
     expect(await latest()).toMatchObject({
       kind: "person.deactivated",
       actor: null,
@@ -3963,7 +3675,7 @@ describe("the organization at the git host", () => {
     // Back in the organization under a new login, Bob is back in here: the id says it is him.
     organization.members.set("robert", "1002");
     await sync.sync();
-    expect((await read(bobIn, REST_ROUTES.people)).status).toBe(200);
+    expect((await on.get(bobIn, REST_ROUTES.people)).status).toBe(200);
     expect(await latest()).toMatchObject({ kind: "person.reactivated", data: { login: "bob" } });
     // Nobody listed, or the host away: nothing changes.
     const before = (await latest())?.id;
@@ -3973,11 +3685,11 @@ describe("the organization at the git host", () => {
     organization.unreachable(true);
     await sync.sync();
     organization.unreachable(false);
-    expect((await read(bobIn, REST_ROUTES.people)).status).toBe(200);
+    expect((await on.get(bobIn, REST_ROUTES.people)).status).toBe(200);
     expect((await latest())?.id).toBe(before);
     expect(logs.filter((line) => String(line.msg).includes("nothing changed"))).toHaveLength(2);
     // Carol, named by the operator, is nobody of the organization's: the sync leaves her be.
-    expect((await read(carol, REST_ROUTES.people)).status).toBe(200);
+    expect((await on.get(carol, REST_ROUTES.people)).status).toBe(200);
     await sync.close();
   });
 });
@@ -3990,26 +3702,18 @@ describe("the rules", () => {
     path: string,
     body?: unknown,
     harness: Harness = h,
-  ) =>
-    harness.request(path, {
-      method,
-      headers: {
-        cookie,
-        origin: SIGN_IN_URL,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+  ) => apiOf(harness).send(cookie, method, path, body);
   const rulesOf = async (response: Response) => {
     expect(response.status, await response.clone().text()).toBe(200);
     return restRulesSchema.parse(await response.json());
   };
 
   it("are the console's, which always hold, with what an administrator adds for the organization: written, versioned, put away and written again (ADR-0120)", async () => {
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
     });
+    const on = apiOf(named);
     const admin = await named.signIn("alice");
     // Bob was taken out and back in above, which ended his session: a new one.
     const bob = await h.signIn("bob");
@@ -4024,7 +3728,7 @@ describe("the rules", () => {
       own: CONSOLE_RULES,
       added: null,
     });
-    expect(restVersionsSchema.parse(await (await get(bob, rulesPath("versions"))).json())).toEqual({
+    expect(await readAs(restVersionsSchema, bob, rulesPath("versions"))).toEqual({
       items: [],
     });
     // A member may not add to them, nor put what is added away.
@@ -4049,11 +3753,7 @@ describe("the rules", () => {
     expect(written.body).toBe(
       `${CONSOLE_RULES.trimEnd()}\n\n${ADDED_RULES_HEADING}\n\nAsk first.\n`,
     );
-    const feed = restEventsSchema.parse(
-      await (
-        await named.request(`${REST_ROUTES.events}?after=0`, { headers: { cookie: admin } })
-      ).json(),
-    );
+    const feed = await on.readAs(restEventsSchema, admin, `${REST_ROUTES.events}?after=0`);
     expect(feed.items.at(-1)).toMatchObject({
       kind: "document.written",
       projectId: null,
@@ -4082,7 +3782,7 @@ describe("the rules", () => {
     expect(next.page?.version).toBe(2);
     expect(next.added?.body).toBe("Ask first, always.");
     expect(next.body).toBe(rulesWith("Ask first, always."));
-    const versions = restVersionsSchema.parse(await (await get(bob, rulesPath("versions"))).json());
+    const versions = await readAs(restVersionsSchema, bob, rulesPath("versions"));
     expect(versions.items.map((version) => version.number)).toEqual([2, 1]);
     // Put away, the console's rules stand alone, and again changes nothing; added again, the page comes back.
     expect(
@@ -4096,11 +3796,7 @@ describe("the rules", () => {
     // The console's rules alone, sent as the whole, add nothing: what was added is put away.
     const reset = await rulesOf(await as(admin, "PUT", RULES, { body: CONSOLE_RULES }, named));
     expect(reset).toMatchObject({ source: "reference", page: null, added: null });
-    const after = restEventsSchema.parse(
-      await (
-        await named.request(`${REST_ROUTES.events}?after=0`, { headers: { cookie: admin } })
-      ).json(),
-    );
+    const after = await on.readAs(restEventsSchema, admin, `${REST_ROUTES.events}?after=0`);
     expect(after.items.at(-1)).toMatchObject({ kind: "document.archived", projectId: null });
     // Added once more, for what follows, as the whole sent back: as `console rules` printed it
     // for a person who reads Korean, from a file that ends its lines with a carriage return.
@@ -4121,7 +3817,7 @@ describe("the rules", () => {
     const page = `${IN}/docs/rules`;
     const bob = await h.signIn("bob");
     const alice = await h.signIn("alice");
-    const start = restProjectRulesSchema.parse(await (await get(bob, at)).json());
+    const start = await readAs(restProjectRulesSchema, bob, at);
     expect(start.project).toEqual({ source: "none", body: null, page: null });
     // The workspace's half is the whole, with its parts apart, as the workspace's own answer is.
     expect(start.workspace.body).toBe(rulesWith("# Ours again"));
@@ -4145,16 +3841,16 @@ describe("the rules", () => {
       version: 1,
       links: [{ path: "guides/setup", title: null }],
     });
-    const both = restProjectRulesSchema.parse(await (await get(bob, at)).json());
+    const both = await readAs(restProjectRulesSchema, bob, at);
     expect(both.project).toMatchObject({
       source: "written",
       body: written.body,
       page: { path: "rules", version: 1 },
     });
     // The project's configuration, not its knowledge: in no folder, found by no words, readable at its path.
-    const root = restDocumentsSchema.parse(await (await get(bob, `${IN}/docs`)).json());
+    const root = await readAs(restDocumentsSchema, bob, `${IN}/docs`);
     expect(root.items.map((item) => item.path)).not.toContain("rules");
-    const found = restDocumentsSchema.parse(await (await get(bob, `${IN}/docs?q=setup`)).json());
+    const found = await readAs(restDocumentsSchema, bob, `${IN}/docs?q=setup`);
     expect(found.items.map((item) => item.path)).not.toContain("rules");
     expect((await get(bob, page)).status).toBe(200);
     // Kept short; put away by the owner alone, and the project adds none again; written again, the page comes back.
@@ -4165,9 +3861,7 @@ describe("the rules", () => {
     expect(long.status).toBe(400);
     expect((await as(bob, "POST", `${page}/archive`)).status).toBe(403);
     expect((await as(alice, "POST", `${page}/archive`)).status).toBe(200);
-    expect(restProjectRulesSchema.parse(await (await get(bob, at)).json()).project.source).toBe(
-      "none",
-    );
+    expect((await readAs(restProjectRulesSchema, bob, at)).project.source).toBe("none");
     const back = restDocumentSchema.parse(
       await (await as(alice, "PUT", page, { title: "Rules", body: "# Back" })).json(),
     );
@@ -4179,25 +3873,20 @@ describe("the rules", () => {
 
 describe("the discussion on a task", () => {
   const png = tinyPng();
-  const form = (
-    body: string,
-    files: readonly { name: string; type: string; bytes: Uint8Array | string }[],
-  ) => {
-    const data = new FormData();
-    data.set("body", body);
-    for (const file of files) {
-      data.append("file", new File([file.bytes], file.name, { type: file.type }), file.name);
-    }
-    return data;
-  };
+  const form = (body: string, files: Parameters<typeof formOf>[1]) => formOf({ body }, files);
 
   it("is written by people as JSON and by agents with files as one form, read oldest first, and told to the board", async () => {
     const task = await createTask(alice, { title: "Draw the new board", state: "ready" });
     const at = `${IN}/tasks/${task.id}/comments`;
     // A person says a word, from the pages.
-    const said = await send(alice, "POST", at, { body: "Which screen did you mean?" });
-    expect(said.status, await said.clone().text()).toBe(201);
-    const first = restCommentSchema.parse(await said.json());
+    const first = await sendAs(
+      restCommentSchema,
+      alice,
+      "POST",
+      at,
+      { body: "Which screen did you mean?" },
+      201,
+    );
     expect(first).toMatchObject({
       taskId: task.id,
       agent: null,
@@ -4206,24 +3895,26 @@ describe("the discussion on a task", () => {
     });
     expect(first.author.login).toBe("Alice");
     // An agent answers with a picture and a log, in one request; the form may name the task by its number.
-    const made = await h.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { cookie: bob, origin: SIGN_IN_URL, "content-type": "application/json" },
-      body: JSON.stringify({ name: "Codex on the laptop" }),
-    });
-    expect(made.status).toBe(201);
-    const { secret } = restTokenCreatedSchema.parse(await made.json());
-    const auth = { authorization: `Bearer ${secret}` };
-    const answered = await h.request(`${IN}/tasks/${task.number}/comments`, {
-      method: "POST",
-      headers: auth,
-      body: form("This one: ![the board](board.png)", [
+    const { secret } = await sendAs(
+      restTokenCreatedSchema,
+      bob,
+      "POST",
+      REST_ROUTES.tokens,
+      { name: "Codex on the laptop" },
+      201,
+    );
+    const auth = bearer(secret);
+    const second = await sendAs(
+      restCommentSchema,
+      auth,
+      "POST",
+      `${IN}/tasks/${task.number}/comments`,
+      form("This one: ![the board](board.png)", [
         { name: "board.png", type: "image/png", bytes: png },
         { name: "run.log", type: "text/plain", bytes: "ok\n" },
       ]),
-    });
-    expect(answered.status, await answered.clone().text()).toBe(201);
-    const second = restCommentSchema.parse(await answered.json());
+      201,
+    );
     expect(second.author.login).toBe("bob");
     expect(second.agent).toBe("Codex on the laptop");
     expect(second.files.map((file) => file.file)).toEqual([
@@ -4236,27 +3927,27 @@ describe("the discussion on a task", () => {
       { name: "run.log", size: 3, contentType: "text/plain", sha256: expect.any(String) },
     ]);
     // A picture alone says enough; words alone do; neither does not.
-    const pictured = await h.request(at, {
-      method: "POST",
-      headers: auth,
-      body: form("", [{ name: "more.png", type: "image/png", bytes: png }]),
-    });
+    const pictured = await send(
+      auth,
+      "POST",
+      at,
+      form("", [{ name: "more.png", type: "image/png", bytes: png }]),
+    );
     expect(pictured.status).toBe(201);
-    const silent = await h.request(at, { method: "POST", headers: auth, body: form("   ", []) });
+    const silent = await send(auth, "POST", at, form("   ", []));
     expect(silent.status).toBe(400);
     expect(await errorOf(silent)).toBe("request.invalid");
     const blank = await send(alice, "POST", at, { body: "" });
     expect(blank.status).toBe(400);
     // Read back oldest first, whole, by anyone who may see the project; by the task's number too.
-    const listed = restCommentsSchema.parse(await (await get(bob, at)).json());
+    const listed = await readAs(restCommentsSchema, bob, at);
     expect(listed.items.map((comment) => comment.id)).toEqual([
       first.id,
       second.id,
       restCommentSchema.parse(await pictured.json()).id,
     ]);
     expect(
-      restCommentsSchema.parse(await (await get(bob, `${IN}/tasks/${task.number}/comments`)).json())
-        .items,
+      (await readAs(restCommentsSchema, bob, `${IN}/tasks/${task.number}/comments`)).items,
     ).toHaveLength(3);
     // The files are read at the project's one address for files, as a run's are.
     const [picture, log] = second.files;
@@ -4271,9 +3962,7 @@ describe("the discussion on a task", () => {
     expect((await get(alice, `${projectPath("docs")}/files/${picture?.id}`)).status).toBe(404);
     expect((await get(alice, `${IN}/files/0199c4d8-0000-7000-8000-000000000000`)).status).toBe(404);
     // The board is told once per comment, with the first words and how many files came.
-    const history = restEventsSchema.parse(
-      await (await get(alice, `${IN}/events?task=${task.id}`)).json(),
-    );
+    const history = await readAs(restEventsSchema, alice, `${IN}/events?task=${task.id}`);
     const commented = history.items.filter((event) => event.kind === "task.commented");
     expect(commented).toHaveLength(3);
     expect(commented[1]).toMatchObject({
@@ -4300,8 +3989,7 @@ describe("the discussion on a task", () => {
   it("refuses a form with too many files, an empty file, or one over the limit, keeping nothing of it", async () => {
     const task = await createTask(alice, { title: "Hold the line" });
     const at = `${IN}/tasks/${task.id}/comments`;
-    const post = (body: FormData) =>
-      h.request(at, { method: "POST", headers: { cookie: alice, origin: SIGN_IN_URL }, body });
+    const post = (body: FormData) => send(alice, "POST", at, body);
     const many = await post(
       form(
         "all of them",
@@ -4333,7 +4021,7 @@ describe("the discussion on a task", () => {
       form("a path, not a name", [{ name: "../up.png", type: "image/png", bytes: png }]),
     );
     expect(named.status).toBe(400);
-    expect(restCommentsSchema.parse(await (await get(alice, at)).json()).items).toEqual([]);
+    expect((await readAs(restCommentsSchema, alice, at)).items).toEqual([]);
   });
 });
 
@@ -4515,26 +4203,20 @@ describe("the pack of a project (ADR-0028)", () => {
         };
       },
     };
-    const served = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source },
     });
+    const on = apiOf(served);
     const owner = await served.signIn("alice");
     const member = await served.signIn("bob");
-    const JSON_HEADERS = { origin: SIGN_IN_URL, "content-type": "application/json" };
     const put = (cookie: string, token: string) =>
-      served.request(`${IN}/pack-token`, {
-        method: "PUT",
-        headers: { cookie, ...JSON_HEADERS },
-        body: JSON.stringify({ token }),
-      });
-    const code = async (response: Response) =>
-      ((await response.json()) as { error: { code: string } }).error.code;
+      on.send(cookie, "PUT", `${IN}/pack-token`, { token });
     // A member is refused; a token the deployment refuses is refused here, and kept nowhere.
     expect((await put(member, "scdn_repo_of_bob")).status).toBe(403);
     const bad = await put(owner, "scdn_repo_bad");
     expect(bad.status).toBe(400);
-    expect(await code(bad)).toBe("project.pack_token_refused");
+    expect(await errorOf(bad)).toBe("project.pack_token_refused");
     expect((await put(owner, "short")).status).toBe(400);
     const set = await put(owner, "scdn_repo_ok");
     expect(set.status).toBe(200);
@@ -4544,12 +4226,12 @@ describe("the pack of a project (ADR-0028)", () => {
     // The listing and the reads go to the deployment with the token, for a member too, and
     // come back as the pack answered them, in the console's envelope.
     const headers = { cookie: member };
-    const listed = restSkillsSchema.parse(
-      await (await served.request(`${IN}/skills`, { headers })).json(),
-    );
+    const listed = await on.readAs(restSkillsSchema, headers, `${IN}/skills`);
     expect(listed.status).toBe("ready");
-    const one = restSkillLoadSchema.parse(
-      await (await served.request(`${IN}/skills/one?path=review%2FSKILL.md`, { headers })).json(),
+    const one = await on.readAs(
+      restSkillLoadSchema,
+      headers,
+      `${IN}/skills/one?path=review%2FSKILL.md`,
     );
     expect(one).toMatchObject({
       address: "/gh/acme/skills",
@@ -4559,19 +4241,23 @@ describe("the pack of a project (ADR-0028)", () => {
       refusal: null,
     });
     expect(one.read).toEqual(page(undefined));
-    const next = restSkillLoadSchema.parse(
-      await (
-        await served.request(`${IN}/skills/one?path=review%2FSKILL.md&cursor=page-2`, { headers })
-      ).json(),
+    const next = await on.readAs(
+      restSkillLoadSchema,
+      headers,
+      `${IN}/skills/one?path=review%2FSKILL.md&cursor=page-2`,
     );
     expect(next.read).toEqual(page("page-2"));
-    const file = restSkillFileSchema.parse(
-      await (await served.request(`${IN}/skills/file?path=review%2Fguide.md`, { headers })).json(),
+    const file = await on.readAs(
+      restSkillFileSchema,
+      headers,
+      `${IN}/skills/file?path=review%2Fguide.md`,
     );
     expect(file.read).toMatchObject({ kind: "file", content: "How to review." });
     // A folder and a search go the same way, with the token; what is asked wrong is refused.
-    const browsed = restSkillBrowseSchema.parse(
-      await (await served.request(`${IN}/skills/browse?path=review`, { headers })).json(),
+    const browsed = await on.readAs(
+      restSkillBrowseSchema,
+      headers,
+      `${IN}/skills/browse?path=review`,
     );
     expect(browsed.status).toBe("ready");
     expect(browsed.read?.status === "ready" ? browsed.read.path : undefined).toBe("review");
@@ -4580,30 +4266,27 @@ describe("the pack of a project (ADR-0028)", () => {
         ? browsed.read.entries.map((entry) => `${entry.kind} ${entry.path}`)
         : [],
     ).toEqual(["skill review/SKILL.md"]);
-    const found = restSkillFindSchema.parse(
-      await (await served.request(`${IN}/skills/find?query=review&limit=5`, { headers })).json(),
+    const found = await on.readAs(
+      restSkillFindSchema,
+      headers,
+      `${IN}/skills/find?query=review&limit=5`,
     );
     expect(found.read?.status === "ready" ? found.read.query : undefined).toBe("review");
     expect(found.read?.status === "ready" ? found.read.items.map((item) => item.path) : []).toEqual(
       ["review/SKILL.md"],
     );
-    expect((await served.request(`${IN}/skills/find`, { headers })).status).toBe(400);
-    expect((await served.request(`${IN}/skills/find?query=x&limit=26`, { headers })).status).toBe(
-      400,
-    );
-    expect((await served.request(`${IN}/skills/browse?limit=0`, { headers })).status).toBe(400);
+    expect((await on.get(headers, `${IN}/skills/find`)).status).toBe(400);
+    expect((await on.get(headers, `${IN}/skills/find?query=x&limit=26`)).status).toBe(400);
+    expect((await on.get(headers, `${IN}/skills/browse?limit=0`)).status).toBe(400);
     expect(tokens.filter((token) => token === "scdn_repo_ok").length).toBeGreaterThanOrEqual(7);
     // The tables and the code blocks of a document as data (ADR-0100): read with the token as
     // the other reads are, a page as the pack answered it; and the document's outline names
     // the console's own reads of them, never the deployment's.
     const before = tokens.length;
-    const table = restSkillRowsSchema.parse(
-      await (
-        await served.request(
-          `${IN}/skills/rows?path=review%2Fcodes.md&heading=Codes&cursor=two&limit=50`,
-          { headers },
-        )
-      ).json(),
+    const table = await on.readAs(
+      restSkillRowsSchema,
+      headers,
+      `${IN}/skills/rows?path=review%2Fcodes.md&heading=Codes&cursor=two&limit=50`,
     );
     expect(table).toMatchObject({
       address: "/gh/acme/skills",
@@ -4622,9 +4305,7 @@ describe("the pack of a project (ADR-0028)", () => {
         ],
       },
     ]);
-    const blocks = restSkillCodeSchema.parse(
-      await (await served.request(`${IN}/skills/code?path=review`, { headers })).json(),
-    );
+    const blocks = await on.readAs(restSkillCodeSchema, headers, `${IN}/skills/code?path=review`);
     expect(blocks.read?.status === "ready" ? blocks.read.blocks.map((b) => b.text) : []).toEqual([
       "pnpm check\n",
     ]);
@@ -4633,10 +4314,10 @@ describe("the pack of a project (ADR-0028)", () => {
       'code {"path":"review"}',
     ]);
     expect(tokens.slice(before)).toEqual(["scdn_repo_ok", "scdn_repo_ok"]);
-    const outlined = restSkillBrowseSchema.parse(
-      await (
-        await served.request(`${IN}/skills/browse?path=review%2Fcodes.md`, { headers })
-      ).json(),
+    const outlined = await on.readAs(
+      restSkillBrowseSchema,
+      headers,
+      `${IN}/skills/browse?path=review%2Fcodes.md`,
     );
     expect(outlined.read?.status === "ready" ? outlined.read.outline?.data : undefined).toEqual({
       rows: `${IN}/skills/rows?path=review%2Fcodes.md`,
@@ -4645,40 +4326,34 @@ describe("the pack of a project (ADR-0028)", () => {
     expect(JSON.stringify(outlined)).not.toContain("skillcdn.test/api/v1");
     // Nothing at the path is the pack's own refusal; what is asked wrong is refused here.
     expect(
-      restSkillRowsSchema.parse(
-        await (await served.request(`${IN}/skills/rows?path=nothing`, { headers })).json(),
-      ),
+      await on.readAs(restSkillRowsSchema, headers, `${IN}/skills/rows?path=nothing`),
     ).toMatchObject({ status: "not_found", refusal: { code: "file.not_found" }, read: null });
-    expect((await served.request(`${IN}/skills/rows?limit=5001`, { headers })).status).toBe(400);
-    expect((await served.request(`${IN}/skills/code?limit=501`, { headers })).status).toBe(400);
-    expect((await served.request(`${IN}/skills/code?limit=0`, { headers })).status).toBe(400);
+    expect((await on.get(headers, `${IN}/skills/rows?limit=5001`)).status).toBe(400);
+    expect((await on.get(headers, `${IN}/skills/code?limit=501`)).status).toBe(400);
+    expect((await on.get(headers, `${IN}/skills/code?limit=0`)).status).toBe(400);
     // Whoever is not signed in reads none of it.
-    expect((await served.request(`${IN}/skills/rows?path=review`)).status).toBe(401);
+    expect((await on.get({}, `${IN}/skills/rows?path=review`)).status).toBe(401);
     // A skill that is not there, with the pack's own words; and a read that is not asked right.
-    const missing = restSkillLoadSchema.parse(
-      await (await served.request(`${IN}/skills/one?path=nothing%2FSKILL.md`, { headers })).json(),
+    const missing = await on.readAs(
+      restSkillLoadSchema,
+      headers,
+      `${IN}/skills/one?path=nothing%2FSKILL.md`,
     );
     expect(missing).toMatchObject({
       status: "not_found",
       refusal: { code: "skill.not_found", message: "No skill at that SKILL.md path." },
       read: null,
     });
-    expect((await served.request(`${IN}/skills/one`, { headers })).status).toBe(400);
-    expect((await served.request(`${IN}/skills/file?path=x&limit=0`, { headers })).status).toBe(
-      400,
-    );
+    expect((await on.get(headers, `${IN}/skills/one`)).status).toBe(400);
+    expect((await on.get(headers, `${IN}/skills/file?path=x&limit=0`)).status).toBe(400);
     // Taken away: the next read goes without a token, and the feed says the field changed, never the token.
-    const removed = await served.request(`${IN}/pack-token`, {
-      method: "DELETE",
-      headers: { cookie: owner, origin: SIGN_IN_URL },
-    });
-    expect(removed.status).toBe(200);
-    expect(restProjectSchema.parse(await removed.json()).packToken).toBeNull();
-    await served.request(`${IN}/skills`, { headers });
+    expect(
+      (await on.sendAs(restProjectSchema, owner, "DELETE", `${IN}/pack-token`, undefined, 200))
+        .packToken,
+    ).toBeNull();
+    await on.get(headers, `${IN}/skills`);
     expect(tokens.at(-1)).toBeUndefined();
-    const events = restEventsSchema.parse(
-      await (await served.request(`${IN}/events?after=0`, { headers: { cookie: owner } })).json(),
-    );
+    const events = await on.readAs(restEventsSchema, owner, `${IN}/events?after=0`);
     const changes = events.items.filter(
       (event) =>
         event.kind === "project.updated" && JSON.stringify(event.data).includes("packToken"),
@@ -4690,32 +4365,26 @@ describe("the pack of a project (ADR-0028)", () => {
 
 describe("the archive of the board (ADR-0029)", () => {
   const eventsSince = async (after: number) =>
-    restEventsSchema.parse(await (await get(alice, `${IN}/events?after=${after}`)).json()).items;
+    (await readAs(restEventsSchema, alice, `${IN}/events?after=${after}`)).items;
 
   it("puts a task away and brings it back: out of the listings, open by its number, whatever its state", async () => {
     // An open task is put away too (ADR-0030): it keeps its state, and is out of the board as well.
     const open = await createTask(alice, { title: "Still open" });
-    const stillOpen = restTaskSchema.parse(
-      await (await send(bob, "POST", `${IN}/tasks/${open.id}/archive`)).json(),
-    );
+    const stillOpen = await sendAs(restTaskSchema, bob, "POST", `${IN}/tasks/${open.id}/archive`);
     expect(stillOpen.state).toBe(open.state);
     expect(stillOpen.archivedAt).not.toBeNull();
     const done = await createTask(alice, { title: "Over", state: "done" });
     const dropped = await createTask(alice, { title: "Let go", state: "dropped" });
     const before = await latestEventIn(alice);
     // Bob works in the project, and that is enough to put a task away.
-    const archived = restTaskSchema.parse(
-      await (await send(bob, "POST", `${IN}/tasks/${done.id}/archive`)).json(),
-    );
+    const archived = await sendAs(restTaskSchema, bob, "POST", `${IN}/tasks/${done.id}/archive`);
     expect(archived.archivedAt).not.toBeNull();
     expect(archived.state).toBe("done");
     expect(archived.doneAt).toBe(done.doneAt);
     // Again is nothing: no change, no event.
-    expect(
-      restTaskSchema.parse(
-        await (await send(bob, "POST", `${IN}/tasks/${done.id}/archive`)).json(),
-      ),
-    ).toEqual(archived);
+    expect(await sendAs(restTaskSchema, bob, "POST", `${IN}/tasks/${done.id}/archive`)).toEqual(
+      archived,
+    );
     const events = await eventsSince(before);
     expect(events.map((event) => event.kind)).toEqual(["task.archived"]);
     expect(events[0]).toMatchObject({
@@ -4724,29 +4393,23 @@ describe("the archive of the board (ADR-0029)", () => {
     });
     expect(events[0]?.actor?.login).toBe("bob");
     // Out of the board and of every listing of it, in the archive alone, and open by id and by number.
-    const board = restTasksSchema.parse(await (await get(alice, `${IN}/tasks`)).json());
+    const board = await readAs(restTasksSchema, alice, `${IN}/tasks`);
     expect(board.items.some((task) => task.id === done.id)).toBe(false);
     expect(board.items.some((task) => task.id === open.id)).toBe(false);
     expect(board.items.some((task) => task.id === dropped.id)).toBe(true);
     for (const query of ["archived=false", "state=done", "open=false"]) {
-      const listed = restTasksSchema.parse(await (await get(alice, `${IN}/tasks?${query}`)).json());
+      const listed = await readAs(restTasksSchema, alice, `${IN}/tasks?${query}`);
       expect(
         listed.items.some((task) => task.id === done.id),
         query,
       ).toBe(false);
     }
-    const archive = restTasksSchema.parse(
-      await (await get(alice, `${IN}/tasks?archived=true`)).json(),
-    );
+    const archive = await readAs(restTasksSchema, alice, `${IN}/tasks?archived=true`);
     expect(archive.items.map((task) => task.id)).toContain(done.id);
     expect(archive.items.every((task) => task.archivedAt !== null)).toBe(true);
     expect(archive.items.some((task) => task.id === dropped.id)).toBe(false);
-    expect(restTaskSchema.parse(await (await get(bob, `${IN}/tasks/${done.id}`)).json())).toEqual(
-      archived,
-    );
-    expect(
-      restTaskSchema.parse(await (await get(bob, `${IN}/tasks/${done.number}`)).json()),
-    ).toEqual(archived);
+    expect(await readAs(restTaskSchema, bob, `${IN}/tasks/${done.id}`)).toEqual(archived);
+    expect(await readAs(restTaskSchema, bob, `${IN}/tasks/${done.number}`)).toEqual(archived);
     // Not a task of the project, or not an id at all.
     for (const ref of ["0199c4d8-0000-7000-8000-00000000dead", "not-an-id", String(done.number)]) {
       const missing = await send(alice, "POST", `${IN}/tasks/${ref}/archive`);
@@ -4754,28 +4417,29 @@ describe("the archive of the board (ADR-0029)", () => {
       expect(await errorOf(missing)).toBe("task.not_found");
     }
     // Back again, and once more is nothing.
-    const back = restTaskSchema.parse(
-      await (await send(alice, "POST", `${IN}/tasks/${done.id}/restore`)).json(),
-    );
+    const back = await sendAs(restTaskSchema, alice, "POST", `${IN}/tasks/${done.id}/restore`);
     expect(back.archivedAt).toBeNull();
     expect(back.state).toBe("done");
-    expect(
-      restTaskSchema.parse(
-        await (await send(alice, "POST", `${IN}/tasks/${done.id}/restore`)).json(),
-      ),
-    ).toEqual(back);
+    expect(await sendAs(restTaskSchema, alice, "POST", `${IN}/tasks/${done.id}/restore`)).toEqual(
+      back,
+    );
     expect((await eventsSince(before)).map((event) => event.kind)).toEqual([
       "task.archived",
       "task.restored",
     ]);
-    const again = restTasksSchema.parse(await (await get(alice, `${IN}/tasks`)).json());
+    const again = await readAs(restTasksSchema, alice, `${IN}/tasks`);
     expect(again.items.some((task) => task.id === done.id)).toBe(true);
   });
 
   it("puts every done or dropped task of a goal away at once, for an owner, the goal counting them still", async () => {
-    const set = await send(alice, "POST", `${IN}/goals`, { title: "Wrap up", state: "active" });
-    expect(set.status).toBe(201);
-    const goal = restGoalSchema.parse(await set.json());
+    const goal = await sendAs(
+      restGoalSchema,
+      alice,
+      "POST",
+      `${IN}/goals`,
+      { title: "Wrap up", state: "active" },
+      201,
+    );
     const finished = await createTask(bob, { title: "Finished", goalId: goal.id, state: "done" });
     const letGo = await createTask(bob, { title: "Let go", goalId: goal.id, state: "dropped" });
     const pending = await createTask(bob, { title: "Pending", goalId: goal.id, state: "ready" });
@@ -4793,14 +4457,12 @@ describe("the archive of the board (ADR-0029)", () => {
     const events = await eventsSince(before);
     expect(events.map((event) => event.kind)).toEqual(["task.archived", "task.archived"]);
     expect(new Set(events.map((event) => event.taskId))).toEqual(new Set([finished.id, letGo.id]));
-    const ofGoal = restTasksSchema.parse(
-      await (await get(alice, `${IN}/tasks?goal=${goal.id}`)).json(),
-    );
+    const ofGoal = await readAs(restTasksSchema, alice, `${IN}/tasks?goal=${goal.id}`);
     expect(ofGoal.items.map((task) => task.id)).toEqual([pending.id]);
-    const board = restTasksSchema.parse(await (await get(alice, `${IN}/tasks`)).json());
+    const board = await readAs(restTasksSchema, alice, `${IN}/tasks`);
     expect(board.items.some((task) => task.id === elsewhere.id)).toBe(true);
     // The goal's progress is read from its tasks, put away or not.
-    const counted = restGoalSchema.parse(await (await get(alice, `${IN}/goals/${goal.id}`)).json());
+    const counted = await readAs(restGoalSchema, alice, `${IN}/goals/${goal.id}`);
     expect(counted.taskCounts).toMatchObject({ done: 1, dropped: 1, ready: 1 });
     // Nothing is left to put away; a goal of nobody's is nothing to put away either.
     expect(
@@ -4822,28 +4484,22 @@ describe("the archive of the board (ADR-0029)", () => {
     const open = await createTask(alice, { title: "Open for long" });
     const now = new Date();
     const longAgo = new Date(now.getTime() - 40 * DAY_MS);
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     await handle.update(tasks).set({ updatedAt: longAgo }).where(eq(tasks.id, stale.id));
     await handle.update(tasks).set({ updatedAt: longAgo }).where(eq(tasks.id, open.id));
     const before = await latestEventIn(alice);
     const archivist = new Archivist({
-      database: testDatabase.database,
+      database: h.database,
       clock: { now: () => now },
       logger: pino({ level: "silent" }),
       afterDays: 30,
     });
     await archivist.sweep();
     await archivist.close();
-    const putAway = restTaskSchema.parse(
-      await (await get(alice, `${IN}/tasks/${stale.id}`)).json(),
-    );
+    const putAway = await readAs(restTaskSchema, alice, `${IN}/tasks/${stale.id}`);
     expect(putAway.archivedAt).toBe(now.toISOString());
-    expect(
-      restTaskSchema.parse(await (await get(alice, `${IN}/tasks/${fresh.id}`)).json()).archivedAt,
-    ).toBeNull();
-    expect(
-      restTaskSchema.parse(await (await get(alice, `${IN}/tasks/${open.id}`)).json()).archivedAt,
-    ).toBeNull();
+    expect((await readAs(restTaskSchema, alice, `${IN}/tasks/${fresh.id}`)).archivedAt).toBeNull();
+    expect((await readAs(restTaskSchema, alice, `${IN}/tasks/${open.id}`)).archivedAt).toBeNull();
     const events = await eventsSince(before);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
@@ -4855,9 +4511,9 @@ describe("the archive of the board (ADR-0029)", () => {
     });
     // A second pass finds nothing; a task brought back is touched, and stays.
     const cutoff = new Date(now.getTime() - 30 * DAY_MS);
-    expect(await archiveStaleTasks(testDatabase.database, { before: cutoff, now })).toBe(0);
+    expect(await archiveStaleTasks(h.database, { before: cutoff, now })).toBe(0);
     await send(alice, "POST", `${IN}/tasks/${stale.id}/restore`);
-    expect(await archiveStaleTasks(testDatabase.database, { before: cutoff, now })).toBe(0);
+    expect(await archiveStaleTasks(h.database, { before: cutoff, now })).toBe(0);
   });
 });
 
@@ -4869,26 +4525,19 @@ describe("who sees whom (ADR-0035)", () => {
   let ownerId: string;
   let memberId: string;
   let adminId: string;
+  const on = apiOf(lazily(() => named));
   const asAdmin = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) =>
-    named.request(path, {
-      method,
-      headers: {
-        cookie: admin,
-        origin: SIGN_IN_URL,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    on.send(admin, method, path, body);
 
   beforeAll(async () => {
-    named = createHarness(testDatabase, {
+    named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["carol"],
     });
     admin = await named.signIn("carol");
     owner = alice;
     member = bob;
-    const people = restPeopleSchema.parse(await (await get(owner, REST_ROUTES.people)).json());
+    const people = await readAs(restPeopleSchema, owner, REST_ROUTES.people);
     const idOf = (login: string) => people.items.find((person) => person.login === login)?.id ?? "";
     ownerId = idOf("Alice");
     memberId = idOf("bob");
@@ -4900,17 +4549,17 @@ describe("who sees whom (ADR-0035)", () => {
     // A person's row is dated by the database and a project by the console's clock, and the two
     // need not agree to the second: bob's joining is dated here, on either side of the project's
     // making, by the project's own date.
-    const project = restProjectSchema.parse(await (await get(owner, IN)).json());
+    const project = await readAs(restProjectSchema, owner, IN);
     const made = Date.parse(project.createdAt);
     const joined = (at: Date) =>
-      drizzleOf(testDatabase.database)
+      drizzleOf(h.database)
         .update(peopleTable)
         .set({ createdAt: at })
         .where(eq(peopleTable.login, "bob"));
     const bobsRow = async () =>
-      restMembersSchema
-        .parse(await (await get(member, `${IN}/members`)).json())
-        .items.find((item) => item.person.login === "bob");
+      (await readAs(restMembersSchema, member, `${IN}/members`)).items.find(
+        (item) => item.person.login === "bob",
+      );
     // A member without a listing is one since the later of the project's making and their joining.
     const DAY_MS = 86_400_000;
     const afterIt = new Date(made + DAY_MS);
@@ -4918,7 +4567,7 @@ describe("who sees whom (ADR-0035)", () => {
     expect((await bobsRow())?.addedAt).toBe(afterIt.toISOString());
     await joined(new Date(made - DAY_MS));
     expect((await bobsRow())?.addedAt).toBe(project.createdAt);
-    const everyone = restMembersSchema.parse(await (await get(member, `${IN}/members`)).json());
+    const everyone = await readAs(restMembersSchema, member, `${IN}/members`);
     expect(everyone.items.map((item) => [item.person.login, item.role, item.listed])).toEqual([
       ["Alice", "owner", true],
       ["bob", "member", false],
@@ -4928,34 +4577,53 @@ describe("who sees whom (ADR-0035)", () => {
     const asMember = await send(owner, "POST", `${IN}/members`, { personId: memberId });
     expect(asMember.status).toBe(409);
     expect(await errorOf(asMember)).toBe("member.open_project");
-    const promoted = await send(owner, "PATCH", `${IN}/members/${memberId}`, { role: "owner" });
-    expect(promoted.status).toBe(200);
-    expect(restMemberSchema.parse(await promoted.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restMemberSchema,
+        owner,
+        "PATCH",
+        `${IN}/members/${memberId}`,
+        { role: "owner" },
+        200,
+      ),
+    ).toMatchObject({
       person: { login: "bob" },
       role: "owner",
       listed: true,
     });
-    expect(restProjectSchema.parse(await (await get(member, IN)).json()).role).toBe("owner");
+    expect((await readAs(restProjectSchema, member, IN)).role).toBe("owner");
     // Back to a member: the listing goes, the membership stays.
-    const demoted = await send(owner, "PATCH", `${IN}/members/${memberId}`, { role: "member" });
-    expect(demoted.status).toBe(200);
-    expect(restMemberSchema.parse(await demoted.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restMemberSchema,
+        owner,
+        "PATCH",
+        `${IN}/members/${memberId}`,
+        { role: "member" },
+        200,
+      ),
+    ).toMatchObject({
       person: { login: "bob" },
       role: "member",
       listed: false,
     });
-    expect(restProjectSchema.parse(await (await get(member, IN)).json()).role).toBe("member");
+    expect((await readAs(restProjectSchema, member, IN)).role).toBe("member");
     expect((await send(owner, "DELETE", `${IN}/members/${memberId}`)).status).toBe(404);
     // An administrator owns every project whatever is asked, and is listed by nothing.
-    const stillOwner = await send(owner, "PATCH", `${IN}/members/${adminId}`, { role: "member" });
-    expect(stillOwner.status).toBe(200);
-    expect(restMemberSchema.parse(await stillOwner.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restMemberSchema,
+        owner,
+        "PATCH",
+        `${IN}/members/${adminId}`,
+        { role: "member" },
+        200,
+      ),
+    ).toMatchObject({
       role: "owner",
       listed: false,
     });
-    const since = restEventsSchema.parse(
-      await (await get(owner, `${IN}/events?after=${before}`)).json(),
-    );
+    const since = await readAs(restEventsSchema, owner, `${IN}/events?after=${before}`);
     expect(since.items.map((event) => [event.kind, event.data.login, event.data.role])).toEqual([
       ["project.member_changed", "bob", "owner"],
       ["project.member_changed", "bob", "member"],
@@ -4970,9 +4638,7 @@ describe("who sees whom (ADR-0035)", () => {
     expect(
       (await asAdmin("PATCH", `${REST_ROUTES.people}/${ownerId}`, { role: "member" })).status,
     ).toBe(200);
-    const all = restProjectsSchema.parse(
-      await (await named.request(REST_ROUTES.projects, { headers: { cookie: admin } })).json(),
-    );
+    const all = await on.readAs(restProjectsSchema, admin, REST_ROUTES.projects);
     const open = all.items
       .filter((project) => project.visibility === "workspace")
       .map((project) => project.key);
@@ -4985,10 +4651,12 @@ describe("who sees whom (ADR-0035)", () => {
     const unlisted: { readonly key: string; readonly role: "owner" | "member" }[] = [];
     try {
       // Where Bob is listed with Alice by an earlier test, she is taken off for the while.
-      const his = restProjectsSchema.parse(await (await get(member, REST_ROUTES.projects)).json());
+      const his = await readAs(restProjectsSchema, member, REST_ROUTES.projects);
       for (const project of his.items) {
-        const theirs = restMembersSchema.parse(
-          await (await get(member, `${projectPath(project.key)}/members`)).json(),
+        const theirs = await readAs(
+          restMembersSchema,
+          member,
+          `${projectPath(project.key)}/members`,
         );
         const hers = theirs.items.find((item) => item.person.login === "Alice");
         if (hers !== undefined) {
@@ -5012,32 +4680,24 @@ describe("who sees whom (ADR-0035)", () => {
       expect(restWorkspaceSchema.parse(await changed.json()).peopleVisibility).toBe(
         "shared_projects",
       );
-      const me = restMeSchema.parse(await (await get(member, REST_ROUTES.me)).json());
+      const me = await readAs(restMeSchema, member, REST_ROUTES.me);
       expect(me.workspace.peopleVisibility).toBe("shared_projects");
 
       // Bob shares no project with Alice now: he sees himself and the administrators, and
       // neither the logins let in nor the organization's reading; an administrator sees all.
-      const narrowed = restPeopleSchema.parse(await (await get(member, REST_ROUTES.people)).json());
+      const narrowed = await readAs(restPeopleSchema, member, REST_ROUTES.people);
       expect(narrowed.items.map((person) => person.login)).toEqual(["bob", "carol"]);
       expect(narrowed.listed).toEqual([]);
-      const whole = restPeopleSchema.parse(
-        await (await named.request(REST_ROUTES.people, { headers: { cookie: admin } })).json(),
-      );
+      const whole = await on.readAs(restPeopleSchema, admin, REST_ROUTES.people);
       expect(whole.items.map((person) => person.login)).toEqual(["Alice", "bob", "carol"]);
       // Alice, an owner, finds Bob by his exact login, so as to list him; Bob, who owns a project
       // of his own, finds Alice the same way though his list does not show her; nobody is nobody.
-      const found = restPeopleSchema.parse(
-        await (await get(owner, `${REST_ROUTES.people}?login=BOB`)).json(),
-      );
+      const found = await readAs(restPeopleSchema, owner, `${REST_ROUTES.people}?login=BOB`);
       expect(found.items.map((person) => person.login)).toEqual(["bob"]);
-      const byOwner = restPeopleSchema.parse(
-        await (await get(member, `${REST_ROUTES.people}?login=alice`)).json(),
-      );
+      const byOwner = await readAs(restPeopleSchema, member, `${REST_ROUTES.people}?login=alice`);
       expect(byOwner.items.map((person) => person.login)).toEqual(["Alice"]);
       expect(byOwner.listed).toEqual([]);
-      const nobody = restPeopleSchema.parse(
-        await (await get(member, `${REST_ROUTES.people}?login=nobody`)).json(),
-      );
+      const nobody = await readAs(restPeopleSchema, member, `${REST_ROUTES.people}?login=nobody`);
       expect(nobody.items).toEqual([]);
       expect((await get(member, `${REST_ROUTES.people}?login=`)).status).toBe(400);
       // The workspace's own events say who is in: not Bob's to read while narrowed.
@@ -5048,14 +4708,10 @@ describe("who sees whom (ADR-0035)", () => {
       expect((await send(owner, "POST", `${team}/members`, { personId: memberId })).status).toBe(
         201,
       );
-      const shared = restPeopleSchema.parse(await (await get(member, REST_ROUTES.people)).json());
+      const shared = await readAs(restPeopleSchema, member, REST_ROUTES.people);
       expect(shared.items.map((person) => person.login)).toEqual(["Alice", "bob", "carol"]);
       // The change is told to the workspace, by its field.
-      const own = restEventsSchema.parse(
-        await (
-          await named.request(`${REST_ROUTES.events}?after=0`, { headers: { cookie: admin } })
-        ).json(),
-      );
+      const own = await on.readAs(restEventsSchema, admin, `${REST_ROUTES.events}?after=0`);
       expect(own.items.at(-1)).toMatchObject({
         kind: "workspace.updated",
         data: { fields: ["peopleVisibility"] },
@@ -5091,7 +4747,7 @@ describe("who sees whom (ADR-0035)", () => {
       weekStart: "monday",
       timeZone: "Asia/Seoul",
     });
-    const me = restMeSchema.parse(await (await get(member, REST_ROUTES.me)).json());
+    const me = await readAs(restMeSchema, member, REST_ROUTES.me);
     expect(me.workspace).toMatchObject({ weekStart: "monday", timeZone: "Asia/Seoul" });
     const unknown = await asAdmin("PATCH", REST_ROUTES.workspace, {
       timeZone: "Mars/Olympus_Mons",
@@ -5116,12 +4772,12 @@ describe("who sees whom (ADR-0035)", () => {
   });
 
   it("keeps the workspace's language, one the console speaks, for whoever has none of their own (ADR-0081)", async () => {
-    const before = restMeSchema.parse(await (await get(member, REST_ROUTES.me)).json());
+    const before = await readAs(restMeSchema, member, REST_ROUTES.me);
     expect(before.workspace.language).toBeNull();
     const set = await asAdmin("PATCH", REST_ROUTES.workspace, { language: "ko" });
     expect(set.status, await set.clone().text()).toBe(200);
     expect(restWorkspaceSchema.parse(await set.json())).toMatchObject({ language: "ko" });
-    const me = restMeSchema.parse(await (await get(member, REST_ROUTES.me)).json());
+    const me = await readAs(restMeSchema, member, REST_ROUTES.me);
     expect(me.workspace.language).toBe("ko");
     // Only a language the console speaks, and a tag, not a name.
     for (const language of ["fr", "ko-KR", "Korean", ""]) {
@@ -5157,13 +4813,14 @@ describe("a private pack connected with a code (ADR-0036)", () => {
       lastUsedAt: null,
     },
   };
-  const headers = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
   const connecting = (h: Harness, cookie: string, method: "POST" | "DELETE" = "POST") =>
-    h.request(`${IN}/pack-token/connect`, { method, headers: headers(cookie) });
-  const standing = (h: Harness, cookie: string) =>
-    h.request(`${IN}/pack-token/connect`, { headers: { cookie } });
+    apiOf(h).send(cookie, method, `${IN}/pack-token/connect`);
+  const standing = (h: Harness, cookie: string) => apiOf(h).get(cookie, `${IN}/pack-token/connect`);
   const claiming = (h: Harness, cookie: string) =>
-    h.request(`${IN}/pack-token/connect/claim`, { method: "POST", headers: headers(cookie) });
+    apiOf(h).send(cookie, "POST", `${IN}/pack-token/connect/claim`);
+  /** Where the connection stands, as an answer of either says it. */
+  const stateOf = async (answer: Promise<Response>) =>
+    restPackConnectSchema.parse(await (await answer).json());
 
   it("asks the deployment as nobody, shows the owner the code and the page, and keeps the token once approved", async () => {
     let claims = 0;
@@ -5179,17 +4836,18 @@ describe("a private pack connected with a code (ADR-0036)", () => {
         return claims < 2 ? { status: "pending", expiresAt: soon() } : connected;
       },
     };
-    const served = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source: unserved },
       packConnector: connector,
     });
+    const on = apiOf(served);
     const owner = await served.signIn("alice");
     const member = await served.signIn("bob");
     expect((await connecting(served, member)).status).toBe(403);
     expect((await standing(served, member)).status).toBe(403);
     expect((await claiming(served, member)).status).toBe(403);
-    expect(restPackConnectSchema.parse(await (await standing(served, owner)).json())).toEqual({
+    expect(await stateOf(standing(served, owner))).toEqual({
       status: "none",
     });
     const begun = await connecting(served, owner);
@@ -5203,12 +4861,14 @@ describe("a private pack connected with a code (ADR-0036)", () => {
     });
     // Read, the request stands and the deployment is not asked (ADR-0046); claimed once, the
     // person has not approved; claimed again, the token is kept and gone from here.
-    expect(restPackConnectSchema.parse(await (await standing(served, owner)).json())).toMatchObject(
-      { status: "pending", code: "ABCD-EFGH" },
-    );
-    expect(restPackConnectSchema.parse(await (await claiming(served, owner)).json())).toMatchObject(
-      { status: "pending", code: "ABCD-EFGH" },
-    );
+    expect(await stateOf(standing(served, owner))).toMatchObject({
+      status: "pending",
+      code: "ABCD-EFGH",
+    });
+    expect(await stateOf(claiming(served, owner))).toMatchObject({
+      status: "pending",
+      code: "ABCD-EFGH",
+    });
     const done = await claiming(served, owner);
     const body = await done.text();
     expect(body).not.toContain("scdn_repo");
@@ -5217,18 +4877,14 @@ describe("a private pack connected with a code (ADR-0036)", () => {
     if (state.status === "connected") {
       expect(state.project.packToken?.setAt).toEqual(expect.any(String));
     }
-    expect(restPackConnectSchema.parse(await (await standing(served, owner)).json())).toEqual({
+    expect(await stateOf(standing(served, owner))).toEqual({
       status: "none",
     });
-    expect(
-      restProjectSchema.parse(
-        await (await served.request(IN, { headers: { cookie: owner } })).json(),
-      ).packToken,
-    ).not.toBeNull();
+    expect((await on.readAs(restProjectSchema, owner, IN)).packToken).not.toBeNull();
     // Given up before anyone approved: nothing stands.
     expect((await connecting(served, owner)).status).toBe(201);
     expect((await connecting(served, owner, "DELETE")).status).toBe(204);
-    expect(restPackConnectSchema.parse(await (await standing(served, owner)).json())).toEqual({
+    expect(await stateOf(standing(served, owner))).toEqual({
       status: "none",
     });
   });
@@ -5240,18 +4896,18 @@ describe("a private pack connected with a code (ADR-0036)", () => {
         throw new PackError(404, "connect.not_found", "no such request");
       },
     };
-    const declined = createHarness(testDatabase, {
+    const declined = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source: unserved },
       packConnector: declining,
     });
     const owner = await declined.signIn("alice");
     expect((await connecting(declined, owner)).status).toBe(201);
-    expect(restPackConnectSchema.parse(await (await claiming(declined, owner)).json())).toEqual({
+    expect(await stateOf(claiming(declined, owner))).toEqual({
       status: "ended",
       reason: "declined",
     });
-    expect(restPackConnectSchema.parse(await (await standing(declined, owner)).json())).toEqual({
+    expect(await stateOf(standing(declined, owner))).toEqual({
       status: "none",
     });
 
@@ -5259,22 +4915,22 @@ describe("a private pack connected with a code (ADR-0036)", () => {
       connect: async () => started(new Date(Date.now() - 1000).toISOString()),
       claim: async () => connected,
     };
-    const expired = createHarness(testDatabase, {
+    const expired = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source: unserved },
       packConnector: expiring,
     });
     expect((await connecting(expired, owner)).status).toBe(201);
     // Read, the request is said to have expired and stays; claimed, it goes.
-    expect(restPackConnectSchema.parse(await (await standing(expired, owner)).json())).toEqual({
+    expect(await stateOf(standing(expired, owner))).toEqual({
       status: "ended",
       reason: "expired",
     });
-    expect(restPackConnectSchema.parse(await (await claiming(expired, owner)).json())).toEqual({
+    expect(await stateOf(claiming(expired, owner))).toEqual({
       status: "ended",
       reason: "expired",
     });
-    expect(restPackConnectSchema.parse(await (await standing(expired, owner)).json())).toEqual({
+    expect(await stateOf(standing(expired, owner))).toEqual({
       status: "none",
     });
 
@@ -5284,7 +4940,7 @@ describe("a private pack connected with a code (ADR-0036)", () => {
       },
       claim: async () => connected,
     };
-    const refused = createHarness(testDatabase, {
+    const refused = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source: unserved },
       packConnector: refusing,
@@ -5299,7 +4955,7 @@ describe("a private pack connected with a code (ADR-0036)", () => {
       },
       claim: async () => connected,
     };
-    const unreachable = createHarness(testDatabase, {
+    const unreachable = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source: unserved },
       packConnector: away,
@@ -5330,34 +4986,23 @@ describe("a private pack connected with a code (ADR-0036)", () => {
         };
       },
     };
-    const served = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source },
       packConnector: { connect: async () => started(), claim: async () => connected },
     });
+    const on = apiOf(served);
     const owner = await served.signIn("alice");
-    const json = { ...headers(owner), "content-type": "application/json" };
-    const patch = async (skillsAddress: string | null) => {
-      const answered = await served.request(IN, {
-        method: "PATCH",
-        headers: json,
-        body: JSON.stringify({ skillsAddress }),
-      });
-      expect(answered.status).toBe(200);
-      return restProjectSchema.parse(await answered.json());
-    };
+    const patch = (skillsAddress: string | null) =>
+      on.sendAs(restProjectSchema, owner, "PATCH", IN, { skillsAddress }, 200);
     const readsWith = async () => {
       opened.length = 0;
-      await served.request(`${IN}/skills`, { headers: { cookie: owner } });
+      await on.get(owner, `${IN}/skills`);
       return [...new Set(opened)];
     };
     const before = await latestEventIn(owner);
     try {
-      const set = await served.request(`${IN}/pack-token`, {
-        method: "PUT",
-        headers: json,
-        body: JSON.stringify({ token: "scdn_repo_given" }),
-      });
+      const set = await on.send(owner, "PUT", `${IN}/pack-token`, { token: "scdn_repo_given" });
       expect(set.status).toBe(200);
       // The organization's repository named by the project itself, then another ref of it: the
       // token is still the one the pack is read with.
@@ -5368,15 +5013,11 @@ describe("a private pack connected with a code (ADR-0036)", () => {
       // connection goes with the project to it, and the feed says the token changed.
       expect((await connecting(served, owner)).status).toBe(201);
       expect((await patch("/gh/acme/other")).packToken).toBeNull();
-      expect(restPackConnectSchema.parse(await (await standing(served, owner)).json())).toEqual({
+      expect(await stateOf(standing(served, owner))).toEqual({
         status: "none",
       });
       expect(await readsWith()).toEqual(["/gh/acme/other none"]);
-      const events = restEventsSchema.parse(
-        await (
-          await served.request(`${IN}/events?after=${before}`, { headers: { cookie: owner } })
-        ).json(),
-      );
+      const events = await on.readAs(restEventsSchema, owner, `${IN}/events?after=${before}`);
       expect(
         events.items
           .filter((event) => event.kind === "project.updated")
@@ -5437,7 +5078,7 @@ describe("a private pack connected with a code (ADR-0036)", () => {
         };
       },
     };
-    const served = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/skills", source },
       packConnector: {
@@ -5448,27 +5089,14 @@ describe("a private pack connected with a code (ADR-0036)", () => {
         },
       },
     });
+    const on = apiOf(served);
     const owner = await served.signIn("alice");
-    const json = { ...headers(owner), "content-type": "application/json" };
-    const patch = async (skillsAddress: string | null) => {
-      const answered = await served.request(IN, {
-        method: "PATCH",
-        headers: json,
-        body: JSON.stringify({ skillsAddress }),
-      });
-      expect(answered.status).toBe(200);
-    };
-    const held = async () =>
-      restProjectSchema.parse(
-        await (await served.request(IN, { headers: { cookie: owner } })).json(),
-      ).packToken;
+    const patch = (skillsAddress: string | null) =>
+      on.sendAs(restProjectSchema, owner, "PATCH", IN, { skillsAddress }, 200);
+    const held = async () => (await on.readAs(restProjectSchema, owner, IN)).packToken;
     try {
       // A token tried at the deployment while the address changes to another repository.
-      const put = served.request(`${IN}/pack-token`, {
-        method: "PUT",
-        headers: json,
-        body: JSON.stringify({ token: "scdn_repo_slow" }),
-      });
+      const put = on.send(owner, "PUT", `${IN}/pack-token`, { token: "scdn_repo_slow" });
       await trying.arrived;
       await patch("/gh/acme/other");
       trying.open();
@@ -5483,7 +5111,7 @@ describe("a private pack connected with a code (ADR-0036)", () => {
       await claimed.arrived;
       await patch("/gh/acme/third");
       claimed.open();
-      expect(restPackConnectSchema.parse(await (await claim).json())).toEqual({
+      expect(await stateOf(claim)).toEqual({
         status: "ended",
         reason: "refused",
       });
@@ -5522,85 +5150,75 @@ describe("the workspace's SkillCDN token (ADR-0036)", () => {
       };
     },
   };
-  const headers = (cookie: string) => ({
-    cookie,
-    origin: SIGN_IN_URL,
-    "content-type": "application/json",
-  });
   const token = (h: Harness, cookie: string, method: "PUT" | "DELETE", body?: unknown) =>
-    h.request(REST_ROUTES.workspacePackToken, {
-      method,
-      headers: headers(cookie),
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    apiOf(h).send(cookie, method, REST_ROUTES.workspacePackToken, body);
   const connecting = (h: Harness, cookie: string, method: "POST" | "DELETE" = "POST") =>
-    h.request(`${REST_ROUTES.workspacePackToken}/connect`, { method, headers: headers(cookie) });
+    apiOf(h).send(cookie, method, `${REST_ROUTES.workspacePackToken}/connect`);
   const standing = (h: Harness, cookie: string) =>
-    h.request(`${REST_ROUTES.workspacePackToken}/connect`, { headers: { cookie } });
+    apiOf(h).get(cookie, `${REST_ROUTES.workspacePackToken}/connect`);
   const claiming = (h: Harness, cookie: string) =>
-    h.request(`${REST_ROUTES.workspacePackToken}/connect/claim`, {
-      method: "POST",
-      headers: headers(cookie),
-    });
+    apiOf(h).send(cookie, "POST", `${REST_ROUTES.workspacePackToken}/connect/claim`);
+  /** Where the connection stands, as an answer of either says it. */
+  const stateOf = async (answer: Promise<Response>) =>
+    restWorkspacePackConnectSchema.parse(await (await answer).json());
   const soon = () => new Date(Date.now() + 600_000).toISOString();
 
   it("is set and taken away by an administrator, and reads the organization's pack for a project with no address and no token of its own", async () => {
-    const h = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
       skills: { address: "/gh/Acme/skills", source },
     });
-    const admin = await h.signIn("alice");
-    const member = await h.signIn("bob");
+    const on = apiOf(served);
+    const admin = await served.signIn("alice");
+    const member = await served.signIn("bob");
     try {
-      expect((await token(h, member, "PUT", { token: "scdn_repo_fine" })).status).toBe(403);
-      expect((await token(h, member, "DELETE")).status).toBe(403);
-      expect((await token(h, admin, "PUT", { token: "scdn_repo_bad" })).status).toBe(400);
-      const set = await token(h, admin, "PUT", { token: "scdn_repo_fine" });
+      expect((await token(served, member, "PUT", { token: "scdn_repo_fine" })).status).toBe(403);
+      expect((await token(served, member, "DELETE")).status).toBe(403);
+      const bad = await token(served, admin, "PUT", { token: "scdn_repo_bad" });
+      expect(bad.status).toBe(400);
+      expect(await errorOf(bad)).toBe("workspace.pack_token_refused");
+      const set = await token(served, admin, "PUT", { token: "scdn_repo_fine" });
       expect(set.status).toBe(200);
       const shown = await set.text();
       expect(shown).not.toContain("scdn_repo");
       expect(restWorkspaceSchema.parse(JSON.parse(shown)).skills.packToken?.setAt).toEqual(
         expect.any(String),
       );
-      const me = restMeSchema.parse(
-        await (await h.request(REST_ROUTES.me, { headers: { cookie: member } })).json(),
-      );
+      const me = await on.readAs(restMeSchema, member, REST_ROUTES.me);
       expect(me.workspace.skills.packToken).not.toBeNull();
 
       // A project that names no address reads the organization's pack with the workspace's
       // token; one with an address of its own reads with none; one with a token of its own, with that.
-      await h.project(admin, { key: "ws-token-org", name: "On the organization's pack" });
-      await h.project(admin, {
+      await served.project(admin, { key: "ws-token-org", name: "On the organization's pack" });
+      await served.project(admin, {
         key: "ws-token-own",
         name: "On a pack of its own",
         skillsAddress: "/gh/acme/other",
       });
       tokens.length = 0;
-      await h.request(projectPath("ws-token-org", "skills"), { headers: { cookie: admin } });
+      await on.get(admin, projectPath("ws-token-org", "skills"));
       expect(tokens).toEqual(["scdn_repo_fine"]);
       tokens.length = 0;
-      await h.request(projectPath("ws-token-own", "skills"), { headers: { cookie: admin } });
+      await on.get(admin, projectPath("ws-token-own", "skills"));
       expect(tokens).toEqual([undefined]);
       expect(
         (
-          await h.request(`${projectPath("ws-token-org")}/pack-token`, {
-            method: "PUT",
-            headers: headers(admin),
-            body: JSON.stringify({ token: "scdn_repo_project" }),
+          await on.send(admin, "PUT", `${projectPath("ws-token-org")}/pack-token`, {
+            token: "scdn_repo_project",
           })
         ).status,
       ).toBe(200);
       tokens.length = 0;
-      await h.request(projectPath("ws-token-org", "skills"), { headers: { cookie: admin } });
+      await on.get(admin, projectPath("ws-token-org", "skills"));
       expect(tokens).toEqual(["scdn_repo_project"]);
 
-      const removed = await token(h, admin, "DELETE");
+      const removed = await token(served, admin, "DELETE");
       expect(restWorkspaceSchema.parse(await removed.json()).skills.packToken).toBeNull();
       // Taking away what is not there writes nothing, and is no error.
-      expect((await token(h, admin, "DELETE")).status).toBe(200);
+      expect((await token(served, admin, "DELETE")).status).toBe(200);
     } finally {
-      await token(h, admin, "DELETE");
+      await token(served, admin, "DELETE");
     }
   });
 
@@ -5637,22 +5255,20 @@ describe("the workspace's SkillCDN token (ADR-0036)", () => {
             };
       },
     };
-    const h = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
       skills: { address: "/gh/Acme/skills", source },
       packConnector: connector,
     });
-    const admin = await h.signIn("alice");
-    const member = await h.signIn("bob");
+    const admin = await served.signIn("alice");
+    const member = await served.signIn("bob");
     try {
-      expect((await connecting(h, member)).status).toBe(403);
-      expect((await standing(h, member)).status).toBe(403);
-      expect((await claiming(h, member)).status).toBe(403);
-      expect(restWorkspacePackConnectSchema.parse(await (await standing(h, admin)).json())).toEqual(
-        { status: "none" },
-      );
-      const begun = await connecting(h, admin);
+      expect((await connecting(served, member)).status).toBe(403);
+      expect((await standing(served, member)).status).toBe(403);
+      expect((await claiming(served, member)).status).toBe(403);
+      expect(await stateOf(standing(served, admin))).toEqual({ status: "none" });
+      const begun = await connecting(served, admin);
       expect(begun.status).toBe(201);
       const shown = await begun.text();
       expect(shown).not.toContain("scdn_cx");
@@ -5660,13 +5276,15 @@ describe("the workspace's SkillCDN token (ADR-0036)", () => {
         code: "WXYZ-1234",
         intervalSeconds: 1,
       });
-      expect(
-        restWorkspacePackConnectSchema.parse(await (await standing(h, admin)).json()),
-      ).toMatchObject({ status: "pending", code: "WXYZ-1234" });
-      expect(
-        restWorkspacePackConnectSchema.parse(await (await claiming(h, admin)).json()),
-      ).toMatchObject({ status: "pending", code: "WXYZ-1234" });
-      const done = await claiming(h, admin);
+      expect(await stateOf(standing(served, admin))).toMatchObject({
+        status: "pending",
+        code: "WXYZ-1234",
+      });
+      expect(await stateOf(claiming(served, admin))).toMatchObject({
+        status: "pending",
+        code: "WXYZ-1234",
+      });
+      const done = await claiming(served, admin);
       const body = await done.text();
       expect(body).not.toContain("scdn_repo");
       const state = restWorkspacePackConnectSchema.parse(JSON.parse(body));
@@ -5674,17 +5292,13 @@ describe("the workspace's SkillCDN token (ADR-0036)", () => {
       if (state.status === "connected") {
         expect(state.workspace.skills.packToken?.setAt).toEqual(expect.any(String));
       }
-      expect(restWorkspacePackConnectSchema.parse(await (await standing(h, admin)).json())).toEqual(
-        { status: "none" },
-      );
+      expect(await stateOf(standing(served, admin))).toEqual({ status: "none" });
       // Given up before anyone approved: nothing stands.
-      expect((await connecting(h, admin)).status).toBe(201);
-      expect((await connecting(h, admin, "DELETE")).status).toBe(204);
-      expect(restWorkspacePackConnectSchema.parse(await (await standing(h, admin)).json())).toEqual(
-        { status: "none" },
-      );
+      expect((await connecting(served, admin)).status).toBe(201);
+      expect((await connecting(served, admin, "DELETE")).status).toBe(204);
+      expect(await stateOf(standing(served, admin))).toEqual({ status: "none" });
     } finally {
-      await token(h, admin, "DELETE");
+      await token(served, admin, "DELETE");
     }
   });
 });
@@ -5693,60 +5307,57 @@ describe("teams", () => {
   it("keeps teams: a key, a name and its members, made by an administrator, read by everyone with the members they see (ADR-0073, ADR-0074)", async () => {
     // An administrator keeps the teams; a member reads them. Two people no other test leans on,
     // since the harness makes one of them an administrator of the shared workspace.
-    const keeping = createHarness(testDatabase, {
+    const keeping = createHarness(h.testDatabase, {
       providers: [createFixtureProvider(), createFixtureProvider("google")],
       listed: ["dave@acme.test", "erin@mail.test"],
       admins: ["erin@mail.test"],
     });
+    const on = apiOf(keeping);
     const admin = await keeping.signIn("erin");
     const member = await keeping.signIn("dave");
-    const call = (
-      cookie: string,
-      method: "POST" | "PATCH" | "DELETE",
-      path: string,
-      body?: unknown,
-    ) =>
-      keeping.request(path, {
-        method,
-        headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-    const read = async (cookie: string, path: string) =>
-      (await keeping.request(path, { headers: { cookie } })).json();
+    const read = async (cookie: string, path: string) => (await on.get(cookie, path)).json();
     const people = restPeopleSchema.parse(await read(admin, REST_ROUTES.people));
     const bobId = people.items.find((person) => person.login === "dave@acme.test")?.id ?? "";
-    const made = await call(admin, "POST", REST_ROUTES.teams, {
-      key: "platform",
-      name: "Platform",
-    });
-    expect(made.status, await made.clone().text()).toBe(201);
-    const team = restTeamSchema.parse(await made.json());
+    const team = await on.sendAs(
+      restTeamSchema,
+      admin,
+      "POST",
+      REST_ROUTES.teams,
+      {
+        key: "platform",
+        name: "Platform",
+      },
+      201,
+    );
     expect(team).toMatchObject({ key: "platform", name: "Platform", memberIds: [] });
     // A member keeps no team; a name is one per workspace, whatever its case; a key is one among
     // the teams' keys and the projects' keys alike, in a project key's shape.
     expect(
-      (await call(member, "POST", REST_ROUTES.teams, { key: "ops", name: "Ops" })).status,
+      (await on.send(member, "POST", REST_ROUTES.teams, { key: "ops", name: "Ops" })).status,
     ).toBe(403);
-    const nameTaken = await call(admin, "POST", REST_ROUTES.teams, { key: "p2", name: "platform" });
+    const nameTaken = await on.send(admin, "POST", REST_ROUTES.teams, {
+      key: "p2",
+      name: "platform",
+    });
     expect(nameTaken.status).toBe(409);
     expect(await nameTaken.json()).toMatchObject({ error: { code: "team.name_taken" } });
-    const keyTaken = await call(admin, "POST", REST_ROUTES.teams, {
+    const keyTaken = await on.send(admin, "POST", REST_ROUTES.teams, {
       key: "platform",
       name: "Another",
     });
     expect(await keyTaken.json()).toMatchObject({ error: { code: "team.key_taken" } });
-    const project = await call(admin, "POST", REST_ROUTES.projects, {
+    const project = await on.send(admin, "POST", REST_ROUTES.projects, {
       key: "atlas",
       name: "Atlas",
     });
     expect(project.status, await project.clone().text()).toBe(201);
-    const projectsKey = await call(admin, "POST", REST_ROUTES.teams, {
+    const projectsKey = await on.send(admin, "POST", REST_ROUTES.teams, {
       key: "atlas",
       name: "Atlas",
     });
     expect(projectsKey.status).toBe(409);
     expect(await projectsKey.json()).toMatchObject({ error: { code: "team.key_taken" } });
-    const teamsKey = await call(admin, "POST", REST_ROUTES.projects, {
+    const teamsKey = await on.send(admin, "POST", REST_ROUTES.projects, {
       key: "platform",
       name: "Platform",
     });
@@ -5757,24 +5368,44 @@ describe("teams", () => {
       `Ops${String.fromCodePoint(0x202e)}`,
       `Ops${String.fromCodePoint(0x1b)}[2J`,
     ]) {
-      expect((await call(admin, "POST", REST_ROUTES.teams, { key: "odd", name })).status).toBe(400);
+      expect((await on.send(admin, "POST", REST_ROUTES.teams, { key: "odd", name })).status).toBe(
+        400,
+      );
     }
     for (const key of ["Platform", "-ops", "new", "a b", "x".repeat(41)]) {
-      expect((await call(admin, "POST", REST_ROUTES.teams, { key, name: "Odd" })).status).toBe(400);
+      expect((await on.send(admin, "POST", REST_ROUTES.teams, { key, name: "Odd" })).status).toBe(
+        400,
+      );
     }
-    expect((await call(admin, "POST", REST_ROUTES.teams, { name: "Keyless" })).status).toBe(400);
-    const joined = await call(admin, "POST", `${REST_ROUTES.teams}/platform/members`, {
-      personId: bobId,
-    });
-    expect(joined.status, await joined.clone().text()).toBe(200);
-    expect(restTeamSchema.parse(await joined.json()).memberIds).toEqual([bobId]);
+    expect((await on.send(admin, "POST", REST_ROUTES.teams, { name: "Keyless" })).status).toBe(400);
+    expect(
+      (
+        await on.sendAs(
+          restTeamSchema,
+          admin,
+          "POST",
+          `${REST_ROUTES.teams}/platform/members`,
+          {
+            personId: bobId,
+          },
+          200,
+        )
+      ).memberIds,
+    ).toEqual([bobId]);
     // A team is renamed, its key staying: a key sent to change it is not read.
-    const renamed = await call(admin, "PATCH", `${REST_ROUTES.teams}/platform`, {
-      name: "Platform team",
-      key: "elsewhere",
-    });
-    expect(renamed.status).toBe(200);
-    expect(restTeamSchema.parse(await renamed.json())).toMatchObject({
+    expect(
+      await on.sendAs(
+        restTeamSchema,
+        admin,
+        "PATCH",
+        `${REST_ROUTES.teams}/platform`,
+        {
+          name: "Platform team",
+          key: "elsewhere",
+        },
+        200,
+      ),
+    ).toMatchObject({
       key: "platform",
       name: "Platform team",
     });
@@ -5791,16 +5422,16 @@ describe("teams", () => {
     const listedPeople = restPeopleSchema.parse(await read(member, REST_ROUTES.people));
     expect(listedPeople.items.find((person) => person.id === bobId)?.teams).toEqual(["platform"]);
     // A team is found by its key alone: not by its id, nor by a key no team has.
-    expect((await call(admin, "DELETE", `${REST_ROUTES.teams}/${team.id}`)).status).toBe(404);
-    expect((await call(admin, "DELETE", `${REST_ROUTES.teams}/elsewhere`)).status).toBe(404);
+    expect((await on.send(admin, "DELETE", `${REST_ROUTES.teams}/${team.id}`)).status).toBe(404);
+    expect((await on.send(admin, "DELETE", `${REST_ROUTES.teams}/elsewhere`)).status).toBe(404);
     // The person is taken out, once; the team is removed with what it held, once.
-    const left = await call(admin, "DELETE", `${REST_ROUTES.teams}/platform/members/${bobId}`);
+    const left = await on.send(admin, "DELETE", `${REST_ROUTES.teams}/platform/members/${bobId}`);
     expect(left.status).toBe(200);
     expect(
-      (await call(admin, "DELETE", `${REST_ROUTES.teams}/platform/members/${bobId}`)).status,
+      (await on.send(admin, "DELETE", `${REST_ROUTES.teams}/platform/members/${bobId}`)).status,
     ).toBe(409);
-    expect((await call(admin, "DELETE", `${REST_ROUTES.teams}/platform`)).status).toBe(204);
-    expect((await call(admin, "DELETE", `${REST_ROUTES.teams}/platform`)).status).toBe(404);
+    expect((await on.send(admin, "DELETE", `${REST_ROUTES.teams}/platform`)).status).toBe(204);
+    expect((await on.send(admin, "DELETE", `${REST_ROUTES.teams}/platform`)).status).toBe(404);
     // The feed says each step, as the workspace's own, with the team's key.
     const events = restEventsSchema.parse(await read(admin, `${REST_ROUTES.events}?after=0`));
     expect(

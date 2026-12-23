@@ -21,32 +21,28 @@ import {
   type StartOptions,
   WITHHELD,
 } from "@skillcdn/console/runner";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf, bearer, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // The runner the package ships against the console itself (ADR-0085, ADR-0086): a supervisor's
 // signal travels the stream to the runner, reaches a product the test speaks for, and what the
 // product does comes back as the session's transcript. The two halves are tested apart
 // elsewhere; this is the proof that they are halves of one thing. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  live: true,
+  feed: { heartbeatMs: 300, pollMs: 60_000 },
+});
+const { send, readAs, sendAs } = apiOf(h);
+
 let alice: string;
 let command: string;
 
 const TOKEN = "not-a-real-token-4f9a2c71";
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until<T>(what: string, read: () => Promise<T | undefined>, ms = 8000): Promise<T> {
   const deadline = Date.now() + ms;
@@ -62,19 +58,14 @@ async function until<T>(what: string, read: () => Promise<T | undefined>, ms = 8
   }
 }
 const tell = async (body: unknown) =>
-  restSignalSchema.parse(
-    await (await send(fromPages(alice), "POST", agentPath("mira", "signals"), body)).json(),
-  );
-const agent = async () =>
-  restAgentSchema.parse(await (await get({ cookie: alice }, agentPath("mira"))).json());
+  await sendAs(restSignalSchema, alice, "POST", agentPath("mira", "signals"), body);
+const agent = async () => await readAs(restAgentSchema, alice, agentPath("mira"));
 const sessions = async () =>
-  restAgentSessionsSchema.parse(
-    await (await get({ cookie: alice }, agentPath("mira", "sessions"))).json(),
-  ).items;
+  (await readAs(restAgentSessionsSchema, alice, agentPath("mira", "sessions"))).items;
 const transcript = async (id: string) =>
-  restTranscriptEventsSchema
-    .parse(await (await get({ cookie: alice }, agentPath("mira", "sessions", id, "events"))).json())
-    .items.map((event) => [event.kind, event.text] as const);
+  (
+    await readAs(restTranscriptEventsSchema, alice, agentPath("mira", "sessions", id, "events"))
+  ).items.map((event) => [event.kind, event.text] as const);
 
 /**
  * A product the test speaks for: it answers every message with what it was told, and says its
@@ -144,37 +135,26 @@ function echoingDriver(held = false) {
 }
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-    live: true,
-    feed: { heartbeatMs: 300, pollMs: 60_000 },
-  });
   alice = await h.signIn("alice");
   await h.project(alice, { key: "ops", name: "Operations", visibility: "private" });
-  await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+  await send(alice, "POST", REST_ROUTES.agents, {
     host: "gh",
     login: "carol",
     handle: "mira",
     name: "Mira",
   });
   const mira = await h.signIn("carol");
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(mira), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
+  const connection = await sendAs(restConnectionSchema, {}, "POST", REST_ROUTES.connect, {
+    agent: "console",
+    as: "self",
+  });
+  await send(mira, "POST", connectPath(connection.code, "approve"));
+  const claim = await sendAs(restClaimSchema, {}, "POST", CLAIM_PATH, {
+    secret: connection.secret,
+  });
   command = claim.status === "signed_in" ? claim.secret : "";
   // A secret of the account's own, which its sessions are handed and its transcript never carries.
   await send(bearer(command), "PUT", agentPath("me", "secrets", "git.token"), { value: TOKEN });
-});
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
 });
 
 describe("a runner and the console, together (ADR-0085, ADR-0086)", () => {
@@ -393,13 +373,17 @@ describe("a runner and the console, together (ADR-0085, ADR-0086)", () => {
       // is past it, so that what is taken after it is counted too; the runner keeps it.
       expect((await sessions())[0]).toMatchObject({ id: first.open.id, ended: null });
       expect(product.started).toHaveLength(1);
-      const record = restSignalsSchema.parse(
-        await (await get({ cookie: alice }, `${agentPath("mira", "signals")}?limit=1`)).json(),
+      const record = await readAs(
+        restSignalsSchema,
+        alice,
+        `${agentPath("mira", "signals")}?limit=1`,
       );
       expect(record.items[0]).toMatchObject({ number: asked.number, kind: "reset" });
       await until("the count", async () => {
-        const now = restSignalsSchema.parse(
-          await (await get({ cookie: alice }, `${agentPath("mira", "signals")}?limit=1`)).json(),
+        const now = await readAs(
+          restSignalsSchema,
+          alice,
+          `${agentPath("mira", "signals")}?limit=1`,
         );
         return (now.delivered ?? 0) >= asked.number ? now : undefined;
       });

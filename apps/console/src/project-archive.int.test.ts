@@ -2,11 +2,8 @@ import {
   agentPath,
   projectPath,
   REST_ROUTES,
-  restAgentSchema,
   restDecisionSchema,
-  restErrorSchema,
   restEventsSchema,
-  restMeSchema,
   restMyDecisionsSchema,
   restNotificationsSchema,
   restPersonWorkSchema,
@@ -20,7 +17,6 @@ import {
   restWorkSchema,
 } from "@skillcdn/console/api";
 import { eq, sql } from "drizzle-orm";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { plateOf } from "./db/queries/board-wakes.js";
@@ -35,19 +31,24 @@ import {
 import { endUnheardRuns } from "./db/queries/runs.js";
 import { createTask } from "./db/queries/tasks.js";
 import { projects, tasks, workspaces } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { ProjectArchivedError } from "./errors.js";
-import { BoardWakes } from "./jobs/board-wakes.js";
+import type { BoardWakes } from "./jobs/board-wakes.js";
+import { apiOf, bearer, boardOf, errorOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // A project is archived, never deleted (ADR-0193): who may, what leaves with it (the listings,
 // every plate, briefings, notifications, what wakes an agent account), what stays (its record,
 // read by its key, and its key), what a write answers whichever way it comes, and that it comes
 // back as it was left. On a database of its own, with the worker's pass run by hand.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob", "eli"],
+  clock: { now: () => now },
+});
+const { get, send, readAs, sendAs, meOf, makeAgent } = apiOf(h);
+
 let wakes: BoardWakes;
 let workspaceId: string;
 let alice: string;
@@ -67,30 +68,17 @@ const later = (minutes: number) => {
   now = new Date(now.getTime() + minutes * 60_000);
 };
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...fromPages(cookie), ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
 const OLD = projectPath("old");
 const archive = (cookie: string, key = "old") =>
   send(cookie, "POST", `${projectPath(key)}/archive`);
 const restore = (cookie: string, key = "old") =>
   send(cookie, "POST", `${projectPath(key)}/restore`);
 const keysOf = async (cookie: string, query = "") =>
-  restProjectsSchema
-    .parse(await (await get(cookie, `${REST_ROUTES.projects}${query}`)).json())
-    .items.map((project) => project.key);
-const meOf = async (cookie: string) =>
-  restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json());
+  (await readAs(restProjectsSchema, cookie, `${REST_ROUTES.projects}${query}`)).items.map(
+    (project) => project.key,
+  );
 const feedOf = async (cookie: string) =>
-  restEventsSchema.parse(await (await get(cookie, `${OLD}/events?after=0`)).json()).items;
+  (await readAs(restEventsSchema, cookie, `${OLD}/events?after=0`)).items;
 /** The archivings and restorings the project's feed holds, in order. */
 const archivings = async () =>
   (await feedOf(alice))
@@ -105,45 +93,24 @@ const archivings = async () =>
 /** A member's notifications after the worker's next pass. */
 const toldOf = async (cookie: string) => {
   await wakes.sweep();
-  return restNotificationsSchema.parse(await (await get(cookie, REST_ROUTES.notifications)).json());
+  return await readAs(restNotificationsSchema, cookie, REST_ROUTES.notifications);
 };
 const signalsOf = async (handle: string) =>
-  restSignalsSchema
-    .parse(await (await get(alice, agentPath(handle, "signals"))).json())
-    .items.map((signal) => signal.text);
+  (await readAs(restSignalsSchema, alice, agentPath(handle, "signals"))).items.map(
+    (signal) => signal.text,
+  );
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob", "eli"],
-    clock: { now: () => now },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   eli = await h.signIn("eli");
   bobId = (await meOf(bob)).person?.id ?? "";
   eliId = (await meOf(eli)).person?.id ?? "";
-  miraId = restAgentSchema.parse(
-    await (
-      await send(alice, "POST", REST_ROUTES.agents, {
-        host: "gh",
-        login: "carol",
-        handle: "mira",
-        name: "Mira",
-      })
-    ).json(),
-  ).person.id;
+  miraId = await makeAgent(alice, { login: "carol", handle: "mira", name: "Mira" });
   mira = await h.signIn("carol");
-  const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
+  const [workspace] = await drizzleOf(h.database).select().from(workspaces).limit(1);
   workspaceId = workspace?.id ?? "";
-  wakes = new BoardWakes({
-    database: testDatabase.database,
-    workspaceId: async () => workspaceId,
-    clock: { now: () => now },
-    logger: pino({ level: "silent" }),
-  });
+  wakes = wakesOf(h, { now: () => now });
 
   // `old`: private, bob its owner, who is no administrator; eli and the agent account in it.
   // `hidden`: private and alice's alone. `live`: open to the workspace, and in use throughout.
@@ -158,17 +125,15 @@ beforeAll(async () => {
     kinds: { assigned: true, decision: true },
   });
   const write = async (body: unknown) =>
-    restTaskSchema.parse(await (await send(bob, "POST", `${OLD}/tasks`, body)).json()).id;
+    (await sendAs(restTaskSchema, bob, "POST", `${OLD}/tasks`, body)).id;
   elisTask = await write({ title: "Eli's", state: "ready", workerIds: [eliId] });
   mirasTask = await write({ title: "Mira's", state: "ready", workerIds: [miraId] });
-  decision = restDecisionSchema.parse(
-    await (
-      await send(bob, "POST", `${OLD}/decisions`, {
-        question: "Ship it?",
-        options: [{ label: "Yes" }, { label: "No" }],
-        deciderId: eliId,
-      })
-    ).json(),
+  decision = (
+    await sendAs(restDecisionSchema, bob, "POST", `${OLD}/decisions`, {
+      question: "Ship it?",
+      options: [{ label: "Yes" }, { label: "No" }],
+      deciderId: eliId,
+    })
   ).id;
   expect(
     (await send(bob, "PUT", `${OLD}/docs/notes`, { title: "Notes", body: "What we knew." })).status,
@@ -178,7 +143,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await wakes?.close();
-  await testDatabase?.drop();
 });
 
 describe("archiving a project (ADR-0193)", () => {
@@ -207,18 +171,15 @@ describe("archiving a project (ADR-0193)", () => {
     expect(again.archivedAt).toBe(archived.archivedAt);
 
     // Restored through an administrator's agent (ADR-0021), which the feed names.
-    const made = await h.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { ...fromPages(alice), ...JSON_HEADERS },
-      body: JSON.stringify({ name: "Alice's agent" }),
-    });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
-    const back = await h.request(`${OLD}/restore`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(back.status).toBe(200);
-    expect(restProjectSchema.parse(await back.json()).archivedAt).toBeNull();
+    const token = (
+      await sendAs(restTokenCreatedSchema, alice, "POST", REST_ROUTES.tokens, {
+        name: "Alice's agent",
+      })
+    ).secret;
+    expect(
+      (await sendAs(restProjectSchema, bearer(token), "POST", `${OLD}/restore`, undefined, 200))
+        .archivedAt,
+    ).toBeNull();
     expect(restProjectSchema.parse(await (await restore(alice)).json()).archivedAt).toBeNull();
 
     // An agent account that administers does both (ADR-0180): the role says so, never the kind.
@@ -260,10 +221,10 @@ describe("archiving a project (ADR-0193)", () => {
     expect((await restore(alice, "hidden")).status).toBe(200);
 
     // Its record: the project, its tasks, one by its id, its decisions, a page, its feed.
-    const project = restProjectSchema.parse(await (await get(eli, OLD)).json());
+    const project = await readAs(restProjectSchema, eli, OLD);
     expect(project).toMatchObject({ key: "old", role: "member" });
     expect(project.archivedAt).not.toBeNull();
-    const listed = restTasksSchema.parse(await (await get(eli, `${OLD}/tasks`)).json());
+    const listed = await readAs(restTasksSchema, eli, `${OLD}/tasks`);
     expect(listed.items.map((task) => task.title).sort()).toEqual(["Eli's", "Mira's"]);
     for (const path of [
       `${OLD}/tasks/${elisTask}`,
@@ -312,19 +273,15 @@ describe("archiving a project (ADR-0193)", () => {
       }
     }
     // Nothing of it changed: the task, the decision, the page, the members.
-    const task = restTaskSchema.parse(await (await get(bob, `${OLD}/tasks/${elisTask}`)).json());
+    const task = await readAs(restTaskSchema, bob, `${OLD}/tasks/${elisTask}`);
     expect(task).toMatchObject({ title: "Eli's", archivedAt: null });
-    const asked = restDecisionSchema.parse(
-      await (await get(bob, `${OLD}/decisions/${decision}`)).json(),
-    );
+    const asked = await readAs(restDecisionSchema, bob, `${OLD}/decisions/${decision}`);
     expect(asked.answer).toBeNull();
-    expect(restTasksSchema.parse(await (await get(bob, `${OLD}/tasks`)).json()).items).toHaveLength(
-      2,
-    );
+    expect((await readAs(restTasksSchema, bob, `${OLD}/tasks`)).items).toHaveLength(2);
   });
 
   it("is refused where the board is told of a change, for a write that comes another way, and lets the console's own keeping pass", async () => {
-    const database = testDatabase.database;
+    const database = h.database;
     const scope = { workspaceId, projectId: oldId };
     // A write that reaches the queries past every route, as a plugin's does: refused in its
     // transaction, which writes nothing.
@@ -387,29 +344,28 @@ describe("archiving a project (ADR-0193)", () => {
   });
 
   it("is on nobody's plate: not in their work, their decisions, another's sight of their work, or a briefing", async () => {
-    const work = restWorkSchema.parse(await (await get(eli, REST_ROUTES.work)).json());
+    const work = await readAs(restWorkSchema, eli, REST_ROUTES.work);
     expect(work.tasks).toEqual([]);
     expect(work.closed).toEqual([]);
     expect(work.reviews).toEqual([]);
     expect(work.decisions).toEqual([]);
-    const mine = restMyDecisionsSchema.parse(await (await get(eli, REST_ROUTES.decisions)).json());
+    const mine = await readAs(restMyDecisionsSchema, eli, REST_ROUTES.decisions);
     expect(mine.items).toEqual([]);
     expect((await meOf(eli)).decisions?.waiting).toBe(0);
     // An administrator's own are left out too: bob raised the decision, alice sees every project.
-    const raised = restMyDecisionsSchema.parse(
-      await (await get(bob, `${REST_ROUTES.decisions}?raised=true`)).json(),
-    );
+    const raised = await readAs(restMyDecisionsSchema, bob, `${REST_ROUTES.decisions}?raised=true`);
     expect(raised.items).toEqual([]);
     // Whoever oversees eli finds nothing of it; owning an archived project opens nobody's work.
-    const seen = await get(alice, `${REST_ROUTES.people}/${eliId}/work`);
-    expect(restPersonWorkSchema.parse(await seen.json()).tasks).toEqual([]);
+    expect(
+      (await readAs(restPersonWorkSchema, alice, `${REST_ROUTES.people}/${eliId}/work`)).tasks,
+    ).toEqual([]);
     expect((await get(bob, `${REST_ROUTES.people}/${eliId}/work`)).status).toBe(403);
     // A briefing is made from the plate: the agent account's names no task of it.
-    const account = await findPerson(testDatabase.database, workspaceId, miraId);
+    const account = await findPerson(h.database, workspaceId, miraId);
     if (account === undefined) {
       throw new Error("the agent account is there");
     }
-    expect(await plateOf(testDatabase.database, workspaceId, account)).toEqual({
+    expect(await plateOf(h.database, workspaceId, account)).toEqual({
       tasks: [],
       decisions: 0,
       reviews: 0,
@@ -420,16 +376,16 @@ describe("archiving a project (ADR-0193)", () => {
     expect((await restore(alice)).status).toBe(200);
     expect(await keysOf(eli)).toEqual(["live", "old"]);
     expect(await keysOf(eli, "?archived=true")).toEqual([]);
-    const work = restWorkSchema.parse(await (await get(eli, REST_ROUTES.work)).json());
+    const work = await readAs(restWorkSchema, eli, REST_ROUTES.work);
     expect(work.tasks.map((item) => item.task.title)).toEqual(["Eli's"]);
     expect(work.decisions.map((item) => item.decision.question)).toEqual(["Ship it?"]);
     expect((await meOf(eli)).decisions?.waiting).toBe(1);
     expect((await get(bob, `${REST_ROUTES.people}/${eliId}/work`)).status).toBe(200);
-    const account = await findPerson(testDatabase.database, workspaceId, miraId);
+    const account = await findPerson(h.database, workspaceId, miraId);
     if (account === undefined) {
       throw new Error("the agent account is there");
     }
-    expect((await plateOf(testDatabase.database, workspaceId, account)).tasks).toMatchObject([
+    expect((await plateOf(h.database, workspaceId, account)).tasks).toMatchObject([
       { project: "old", title: "Mira's" },
     ]);
     const written = await send(bob, "POST", `${OLD}/tasks`, { title: "After" });
@@ -492,18 +448,11 @@ describe("what an archived project tells (ADR-0193)", () => {
   });
 
   it("has the console end a run it does not hear from, since nobody can report in it", async () => {
-    const made = await h.request(REST_ROUTES.tokens, {
-      method: "POST",
-      headers: { ...fromPages(bob), ...JSON_HEADERS },
-      body: JSON.stringify({ name: "Bob's agent" }),
-    });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
+    const token = (
+      await sendAs(restTokenCreatedSchema, bob, "POST", REST_ROUTES.tokens, { name: "Bob's agent" })
+    ).secret;
     const asAgent = (method: string, path: string, body?: unknown) =>
-      h.request(path, {
-        method,
-        headers: { authorization: `Bearer ${token}`, ...JSON_HEADERS },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
+      send(bearer(token), method, path, body);
     const taken = await asAgent("POST", `${OLD}/runs`, { taskId: mirasTask });
     expect(taken.status).toBe(201);
     const run = restRunSchema.parse(await taken.json());
@@ -514,13 +463,13 @@ describe("what an archived project tells (ADR-0193)", () => {
     expect(await errorOf(report)).toBe("project.archived");
     // Hours on, the console ends the run itself, with no actor: the record stays true.
     later(13 * 60);
-    const ended = await endUnheardRuns(testDatabase.database, {
+    const ended = await endUnheardRuns(h.database, {
       before: new Date(now.getTime() - 12 * 60 * 60_000),
       now,
       summary: "Ended by the console.",
     });
     expect(ended).toBe(1);
-    const closed = restRunSchema.parse(await (await get(bob, `${OLD}/runs/${run.id}`)).json());
+    const closed = await readAs(restRunSchema, bob, `${OLD}/runs/${run.id}`);
     expect(closed.status).toBe("abandoned");
     expect((await restore(alice)).status).toBe(200);
   });
@@ -528,12 +477,12 @@ describe("what an archived project tells (ADR-0193)", () => {
 
 describe("what an archived project still takes, and what it does not in the moment it is archived (ADR-0193)", () => {
   const kindsOf = async (key: string) =>
-    restEventsSchema
-      .parse(await (await get(alice, `${projectPath(key)}/events?after=0`)).json())
-      .items.map((event) => event.kind);
+    (await readAs(restEventsSchema, alice, `${projectPath(key)}/events?after=0`)).items.map(
+      (event) => event.kind,
+    );
 
   it("keeps what is said of a plugin whose board it holds: the plugin is upgraded, said to fail and disabled as before", async () => {
-    const database = testDatabase.database;
+    const database = h.database;
     const aliceId = (await meOf(alice)).person?.id ?? "";
     const shelf = await h.project(alice, { key: "shelf", name: "Shelf" });
     expect((await archive(alice, "shelf")).status).toBe(200);
@@ -594,12 +543,12 @@ describe("what an archived project still takes, and what it does not in the mome
   });
 
   it("takes no change that was under way when it was archived", async () => {
-    const database = testDatabase.database;
+    const database = h.database;
     const racing = await h.project(alice, { key: "racing", name: "Racing" });
     const RACING = projectPath("racing");
-    const task = restTaskSchema.parse(
-      await (await send(alice, "POST", `${RACING}/tasks`, { title: "Before" })).json(),
-    );
+    const task = await sendAs(restTaskSchema, alice, "POST", `${RACING}/tasks`, {
+      title: "Before",
+    });
     // The archiving holds the project's row and has not ended, as it does between its lock and
     // its commit.
     let end = () => {};
@@ -641,9 +590,7 @@ describe("what an archived project still takes, and what it does not in the mome
     const refused = await change;
     expect(refused.status).toBe(409);
     expect(await errorOf(refused)).toBe("project.archived");
-    const kept = restTaskSchema.parse(
-      await (await get(alice, `${RACING}/tasks/${task.id}`)).json(),
-    );
+    const kept = await readAs(restTaskSchema, alice, `${RACING}/tasks/${task.id}`);
     expect(kept.title).toBe("Before");
     expect(await kindsOf("racing")).not.toContain("task.updated");
   });

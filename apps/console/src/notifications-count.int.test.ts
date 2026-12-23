@@ -2,52 +2,44 @@ import {
   COUNT_LIMIT,
   projectPath,
   REST_ROUTES,
-  restMeSchema,
   restNotificationsSchema,
   restTaskSchema,
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { events, notifications } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { apiOf, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // How many notifications a member's list says it holds (ADR-0275): counted as the list reads
 // them, those of what they may no longer see left out, and no further than COUNT_LIMIT, which
 // reads as that many or more. A long record is written straight to the tables, as the worker's
 // passes would have made it over weeks; no pass runs here, so nothing reads those events again.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob", "carol"],
+});
+const { readAs, sendAs, idOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let bobId: string;
 let carol: string;
 let carolId: string;
 
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
-const send = (cookie: string, method: string, path: string, body: unknown) =>
-  h.request(path, {
-    method,
-    headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
 const listed = async (query: string, cookie = bob) =>
-  restNotificationsSchema.parse(
-    await (await get(cookie, `${REST_ROUTES.notifications}${query}`)).json(),
-  );
+  await readAs(restNotificationsSchema, cookie, `${REST_ROUTES.notifications}${query}`);
 const task = async (key: string) =>
-  restTaskSchema.parse(
-    await (
-      await send(alice, "POST", projectPath(key, "tasks"), { title: `A task of ${key}` })
-    ).json(),
-  );
+  await sendAs(restTaskSchema, alice, "POST", projectPath(key, "tasks"), {
+    title: `A task of ${key}`,
+  });
 
 /** Tells Bob, or whoever is named, of `n` more comments on the task, wherever it is. */
 async function tellBob(taskId: string, n: number, to = bobId) {
-  await drizzleOf(testDatabase.database).execute(sql`
+  await drizzleOf(h.database).execute(sql`
     with made as (
       insert into ${events} (workspace_id, project_id, kind, actor_id, task_id, data)
       select e.workspace_id, e.project_id, 'task.commented', e.actor_id, e.task_id, e.data
@@ -61,23 +53,13 @@ async function tellBob(taskId: string, n: number, to = bobId) {
 }
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob", "carol"],
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
-  bobId = restMeSchema.parse(await (await get(bob, REST_ROUTES.me)).json()).person?.id ?? "";
+  bobId = await idOf(bob);
   carol = await h.signIn("carol");
-  carolId = restMeSchema.parse(await (await get(carol, REST_ROUTES.me)).json()).person?.id ?? "";
+  carolId = await idOf(carol);
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
   await h.project(alice, { key: "vault", name: "Vault", visibility: "private" });
-});
-
-afterAll(async () => {
-  await testDatabase?.drop();
 });
 
 describe("the count of a member's notifications (ADR-0275)", () => {

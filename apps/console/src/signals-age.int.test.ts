@@ -1,21 +1,15 @@
 import {
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   REST_ROUTES,
   restAgentSchema,
-  restClaimSchema,
-  restConnectionSchema,
-  restMeSchema,
   restRunnerHeartbeatSchema,
   restSignalSchema,
   restSignalsSchema,
 } from "@skillcdn/console/api";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { apiOf, bearer, boardOf, formOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
 // How old a signal of an agent account's record is, and which supervisor reads it then
@@ -32,12 +26,22 @@ const TODAY = Date.parse("2031-06-15T12:00:00.000Z");
 const begunAt = Date.now();
 let offset = 0;
 const clock = { now: () => new Date(TODAY + offset * DAY + (Date.now() - begunAt)) };
+
+const h = boardOf(process.env.TEST_DATABASE_URL, (testDatabase) => ({
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  live: true,
+  feed: { heartbeatMs: 200, pollMs: 60_000 },
+  clock,
+  sessionTtlMs: 400 * DAY,
+  blobs: createPgBlobStore(testDatabase.database),
+}));
+const { get, readAs, sendAs, idOf, commandOf } = apiOf(h);
 const on = (days: number) => {
   offset = days;
 };
 
-let testDatabase: TestDatabase;
-let h: Harness;
 /** Alice administers; Bob is Mira's manager and administers nothing. */
 let alice: string;
 let bob: string;
@@ -47,69 +51,40 @@ let command: string;
 const sent: { number: number; file: string }[] = [];
 
 const PNG = tinyPng();
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const idOf = async (cookie: string) =>
-  restMeSchema.parse(await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json()).person
-    ?.id ?? "";
-
-async function commandOf(cookie: string): Promise<string> {
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(cookie), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  if (claim.status !== "signed_in") {
-    throw new Error("the command was not signed in");
-  }
-  return claim.secret;
-}
 
 /** A tell with a picture, sent by Bob from the console's pages. */
 async function tell(text: string): Promise<{ number: number; file: string }> {
-  const body = new FormData();
-  body.set("signal", JSON.stringify({ kind: "tell", text }));
-  body.append("file", new File([Uint8Array.from(PNG)], "screen.png", { type: "image/png" }));
-  const answered = await h.request(agentPath("mira", "signals"), {
-    method: "POST",
-    headers: fromPages(bob),
-    body,
-  });
-  expect(answered.status).toBe(201);
-  const signal = restSignalSchema.parse(await answered.json());
+  const signal = await sendAs(
+    restSignalSchema,
+    bob,
+    "POST",
+    agentPath("mira", "signals"),
+    formOf({ signal: { kind: "tell", text } }, [
+      { name: "screen.png", type: "image/png", bytes: PNG },
+    ]),
+    201,
+  );
   return { number: signal.number, file: signal.attachments[0]?.id ?? "" };
 }
 
 const numbersOf = async (headers: Record<string, string>, path: string) => {
-  const answered = await h.request(path, { headers });
-  expect(answered.status).toBe(200);
-  return restSignalsSchema.parse(await answered.json()).items.map((signal) => signal.number);
+  return (await readAs(restSignalsSchema, headers, path)).items.map((signal) => signal.number);
 };
 const fileStatus = async (headers: Record<string, string>, handle: string, n: number) => {
   const one = sent[n];
   if (one === undefined) {
     throw new Error("no such signal");
   }
-  return (
-    await h.request(agentPath(handle, "signals", String(one.number), "files", one.file), {
-      headers,
-    })
-  ).status;
+  return (await get(headers, agentPath(handle, "signals", String(one.number), "files", one.file)))
+    .status;
 };
 
 /** The signals the runner's stream carries from the start, until it has nothing more to say. */
 async function streamed(): Promise<number[]> {
-  const response = await h.request(`${agentPath("me", "signals", "stream")}?after=0`, {
-    headers: { ...bearer(command), accept: "text/event-stream" },
-  });
+  const response = await get(
+    { ...bearer(command), accept: "text/event-stream" },
+    `${agentPath("me", "signals", "stream")}?after=0`,
+  );
   expect(response.status).toBe(200);
   const reader = response.body?.getReader();
   if (reader === undefined) {
@@ -130,29 +105,21 @@ async function streamed(): Promise<number[]> {
 }
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-    live: true,
-    feed: { heartbeatMs: 200, pollMs: 60_000 },
-    clock,
-    sessionTtlMs: 400 * DAY,
-    blobs: createPgBlobStore(testDatabase.database),
-  });
   on(-60);
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   const bobId = await idOf(bob);
-  const mira = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
-    host: "gh",
-    login: "acme-mira",
-    handle: "mira",
-    name: "Mira",
-    managerId: bobId,
-  });
-  expect(restAgentSchema.parse(await mira.json()).person.login).toBe("acme-mira");
+  expect(
+    (
+      await sendAs(restAgentSchema, alice, "POST", REST_ROUTES.agents, {
+        host: "gh",
+        login: "acme-mira",
+        handle: "mira",
+        name: "Mira",
+        managerId: bobId,
+      })
+    ).person.login,
+  ).toBe("acme-mira");
   command = await commandOf(await h.signIn("acme-mira"));
   for (const [days, text] of [
     [-40, "A month back."],
@@ -165,27 +132,25 @@ beforeAll(async () => {
   }
   on(0);
   // The runner says the first two were delivered: the other two wait still.
-  const beat = await send(bearer(command), "PUT", agentPath("me", "runner"), {
-    state: "running",
-    reason: "started",
-    delivered: sent[1]?.number,
-    session: null,
-    machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
-    runner: "0.6.0",
-    product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
-    offers: { models: ["opus"], efforts: ["high"], steer: true, images: true, resume: true },
-    running: { model: null, effort: null },
-    sources: [],
-    usage: [],
-    reasonAt: new Date().toISOString(),
-    signIn: null,
-  });
-  expect(restRunnerHeartbeatSchema.parse(await beat.json()).delivered).toBe(sent[1]?.number);
-});
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
+  expect(
+    (
+      await sendAs(restRunnerHeartbeatSchema, bearer(command), "PUT", agentPath("me", "runner"), {
+        state: "running",
+        reason: "started",
+        delivered: sent[1]?.number,
+        session: null,
+        machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+        runner: "0.6.0",
+        product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+        offers: { models: ["opus"], efforts: ["high"], steer: true, images: true, resume: true },
+        running: { model: null, effort: null },
+        sources: [],
+        usage: [],
+        reasonAt: new Date().toISOString(),
+        signIn: null,
+      })
+    ).delivered,
+  ).toBe(sent[1]?.number);
 });
 
 describe("the record of signals within the transcript's window (ADR-0245)", () => {
@@ -226,19 +191,13 @@ describe("the record of signals within the transcript's window (ADR-0245)", () =
 
   it("pages within the window: nothing past it is said to be there", async () => {
     const [, , nine, two] = sent.map((one) => one.number);
-    const first = restSignalsSchema.parse(
-      await (
-        await h.request(`${agentPath("mira", "signals")}?limit=1`, { headers: { cookie: bob } })
-      ).json(),
-    );
+    const first = await readAs(restSignalsSchema, bob, `${agentPath("mira", "signals")}?limit=1`);
     expect(first.items.map((signal) => signal.number)).toEqual([two]);
     expect(first.more).toBe(true);
-    const rest = restSignalsSchema.parse(
-      await (
-        await h.request(`${agentPath("mira", "signals")}?before=${two}&limit=1`, {
-          headers: { cookie: bob },
-        })
-      ).json(),
+    const rest = await readAs(
+      restSignalsSchema,
+      bob,
+      `${agentPath("mira", "signals")}?before=${two}&limit=1`,
     );
     expect(rest.items.map((signal) => signal.number)).toEqual([nine]);
     expect(rest.more).toBe(false);

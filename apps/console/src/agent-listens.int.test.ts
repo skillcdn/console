@@ -1,24 +1,19 @@
 import { readFile } from "node:fs/promises";
 import {
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
   REST_ROUTES,
-  restClaimSchema,
-  restConnectionSchema,
-  restErrorSchema,
   restListensSchema,
   restRunnerHeartbeatSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { apiOf, bearer, boardOf, errorOf, fromPages, JSON_HEADERS } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { SIGN_IN_URL } from "./testing/harness.js";
 
 // Where an agent account listens at a messenger by its own word (ADR-0190, ADR-0216): a thread
 // it follows or let go, a conversation it left out of what is gathered for it; said by the
@@ -26,8 +21,13 @@ import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 // heartbeat.
 // On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+});
+const { get, send, readAs, sendAs, commandOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let mira: string;
@@ -35,70 +35,33 @@ let otis: string;
 /** The secret of Mira's command, signed in as the account itself: her runner's one credential. */
 let command: string;
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-
 const OWN = agentPath("me", "listens");
 const RUNNER = agentPath("me", "runner");
 const say = (headers: Record<string, string>, body: unknown) => send(headers, "POST", OWN, body);
 const said = async (body: unknown) =>
   restListensSchema.parse(await (await say(bearer(command), body)).json());
 const kept = async (headers: Record<string, string>, handle = "me") =>
-  restListensSchema.parse(await (await get(headers, agentPath(handle, "listens"))).json());
+  await readAs(restListensSchema, headers, agentPath(handle, "listens"));
 const placesOf = (listens: { items: { source: string; place: string; off: boolean }[] }) =>
   listens.items.map((item) => `${item.source}:${item.place}${item.off ? " off" : ""}`);
 const heartbeat = async () =>
-  restRunnerHeartbeatSchema.parse(
-    await (
-      await send(bearer(command), "PUT", RUNNER, {
-        state: "running",
-        reason: "started",
-        delivered: 0,
-        session: null,
-        machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
-        runner: "0.6.5",
-        product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
-        offers: { models: [], efforts: [], steer: true, images: true, resume: true },
-        running: { model: null, effort: null },
-        sources: [],
-        usage: [],
-        reasonAt: new Date().toISOString(),
-        signIn: null,
-      })
-    ).json(),
-  );
-
-/** A command signed in as whoever the cookie carries: the secret of its session. */
-async function commandOf(cookie: string): Promise<string> {
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(cookie), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  if (claim.status !== "signed_in") {
-    throw new Error("the command was not signed in");
-  }
-  return claim.secret;
-}
+  await sendAs(restRunnerHeartbeatSchema, bearer(command), "PUT", RUNNER, {
+    state: "running",
+    reason: "started",
+    delivered: 0,
+    session: null,
+    machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+    runner: "0.6.5",
+    product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+    offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+    running: { model: null, effort: null },
+    sources: [],
+    usage: [],
+    reasonAt: new Date().toISOString(),
+    signIn: null,
+  });
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   // Alice makes the accounts, and is whom they report to: their supervisor. Bob sees them and
@@ -107,16 +70,11 @@ beforeAll(async () => {
     ["carol", "mira", "Mira"],
     ["acme-otis", "otis", "Otis"],
   ]) {
-    await send(fromPages(alice), "POST", REST_ROUTES.agents, { host: "gh", login, handle, name });
+    await send(alice, "POST", REST_ROUTES.agents, { host: "gh", login, handle, name });
   }
   mira = await h.signIn("carol");
   otis = await h.signIn("acme-otis");
   command = await commandOf(mira);
-});
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
 });
 
 describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", () => {
@@ -190,14 +148,14 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", 
     expect(await kept({ cookie: alice }, "mira")).toEqual(own);
     // Whoever sees the account and does not supervise it, a person or another agent account.
     for (const cookie of [bob, otis]) {
-      const refused = await get({ cookie }, agentPath("mira", "listens"));
+      const refused = await get(cookie, agentPath("mira", "listens"));
       expect(refused.status).toBe(403);
       expect(await errorOf(refused)).toBe("auth.forbidden");
     }
     expect((await get({}, agentPath("mira", "listens"))).status).toBe(401);
-    expect((await get({ cookie: alice }, agentPath("nobody", "listens"))).status).toBe(404);
+    expect((await get(alice, agentPath("nobody", "listens"))).status).toBe(404);
     // A person has none of their own.
-    const person = await get({ cookie: alice }, OWN);
+    const person = await get(alice, OWN);
     expect(person.status).toBe(404);
     expect(await errorOf(person)).toBe("agent.not_found");
     // Another account's own is its own: Otis listens nowhere.
@@ -210,12 +168,11 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", 
     const supervisor = await say(fromPages(alice), one);
     expect(supervisor.status).toBe(404);
     expect(await errorOf(supervisor)).toBe("agent.not_found");
-    expect((await send(fromPages(alice), "POST", agentPath("mira", "listens"), one)).status).toBe(
-      404,
-    );
+    expect((await send(alice, "POST", agentPath("mira", "listens"), one)).status).toBe(404);
     // A token the account made is not the account.
-    const made = await send(fromPages(mira), "POST", REST_ROUTES.tokens, { name: "a helper" });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
+    const token = (
+      await sendAs(restTokenCreatedSchema, mira, "POST", REST_ROUTES.tokens, { name: "a helper" })
+    ).secret;
     const helper = await say(bearer(token), one);
     expect(helper.status).toBe(403);
     expect(await errorOf(helper)).toBe("agent.own_command");
@@ -233,7 +190,7 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", 
   it("takes away with its migration every row of a conversation said to be heard whole before, and nothing else (ADR-0216)", async () => {
     // Kept by a console of before, where an account said that it hears a conversation whole:
     // written as that console wrote it, beside a thread followed, which has no off either.
-    await drizzleOf(testDatabase.database).execute(sql`
+    await drizzleOf(h.database).execute(sql`
       insert into agent_listens (person_id, source, place, off, set_at)
       select agent_listens.person_id, 'slack', said.place, false, now()
       from agent_listens, (values ('C0WHOLE'), ('C0WAS'), ('C0MINE:1762800000.000100')) as said(place)
@@ -248,7 +205,7 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", 
       new URL("../migrations/0078_agent_listens_heard_whole.sql", import.meta.url),
       "utf8",
     );
-    await drizzleOf(testDatabase.database).execute(sql.raw(migration));
+    await drizzleOf(h.database).execute(sql.raw(migration));
     expect(placesOf(await kept({ cookie: otis }))).toEqual([
       "slack:C0MINE off",
       "slack:C0MINE:1762800000.000100",
@@ -344,13 +301,9 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216)", 
       body: "{not json",
     });
     expect(unreadable.status).toBe(400);
-    const large = await h.request(OWN, {
-      method: "POST",
-      headers: { ...bearer(command), ...JSON_HEADERS },
-      body: JSON.stringify({
-        listens: [{ source: "slack", place: "C0OPS" }],
-        pad: "x".repeat(70_000),
-      }),
+    const large = await send(bearer(command), "POST", OWN, {
+      listens: [{ source: "slack", place: "C0OPS" }],
+      pad: "x".repeat(70_000),
     });
     expect(large.status).toBe(413);
     expect(await kept(bearer(command))).toEqual(before);

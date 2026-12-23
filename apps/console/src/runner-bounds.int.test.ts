@@ -1,13 +1,8 @@
 import {
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   REST_ROUTES,
   restAgentSchema,
   restAgentSessionSchema,
-  restClaimSchema,
-  restConnectionSchema,
-  restErrorSchema,
   restEventsSchema,
   restOwnWakesSchema,
   restRunnerHeartbeatSchema,
@@ -16,22 +11,35 @@ import {
   restTranscriptBatchSchema,
 } from "@skillcdn/console/api";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { workspaces } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { DEFAULT_QUOTAS } from "./http/quotas.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
+import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // What an agent account's runner writes within an hour (ADR-0132): the events a session takes,
 // the sessions the account begins, the wakes its runner raises itself, and the changes of its
 // state the feed is told. Each bound narrowed to a few, on a clock the test moves, and on a
 // database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice"],
+  clock: { now: () => new Date(Date.now() + moved) },
+  quotas: {
+    transcriptEventsPerHour: 5,
+    agentSessionsPerHour: 3,
+    runnerWakesPerHour: 2,
+    ownWakesPerHour: 2,
+    ownResetsPerHour: 2,
+    agentStateChangesPerHour: 3,
+  },
+});
+const { send, readAs, sendAs, commandOf } = apiOf(h);
+
 let alice: string;
 /** The secret of Mira's command, signed in as the account itself: her runner's one credential. */
 let command: string;
@@ -41,18 +49,6 @@ const later = (minutes: number) => {
   moved += minutes * 60_000;
 };
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
 /** In how many seconds a refusal says to try again: within the hour, and never none. */
 const retryOf = (response: Response) => Number(response.headers.get("retry-after"));
 
@@ -77,9 +73,7 @@ const beat = (state: string, reason: string) => ({
   signIn: null,
 });
 const heartbeat = async (state: string, reason: string) =>
-  restRunnerHeartbeatSchema.parse(
-    await (await send(bearer(command), "PUT", RUNNER, beat(state, reason))).json(),
-  );
+  await sendAs(restRunnerHeartbeatSchema, bearer(command), "PUT", RUNNER, beat(state, reason));
 const begin = () =>
   send(bearer(command), "POST", SESSIONS, {
     product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
@@ -104,54 +98,20 @@ const raise = (key: string) =>
     text: "Said.",
   });
 const stateEvents = async () =>
-  restEventsSchema
-    .parse(await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json())
-    .items.filter((one) => one.kind === "agent.state_changed")
+  (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items
+    .filter((one) => one.kind === "agent.state_changed")
     .map((one) => `${one.data.was ?? "none"} > ${one.data.state} (${one.data.detail})`);
 
-async function commandOf(cookie: string): Promise<string> {
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(cookie), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  if (claim.status !== "signed_in") {
-    throw new Error("the command was not signed in");
-  }
-  return claim.secret;
-}
-
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice"],
-    clock: { now: () => new Date(Date.now() + moved) },
-    quotas: {
-      transcriptEventsPerHour: 5,
-      agentSessionsPerHour: 3,
-      runnerWakesPerHour: 2,
-      ownWakesPerHour: 2,
-      ownResetsPerHour: 2,
-      agentStateChangesPerHour: 3,
-    },
-  });
   alice = await h.signIn("alice");
   await h.project(alice, { key: "ops", name: "Operations", visibility: "private" });
-  await send(fromPages(alice), "POST", REST_ROUTES.agents, {
+  await send(alice, "POST", REST_ROUTES.agents, {
     host: "gh",
     login: "carol",
     handle: "mira",
     name: "Mira",
   });
   command = await commandOf(await h.signIn("carol"));
-});
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
 });
 
 describe("what an agent account's runner writes within an hour (ADR-0132)", () => {
@@ -226,7 +186,7 @@ describe("what an agent account's runner writes within an hour (ADR-0132)", () =
     expect((await raise("C1/1")).status).toBe(201);
     // What a supervisor tells the agent is no wake of its runner's, however much of it there is.
     for (const text of ["One.", "Two.", "Three."]) {
-      const told = await send(fromPages(alice), "POST", agentPath("mira", "signals"), {
+      const told = await send(alice, "POST", agentPath("mira", "signals"), {
         kind: "tell",
         text,
       });
@@ -275,9 +235,7 @@ describe("what an agent account's runner writes within an hour (ADR-0132)", () =
     expect((await own()).status).toBe(201);
     // A supervisor's reset is not counted, nor a wake the account raises for itself.
     for (const body of [{ kind: "reset" }, { kind: "reset", text: "Start over." }]) {
-      expect(
-        (await send(fromPages(alice), "POST", agentPath("mira", "signals"), body)).status,
-      ).toBe(201);
+      expect((await send(alice, "POST", agentPath("mira", "signals"), body)).status).toBe(201);
     }
     expect(
       (await send(bearer(command), "POST", agentPath("me", "wakes"), { text: "Again." })).status,
@@ -298,26 +256,17 @@ describe("what an agent account's runner writes within an hour (ADR-0132)", () =
   it("holds a wake kept for later to the same hour: one that is due while the hour is full stays kept, and is raised when it has room", async () => {
     later(120);
     const mine = async () =>
-      restSignalsSchema
-        .parse(
-          await (
-            await h.request(`${agentPath("mira", "signals")}?limit=100`, {
-              headers: { cookie: alice },
-            })
-          ).json(),
-        )
-        .items.filter((signal) => signal.by?.login === "carol" && signal.key?.startsWith("soon"))
+      (await readAs(restSignalsSchema, alice, `${agentPath("mira", "signals")}?limit=100`)).items
+        .filter((signal) => signal.by?.login === "carol" && signal.key?.startsWith("soon"))
         .map((signal) => signal.key)
         .reverse();
     const keptNow = async () =>
-      restOwnWakesSchema
-        .parse(
-          await (await h.request(agentPath("me", "wakes"), { headers: bearer(command) })).json(),
-        )
-        .items.map((wake) => wake.key);
-    const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
+      (await readAs(restOwnWakesSchema, bearer(command), agentPath("me", "wakes"))).items.map(
+        (wake) => wake.key,
+      );
+    const [workspace] = await drizzleOf(h.database).select().from(workspaces).limit(1);
     const wakes = new BoardWakes({
-      database: testDatabase.database,
+      database: h.database,
       workspaceId: async () => workspace?.id ?? "",
       clock: { now: () => new Date(Date.now() + moved) },
       logger: pino({ level: "silent" }),
@@ -366,9 +315,7 @@ describe("what an agent account's runner writes within an hour (ADR-0132)", () =
     expect(stands.state).toBe("failed");
     expect(await stateEvents()).toHaveLength(3);
     // The account's page still says how it stands: the bound is on what the feed is told.
-    const page = restAgentSchema.parse(
-      await (await get({ cookie: alice }, agentPath("mira"))).json(),
-    );
+    const page = await readAs(restAgentSchema, alice, agentPath("mira"));
     expect(page.state?.state).toBe("failed");
     // The same again while the hour is full tells nothing.
     later(10);

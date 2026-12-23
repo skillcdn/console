@@ -2,11 +2,8 @@ import {
   agentPath,
   projectPath,
   REST_ROUTES,
-  restAgentSchema,
   restDecisionSchema,
-  restErrorSchema,
   restEventsSchema,
-  restMeSchema,
   restNotificationsSchema,
   restRunSchema,
   restSignalsSchema,
@@ -14,23 +11,28 @@ import {
   restVerdictSchema,
   restWorkSchema,
 } from "@skillcdn/console/api";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { plateOf } from "./db/queries/board-wakes.js";
 import { findPerson } from "./db/queries/people.js";
 import { workspaces } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
-import { BoardWakes } from "./jobs/board-wakes.js";
+import type { BoardWakes } from "./jobs/board-wakes.js";
+import { apiOf, boardOf, errorOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { SIGN_IN_URL } from "./testing/harness.js";
 
 // A decision about a task, asked with no run (ADR-0255): whoever judges a task that is up for
 // review asks a person about it, the task stays up for review with the decision on it, and the
 // answer wakes whoever asked. On a database of its own, with the worker's pass run by hand.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob", "eli"],
+  clock: { now: () => now },
+});
+const { send, readAs, sendAs, idOf, makeAgent } = apiOf(h);
+
 let wakes: BoardWakes;
 let workspaceId: string;
 let alice: string;
@@ -43,22 +45,12 @@ let eliId: string;
 let miraId: string;
 const now = new Date("2026-12-14T09:00:00.000Z");
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { cookie, origin: SIGN_IN_URL, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 const OPS = projectPath("ops");
 const LAB = projectPath("lab");
 const at = (id: string) => projectPath("ops", "tasks", id);
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
 const task = async (cookie: string, body: unknown, project = OPS) =>
-  restTaskSchema.parse(await (await send(cookie, "POST", `${project}/tasks`, body)).json());
-const read = async (id: string) => restTaskSchema.parse(await (await get(alice, at(id))).json());
+  await sendAs(restTaskSchema, cookie, "POST", `${project}/tasks`, body);
+const read = async (id: string) => await readAs(restTaskSchema, alice, at(id));
 const OPTIONS = [{ label: "Pass it as it is" }, { label: "Send it back" }];
 const ask = (cookie: string, body: Record<string, unknown>, project = OPS) =>
   send(cookie, "POST", `${project}/decisions`, { options: OPTIONS, ...body });
@@ -68,13 +60,13 @@ const asked = async (cookie: string, body: Record<string, unknown>) => {
   return restDecisionSchema.parse(await response.json());
 };
 const decisionOf = async (id: string) =>
-  restDecisionSchema.parse(await (await get(alice, `${OPS}/decisions/${id}`)).json());
+  await readAs(restDecisionSchema, alice, `${OPS}/decisions/${id}`);
 const answer = (cookie: string, id: string, option: string) =>
   send(cookie, "POST", `${OPS}/decisions/${id}/answer`, { option });
 /** A run on a task by an account, finished: what puts the task up for review. */
 const ran = async (cookie: string, id: string) => {
   const RUNS = projectPath("ops", "runs");
-  const run = restRunSchema.parse(await (await send(cookie, "POST", RUNS, { taskId: id })).json());
+  const run = await sendAs(restRunSchema, cookie, "POST", RUNS, { taskId: id });
   expect(
     (await send(cookie, "POST", `${RUNS}/${run.id}/end`, { status: "finished", summary: "Done." }))
       .status,
@@ -85,9 +77,8 @@ const seen = new Map<string, number>();
 /** What an account was sent since the test last asked, the oldest first, after a pass of the worker. */
 const passed = async (handle: string) => {
   await wakes.sweep();
-  const all = restSignalsSchema.parse(
-    await (await get(alice, `${agentPath(handle, "signals")}?limit=200`)).json(),
-  ).items;
+  const all = (await readAs(restSignalsSchema, alice, `${agentPath(handle, "signals")}?limit=200`))
+    .items;
   const before = seen.get(handle) ?? 0;
   seen.set(handle, all[0]?.number ?? before);
   return all
@@ -98,20 +89,21 @@ const passed = async (handle: string) => {
 /** What a person was told of a task, after the worker's next pass: why, and of which event. */
 const toldOf = async (cookie: string, number: number) => {
   await wakes.sweep();
-  return restNotificationsSchema
-    .parse(await (await get(cookie, `${REST_ROUTES.notifications}?limit=200`)).json())
-    .items.filter((one) => one.event.data.number === number)
+  return (
+    await readAs(restNotificationsSchema, cookie, `${REST_ROUTES.notifications}?limit=200`)
+  ).items
+    .filter((one) => one.event.data.number === number)
     .map((one) => [one.kind, one.event.kind])
     .reverse();
 };
 const reviewsOf = async (cookie: string) =>
-  restWorkSchema.parse(await (await get(cookie, REST_ROUTES.work)).json()).reviews ?? [];
+  (await readAs(restWorkSchema, cookie, REST_ROUTES.work)).reviews ?? [];
 const plate = async (personId: string) => {
-  const account = await findPerson(testDatabase.database, workspaceId, personId);
+  const account = await findPerson(h.database, workspaceId, personId);
   if (account === undefined) {
     throw new Error("the member is not there");
   }
-  return plateOf(testDatabase.database, workspaceId, account);
+  return plateOf(h.database, workspaceId, account);
 };
 /** A task that Noor worked and finished, up for Mira's verdict: an agent account judges another's work. */
 const upForMira = async (title: string) => {
@@ -125,46 +117,27 @@ const upForMira = async (title: string) => {
 };
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob", "eli"],
-    clock: { now: () => now },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   eli = await h.signIn("eli");
-  const idOf = async (cookie: string) =>
-    restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json()).person?.id ?? "";
   bobId = await idOf(bob);
   eliId = await idOf(eli);
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
   await h.project(alice, { key: "lab", name: "Lab", visibility: "private" });
   const made = async (login: string, handle: string) =>
-    restAgentSchema.parse(
-      await (
-        await send(alice, "POST", REST_ROUTES.agents, { host: "gh", login, handle, name: handle })
-      ).json(),
-    ).person.id;
+    await makeAgent(alice, { login, handle, name: handle });
   miraId = await made("carol", "mira");
   await made("dana", "noor");
   mira = await h.signIn("carol");
   noor = await h.signIn("dana");
-  const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
+  const [workspace] = await drizzleOf(h.database).select().from(workspaces).limit(1);
   workspaceId = workspace?.id ?? "";
-  wakes = new BoardWakes({
-    database: testDatabase.database,
-    workspaceId: async () => workspaceId,
-    clock: { now: () => now },
-    logger: pino({ level: "silent" }),
-  });
+  wakes = wakesOf(h, { now: () => now });
   await wakes.sweep();
 });
 
 afterAll(async () => {
   await wakes?.close();
-  await testDatabase?.drop();
 });
 
 describe("who asks a person about a task with no run (ADR-0255)", () => {
@@ -182,9 +155,9 @@ describe("who asks a person about a task with no run (ADR-0255)", () => {
     // The task stays up for review, with the decision on it, and no run waits.
     expect(await read(up.id)).toMatchObject({ state: "in_review", openDecisions: 1, openRuns: 0 });
     // The feed says it of the task, by the account and through no agent of a run.
-    const raised = restEventsSchema
-      .parse(await (await get(alice, `${OPS}/events?task=${up.id}&after=0`)).json())
-      .items.filter((event) => event.kind === "decision.raised");
+    const raised = (
+      await readAs(restEventsSchema, alice, `${OPS}/events?task=${up.id}&after=0`)
+    ).items.filter((event) => event.kind === "decision.raised");
     expect(raised).toHaveLength(1);
     expect(raised[0]?.actor?.id).toBe(miraId);
     expect(raised[0]?.data).toMatchObject({ number: up.number });
@@ -220,17 +193,18 @@ describe("who asks a person about a task with no run (ADR-0255)", () => {
     expect(stranger.status).toBe(400);
     expect(await errorOf(stranger)).toBe("decision.invalid_decider");
     // Nobody signed in, and a session's request from another origin, ask nothing.
-    const anonymous = await h.request(`${OPS}/decisions`, {
-      method: "POST",
-      headers: { origin: SIGN_IN_URL, ...JSON_HEADERS },
-      body: JSON.stringify({ question: "Which?", options: OPTIONS, taskId: up.id }),
+    const anonymous = await send({ origin: SIGN_IN_URL }, "POST", `${OPS}/decisions`, {
+      question: "Which?",
+      options: OPTIONS,
+      taskId: up.id,
     });
     expect(anonymous.status).toBe(401);
-    const foreign = await h.request(`${OPS}/decisions`, {
-      method: "POST",
-      headers: { cookie: alice, origin: "https://elsewhere.example", ...JSON_HEADERS },
-      body: JSON.stringify({ question: "Which?", options: OPTIONS, taskId: up.id }),
-    });
+    const foreign = await send(
+      { cookie: alice, origin: "https://elsewhere.example" },
+      "POST",
+      `${OPS}/decisions`,
+      { question: "Which?", options: OPTIONS, taskId: up.id },
+    );
     expect(foreign.status).toBe(403);
     expect((await read(up.id)).openDecisions).toBe(0);
   });
@@ -288,9 +262,18 @@ describe("what a review that waits on a decision is told and shown (ADR-0255)", 
       deciderId: bobId,
     });
     // Another member stands in and passes it: nothing refuses, and the task says a decision waits.
-    const given = await send(eli, "POST", `${at(up.id)}/verdict`, { verdict: "pass" });
-    expect(given.status).toBe(200);
-    expect(restVerdictSchema.parse(await given.json()).task).toMatchObject({
+    expect(
+      (
+        await sendAs(
+          restVerdictSchema,
+          eli,
+          "POST",
+          `${at(up.id)}/verdict`,
+          { verdict: "pass" },
+          200,
+        )
+      ).task,
+    ).toMatchObject({
       state: "done",
       openDecisions: 1,
     });
