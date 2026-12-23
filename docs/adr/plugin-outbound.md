@@ -34,3 +34,13 @@ Withholding is the plugin's own care, with no setting and no capability, and no 
 Why: a service hands out more credentials than a plugin uses, and one the plugin read is a careless line away from a log or a record; a console that does not know the option hands the answer over whole without a word, after the request took effect at the service.
 Rejected: a secret setting declared to be discarded, a row of settings for a value kept nowhere; withholding every field named like a credential, a guess wrong both ways; a warning from the check, read past at the cost of a credential; taking the strings inside a withheld object out of the rest too, which breaks a body for a word as short as an id.
 Spec: [plugins/outbound-requests-and-secrets.md](../specs/plugins/outbound-requests-and-secrets.md), "Outbound requests and secrets"; [plugins/authoring.md](../specs/plugins/authoring.md), "Authoring".
+
+## ADR-0328: A plugin names the scheme its secret goes into the `authorization` header under
+
+A secret goes into the `authorization` header under whichever scheme the plugin names, by one placement for every scheme: the scheme is the plugin's own word, held to the shape of a token, and the value is the secret as its service handed it out.
+All that holds of a placed secret holds of it: the hosts it goes to, its expiry, and that the value comes back in no answer (ADR-0070).
+The pair of basic authentication keeps its own placement, which encodes it and knows the password alone, and is refused under a scheme.
+Why: services name schemes of their own for a token in that header, and a plugin, which never holds the value, cannot write the header itself.
+Rejected: a placement for each service, a list the console would grow with every service a plugin calls; the scheme kept inside the secret and placed as a header whole, which has an administrator type a prefix before a token and leaves no way to place one sealed from an answer;
+a header the plugin writes with a mark where the secret goes, a template to read where a scheme and a value are all such a header holds.
+Spec: [plugins/outbound-requests-and-secrets.md](../specs/plugins/outbound-requests-and-secrets.md), "Outbound requests and secrets".

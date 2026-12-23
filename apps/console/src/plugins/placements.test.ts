@@ -64,6 +64,70 @@ describe("where a secret goes", () => {
     expect(() => placeSecret(at(), "header:host", "s")).toThrow(/not one to set/);
     expect(() => placeSecret(at(), "elsewhere" as never, "s")).toThrow(/placement/);
   });
+
+  it("into the authorization header under the scheme the plugin names, as it spells it (ADR-0328)", () => {
+    expect(placeSecret(at(), "authorization:Bot", "MTIz.abc.def").headers).toEqual({
+      authorization: "Bot MTIz.abc.def",
+    });
+    // The case is the plugin's, since a service may read it; a bearer named so is a bearer.
+    expect(placeSecret(at(), "authorization:token", "t").headers.authorization).toBe("token t");
+    expect(placeSecret(at(), "authorization:Bearer", "t").headers).toEqual(
+      placeSecret(at(), "bearer", "t").headers,
+    );
+    expect(placeSecret(at(), "authorization:AWS4-HMAC-SHA256", "t").headers.authorization).toBe(
+      "AWS4-HMAC-SHA256 t",
+    );
+    const longest = `S${"x".repeat(31)}`;
+    expect(placeSecret(at(), `authorization:${longest}`, "t").headers.authorization).toBe(
+      `${longest} t`,
+    );
+    // It takes the place of a header the plugin set itself, as a bearer does, and of nothing else.
+    expect(
+      placeSecret(at({ authorization: "Bot mine", accept: "*/*" }), "authorization:Bot", "t")
+        .headers,
+    ).toEqual({ authorization: "Bot t", accept: "*/*" });
+  });
+
+  it("under no scheme that is not shaped as one, so that none ends the header or begins another", () => {
+    for (const scheme of [
+      "",
+      " ",
+      "Bot ",
+      " Bot",
+      "Bot x",
+      "Bot\r\nx-other: 1",
+      "Bot\nx",
+      "Bot\tx",
+      "Bot:x",
+      "Bot,Bearer",
+      "Bot;x",
+      "Bot=x",
+      'Bot"',
+      "1Bot",
+      "-Bot",
+      "Bot_x",
+      "Bot\u0000",
+      "Bót",
+      `S${"x".repeat(32)}`,
+      "x".repeat(100_000),
+    ]) {
+      expect(
+        () => placeSecret(at(), `authorization:${scheme}`, "t"),
+        JSON.stringify(scheme.slice(0, 40)),
+      ).toThrow(/authorization scheme is a letter/);
+    }
+    // The name of the placement is spelled small, and is no header's name to set by another way.
+    expect(() => placeSecret(at(), "Authorization:Bot" as never, "t")).toThrow(/placement/);
+    expect(() => placeSecret(at(), "authorization" as never, "t")).toThrow(/placement/);
+  });
+
+  it("never the pair of basic authentication under its scheme, which basic alone encodes", () => {
+    for (const scheme of ["Basic", "basic", "BASIC"]) {
+      expect(() => placeSecret(at(), `authorization:${scheme}`, "u:p")).toThrow(
+        /placed as basic, which encodes the pair/,
+      );
+    }
+  });
 });
 
 describe("what of an answer is sealed", () => {
@@ -355,6 +419,20 @@ describe("what of an answer is scrubbed", () => {
       const rest = Buffer.from(left.replaceAll("[withheld]", ""), "base64").toString("latin1");
       expect(rest, as).not.toContain(placed);
       expect(rest, as).not.toContain(asCarried);
+    }
+    // Under a scheme of the plugin's own, the header a service encodes again holds the value
+    // behind that scheme: it is found there as behind a bearer's, in either alphabet.
+    const bot = formsOf(token, "authorization:Bot");
+    expect(bot).toEqual(forms);
+    for (const encoding of ["base64", "base64url"] as const) {
+      const run = Buffer.from(`Bot ${token}`).toString(encoding);
+      const left = text(scrubbed({}, new TextEncoder().encode(`{"echo":"${run}"}`), bot).bytes);
+      expect(left).toContain("[withheld]");
+      const rest = Buffer.from(
+        left.slice('{"echo":"'.length, -2).replaceAll("[withheld]", ""),
+        encoding,
+      ).toString("latin1");
+      expect(rest).not.toContain(token);
     }
     // A run of base64 without it comes through as it was.
     const other = Buffer.from("nothing of the token in here").toString("base64");

@@ -40,9 +40,16 @@ function mediaTypeOf(headers: Readonly<Record<string, string>>): string {
 }
 
 /**
- * Puts one secret where `as` says: a header, `Authorization: Bearer`, a query parameter, basic
- * authentication, or a field of a JSON or a form body, which the console reads and writes again
- * so that the plugin never holds the value beside the rest.
+ * A scheme of the `authorization` header as a plugin may name one (ADR-0328): a letter, then
+ * letters, digits or `-`, so that nothing written there ends the header or begins another.
+ */
+const AUTHORIZATION_SCHEME = /^[A-Za-z][A-Za-z0-9-]{0,31}$/;
+
+/**
+ * Puts one secret where `as` says: a header, `Authorization: Bearer`, the `authorization` header
+ * under a scheme the plugin names, a query parameter, basic authentication, or a field of a JSON
+ * or a form body, which the console reads and writes again so that the plugin never holds the
+ * value beside the rest.
  */
 export function placeSecret(placed: Placed, as: SecretPlacement, value: string): Placed {
   if (as === "basic") {
@@ -56,6 +63,26 @@ export function placeSecret(placed: Placed, as: SecretPlacement, value: string):
   }
   if (as === "bearer") {
     return { ...placed, headers: { ...placed.headers, authorization: `Bearer ${value}` } };
+  }
+  if (as.startsWith("authorization:")) {
+    const scheme = as.slice("authorization:".length);
+    if (!AUTHORIZATION_SCHEME.test(scheme)) {
+      throw new PluginRefusal(
+        "plugin.invalid_args",
+        "the secret's authorization scheme is a letter, then letters, digits or -, up to 32",
+      );
+    }
+    // The pair of basic authentication is encoded by `basic`, which knows the password alone to
+    // take out of an answer: a value written under the scheme as it is would be neither.
+    if (scheme.toLowerCase() === "basic") {
+      throw new PluginRefusal(
+        "plugin.invalid_args",
+        "basic authentication is placed as basic, which encodes the pair",
+      );
+    }
+    // The scheme as the plugin spells it, since a service may read its case, and the value as the
+    // service handed it out: what is taken out of an answer is the value, as for a bearer.
+    return { ...placed, headers: { ...placed.headers, authorization: `${scheme} ${value}` } };
   }
   if (as.startsWith("header:")) {
     const name = as.slice("header:".length).toLowerCase();
@@ -120,7 +147,7 @@ export function placeSecret(placed: Placed, as: SecretPlacement, value: string):
   }
   throw new PluginRefusal(
     "plugin.invalid_args",
-    "the secret's placement is header:<name>, bearer, query:<name>, basic or body:<field>",
+    "the secret's placement is header:<name>, bearer, authorization:<scheme>, query:<name>, basic or body:<field>",
   );
 }
 
@@ -403,8 +430,9 @@ function spelledForms(text: string): readonly string[] {
 
 /**
  * What the request carries for a value, by its placement, which is what a service that encodes
- * the request again in base64 encodes, rather than the value itself: the value, as a header or
- * a bearer carries it; with it, as a query or a form spells it in a query parameter or a form
+ * the request again in base64 encodes, rather than the value itself: the value, as a header, a
+ * bearer or any scheme of the `authorization` header carries it, the scheme being the plugin's
+ * own word and no secret; with it, as a query or a form spells it in a query parameter or a form
  * body's field, and as JSON spells it in a JSON body's; and for basic authentication the base64
  * of the pair, which the header holds.
  */

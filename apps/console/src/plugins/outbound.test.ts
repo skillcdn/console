@@ -385,6 +385,79 @@ describe("what a plugin reads of an answer", () => {
     expect(JSON.parse(text(answer.bytes)).headers.authorization).toBe("Basic [withheld]");
   });
 
+  it("never a secret placed under a scheme of the plugin's own, as the header carried it or encoded again (ADR-0328)", async () => {
+    // A server that sends the request back, and the `authorization` header once more in base64.
+    const { fetch, sent } = harness((input) => {
+      const back = echo(input);
+      return {
+        ...back,
+        headers: {
+          ...back.headers,
+          "x-echo-encoded": Buffer.from(input.headers.authorization ?? "").toString("base64"),
+        },
+      };
+    });
+    const answer = await fetch("https://api.example.test/echo", {
+      headers: { authorization: "Bot the-plugin-s-own", accept: "application/json" },
+      secret: { name: "apiToken", as: "authorization:Bot" },
+    });
+    // The console's header takes the place of the plugin's own, and the rest goes as it was.
+    expect(sent[0]?.headers).toEqual({ authorization: "Bot t0k/3n", accept: "application/json" });
+    const read = `${JSON.stringify(answer.headers)} ${text(answer.bytes)}`;
+    for (const secret of ["t0k/3n", "t0k%2F3n", "t0k\\/3n"]) {
+      expect(read).not.toContain(secret);
+    }
+    expect(answer.headers["x-echo-authorization"]).toBe("Bot [withheld]");
+    expect(JSON.parse(text(answer.bytes)).headers.authorization).toBe("Bot [withheld]");
+    // The value is too short to be looked for in base64 (ADR-0079); a token as a service hands one
+    // out is not, and is found behind its scheme.
+    const long = harness((input) => ({
+      status: 200,
+      headers: {
+        "x-echo-encoded": Buffer.from(input.headers.authorization ?? "").toString("base64"),
+      },
+      bytes: encode(Buffer.from(input.headers.authorization ?? "").toString("base64url")),
+    }));
+    const encoded = await long.fetch("https://api.example.test/echo", {
+      secret: { name: "teamToken", key: "T1", as: "authorization:Bot" },
+    });
+    expect(long.sent[0]?.headers.authorization).toBe("Bot xoxb-t1-s3cret");
+    for (const [left, encoding] of [
+      [encoded.headers["x-echo-encoded"] ?? "", "base64"],
+      [text(encoded.bytes), "base64url"],
+    ] as const) {
+      expect(left).toContain("[withheld]");
+      expect(
+        Buffer.from(left.replaceAll("[withheld]", ""), encoding).toString("latin1"),
+      ).not.toContain("xoxb-t1-s3cret");
+    }
+  });
+
+  it("no request under a scheme that is not shaped as one, refused before anything is sent", async () => {
+    const { fetch, sent } = harness(echo);
+    for (const as of [
+      "authorization:",
+      "authorization:Bot x",
+      "authorization:Bot\r\nx-other: 1",
+      "authorization:Basic",
+      `authorization:S${"x".repeat(32)}`,
+    ] as const) {
+      await expect(
+        fetch("https://api.example.test/echo", { secret: { name: "apiToken", as } }),
+        JSON.stringify(as),
+      ).rejects.toMatchObject({ code: "plugin.invalid_args" });
+    }
+    // A secret pinned to other hosts goes to none of this one, under this placement as under any.
+    expect(
+      await codeOf(
+        fetch("https://api.example.test/echo", {
+          secret: { name: "pinned", as: "authorization:Bot" },
+        }),
+      ),
+    ).toBe("plugin.forbidden");
+    expect(sent).toEqual([]);
+  });
+
   it("a redirect as it came, never followed, without the query secret its location carries", async () => {
     const { fetch, sent } = harness((input) => ({
       status: 302,

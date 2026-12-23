@@ -589,11 +589,18 @@ export interface PluginSql extends PluginSqlClient {
 
 /**
  * Where the console puts a secret into an outbound request: a header, as `Authorization: Bearer`,
- * a query parameter, as basic authentication (`user:password`), or a field of a JSON or a form
+ * the `authorization` header under a scheme the plugin names (`authorization:Bot`, ADR-0328: a
+ * letter, then letters, digits or `-`, 32 at the most, written as spelled; never `Basic`), a
+ * query parameter, as basic authentication (`user:password`), or a field of a JSON or a form
  * body.
  */
 export type SecretPlacement =
-  `header:${string}` | "bearer" | `query:${string}` | "basic" | `body:${string}`;
+  | `header:${string}`
+  | "bearer"
+  | `authorization:${string}`
+  | `query:${string}`
+  | "basic"
+  | `body:${string}`;
 
 /** One secret setting and where it goes; for a keyed one (ADR-0111), the key whose value goes. */
 export interface SecretUse {
