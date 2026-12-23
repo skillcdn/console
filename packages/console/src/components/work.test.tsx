@@ -25,146 +25,84 @@ const drawWorkList = drawer(WorkList, {
 });
 
 describe("a person's work", () => {
-  it("groups what is on the plate by when it is due, names the project, and lists the decisions waiting", () => {
-    const work: WorkListProps["work"] = {
-      ...EMPTY_PLATE,
-      tasks: [
-        {
-          project: {
-            key: "web",
-            name: "The web app",
-            color: null,
-            symbol: null,
-            glyph: null,
-            icon: null,
-          },
-          task: aTask({ dueOn: "2026-10-09", title: "Late" }),
-        },
-        {
-          project: {
-            key: "web",
-            name: "The web app",
-            color: null,
-            symbol: null,
-            glyph: null,
-            icon: null,
-          },
-          task: aTask({ id: idOf(11), dueOn: "2026-10-14", title: "Soon" }),
-        },
-        {
-          project: {
-            key: "docs",
-            name: "The docs",
-            color: "green",
-            symbol: "D",
-            glyph: null,
-            icon: null,
-          },
-          task: aTask({ id: idOf(12), dueOn: "2026-11-30", title: "Far" }),
-        },
-        {
-          project: {
-            key: "docs",
-            name: "The docs",
-            color: "green",
-            symbol: "D",
-            glyph: null,
-            icon: null,
-          },
-          task: aTask({ id: idOf(13), dueOn: null, title: "Someday" }),
-        },
-        {
-          project: {
-            key: "docs",
-            name: "The docs",
-            color: "green",
-            symbol: "D",
-            glyph: null,
-            icon: null,
-          },
-          task: aTask({ id: idOf(14), number: 9, dueOn: TODAY, title: "On the day" }),
-        },
-      ],
-      closed: [
-        {
-          project: {
-            key: "docs",
-            name: "The docs",
-            color: "green",
-            symbol: "D",
-            glyph: null,
-            icon: null,
-          },
-          task: aTask({
-            id: idOf(15),
-            number: 10,
-            dueOn: TODAY,
-            title: "Done today",
-            state: "done",
-          }),
-        },
-      ],
-      decisions: [
-        {
-          project: {
-            key: "web",
-            name: "The web app",
-            color: null,
-            symbol: null,
-            glyph: null,
-            icon: null,
-          },
-          decision: aDecision(),
-        },
-      ],
-    };
-    const html = drawWorkList({
-      work,
+  describe("what is on the plate", () => {
+    const web = aProjectRef();
+    const docs = aProjectRef({ key: "docs", name: "The docs", color: "green", symbol: "D" });
+    const tasks = [
+      { project: web, task: aTask({ dueOn: "2026-10-09", title: "Late" }) },
+      { project: web, task: aTask({ id: idOf(11), dueOn: "2026-10-14", title: "Soon" }) },
+      { project: docs, task: aTask({ id: idOf(12), dueOn: "2026-11-30", title: "Far" }) },
+      { project: docs, task: aTask({ id: idOf(13), title: "Someday" }) },
+      {
+        project: docs,
+        task: aTask({ id: idOf(14), number: 9, dueOn: TODAY, title: "On the day" }),
+      },
+    ];
+    const done = aTask({
+      id: idOf(15),
+      number: 10,
+      dueOn: TODAY,
+      title: "Done today",
+      state: "done",
+    });
+    const closed = [{ project: docs, task: done }];
+    const plate = drawWorkList({
+      work: { ...EMPTY_PLATE, tasks, closed, decisions: [{ project: web, decision: aDecision() }] },
       decisionHref: (key, id) => `/projects/${key}/decisions/${id}`,
     });
-    for (const section of ["Overdue", "Due this week", "Later", "No day set"]) {
-      expect(html).toContain(`aria-label="${section}"`);
-    }
-    expect(html).toContain("The docs");
-    expect(html).toContain("sc-mark-sm sc-category-green");
-    expect(html).toContain('href="/projects/docs/tasks/7"');
-    expect(html).toContain(`href="/projects/web/decisions/${aDecision().id}"`);
-    expect(html).toContain("Which one?");
-    // The week at the top: today's, with the project's mark before the task on its day.
-    const first = weekOf(TODAY, firstDayOfWeek(deviceLanguage("en")))[0] ?? "";
-    expect(html).toContain('aria-label="The week"');
-    expect(html).toContain("sc-calendar-cell-today");
-    expect(html).toContain(`href="/work?week=${addDays(first, -7)}"`);
-    expect(html).toContain(`href="/work?week=${addDays(first, 7)}"`);
-    expect(html).toMatch(
-      /class="sc-calendar-task[^"]*"[^>]*><span class="sc-mark sc-mark-sm sc-category-green"[^>]*>D<\/span><span class="sc-calendar-task-title">On the day/,
-    );
-    // What was done is on the week, struck through as a project's calendar shows it, and in no list.
-    expect(html).toMatch(
-      /class="sc-calendar-task[^"]*sc-calendar-over[^"]*"[^>]*>[\s\S]{0,400}?Done today/,
-    );
-    expect(html.split("Done today").length - 1).toBe(1);
-    expect(html).toContain('href="/projects/docs/tasks/10"');
-    const quiet = drawWorkList({ work: { ...EMPTY_PLATE, decisions: [] }, taskHref: () => "#" });
-    expect(quiet).toContain("No decision waits for your answer.");
-    expect(quiet).toContain("Nothing is planned this week.");
-    expect(quiet).not.toContain('aria-label="Overdue"');
-    // Nothing open, but something closed this week: the week shows it, and the lists stay away.
-    const onlyClosed = drawWorkList({
-      work: { ...EMPTY_PLATE, closed: work.closed, decisions: [] },
+
+    it("groups what is on the plate by when it is due, names the project, and lists the decisions waiting", () => {
+      for (const section of ["Overdue", "Due this week", "Later", "No day set"]) {
+        expect(plate).toContain(`aria-label="${section}"`);
+      }
+      expect(plate).toContain("The docs");
+      expect(plate).toContain("sc-mark-sm sc-category-green");
+      expect(plate).toContain('href="/projects/docs/tasks/7"');
+      expect(plate).toContain(`href="/projects/web/decisions/${aDecision().id}"`);
+      expect(plate).toContain("Which one?");
     });
-    expect(onlyClosed).toContain("Done today");
-    expect(onlyClosed).not.toContain("Nothing is planned this week.");
-    expect(onlyClosed).not.toContain('aria-label="Due this week"');
-    // Another person's plate carries no decisions, and says nothing of them.
-    const theirs = drawWorkList({
-      work: { ...EMPTY_PLATE, tasks: work.tasks },
-      weekHref: (day) => `/people/x/work?week=${day}`,
+
+    it("has the week at the top, today's, with the project's mark before the task on its day", () => {
+      const first = weekOf(TODAY, firstDayOfWeek(deviceLanguage("en")))[0] ?? "";
+      expect(plate).toContain('aria-label="The week"');
+      expect(plate).toContain("sc-calendar-cell-today");
+      expect(plate).toContain(`href="/work?week=${addDays(first, -7)}"`);
+      expect(plate).toContain(`href="/work?week=${addDays(first, 7)}"`);
+      expect(plate).toMatch(
+        /class="sc-calendar-task[^"]*"[^>]*><span class="sc-mark sc-mark-sm sc-category-green"[^>]*>D<\/span><span class="sc-calendar-task-title">On the day/,
+      );
     });
-    expect(theirs).toContain('aria-label="Overdue"');
-    expect(theirs).not.toContain('aria-label="Decisions waiting for you"');
-    expect(theirs).not.toContain("No decision waits for your answer.");
-    expect(quiet).toContain('aria-label="Decisions waiting for you"');
+
+    it("shows what was done on the week, struck through as a project's calendar does, and in no list", () => {
+      expect(plate).toMatch(
+        /class="sc-calendar-task[^"]*sc-calendar-over[^"]*"[^>]*>[\s\S]{0,400}?Done today/,
+      );
+      expect(count(plate, "Done today")).toBe(1);
+      expect(plate).toContain('href="/projects/docs/tasks/10"');
+      // Nothing open, but something closed this week: the week shows it, and the lists stay away.
+      const onlyClosed = drawWorkList({ work: { ...EMPTY_PLATE, closed, decisions: [] } });
+      expect(onlyClosed).toContain("Done today");
+      expect(onlyClosed).not.toContain("Nothing is planned this week.");
+      expect(onlyClosed).not.toContain('aria-label="Due this week"');
+    });
+
+    it("says that nothing is planned and that no decision waits, on an empty one", () => {
+      const quiet = drawWorkList({ work: { ...EMPTY_PLATE, decisions: [] }, taskHref: () => "#" });
+      expect(quiet).toContain('aria-label="Decisions waiting for you"');
+      expect(quiet).toContain("No decision waits for your answer.");
+      expect(quiet).toContain("Nothing is planned this week.");
+      expect(quiet).not.toContain('aria-label="Overdue"');
+    });
+
+    it("carries no decisions where it is another person's, and says nothing of them", () => {
+      const theirs = drawWorkList({
+        work: { ...EMPTY_PLATE, tasks },
+        weekHref: (day) => `/people/x/work?week=${day}`,
+      });
+      expect(theirs).toContain('aria-label="Overdue"');
+      expect(theirs).not.toContain('aria-label="Decisions waiting for you"');
+      expect(theirs).not.toContain("No decision waits for your answer.");
+    });
   });
 
   it("shows one week on its own, the weeks around a step away, in the person's language", () => {
@@ -302,14 +240,12 @@ describe("a task with no day of its plan (ADR-0159)", () => {
 describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", () => {
   it("lists what is up for the member's verdict on their plate, between the tasks and the decisions", () => {
     const web = aProjectRef();
-    const docs = {
+    const docs = aProjectRef({
       key: "docs",
       name: "The docs",
       color: "green" as const,
       symbol: "D",
-      glyph: null,
-      icon: null,
-    };
+    });
     const mine = { project: web, task: aTask({ dueOn: TODAY, title: "Mine to do" }) };
     const judged = {
       project: docs,
@@ -357,21 +293,26 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
   });
   const web = aProjectRef();
 
+  const plate = (
+    work: Partial<WorkListProps["work"]>,
+    over: { theirs?: boolean; week?: string } = {},
+  ) =>
+    drawWorkList({
+      work: { ...EMPTY_PLATE, ...work },
+      decisionHref: (key, id) => `/projects/${key}/decisions/${id}`,
+      ...over,
+    });
+  const mine = { project: web, task: aTask({ dueOn: TODAY, title: "Mine to do" }) };
+  const reviews = [{ project: web, task: waiting }];
+  const plateful = {
+    tasks: [mine],
+    reviews,
+    reviewing: [{ project: web, task: named }],
+    decisions: [],
+  };
+  const INKED = 'class="sc-calendar-task sc-calendar-review sc-calendar-in-review"';
+
   it("shows on a member's week what they review, marked, beside what they work on", () => {
-    const plate = (work: Partial<WorkListProps["work"]>, theirs?: boolean, week?: string) =>
-      drawWorkList({
-        work: { ...EMPTY_PLATE, ...work },
-        week,
-        decisionHref: (key, id) => `/projects/${key}/decisions/${id}`,
-        theirs,
-      });
-    const mine = { project: web, task: aTask({ dueOn: TODAY, title: "Mine to do" }) };
-    const plateful = {
-      tasks: [mine],
-      reviews: [{ project: web, task: waiting }],
-      reviewing: [{ project: web, task: named }],
-      decisions: [],
-    };
     const html = plate(plateful);
     // Both are on the week on their day, each marked; the member's own work is not. The week
     // says under it what the mark means, as a month does.
@@ -379,9 +320,7 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     expect(html).toMatch(/class="sc-calendar-legend" aria-label="Legend">[\s\S]*?<dd>As reviewer</);
     // The one up for review now is the member's to judge: its stamp is inked, and the legend
     // says so in a line of its own (ADR-0276).
-    expect(count(html, 'class="sc-calendar-task sc-calendar-review sc-calendar-in-review"')).toBe(
-      1,
-    );
+    expect(count(html, INKED)).toBe(1);
     expect(html).toMatch(/<dd>As reviewer<\/dd>[\s\S]*?<dd>To review now<\/dd>/);
     // Two on the days, and the legend's two: the stamp and the stamp inked.
     expect(count(html, "sc-calendar-stamp")).toBe(4);
@@ -390,30 +329,32 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     // What waits now is listed too; what is reviewed later is the week's alone.
     expect(html).toMatch(/aria-label="Up for your review">[\s\S]*?Waiting/);
     expect(count(html, "Named")).toBe(1);
-    // A week that holds nothing marked says nothing of the mark: the legend is of what is shown.
-    const another = plate(plateful, undefined, "2027-03-03");
-    expect(another).not.toContain("sc-calendar-review");
-    expect(another).not.toContain("sc-calendar-legend");
     // Every row there is the member's to judge, and names who works on it alone.
     expect(html).not.toContain("sc-workers-judge");
-    // A task the member works on and judges is on the week once: while its verdict is theirs, as
-    // that verdict, its stamp inked, and not open as work off their hands (ADR-0276).
-    const both = plate({
-      tasks: [{ project: web, task: waiting }],
-      reviews: [{ project: web, task: waiting }],
-    });
-    expect(count(both, 'class="sc-calendar-task sc-calendar-review sc-calendar-in-review"')).toBe(
-      1,
-    );
+  });
+
+  it("says nothing of the mark on a week that holds nothing marked", () => {
+    const another = plate(plateful, { week: "2027-03-03" });
+    expect(another).not.toContain("sc-calendar-review");
+    expect(another).not.toContain("sc-calendar-legend");
+  });
+
+  it("shows once a task the member works on and judges, as the verdict that is theirs (ADR-0276)", () => {
+    // Its stamp is inked, and it is not open as work off their hands.
+    const both = plate({ tasks: reviews, reviews });
+    expect(count(both, INKED)).toBe(1);
     expect(both).toContain('aria-label="To review now"');
     expect(both).not.toContain("<dd>In review</dd>");
-    // Its stamp is inked and no stamp is drawn plain: the legend says the one it draws.
+    // No stamp is drawn plain: the legend says the one it draws.
     expect(both).toContain("<dd>To review now</dd>");
     expect(both).not.toContain("<dd>As reviewer</dd>");
     expect(count(both, '<span class="sc-calendar-task-title">Waiting<')).toBe(1);
-    // Handed to its review and judged by someone else, it is off their hands: its project's mark
-    // is open, says so unseen, and the legend draws an open mark, as the week does (ADR-0282).
-    const handed = plate({ tasks: [{ project: web, task: waiting }] });
+  });
+
+  it("draws open what is handed to a review someone else judges, until it is judged (ADR-0282)", () => {
+    // It is off their hands: its project's mark is open, says so unseen, and the legend draws an
+    // open mark, as the week does.
+    const handed = plate({ tasks: reviews });
     expect(handed).toMatch(
       /class="sc-calendar-task sc-calendar-in-review"[^>]*><span class="sc-mark[^"]*"[\s\S]*?<\/span><span class="sc-visually-hidden">In review <\/span>/,
     );
@@ -425,8 +366,10 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     const judged = plate({ tasks: [{ project: web, task: { ...waiting, state: "in_progress" } }] });
     expect(judged).not.toContain("sc-calendar-stamp");
     expect(judged).not.toContain("sc-calendar-legend");
-    // On another member's plate, for whoever oversees them, the list is headed as theirs.
-    const theirs = plate({ tasks: [], reviews: [{ project: web, task: waiting }] }, true);
+  });
+
+  it("heads the list as theirs on another member's plate, for whoever oversees them", () => {
+    const theirs = plate({ tasks: [], reviews }, { theirs: true });
     expect(theirs).toContain('aria-label="Up for their review"');
     expect(theirs).not.toContain("Up for your review");
     // The inked stamp's words read alike on their week and one's own (ADR-0282).

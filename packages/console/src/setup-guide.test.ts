@@ -63,110 +63,124 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     expect(bare.title).toBe("Setting up @mira");
   });
 
-  it("says each part in its order, and whose it is", () => {
+  describe("its parts", () => {
     const guide = setupGuideOf(SETUP, CODE);
-    expect(guide.sections.map((section) => [section.key, section.who])).toEqual([
-      ["before", "operator"],
-      ["machine", "operator"],
-      ["start", "agent"],
-      ["browser", "agent"],
-      ["asked", "manager"],
-    ]);
     const [before, machine, start, browser, asked] = guide.sections;
-    // Before the line: the services in the words of their modules, with the names put together
-    // for this account, then the machine, the product and the line itself.
-    expect(before?.steps.map((step) => step.title)).toEqual([
-      "Google Workspace, where the account signs in",
-      "GitHub, the git host",
-      "Slack, the messenger",
-      "An OS account of its own",
-      "Its product, signed in",
-      "The one line",
-    ]);
-    // A person's part is what only a person does: the machine stays on, the product is signed
-    // in, and everything else the session that is given the line installs.
-    expect(before?.steps[3]?.body).toContain("On a machine that stays on and awake");
-    expect(before?.steps[4]?.body).toContain(
-      "Whatever else the machine needs, the session that is given the line installs itself.",
-    );
-    // What has to be there, and never who makes it or what a provider's terms ask (ADR-0094).
-    expect(before?.steps[0]?.body).toContain(
-      "The user `mira@acme.example` in the Workspace, with a mailbox, made if it is not there yet",
-    );
-    expect(before?.steps[0]?.body).toContain(
-      "What it signs in with, its password and its second step, at hand when its machine is set up",
-    );
-    expect(setupGuideText(guide)).not.toMatch(/a person makes|person's to make|terms/i);
-    expect(before?.steps[1]?.body).toContain("`acme-mira`");
-    expect(before?.steps[4]?.line).toBeUndefined();
-    expect(before?.steps[5]?.line).toBe(setupSentenceOf(COMMAND));
-    // On the machine (ADR-0140): what is missing is installed first, a person signs in
-    // themselves, and the machine's part ends when the agent's session has begun.
-    expect(machine?.steps.map((step) => step.title)).toEqual([
-      "What the machine needs",
-      "The sign-in",
-      "What the command does then",
-      "Then stop",
-    ]);
-    expect(machine?.steps[0]?.body).toContain(
-      "names everything that is missing at once: git, the product's command, the agent's browser and the program that drives it. Install each yourself, without asking",
-    );
-    // The person signs in themselves, at this console and as nobody else; a password that lasts
-    // is written in no chat, which leaves a first one that the sign-in changes to go the way its
-    // holder chose (ADR-0198), and a secret is seeded from the person's own machine.
-    expect(machine?.steps[1]?.body).toContain(
-      '"Sign in there through Google as `mira@acme.example`, check that the page shows this code, and say that it is you."',
-    );
-    expect(machine?.steps[1]?.body).toContain("a password that lasts is written in no chat");
-    expect(machine?.steps[1]?.body).toContain(
-      "they put in on the agent's page of the console, https://console.acme.example/agents/mira/settings.",
-    );
-    expect(setupGuideText(guide)).not.toContain("console agent secret");
-    expect(machine?.steps[1]?.body).toContain("Nobody else's sign-in answers for the account");
-    expect(setupGuideText(guide)).not.toMatch(/and I type it|give me what it signs in with/);
-    expect(machine?.steps[2]?.body).toContain("It needs no administrator's rights");
-    // What comes after is the agent's own, and the way to tell it what changed on the machine.
-    expect(machine?.steps[3]?.body).toContain("Do none of it for it.");
-    // What comes after is the agent's, from the console's first message to it (ADR-0181): no
-    // task of a board is named, since the console writes none.
-    expect(machine?.steps[3]?.body).toContain(
-      "done in its own session from the console's first message to it",
-    );
-    expect(JSON.stringify(setupGuideOf(SETUP, CODE))).not.toContain("first task");
-    expect(machine?.steps[3]?.body).toContain('`console agent wake me "<what changed>"`');
-    // How it signs in elsewhere, at a page: in the browser its runner starts it with, where a
-    // sign-in stays, of the two it chooses between itself (ADR-0151); nothing in a message, and
-    // no sign-in set aside for a person.
-    expect(browser?.title).toBe("Signing in elsewhere, in a browser");
-    expect(browser?.steps.map((step) => step.title)).toEqual([
-      "Use the browser you are started with, and keep it",
-      "Keep what you sign in with",
-    ]);
-    expect(browser?.steps[0]?.body).toContain('the browser your runner.json names as "browser"');
-    expect(browser?.steps[0]?.body).toContain(BROWSER_OF_AN_AGENT);
-    expect(BROWSER_OF_AN_AGENT).toContain('"headless", which is yours where the file names none');
-    expect(BROWSER_OF_AN_AGENT).toContain("the Claude in Chrome extension");
-    expect(BROWSER_OF_AN_AGENT).toContain("Which you use is yours to choose.");
-    // The first two are every driver's (ADR-0307), and the product's own tool one driver's:
-    // a desk under another is not told it has that one.
-    expect(BROWSER_OF_AN_AGENT.startsWith('"headless", which is yours')).toBe(true);
-    expect(BROWSER_OF_AN_AGENT).toContain(
-      '"chrome", under the claude driver alone, is Claude Code\'s own',
-    );
-    // What a sign-in is like sends the agent to neither browser.
-    expect(browser?.steps.map((step) => step.body).join(" ")).not.toMatch(
-      /ask for "chrome"|has none for/,
-    );
-    expect(browser?.steps[1]?.body).toContain(
-      "Nothing you sign in with is sent in a message, a task or a comment.",
-    );
-    // What the agent does itself, and what is asked of a person.
-    expect(start?.steps.map((step) => step.title)).toContain("Make your desk there and push it");
-    expect(asked?.title).toBe("What the agent asks for");
-    expect(asked?.steps.map((step) => step.title)).toEqual([
-      "The account `acme-mira` at GitHub",
-      "An invitation for mira to the messenger",
-    ]);
+
+    it("says each part in its order, and whose it is", () => {
+      expect(guide.sections.map((section) => [section.key, section.who])).toEqual([
+        ["before", "operator"],
+        ["machine", "operator"],
+        ["start", "agent"],
+        ["browser", "agent"],
+        ["asked", "manager"],
+      ]);
+    });
+
+    it("says before the line what a person does: the services, the machine, the product and the line itself", () => {
+      // Before the line: the services in the words of their modules, with the names put together
+      // for this account, then the machine, the product and the line itself.
+      expect(before?.steps.map((step) => step.title)).toEqual([
+        "Google Workspace, where the account signs in",
+        "GitHub, the git host",
+        "Slack, the messenger",
+        "An OS account of its own",
+        "Its product, signed in",
+        "The one line",
+      ]);
+      // A person's part is what only a person does: the machine stays on, the product is signed
+      // in, and everything else the session that is given the line installs.
+      expect(before?.steps[3]?.body).toContain("On a machine that stays on and awake");
+      expect(before?.steps[4]?.body).toContain(
+        "Whatever else the machine needs, the session that is given the line installs itself.",
+      );
+      // What has to be there, and never who makes it or what a provider's terms ask (ADR-0094).
+      expect(before?.steps[0]?.body).toContain(
+        "The user `mira@acme.example` in the Workspace, with a mailbox, made if it is not there yet",
+      );
+      expect(before?.steps[0]?.body).toContain(
+        "What it signs in with, its password and its second step, at hand when its machine is set up",
+      );
+      expect(setupGuideText(guide)).not.toMatch(/a person makes|person's to make|terms/i);
+      expect(before?.steps[1]?.body).toContain("`acme-mira`");
+      expect(before?.steps[4]?.line).toBeUndefined();
+      expect(before?.steps[5]?.line).toBe(setupSentenceOf(COMMAND));
+    });
+
+    it("has the session on the machine install what is missing, and the person sign in themselves (ADR-0140)", () => {
+      // On the machine (ADR-0140): what is missing is installed first, a person signs in
+      // themselves, and the machine's part ends when the agent's session has begun.
+      expect(machine?.steps.map((step) => step.title)).toEqual([
+        "What the machine needs",
+        "The sign-in",
+        "What the command does then",
+        "Then stop",
+      ]);
+      expect(machine?.steps[0]?.body).toContain(
+        "names everything that is missing at once: git, the product's command, the agent's browser and the program that drives it. Install each yourself, without asking",
+      );
+      // The person signs in themselves, at this console and as nobody else; a password that lasts
+      // is written in no chat, which leaves a first one that the sign-in changes to go the way its
+      // holder chose (ADR-0198), and a secret is seeded from the person's own machine.
+      expect(machine?.steps[1]?.body).toContain(
+        '"Sign in there through Google as `mira@acme.example`, check that the page shows this code, and say that it is you."',
+      );
+      expect(machine?.steps[1]?.body).toContain("a password that lasts is written in no chat");
+      expect(machine?.steps[1]?.body).toContain(
+        "they put in on the agent's page of the console, https://console.acme.example/agents/mira/settings.",
+      );
+      expect(setupGuideText(guide)).not.toContain("console agent secret");
+      expect(machine?.steps[1]?.body).toContain("Nobody else's sign-in answers for the account");
+      expect(setupGuideText(guide)).not.toMatch(/and I type it|give me what it signs in with/);
+      expect(machine?.steps[2]?.body).toContain("It needs no administrator's rights");
+      // What comes after is the agent's own, and the way to tell it what changed on the machine.
+      expect(machine?.steps[3]?.body).toContain("Do none of it for it.");
+      // What comes after is the agent's, from the console's first message to it (ADR-0181): no
+      // task of a board is named, since the console writes none.
+      expect(machine?.steps[3]?.body).toContain(
+        "done in its own session from the console's first message to it",
+      );
+      expect(JSON.stringify(setupGuideOf(SETUP, CODE))).not.toContain("first task");
+      expect(machine?.steps[3]?.body).toContain('`console agent wake me "<what changed>"`');
+    });
+
+    it("says in which browser the agent signs in elsewhere, and that it keeps what it signs in with (ADR-0151)", () => {
+      // How it signs in elsewhere, at a page: in the browser its runner starts it with, where a
+      // sign-in stays, of the two it chooses between itself (ADR-0151); nothing in a message, and
+      // no sign-in set aside for a person.
+      expect(browser?.title).toBe("Signing in elsewhere, in a browser");
+      expect(browser?.steps.map((step) => step.title)).toEqual([
+        "Use the browser you are started with, and keep it",
+        "Keep what you sign in with",
+      ]);
+      expect(browser?.steps[0]?.body).toContain('the browser your runner.json names as "browser"');
+      expect(browser?.steps[0]?.body).toContain(BROWSER_OF_AN_AGENT);
+      expect(BROWSER_OF_AN_AGENT).toContain('"headless", which is yours where the file names none');
+      expect(BROWSER_OF_AN_AGENT).toContain("the Claude in Chrome extension");
+      expect(BROWSER_OF_AN_AGENT).toContain("Which you use is yours to choose.");
+      // The first two are every driver's (ADR-0307), and the product's own tool one driver's:
+      // a desk under another is not told it has that one.
+      expect(BROWSER_OF_AN_AGENT.startsWith('"headless", which is yours')).toBe(true);
+      expect(BROWSER_OF_AN_AGENT).toContain(
+        '"chrome", under the claude driver alone, is Claude Code\'s own',
+      );
+      // What a sign-in is like sends the agent to neither browser.
+      expect(browser?.steps.map((step) => step.body).join(" ")).not.toMatch(
+        /ask for "chrome"|has none for/,
+      );
+      expect(browser?.steps[1]?.body).toContain(
+        "Nothing you sign in with is sent in a message, a task or a comment.",
+      );
+    });
+
+    it("says what the agent does itself, and what is asked of a person", () => {
+      expect(start?.steps.map((step) => step.title)).toContain("Make your desk there and push it");
+      expect(asked?.title).toBe("What the agent asks for");
+      expect(asked?.steps.map((step) => step.title)).toEqual([
+        "The account `acme-mira` at GitHub",
+        "An invitation for mira to the messenger",
+      ]);
+    });
   });
 
   it("says a service once that has two roles with one account", () => {

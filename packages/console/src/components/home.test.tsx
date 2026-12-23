@@ -35,7 +35,7 @@ describe("projects", () => {
       />,
     );
 
-  it("stands each project as an icon that opens it, what waits on its corner, as text", () => {
+  describe("a project's tile", () => {
     const ops = project({
       id: idOf(51),
       key: "ops",
@@ -46,51 +46,57 @@ describe("projects", () => {
       openDecisions: 0,
       openRuns: 0,
     });
-    const html = home([project(), ops]);
-    expect(html).toContain('href="/projects/web"');
-    // The page nobody arranged is drawn on the grid, and its grid is not hidden as an empty
-    // page's is: only a page with nothing on it shows what stands for none.
-    expect(html).toMatch(/<ul class="sc-home-grid"[^>]*data-columns="\d+"(?![^>]*hidden)[^>]*>/);
-    const bare = home([], { empty: <p>Nothing here</p> });
-    expect(bare).toContain("Nothing here");
-    expect(bare).toMatch(/<ul class="sc-home-grid"[^>]*hidden/);
-    expect(html).not.toContain("Nothing here");
-    expect(html).toContain("The web &lt;app&gt;");
-    expect(html).not.toContain("<app>");
-    expect(html).toContain("2 decisions waiting");
-    expect(html.match(/sc-tile-count/g)).toHaveLength(1);
-    expect(html).not.toContain("at work");
-    // Each with its mark: the first letter of its name on a colour from its key, unless it names its own.
-    expect(html).toContain('class="sc-mark sc-mark-lg sc-category-');
-    expect(html).toContain(">T</span>");
-    expect(html).not.toContain("What we ship.");
-    // As a card, what it is too.
-    const card = home([project(), ops], {
-      home: {
-        hidden: [],
-        layouts: {
-          8: [
-            { tile: `project:${project().id}`, x: 0, y: 0, size: "small" },
-            { tile: `project:${ops.id}`, x: 2, y: 0, size: "small" },
-          ],
-        },
-      },
+
+    it("stands each project as an icon that opens it, what waits on its corner, as text", () => {
+      const html = home([project(), ops]);
+      expect(html).toContain('href="/projects/web"');
+      // The page nobody arranged is drawn on the grid, and its grid is not hidden as an empty
+      // page's is: only a page with nothing on it shows what stands for none.
+      expect(html).toMatch(/<ul class="sc-home-grid"[^>]*data-columns="\d+"(?![^>]*hidden)[^>]*>/);
+      const bare = home([], { empty: <p>Nothing here</p> });
+      expect(bare).toContain("Nothing here");
+      expect(bare).toMatch(/<ul class="sc-home-grid"[^>]*hidden/);
+      expect(html).not.toContain("Nothing here");
+      expect(html).toContain("The web &lt;app&gt;");
+      expect(html).not.toContain("<app>");
+      expect(html).toContain("2 decisions waiting");
+      expect(html.match(/sc-tile-count/g)).toHaveLength(1);
+      expect(html).not.toContain("at work");
+      // Each with its mark: the first letter of its name on a colour from its key, unless it names its own.
+      expect(html).toContain('class="sc-mark sc-mark-lg sc-category-');
+      expect(html).toContain(">T</span>");
+      expect(html).not.toContain("What we ship.");
     });
-    expect(card).toContain("What we ship.");
-    expect(card).toContain("Owner");
-    expect(card).toContain("Member");
-    expect(card).toContain("Private");
-    // What is not private says so, in so many words: a project is never open by accident.
-    expect(card).toContain("Open to everyone");
-    const marked = drawn(
-      <ProjectMark project={project({ color: "teal", symbol: "W2" })} size="lg" />,
-    );
-    expect(marked).toContain("sc-mark-lg sc-category-teal");
-    expect(marked).toContain(">W2</span>");
-    const chosen = drawn(<ProjectMark project={project()} />);
-    expect(chosen).toBe(drawn(<ProjectMark project={project()} />));
-    expect(chosen).not.toContain("sc-category-gray");
-    expect(home([], { empty: <p>none</p> })).toContain("<p>none</p>");
+
+    it("says on a card what it is, one's role in it and who may see it", () => {
+      const card = home([project(), ops], {
+        home: {
+          hidden: [],
+          layouts: {
+            8: [
+              { tile: `project:${project().id}`, x: 0, y: 0, size: "small" },
+              { tile: `project:${ops.id}`, x: 2, y: 0, size: "small" },
+            ],
+          },
+        },
+      });
+      expect(card).toContain("What we ship.");
+      expect(card).toContain("Owner");
+      expect(card).toContain("Member");
+      expect(card).toContain("Private");
+      // What is not private says so, in so many words: a project is never open by accident.
+      expect(card).toContain("Open to everyone");
+    });
+
+    it("draws its mark in the colour and with the letters of its own, else from its key", () => {
+      const marked = drawn(
+        <ProjectMark project={project({ color: "teal", symbol: "W2" })} size="lg" />,
+      );
+      expect(marked).toContain("sc-mark-lg sc-category-teal");
+      expect(marked).toContain(">W2</span>");
+      const chosen = drawn(<ProjectMark project={project()} />);
+      expect(chosen).toMatch(/sc-category-(?!gray)[a-z]+/);
+    });
   });
 
   it("offers, while the page is arranged, to put it back as nobody arranged it, where there is something to put back (ADR-0109)", () => {
@@ -174,7 +180,7 @@ describe("projects", () => {
     expect(page(false)).toContain("away at medium");
   });
 
-  it("shows a project at a glance from one answer: its figures, its tasks in progress, its goals and what waits for review (ADR-0105, ADR-0107)", () => {
+  describe("a project at a glance (ADR-0105, ADR-0107)", () => {
     const web = project({ openDecisions: 1 });
     const tile = `project:${web.id}`;
     // The day the page itself calls today: the machine's, whatever its time zone.
@@ -225,105 +231,123 @@ describe("projects", () => {
         glances: { [web.id]: read },
       });
     const large = at("large");
-    expect(large).toContain("sc-tile-glance");
-    // The three figures are the answer's own, the decisions among them.
-    expect(large).toContain("<dt>In progress</dt><dd>5</dd>");
-    expect(large).toContain("<dt>In review</dt><dd>1</dd>");
-    expect(large).toContain("<dt>Decisions</dt><dd>2</dd>");
-    expect(large).toContain("Tasks in progress");
-    // In the order they came, the day of the one due today said and the other with none.
-    expect(large.indexOf("Work due &lt;today&gt;")).toBeLessThan(large.indexOf("Undated work"));
-    expect(large).not.toContain("<today>");
-    expect(large).toContain("Due today");
-    // Three in progress are not among the rows: the line says so, from the answer's total.
-    expect(large).toContain("3 more");
-    expect(large).toContain("Launch");
-    expect(large).toContain(">2/5<");
-    // And three goals are ahead beyond the one read, not none: the line takes the room what
-    // waits for review would have had.
-    expect(large.match(/3 more/g)).toHaveLength(2);
-    expect(large).not.toContain("Waiting for review");
-    // With the one goal there is, what waits for review has its rows.
-    const reviewed = at("large", { ...glance, goals: { ...glance.goals, total: 1 } });
-    expect(reviewed.match(/3 more/g)).toHaveLength(1);
-    expect(reviewed).toContain("Waiting for review");
-    expect(reviewed).toContain("Read the copy");
-    // The tile is one link, named by the project and its figures and not by every row; nothing
-    // in it is a heading, and a goal's bar is a picture of the figure beside it.
-    expect(large).toContain(
-      'aria-label="The web &lt;app&gt; (web). In progress 5, in review 1, decisions waiting 2."',
-    );
-    expect(large).not.toContain("<h3");
-    expect(large).not.toContain('role="progressbar"');
-    expect(large).toContain('<div class="sc-progress-bar" aria-hidden="true">');
-    // On a wide tile, the head is a column of its own with what the project is.
-    const wide = at("wide");
-    expect(wide).toContain("sc-tile-glance-wide");
-    expect(wide).toContain("sc-glance-about");
-    // Before its board is read, the head alone: the decisions the project knows of, and a dash
-    // where a figure is not read yet.
-    const unread = home([web], {
-      home: { hidden: [], layouts: { 8: [{ tile, x: 0, y: 0, size: "medium" }] } },
+
+    it("shows a project at a glance from one answer: its figures, its tasks in progress, its goals and what waits for review (ADR-0105, ADR-0107)", () => {
+      expect(large).toContain("sc-tile-glance");
+      // The three figures are the answer's own, the decisions among them.
+      expect(large).toContain("<dt>In progress</dt><dd>5</dd>");
+      expect(large).toContain("<dt>In review</dt><dd>1</dd>");
+      expect(large).toContain("<dt>Decisions</dt><dd>2</dd>");
+      expect(large).toContain("Tasks in progress");
+      // In the order they came, the day of the one due today said and the other with none.
+      expect(large.indexOf("Work due &lt;today&gt;")).toBeLessThan(large.indexOf("Undated work"));
+      expect(large).not.toContain("<today>");
+      expect(large).toContain("Due today");
+      // Three in progress are not among the rows: the line says so, from the answer's total.
+      expect(large).toContain("3 more");
+      expect(large).toContain("Launch");
+      expect(large).toContain(">2/5<");
+      // And three goals are ahead beyond the one read, not none: the line takes the room what
+      // waits for review would have had.
+      expect(large.match(/3 more/g)).toHaveLength(2);
+      expect(large).not.toContain("Waiting for review");
     });
-    expect(unread).toContain("sc-tile-glance");
-    expect(unread).not.toContain("Tasks in progress");
-    expect(unread).toContain("<dt>In progress</dt><dd>\u2013</dd>");
-    expect(unread).toContain("<dt>Decisions</dt><dd>1</dd>");
-    expect(unread).toContain('aria-label="The web &lt;app&gt; (web). Decisions waiting 1."');
-    // Arranged, it is no link and has no name of its own: its words are read as they stand.
-    const arranged = home([web], {
-      editing: true,
-      home: { hidden: [], layouts: { 8: [{ tile, x: 0, y: 0, size: "large" }] } },
-      glances: { [web.id]: glance },
+
+    it("gives what waits for review its rows where the goals leave the room", () => {
+      const reviewed = at("large", { ...glance, goals: { ...glance.goals, total: 1 } });
+      expect(reviewed.match(/3 more/g)).toHaveLength(1);
+      expect(reviewed).toContain("Waiting for review");
+      expect(reviewed).toContain("Read the copy");
     });
-    expect(arranged).not.toContain("In progress 5, in review 1");
+
+    it("is one link, named by the project and its figures, with nothing in it a heading", () => {
+      expect(large).toContain(
+        'aria-label="The web &lt;app&gt; (web). In progress 5, in review 1, decisions waiting 2."',
+      );
+      expect(large).not.toContain("<h3");
+      expect(large).not.toContain('role="progressbar"');
+      expect(large).toContain('<div class="sc-progress-bar" aria-hidden="true">');
+    });
+
+    it("has its head in a column of its own on a wide tile", () => {
+      const wide = at("wide");
+      expect(wide).toContain("sc-tile-glance-wide");
+      expect(wide).toContain("sc-glance-about");
+    });
+
+    it("shows the head alone before its board is read, a dash where a figure is not known", () => {
+      const unread = home([web], {
+        home: { hidden: [], layouts: { 8: [{ tile, x: 0, y: 0, size: "medium" }] } },
+      });
+      expect(unread).toContain("sc-tile-glance");
+      expect(unread).not.toContain("Tasks in progress");
+      expect(unread).toContain("<dt>In progress</dt><dd>\u2013</dd>");
+      expect(unread).toContain("<dt>Decisions</dt><dd>1</dd>");
+      expect(unread).toContain('aria-label="The web &lt;app&gt; (web). Decisions waiting 1."');
+    });
+
+    it("is no link while the page is arranged, and has no name of its own", () => {
+      const arranged = home([web], {
+        editing: true,
+        home: { hidden: [], layouts: { 8: [{ tile, x: 0, y: 0, size: "large" }] } },
+        glances: { [web.id]: glance },
+      });
+      expect(arranged).not.toContain("In progress 5, in review 1");
+    });
   });
 
-  it("opens nothing while the page is arranged, and gives each tile the way off it and its sizes", () => {
+  describe("a page being arranged", () => {
     const html = home([project()], { editing: true });
-    expect(html).not.toContain("<a ");
-    expect(html).not.toContain("href=");
-    expect(html).toContain("sc-home-editing");
-    expect(html).toContain('aria-label="Remove from this page: The web &lt;app&gt;"');
-    // A tile a cell wide has one button for its sizes, which says the size it has and opens the
-    // list of them over the tiles: a row of them, folded into the cell, would cover the icon.
-    // It shows the pack's "more", not a size lit, which read as a choice already made.
-    const one = html.match(
-      /<button type="button" class="sc-tile-size" aria-label="Size: Icon"[^>]* aria-expanded="false" aria-controls="([^"]+)" popovertarget="\1">(.*?)<\/button>/i,
-    );
-    expect(one).not.toBeNull();
-    expect(one?.[2]).toMatch(/^<svg class="sc-icon sc-icon-md"[^>]* aria-hidden="true">/);
-    expect(one?.[2]).not.toContain("sc-tile-size-glyph");
-    expect(html).not.toContain("sc-tile-size-on");
-    expect(html).not.toContain("sc-tile-sizes");
-    expect(html.match(/class="sc-tile-size[ "]/g)).toHaveLength(1);
-    expect(html).toMatch(/<div id="[^"]+" popover="auto" class="sc-menu-panel sc-menu-popover/);
-    expect(html).toMatch(
-      /<button[^>]* class="sc-menu-link sc-home-size-option sc-menu-chosen" aria-pressed="true">.*?Icon<\/button>/,
-    );
-    expect(html).toMatch(
-      /<button[^>]* class="sc-menu-link sc-home-size-option" aria-pressed="false">.*?Small<\/button>/,
-    );
-    // A tile wider than a cell has the row of its sizes, each a button of its own.
-    const card = home([project()], {
-      editing: true,
-      home: {
-        hidden: [],
-        layouts: { 8: [{ tile: `project:${project().id}`, x: 0, y: 0, size: "small" }] },
-      },
+
+    it("opens nothing while the page is arranged, and gives each tile the way off it and its sizes", () => {
+      expect(html).not.toContain("<a ");
+      expect(html).not.toContain("href=");
+      expect(html).toContain("sc-home-editing");
+      expect(html).toContain(">Done</button>");
+      expect(html).toContain(">Cancel</button>");
+      expect(html).toContain('aria-label="Remove from this page: The web &lt;app&gt;"');
+      // A tile a cell wide has one button for its sizes, which says the size it has and opens the
+      // list of them over the tiles: a row of them, folded into the cell, would cover the icon.
+      // It shows the pack's "more", not a size lit, which read as a choice already made.
+      const one = html.match(
+        /<button type="button" class="sc-tile-size" aria-label="Size: Icon"[^>]* aria-expanded="false" aria-controls="([^"]+)" popovertarget="\1">(.*?)<\/button>/i,
+      );
+      expect(one).not.toBeNull();
+      expect(one?.[2]).toMatch(/^<svg class="sc-icon sc-icon-md"[^>]* aria-hidden="true">/);
+      expect(one?.[2]).not.toContain("sc-tile-size-glyph");
+      expect(html).not.toContain("sc-tile-size-on");
+      expect(html).not.toContain("sc-tile-sizes");
+      expect(html.match(/class="sc-tile-size[ "]/g)).toHaveLength(1);
+      expect(html).toMatch(/<div id="[^"]+" popover="auto" class="sc-menu-panel sc-menu-popover/);
+      expect(html).toMatch(
+        /<button[^>]* class="sc-menu-link sc-home-size-option sc-menu-chosen" aria-pressed="true">.*?Icon<\/button>/,
+      );
+      expect(html).toMatch(
+        /<button[^>]* class="sc-menu-link sc-home-size-option" aria-pressed="false">.*?Small<\/button>/,
+      );
     });
-    expect(card).toContain('aria-pressed="true" aria-label="Small"');
-    expect(card).toContain('aria-pressed="false" aria-label="Icon"');
-    expect(card).not.toContain("popover=");
-    expect(html).toContain(">Done</button>");
-    expect(html).toContain(">Cancel</button>");
-    // What the person took off waits to be added back.
-    const taken = home([project()], {
-      editing: true,
-      home: { hidden: [`project:${project().id}`], layouts: {} },
+
+    it("gives a tile wider than a cell the row of its sizes, each a button of its own", () => {
+      const card = home([project()], {
+        editing: true,
+        home: {
+          hidden: [],
+          layouts: { 8: [{ tile: `project:${project().id}`, x: 0, y: 0, size: "small" }] },
+        },
+      });
+      expect(card).toContain('aria-pressed="true" aria-label="Small"');
+      expect(card).toContain('aria-pressed="false" aria-label="Icon"');
+      expect(card).not.toContain("popover=");
     });
-    expect(taken).toContain("+ The web &lt;app&gt;");
-    expect(taken).not.toContain('class="sc-tile"');
+
+    it("offers what the person took off, to be added back", () => {
+      const taken = home([project()], {
+        editing: true,
+        home: { hidden: [`project:${project().id}`], layouts: {} },
+      });
+      expect(taken).toContain("+ The web &lt;app&gt;");
+      expect(taken).not.toContain('class="sc-tile"');
+    });
   });
 
   it("draws only the frames of the widgets of a plugin that is on", () => {

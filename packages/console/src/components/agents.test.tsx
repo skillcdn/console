@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { RestAgent, RestPerson } from "../api.js";
 import { KOREAN } from "../i18n/index.js";
-import { drawn, drawnIn, nothing } from "../testing/drawing.js";
-import { ALICE, agentAccount, aStanding, BOB, idOf, person } from "../testing/fixtures.js";
+import { count, drawn, drawnIn, metersOf, nothing } from "../testing/drawing.js";
+import { ALICE, agentAccount, aRunner, aStanding, BOB, idOf, person } from "../testing/fixtures.js";
 import { AgentStateBadge, AgentUsage } from "./agent-page.js";
 import {
   AgentAccountForm,
@@ -33,177 +33,131 @@ describe("the agent accounts (ADR-0084)", () => {
     invited: true,
   });
 
-  it("lists each with who it is, how it stands, what it is doing now and whom it reports to", () => {
-    const seen = drawn(
-      <AgentAccountList
-        agents={[{ person: mira, manager: ALICE, supervised: false, ...UNHEARD }]}
-      />,
-    );
-    expect(seen).toContain("Mira");
-    expect(seen).toContain('<span class="sc-person-card-title">Release engineer</span>');
-    expect(seen).toContain('<span class="sc-person-card-note">@mira</span>');
-    // What is kept of the account, the login it signs in with among it, is said on its page.
-    expect(seen).not.toContain("mira@acme.example");
-    expect(seen).toContain(">Invited<");
-    expect(seen).toContain("<dt>Now</dt>");
-    expect(seen).toContain("Nobody has signed in with it yet.");
-    expect(seen).toMatch(/<dt>Manager<\/dt><dd><span class="sc-person"[^>]*>.*?Alice Example/);
-    // Whoever looks is not told that they are the manager of what reports to them.
-    expect(
-      drawn(
-        <AgentAccountList
-          agents={[{ person: mira, manager: ALICE, supervised: true, ...UNHEARD }]}
-          me={ALICE}
-        />,
-      ),
-    ).not.toContain("<dt>Manager</dt>");
-    // How it stands, why and since when, and what it runs, where its runner has said.
-    const running = drawn(
-      <AgentAccountList
-        agents={[
-          {
-            person: { ...mira, invited: undefined },
-            manager: ALICE,
-            supervised: true,
-            state: {
-              state: "stopped",
-              reason: "stop",
-              since: "2026-11-10T09:00:00.000Z",
-              reasonAt: null,
-              heardAt: "2026-11-10T09:00:30.000Z",
-              until: null,
-            },
-            runner: {
-              delivered: 3,
-              latest: 3,
-              session: null,
-              machine: { name: "studio-2", os: "Darwin 25.1.0", user: "mira" },
-              runner: "0.5.0",
-              product: { driver: "claude", name: "Claude Code", version: "2.1.321", tried: true },
-              offers: null,
-              running: { model: "opus", effort: null },
-              settings: { model: null, effort: null },
-            },
-          },
-        ]}
-        href={() => "/agents/mira"}
-      />,
-    );
-    expect(running).toContain(">Stopped<");
-    // The moment under the reason is said with the state's word: it is since when the account
-    // stands so, and never reads as when the reason was said. One the console keeps no moment
-    // for is shown with none.
-    expect(running).toContain(
-      '<span>a supervisor stopped it</span><span class="sc-muted">stopped since <time',
-    );
-    // A reason said later, under a state that stayed, has its own moment beside it; the state
-    // keeps its own under it. In Korean the state's word follows its moment.
-    const later = {
-      person: { ...mira, invited: undefined },
+  describe("the list of them", () => {
+    const joined = { ...mira, invited: undefined };
+    const row = (over: Partial<RestAgent> = {}): RestAgent => ({
+      person: joined,
       manager: ALICE,
       supervised: true,
-      runner: null,
-      state: {
-        state: "running" as const,
-        reason: "reset",
+      ...UNHEARD,
+      ...over,
+    });
+    const listOf = (...agents: readonly RestAgent[]) => <AgentAccountList agents={agents} />;
+    const seen = drawn(listOf(row({ person: mira, supervised: false })));
+
+    it("lists each with who it is, how it stands, what it is doing now and whom it reports to", () => {
+      expect(seen).toContain("Mira");
+      expect(seen).toContain('<span class="sc-person-card-title">Release engineer</span>');
+      expect(seen).toContain('<span class="sc-person-card-note">@mira</span>');
+      expect(seen).toContain(
+        '<img class="sc-avatar-drawn sc-avatar sc-avatar-lg" src="data:image/png;base64,',
+      );
+      // What is kept of the account, the login it signs in with among it, is said on its page.
+      expect(seen).not.toContain("mira@acme.example");
+      expect(seen).toContain(">Invited<");
+      expect(seen).toContain("<dt>Now</dt>");
+      expect(seen).toContain("Nobody has signed in with it yet.");
+      expect(seen).toMatch(/<dt>Manager<\/dt><dd><span class="sc-person"[^>]*>.*?Alice Example/);
+      // The list offers nothing to do: an account's picture is saved on its own page (ADR-0084).
+      expect(seen).not.toContain("<button");
+    });
+
+    it("does not tell whoever looks that they are the manager of what reports to them", () => {
+      const mine = <AgentAccountList agents={[row({ person: mira })]} me={ALICE} />;
+      expect(drawn(mine)).not.toContain("<dt>Manager</dt>");
+    });
+
+    it("says that a manager is not shown, that an account is out, and that one has no runner yet", () => {
+      const out = { ...mira, id: BOB.id, handle: "dex", status: "deactivated" as const };
+      const supervised = drawn(listOf(row({ manager: null }), row({ person: out })));
+      expect(supervised).toContain("Not shown to you");
+      expect(supervised).toContain(">Deactivated<");
+      // Signed in and with no runner yet, an account says so; one that is out says only that.
+      expect(supervised).toContain(">Not set up<");
+      expect(supervised).toContain("No runner has been heard from yet");
+      expect(supervised).not.toContain(">Invited<");
+    });
+
+    it("draws what it is given for a list of none", () => {
+      expect(drawn(<AgentAccountList agents={[]} empty={<p>none</p>} />)).toBe("<p>none</p>");
+    });
+
+    it("says how an account stands, why and since when, and what it runs, where its runner has said", () => {
+      const state = aStanding("stopped", "stop", { since: "2026-11-10T09:00:00.000Z" });
+      const runner = aRunner({ running: { model: "opus", effort: null } });
+      const running = drawn(
+        <AgentAccountList agents={[row({ state, runner })]} href={() => "/agents/mira"} />,
+      );
+      expect(running).toContain(">Stopped<");
+      // The moment under the reason is said with the state's word: it is since when the account
+      // stands so, and never reads as when the reason was said. One the console keeps no moment
+      // for is shown with none.
+      expect(running).toContain(
+        '<span>a supervisor stopped it</span><span class="sc-muted">stopped since <time',
+      );
+      expect(running).toContain("<dt>Runs</dt><dd>Claude Code 2.1.0 · opus</dd>");
+      expect(running).toContain('<a class="sc-agent-card-link" href="/agents/mira">Mira</a>');
+    });
+
+    it("gives a reason said later, under a state that stayed, its own moment beside it", () => {
+      // The state keeps its own under it. In Korean the state's word follows its moment.
+      const state = aStanding("running", "reset", {
         since: "2026-11-08T08:41:00.000Z",
         reasonAt: "2026-11-10T14:12:00.000Z",
-        heardAt: "2026-11-10T14:12:30.000Z",
-        until: null,
-      },
+      });
+      const list = listOf(row({ state }));
+      expect(drawn(list)).toMatch(
+        /<span>it began a new conversation<span class="sc-muted"> \(<time class="sc-time" dateTime="2026-11-10T14:12:00\.000Z"[^>]*>[^<]+<\/time>\)<\/span><\/span><span class="sc-muted">running since <time class="sc-time" dateTime="2026-11-08T08:41:00\.000Z"/,
+      );
+      expect(drawnIn(KOREAN, list)).toMatch(
+        /새 대화를 시작했습니다<span class="sc-muted"> \(<time[^>]*dateTime="2026-11-10T14:12:00\.000Z"[^>]*>[^<]+<\/time>\)<\/span><\/span><span class="sc-muted"><time[^>]*dateTime="2026-11-08T08:41:00\.000Z"[^>]*>[^<]+<\/time>부터 실행 중/,
+      );
+    });
+
+    const limit = {
+      since: "2026-11-10T14:12:00.000Z",
+      until: "2026-11-10T19:00:00.000Z",
     };
-    const reset = drawn(<AgentAccountList agents={[later]} />);
-    expect(reset).toMatch(
-      /<span>it began a new conversation<span class="sc-muted"> \(<time class="sc-time" dateTime="2026-11-10T14:12:00\.000Z"[^>]*>[^<]+<\/time>\)<\/span><\/span><span class="sc-muted">running since <time class="sc-time" dateTime="2026-11-08T08:41:00\.000Z"/,
-    );
-    expect(drawnIn(KOREAN, <AgentAccountList agents={[later]} />)).toMatch(
-      /새 대화를 시작했습니다<span class="sc-muted"> \(<time[^>]*dateTime="2026-11-10T14:12:00\.000Z"[^>]*>[^<]+<\/time>\)<\/span><\/span><span class="sc-muted"><time[^>]*dateTime="2026-11-08T08:41:00\.000Z"[^>]*>[^<]+<\/time>부터 실행 중/,
-    );
-    // A reason that came with its state, within the minute, is of the state's moment: one
-    // moment is shown, the state's.
-    const together = drawn(
-      <AgentAccountList
-        agents={[
-          {
-            ...later,
-            state: {
-              state: "failed",
-              reason: "usage_limit",
-              since: "2026-11-10T14:12:00.000Z",
+
+    it("shows one moment, the state's, for a reason that came with its state, within the minute", () => {
+      const together = drawn(
+        listOf(
+          row({
+            state: aStanding("failed", "usage_limit", {
+              ...limit,
               reasonAt: "2026-11-10T14:12:02.000Z",
-              heardAt: null,
-              until: "2026-11-10T19:00:00.000Z",
-            },
-          },
-        ]}
-      />,
-    );
-    expect(together).toContain(
-      '<span>its product&#x27;s usage limit is reached</span><span class="sc-muted">failed since <time',
-    );
-    expect(together.match(/<time /g)).toHaveLength(2);
-    // Which window the limit stands in, where its product said which (ADR-0232): the card and
-    // the badge's title say it by the name the usage below shows it under.
-    const limited: RestAgent = {
-      ...later,
-      state: {
-        state: "failed",
-        reason: "usage_limit",
-        since: "2026-11-10T14:12:00.000Z",
-        reasonAt: null,
-        heardAt: null,
-        until: "2026-11-10T19:00:00.000Z",
-      },
-      usage: [
-        {
-          name: "5-hour",
-          used: 1,
-          resetsAt: "2026-11-10T19:00:00.000Z",
-          at: "2026-11-10T14:11:58.000Z",
-        },
-        {
-          name: "weekly",
-          used: 0.4,
-          resetsAt: "2026-11-14T05:00:00.000Z",
-          at: "2026-11-10T14:11:58.000Z",
-        },
-      ],
-    };
-    const inWindow = drawn(
-      <AgentAccountList agents={[limited]} now={Date.parse("2026-11-10T15:00:00.000Z")} />,
-    );
-    expect(inWindow).toContain("<span>its product&#x27;s usage limit is reached (5 hours)</span>");
-    expect(inWindow).toContain('title="its product&#x27;s usage limit is reached (5 hours)"');
-    expect(
-      drawnIn(KOREAN, <AgentStateBadge state={limited.state} usage={limited.usage} full />),
-    ).toContain(" · 제품의 사용량 한도에 닿았습니다 (5시간)");
-    expect(running).toContain("<dt>Runs</dt><dd>Claude Code 2.1.321 · opus</dd>");
-    expect(running).toContain('<a class="sc-agent-card-link" href="/agents/mira">Mira</a>');
-    expect(seen).toContain(
-      '<img class="sc-avatar-drawn sc-avatar sc-avatar-lg" src="data:image/png;base64,',
-    );
-    // The list offers nothing to do: an account's picture is saved on its own page (ADR-0084).
-    expect(seen).not.toContain("<button");
-    const supervised = drawn(
-      <AgentAccountList
-        agents={[
-          { person: { ...mira, invited: undefined }, manager: null, supervised: true, ...UNHEARD },
-          {
-            person: { ...mira, id: BOB.id, handle: "dex", status: "deactivated" },
-            manager: ALICE,
-            supervised: true,
-            ...UNHEARD,
-          },
-        ]}
-      />,
-    );
-    expect(supervised).toContain("Not shown to you");
-    expect(supervised).toContain(">Deactivated<");
-    // Signed in and with no runner yet, an account says so; one that is out says only that.
-    expect(supervised).toContain(">Not set up<");
-    expect(supervised).toContain("No runner has been heard from yet");
-    expect(supervised).not.toContain(">Invited<");
-    expect(drawn(<AgentAccountList agents={[]} empty={<p>none</p>} />)).toBe("<p>none</p>");
+            }),
+          }),
+        ),
+      );
+      expect(together).toContain(
+        '<span>its product&#x27;s usage limit is reached</span><span class="sc-muted">failed since <time',
+      );
+      expect(count(together, "<time ")).toBe(2);
+    });
+
+    it("says which window a limit stands in, where its product said which (ADR-0232)", () => {
+      // The card and the badge's title say it by the name the usage below shows it under.
+      const at = "2026-11-10T14:11:58.000Z";
+      const state = aStanding("failed", "usage_limit", limit);
+      const usage = [
+        { name: "5-hour", used: 1, resetsAt: limit.until, at },
+        { name: "weekly", used: 0.4, resetsAt: "2026-11-14T05:00:00.000Z", at },
+      ];
+      const inWindow = drawn(
+        <AgentAccountList
+          agents={[row({ state, usage })]}
+          now={Date.parse("2026-11-10T15:00:00.000Z")}
+        />,
+      );
+      expect(inWindow).toContain(
+        "<span>its product&#x27;s usage limit is reached (5 hours)</span>",
+      );
+      expect(inWindow).toContain('title="its product&#x27;s usage limit is reached (5 hours)"');
+      expect(drawnIn(KOREAN, <AgentStateBadge state={state} usage={usage} full />)).toContain(
+        " · 제품의 사용량 한도에 닿았습니다 (5시간)",
+      );
+    });
   });
 
   it("groups the accounts as the agents' page lists them: the ones managed, and the others for an administrator", () => {
@@ -419,7 +373,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   const mira = agentAccount();
   const standing = aStanding;
 
-  it("says on an account's card how much of its product's allowance is used and when each window resets (ADR-0156)", () => {
+  describe("how much of its product's allowance an account has used (ADR-0156)", () => {
     const now = Date.parse("2026-11-24T03:00:00.000Z");
     const at = "2026-11-24T02:58:00.000Z";
     const usage = [
@@ -449,116 +403,120 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         />,
       );
     const seen = card({ usage });
-    expect(seen).toContain("<dt>Usage</dt>");
-    // A window by the words a person has for it, the two every product has; another as it came.
-    const label = (name: string) => `<span class="sc-progress-label">${name}</span>`;
-    const figure = (words: string) => `<span class="sc-progress-figure">${words}</span>`;
-    const bar = (width: string) =>
-      `<svg class="sc-progress-track" aria-hidden="true" focusable="false"><rect class="sc-progress-used" width="${width}" height="100%"></rect></svg>`;
-    expect(seen).toContain(label("5 hours"));
-    expect(seen).toContain(label("Week"));
-    expect(seen).toContain(label("Week (Opus)"));
-    // A share as a bar and in whole hundredths, never more than was said: plain while there
-    // is room, marked near the limit and at it. The bar is a picture of the figure beside it.
-    expect(seen).toContain(
-      `<div class="sc-progress"><div class="sc-progress-head">${label("5 hours")}<span class="sc-progress-note">resets <time class="sc-time" dateTime="2026-11-24T05:00:00.000Z"`,
-    );
-    expect(seen).toContain(`${figure("42%")}</div>${bar("42%")}`);
-    expect(seen).toMatch(
-      /<div class="sc-progress sc-progress-near"><div class="sc-progress-head"><span class="sc-progress-label">Week<\/span>.*?<span class="sc-progress-figure">89%<\/span>/,
-    );
-    expect(seen).toContain(
-      `<div class="sc-progress sc-progress-full"><div class="sc-progress-head">${label("Week (Opus)")}${figure("100%")}</div>${bar("100%")}`,
-    );
-    // One the product calls near its limit without a share: the word, and no bar.
-    expect(seen).toContain(
-      `<div class="sc-progress sc-progress-near"><div class="sc-progress-head">${label("primary")}${figure("Near its limit")}</div></div>`,
-    );
-    // A window of a part of the allowance, one model's own, reads as the plan's window with
-    // what it is of beside it; a name that only looks like one is shown as it came.
-    const parts = card({
-      usage: [
-        { name: "weekly fable", used: 0.26, resetsAt: null, at },
-        { name: "5-hour GPT-5.3-Codex-Spark", used: 0.1, resetsAt: null, at },
-        { name: "weekly ", used: 0.2, resetsAt: null, at },
-        { name: "monthly fable", used: 0.3, resetsAt: null, at },
-        { name: "constructor fable", used: 0.4, resetsAt: null, at },
-      ],
+
+    it("is on its card, each window with its share and when it resets", () => {
+      expect(seen).toContain("<dt>Usage</dt>");
+      // A window by the words a person has for it, the two every product has; another as it came.
+      // A share as a bar and in whole hundredths, never more than was said: plain while there is
+      // room, marked near the limit and at it; one the product calls near its limit without a
+      // share is the word, and no bar. What is over is not shown, and a name is text, whatever it
+      // holds.
+      expect(metersOf(seen)).toEqual([
+        expect.stringMatching(/^5 hours · resets .+ · 42% \[42%\]$/),
+        expect.stringMatching(/^Week · resets .+ · 89% \[89.9%\] near$/),
+        "Week (Opus) · 100% [100%] full",
+        "&lt;b&gt;bold&lt;/b&gt; · 1% [3%]",
+        "primary · Near its limit near",
+      ]);
+      expect(seen).toContain('resets <time class="sc-time" dateTime="2026-11-24T05:00:00.000Z"');
     });
-    expect(parts).toContain(label("Week (Fable)"));
-    expect(parts).toContain(label("5 hours (GPT-5.3-Codex-Spark)"));
-    expect(parts).toContain(label("weekly "));
-    expect(parts).toContain(label("monthly fable"));
-    expect(parts).toContain(label("constructor fable"));
-    // The word "used" is said nowhere: the figure under the fact's name says it.
-    expect(seen).not.toContain("% used");
-    // What is over is not shown, and a name is text, whatever it holds.
-    expect(seen).not.toContain("gone");
-    expect(seen).not.toContain("99%");
-    expect(seen).toContain("&lt;b&gt;bold&lt;/b&gt;");
-    expect(seen).not.toContain("<b>bold</b>");
-    // The card stays short: when the product said so is on the account's page.
-    expect(seen).not.toContain("as of ");
-    // A name is what a runner sent: one that every object has is no word of the pack, and
-    // draws as the text it is; two windows of one name are two lines.
-    const hostile = card({
-      usage: [
-        { name: "__proto__", used: 0.1, resetsAt: null, at },
-        { name: "constructor", used: 0.2, resetsAt: null, at },
-        { name: "toString", used: 0.3, resetsAt: null, at },
-        { name: "weekly", used: 0.4, resetsAt: null, at },
-        { name: "weekly", used: 0.5, resetsAt: null, at },
-      ],
+
+    it("names a window of one model's own by the plan's window and what it is of", () => {
+      // A window of a part of the allowance, one model's own, reads as the plan's window with
+      // what it is of beside it; a name that only looks like one is shown as it came.
+      const parts = card({
+        usage: [
+          { name: "weekly fable", used: 0.26, resetsAt: null, at },
+          { name: "5-hour GPT-5.3-Codex-Spark", used: 0.1, resetsAt: null, at },
+          { name: "weekly ", used: 0.2, resetsAt: null, at },
+          { name: "monthly fable", used: 0.3, resetsAt: null, at },
+          { name: "constructor fable", used: 0.4, resetsAt: null, at },
+        ],
+      });
+      expect(metersOf(parts)).toEqual([
+        "5 hours (GPT-5.3-Codex-Spark) · 10% [10%]",
+        "weekly · 20% [20%]",
+        "Week (Fable) · 26% [26%]",
+        "constructor fable · 40% [40%]",
+        "monthly fable · 30% [30%]",
+      ]);
+      // The word "used" is said nowhere: the figure under the fact's name says it.
+      expect(seen).not.toContain("% used");
+      expect(seen).not.toContain("gone");
+      expect(seen).not.toContain("<b>bold</b>");
+      // The card stays short: when the product said so is on the account's page.
+      expect(seen).not.toContain("as of ");
     });
-    expect(hostile).toContain(label("__proto__"));
-    expect(hostile).toContain(label("constructor"));
-    expect(hostile).toContain(label("toString"));
-    expect(hostile.split(label("Week"))).toHaveLength(3);
-    expect(hostile).toContain(figure("40%"));
-    expect(hostile).toContain(figure("50%"));
-    // Nothing of it where its runner said none, or where every window is over.
-    expect(card({})).not.toContain("<dt>Usage</dt>");
-    expect(card({ usage: [] })).not.toContain("<dt>Usage</dt>");
-    expect(card({ usage: [usage[4] as (typeof usage)[number]] })).not.toContain("<dt>Usage</dt>");
-    // Whoever supervises nothing reads it too: it says whom work can be given to now.
-    expect(card({ usage, runner: null })).toContain(figure("42%"));
-    // On the account's page, with when the product said so; and in Korean.
-    const full = drawn(<AgentUsage usage={usage.slice(0, 2)} said />);
-    expect(full).toContain(
-      `<span class="sc-progress-words">as of <time class="sc-time" dateTime="${at}"`,
-    );
-    expect(full.split("as of ")).toHaveLength(2);
-    // The console keeps a window until its reset: where one was said days before another,
-    // each says its own moment, so that the old one does not read as said just now.
-    const old = "2026-11-21T02:58:00.000Z";
-    const apart = drawn(
-      <AgentUsage
-        usage={[
-          { name: "5-hour", used: 0.42, resetsAt: "2026-11-24T05:00:00.000Z", at },
-          { name: "weekly", used: 0.61, resetsAt: "2026-11-27T05:00:00.000Z", at: old },
-        ]}
-        said
-      />,
-    );
-    expect(apart.split("as of ")).toHaveLength(3);
-    expect(apart).toMatch(
-      /<\/time> · as of <time class="sc-time" dateTime="2026-11-21T02:58:00.000Z"/,
-    );
-    expect(apart).toContain(`dateTime="${old}"`);
-    expect(apart).toContain(`dateTime="${at}"`);
-    const korean = drawnIn(KOREAN, <AgentUsage usage={usage.slice(0, 2)} said />);
-    expect(korean).toContain(label("5시간"));
-    expect(korean).toContain(label("주간"));
-    expect(
-      drawnIn(
-        KOREAN,
-        <AgentUsage usage={[{ name: "weekly fable", used: 0.26, resetsAt: null, at }]} />,
-      ),
-    ).toContain(label("주간 (Fable)"));
-    expect(korean).toContain(figure("42%"));
-    expect(korean).not.toContain("사용");
-    expect(korean).toContain("</time> 초기화");
-    expect(korean).toContain("</time> 기준");
+
+    it("takes a window's name for text, whatever name it has", () => {
+      // A name is what a runner sent: one that every object has is no word of the pack, and
+      // draws as the text it is; two windows of one name are two lines.
+      const hostile = card({
+        usage: [
+          { name: "__proto__", used: 0.1, resetsAt: null, at },
+          { name: "constructor", used: 0.2, resetsAt: null, at },
+          { name: "toString", used: 0.3, resetsAt: null, at },
+          { name: "weekly", used: 0.4, resetsAt: null, at },
+          { name: "weekly", used: 0.5, resetsAt: null, at },
+        ],
+      });
+      expect(metersOf(hostile)).toEqual([
+        "Week · 40% [40%]",
+        "Week · 50% [50%]",
+        "__proto__ · 10% [10%]",
+        "constructor · 20% [20%]",
+        "toString · 30% [30%]",
+      ]);
+    });
+
+    it("is nothing where its runner said none, and is read by whoever supervises nothing", () => {
+      expect(card({})).not.toContain("<dt>Usage</dt>");
+      expect(card({ usage: [] })).not.toContain("<dt>Usage</dt>");
+      expect(card({ usage: [usage[4] as (typeof usage)[number]] })).not.toContain("<dt>Usage</dt>");
+      // Whoever supervises nothing reads it too: it says whom work can be given to now.
+      expect(metersOf(card({ usage, runner: null }))).toHaveLength(5);
+    });
+
+    it("is said with the moment the product said it on the account's page, each its own where they differ", () => {
+      const full = drawn(<AgentUsage usage={usage.slice(0, 2)} said />);
+      expect(full).toContain(
+        `<span class="sc-progress-words">as of <time class="sc-time" dateTime="${at}"`,
+      );
+      expect(full.split("as of ")).toHaveLength(2);
+      // The console keeps a window until its reset: where one was said days before another,
+      // each says its own moment, so that the old one does not read as said just now.
+      const old = "2026-11-21T02:58:00.000Z";
+      const apart = drawn(
+        <AgentUsage
+          usage={[
+            { name: "5-hour", used: 0.42, resetsAt: "2026-11-24T05:00:00.000Z", at },
+            { name: "weekly", used: 0.61, resetsAt: "2026-11-27T05:00:00.000Z", at: old },
+          ]}
+          said
+        />,
+      );
+      expect(apart.split("as of ")).toHaveLength(3);
+      expect(apart).toMatch(
+        /<\/time> · as of <time class="sc-time" dateTime="2026-11-21T02:58:00.000Z"/,
+      );
+      expect(apart).toContain(`dateTime="${old}"`);
+      expect(apart).toContain(`dateTime="${at}"`);
+    });
+
+    it("reads in Korean", () => {
+      const korean = drawnIn(KOREAN, <AgentUsage usage={usage.slice(0, 2)} said />);
+      expect(metersOf(korean)).toEqual([
+        expect.stringMatching(/^5시간 · .+ 초기화 · 42% \[42%\]$/),
+        expect.stringMatching(/^주간 · .+ 초기화 · 89% \[89.9%\] near$/),
+      ]);
+      const part = [{ name: "weekly fable", used: 0.26, resetsAt: null, at }];
+      expect(metersOf(drawnIn(KOREAN, <AgentUsage usage={part} />))).toEqual([
+        "주간 (Fable) · 26% [26%]",
+      ]);
+      expect(korean).not.toContain("사용");
+      expect(korean).toContain("</time> 초기화");
+      expect(korean).toContain("</time> 기준");
+    });
   });
 
   it("leads from the list of accounts to an account's page, with how it stands beside its name", () => {

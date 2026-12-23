@@ -17,91 +17,102 @@ describe("the rules", () => {
     updatedAt: "2026-10-12T11:00:00.000Z",
   };
 
-  it("show the console's rules as they hold, what the organization adds below them, and a project that adds none (ADR-0120)", () => {
+  describe("as they are read", () => {
     const own = "# Rules for agents <b>here</b>\n\nRead first.";
-    // Nothing added: the console's rules, read and not edited, and the way to add to them.
-    const alone = drawn(
-      <RulesView
-        rules={{ source: "reference", body: own, page: null, own, added: null }}
-        scope="workspace"
-        editHref="/settings?rules"
-        onArchive={nothing}
-      />,
-    );
-    expect(alone).toContain("The console&#x27;s rules always hold");
-    expect(alone).toContain("Rules for agents &lt;b&gt;here&lt;/b&gt;");
-    expect(alone).not.toContain("<b>here</b>");
-    expect(alone).toContain("What this organization adds");
-    expect(alone).toContain("This organization adds nothing to them yet.");
-    expect(alone).toContain("Add to the rules");
-    // Nothing to put away while nothing is added, and nothing puts the console's rules back.
-    expect(alone).not.toContain(">Remove<");
-    expect(alone).not.toContain("Reset to the console");
-    // Something added: both, apart, the addition with its facts and the ways to change it.
-    const added = drawn(
-      <RulesView
-        rules={{
-          source: "written",
-          body: `${own}\n\n# What this organization adds\n\nAsk first.`,
-          page,
-          own,
-          added: { body: "Ask first.", page },
-        }}
-        scope="workspace"
-        editHref="/settings?rules"
-        onArchive={nothing}
-      />,
-    );
-    expect(added).toContain("Read first.");
-    expect(added).toContain("v2");
-    expect(added).toContain("bob");
-    expect(added).toContain("as Claude Code");
-    expect(added).toContain(">Edit<");
-    expect(added).toContain(">Remove<");
-    expect(added).toContain('class="sc-rules-actions"');
-    // Each part once: the whole is not shown beside its parts.
-    expect(added.split("Ask first.")).toHaveLength(2);
-    expect(added.split("Read first.")).toHaveLength(2);
-    // Folded under where it comes from, on a project's page: the whole, and {language} filled
-    // with the language the pages speak.
-    const folded = drawn(
-      <RulesView
-        rules={{
-          source: "written",
-          body: "Write in {language}.\n\n# What this organization adds\n\nAsk first.",
-          page,
-          own: "Write in {language}.",
-          added: { body: "Ask first.", page },
-        }}
-        scope="workspace"
-        folded
-      />,
-    );
-    expect(folded).toContain('<details class="sc-rules-fold"><summary>Read the rules</summary>');
-    expect(folded).toContain("Write in English.");
-    expect(folded).toContain("Ask first.");
-    expect(folded).not.toContain("{language}");
-    const project = drawn(
-      <RulesView
-        rules={{ source: "written", body: "Ask first.", page }}
-        scope="project"
-        onArchive={nothing}
-      />,
-    );
-    expect(project).toContain(">Remove<");
-    const none = drawn(
-      <RulesView
-        rules={{ source: "none", body: null, page: null }}
-        scope="project"
-        editHref="/projects/web/settings?rules"
-      />,
-    );
-    expect(none).toContain("This project adds no rules of its own");
-    expect(none).toContain("Write this project&#x27;s rules");
-    const readOnly = drawn(
-      <RulesView rules={{ source: "none", body: null, page: null }} scope="project" />,
-    );
-    expect(readOnly).not.toContain("sc-button");
+
+    it("show the console's rules as they hold, what the organization adds below them, and a project that adds none (ADR-0120)", () => {
+      // Nothing added: the console's rules, read and not edited, and the way to add to them.
+      const alone = drawn(
+        <RulesView
+          rules={{ source: "reference", body: own, page: null, own, added: null }}
+          scope="workspace"
+          editHref="/settings?rules"
+          onArchive={nothing}
+        />,
+      );
+      expect(alone).toContain("The console&#x27;s rules always hold");
+      expect(alone).toContain("Rules for agents &lt;b&gt;here&lt;/b&gt;");
+      expect(alone).not.toContain("<b>here</b>");
+      expect(alone).toContain("What this organization adds");
+      expect(alone).toContain("This organization adds nothing to them yet.");
+      expect(alone).toContain("Add to the rules");
+      // Nothing to put away while nothing is added, and nothing puts the console's rules back.
+      expect(alone).not.toContain(">Remove<");
+      expect(alone).not.toContain("Reset to the console");
+    });
+
+    it("show what is added apart, with its facts and the ways to change it, and each part once", () => {
+      const added = drawn(
+        <RulesView
+          rules={{
+            source: "written",
+            body: `${own}\n\n# What this organization adds\n\nAsk first.`,
+            page,
+            own,
+            added: { body: "Ask first.", page },
+          }}
+          scope="workspace"
+          editHref="/settings?rules"
+          onArchive={nothing}
+        />,
+      );
+      expect(added).toContain("Read first.");
+      expect(added).toContain("v2");
+      expect(added).toContain("bob");
+      expect(added).toContain("as Claude Code");
+      expect(added).toContain(">Edit<");
+      expect(added).toContain(">Remove<");
+      expect(added).toContain('class="sc-rules-actions"');
+      // Each part once: the whole is not shown beside its parts.
+      expect(added.split("Ask first.")).toHaveLength(2);
+      expect(added.split("Read first.")).toHaveLength(2);
+    });
+
+    it("are folded under where they come from on a project's page, in the language the pages speak", () => {
+      // Folded under where it comes from, on a project's page: the whole, and {language} filled
+      // with the language the pages speak.
+      const folded = drawn(
+        <RulesView
+          rules={{
+            source: "written",
+            body: "Write in {language}.\n\n# What this organization adds\n\nAsk first.",
+            page,
+            own: "Write in {language}.",
+            added: { body: "Ask first.", page },
+          }}
+          scope="workspace"
+          folded
+        />,
+      );
+      expect(folded).toContain('<details class="sc-rules-fold"><summary>Read the rules</summary>');
+      expect(folded).toContain("Write in English.");
+      expect(folded).toContain("Ask first.");
+      expect(folded).not.toContain("{language}");
+    });
+
+    it("are a project's own to remove, and to write where it has none", () => {
+      const project = drawn(
+        <RulesView
+          rules={{ source: "written", body: "Ask first.", page }}
+          scope="project"
+          onArchive={nothing}
+        />,
+      );
+      expect(project).toContain(">Remove<");
+      const none = drawn(
+        <RulesView
+          rules={{ source: "none", body: null, page: null }}
+          scope="project"
+          editHref="/projects/web/settings?rules"
+        />,
+      );
+      expect(none).toContain("This project adds no rules of its own");
+      expect(none).toContain("Write this project&#x27;s rules");
+      const readOnly = drawn(
+        <RulesView rules={{ source: "none", body: null, page: null }} scope="project" />,
+      );
+      expect(readOnly).not.toContain("sc-button");
+    });
   });
 
   it("write what the organization adds on a form that is empty until something is added, and save nothing that would change nothing", () => {

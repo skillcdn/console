@@ -308,7 +308,7 @@ describe("a plugin's settings page", () => {
     expect(html).not.toContain("악의적");
   });
 
-  it("draws a control per kind of setting, and divides the form into the groups declared", () => {
+  describe("the form of its settings", () => {
     const field = (extra: Record<string, unknown>) => ({
       description: null,
       required: false,
@@ -381,29 +381,39 @@ describe("a plugin's settings page", () => {
         { key: "calendar", name: { en: "Calendar", ko: "달력" }, description: null },
       ],
     } as unknown as RestPluginDetail);
-    // The groups, in order, after the ungrouped setting; each with its name in the person's language.
-    const notice = html.indexOf("Notice");
-    const policy = html.indexOf('<h3 class="sc-settings-group-title sc-subtitle">규정</h3>');
-    const calendar = html.indexOf('<h3 class="sc-settings-group-title sc-subtitle">달력</h3>');
-    expect(notice).toBeGreaterThan(-1);
-    expect(policy).toBeGreaterThan(notice);
-    expect(calendar).toBeGreaterThan(policy);
-    expect(html).toContain("How leave is approved.");
-    // A list of an enum: a pill per choice, the chosen ticked, named in the person's language.
-    expect(count(html, 'class="sc-toggle-chip"')).toBe(3);
-    expect(count(html, 'type="checkbox" checked=""')).toBe(2);
-    expect(html).toContain("월");
-    expect(html).not.toContain("mon, tue");
-    // A list of people: the chosen as a chip, the rest searched for (ADR-0037) from a field at
-    // the end of the row, a chip itself.
-    expect(html).toContain('class="sc-chip-label">Bob (bob)');
-    expect(html).toMatch(/class="sc-picker sc-picker-add"><input[^>]*placeholder="추가…"/);
-    expect(html).not.toContain(`<option value="${CAROL}">carol</option>`);
-    // A list of days: a date field that adds one; a time, with the time zone said.
-    expect(html).toContain('type="date"');
-    expect(html).toContain('type="time"');
-    expect(html).toContain('value="18:00"');
-    expect(html).toContain("워크스페이스 시간대 기준입니다.");
+
+    it("draws a control per kind of setting, and divides the form into the groups declared", () => {
+      // The groups, in order, after the ungrouped setting; each with its name in the person's language.
+      const notice = html.indexOf("Notice");
+      const policy = html.indexOf('<h3 class="sc-settings-group-title sc-subtitle">규정</h3>');
+      const calendar = html.indexOf('<h3 class="sc-settings-group-title sc-subtitle">달력</h3>');
+      expect(notice).toBeGreaterThan(-1);
+      expect(policy).toBeGreaterThan(notice);
+      expect(calendar).toBeGreaterThan(policy);
+      expect(html).toContain("How leave is approved.");
+    });
+
+    it("draws a list of choices as pills, the chosen ticked", () => {
+      expect(count(html, 'class="sc-toggle-chip"')).toBe(3);
+      expect(count(html, 'type="checkbox" checked=""')).toBe(2);
+      expect(html).toContain("월");
+      expect(html).not.toContain("mon, tue");
+    });
+
+    it("draws a list of people as chips, the rest searched for (ADR-0037)", () => {
+      // A list of people: the chosen as a chip, the rest searched for (ADR-0037) from a field at
+      // the end of the row, a chip itself.
+      expect(html).toContain('class="sc-chip-label">Bob (bob)');
+      expect(html).toMatch(/class="sc-picker sc-picker-add"><input[^>]*placeholder="추가…"/);
+      expect(html).not.toContain(`<option value="${CAROL}">carol</option>`);
+    });
+
+    it("draws a day as a date and a time as a time, with whose time it is", () => {
+      expect(html).toContain('type="date"');
+      expect(html).toContain('type="time"');
+      expect(html).toContain('value="18:00"');
+      expect(html).toContain("워크스페이스 시간대 기준입니다.");
+    });
   });
 
   it("offers a disabled plugin the form that enables it: what it requires on and locked, the optional off until chosen, and the purge", () => {

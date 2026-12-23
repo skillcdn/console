@@ -1,13 +1,13 @@
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import type { RestSignal } from "../api.js";
-import { KOREAN } from "../i18n/index.js";
+import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   ALICE,
   agentAccount,
   aRunner,
+  aSignal,
   aTranscriptEvent,
-  HEARD,
   idOf,
 } from "../testing/fixtures.js";
 import {
@@ -33,8 +33,10 @@ import {
 } from "./agent-page.js";
 import { afterTold, outcomeOf, takenBy } from "./taken.js";
 
+/** A row of the conversation, drawn in its list. */
+const inTalk = (row: ReactNode, pack = ENGLISH) => drawnIn(pack, <ol>{row}</ol>);
+
 describe("an agent account's page (ADR-0085, ADR-0086)", () => {
-  const WHEN = HEARD;
   const mira = agentAccount();
   const runner = aRunner();
   const event = aTranscriptEvent;
@@ -86,20 +88,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("says when the words sent are read: words that all wait (ADR-0214) with whatever wakes the agent next, unless a tool call it hands them into is under way", () => {
-    const word = (waits: boolean): RestSignal => ({
-      number: 3,
-      kind: "tell",
-      by: ALICE,
-      agent: null,
-      plugin: null,
-      source: "person",
-      key: null,
-      text: "The release went out.",
-      set: null,
-      attachments: [],
-      at: WHEN,
-      ...(waits ? { waits: true } : {}),
-    });
+    const word = (waits: boolean) => aSignal(3, waits ? { waits: true } : {});
     const at = (
       working: Parameters<typeof waitingWhyOf>[0]["working"],
       waits: boolean,
@@ -136,217 +125,184 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     }
   });
 
-  it("knows which of the words sent still wait: a supervisor's, after the last signal the agent took", () => {
-    const signal = (number: number, over: Partial<RestSignal> = {}): RestSignal => ({
-      number,
-      kind: "tell",
-      by: ALICE,
-      agent: null,
-      plugin: null,
-      source: "person",
-      key: null,
-      text: `Word ${number}.`,
-      set: null,
-      attachments: [],
-      at: WHEN,
-      ...over,
-    });
+  describe("the words sent to an agent that wait (ADR-0154)", () => {
     const SHEET = { id: idOf("f2"), name: "a.csv", size: 3, contentType: "text/csv" };
-    const record = [
-      signal(7, { kind: "interrupt", text: "" }),
-      signal(6),
-      signal(5, { kind: "wake", source: "board", by: null, text: "A task." }),
-      signal(4, { kind: "interrupt", text: "Stop that." }),
-      signal(3),
-      signal(2, { kind: "stop", text: "Enough." }),
-    ];
-    // The oldest first; a wake, a stop and an interrupt with no words are no message that waits.
-    expect(waitingOf(record, 2).map((one) => one.number)).toEqual([3, 4, 6]);
-    expect(waitingOf(record, 4).map((one) => one.number)).toEqual([6]);
-    expect(waitingOf(record, 7)).toEqual([]);
-    // Files alone wait too, as what was sent.
-    expect(waitingOf([signal(8, { text: "", attachments: [SHEET] })], 0)).toHaveLength(1);
     // So do the words of a reset, a supervisor's or the account's own (ADR-0154), which a new
     // conversation begins with; a reset with none, and a restart, are no message that waits.
     const own = { ...ALICE, id: idOf("a9"), name: "Mira" };
-    const anew = signal(11, { kind: "reset", by: own, text: "The release is out." });
-    expect(
-      waitingOf(
-        [
-          anew,
-          signal(10, { kind: "reset", text: "Start over." }),
-          signal(9, { kind: "reset", text: "" }),
-          signal(8, { kind: "restart", text: "Go on." }),
-        ],
-        7,
-      ).map((one) => one.number),
-    ).toEqual([10, 11]);
-    // The account's own reset waits for its turn to end, whatever was taken after it: a tell
-    // sent later and taken in the same turn moves the count of what was taken past it, and
-    // the reset waits still. It is told by the session it was sent in, which taking it ends.
-    const began = "2026-10-10T10:00:00.000Z";
-    const before = signal(9, {
-      kind: "reset",
-      by: own,
-      text: "Yesterday's.",
-      at: "2026-10-09T18:00:00.000Z",
-    });
-    const during = signal(12, {
-      kind: "reset",
-      by: own,
-      text: "The release is out.",
-      at: "2026-10-10T10:20:00.000Z",
-    });
-    const later = signal(13, { text: "Tag it before you go.", at: "2026-10-10T10:21:00.000Z" });
-    const all = [later, during, before];
-    expect(isOwnReset(during, own.id)).toBe(true);
-    expect(isOwnReset(signal(14, { kind: "reset", text: "A supervisor's." }), own.id)).toBe(false);
-    expect(isOwnReset(signal(15, { by: own }), own.id)).toBe(false);
-    // The tell was taken: nothing of it waits, and the count is past the reset.
-    expect(
-      waitingOf(
-        all.filter((one) => !isOwnReset(one, own.id)),
-        13,
-      ),
-    ).toEqual([]);
-    expect(ownResetWaiting(all, own.id, began)?.number).toBe(12);
-    // One of a session before waits no more, and none waits where no session is open.
-    expect(ownResetWaiting([before], own.id, began)).toBeUndefined();
-    expect(ownResetWaiting(all, own.id, undefined)).toBeUndefined();
-    // A second stands for the first, which is let go.
-    const second = signal(16, {
-      kind: "reset",
-      by: own,
-      text: "On second thought.",
-      at: "2026-10-10T10:30:00.000Z",
-    });
-    expect(ownResetWaiting([...all, second], own.id, began)?.number).toBe(16);
-    // Another account's is no reset of this one.
-    expect(ownResetWaiting(all, ALICE.id, began)).toBeUndefined();
-    // A pane is followed while whoever reads is at its end, give or take a line.
-    expect(followsEnd({ scrollHeight: 2000, scrollTop: 1400, clientHeight: 600 })).toBe(true);
-    expect(
-      followsEnd({ scrollHeight: 2000, scrollTop: 1400 - FOLLOW_SLACK, clientHeight: 600 }),
-    ).toBe(true);
-    expect(
-      followsEnd({ scrollHeight: 2000, scrollTop: 1399 - FOLLOW_SLACK, clientHeight: 600 }),
-    ).toBe(false);
-    // Once it scrolled: at its end it follows, whoever moved it and whatever it did before.
-    const far = { scrollHeight: 2000, scrollTop: 900, clientHeight: 600 };
-    expect(followsAfter(false, true, { ...far, scrollTop: 1400 })).toBe(true);
-    expect(followsAfter(false, false, { ...far, scrollTop: 1400 })).toBe(true);
-    // Away from its end by the reader's hand, it follows no more.
-    expect(followsAfter(true, true, far)).toBe(false);
-    // Away from its end by itself, it goes on as it was: a conversation read again is short for
-    // a moment, and the pane stands at its top by the time it is told; and what arrives makes
-    // the conversation taller under a pane that has not moved.
-    expect(followsAfter(true, false, { scrollHeight: 3057, scrollTop: 0, clientHeight: 402 })).toBe(
-      true,
-    );
-    expect(followsAfter(true, false, { ...far, scrollHeight: 2600 })).toBe(true);
-    expect(followsAfter(false, false, far)).toBe(false);
+    const anew = aSignal(11, { kind: "reset", by: own, text: "The release is out." });
 
-    // At the conversation's foot: each as it will stand, with when it is read under the last,
-    // and the way to have it read now while a turn is under way.
-    const waiting = drawn(
-      <ol>
+    it("knows which of the words sent still wait: a supervisor's, after the last signal the agent took", () => {
+      const record = [
+        aSignal(7, { kind: "interrupt", text: "" }),
+        aSignal(6),
+        aSignal(5, { kind: "wake", source: "board", by: null, text: "A task." }),
+        aSignal(4, { kind: "interrupt", text: "Stop that." }),
+        aSignal(3),
+        aSignal(2, { kind: "stop", text: "Enough." }),
+      ];
+      // The oldest first; a wake, a stop and an interrupt with no words are no message that waits.
+      expect(waitingOf(record, 2).map((one) => one.number)).toEqual([3, 4, 6]);
+      expect(waitingOf(record, 4).map((one) => one.number)).toEqual([6]);
+      expect(waitingOf(record, 7)).toEqual([]);
+      // Files alone wait too, as what was sent.
+      expect(waitingOf([aSignal(8, { text: "", attachments: [SHEET] })], 0)).toHaveLength(1);
+      expect(
+        waitingOf(
+          [
+            anew,
+            aSignal(10, { kind: "reset", text: "Start over." }),
+            aSignal(9, { kind: "reset", text: "" }),
+            aSignal(8, { kind: "restart", text: "Go on." }),
+          ],
+          7,
+        ).map((one) => one.number),
+      ).toEqual([10, 11]);
+    });
+
+    it("holds the account's own reset until the turn it was sent in ends, whatever was taken after it", () => {
+      // The account's own reset waits for its turn to end, whatever was taken after it: a tell
+      // sent later and taken in the same turn moves the count of what was taken past it, and
+      // the reset waits still. It is told by the session it was sent in, which taking it ends.
+      const began = "2026-10-10T10:00:00.000Z";
+      const before = aSignal(9, {
+        kind: "reset",
+        by: own,
+        text: "Yesterday's.",
+        at: "2026-10-09T18:00:00.000Z",
+      });
+      const during = aSignal(12, {
+        kind: "reset",
+        by: own,
+        text: "The release is out.",
+        at: "2026-10-10T10:20:00.000Z",
+      });
+      const later = aSignal(13, { text: "Tag it before you go.", at: "2026-10-10T10:21:00.000Z" });
+      const all = [later, during, before];
+      expect(isOwnReset(during, own.id)).toBe(true);
+      expect(isOwnReset(aSignal(14, { kind: "reset", text: "A supervisor's." }), own.id)).toBe(
+        false,
+      );
+      expect(isOwnReset(aSignal(15, { by: own }), own.id)).toBe(false);
+      // The tell was taken: nothing of it waits, and the count is past the reset.
+      expect(
+        waitingOf(
+          all.filter((one) => !isOwnReset(one, own.id)),
+          13,
+        ),
+      ).toEqual([]);
+      expect(ownResetWaiting(all, own.id, began)?.number).toBe(12);
+      // One of a session before waits no more, and none waits where no session is open.
+      expect(ownResetWaiting([before], own.id, began)).toBeUndefined();
+      expect(ownResetWaiting(all, own.id, undefined)).toBeUndefined();
+      // A second stands for the first, which is let go.
+      const second = aSignal(16, {
+        kind: "reset",
+        by: own,
+        text: "On second thought.",
+        at: "2026-10-10T10:30:00.000Z",
+      });
+      expect(ownResetWaiting([...all, second], own.id, began)?.number).toBe(16);
+      // Another account's is no reset of this one.
+      expect(ownResetWaiting(all, ALICE.id, began)).toBeUndefined();
+    });
+
+    it("follows a pane while whoever reads is at its end, and leaves it where a hand put it", () => {
+      // A pane is followed while whoever reads is at its end, give or take a line.
+      expect(followsEnd({ scrollHeight: 2000, scrollTop: 1400, clientHeight: 600 })).toBe(true);
+      expect(
+        followsEnd({ scrollHeight: 2000, scrollTop: 1400 - FOLLOW_SLACK, clientHeight: 600 }),
+      ).toBe(true);
+      expect(
+        followsEnd({ scrollHeight: 2000, scrollTop: 1399 - FOLLOW_SLACK, clientHeight: 600 }),
+      ).toBe(false);
+      // Once it scrolled: at its end it follows, whoever moved it and whatever it did before.
+      const far = { scrollHeight: 2000, scrollTop: 900, clientHeight: 600 };
+      expect(followsAfter(false, true, { ...far, scrollTop: 1400 })).toBe(true);
+      expect(followsAfter(false, false, { ...far, scrollTop: 1400 })).toBe(true);
+      // Away from its end by the reader's hand, it follows no more.
+      expect(followsAfter(true, true, far)).toBe(false);
+      // Away from its end by itself, it goes on as it was: a conversation read again is short for
+      // a moment, and the pane stands at its top by the time it is told; and what arrives makes
+      // the conversation taller under a pane that has not moved.
+      expect(
+        followsAfter(true, false, { scrollHeight: 3057, scrollTop: 0, clientHeight: 402 }),
+      ).toBe(true);
+      expect(followsAfter(true, false, { ...far, scrollHeight: 2600 })).toBe(true);
+      expect(followsAfter(false, false, far)).toBe(false);
+    });
+
+    it("shows them at the conversation's foot, with when they are read and the way to have them read now", () => {
+      // At the conversation's foot: each as it will stand, with when it is read under the last,
+      // and the way to have it read now while a turn is under way.
+      const waiting = inTalk(
         <TalkWaiting
-          signals={[signal(3), signal(6, { attachments: [SHEET] })]}
+          signals={[aSignal(3), aSignal(6, { attachments: [SHEET] })]}
           why="turn"
           onInterrupt={nothing}
-        />
-      </ol>,
-    );
-    expect(waiting.match(/<li class="sc-talk-item sc-talk-told sc-talk-waiting"/g)).toHaveLength(2);
-    expect(waiting).toContain('<pre class="sc-talk-text">Word 3.</pre>');
-    expect(waiting).toContain("a.csv");
-    expect(waiting.match(/Delivered when the turn under way ends\./g)).toHaveLength(1);
-    expect(waiting).toMatch(
-      /<button[^>]*title="Stops the turn under way so that this is read now\."[^>]*>Interrupt<\/button>/,
-    );
-    // With no turn to stop there is no such way: it says when the words are read, and that is all.
-    for (const [why, says] of [
-      ["stopped", "Delivered once it is started again."],
-      ["unheard", "Delivered once its runner is heard from."],
-      ["soon", "On its way to the agent."],
-      // Words that wait for an agent at rest (ADR-0214): no turn is begun for them.
-      ["next", "Read with whatever wakes the agent next."],
-    ] as const) {
-      const still = drawn(
-        <ol>
-          <TalkWaiting signals={[signal(3)]} why={why} onInterrupt={nothing} />
-        </ol>,
+        />,
       );
-      expect(still).toContain(says);
-      expect(still).not.toContain(">Interrupt<");
-    }
-    expect(
-      drawn(
-        <ol>
-          <TalkWaiting signals={[signal(3)]} why="call" />
-        </ol>,
-      ),
-    ).not.toContain(">Interrupt<");
-    expect(drawn(<TalkWaiting signals={[]} why="call" />)).toBe("");
-    // The account's own reset waits for the turn under way to end: it stands as what a
-    // supervisor said does, named as a reset beside who sent it, with when the new
-    // conversation begins and the way to have it begin now.
-    const begins = drawn(
-      <ol>
-        <TalkWaiting signals={[signal(3), anew]} why="turn" onInterrupt={nothing} />
-      </ol>,
-    );
-    expect(begins).toContain('<pre class="sc-talk-text">The release is out.</pre>');
-    expect(begins).toMatch(
-      /<span class="sc-name">Mira<\/span><span class="sc-badge sc-badge-neutral">New conversation<\/span>/,
-    );
-    // A tell is named as nothing more than who said it.
-    expect(begins.match(/class="sc-badge/g)).toHaveLength(1);
-    expect(begins.match(/Delivered when the turn under way ends\./g)).toHaveLength(1);
-    expect(begins).not.toContain("Delivered after the tool call under way.");
-    expect(begins).toContain(">Interrupt<");
-    const korean = drawnIn(
-      KOREAN,
-      <ol>
-        <TalkWaiting signals={[signal(3)]} why="call" onInterrupt={nothing} />
-      </ol>,
-    );
-    expect(korean).toContain(KOREAN.messages.agents.page.live.waiting.call);
-    expect(korean).toContain(">끼어들기<");
-    const koreanAnew = drawnIn(
-      KOREAN,
-      <ol>
-        <TalkWaiting signals={[anew]} why="turn" />
-      </ol>,
-    );
-    expect(koreanAnew).toContain("지금 턴이 끝나면 전달됩니다.");
-    expect(koreanAnew).toContain(">새 대화<");
+      expect(waiting.match(/<li class="sc-talk-item sc-talk-told sc-talk-waiting"/g)).toHaveLength(
+        2,
+      );
+      expect(waiting).toContain('<pre class="sc-talk-text">Word 3.</pre>');
+      expect(waiting).toContain("a.csv");
+      expect(waiting.match(/Delivered when the turn under way ends\./g)).toHaveLength(1);
+      expect(waiting).toMatch(
+        /<button[^>]*title="Stops the turn under way so that this is read now\."[^>]*>Interrupt<\/button>/,
+      );
+      // With no turn to stop there is no such way: it says when the words are read, and that is all.
+      for (const [why, says] of [
+        ["stopped", "Delivered once it is started again."],
+        ["unheard", "Delivered once its runner is heard from."],
+        ["soon", "On its way to the agent."],
+        // Words that wait for an agent at rest (ADR-0214): no turn is begun for them.
+        ["next", "Read with whatever wakes the agent next."],
+      ] as const) {
+        const still = inTalk(
+          <TalkWaiting signals={[aSignal(3)]} why={why} onInterrupt={nothing} />,
+        );
+        expect(still).toContain(says);
+        expect(still).not.toContain(">Interrupt<");
+      }
+      expect(inTalk(<TalkWaiting signals={[aSignal(3)]} why="call" />)).not.toContain(
+        ">Interrupt<",
+      );
+      expect(drawn(<TalkWaiting signals={[]} why="call" />)).toBe("");
+    });
+
+    it("shows the account's own reset as one, with when the new conversation begins", () => {
+      // The account's own reset waits for the turn under way to end: it stands as what a
+      // supervisor said does, named as a reset beside who sent it, with when the new
+      // conversation begins and the way to have it begin now.
+      const begins = inTalk(
+        <TalkWaiting signals={[aSignal(3), anew]} why="turn" onInterrupt={nothing} />,
+      );
+      expect(begins).toContain('<pre class="sc-talk-text">The release is out.</pre>');
+      expect(begins).toMatch(
+        /<span class="sc-name">Mira<\/span><span class="sc-badge sc-badge-neutral">New conversation<\/span>/,
+      );
+      // A tell is named as nothing more than who said it.
+      expect(begins.match(/class="sc-badge/g)).toHaveLength(1);
+      expect(begins.match(/Delivered when the turn under way ends\./g)).toHaveLength(1);
+      expect(begins).not.toContain("Delivered after the tool call under way.");
+      expect(begins).toContain(">Interrupt<");
+    });
+
+    it("says it in Korean too", () => {
+      const korean = inTalk(
+        <TalkWaiting signals={[aSignal(3)]} why="call" onInterrupt={nothing} />,
+        KOREAN,
+      );
+      expect(korean).toContain(KOREAN.messages.agents.page.live.waiting.call);
+      expect(korean).toContain(">끼어들기<");
+      const koreanAnew = inTalk(<TalkWaiting signals={[anew]} why="turn" />, KOREAN);
+      expect(koreanAnew).toContain("지금 턴이 끝나면 전달됩니다.");
+      expect(koreanAnew).toContain(">새 대화<");
+    });
   });
 
-  it("shows that the agent is at work, and the conversation in a pane with the box at its foot", () => {
-    expect(drawn(<TalkWorking working={undefined} />)).toBe("");
-    const thinking = drawn(
-      <ol>
-        <TalkWorking working={{ at: "thinking" }} agent={mira} />
-      </ol>,
-    );
-    expect(thinking).toContain('<li class="sc-talk-item sc-talk-working sc-note" role="status">');
-    expect(thinking).toContain('<span class="sc-talk-dots" aria-hidden="true">');
-    expect(thinking).toContain(">Thinking<");
-    expect(
-      drawn(
-        <ol>
-          <TalkWorking working={{ at: "tool", tool: "Bash" }} />
-        </ol>,
-      ),
-    ).toContain(">Running Bash<");
-    expect(
-      drawn(
-        <ol>
-          <TalkWorking working={{ at: "tool", tool: undefined }} />
-        </ol>,
-      ),
-    ).toContain(">Working<");
+  describe("that the agent is at work, at the conversation's foot", () => {
     // Where sub-agents run, the row says how many, and names each under it with what it is at
     // and how many tools it called; how long it has run is counted by the page.
     const at = (name: string, n: number, over: object = {}) => ({
@@ -359,78 +315,88 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       at: { at: "tool" as const, tool: "Bash" },
       ...over,
     });
-    const agents = drawn(
-      <ol>
-        <TalkWorking
-          working={{ at: "tool", tool: "Agent" }}
-          agent={mira}
-          agents={[
-            at("Explore: Find the routes", 3),
-            at("", 4, { calls: 1, at: { at: "thinking" } }),
-            at("<b>Plan</b>", 5, { calls: 0, at: undefined }),
-          ]}
-        />
-      </ol>,
+    const agents = inTalk(
+      <TalkWorking
+        working={{ at: "tool", tool: "Agent" }}
+        agent={mira}
+        agents={[
+          at("Explore: Find the routes", 3),
+          at("", 4, { calls: 1, at: { at: "thinking" } }),
+          at("<b>Plan</b>", 5, { calls: 0, at: undefined }),
+        ]}
+      />,
     );
-    expect(agents).toContain(
-      '<li class="sc-talk-item sc-talk-working sc-note sc-talk-working-agents" role="status">',
-    );
-    expect(agents).toContain("<span>3 sub-agents at work</span>");
-    expect(agents).not.toContain("Running Agent");
-    expect(agents).toContain('<ul class="sc-talk-agents" aria-live="off">');
-    expect(agents).toMatch(
-      /<li class="sc-talk-agents-row"><span class="sc-name sc-talk-agent-name">Explore: Find the routes<\/span><span class="sc-talk-agents-facts">Running Bash · 4 tool calls · 1:0\d<\/span><\/li>/,
-    );
-    // One the record gives no name is called what it is; a name is text.
-    expect(agents).toMatch(/sc-talk-agent-name">Sub-agent<\/span>[^/]*>Thinking · 1 tool call · /);
-    expect(agents).toContain("&lt;b&gt;Plan&lt;/b&gt;");
-    expect(agents).toMatch(/>Working · 0 tool calls · /);
-    expect(
-      drawn(
-        <ol>
-          <TalkWorking working={{ at: "tool", tool: "Agent" }} agents={[at("One", 1)]} />
-        </ol>,
-      ),
-    ).toContain("<span>1 sub-agent at work</span>");
-    // With none at work the row is as it was; and with no turn under way and none there is no row.
-    expect(
-      drawn(
-        <ol>
-          <TalkWorking working={{ at: "thinking" }} agents={[]} />
-        </ol>,
-      ),
-    ).toContain('<li class="sc-talk-item sc-talk-working sc-note" role="status">');
-    expect(drawn(<TalkWorking working={undefined} agents={[]} />)).toBe("");
-    // Sub-agents that go on in the background are at work past the turn that started them:
-    // the row stands for them alone.
-    const past = drawn(
-      <ol>
-        <TalkWorking working={undefined} agent={mira} agents={[at("One", 1)]} />
-      </ol>,
-    );
-    expect(past).toContain(
-      '<li class="sc-talk-item sc-talk-working sc-note sc-talk-working-agents" role="status">',
-    );
-    expect(past).toContain("<span>1 sub-agent at work</span>");
-    expect(past).toMatch(/sc-talk-agent-name">One<\/span>[^/]*>Running Bash · 4 tool calls · /);
-    const koreanAgents = drawnIn(
-      KOREAN,
-      <ol>
-        <TalkWorking working={{ at: "working" }} agents={[at("One", 1), at("Two", 2)]} />
-      </ol>,
-    );
-    expect(koreanAgents).toContain("<span>서브 에이전트 2개 작업 중</span>");
-    expect(koreanAgents).toMatch(/>Bash 실행 중 · 도구 호출 4회 · /);
-    const pane = drawn(
-      <ChatPane label="What the agent is doing" composer={<form>box</form>}>
-        <p>conversation</p>
-      </ChatPane>,
-    );
-    expect(pane).toBe(
-      '<section class="sc-panel sc-chat" aria-label="What the agent is doing"><div class="sc-chat-scroll"><div class="sc-chat-content"><p>conversation</p></div></div><div class="sc-chat-foot"><form>box</form></div></section>',
-    );
-    // Read at its end, there is no way back to the latest to offer.
-    expect(pane).not.toContain("sc-chat-latest");
+
+    it("says what it is at, and is no row where no turn is under way", () => {
+      expect(drawn(<TalkWorking working={undefined} />)).toBe("");
+      const thinking = inTalk(<TalkWorking working={{ at: "thinking" }} agent={mira} />);
+      expect(thinking).toContain('<li class="sc-talk-item sc-talk-working sc-note" role="status">');
+      expect(thinking).toContain('<span class="sc-talk-dots" aria-hidden="true">');
+      expect(thinking).toContain(">Thinking<");
+      expect(inTalk(<TalkWorking working={{ at: "tool", tool: "Bash" }} />)).toContain(
+        ">Running Bash<",
+      );
+      expect(inTalk(<TalkWorking working={{ at: "tool", tool: undefined }} />)).toContain(
+        ">Working<",
+      );
+    });
+
+    it("names each sub-agent at work under it, with what it is at and how many tools it called", () => {
+      expect(agents).toContain(
+        '<li class="sc-talk-item sc-talk-working sc-note sc-talk-working-agents" role="status">',
+      );
+      expect(agents).toContain("<span>3 sub-agents at work</span>");
+      expect(agents).not.toContain("Running Agent");
+      expect(agents).toContain('<ul class="sc-talk-agents" aria-live="off">');
+      expect(agents).toMatch(
+        /<li class="sc-talk-agents-row"><span class="sc-name sc-talk-agent-name">Explore: Find the routes<\/span><span class="sc-talk-agents-facts">Running Bash · 4 tool calls · 1:0\d<\/span><\/li>/,
+      );
+      // One the record gives no name is called what it is; a name is text.
+      expect(agents).toMatch(
+        /sc-talk-agent-name">Sub-agent<\/span>[^/]*>Thinking · 1 tool call · /,
+      );
+      expect(agents).toContain("&lt;b&gt;Plan&lt;/b&gt;");
+      expect(agents).toMatch(/>Working · 0 tool calls · /);
+      expect(
+        inTalk(<TalkWorking working={{ at: "tool", tool: "Agent" }} agents={[at("One", 1)]} />),
+      ).toContain("<span>1 sub-agent at work</span>");
+      // With none at work the row is as it was; and with no turn under way and none there is no row.
+      expect(inTalk(<TalkWorking working={{ at: "thinking" }} agents={[]} />)).toContain(
+        '<li class="sc-talk-item sc-talk-working sc-note" role="status">',
+      );
+      expect(drawn(<TalkWorking working={undefined} agents={[]} />)).toBe("");
+    });
+
+    it("stands for sub-agents alone that go on past the turn that started them", () => {
+      const past = inTalk(<TalkWorking working={undefined} agent={mira} agents={[at("One", 1)]} />);
+      expect(past).toContain(
+        '<li class="sc-talk-item sc-talk-working sc-note sc-talk-working-agents" role="status">',
+      );
+      expect(past).toContain("<span>1 sub-agent at work</span>");
+      expect(past).toMatch(/sc-talk-agent-name">One<\/span>[^/]*>Running Bash · 4 tool calls · /);
+    });
+
+    it("says it in Korean too", () => {
+      const koreanAgents = inTalk(
+        <TalkWorking working={{ at: "working" }} agents={[at("One", 1), at("Two", 2)]} />,
+        KOREAN,
+      );
+      expect(koreanAgents).toContain("<span>서브 에이전트 2개 작업 중</span>");
+      expect(koreanAgents).toMatch(/>Bash 실행 중 · 도구 호출 4회 · /);
+    });
+
+    it("stands in a pane with the conversation, the box at its foot", () => {
+      const pane = drawn(
+        <ChatPane label="What the agent is doing" composer={<form>box</form>}>
+          <p>conversation</p>
+        </ChatPane>,
+      );
+      expect(pane).toBe(
+        '<section class="sc-panel sc-chat" aria-label="What the agent is doing"><div class="sc-chat-scroll"><div class="sc-chat-content"><p>conversation</p></div></div><div class="sc-chat-foot"><form>box</form></div></section>',
+      );
+      // Read at its end, there is no way back to the latest to offer.
+      expect(pane).not.toContain("sc-chat-latest");
+    });
   });
 
   it("adds the files chosen to the ones of a tell, each once", () => {

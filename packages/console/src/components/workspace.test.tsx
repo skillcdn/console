@@ -39,9 +39,7 @@ describe("the workspace's settings", () => {
     expect(offsetOf("Nowhere/Nothing", at)).toBeUndefined();
   });
 
-  it("shows the services its agents work with, and what an agent is called at each (ADR-0089)", () => {
-    const bare = drawn(<WorkspaceServicesView workspace={workspace} />);
-    expect(bare.match(/Not set/g)).toHaveLength(5);
+  describe("the services its agents work with (ADR-0089)", () => {
     const named = {
       ...workspace,
       handle: "acme",
@@ -52,81 +50,95 @@ describe("the workspace's settings", () => {
         messenger: { kind: "matrix", server: "<b>chat</b>.acme.example" },
       },
     };
-    const html = drawn(<WorkspaceServicesView workspace={named} />);
-    expect(html).toContain("<dt>Short name</dt><dd>acme</dd>");
-    expect(html).toContain("<dt>Domain</dt><dd>acme.example</dd>");
-    expect(html).toContain("Google Workspace");
-    expect(html).toContain("An agent called mira is mira@acme.example there.");
-    expect(html).toContain("GitHub");
-    expect(html).toContain("organization: acme");
-    expect(html).toContain("An agent called mira is acme-mira there.");
-    // A kind the console does not know is named as it came, as text.
-    expect(html).toContain("matrix");
-    expect(html).toContain("&lt;b&gt;chat&lt;/b&gt;.acme.example");
 
     const form = drawn(<WorkspaceServicesForm workspace={named} onSubmit={nothing} />);
-    expect(form).toContain('value="acme"');
-    expect(form).toContain(
-      '<option value="google-workspace" selected="">Google Workspace</option>',
-    );
-    // Each role offers the kinds it may have, none, and another.
-    expect(form.match(/<option value="github"/g)).toHaveLength(2);
-    expect(form.match(/<option value="slack"/g)).toHaveLength(1);
-    expect(form.match(/<option value="\*"/g)).toHaveLength(3);
-    expect(form).toContain('placeholder="{workspace}-{agent}"');
-    // The kind it does not know is shown as another, by its name.
-    expect(form).toContain('<option value="*" selected="">Another</option>');
-    expect(form).toContain('value="matrix"');
-    // Nothing changed yet: nothing to save.
-    expect(/<button[^>]*type="submit"[^>]*>/.exec(form)?.[0]).toContain('disabled=""');
-    // A GitLab is a git host and nothing else, named with its group, its host and the form of
-    // account an agent has there: a person's, or the host's own for a machine.
-    expect(form.match(/<option value="gitlab"/g)).toHaveLength(1);
     const atGitLab = {
       ...named,
       services: {
         git: { kind: "gitlab", group: "acme/platform", host: "git.acme.example", form: "service" },
       },
     };
-    const gitlab = drawn(<WorkspaceServicesForm workspace={atGitLab} onSubmit={nothing} />);
-    expect(gitlab).toContain('<option value="gitlab" selected="">GitLab</option>');
-    expect(gitlab).toContain(">Group</span>");
-    expect(gitlab).toContain('value="acme/platform"');
-    expect(gitlab).toContain(">Host, where it is not gitlab.com</span>");
-    expect(gitlab).toContain(
-      '<option value="service" selected="">A service account, the host&#x27;s own for a machine</option>',
-    );
-    // A form is named by what it is, in every language, and never by who makes an account of
-    // it, which is the organization's to say (ADR-0094).
-    expect(gitlab).toContain(
-      '<option value="">A person&#x27;s account, which signs in at a page</option>',
-    );
-    const gitlabInKorean = drawnIn(
-      KOREAN,
-      <WorkspaceServicesForm workspace={atGitLab} onSubmit={nothing} />,
-    );
-    expect(gitlabInKorean).toContain(
-      '<option value="">일반 계정 (웹 페이지에서 로그인하는 계정)</option>',
-    );
-    expect(gitlab).not.toMatch(/a person makes|person's to make/i);
-    expect(gitlabInKorean).not.toMatch(/사람이 만드는|사람이 만든/);
-    expect(drawn(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
-      "An agent called mira is acme-mira there.",
-    );
-    const korean = drawnIn(KOREAN, <WorkspaceServicesView workspace={named} />);
-    expect(korean).not.toContain("Short name");
-    expect(korean).toContain("mira@acme.example");
-    // What a value of a kind the console knows is called is the page's word, and a form of
-    // account is said as what it is; another kind's values stand under the names they came with.
-    expect(korean).toContain("조직: acme");
-    expect(korean).not.toContain("organization: acme");
-    expect(korean).toContain("server: &lt;b&gt;chat&lt;/b&gt;.acme.example");
-    expect(drawn(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
-      "form of account: a service account",
-    );
-    expect(drawnIn(KOREAN, <WorkspaceServicesView workspace={atGitLab} />)).toContain(
-      "계정 형태: 서비스 계정",
-    );
+
+    it("shows the services its agents work with, and what an agent is called at each (ADR-0089)", () => {
+      const bare = drawn(<WorkspaceServicesView workspace={workspace} />);
+      expect(bare.match(/Not set/g)).toHaveLength(5);
+      const html = drawn(<WorkspaceServicesView workspace={named} />);
+      expect(html).toContain("<dt>Short name</dt><dd>acme</dd>");
+      expect(html).toContain("<dt>Domain</dt><dd>acme.example</dd>");
+      expect(html).toContain("Google Workspace");
+      expect(html).toContain("An agent called mira is mira@acme.example there.");
+      expect(html).toContain("GitHub");
+      expect(html).toContain("organization: acme");
+      expect(html).toContain("An agent called mira is acme-mira there.");
+      // A kind the console does not know is named as it came, as text.
+      expect(html).toContain("matrix");
+      expect(html).toContain("&lt;b&gt;chat&lt;/b&gt;.acme.example");
+    });
+
+    it("offers each role the kinds it may have, none, and another", () => {
+      expect(form).toContain('value="acme"');
+      expect(form).toContain(
+        '<option value="google-workspace" selected="">Google Workspace</option>',
+      );
+      // Each role offers the kinds it may have, none, and another.
+      expect(form.match(/<option value="github"/g)).toHaveLength(2);
+      expect(form.match(/<option value="slack"/g)).toHaveLength(1);
+      expect(form.match(/<option value="\*"/g)).toHaveLength(3);
+      expect(form).toContain('placeholder="{workspace}-{agent}"');
+      // The kind it does not know is shown as another, by its name.
+      expect(form).toContain('<option value="*" selected="">Another</option>');
+      expect(form).toContain('value="matrix"');
+      // Nothing changed yet: nothing to save.
+      expect(/<button[^>]*type="submit"[^>]*>/.exec(form)?.[0]).toContain('disabled=""');
+    });
+
+    it("names a GitLab with its group, its host and the form of account an agent has there", () => {
+      // A GitLab is a git host and nothing else, named with its group, its host and the form of
+      // account an agent has there: a person's, or the host's own for a machine.
+      expect(form.match(/<option value="gitlab"/g)).toHaveLength(1);
+      const gitlab = drawn(<WorkspaceServicesForm workspace={atGitLab} onSubmit={nothing} />);
+      expect(gitlab).toContain('<option value="gitlab" selected="">GitLab</option>');
+      expect(gitlab).toContain(">Group</span>");
+      expect(gitlab).toContain('value="acme/platform"');
+      expect(gitlab).toContain(">Host, where it is not gitlab.com</span>");
+      expect(gitlab).toContain(
+        '<option value="service" selected="">A service account, the host&#x27;s own for a machine</option>',
+      );
+      // A form is named by what it is, in every language, and never by who makes an account of
+      // it, which is the organization's to say (ADR-0094).
+      expect(gitlab).toContain(
+        '<option value="">A person&#x27;s account, which signs in at a page</option>',
+      );
+      const gitlabInKorean = drawnIn(
+        KOREAN,
+        <WorkspaceServicesForm workspace={atGitLab} onSubmit={nothing} />,
+      );
+      expect(gitlabInKorean).toContain(
+        '<option value="">일반 계정 (웹 페이지에서 로그인하는 계정)</option>',
+      );
+      expect(gitlab).not.toMatch(/a person makes|person's to make/i);
+      expect(gitlabInKorean).not.toMatch(/사람이 만드는|사람이 만든/);
+      expect(drawn(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
+        "An agent called mira is acme-mira there.",
+      );
+    });
+
+    it("says a value of a kind it knows in the page's words, and another's under the names it came with", () => {
+      const korean = drawnIn(KOREAN, <WorkspaceServicesView workspace={named} />);
+      expect(korean).not.toContain("Short name");
+      expect(korean).toContain("mira@acme.example");
+      // What a value of a kind the console knows is called is the page's word, and a form of
+      // account is said as what it is; another kind's values stand under the names they came with.
+      expect(korean).toContain("조직: acme");
+      expect(korean).not.toContain("organization: acme");
+      expect(korean).toContain("server: &lt;b&gt;chat&lt;/b&gt;.acme.example");
+      expect(drawn(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
+        "form of account: a service account",
+      );
+      expect(drawnIn(KOREAN, <WorkspaceServicesView workspace={atGitLab} />)).toContain(
+        "계정 형태: 서비스 계정",
+      );
+    });
   });
 
   it("says why the services form will not save, under what is wrong", () => {

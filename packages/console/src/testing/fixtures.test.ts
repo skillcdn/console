@@ -13,6 +13,7 @@ import {
   restProjectSchema,
   restRunBriefSchema,
   restRunSchema,
+  restSignalSchema,
   restTaskSchema,
   restTranscriptEventSchema,
 } from "../schemas.js";
@@ -32,6 +33,7 @@ import {
   aRunBrief,
   aRunner,
   aSession,
+  aSignal,
   aStanding,
   aTask,
   aTranscriptEvent,
@@ -67,6 +69,7 @@ describe("what the tests are given of a board", () => {
     ["how an account stands", restAgentStateSchema, aStanding("running", "started")],
     ["what a runner says of itself", restAgentRunnerSchema, aRunner()],
     ["a session", restAgentSessionSchema, aSession()],
+    ["a word said to an account", restSignalSchema, aSignal(1)],
     ["an event of a session", restTranscriptEventSchema, aTranscriptEvent(1)],
   ])("is %s as the console answers one, with nothing beside it", (_, schema, made) => {
     expect(schema.parse(made)).toEqual(made);

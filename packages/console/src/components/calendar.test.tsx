@@ -243,94 +243,104 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).toISOString();
   const n = (tasks: readonly RestTask[]) => tasks.map((one) => one.number);
 
-  it("lies where it was worked, by the moments the board keeps, and a planned one on its plan", () => {
-    const on = (day: string) => ({ from: day, to: day });
-    // Written and taken at once: on the day it was started.
-    expect(daysOf(aTask({ state: "in_progress", startedAt: at(TODAY) }), TODAY)).toEqual(on(TODAY));
-    // Still at work days later: from that day through today, whatever run of it ended.
-    for (const lastRunEndedAt of [null, at("2026-10-09")]) {
-      expect(
-        daysOf(aTask({ state: "in_progress", startedAt: at("2026-10-08"), lastRunEndedAt }), TODAY),
-      ).toEqual({ from: "2026-10-08", to: TODAY });
-    }
-    // Its work ended with its last run, whatever became of it since: it waits for its review,
-    // was given back, dropped, or passed days later.
-    for (const state of ["idea", "ready", "in_review", "done", "dropped"] as const) {
-      expect(
-        daysOf(
-          aTask({
-            state,
-            startedAt: at("2026-10-05"),
-            lastRunEndedAt: at("2026-10-06"),
-            doneAt: state === "done" ? at("2026-10-10") : null,
-          }),
-          TODAY,
-        ),
-      ).toEqual({ from: "2026-10-05", to: "2026-10-06" });
-    }
-    // A run left open by hand ended after the task was done: the work ended as it was done.
-    expect(
-      daysOf(
-        aTask({
-          state: "done",
-          startedAt: at("2026-10-05"),
-          doneAt: at("2026-10-07"),
-          lastRunEndedAt: at("2026-10-09"),
-        }),
-        TODAY,
-      ),
-    ).toEqual({ from: "2026-10-05", to: "2026-10-07" });
-    // Worked with no run, a card moved by hand: done, through the day it was done.
-    expect(
-      daysOf(
-        aTask({ state: "done", startedAt: at("2026-10-05"), doneAt: at("2026-10-07") }),
-        TODAY,
-      ),
-    ).toEqual({ from: "2026-10-05", to: "2026-10-07" });
-    // The day is this machine's: the first and the last hour of a day are that day.
-    expect(
-      daysOf(
-        aTask({ state: "done", startedAt: at("2026-10-07", 0), doneAt: at("2026-10-07", 23) }),
-        TODAY,
-      ),
-    ).toEqual(on("2026-10-07"));
-    // With no run that ended, given back, dropped or waiting for its review, nobody is at it:
-    // the day it was started, alone.
-    for (const state of ["idea", "ready", "in_review", "dropped"] as const) {
-      expect(daysOf(aTask({ state, startedAt: at("2026-10-08") }), TODAY)).toEqual(
-        on("2026-10-08"),
-      );
-    }
-    // Neither planned nor started, it lies nowhere, as before.
+  const worked = { startedAt: at("2026-10-05"), lastRunEndedAt: at("2026-10-06") };
+  const byHand = { state: "done", startedAt: at("2026-10-05"), doneAt: at("2026-10-07") } as const;
+
+  it.each<[string, Partial<RestTask>, from: string, to?: string]>([
+    ["at once, on the day it was started", { state: "in_progress", startedAt: at(TODAY) }, TODAY],
+    [
+      "still, from the day it was started through today",
+      { state: "in_progress", startedAt: at("2026-10-08") },
+      "2026-10-08",
+      TODAY,
+    ],
+    [
+      "still, whatever run of it ended",
+      { state: "in_progress", startedAt: at("2026-10-08"), lastRunEndedAt: at("2026-10-09") },
+      "2026-10-08",
+      TODAY,
+    ],
+    // Its work ended with its last run, whatever became of it since.
+    ["until its last run, back an idea", { ...worked, state: "idea" }, "2026-10-05", "2026-10-06"],
+    ["until its last run, given back", { ...worked, state: "ready" }, "2026-10-05", "2026-10-06"],
+    [
+      "until its last run, waiting for its review",
+      { ...worked, state: "in_review" },
+      "2026-10-05",
+      "2026-10-06",
+    ],
+    ["until its last run, dropped", { ...worked, state: "dropped" }, "2026-10-05", "2026-10-06"],
+    [
+      "until its last run, passed days later",
+      { ...worked, state: "done", doneAt: at("2026-10-10") },
+      "2026-10-05",
+      "2026-10-06",
+    ],
+    [
+      "until it was done, where a run was left open by hand",
+      { ...byHand, lastRunEndedAt: at("2026-10-09") },
+      "2026-10-05",
+      "2026-10-07",
+    ],
+    ["with no run, through the day it was done", byHand, "2026-10-05", "2026-10-07"],
+    // The day is this machine's.
+    [
+      "from the first hour of a day to its last",
+      { state: "done", startedAt: at("2026-10-07", 0), doneAt: at("2026-10-07", 23) },
+      "2026-10-07",
+    ],
+    // With no run that ended, nobody is at it: the day it was started, alone.
+    [
+      "and back an idea, no run ended",
+      { state: "idea", startedAt: at("2026-10-08") },
+      "2026-10-08",
+    ],
+    ["and given back, no run ended", { state: "ready", startedAt: at("2026-10-08") }, "2026-10-08"],
+    [
+      "and in review, no run ended",
+      { state: "in_review", startedAt: at("2026-10-08") },
+      "2026-10-08",
+    ],
+    ["and dropped, no run ended", { state: "dropped", startedAt: at("2026-10-08") }, "2026-10-08"],
+    [
+      "before the board kept when it was started, on the day it was done",
+      { state: "done", doneAt: at("2026-10-07") },
+      "2026-10-07",
+    ],
+    // Never on days turned round.
+    [
+      "by a reader's clock behind the board's, on their today",
+      { state: "in_progress", startedAt: at("2026-10-12") },
+      TODAY,
+    ],
+  ])("lies where it was worked, by the moments the board keeps: %s", (_, task, from, to = from) => {
+    expect(daysOf(aTask(task), TODAY)).toEqual({ from, to });
+  });
+
+  it("lies nowhere, neither planned nor started, or by what is no moment", () => {
     expect(daysOf(aTask(), TODAY)).toBeUndefined();
     expect(daysOf(aTask({ state: "dropped" }), TODAY)).toBeUndefined();
-    // Done before the board kept when it was started: the day it was done.
-    expect(daysOf(aTask({ state: "done", doneAt: at("2026-10-07") }), TODAY)).toEqual(
-      on("2026-10-07"),
-    );
-    // A reader whose clock is behind the board's sees it on their today, never on days turned round.
-    expect(daysOf(aTask({ state: "in_progress", startedAt: at("2026-10-12") }), TODAY)).toEqual(
-      on(TODAY),
-    );
-    // What is no moment places nothing.
     for (const startedAt of ["", "yesterday", "2026-13-45T99:00:00Z"]) {
       expect(daysOf(aTask({ state: "in_progress", startedAt }), TODAY)).toBeUndefined();
     }
-    // A day of the plan decides where the task lies, whatever happened and when.
-    const worked = {
-      state: "done",
-      startedAt: at("2026-10-05"),
-      doneAt: at("2026-10-07"),
-    } as const;
-    expect(daysOf(aTask({ ...worked, dueOn: "2026-10-20" }), TODAY)).toEqual(on("2026-10-20"));
-    expect(daysOf(aTask({ ...worked, startsOn: "2026-10-14" }), TODAY)).toEqual(on("2026-10-14"));
-    expect(
-      daysOf(aTask({ ...worked, startsOn: "2026-10-14", dueOn: "2026-10-16" }), TODAY),
-    ).toEqual({ from: "2026-10-14", to: "2026-10-16" });
-    expect(daysOf(aTask({ startsOn: "2026-10-14", dueOn: "2026-10-14" }), TODAY)).toEqual(
-      on("2026-10-14"),
-    );
   });
+
+  it.each<[string, Partial<RestTask>, from: string, to?: string]>([
+    ["the day it is due", { ...byHand, dueOn: "2026-10-20" }, "2026-10-20"],
+    ["the day it starts", { ...byHand, startsOn: "2026-10-14" }, "2026-10-14"],
+    [
+      "from the one to the other",
+      { ...byHand, startsOn: "2026-10-14", dueOn: "2026-10-16" },
+      "2026-10-14",
+      "2026-10-16",
+    ],
+    ["a day alone", { startsOn: "2026-10-14", dueOn: "2026-10-14" }, "2026-10-14"],
+  ])(
+    "lies on its plan where it has one, whatever happened and when: %s",
+    (_, task, from, to = from) => {
+      expect(daysOf(aTask(task), TODAY)).toEqual({ from, to });
+    },
+  );
 
   const taken = aTask({
     id: idOf(51),

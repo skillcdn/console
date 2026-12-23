@@ -25,11 +25,45 @@ import {
 
 const drawTranscript = drawer(TranscriptView, { fileHref: (id) => id });
 
-describe("an agent account's page (ADR-0085, ADR-0086)", () => {
-  const WHEN = HEARD;
-  const mira = agentAccount();
-  const event = aTranscriptEvent;
+const WHEN = HEARD;
+const mira = agentAccount();
+const event = aTranscriptEvent;
+type Events = Parameters<typeof talkOf>[0];
 
+/** The moment that many seconds into the session. */
+const at = (seconds: number) => new Date(Date.parse(WHEN) + seconds * 1000).toISOString();
+
+const hands: TalkHands = {
+  fileHref: (id) => id,
+  signalFileHref: undefined,
+  readWhole: nothing,
+  openPicture: nothing,
+};
+/** The files of the signal of that number, in a list made anew each time, as the record that is read every few seconds is. */
+const files = [{ id: "f1", name: "notes.txt", size: 12, contentType: "text/plain" }];
+/** The lines a page draws of a session's events. */
+const drawnLines = (events: Events, over: Partial<Parameters<typeof talkLinesOf>[0]> = {}) =>
+  talkLinesOf({
+    items: talkOf(events),
+    hands,
+    agent: mira,
+    began: turnStarts(events),
+    signalFiles: (number) => (number === 4 ? files.map((file) => ({ ...file })) : undefined),
+    whole: NO_WHOLE,
+    of: "session",
+    reading: undefined,
+    today: "2026-11-14",
+    ...over,
+  });
+type Lines = ReturnType<typeof drawnLines>;
+/** Which of the lines there were say the same after, and so are not drawn again. */
+const same = (before: Lines, after: Lines) =>
+  before.map((line, index) => {
+    const other = after[index];
+    return other !== undefined && sameLine(line, other);
+  });
+
+describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   it("reads the events of a session as the things a person reads: a tool's call with its answer, one thing", () => {
     const call = (n: number, id: string | undefined, tool = "execute") =>
       event(n, { kind: "tool_call", text: `run ${n}`, data: { tool, ...(id ? { id } : {}) } });
@@ -93,7 +127,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(talkOf([])).toEqual([]);
   });
 
-  it("reads what a sub-agent did under the call that started it, and labels what names a call the session does not hold", () => {
+  describe("what a sub-agent did, in the conversation", () => {
     const whose = { parent: "toolu_a1", subagent: "Explore" };
     const seen = drawTranscript({
       agent: mira,
@@ -130,87 +164,102 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         }),
       ],
     });
-    // The agent's own word stands as it did, beside its picture.
-    expect(seen).toContain('<li class="sc-talk-item sc-talk-said" data-n="1">');
-    // The call that started the sub-agent is the sub-agent's row: what it is, what its events
-    // call it where the call did not say, how it ended and how much it did.
-    expect(seen).toContain(
-      '<li class="sc-talk-item sc-talk-step sc-talk-tool" data-n="2"><details class="sc-talk-tool-fold"><summary class="sc-talk-tool-head sc-talk-agent-head"><span class="sc-name sc-talk-agent-name" title="Explore">Explore</span><span class="sc-badge sc-badge-neutral">Done</span>',
-    );
-    expect(seen).toContain(
-      '<span class="sc-muted sc-talk-agent-facts"><span class="sc-talk-kind">Sub-agent</span>1 tool call · 0:00</span>',
-    );
-    // What it thought, said and called stand inside the row, a line each, with no label: whose
-    // they are is said once, by the row.
-    const inside = seen.slice(
-      seen.indexOf('<ol class="sc-talk sc-talk-steps" aria-label="What the sub-agent did">'),
-      seen.indexOf('data-n="7"'),
-    );
-    expect(inside).toContain(
-      '<li class="sc-talk-item sc-talk-step sc-talk-thought" data-n="3"><details class="sc-talk-tool-fold"><summary class="sc-talk-tool-head"><span class="sc-talk-kind">Thought</span><span class="sc-talk-tool-line">Where are they?</span><time',
-    );
-    expect(inside).toContain(
-      '<li class="sc-talk-item sc-talk-step sc-talk-thought" data-n="4"><details class="sc-talk-tool-fold"><summary class="sc-talk-tool-head"><span class="sc-talk-kind">Said</span><span class="sc-talk-tool-line">Looking in the routes.</span><time',
-    );
-    // What it said is not the agent's word to whoever reads, and is Markdown as the agent's is.
-    expect(inside).toContain(
-      '<div class="sc-prose"><p>Looking in the <strong>routes</strong>.</p>\n<p>Then the tests.</p></div>',
-    );
-    expect(seen).not.toContain('<li class="sc-talk-item sc-talk-said" data-n="4">');
-    expect(inside).toContain(
-      '<code class="sc-talk-tool-name">Bash</code><span class="sc-talk-tool-line">ls src</span><time',
-    );
-    expect(inside).not.toContain("sc-badge");
-    // A row's line for what was said shows its first line without the marks of its Markdown.
-    expect(saidLine("\n## A *heading*\nMore.")).toBe("A *heading*");
-    expect(saidLine("- The `form` has **one** step.")).toBe("The form has one step.");
-    expect(saidLine("> 1. quoted")).toBe("1. quoted");
-    expect(saidLine("12. Twelfth")).toBe("Twelfth");
-    expect(saidLine("")).toBe("");
-    // A note of the sub-agent stands inside too, and says nothing of whose it is there.
-    expect(inside).toContain('data-n="10"');
-    expect(inside).not.toContain("sc-talk-fact");
-    // What the sub-agent answered is the row's own, after what it did.
-    expect(inside).toContain('<pre class="sc-talk-code sc-talk-code-answer">Found.</pre>');
-    // An event of a call the events do not hold stays where it stood, under a label.
-    expect(seen).toContain(
-      '<span class="sc-talk-tool-line">From another.</span><span class="sc-badge sc-badge-neutral">Sub-agent</span>',
-    );
-    expect(seen).toContain(`Sub-agent: &lt;b&gt;${"n".repeat(37)}</span>`);
-    expect(seen).not.toContain("<b>");
-    // Such a note says whose it is as a fact, and never the id of the call.
-    expect(seen).toContain('<span class="sc-talk-fact">sub-agent Plan</span>');
-    expect(seen).not.toContain("toolu_a9</span>");
-    expect(subagentOf(event(1, { data: { parent: 7, subagent: "x" } }))).toBeUndefined();
-    expect(subagentOf(event(1, { data: { subagent: "x" } }))).toBeUndefined();
-    expect(subagentOf(event(1, { data: { parent: "p", subagent: 7 } }))).toBe("");
-    expect(subagentOf(undefined)).toBeUndefined();
-    // In Korean too.
-    const korean = drawTranscript(
-      {
-        events: [
-          event(1, { text: "보는 중.", data: whose }),
-          event(2, {
-            kind: "tool_call",
-            text: "{}",
-            data: { tool: "Agent", id: "a", starts: "Explore: 경로 찾기" },
-          }),
-          event(3, { kind: "tool_call", text: "ls", data: { tool: "Bash", id: "b", parent: "a" } }),
-          event(4, { kind: "tool_result", text: "ok", data: { id: "a", error: true } }),
-        ],
-      },
-      KOREAN,
-    );
-    expect(korean).toContain(">서브 에이전트: Explore<");
-    expect(korean).toContain(
-      '<span class="sc-name sc-talk-agent-name" title="Explore: 경로 찾기">Explore: 경로 찾기</span><span class="sc-badge sc-badge-danger">실패</span>',
-    );
-    expect(korean).toContain('<span class="sc-talk-kind">서브 에이전트</span>도구 호출 1회 · 0:00');
-    expect(korean).toContain('aria-label="서브 에이전트가 한 일"');
+
+    it("stands inside the row of the call that started it, which says what it is, how it ended and how much it did", () => {
+      // The agent's own word stands as it did, beside its picture.
+      expect(seen).toContain('<li class="sc-talk-item sc-talk-said" data-n="1">');
+      // The call that started the sub-agent is the sub-agent's row: what it is, what its events
+      // call it where the call did not say, how it ended and how much it did.
+      expect(seen).toContain(
+        '<li class="sc-talk-item sc-talk-step sc-talk-tool" data-n="2"><details class="sc-talk-tool-fold"><summary class="sc-talk-tool-head sc-talk-agent-head"><span class="sc-name sc-talk-agent-name" title="Explore">Explore</span><span class="sc-badge sc-badge-neutral">Done</span>',
+      );
+      expect(seen).toContain(
+        '<span class="sc-muted sc-talk-agent-facts"><span class="sc-talk-kind">Sub-agent</span>1 tool call · 0:00</span>',
+      );
+      // What it thought, said and called stand inside the row, a line each, with no label: whose
+      // they are is said once, by the row.
+      const inside = seen.slice(
+        seen.indexOf('<ol class="sc-talk sc-talk-steps" aria-label="What the sub-agent did">'),
+        seen.indexOf('data-n="7"'),
+      );
+      expect(inside).toContain(
+        '<li class="sc-talk-item sc-talk-step sc-talk-thought" data-n="3"><details class="sc-talk-tool-fold"><summary class="sc-talk-tool-head"><span class="sc-talk-kind">Thought</span><span class="sc-talk-tool-line">Where are they?</span><time',
+      );
+      expect(inside).toContain(
+        '<li class="sc-talk-item sc-talk-step sc-talk-thought" data-n="4"><details class="sc-talk-tool-fold"><summary class="sc-talk-tool-head"><span class="sc-talk-kind">Said</span><span class="sc-talk-tool-line">Looking in the routes.</span><time',
+      );
+      // What it said is not the agent's word to whoever reads, and is Markdown as the agent's is.
+      expect(inside).toContain(
+        '<div class="sc-prose"><p>Looking in the <strong>routes</strong>.</p>\n<p>Then the tests.</p></div>',
+      );
+      expect(seen).not.toContain('<li class="sc-talk-item sc-talk-said" data-n="4">');
+      expect(inside).toContain(
+        '<code class="sc-talk-tool-name">Bash</code><span class="sc-talk-tool-line">ls src</span><time',
+      );
+      expect(inside).not.toContain("sc-badge");
+      // A row's line for what was said shows its first line without the marks of its Markdown.
+      expect(saidLine("\n## A *heading*\nMore.")).toBe("A *heading*");
+      expect(saidLine("- The `form` has **one** step.")).toBe("The form has one step.");
+      expect(saidLine("> 1. quoted")).toBe("1. quoted");
+      expect(saidLine("12. Twelfth")).toBe("Twelfth");
+      expect(saidLine("")).toBe("");
+      // A note of the sub-agent stands inside too, and says nothing of whose it is there.
+      expect(inside).toContain('data-n="10"');
+      expect(inside).not.toContain("sc-talk-fact");
+      // What the sub-agent answered is the row's own, after what it did.
+      expect(inside).toContain('<pre class="sc-talk-code sc-talk-code-answer">Found.</pre>');
+    });
+
+    it("stands where it stood, labelled, where it names a call the session does not hold", () => {
+      expect(seen).toContain(
+        '<span class="sc-talk-tool-line">From another.</span><span class="sc-badge sc-badge-neutral">Sub-agent</span>',
+      );
+      expect(seen).toContain(`Sub-agent: &lt;b&gt;${"n".repeat(37)}</span>`);
+      expect(seen).not.toContain("<b>");
+      // Such a note says whose it is as a fact, and never the id of the call.
+      expect(seen).toContain('<span class="sc-talk-fact">sub-agent Plan</span>');
+      expect(seen).not.toContain("toolu_a9</span>");
+    });
+
+    it("is a sub-agent's only by the id of a call", () => {
+      expect(subagentOf(event(1, { data: { parent: 7, subagent: "x" } }))).toBeUndefined();
+      expect(subagentOf(event(1, { data: { subagent: "x" } }))).toBeUndefined();
+      expect(subagentOf(event(1, { data: { parent: "p", subagent: 7 } }))).toBe("");
+      expect(subagentOf(undefined)).toBeUndefined();
+    });
+
+    it("reads in Korean too", () => {
+      const korean = drawTranscript(
+        {
+          events: [
+            event(1, { text: "보는 중.", data: whose }),
+            event(2, {
+              kind: "tool_call",
+              text: "{}",
+              data: { tool: "Agent", id: "a", starts: "Explore: 경로 찾기" },
+            }),
+            event(3, {
+              kind: "tool_call",
+              text: "ls",
+              data: { tool: "Bash", id: "b", parent: "a" },
+            }),
+            event(4, { kind: "tool_result", text: "ok", data: { id: "a", error: true } }),
+          ],
+        },
+        KOREAN,
+      );
+      expect(korean).toContain(">서브 에이전트: Explore<");
+      expect(korean).toContain(
+        '<span class="sc-name sc-talk-agent-name" title="Explore: 경로 찾기">Explore: 경로 찾기</span><span class="sc-badge sc-badge-danger">실패</span>',
+      );
+      expect(korean).toContain(
+        '<span class="sc-talk-kind">서브 에이전트</span>도구 호출 1회 · 0:00',
+      );
+      expect(korean).toContain('aria-label="서브 에이전트가 한 일"');
+    });
   });
 
-  it("reads the events of sub-agents that ran side by side each under its own call, a runner of before by what its events name", () => {
-    const at = (seconds: number) => new Date(Date.parse(WHEN) + seconds * 1000).toISOString();
+  describe("sub-agents that ran side by side", () => {
     const of = (parent: string, subagent?: string): Record<string, string> =>
       subagent === undefined ? { parent } : { parent, subagent };
     const events = [
@@ -264,102 +313,116 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
           : `${one.type} ${one.event.n}`,
       );
     const talk = talkOf(events);
-    expect(shape(talk)).toEqual([
-      "told 1",
-      ["tool 2/-", ["thought 4", ["tool 6/8"], ["tool 9/-"]]],
-      ["tool 3/13", [["tool 5/7"], ["tool -/10"], "said 11"]],
-      "said 12",
-      "said 14",
-    ]);
     // What the record says of each: its name, how it stands, how long, how many tools, what at.
     const now = Date.parse(at(100));
-    const [, first, second] = talk;
-    expect(first && subAgentOf(first, { now, live: true })).toEqual({
-      n: 2,
-      name: "Explore: Find the routes",
-      startedAt: at(10),
-      state: "running",
-      seconds: 90,
-      calls: 2,
-      at: { at: "tool", tool: "Grep" },
+
+    it("are read each under its own call, a runner of before by what its events name", () => {
+      expect(shape(talk)).toEqual([
+        "told 1",
+        ["tool 2/-", ["thought 4", ["tool 6/8"], ["tool 9/-"]]],
+        ["tool 3/13", [["tool 5/7"], ["tool -/10"], "said 11"]],
+        "said 12",
+        "said 14",
+      ]);
     });
-    // A runner of before named it on its events alone; done, it ran until its answer.
-    expect(second && subAgentOf(second, { now, live: true })).toEqual({
-      n: 3,
-      name: "Read the spec",
-      startedAt: at(10),
-      state: "done",
-      seconds: 30,
-      calls: 1,
-      at: undefined,
+
+    it("are said by name, how each stands, how long it ran, how many tools it called and what it is at", () => {
+      const [, first, second] = talk;
+      expect(first && subAgentOf(first, { now, live: true })).toEqual({
+        n: 2,
+        name: "Explore: Find the routes",
+        startedAt: at(10),
+        state: "running",
+        seconds: 90,
+        calls: 2,
+        at: { at: "tool", tool: "Grep" },
+      });
+      // A runner of before named it on its events alone; done, it ran until its answer.
+      expect(second && subAgentOf(second, { now, live: true })).toEqual({
+        n: 3,
+        name: "Read the spec",
+        startedAt: at(10),
+        state: "done",
+        seconds: 30,
+        calls: 1,
+        at: undefined,
+      });
+      // A session that is not open has none running: it is ended, where the last thing it did was.
+      expect(first && subAgentOf(first, { now, live: false })).toMatchObject({
+        state: "ended",
+        seconds: 12,
+        at: undefined,
+      });
+      expect(subAgentOf({ type: "said", event: event(1) }, { now, live: true })).toBeUndefined();
+      expect(talk[0] && subAgentOf(talk[0], { now, live: true })).toBeUndefined();
     });
-    // A session that is not open has none running: it is ended, where the last thing it did was.
-    expect(first && subAgentOf(first, { now, live: false })).toMatchObject({
-      state: "ended",
-      seconds: 12,
-      at: undefined,
+
+    it("are listed while at work in the turn under way, in the order they were started", () => {
+      expect(atWorkOf(events, now).map((one) => [one.name, one.calls, one.seconds])).toEqual([
+        ["Explore: Find the routes", 2, 90],
+      ]);
+      expect(atWorkOf(events.slice(0, 3), now).map((one) => [one.name, one.at])).toEqual([
+        ["Explore: Find the routes", { at: "working" }],
+      ]);
+      // What the agent itself is at is the call that started them, whatever they do meanwhile.
+      expect(workingOf(events.slice(0, 9))).toEqual({ at: "tool", tool: "Task" });
     });
-    expect(subAgentOf({ type: "said", event: event(1) }, { now, live: true })).toBeUndefined();
-    expect(talk[0] && subAgentOf(talk[0], { now, live: true })).toBeUndefined();
-    // The foot's list: those at work in the turn under way, in the order they were started.
-    expect(atWorkOf(events, now).map((one) => [one.name, one.calls, one.seconds])).toEqual([
-      ["Explore: Find the routes", 2, 90],
-    ]);
-    expect(atWorkOf(events.slice(0, 3), now).map((one) => [one.name, one.at])).toEqual([
-      ["Explore: Find the routes", { at: "working" }],
-    ]);
-    // What the agent itself is at is the call that started them, whatever they do meanwhile.
-    expect(workingOf(events.slice(0, 9))).toEqual({ at: "tool", tool: "Task" });
-    // A turn that ended ends every sub-agent still open in it, there; one started after is another turn's.
-    const done = event(15, {
-      kind: "status",
-      text: "The turn completed.",
-      at: at(60),
-      data: { turn: "completed" },
+
+    it("end with the turn they were started in, and an id used again is another's", () => {
+      const done = event(15, {
+        kind: "status",
+        text: "The turn completed.",
+        at: at(60),
+        data: { turn: "completed" },
+      });
+      const ended = talkOf([...events, done])[1];
+      expect(ended && subAgentOf(ended, { now, live: true })).toMatchObject({
+        state: "ended",
+        seconds: 50,
+        at: undefined,
+      });
+      expect(atWorkOf([...events, done], now)).toEqual([]);
+      const next = [
+        ...events,
+        done,
+        event(16, { kind: "wake", text: "", at: at(70), data: { signal: 2 } }),
+        event(17, {
+          kind: "tool_call",
+          text: "{}",
+          at: at(80),
+          data: { tool: "Agent", id: "a1", starts: "Plan" },
+        }),
+        event(18, { kind: "thinking", text: "Hm.", at: at(85), data: of("a1") }),
+      ];
+      // An id used again is another call, with a sub-agent of its own.
+      expect(atWorkOf(next, now).map((one) => [one.n, one.name, one.at])).toEqual([
+        [17, "Plan", { at: "thinking" }],
+      ]);
+      expect(shape(talkOf(next)).slice(-2)).toEqual(["wake 16", ["tool 17/-", ["thought 18"]]]);
     });
-    const ended = talkOf([...events, done])[1];
-    expect(ended && subAgentOf(ended, { now, live: true })).toMatchObject({
-      state: "ended",
-      seconds: 50,
-      at: undefined,
+
+    it("are not at work once their call failed or was refused", () => {
+      const failed = talkOf([
+        event(1, { kind: "tool_call", text: "{}", at: at(0), data: { id: "f", starts: "x" } }),
+        event(2, { kind: "tool_result", text: "no", at: at(7), data: { id: "f", error: true } }),
+        event(3, { kind: "tool_call", text: "{}", at: at(8), data: { id: "r", starts: "y" } }),
+        event(4, { kind: "permission", text: "", at: at(9), data: { id: "r", answer: "denied" } }),
+      ]);
+      expect(failed.map((one) => subAgentOf(one, { now, live: true })?.state)).toEqual([
+        "failed",
+        "ended",
+      ]);
     });
-    expect(atWorkOf([...events, done], now)).toEqual([]);
-    const next = [
-      ...events,
-      done,
-      event(16, { kind: "wake", text: "", at: at(70), data: { signal: 2 } }),
-      event(17, {
-        kind: "tool_call",
-        text: "{}",
-        at: at(80),
-        data: { tool: "Agent", id: "a1", starts: "Plan" },
-      }),
-      event(18, { kind: "thinking", text: "Hm.", at: at(85), data: of("a1") }),
-    ];
-    // An id used again is another call, with a sub-agent of its own.
-    expect(atWorkOf(next, now).map((one) => [one.n, one.name, one.at])).toEqual([
-      [17, "Plan", { at: "thinking" }],
-    ]);
-    expect(shape(talkOf(next)).slice(-2)).toEqual(["wake 16", ["tool 17/-", ["thought 18"]]]);
-    // A failed answer, and one whose call was refused: neither is at work.
-    const failed = talkOf([
-      event(1, { kind: "tool_call", text: "{}", at: at(0), data: { id: "f", starts: "x" } }),
-      event(2, { kind: "tool_result", text: "no", at: at(7), data: { id: "f", error: true } }),
-      event(3, { kind: "tool_call", text: "{}", at: at(8), data: { id: "r", starts: "y" } }),
-      event(4, { kind: "permission", text: "", at: at(9), data: { id: "r", answer: "denied" } }),
-    ]);
-    expect(failed.map((one) => subAgentOf(one, { now, live: true })?.state)).toEqual([
-      "failed",
-      "ended",
-    ]);
-    expect(clockOf(0)).toBe("0:00");
-    expect(clockOf(67)).toBe("1:07");
-    expect(clockOf(3725)).toBe("1:02:05");
-    expect(clockOf(Number.NaN)).toBe("0:00");
+
+    it("say how long they ran as a clock does", () => {
+      expect(clockOf(0)).toBe("0:00");
+      expect(clockOf(67)).toBe("1:07");
+      expect(clockOf(3725)).toBe("1:02:05");
+      expect(clockOf(Number.NaN)).toBe("0:00");
+    });
   });
 
-  it("reads a sub-agent that goes on in the background as at work until its own line says it ended, whatever turn ended meanwhile", () => {
-    const at = (seconds: number) => new Date(Date.parse(WHEN) + seconds * 1000).toISOString();
+  describe("a sub-agent that goes on in the background", () => {
     const of = { parent: "b1", subagent: "general-purpose: Count the fixtures" };
     const turn = (n: number, seconds: number) =>
       event(n, {
@@ -401,25 +464,10 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       }),
     ];
     const now = Date.parse(at(100));
-    const row = (all: Parameters<typeof talkOf>[0]) => {
+    const row = (all: Events) => {
       const one = talkOf(all)[1];
       return one === undefined ? undefined : subAgentOf(one, { now, live: true });
     };
-    // Not done by its call's answer, and not ended by the turn's end: at work, by what it does.
-    expect(row(events)).toEqual({
-      n: 2,
-      name: of.subagent,
-      startedAt: at(10),
-      state: "running",
-      seconds: 90,
-      calls: 2,
-      at: { at: "tool", tool: "Bash" },
-    });
-    // The agent's own turn is over, and its sub-agent is at work all the same.
-    expect(workingOf(events)).toBeUndefined();
-    expect(atWorkOf(events, now).map((one) => [one.n, one.name, one.calls])).toEqual([
-      [2, of.subagent, 2],
-    ]);
     // Another turn of the agent's, begun and ended meanwhile, ends nothing of it.
     const later = [
       ...events,
@@ -427,8 +475,6 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       event(10, { kind: "assistant", text: "Noted.", at: at(41) }),
       turn(11, 42),
     ];
-    expect(row(later)?.state).toBe("running");
-    expect(atWorkOf(later, now)).toHaveLength(1);
     // Its own line says when it ended: done from there, with how long it ran until then.
     const over = (n: number, seconds: number, how: string) =>
       event(n, {
@@ -442,97 +488,129 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       event(12, { kind: "tool_result", text: "2", at: at(50), data: { id: "s2", ...of } }),
       over(13, 51, "completed"),
     ];
-    expect(row(done)).toMatchObject({ state: "done", seconds: 41, calls: 2, at: undefined });
-    expect(atWorkOf(done, now)).toEqual([]);
-    expect(row([...later, over(12, 51, "failed")])?.state).toBe("failed");
-    expect(row([...later, over(12, 51, "stopped")])?.state).toBe("ended");
-    // Its word that it ended stands inside its row, and whose it is and how are not said twice.
-    const note = drawTranscript({ events: done, live: true });
-    expect(note).toContain(
-      `<span class="sc-name sc-talk-agent-name" title="${of.subagent}">${of.subagent}</span><span class="sc-badge sc-badge-neutral">Done</span>`,
-    );
-    expect(note).toMatch(
-      /data-n="13"><span class="sc-talk-note-line"><span class="sc-talk-kind">Status<\/span><span>The sub-agent is done\.<\/span>/,
-    );
-    // One started again does something after its word that it ended: at work again, until
-    // it says so again.
-    const again = [
-      ...done,
-      event(14, {
-        kind: "tool_call",
-        text: "ls",
-        at: at(60),
-        data: { tool: "Bash", id: "s3", ...of },
-      }),
-    ];
-    expect(row(again)).toMatchObject({ state: "running", calls: 3, seconds: 90 });
-    expect(row([...again, over(15, 70, "completed")])).toMatchObject({
-      state: "done",
-      seconds: 60,
+
+    it("is at work past its call's answer and the end of any turn", () => {
+      // Not done by its call's answer, and not ended by the turn's end: at work, by what it does.
+      expect(row(events)).toEqual({
+        n: 2,
+        name: of.subagent,
+        startedAt: at(10),
+        state: "running",
+        seconds: 90,
+        calls: 2,
+        at: { at: "tool", tool: "Bash" },
+      });
+      // The agent's own turn is over, and its sub-agent is at work all the same.
+      expect(workingOf(events)).toBeUndefined();
+      expect(atWorkOf(events, now).map((one) => [one.n, one.name, one.calls])).toEqual([
+        [2, of.subagent, 2],
+      ]);
+      expect(row(later)?.state).toBe("running");
+      expect(atWorkOf(later, now)).toHaveLength(1);
     });
-    // The session's end ends one still at work, there; a session that is not open has none.
-    const ended = [
-      ...later,
-      event(12, {
-        kind: "status",
-        text: "The session ended.",
-        at: at(45),
-        data: { ended: "stopped" },
-      }),
-    ];
-    expect(row(ended)).toMatchObject({ state: "ended", seconds: 35 });
-    expect(atWorkOf(ended, now)).toEqual([]);
-    const first = talkOf(later)[1];
-    expect(first && subAgentOf(first, { now, live: false })).toMatchObject({
-      state: "ended",
-      seconds: 20,
+
+    it("is over once its own line says so: done, failed or stopped", () => {
+      expect(row(done)).toMatchObject({ state: "done", seconds: 41, calls: 2, at: undefined });
+      expect(atWorkOf(done, now)).toEqual([]);
+      expect(row([...later, over(12, 51, "failed")])?.state).toBe("failed");
+      expect(row([...later, over(12, 51, "stopped")])?.state).toBe("ended");
     });
-    // One whose start failed was answered with an error, and no word that it goes on.
-    const refused = talkOf([
-      event(1, { kind: "tool_call", text: "{}", at: at(0), data: { id: "f", starts: "x" } }),
-      event(2, { kind: "tool_result", text: "no", at: at(1), data: { id: "f", error: true } }),
-      turn(3, 2),
-    ]);
-    expect(refused[0] && subAgentOf(refused[0], { now, live: true })?.state).toBe("failed");
-    // One in the foreground says it ended just before its call is answered: by the answer, as before.
-    const fore = [
-      event(1, { kind: "tool_call", text: "{}", at: at(0), data: { id: "f1", starts: "y" } }),
-      event(2, {
-        kind: "status",
-        text: "The sub-agent is done.",
-        at: at(5),
-        data: { parent: "f1", subagent: "y", over: "completed" },
-      }),
-    ];
-    const fored = (all: Parameters<typeof talkOf>[0]) => {
-      const one = talkOf(all)[0];
-      return one === undefined ? undefined : subAgentOf(one, { now, live: true });
-    };
-    expect(fored(fore)).toMatchObject({ state: "done", seconds: 5 });
-    expect(
-      fored([
-        ...fore,
-        event(3, { kind: "tool_result", text: "no", at: at(6), data: { id: "f1", error: true } }),
-      ]),
-    ).toMatchObject({ state: "failed", seconds: 6 });
-    // A word that is none, and a sealed one, say nothing of an end.
-    expect(
-      row([
-        ...events,
-        event(9, { kind: "status", text: "x", at: at(40), data: { ...of, over: 1 } }),
-      ])?.state,
-    ).toBe("running");
-    expect(
-      row([
-        ...done.slice(0, -1),
-        event(13, {
-          kind: "status",
-          at: at(51),
-          data: { ...of, over: "completed" },
-          sealed: { by: ALICE, at: WHEN, reason: "x" },
+
+    it("has its word that it ended inside its row, with whose it is and how not said twice", () => {
+      const note = drawTranscript({ events: done, live: true });
+      expect(note).toContain(
+        `<span class="sc-name sc-talk-agent-name" title="${of.subagent}">${of.subagent}</span><span class="sc-badge sc-badge-neutral">Done</span>`,
+      );
+      expect(note).toMatch(
+        /data-n="13"><span class="sc-talk-note-line"><span class="sc-talk-kind">Status<\/span><span>The sub-agent is done\.<\/span>/,
+      );
+    });
+
+    it("is at work again once it does something after that word", () => {
+      const again = [
+        ...done,
+        event(14, {
+          kind: "tool_call",
+          text: "ls",
+          at: at(60),
+          data: { tool: "Bash", id: "s3", ...of },
         }),
-      ])?.state,
-    ).toBe("running");
+      ];
+      expect(row(again)).toMatchObject({ state: "running", calls: 3, seconds: 90 });
+      expect(row([...again, over(15, 70, "completed")])).toMatchObject({
+        state: "done",
+        seconds: 60,
+      });
+    });
+
+    it("ends with the session, and is none where no session is open", () => {
+      const ended = [
+        ...later,
+        event(12, {
+          kind: "status",
+          text: "The session ended.",
+          at: at(45),
+          data: { ended: "stopped" },
+        }),
+      ];
+      expect(row(ended)).toMatchObject({ state: "ended", seconds: 35 });
+      expect(atWorkOf(ended, now)).toEqual([]);
+      const first = talkOf(later)[1];
+      expect(first && subAgentOf(first, { now, live: false })).toMatchObject({
+        state: "ended",
+        seconds: 20,
+      });
+    });
+
+    it("is none where its start failed, or where it ran in the foreground and was answered", () => {
+      const refused = talkOf([
+        event(1, { kind: "tool_call", text: "{}", at: at(0), data: { id: "f", starts: "x" } }),
+        event(2, { kind: "tool_result", text: "no", at: at(1), data: { id: "f", error: true } }),
+        turn(3, 2),
+      ]);
+      expect(refused[0] && subAgentOf(refused[0], { now, live: true })?.state).toBe("failed");
+      // One in the foreground says it ended just before its call is answered: by the answer, as before.
+      const fore = [
+        event(1, { kind: "tool_call", text: "{}", at: at(0), data: { id: "f1", starts: "y" } }),
+        event(2, {
+          kind: "status",
+          text: "The sub-agent is done.",
+          at: at(5),
+          data: { parent: "f1", subagent: "y", over: "completed" },
+        }),
+      ];
+      const fored = (all: Events) => {
+        const one = talkOf(all)[0];
+        return one === undefined ? undefined : subAgentOf(one, { now, live: true });
+      };
+      expect(fored(fore)).toMatchObject({ state: "done", seconds: 5 });
+      expect(
+        fored([
+          ...fore,
+          event(3, { kind: "tool_result", text: "no", at: at(6), data: { id: "f1", error: true } }),
+        ]),
+      ).toMatchObject({ state: "failed", seconds: 6 });
+    });
+
+    it("is ended by no word that is none, and by none that is sealed", () => {
+      expect(
+        row([
+          ...events,
+          event(9, { kind: "status", text: "x", at: at(40), data: { ...of, over: 1 } }),
+        ])?.state,
+      ).toBe("running");
+      expect(
+        row([
+          ...done.slice(0, -1),
+          event(13, {
+            kind: "status",
+            at: at(51),
+            data: { ...of, over: "completed" },
+            sealed: { by: ALICE, at: WHEN, reason: "x" },
+          }),
+        ])?.state,
+      ).toBe("running");
+    });
   });
 
   it("reads a sub-agent that was stopped in the middle of a call as stopped, one started again as at work, and one a sub-agent started past that one's end", () => {
@@ -545,8 +623,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       event(n, { kind: "status", text: "x", data: { ...of(parent), over: how } });
     const turn = (n: number) =>
       event(n, { kind: "status", text: "The turn completed.", data: { turn: "completed" } });
-    const names = (all: Parameters<typeof talkOf>[0]) =>
-      atWorkOf(all, Date.parse(WHEN)).map((one) => one.name);
+    const names = (all: Events) => atWorkOf(all, Date.parse(WHEN)).map((one) => one.name);
     // Stopped in the middle of a call, as a product says it: that the sub-agent ended first, and
     // then what became of the call. Nothing of that is work, and no turn changes it.
     const stopped = [
@@ -603,7 +680,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
   });
 
-  it("shows a session as a conversation, and nothing an agent's product printed as HTML", () => {
+  describe("a session as a conversation, with nothing an agent's product printed as HTML", () => {
     const picture = { id: idOf("f1"), name: "screen.png", size: 2048, contentType: "image/png" };
     const sheet = { id: idOf("f2"), name: "export.csv", size: 55, contentType: "text/csv" };
     const seen = drawTranscript({
@@ -645,92 +722,114 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       signalFileHref: (number, id) => `/api/v1/agents/mira/signals/${number}/files/${id}`,
       onReadWhole: async () => "whole",
     });
-    // What the agent was told: who said it and through what, what kind of signal it was where
-    // it was more than a tell, its words, its picture, and the file that is no picture, to save
-    // from the signal's own address.
-    expect(seen).toContain('<li class="sc-talk-item sc-talk-told" data-n="1">');
-    // Who said it stands under the words, as in a chat, and not within them.
-    expect(seen).toMatch(
-      /<\/div><div class="sc-talk-meta sc-fine"><span class="sc-name">alice<\/span><span>through Claude Code<\/span>/,
-    );
-    expect(seen).toMatch(/<span class="sc-badge sc-badge-neutral">Interrupt<\/span>/);
-    expect(seen).toContain('<pre class="sc-talk-text">Hold the release.</pre>');
-    expect(seen).toContain(
-      '<a href="/api/v1/agents/mira/signals/3/files/0199c4d8-0000-7000-8000-0000000000f2" download="export.csv">export.csv</a>',
-    );
-    // A picture is shown, never offered among the files to save.
-    expect(seen).not.toContain('download="screen.png"');
-    // What its product was not shown as a picture is said to whoever sent it.
-    expect(seen).toContain(
-      "Not shown to the agent as a picture, since its product takes none: handed over as a file in its desk (screen.png).",
-    );
-    // What the agent said, beside its picture: Markdown, whose raw HTML stays text and whose
-    // link that would run something leads nowhere.
-    expect(seen).toContain('<li class="sc-talk-item sc-talk-said" data-n="2">');
-    expect(seen).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-    expect(seen).toContain("<span>x</span>");
-    expect(seen).not.toContain("<script>");
-    expect(seen).not.toContain('href="javascript:');
-    expect(seen).toMatch(
-      /<li class="sc-talk-item sc-talk-said" data-n="2"><(?:img|span) class="[^"]*sc-avatar/,
-    );
-    // A tool's call and its answer are one row that opens: the tool, the first line of what it
-    // was called with, that it failed; inside, the call and the answer, cut where it was long.
-    expect(seen).toContain(
-      '<li class="sc-talk-item sc-talk-step sc-talk-tool sc-talk-tool-failed" data-n="3">',
-    );
-    expect(seen).toContain(
-      '<code class="sc-talk-tool-name">Bash</code><span class="sc-talk-tool-line">ls -la</span>',
-    );
-    expect(seen).toMatch(/<span class="sc-badge sc-badge-danger">Failed<\/span>/);
-    expect(seen).toContain('<pre class="sc-talk-code">ls -la\nsecond line</pre>');
-    expect(seen).toContain('<pre class="sc-talk-code sc-talk-code-answer">The beginning</pre>');
-    expect(seen).toContain("The beginning of 59 KB.");
-    expect(seen).toContain(">Read it whole<");
-    // A picture a tool returned stands under its row, seen without opening it, and opens
-    // large over the page as every picture of the console does.
-    expect(seen).toContain(
-      '<button type="button" class="sc-picture-thumb" aria-label="Open the picture screen.png"><img src="/api/v1/agents/mira/sessions/s/files/0199c4d8-0000-7000-8000-0000000000f1?preview=1024" alt="screen.png"',
-    );
-    expect(seen).not.toContain('target="_blank"');
-    expect(seen).toContain("Sealed by Alice Example: A token in it.");
-    // A thought is folded to its first line; a status is a note with what the runner said of it.
-    expect(seen).toContain(
-      '<span class="sc-talk-kind">Thought</span><span class="sc-talk-tool-line">First thought.</span>',
-    );
-    expect(seen).toContain('<span class="sc-talk-kind">Status</span>');
-    expect(seen).toContain('<span class="sc-talk-fact">model opus</span>');
-    expect(seen.match(/<li class="sc-talk-item/g)).toHaveLength(7);
-    // A call still under way says so; one that was refused says that, and is no failure of a tool.
-    const waits = drawTranscript({
-      events: [
-        event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
-        event(2, {
-          kind: "permission",
-          text: "Refused.",
-          data: { tool: "edit", id: "x", answer: "denied" },
+
+    it("shows what the agent was told: who said it and through what, its words and its files", () => {
+      // What the agent was told: who said it and through what, what kind of signal it was where
+      // it was more than a tell, its words, its picture, and the file that is no picture, to save
+      // from the signal's own address.
+      expect(seen).toContain('<li class="sc-talk-item sc-talk-told" data-n="1">');
+      // Who said it stands under the words, as in a chat, and not within them.
+      expect(seen).toMatch(
+        /<\/div><div class="sc-talk-meta sc-fine"><span class="sc-name">alice<\/span><span>through Claude Code<\/span>/,
+      );
+      expect(seen).toMatch(/<span class="sc-badge sc-badge-neutral">Interrupt<\/span>/);
+      expect(seen).toContain('<pre class="sc-talk-text">Hold the release.</pre>');
+      expect(seen).toContain(
+        '<a href="/api/v1/agents/mira/signals/3/files/0199c4d8-0000-7000-8000-0000000000f2" download="export.csv">export.csv</a>',
+      );
+      // A picture is shown, never offered among the files to save.
+      expect(seen).not.toContain('download="screen.png"');
+      // What its product was not shown as a picture is said to whoever sent it.
+      expect(seen).toContain(
+        "Not shown to the agent as a picture, since its product takes none: handed over as a file in its desk (screen.png).",
+      );
+    });
+
+    it("shows what the agent said, its raw HTML as text and a link that would run something as none", () => {
+      // What the agent said, beside its picture: Markdown, whose raw HTML stays text and whose
+      // link that would run something leads nowhere.
+      expect(seen).toContain('<li class="sc-talk-item sc-talk-said" data-n="2">');
+      expect(seen).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+      expect(seen).toContain("<span>x</span>");
+      expect(seen).not.toContain("<script>");
+      expect(seen).not.toContain('href="javascript:');
+      expect(seen).toMatch(
+        /<li class="sc-talk-item sc-talk-said" data-n="2"><(?:img|span) class="[^"]*sc-avatar/,
+      );
+    });
+
+    it("shows a tool's call and its answer as one row that opens", () => {
+      expect(seen).toContain(
+        '<li class="sc-talk-item sc-talk-step sc-talk-tool sc-talk-tool-failed" data-n="3">',
+      );
+      expect(seen).toContain(
+        '<code class="sc-talk-tool-name">Bash</code><span class="sc-talk-tool-line">ls -la</span>',
+      );
+      expect(seen).toMatch(/<span class="sc-badge sc-badge-danger">Failed<\/span>/);
+      expect(seen).toContain('<pre class="sc-talk-code">ls -la\nsecond line</pre>');
+      expect(seen).toContain('<pre class="sc-talk-code sc-talk-code-answer">The beginning</pre>');
+      expect(seen).toContain("The beginning of 59 KB.");
+      expect(seen).toContain(">Read it whole<");
+    });
+
+    it("shows a picture a tool returned under its row, and what was sealed as that", () => {
+      expect(seen).toContain(
+        '<button type="button" class="sc-picture-thumb" aria-label="Open the picture screen.png"><img src="/api/v1/agents/mira/sessions/s/files/0199c4d8-0000-7000-8000-0000000000f1?preview=1024" alt="screen.png"',
+      );
+      expect(seen).not.toContain('target="_blank"');
+      expect(seen).toContain("Sealed by Alice Example: A token in it.");
+    });
+
+    it("folds a thought to its first line, and notes what the runner said", () => {
+      expect(seen).toContain(
+        '<span class="sc-talk-kind">Thought</span><span class="sc-talk-tool-line">First thought.</span>',
+      );
+      expect(seen).toContain('<span class="sc-talk-kind">Status</span>');
+      expect(seen).toContain('<span class="sc-talk-fact">model opus</span>');
+      expect(seen.match(/<li class="sc-talk-item/g)).toHaveLength(7);
+    });
+
+    it("says that a call is under way, and that one was refused", () => {
+      const waits = drawTranscript({
+        events: [
+          event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
+          event(2, {
+            kind: "permission",
+            text: "Refused.",
+            data: { tool: "edit", id: "x", answer: "denied" },
+          }),
+        ],
+      });
+      expect(waits).toContain(">running<");
+      expect(waits).toMatch(/<span class="sc-badge sc-badge-warning">Refused<\/span>/);
+    });
+
+    it("names the files of a word where the page has not read the record, with no link", () => {
+      const named = drawTranscript({
+        events: [
+          event(1, { kind: "person", text: "See.", data: { signal: 4, files: "a.csv, b.pdf" } }),
+        ],
+      });
+      expect(named).toContain("Files: a.csv, b.pdf");
+      expect(named).not.toContain("download=");
+    });
+
+    it("shows what is given for a session with no event, and what stands at the foot with it", () => {
+      expect(drawTranscript({ events: [], fileHref: () => "", empty: <p>none</p> })).toBe(
+        "<p>none</p>",
+      );
+      // What stands at the foot is there with no event too: words that wait for a first session.
+      expect(
+        drawTranscript({
+          events: [],
+          fileHref: () => "",
+          empty: <p>none</p>,
+          foot: <li>waits</li>,
         }),
-      ],
+      ).toBe(
+        '<p>none</p><ol class="sc-talk" aria-label="What the agent is doing"><li>waits</li></ol>',
+      );
     });
-    expect(waits).toContain(">running<");
-    expect(waits).toMatch(/<span class="sc-badge sc-badge-warning">Refused<\/span>/);
-    // Where the page has not read the account's record, the other files are named, with no link.
-    const named = drawTranscript({
-      events: [
-        event(1, { kind: "person", text: "See.", data: { signal: 4, files: "a.csv, b.pdf" } }),
-      ],
-    });
-    expect(named).toContain("Files: a.csv, b.pdf");
-    expect(named).not.toContain("download=");
-    expect(drawTranscript({ events: [], fileHref: () => "", empty: <p>none</p> })).toBe(
-      "<p>none</p>",
-    );
-    // What stands at the foot is there with no event too: words that wait for a first session.
-    expect(
-      drawTranscript({ events: [], fileHref: () => "", empty: <p>none</p>, foot: <li>waits</li> }),
-    ).toBe(
-      '<p>none</p><ol class="sc-talk" aria-label="What the agent is doing"><li>waits</li></ol>',
-    );
   });
 
   it("says what the record names in words of its own in the words of the page", () => {
@@ -778,7 +877,6 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("says where a turn ended and how long it took, who stopped one with no words, and what was never read", () => {
-    const at = (seconds: number) => new Date(Date.parse(WHEN) + seconds * 1000).toISOString();
     const seen = drawTranscript({
       events: [
         event(1, { kind: "person", text: "Count them.", at: at(0), data: { signal: 1 } }),
@@ -852,30 +950,6 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("draws a line again only when what it shows changed, however many events arrive", () => {
-    const hands: TalkHands = {
-      fileHref: (id) => id,
-      signalFileHref: undefined,
-      readWhole: nothing,
-      openPicture: nothing,
-    };
-    const files = [{ id: "f1", name: "notes.txt", size: 12, contentType: "text/plain" }];
-    const linesOf = (
-      events: Parameters<typeof talkOf>[0],
-      over: Partial<Parameters<typeof talkLinesOf>[0]> = {},
-    ) =>
-      talkLinesOf({
-        items: talkOf(events),
-        hands,
-        agent: mira,
-        began: turnStarts(events),
-        // The record is read again every few seconds: the same files, in a list made anew.
-        signalFiles: (number) => (number === 4 ? files.map((file) => ({ ...file })) : undefined),
-        whole: NO_WHOLE,
-        of: "session",
-        reading: undefined,
-        today: "2026-11-14",
-        ...over,
-      });
     const session = [
       event(1, { kind: "person", text: "Go.", data: { signal: 4 } }),
       event(2, { kind: "thinking", text: "Hm." }),
@@ -885,23 +959,18 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       event(6, { kind: "status", text: "", data: { turn: "completed" } }),
       event(7, { kind: "tool_call", text: "pwd", data: { tool: "Bash", id: "t2" } }),
     ];
-    const before = linesOf(session);
+    const before = drawnLines(session);
     expect(before.map((line) => line.key)).toEqual([1, 2, 3, 5, 6, 7]);
     // An event arrives: every line there was says the same and is not drawn again; the things
     // of the session are made anew each time, and the same events are the same line.
     const answer = event(8, { kind: "tool_result", text: "/home", data: { id: "t2" } });
-    const after = linesOf([...session, answer, event(9, { kind: "assistant", text: "Here." })]);
+    const after = drawnLines([...session, answer, event(9, { kind: "assistant", text: "Here." })]);
     expect(after.map((line) => line.key)).toEqual([1, 2, 3, 5, 6, 7, 9]);
-    const same = (a: typeof before, b: typeof before) =>
-      a.map((line, index) => {
-        const other = b[index];
-        return other !== undefined && sameLine(line, other);
-      });
     // All but the call that was answered, which now shows its answer.
     expect(same(before, after)).toEqual([true, true, true, true, true, false]);
     // A text read whole, and one being read, change the line they are of and no other.
     const whole = { of: "session", texts: { 5: "Done, at length." } };
-    expect(same(before, linesOf(session, { whole }))).toEqual([
+    expect(same(before, drawnLines(session, { whole }))).toEqual([
       true,
       true,
       true,
@@ -909,7 +978,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       true,
       true,
     ]);
-    expect(same(before, linesOf(session, { reading: 4 }))).toEqual([
+    expect(same(before, drawnLines(session, { reading: 4 }))).toEqual([
       true,
       true,
       false,
@@ -918,11 +987,11 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       true,
     ]);
     // A text read in another session is no text of this one: nothing changes.
-    expect(same(before, linesOf(session, { whole: { ...whole, of: "another" } }))).toEqual(
+    expect(same(before, drawnLines(session, { whole: { ...whole, of: "another" } }))).toEqual(
       before.map(() => true),
     );
     // The account's picture stands beside what it said alone, so another picture draws that line.
-    expect(same(before, linesOf(session, { agent: { ...mira } }))).toEqual([
+    expect(same(before, drawnLines(session, { agent: { ...mira } }))).toEqual([
       true,
       true,
       true,
@@ -935,44 +1004,23 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(
       same(
         before,
-        linesOf(session, { signalFiles: () => [{ ...files[0], id: "f2" }] as typeof files }),
+        drawnLines(session, { signalFiles: () => [{ ...files[0], id: "f2" }] as typeof files }),
       ),
     ).toEqual([false, true, true, true, true, true]);
-    expect(same(before, linesOf(session, { today: "2026-11-15" }))).toEqual(
+    expect(same(before, drawnLines(session, { today: "2026-11-15" }))).toEqual(
       before.map(() => false),
     );
-    expect(same(before, linesOf(session, { hands: { ...hands } }))).toEqual(
+    expect(same(before, drawnLines(session, { hands: { ...hands } }))).toEqual(
       before.map(() => false),
     );
     expect(
-      same(before, linesOf(session, { began: new Map([[6, "2026-11-14T02:00:00.000Z"]]) })),
+      same(before, drawnLines(session, { began: new Map([[6, "2026-11-14T02:00:00.000Z"]]) })),
     ).toEqual([true, true, true, true, false, true]);
   });
 
   it("draws a sub-agent's row again when what it did changed, and each of its lines only when that line did", () => {
-    const hands: TalkHands = {
-      fileHref: (id) => id,
-      signalFileHref: undefined,
-      readWhole: nothing,
-      openPicture: nothing,
-    };
-    const linesOf = (
-      events: Parameters<typeof talkOf>[0],
-      over: Partial<Parameters<typeof talkLinesOf>[0]> = {},
-    ) =>
-      talkLinesOf({
-        items: talkOf(events),
-        hands,
-        agent: mira,
-        began: turnStarts(events),
-        signalFiles: undefined,
-        whole: NO_WHOLE,
-        of: "session",
-        reading: undefined,
-        today: "2026-11-14",
-        live: true,
-        ...over,
-      });
+    const linesOf: typeof drawnLines = (events, over = {}) =>
+      drawnLines(events, { live: true, ...over });
     const whose = { parent: "a1", subagent: "Explore" };
     const session = [
       event(1, { kind: "tool_call", text: "{}", data: { tool: "Agent", id: "a1" } }),
@@ -983,12 +1031,6 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       event(6, { kind: "assistant", text: "Whose?", data: { parent: "gone" } }),
     ];
     const before = linesOf(session);
-    type Lines = typeof before;
-    const same = (a: Lines, b: Lines) =>
-      a.map((line, index) => {
-        const other = b[index];
-        return other !== undefined && sameLine(line, other);
-      });
     // The session's own line holds the sub-agent's row and what the agent said; what the
     // sub-agent did is the row's, a line each, each told that it stands inside.
     expect(before.map((line) => line.key)).toEqual([1, 5, 6]);

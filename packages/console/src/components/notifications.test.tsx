@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { RestEvent, RestNotification, RestNotificationSettings } from "../api.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
 import { matchRoute, PATHS } from "../router.js";
-import { anEvent } from "../testing/fixtures.js";
+import { anEvent, aProjectRef } from "../testing/fixtures.js";
 import {
   NotificationSettings,
   NotificationsMenu,
@@ -45,7 +45,7 @@ const notification = (over: Partial<RestNotification> = {}): RestNotification =>
   readAt: null,
   createdAt: "2026-11-24T02:58:00.000Z",
   event: event({}),
-  project: { key: "ops", name: "Operations", color: null, symbol: null, glyph: null, icon: null },
+  project: aProjectRef({ key: "ops", name: "Operations" }),
   ...over,
 });
 

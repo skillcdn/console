@@ -33,6 +33,21 @@ export const textOf = (html: string): string => html.replace(/<[^>]+>/g, " ").re
 /** How many times a piece stands in it. */
 export const count = (html: string, piece: string): number => html.split(piece).length - 1;
 
+/**
+ * The meters drawn, each as a person reads it: its name, what stands beside it and its figure,
+ * then the length of its bar and its tone, as in `Memory · 15 GB of 16 GB [93.75%] full`.
+ */
+export const metersOf = (html: string): string[] =>
+  [
+    ...html.matchAll(
+      /<div class="sc-progress(?: sc-progress-(near|full))?"><div class="sc-progress-head">(.*?)<\/div>(<svg.*?<\/svg>)?/gs,
+    ),
+  ].map(([, tone, head = "", bar]) => {
+    const words = head.split(/(?=<span class="sc-progress-)/).map((word) => textOf(word).trim());
+    const length = bar === undefined ? "" : ` [${/ width="([^"]+)"/.exec(bar)?.[1] ?? "0%"}]`;
+    return `${words.join(" · ")}${length}${tone === undefined ? "" : ` ${tone}`}`;
+  });
+
 /** What a page does of a press that no test of a drawing makes. */
 export const nothing = (): undefined => undefined;
 

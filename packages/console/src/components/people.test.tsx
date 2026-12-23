@@ -138,7 +138,7 @@ describe("people", () => {
     ).toContain(`<dt>${KOREAN.messages.agents.accounts.usage}</dt>`);
   });
 
-  it("says what a member does under their name, marks an agent account, and lets whoever may write a title (ADR-0084)", () => {
+  describe("an agent account among the people (ADR-0084)", () => {
     const mira = agentAccount({
       login: "carol",
       title: "Release engineer",
@@ -155,65 +155,77 @@ describe("people", () => {
       },
     });
     const read = drawPeopleList({ people: [ALICE, BOB, mira], me: ALICE });
-    expect(read).toContain('<span class="sc-person-card-title">Release engineer</span>');
-    // Its picture is drawn from its parts, where a person's is the provider's or an initial.
-    expect(read).toMatch(
-      /<img class="sc-avatar-drawn sc-avatar sc-avatar-lg" src="data:image\/png;base64,[A-Za-z0-9+/=]+" width="128" height="128" alt=""/,
-    );
-    expect(read.match(/<img class="sc-avatar-drawn sc-avatar sc-avatar-lg"/g)).toHaveLength(1);
-    // The account is called by its handle, said to be an agent, and to be waiting for its sign-in.
-    expect(read).toMatch(/Mira<span class="sc-badge sc-badge-neutral"[^>]*>Agent<\/span>/);
-    expect(read).toContain("@mira · carol · Invited, not signed in yet");
-    // The people first and the agent accounts after them, each under its heading with how many.
-    expect(read).toMatch(
-      /aria-label="People"><h2 class="sc-section-title">People<span class="sc-badge sc-badge-neutral sc-badge-kind-count">2<\/span><\/h2>/,
-    );
-    expect(read).toMatch(
-      /aria-label="Agent accounts"><h2 class="sc-section-title">Agent accounts<span class="sc-badge sc-badge-neutral sc-badge-kind-count">1<\/span><\/h2>/,
-    );
-    expect(read.indexOf('aria-label="People"')).toBeLessThan(
-      read.indexOf('aria-label="Agent accounts"'),
-    );
-    // Where there are people alone, they stand under the page's own title.
-    const peopleAlone = drawPeopleList({ me: ALICE });
-    expect(peopleAlone).not.toContain("sc-section-title");
-    expect(peopleAlone).toContain('aria-label="People"');
-    // An agent account's name and a way at the foot of its card lead to its own page.
-    const linked = drawPeopleList({
-      people: [ALICE, BOB, mira],
-      me: ALICE,
-      agentHref: (person) => `/agents/${person.handle}`,
-      agentsHref: (person) => `/people/${person.id}/agents`,
+
+    it("says what a member does under their name, marks an agent account, and lets whoever may write a title (ADR-0084)", () => {
+      expect(read).toContain('<span class="sc-person-card-title">Release engineer</span>');
+      // Its picture is drawn from its parts, where a person's is the provider's or an initial.
+      expect(read).toMatch(
+        /<img class="sc-avatar-drawn sc-avatar sc-avatar-lg" src="data:image\/png;base64,[A-Za-z0-9+/=]+" width="128" height="128" alt=""/,
+      );
+      expect(read.match(/<img class="sc-avatar-drawn sc-avatar sc-avatar-lg"/g)).toHaveLength(1);
+      // The account is called by its handle, said to be an agent, and to be waiting for its sign-in.
+      expect(read).toMatch(/Mira<span class="sc-badge sc-badge-neutral"[^>]*>Agent<\/span>/);
+      expect(read).toContain("@mira · carol · Invited, not signed in yet");
+      // Whoever may write no title is offered none to write.
+      expect(read).not.toContain("<dt>Title</dt>");
     });
-    expect(linked).toContain('<a class="sc-person-card-link" href="/agents/mira">Mira</a>');
-    expect(linked).toContain('href="/agents/mira">Its page</a>');
-    // A person's agents are a person's: none are listed of an agent account.
-    expect(linked.match(/\/agents">Agents<\/a>/g)).toHaveLength(2);
-    expect(read).not.toContain("<dt>Title</dt>");
-    // An administrator writes anyone's; an agent account's role is chosen as a person's is (ADR-0180).
-    const administered = drawPeopleList({
-      people: [ALICE, BOB, mira],
-      me: ALICE,
-      onChangeRole: nothing,
-      onChangeTitle: nothing,
+
+    it("lists the people first and the agent accounts after them, each with how many", () => {
+      expect(read).toMatch(
+        /aria-label="People"><h2 class="sc-section-title">People<span class="sc-badge sc-badge-neutral sc-badge-kind-count">2<\/span><\/h2>/,
+      );
+      expect(read).toMatch(
+        /aria-label="Agent accounts"><h2 class="sc-section-title">Agent accounts<span class="sc-badge sc-badge-neutral sc-badge-kind-count">1<\/span><\/h2>/,
+      );
+      expect(read.indexOf('aria-label="People"')).toBeLessThan(
+        read.indexOf('aria-label="Agent accounts"'),
+      );
+      // Where there are people alone, they stand under the page's own title.
+      const peopleAlone = drawPeopleList({ me: ALICE });
+      expect(peopleAlone).not.toContain("sc-section-title");
+      expect(peopleAlone).toContain('aria-label="People"');
     });
-    expect(administered.match(/<dt>Title<\/dt>/g)).toHaveLength(3);
-    expect(administered).toContain('aria-label="Title of Mira"');
-    expect(administered).toContain('value="Release engineer"');
-    expect(administered.match(/<select/g)).toHaveLength(3);
-    expect(administered).toContain('aria-label="Role of Mira"');
-    // A supervisor writes the title of the agent account below them, and nobody else's.
-    expect(supervisedBy(BOB, mira, [ALICE, BOB, mira])).toBe(true);
-    expect(supervisedBy(ALICE, mira, [ALICE, BOB, mira])).toBe(false);
-    expect(supervisedBy(ALICE, mira, [ALICE, { ...BOB, managerId: ALICE.id }, mira])).toBe(true);
-    expect(supervisedBy(ALICE, { ...BOB, managerId: ALICE.id }, [ALICE, BOB])).toBe(false);
-    const supervised = drawPeopleList({
-      people: [ALICE, BOB, mira],
-      onChangeTitle: nothing,
-      mayChangeTitle: (person) => supervisedBy(BOB, person, [ALICE, BOB, mira]),
+
+    it("leads from an agent account's card to its page, and lists agents of people alone", () => {
+      const linked = drawPeopleList({
+        people: [ALICE, BOB, mira],
+        me: ALICE,
+        agentHref: (person) => `/agents/${person.handle}`,
+        agentsHref: (person) => `/people/${person.id}/agents`,
+      });
+      expect(linked).toContain('<a class="sc-person-card-link" href="/agents/mira">Mira</a>');
+      expect(linked).toContain('href="/agents/mira">Its page</a>');
+      // A person's agents are a person's: none are listed of an agent account.
+      expect(linked.match(/\/agents">Agents<\/a>/g)).toHaveLength(2);
     });
-    expect(supervised.match(/<dt>Title<\/dt>/g)).toHaveLength(1);
-    expect(supervised).toContain('aria-label="Title of Mira"');
+
+    it("lets an administrator write anyone's title and choose an agent account's role (ADR-0180)", () => {
+      const administered = drawPeopleList({
+        people: [ALICE, BOB, mira],
+        me: ALICE,
+        onChangeRole: nothing,
+        onChangeTitle: nothing,
+      });
+      expect(administered.match(/<dt>Title<\/dt>/g)).toHaveLength(3);
+      expect(administered).toContain('aria-label="Title of Mira"');
+      expect(administered).toContain('value="Release engineer"');
+      expect(administered.match(/<select/g)).toHaveLength(3);
+      expect(administered).toContain('aria-label="Role of Mira"');
+    });
+
+    it("lets a supervisor write the title of the agent account below them, and nobody else's", () => {
+      expect(supervisedBy(BOB, mira, [ALICE, BOB, mira])).toBe(true);
+      expect(supervisedBy(ALICE, mira, [ALICE, BOB, mira])).toBe(false);
+      expect(supervisedBy(ALICE, mira, [ALICE, { ...BOB, managerId: ALICE.id }, mira])).toBe(true);
+      expect(supervisedBy(ALICE, { ...BOB, managerId: ALICE.id }, [ALICE, BOB])).toBe(false);
+      const supervised = drawPeopleList({
+        people: [ALICE, BOB, mira],
+        onChangeTitle: nothing,
+        mayChangeTitle: (person) => supervisedBy(BOB, person, [ALICE, BOB, mira]),
+      });
+      expect(supervised.match(/<dt>Title<\/dt>/g)).toHaveLength(1);
+      expect(supervised).toContain('aria-label="Title of Mira"');
+    });
   });
 
   it("names the teams a person is in as chips, and lets an administrator put them in one from their card (ADR-0073)", () => {
@@ -315,7 +327,7 @@ describe("people", () => {
     expect(change).toContain("Read by an administrator, the person, and a plugin allowed to.");
   });
 
-  it("keeps those out apart, with the way back in, and shows the logins let in with the way out", () => {
+  describe("who is in, and who is out", () => {
     const carol = person({
       id: idOf(3),
       login: "carol",
@@ -323,68 +335,79 @@ describe("people", () => {
       deactivatedAt: "2026-10-12T09:00:00.000Z",
     });
     const dave: RestPerson = { ...carol, id: idOf(4), login: "dave", source: "organization" };
-    const dana = {
-      id: idOf(77),
-      host: "gh" as const,
-      login: "dana",
-      createdAt: "2026-10-12T09:00:00.000Z",
-    };
-    const read = drawPeopleList({ people: [ALICE, carol, dave], listed: [dana] });
-    expect(read).toContain("Added, not signed in yet");
-    expect(read).toContain("dana");
-    expect(read).toContain("at GitHub");
-    expect(read).toContain("Deactivated");
-    expect(read).toContain("Left the organization");
-    expect(read).not.toContain("<button");
-    const kept = drawPeopleList({
-      people: [ALICE, carol, dave],
-      listed: [dana],
-      me: ALICE,
-      onChangeStatus: nothing,
-      onUnlist: nothing,
+
+    it("keeps those out apart, with the way back in, and shows the logins let in with the way out", () => {
+      const dana = {
+        id: idOf(77),
+        host: "gh" as const,
+        login: "dana",
+        createdAt: "2026-10-12T09:00:00.000Z",
+      };
+      const read = drawPeopleList({ people: [ALICE, carol, dave], listed: [dana] });
+      expect(read).toContain("Added, not signed in yet");
+      expect(read).toContain("dana");
+      expect(read).toContain("at GitHub");
+      expect(read).toContain("Deactivated");
+      expect(read).toContain("Left the organization");
+      expect(read).not.toContain("<button");
+      const kept = drawPeopleList({
+        people: [ALICE, carol, dave],
+        listed: [dana],
+        me: ALICE,
+        onChangeStatus: nothing,
+        onUnlist: nothing,
+      });
+      // Carol may be taken back in; Dave comes and goes with the organization; Alice is not her own to take out.
+      expect(kept.match(/Reactivate/g)).toHaveLength(1);
+      expect(kept).not.toContain(">Deactivate<");
+      expect(kept).toContain(">Remove<");
+      const others = drawPeopleList({ me: ALICE, onChangeStatus: nothing });
+      expect(others.match(/>Deactivate</g)).toHaveLength(1);
     });
-    // Carol may be taken back in; Dave comes and goes with the organization; Alice is not her own to take out.
-    expect(kept.match(/Reactivate/g)).toHaveLength(1);
-    expect(kept).not.toContain(">Deactivate<");
-    expect(kept).toContain(">Remove<");
-    const others = drawPeopleList({ me: ALICE, onChangeStatus: nothing });
-    expect(others.match(/>Deactivate</g)).toHaveLength(1);
-    // The organization that says who is in, and when it was last read.
-    const unread = drawPeopleList({
-      me: undefined,
-      people: [ALICE],
-      organization: { host: "gh", name: "acme", syncedAt: null },
+
+    it("names the organization that says who is in, and when it was last read", () => {
+      const unread = drawPeopleList({
+        me: undefined,
+        people: [ALICE],
+        organization: { host: "gh", name: "acme", syncedAt: null },
+      });
+      expect(unread).toContain("The organization acme at GitHub says who is in.");
+      expect(unread).toContain("Not read yet.");
+      const synced = drawPeopleList({
+        me: undefined,
+        people: [ALICE],
+        organization: { host: "gh", name: "acme", syncedAt: "2026-10-12T09:00:00.000Z" },
+      });
+      expect(synced).toContain("Last read");
+      expect(synced).toContain("<time");
     });
-    expect(unread).toContain("The organization acme at GitHub says who is in.");
-    expect(unread).toContain("Not read yet.");
-    const synced = drawPeopleList({
-      me: undefined,
-      people: [ALICE],
-      organization: { host: "gh", name: "acme", syncedAt: "2026-10-12T09:00:00.000Z" },
+
+    it("says of whom a person is by the organization's name, apart from their own login", () => {
+      // A person the organization let in is of it by the organization's name, set apart from
+      // their own login, so that the login is never read as the organization's name.
+      const ofIt = drawPeopleList({
+        me: undefined,
+        people: [
+          { ...ALICE, source: "organization" },
+          { ...dave, name: "Dave Example" },
+          { ...BOB, id: idOf(5), login: "erin@acme.test", name: "Erin Example", source: "domain" },
+        ],
+        organization: { host: "gh", name: "acme", syncedAt: null },
+      });
+      expect(ofIt).toContain('<span class="sc-person-card-note">alice · Member of acme</span>');
+      expect(ofIt).toContain('dave · <span class="sc-person-note">Left the organization');
+      expect(ofIt).toContain(
+        '<span class="sc-person-card-note">erin@acme.test · Account at acme.test</span>',
+      );
+      expect(ofIt).not.toContain("Of the organization");
+      expect(ofIt).not.toContain("Of the domain");
+      // Without the organization named by the console, the plain words stand.
+      const plain = drawPeopleList({
+        me: undefined,
+        people: [{ ...ALICE, source: "organization" }],
+      });
+      expect(plain).toContain("Of the organization");
     });
-    expect(synced).toContain("Last read");
-    expect(synced).toContain("<time");
-    // A person the organization let in is of it by the organization's name, set apart from
-    // their own login, so that the login is never read as the organization's name.
-    const ofIt = drawPeopleList({
-      me: undefined,
-      people: [
-        { ...ALICE, source: "organization" },
-        { ...dave, name: "Dave Example" },
-        { ...BOB, id: idOf(5), login: "erin@acme.test", name: "Erin Example", source: "domain" },
-      ],
-      organization: { host: "gh", name: "acme", syncedAt: null },
-    });
-    expect(ofIt).toContain('<span class="sc-person-card-note">alice · Member of acme</span>');
-    expect(ofIt).toContain('dave · <span class="sc-person-note">Left the organization');
-    expect(ofIt).toContain(
-      '<span class="sc-person-card-note">erin@acme.test · Account at acme.test</span>',
-    );
-    expect(ofIt).not.toContain("Of the organization");
-    expect(ofIt).not.toContain("Of the domain");
-    // Without the organization named by the console, the plain words stand.
-    const plain = drawPeopleList({ me: undefined, people: [{ ...ALICE, source: "organization" }] });
-    expect(plain).toContain("Of the organization");
   });
 
   it("lets someone in by a login spelled as its host spells one", () => {

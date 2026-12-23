@@ -12,6 +12,7 @@ import type {
   RestProject,
   RestRun,
   RestRunBrief,
+  RestSignal,
   RestTask,
   RestTranscriptEvent,
 } from "../schemas.js";
@@ -281,13 +282,18 @@ export const aDocument = (over: Partial<RestDocument> = {}): RestDocument => ({
 export const HEARD = "2026-11-10T14:02:11.000Z";
 
 /** How an agent account stands: as what, and why. */
-export const aStanding = (state: RestAgentState["state"], reason: string): RestAgentState => ({
+export const aStanding = (
+  state: RestAgentState["state"],
+  reason: string,
+  over: Partial<RestAgentState> = {},
+): RestAgentState => ({
   state,
   reason,
   since: HEARD,
   reasonAt: null,
   heardAt: HEARD,
   until: null,
+  ...over,
 });
 
 /** What the runner of an account said of itself. */
@@ -326,6 +332,22 @@ export const aSession = (over: Partial<RestAgentSession> = {}): RestAgentSession
   lastEventAt: HEARD,
   away: false,
   older: null,
+  ...over,
+});
+
+/** What was said to an account under that number: a word of Alice's, unless a test says what else. */
+export const aSignal = (number: number, over: Partial<RestSignal> = {}): RestSignal => ({
+  number,
+  kind: "tell",
+  by: ALICE,
+  agent: null,
+  plugin: null,
+  source: "person",
+  key: null,
+  text: `Word ${number}.`,
+  set: null,
+  attachments: [],
+  at: HEARD,
   ...over,
 });
 

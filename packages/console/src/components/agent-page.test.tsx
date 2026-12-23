@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import { KOREAN } from "../i18n/index.js";
-import { drawer, drawn, drawnIn, nothing } from "../testing/drawing.js";
+import type { RestAgentRunner } from "../api.js";
+import { ENGLISH, KOREAN } from "../i18n/index.js";
+import { drawer, drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
 import { aRunner, aSession, aStanding, HEARD, idOf } from "../testing/fixtures.js";
 import {
   AgentJobList,
@@ -79,7 +80,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(full).not.toContain("sc-badge-live");
   });
 
-  it("lists its sessions with how each ended and what it holds, and what its runner said of itself", () => {
+  it("lists its sessions with how each ended and what it holds", () => {
     const seen = drawn(
       <AgentSessionList
         sessions={[
@@ -109,6 +110,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain(
       '<span class="sc-badge sc-badge-success sc-badge-kind-state">open</span>',
     );
+  });
+
+  it("says what its runner said of itself: its machine, its account, its product and what was delivered", () => {
     const facts = drawn(<AgentRunnerFacts runner={runner} />);
     expect(facts).toContain("<dt>Machine</dt><dd>mac-mini · Darwin 24.1.0</dd>");
     expect(facts).toContain("<dt>OS account</dt><dd>mira</dd>");
@@ -119,9 +123,30 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(facts).not.toContain("tried");
     expect(facts).toContain("8 of 10 delivered");
+    expect(drawn(<AgentRunnerFacts runner={null} />)).toContain("No runner has been heard from.");
+    // What it measured of its machine and the jobs it runs are parts of their own (ADR-0298):
+    // no fact of either stands among these.
+    const job = {
+      name: "probe",
+      every: 5,
+      command: "probe --once",
+      wake: "failure",
+      ranAt: null,
+      ended: null,
+      since: null,
+      skipped: 0,
+    };
+    const load = {
+      at: WHEN,
+      account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
+    };
+    expect(drawn(<AgentRunnerFacts runner={{ ...runner, load, jobs: [job] }} />)).toBe(facts);
+  });
+
+  it("says what keeps its runner only where a login of its OS account does (ADR-0292)", () => {
     // What keeps the runner is said only where a login session of its OS account does
     // (ADR-0292): nothing of one that said none, that outlives a login, or that no service keeps.
-    expect(facts).not.toContain("Kept by");
+    expect(drawn(<AgentRunnerFacts runner={runner} />)).not.toContain("Kept by");
     for (const kept of [
       { by: "launchd-daemon", login: false },
       { by: "systemd-user", login: null },
@@ -142,266 +167,157 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     ).toContain(
       "<dd>own-keeper, in a login of the account: the end of that login ends the runner.</dd>",
     );
-    expect(drawn(<AgentRunnerFacts runner={null} />)).toContain("No runner has been heard from.");
-    // What it measured of its machine and the jobs it runs are parts of their own (ADR-0298):
-    // no fact of either stands among these.
-    expect(
-      drawn(
-        <AgentRunnerFacts
-          runner={{
-            ...runner,
-            load: {
-              at: "2031-03-03T09:00:00.000Z",
-              account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
-            },
-            jobs: [
-              {
-                name: "probe",
-                every: 5,
-                command: "probe --once",
-                wake: "failure",
-                ranAt: null,
-                ended: null,
-                since: null,
-                skipped: 0,
-              },
-            ],
-          }}
-        />,
-      ),
-    ).toBe(facts);
   });
 
-  it("says what its runner measured in two parts, the whole machine and the account's share, as what is in use (ADR-0293, ADR-0298)", () => {
+  describe("what its runner measured, the whole machine and the account's share, as what is in use (ADR-0293, ADR-0298)", () => {
     const GB = 1024 ** 3;
     const MB = 1024 ** 2;
     const at = "2031-03-03T09:00:00.000Z";
-    const nothing = { processes: null, memory: null, cpu: null, lasting: null };
-    // Nothing of a runner that said none, or of an account its system gives no figure of.
-    expect(runnerMeasured(runner)).toBe(false);
-    expect(runnerMeasured(null)).toBe(false);
-    expect(runnerMeasured({ ...runner, load: { at, account: nothing } })).toBe(false);
-    expect(drawn(<AgentMachineUse runner={{ ...runner, load: { at, account: nothing } }} />)).toBe(
-      "",
-    );
-    expect(drawn(<AgentMachineUseAt runner={runner} />)).toBe("");
-    const account = {
-      processes: 41,
-      memory: 3 * GB,
-      cpu: 134,
-      lasting: {
-        count: 6,
-        memory: 2300 * MB,
-        named: [
-          { name: "node", memory: 800 * MB, days: 17 },
-          { name: "<b>helper</b>", memory: 400 * MB, days: 1 },
-          { name: "node", memory: 300 * MB, days: 3 },
-          { name: "python3", memory: 200 * MB, days: 2 },
-          { name: "esbuild", memory: 100 * MB, days: 9 },
-        ],
-      },
+    type Load = NonNullable<RestAgentRunner["load"]>;
+    const unsaid = { processes: null, memory: null, cpu: null, lasting: null };
+    const lasting = {
+      count: 6,
+      memory: 2300 * MB,
+      named: [
+        { name: "node", memory: 800 * MB, days: 17 },
+        { name: "<b>helper</b>", memory: 400 * MB, days: 1 },
+        { name: "node", memory: 300 * MB, days: 3 },
+        { name: "python3", memory: 200 * MB, days: 2 },
+        { name: "esbuild", memory: 100 * MB, days: 9 },
+      ],
     };
-    // To whoever reads its runner and is answered nothing of the machine: the account's
-    // figures in words, the work in cores, and no bar, since nothing says of how much.
-    const own = drawn(<AgentMachineUse runner={{ ...runner, load: { at, account } }} />);
-    expect(runnerMeasured({ ...runner, load: { at, account } })).toBe(true);
-    expect(own).not.toContain("Whole machine");
-    expect(own).toContain(
-      '<section class="sc-agent-use-part" aria-label="This account · mira"><h3 class="sc-subtitle">This account · mira</h3>',
-    );
-    expect(own).toContain(
-      '<span class="sc-progress-label">CPU</span><span class="sc-progress-figure">1.3 cores</span>',
-    );
-    expect(own).toContain(
-      '<span class="sc-progress-label">Memory</span><span class="sc-progress-figure">3.0 GB</span>',
-    );
-    expect(own).not.toContain("sc-progress-track");
-    expect(own).toContain('<p class="sc-fine">41 processes</p>');
-    // What lasts is a table, the largest first, three before a press: a program's name is
-    // text a runner sent, and stays text; two of one name are two rows.
-    expect(own).toContain(
-      'Running over a day, outside its session<span class="sc-badge sc-badge-warning">6 · 2.2 GB</span>',
-    );
-    expect(own).toContain(
-      '<th scope="col">Program</th><th scope="col">Memory</th><th scope="col">Running for</th>',
-    );
-    expect(own).toContain('<th scope="row">node</th><td>800 MB</td><td>17 days</td>');
-    expect(own).toContain(
-      '<th scope="row">&lt;b&gt;helper&lt;/b&gt;</th><td>400 MB</td><td>1 day</td>',
-    );
-    expect(own).toContain('<th scope="row">node</th><td>300 MB</td><td>3 days</td>');
-    expect(own).not.toContain("python3");
-    expect(own).toContain(">Show 2 more of 2<");
-    // The one the runner did not name is said once every one it named is shown.
-    expect(own).not.toContain("the runner did not name");
-    const few = drawn(
-      <AgentMachineUse
-        runner={{
-          ...runner,
-          load: {
-            at,
-            account: {
-              ...account,
-              lasting: { count: 3, memory: 1200 * MB, named: account.lasting.named.slice(0, 2) },
-            },
-          },
-        }}
-      />,
-    );
-    expect(few).not.toContain("Show ");
-    expect(few).toContain('<p class="sc-fine-faint">and 1 more the runner did not name</p>');
-    // The whole machine where it is answered, before the account's share and told apart from
-    // it: its CPU over its memory, what is in use of each, as meters of no tone while under
-    // four fifths; and the account's drawn against the same machine, so that the two are read
-    // against one another.
-    const both = drawn(
-      <AgentMachineUse
-        runner={{
-          ...runner,
-          load: {
-            at,
-            account: { ...account, lasting: { count: 0, memory: 0, named: [] } },
-            machine: {
-              cores: 8,
-              cpu: 200,
-              load: 2.31,
-              memory: 16 * GB,
-              free: 4 * GB,
-              swap: 700 * MB,
-            },
-          },
-        }}
-      />,
-    );
-    expect(both).not.toContain("Running over a day");
-    expect(both.indexOf("Whole machine")).toBeLessThan(both.indexOf("This account"));
-    expect(both).toContain(
-      '<h3 class="sc-subtitle">Whole machine</h3><div class="sc-progress"><div class="sc-progress-head"><span class="sc-progress-label">CPU</span><span class="sc-progress-note">8 cores</span><span class="sc-progress-figure">25%</span></div>',
-    );
-    expect(both).toContain('<rect class="sc-progress-used" width="25%" height="100%"></rect>');
-    expect(both).toContain(
-      '<span class="sc-progress-label">Memory</span><span class="sc-progress-figure">12 GB of 16 GB</span>',
-    );
-    expect(both).toContain('<rect class="sc-progress-used" width="75%" height="100%"></rect>');
-    expect(both).toContain('<p class="sc-fine">swap 700 MB in use · load 2.31 over a minute</p>');
-    expect(both).toContain(
-      '<span class="sc-progress-label">CPU</span><span class="sc-progress-note">1.3 cores</span><span class="sc-progress-figure">17%</span>',
-    );
-    expect(both).toContain('<rect class="sc-progress-used" width="16.75%" height="100%"></rect>');
-    expect(both).toContain(
-      '<span class="sc-progress-label">Memory</span><span class="sc-progress-figure">3.0 GB of 16 GB</span>',
-    );
-    expect(both).toContain('<rect class="sc-progress-used" width="18.75%" height="100%"></rect>');
-    expect(both).not.toContain("sc-progress-near");
-    expect(both).not.toContain("sc-progress-full");
-    // A meter warns from four fifths of what the machine has and says full from nine tenths
-    // (ADR-0301), the machine's and the account's alike: here the machine's cores at 81% and
-    // its memory at 94%, of which the account works 6.5 cores of 8 and holds a quarter.
-    const near = drawn(
-      <AgentMachineUse
-        runner={{
-          ...runner,
-          load: {
-            at,
-            account: { ...account, cpu: 650, memory: 4 * GB, lasting: null },
-            machine: {
-              cores: 8,
-              cpu: 648,
-              load: 9.4,
-              memory: 16 * GB,
-              free: 1 * GB,
-              swap: 0,
-            },
-          },
-        }}
-      />,
-    );
-    expect(near).toContain(
-      '<h3 class="sc-subtitle">Whole machine</h3><div class="sc-progress sc-progress-near"><div class="sc-progress-head"><span class="sc-progress-label">CPU</span><span class="sc-progress-note">8 cores</span><span class="sc-progress-figure">81%</span></div>',
-    );
-    expect(near).toContain(
-      '<div class="sc-progress sc-progress-full"><div class="sc-progress-head"><span class="sc-progress-label">Memory</span><span class="sc-progress-figure">15 GB of 16 GB</span></div>',
-    );
-    expect(near).toContain(
-      '<div class="sc-progress sc-progress-near"><div class="sc-progress-head"><span class="sc-progress-label">CPU</span><span class="sc-progress-note">6.5 cores</span><span class="sc-progress-figure">81%</span></div>',
-    );
-    expect(near).toContain(
-      '<div class="sc-progress"><div class="sc-progress-head"><span class="sc-progress-label">Memory</span><span class="sc-progress-figure">4.0 GB of 16 GB</span></div>',
-    );
-    // Whoever is not answered the machine reads no bar, and so no tone, whatever the account holds.
-    const alone = drawn(
-      <AgentMachineUse
-        runner={{
-          ...runner,
-          load: { at, account: { ...account, cpu: 790, memory: 15 * GB, lasting: null } },
-        }}
-      />,
-    );
-    expect(alone).not.toContain("sc-progress-near");
-    expect(alone).not.toContain("sc-progress-full");
-    // A Windows runner says nothing of its account: the machine alone, with what the runtime
-    // knows of it; and a share too small to round to one is said so.
-    const windows = drawn(
-      <AgentMachineUse
-        runner={{
-          ...runner,
-          load: {
-            at,
-            account: nothing,
-            machine: { cores: 1, cpu: 0, load: null, memory: 16 * GB, free: 4 * GB, swap: null },
-          },
-        }}
-      />,
-    );
-    expect(windows).not.toContain("This account");
-    expect(windows).toContain(
-      '<span class="sc-progress-note">1 core</span><span class="sc-progress-figure">0%</span>',
-    );
-    expect(windows).not.toContain("swap");
-    expect(
-      drawn(
-        <AgentMachineUse
-          runner={{
-            ...runner,
-            load: {
-              at,
-              account: { ...nothing, cpu: 2 },
-              machine: { cores: 8, cpu: 3, load: null, memory: null, free: null, swap: 0 },
-            },
-          }}
-        />,
-      ),
-    ).toContain(
-      '<span class="sc-progress-note">0.02 cores</span><span class="sc-progress-figure">under 1%</span>',
-    );
-    // When it was measured stands in the section's head.
-    expect(drawn(<AgentMachineUseAt runner={{ ...runner, load: { at, account } }} />)).toMatch(
-      /^<span class="sc-fine">measured <time class="sc-time" dateTime="2031-03-03T09:00:00\.000Z"[^>]*>[^<]+<\/time><\/span>$/,
-    );
-    const korean = drawnIn(
-      KOREAN,
-      <AgentMachineUse
-        runner={{
-          ...runner,
-          load: {
-            at,
-            account,
-            machine: { cores: 8, cpu: 200, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 },
-          },
-        }}
-      />,
-    );
-    expect(korean).toContain('<h3 class="sc-subtitle">머신 전체</h3>');
-    expect(korean).toContain('<span class="sc-progress-note">코어 8개</span>');
-    expect(korean).toContain('<span class="sc-progress-figure">12 GB / 16 GB</span>');
-    expect(korean).toContain('<p class="sc-fine">스왑 사용 없음 · 1분 평균 부하 2.31</p>');
-    expect(korean).toContain('<h3 class="sc-subtitle">이 계정 · mira</h3>');
-    expect(korean).toContain('<span class="sc-progress-note">코어 1.3개</span>');
-    expect(korean).toContain(
-      '세션 밖에서 하루 넘게 실행 중<span class="sc-badge sc-badge-warning">6개 · 2.2 GB</span>',
-    );
-    expect(korean).toContain('<th scope="row">node</th><td>800 MB</td><td>17일</td>');
-    expect(korean).toContain(">2개 중 2개 더 보기<");
+    const account = { processes: 41, memory: 3 * GB, cpu: 134, lasting };
+    const machine = {
+      cores: 8,
+      cpu: 200,
+      load: 2.31,
+      memory: 16 * GB,
+      free: 4 * GB,
+      swap: 700 * MB,
+    };
+    const measured = (load: Omit<Load, "at">, pack = ENGLISH) =>
+      drawnIn(pack, <AgentMachineUse runner={{ ...runner, load: { at, ...load } }} />);
+
+    it("is nothing of a runner that said none, or of an account its system gives no figure of", () => {
+      expect(runnerMeasured(null)).toBe(false);
+      expect(runnerMeasured(runner)).toBe(false);
+      expect(runnerMeasured({ ...runner, load: { at, account: unsaid } })).toBe(false);
+      expect(runnerMeasured({ ...runner, load: { at, account } })).toBe(true);
+      expect(measured({ account: unsaid })).toBe("");
+      expect(drawn(<AgentMachineUseAt runner={runner} />)).toBe("");
+    });
+
+    it("is the account's figures in words for whoever is not answered the machine", () => {
+      // The work in cores, and no bar nor tone, since nothing says of how much, whatever it holds.
+      const own = measured({ account });
+      expect(own).not.toContain("Whole machine");
+      expect(own).toContain(
+        '<section class="sc-agent-use-part" aria-label="This account · mira"><h3 class="sc-subtitle">This account · mira</h3>',
+      );
+      expect(metersOf(own)).toEqual(["CPU · 1.3 cores", "Memory · 3.0 GB"]);
+      expect(own).toContain('<p class="sc-fine">41 processes</p>');
+      expect(metersOf(measured({ account: { ...account, cpu: 790, memory: 15 * GB } }))).toEqual([
+        "CPU · 7.9 cores",
+        "Memory · 15 GB",
+      ]);
+    });
+
+    it("lists what has run for over a day outside its session, the largest first and three before a press", () => {
+      // A program's name is text a runner sent, and stays text; two of one name are two rows.
+      const own = measured({ account });
+      expect(own).toContain(
+        'Running over a day, outside its session<span class="sc-badge sc-badge-warning">6 · 2.2 GB</span>',
+      );
+      expect(own).toContain(
+        '<th scope="col">Program</th><th scope="col">Memory</th><th scope="col">Running for</th>',
+      );
+      expect(own.match(/<th scope="row">.*?<\/tr>/g)?.map(textOf)).toEqual([
+        " node 800 MB 17 days ",
+        " &lt;b&gt;helper&lt;/b&gt; 400 MB 1 day ",
+        " node 300 MB 3 days ",
+      ]);
+      expect(own).toContain(">Show 2 more of 2<");
+      // The one the runner did not name is said once every one it named is shown.
+      expect(own).not.toContain("the runner did not name");
+      const some = { count: 3, memory: 1200 * MB, named: lasting.named.slice(0, 2) };
+      const few = measured({ account: { ...account, lasting: some } });
+      expect(few).not.toContain("Show ");
+      expect(few).toContain('<p class="sc-fine-faint">and 1 more the runner did not name</p>');
+      const none = measured({
+        account: { ...account, lasting: { count: 0, memory: 0, named: [] } },
+      });
+      expect(none).not.toContain("Running over a day");
+    });
+
+    it("shows the whole machine where it is answered, before the account's share of the same machine", () => {
+      // Its CPU over its memory, what is in use of each; the account's drawn against the same
+      // machine, so that the two are read against one another.
+      const both = measured({ account, machine });
+      expect(both.indexOf("Whole machine")).toBeLessThan(both.indexOf("This account"));
+      expect(metersOf(both)).toEqual([
+        "CPU · 8 cores · 25% [25%]",
+        "Memory · 12 GB of 16 GB [75%]",
+        "CPU · 1.3 cores · 17% [16.75%]",
+        "Memory · 3.0 GB of 16 GB [18.75%]",
+      ]);
+      expect(both).toContain('<p class="sc-fine">swap 700 MB in use · load 2.31 over a minute</p>');
+    });
+
+    it("warns from four fifths of what the machine has, and says full from nine tenths (ADR-0301)", () => {
+      const near = measured({
+        account: { ...account, cpu: 650, memory: 4 * GB },
+        machine: { ...machine, cpu: 648, free: 1 * GB },
+      });
+      expect(metersOf(near)).toEqual([
+        "CPU · 8 cores · 81% [81%] near",
+        "Memory · 15 GB of 16 GB [93.75%] full",
+        "CPU · 6.5 cores · 81% [81.25%] near",
+        "Memory · 4.0 GB of 16 GB [25%]",
+      ]);
+    });
+
+    it("is the machine alone of a Windows runner, which says nothing of its account", () => {
+      const windows = measured({
+        account: unsaid,
+        machine: { ...machine, cores: 1, cpu: 0, load: null, swap: null },
+      });
+      expect(windows).not.toContain("This account");
+      expect(metersOf(windows)).toEqual([
+        "CPU · 1 core · 0% [0%]",
+        "Memory · 12 GB of 16 GB [75%]",
+      ]);
+      expect(windows).not.toContain("swap");
+      // A share too small to round to one is said so.
+      const least = measured({
+        account: { ...unsaid, cpu: 2 },
+        machine: { ...machine, cpu: 3, memory: null, free: null },
+      });
+      expect(metersOf(least)).toContain("CPU · 0.02 cores · under 1% [3%]");
+    });
+
+    it("says in the section's head when it was measured", () => {
+      expect(drawn(<AgentMachineUseAt runner={{ ...runner, load: { at, account } }} />)).toMatch(
+        /^<span class="sc-fine">measured <time class="sc-time" dateTime="2031-03-03T09:00:00\.000Z"[^>]*>[^<]+<\/time><\/span>$/,
+      );
+    });
+
+    it("reads in Korean", () => {
+      const korean = measured({ account, machine: { ...machine, swap: 0 } }, KOREAN);
+      expect(korean).toContain('<h3 class="sc-subtitle">머신 전체</h3>');
+      expect(korean).toContain('<h3 class="sc-subtitle">이 계정 · mira</h3>');
+      expect(metersOf(korean)).toEqual([
+        "CPU · 코어 8개 · 25% [25%]",
+        "메모리 · 12 GB / 16 GB [75%]",
+        "CPU · 코어 1.3개 · 17% [16.75%]",
+        "메모리 · 3.0 GB / 16 GB [18.75%]",
+      ]);
+      expect(korean).toContain('<p class="sc-fine">스왑 사용 없음 · 1분 평균 부하 2.31</p>');
+      expect(korean).toContain(
+        '세션 밖에서 하루 넘게 실행 중<span class="sc-badge sc-badge-warning">6개 · 2.2 GB</span>',
+      );
+      expect(korean).toContain('<th scope="row">node</th><td>800 MB</td><td>17일</td>');
+      expect(korean).toContain(">2개 중 2개 더 보기<");
+    });
   });
 
   it("lists the jobs its runner runs by itself, a row each, and none where it says none (ADR-0295)", () => {
