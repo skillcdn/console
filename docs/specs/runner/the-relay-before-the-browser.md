@@ -55,6 +55,8 @@ What the program answers afterwards, a snapshot of the field, a request's body, 
 Each form is looked for in the answer as it came, never in a mark written for another value, whose words a value may hold.
 A value a page writes back in a form of its own making is not found.
 A message that its marks would make longer than the longest line the relay reads, 64 MiB, is not passed on, as one that nests too deep to go through is not, and a call that waited for it is answered that the browser's answer could not be read.
+Neither side is handed a line that the relay did not read as one message, whether a value went through or not: a line longer than that, or a list of messages, which the protocol has no more since its revision of 2025-06-18.
+Who waits for something of such a line is told: each call in it is answered with an error that says to send less, or one at a time, and a call whose answer stood in it is answered that the answer could not be read.
 A picture's bytes are searched by nothing, and a picture is taken only of a page that shows no value, as the next paragraph says.
 What the program writes to a file is searched by nothing, and the agent reads the file next: once a value went through, a call of the program's that names a file's path, by an argument whose name ends in `path` at any depth, is answered by the relay with a sentence that says to call it without, and is not passed on, until the session ends;
 `take_screenshot`, whose picture an answer carries as it is anyway, and `upload_file`, which reads a file into a page, are handed theirs.

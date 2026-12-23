@@ -23,7 +23,10 @@ import type { Child } from "./types.js";
 //
 // Everything read here is somebody else's: what the product sends is an agent's, and what the
 // program answers is a page's. A line that is no message is passed over, nothing of one is run,
-// and what is said back to the agent is the relay's own sentences.
+// and what is said back to the agent is the relay's own sentences. Neither side is handed a line
+// that the relay did not read as one message, since each check here is made on a message: one
+// longer than the relay reads, or a list of several, which the protocol has no more since its
+// revision of 2025-06-18, goes nowhere, and whoever waits for something of it is told.
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -518,6 +521,12 @@ export const RELAY_WORDS = {
     "Whether the page shows a secret that went through this browser could not be read: no picture was taken. take_snapshot shows the page, with every such secret taken out; try the picture again once the page is still.",
   unanswered: `The browser did not answer within ${DEFAULT_CALL_MS / 60_000} minutes: nothing more was done. A dialog may wait for an answer (handle_dialog), or the page is busy: try again once it is not.`,
   ended: "The browser's program ended before it answered: nothing more was done.",
+  /** Of a call in a line longer than the relay reads, of one in a list, and of an answer that did not go on. */
+  lineTooLong:
+    "The call is longer than the relay before this browser reads: nothing was done. Send less in one call.",
+  oneAtATime:
+    "The browser takes its calls one at a time and not in a list: nothing was done. Send each by itself.",
+  unread: "The browser's answer could not be read.",
 } as const;
 
 /**
@@ -1674,6 +1683,32 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   const keyOf = (id: unknown): string => JSON.stringify(id);
   const say = (message: unknown): void => options.output(JSON.stringify(message));
   /**
+   * Tells whoever waits for something in a line that does not go on: the side that wrote it for
+   * a call, in the words given, and the other side for an answer.
+   */
+  const notPassed = (line: unknown, by: "product" | "program", words: string): void => {
+    for (const one of Array.isArray(line) ? line : [line]) {
+      if (!isObject(one) || one.id === undefined || one.id === null) {
+        continue;
+      }
+      const { id } = one;
+      const calls = one.method !== undefined;
+      const own = by === "program" && !calls ? waiting.get(String(id)) : undefined;
+      if (own !== undefined) {
+        own.fail(new RelayRefusal(RELAY_WORDS.unanswered));
+        continue;
+      }
+      const error = calls
+        ? { code: -32600, message: words }
+        : { code: -32603, message: RELAY_WORDS.unread };
+      if ((by === "product") === calls) {
+        say({ jsonrpc: "2.0", id, error });
+      } else {
+        void child.write(JSON.stringify({ jsonrpc: "2.0", id, error })).catch(() => undefined);
+      }
+    }
+  };
+  /**
    * A message of the program's, every value that went through taken out, passed on. One that
    * could not be gone through, too deep, or longer with its marks than the longest line the
    * relay reads, is not passed on (ADR-0207), and what waited for it is told.
@@ -1687,19 +1722,15 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     }
     if (out !== undefined && out.length <= longest) {
       options.output(out);
-    } else if (isObject(line) && line.method === undefined && line.id !== undefined) {
-      say({
-        jsonrpc: "2.0",
-        id: line.id,
-        error: { code: -32603, message: "The browser's answer could not be read." },
-      });
+    } else {
+      notPassed(line, "program", RELAY_WORDS.lineTooLong);
     }
   };
 
   const fromProgram = (async (): Promise<void> => {
     try {
       for await (const text of child.lines) {
-        if (text.trim().length === 0 || text.length > longest) {
+        if (text.trim().length === 0) {
           continue;
         }
         let line: unknown;
@@ -1709,13 +1740,13 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
           // What is no message is none of the product's either, and may hold anything.
           continue;
         }
-        if (!isObject(line) && !Array.isArray(line)) {
+        if (!isObject(line)) {
+          notPassed(line, "program", RELAY_WORDS.oneAtATime);
           continue;
         }
         if (
           answersFolders &&
           options.desk !== undefined &&
-          isObject(line) &&
           line.method === "roots/list" &&
           line.id !== undefined &&
           line.id !== null
@@ -1733,7 +1764,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
             .catch(() => undefined);
           continue;
         }
-        if (isObject(line) && line.method === undefined) {
+        if (line.method === undefined) {
           // An answer to a call of the relay's own is the relay's alone, the one that came
           // after its wait ended among them: it may carry a value the relay was reading.
           if (typeof line.id === "string" && line.id.startsWith(`${mine}-`)) {
@@ -1763,7 +1794,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
             continue;
           }
         }
-        if (!scrub.holds()) {
+        if (!scrub.holds() && text.length <= longest) {
           // Nothing went through the relay yet: the line goes on as it came.
           options.output(text);
           continue;
@@ -1786,11 +1817,20 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
         }
         let line: unknown;
         try {
-          line = text.length > longest ? undefined : JSON.parse(text);
+          line = JSON.parse(text);
         } catch {
-          line = undefined;
+          // No message of the protocol's, and none that anybody waits for.
+          continue;
         }
-        if (isObject(line) && typeof line.method === "string") {
+        if (text.length > longest || !isObject(line)) {
+          notPassed(
+            line,
+            "product",
+            text.length > longest ? RELAY_WORDS.lineTooLong : RELAY_WORDS.oneAtATime,
+          );
+          continue;
+        }
+        if (typeof line.method === "string") {
           const params = isObject(line.params) ? line.params : {};
           const asked = line.id !== undefined && line.id !== null;
           if (

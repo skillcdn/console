@@ -446,10 +446,16 @@ describe("the relay before an agent's browser", () => {
     expect(made.read.some((line) => line.includes("not json"))).toBe(false);
     expect(made.read.some((line) => line === '"a text"' || line === "12")).toBe(false);
     await made.call("fill_secret", { uid: "1_4", name: "site.password" });
-    // After one: a line that says the value outside any message is not passed on, a batch is
-    // gone through whole, and a message too deep to go through is answered as unreadable.
+    // After one: a line that says the value outside any message is not passed on, nor is a list
+    // of messages, which the protocol has no more, and what waited for an answer in one, or for
+    // one too deep to go through, is told that it could not be read.
     made.says(`the field holds ${PLAIN}`);
-    made.says(JSON.stringify([{ jsonrpc: "2.0", method: "log", params: { text: PLAIN } }]));
+    made.says(
+      JSON.stringify([
+        { jsonrpc: "2.0", method: "log", params: { text: PLAIN } },
+        { jsonrpc: "2.0", id: "listed-1", result: { text: PLAIN } },
+      ]),
+    );
     const deep = `${'{"a":'.repeat(400)}"${PLAIN}"${"}".repeat(400)}`;
     made.says(`{"jsonrpc":"2.0","id":"deep-1","result":${deep}}`);
     made.says(`{"jsonrpc":"2.0","method":"notifications/deep","params":${deep}}`);
@@ -457,12 +463,12 @@ describe("the relay before an agent's browser", () => {
     expect(after.text).toBe('uid=1_4 textbox value="[secret site.password]"');
     await made.end();
     expect(leaked(made, PLAIN)).toEqual([]);
-    expect(made.read).toContain(
-      '[{"jsonrpc":"2.0","method":"log","params":{"text":"[secret site.password]"}}]',
-    );
-    expect(made.read).toContain(
-      '{"jsonrpc":"2.0","id":"deep-1","error":{"code":-32603,"message":"The browser\'s answer could not be read."}}',
-    );
+    expect(made.read.filter((line) => line.startsWith("[") || line.includes('"log"'))).toEqual([]);
+    for (const id of ["listed-1", "deep-1"]) {
+      expect(made.read).toContain(
+        `{"jsonrpc":"2.0","id":"${id}","error":{"code":-32603,"message":"The browser's answer could not be read."}}`,
+      );
+    }
     expect(made.read.some((line) => line.includes("notifications/deep"))).toBe(false);
   });
 
@@ -537,11 +543,48 @@ describe("the relay before an agent's browser", () => {
     expect(leaked(made, PLAIN)).toEqual([]);
   });
 
-  it("passes on what the product sends that is no message as it came, and reads what it reads within bounds", async () => {
+  it("hands neither side a line that it did not read, however long, and tells what waits for it", async () => {
+    const made = stage({ lineLength: 1024 });
+    const padding = "x".repeat(1024);
+    // The product's, before any value went through and after alike: nothing is passed on that
+    // the checks of a call were not made on.
+    const asked = { jsonrpc: "2.0", id: 1, method: "tools/call" };
+    expect(
+      await made.ask({ ...asked, params: { name: "take_screenshot", arguments: { padding } } }),
+    ).toEqual({ jsonrpc: "2.0", id: 1, error: { code: -32600, message: RELAY_WORDS.lineTooLong } });
+    made.raw(JSON.stringify({ jsonrpc: "2.0", method: "notifications/x", params: { padding } }));
+    made.raw(JSON.stringify({ jsonrpc: "2.0", id: "theirs-1", result: { padding } }));
+    // The program's: an answer, one that the relay adds its tools to, and a call of its own.
+    made.says(JSON.stringify({ jsonrpc: "2.0", id: "ours-1", result: { padding } }));
+    made.says(JSON.stringify({ jsonrpc: "2.0", id: "theirs-2", method: "x", params: { padding } }));
+    await made.call("take_snapshot", {});
+    await made.end();
+    expect([...made.sent, ...made.read].filter((line) => line.includes(padding))).toEqual([]);
+    const told = made.sent.map((line): unknown => JSON.parse(line));
+    for (const id of ["theirs-1", "theirs-2"]) {
+      expect(told).toContainEqual({ jsonrpc: "2.0", id, error: expect.anything() });
+    }
+    expect(made.read).toContain(
+      '{"jsonrpc":"2.0","id":"ours-1","error":{"code":-32603,"message":"The browser\'s answer could not be read."}}',
+    );
+  });
+
+  it("hands the program no line of the product's that is no message, nor a list of calls, each of which is told", async () => {
     const made = stage();
-    made.raw("not json");
-    made.raw("[1,2,3]");
-    made.raw(`{"jsonrpc":"2.0","method":"x","params":${"[".repeat(5000)}`);
+    const call = { jsonrpc: "2.0", method: "tools/call", params: { name: "take_screenshot" } };
+    for (const line of [
+      "not json",
+      "12",
+      "[1,2,3]",
+      `{"jsonrpc":"2.0","method":"x","params":${"[".repeat(5000)}`,
+      JSON.stringify([
+        { ...call, id: 11 },
+        { jsonrpc: "2.0", method: "x" },
+        { ...call, id: 12 },
+      ]),
+    ]) {
+      made.raw(line);
+    }
     made.raw(
       JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: "fill_secret" }),
     );
@@ -558,22 +601,18 @@ describe("the relay before an agent's browser", () => {
     });
     expect((next.result as { tools: unknown[] }).tools).toHaveLength(5);
     await made.end();
-    expect(made.sent.slice(0, 3)).toEqual([
-      "not json",
-      "[1,2,3]",
-      `{"jsonrpc":"2.0","method":"x","params":${"[".repeat(5000)}`,
+    expect(made.sent.map((line) => (JSON.parse(line) as { id: unknown }).id)).toEqual([
+      5, 6, 7, 8, 9,
     ]);
-
-    // A line longer than the longest it reads goes on unread: the list has none of its own tools.
-    const short = stage({ lineLength: 1024 });
-    const long = await short.ask({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/list",
-      params: { padding: "x".repeat(1024) },
-    });
-    expect((long.result as { tools: unknown[] }).tools).toHaveLength(5);
-    await short.end();
+    for (const id of [11, 12]) {
+      expect(made.read).toContain(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32600, message: RELAY_WORDS.oneAtATime },
+        }),
+      );
+    }
   });
 });
 
