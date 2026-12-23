@@ -630,21 +630,10 @@ function writePng(pixels: Pixels, opaque: boolean, colours: Colours): Uint8Array
   view.setUint32(4, height);
   header[8] = 8;
   header[9] = opaque ? 2 : 6;
-  const carried =
-    colours.pngChunks.length > 0
-      ? colours.pngChunks
-      : colours.profile === undefined
-        ? []
-        : [
-            pngChunk(
-              "iCCP",
-              concat([new TextEncoder().encode("icc\0\0"), deflateSync(colours.profile)]),
-            ),
-          ];
   return concat([
     PNG_SIGNATURE,
     pngChunk("IHDR", header),
-    ...carried,
+    ...colours.pngChunks,
     pngChunk("IDAT", deflateSync(raw)),
     pngChunk("IEND", new Uint8Array(0)),
   ]);
