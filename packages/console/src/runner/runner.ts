@@ -2061,12 +2061,14 @@ export function createRunner(options: RunnerOptions): Runner {
     if (cut === undefined) {
       return undefined;
     }
+    const said = `the agent was cut at work, ${cut.times} in a row`;
     if (ownReset !== undefined) {
-      letCutGo("it had reset itself");
       if (found !== undefined) {
+        log(said);
         // What the runner waited for before this turn is over with it.
         waits = undefined;
       }
+      letCutGo("it had reset itself");
       return noted;
     }
     const now = options.now();
@@ -2079,8 +2081,15 @@ export function createRunner(options: RunnerOptions): Runner {
       waits = undefined;
       stands = { state: "failed", reason: "cut_again", at: cut.at };
     }
+    // What comes of it is said here where it is known: whether the agent is brought back at once
+    // is not, since a stop that was sent meanwhile is heard of after this.
+    const wait = cut.until !== undefined && cut.until > now ? cut.until : undefined;
     log(
-      `the agent was cut at work, ${cut.times} in a row: ${goesBack() ? (cut.until === undefined || cut.until <= now ? "it is brought back" : `it is brought back at ${new Date(cut.until).toISOString()}`) : "it is no longer brought back by itself"}`,
+      !goesBack()
+        ? `${said}: it is no longer brought back by itself`
+        : wait === undefined
+          ? said
+          : `${said}: the runner waits until ${new Date(wait).toISOString()} before it brings it back`,
     );
     return noted;
   };
@@ -2110,7 +2119,7 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     if (owesCut()) {
-      log(`the agent was cut at work, and is not brought back for it: ${why}`);
+      log(`the agent is not brought back to what was cut: ${why}`);
       if (waits !== undefined && waits.until === cut.until) {
         waits = undefined;
       }

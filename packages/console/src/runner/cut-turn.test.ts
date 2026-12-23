@@ -66,6 +66,8 @@ async function atWork(made: Made, index = 1) {
   await until("the signal to be counted", () => made.saved.at(-1)?.delivered === 1);
   return session;
 }
+/** What a runner's log says of a cut, without the lines of anything else. */
+const saidOfCut = ({ log }: Made): string[] => log.filter((line) => line.includes(" cut"));
 /** Nothing is begun: given the time in which a runner that brought its agent back would have. */
 async function staysAtRest(made: Made): Promise<void> {
   await until("the first heartbeat", () => made.console.beats.length > 1);
@@ -121,6 +123,10 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     );
     expect(session.sent[0]?.text).toContain("Task 12 is yours.");
     expect(session.sent[0]?.text).not.toContain("Second.");
+    expect(saidOfCut(made)).toEqual([
+      "the agent was cut at work, 1 in a row",
+      "the agent is brought back to what was cut, with 1 kept for it",
+    ]);
     // The record of the session that was cut says so, which its runner had no time to, and that
     // session is ended; the record of the one after says that the runner began it, and why.
     const cut = "2026-11-10T05:02:30.000Z: the machine started again at 2026-11-10T05:03:05.000Z.";
@@ -359,15 +365,19 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
   it("is not woken where the console says that it stands stopped, and begins anew where it had reset itself", async ({
     setup,
   }) => {
-    await staysAtRest(
-      setup({
-        state: AT_WORK,
-        before: (at) => {
-          meanwhile()(at);
-          at.says.state = "stopped";
-        },
-      }),
-    );
+    const stopped = setup({
+      state: AT_WORK,
+      before: (at) => {
+        meanwhile()(at);
+        at.says.state = "stopped";
+      },
+    });
+    await staysAtRest(stopped);
+    // Its log does not say first that the agent is brought back.
+    expect(saidOfCut(stopped)).toEqual([
+      "the agent was cut at work, 1 in a row",
+      "the agent is not brought back to what was cut: a supervisor stopped it",
+    ]);
     const made = setup({
       state: { ...AT_WORK, delivered: 3, kept: [3] },
       account: MIRA.id,
@@ -403,6 +413,9 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       if (wait > 0) {
         await until("the count", () => after(made)?.cut?.times === times);
         expect(after(made)?.cut?.until).toBe(now + wait);
+        expect(saidOfCut(made)).toEqual([
+          `the agent was cut at work, ${times} in a row: the runner waits until ${new Date(now + wait).toISOString()} before it brings it back`,
+        ]);
         await staysAtRest(made);
         expect(made.console.beats.at(-1)?.state).toBe("running");
         time.hold(now + wait);
