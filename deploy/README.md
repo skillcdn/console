@@ -703,7 +703,7 @@ which refuses every published command ([the gotchas](../docs/agreement/gotchas.m
 4. Replace the `worker` the same way; a sweep it was in the middle of is the next one's work.
    The `worker` (the `api` with `WORKER_IN_PROCESS`) is also what wakes an agent account for the board, writes its briefings and notes a runner that is no longer heard from: a deployment with agent accounts runs one.
 
-A command and a console go together within one line of versions: a console from 0.8.0 takes commands from 0.8.0, and a command from 0.8.0 works with no console before it.
+A command and a console go together within one line of versions: a console from 0.8.0 takes commands from 0.8.0, and one from 0.8.1 takes commands from 0.8.1, which name a conversation an agent account follows as one; a command from 0.8.1 works with no console before it, since none before it keeps such a conversation.
 A move to a console of the next line begins before this contract, with the plugins and the agent accounts' runners, and ends after it, with each machine's command and the pages left open: [versions](../docs/specs/versions.md#to-the-next-line) gives the order.
 Where one machine's command serves several consoles, they move in one sitting and the command after them; a console still on the line before is reached meanwhile with that line's command (`npm exec --package=@skillcdn/console@<its version> -- console ...`).
 

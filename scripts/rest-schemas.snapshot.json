@@ -1,7 +1,7 @@
 {
   "floors": {
-    "client": "0.8.0",
-    "console": "0.8.0"
+    "client": "0.8.1",
+    "console": "0.8.1"
   },
   "schemas": {
     "restAgentChoiceSchema": {
@@ -4950,6 +4950,18 @@
                   },
                   "additionalProperties": {
                     "type": "string"
+                  }
+                },
+                "messengers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
                   }
                 }
               },
@@ -12654,7 +12666,7 @@
         },
         "baseVersion": {
           "type": "integer",
-          "exclusiveMinimum": 0,
+          "minimum": 0,
           "maximum": 9007199254740991
         }
       },
@@ -17333,6 +17345,9 @@
             ],
             "additionalProperties": false
           }
+        },
+        "behind": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -19628,6 +19643,18 @@
                   },
                   "additionalProperties": {
                     "type": "string"
+                  }
+                },
+                "messengers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
                   }
                 }
               },
@@ -35993,6 +36020,9 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "behind": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -42213,7 +42243,7 @@
         },
         "baseVersion": {
           "type": "integer",
-          "exclusiveMinimum": 0,
+          "minimum": 0,
           "maximum": 9007199254740991
         }
       },
@@ -44151,6 +44181,7 @@
             "start",
             "crashed",
             "usage_limit",
+            "was_cut",
             "cut_again",
             "no_heartbeat"
           ]
@@ -66471,6 +66502,18 @@
                       "additionalProperties": {
                         "type": "string"
                       }
+                    },
+                    "messengers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
                     }
                   },
                   "additionalProperties": false
@@ -66767,6 +66810,20 @@
                   "type": "null"
                 }
               ]
+            },
+            "messengers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              }
             }
           }
         }
@@ -66819,6 +66876,18 @@
               },
               "additionalProperties": {
                 "type": "string"
+              }
+            },
+            "messengers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -66987,6 +67056,18 @@
           },
           "additionalProperties": {
             "type": "string"
+          }
+        },
+        "messengers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
