@@ -1,5 +1,5 @@
 import process from "node:process";
-import type { Page } from "playwright";
+import type { BrowserContext } from "playwright";
 import { describe, expect, it } from "vitest";
 import { browserOn, reads, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
@@ -348,15 +348,18 @@ describe("what happened to a task", () => {
 
 describe("the past sign-ins on the sessions page (ADR-0256)", () => {
   it("are shown ten at a time, the rest when asked", async () => {
-    // Twelve browsers signed in as one person, then ended from a thirteenth.
-    const browsers: Page[] = [];
+    // Twelve browsers signed in as one person, then ended from a thirteenth. None keeps its page:
+    // each in view holds a stream, and an engine may count its connections over all of them.
+    const browsers: BrowserContext[] = [];
     for (let n = 0; n < 12; n += 1) {
-      browsers.push(await signedIn("carol"));
+      const one = await signedIn("carol");
+      browsers.push(one.context());
+      await one.close();
     }
     const page = await signedIn("carol");
     await sent(page, "DELETE", "/api/v1/sessions/others");
     for (const one of browsers) {
-      await one.context().close();
+      await one.close();
     }
 
     await page.goto(`${console_.origin}/settings/sessions`);
