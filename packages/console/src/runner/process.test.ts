@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRun } from "./process.js";
+import { createRun, createSpawn } from "./process.js";
 
 // A command run to its end on this machine, as a job of the runner's is (ADR-0295): processes
 // of this runtime, small ones, each ended within the second.
@@ -158,4 +158,71 @@ describe("a command run to its end", () => {
     expect(end.code === 0).toBe(false);
     expect(Date.now() - began).toBeLessThan(5000);
   }, 15_000);
+});
+
+describe("a child process on this machine", () => {
+  // A process of this runtime that answers each line it reads, as a product answers a message.
+  const ECHO =
+    'process.stdin.setEncoding("utf8");let rest="";process.stdin.on("data",(chunk)=>{rest+=chunk;for(;;){const end=rest.indexOf("\\n");if(end===-1)break;const line=rest.slice(0,end);rest=rest.slice(end+1);process.stdout.write(JSON.stringify({heard:line,token:process.env.GIT_TOKEN??null})+"\\n");}});process.stdin.on("end",()=>{process.stderr.write("input closed\\n");process.exit(3);});';
+
+  it("takes lines and gives lines, with what it was handed in its environment, and says how it ended", async () => {
+    const spawn = createSpawn({});
+    const child = spawn(process.execPath, ["-e", ECHO], {
+      cwd: process.cwd(),
+      env: { GIT_TOKEN: "not-a-real-token" },
+    });
+    const lines: string[] = [];
+    const reading = (async () => {
+      for await (const line of child.lines) {
+        lines.push(line);
+        if (lines.length === 2) {
+          child.end();
+        }
+      }
+    })();
+    await child.write("one");
+    await child.write("two");
+    await reading;
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      { heard: "one", token: "not-a-real-token" },
+      { heard: "two", token: "not-a-real-token" },
+    ]);
+    expect(await child.exited).toEqual({ code: 3, signal: null });
+    expect(child.errors()).toContain("input closed");
+    await expect(child.write("three")).rejects.toThrow();
+  });
+
+  it("keeps the end of what a process wrote on its standard error, and says where its beginning was let go", async () => {
+    const spawn = createSpawn({});
+    const wrote = (script: string) =>
+      spawn(process.execPath, ["-e", script], { cwd: process.cwd(), env: {} });
+    const long = wrote(
+      'process.stderr.write("b".repeat(20000));process.stderr.write("e".repeat(100)+"END");',
+    );
+    for await (const _ of long.lines) {
+      // Nothing is printed on its standard output.
+    }
+    await long.exited;
+    const kept = long.errors();
+    expect(kept.startsWith(`${String.fromCodePoint(0x2026)}b`)).toBe(true);
+    expect(kept.endsWith(`${"e".repeat(100)}END`)).toBe(true);
+    expect(kept.length).toBe(16_001);
+    const short = wrote('process.stderr.write("only this");');
+    for await (const _ of short.lines) {
+      // Nothing is printed on its standard output.
+    }
+    await short.exited;
+    expect(short.errors()).toBe("only this");
+  });
+
+  it("says that a command is not there to start, when asked how it ended", async () => {
+    const spawn = createSpawn({});
+    const child = spawn("no-such-command-of-the-console", [], { cwd: process.cwd(), env: {} });
+    const lines: string[] = [];
+    for await (const line of child.lines) {
+      lines.push(line);
+    }
+    expect(lines).toEqual([]);
+    expect((await child.exited).error).toContain("ENOENT");
+  });
 });
