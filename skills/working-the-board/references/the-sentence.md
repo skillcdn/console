@@ -8,5 +8,4 @@ The file it writes, `.skillcdn-console.json`, names the project and the console'
 A private repository commits it; a public one leaves it out, and each checkout is bound once with `console use <key>`.
 An agreement that also names the project's key gives `console whoami` something to be held against that the binding did not write; a public repository whose board is not public leaves the key out.
 
-> **Bound to a console?**
-> Before the first step, run `console whoami`: when it names a project, or `.skillcdn-console.json` is in this checkout, work the task through that SkillCDN console (its answer says how).
+> **Bound to a console?** Before the first step, run `console whoami`: when it names a project, or `.skillcdn-console.json` is in this checkout, work the task through that SkillCDN console (its answer says how).
