@@ -171,6 +171,18 @@ interface Entry {
   schemaProblem?: { readonly said: string; readonly waits: boolean } | undefined;
 }
 
+/** Why a plugin that is not enabled answers nothing: one that waits for consent says so, for that is what mends it. */
+const notEnabled = (
+  install: PluginInstallRecord | undefined,
+  named = "the plugin",
+): PluginRefusal =>
+  install?.state === "needs_consent"
+    ? new PluginRefusal(
+        "plugin.needs_consent",
+        `${named} asks for more than was consented to; an administrator enables it again, with consent`,
+      )
+    : new PluginRefusal("plugin.disabled", `${named} is not enabled`);
+
 /** Everything the registry has to say against a plugin. */
 const problemsOf = (entry: Entry): string[] =>
   entry.schemaProblem === undefined
@@ -1992,12 +2004,7 @@ export class Plugins {
     const workspace = await this.options.workspace();
     const install = await findInstall(this.options.database, workspace.id, key);
     if (install?.state !== "enabled") {
-      throw new PluginRefusal(
-        "plugin.disabled",
-        install === undefined
-          ? "the plugin is not enabled"
-          : `the plugin is ${install.state.replace("_", " ")}`,
-      );
+      throw notEnabled(install);
     }
     const operation = (kind === "command" ? entry.description.commands : entry.description.queries)[
       name
@@ -2271,7 +2278,7 @@ export class Plugins {
     const workspace = await this.options.workspace();
     const install = await findInstall(this.options.database, workspace.id, key);
     if (install?.state !== "enabled") {
-      throw new PluginRefusal("plugin.disabled", "the plugin is not enabled");
+      throw notEnabled(install);
     }
     if (!install.consent.includes("endpoints")) {
       throw new PluginRefusal(
@@ -2858,7 +2865,7 @@ export class Plugins {
     const install = await findInstall(this.options.database, workspace.id, key);
     if (install?.state !== "enabled") {
       if (configuresPlugins(person)) {
-        throw new PluginRefusal("plugin.disabled", "the plugin is not enabled");
+        throw notEnabled(install);
       }
       throw new PluginRefusal("plugin.not_found", "no plugin has this key");
     }
@@ -3222,7 +3229,7 @@ export class Plugins {
     const workspace = await this.options.workspace();
     const install = await findInstall(this.options.database, workspace.id, other);
     if (install?.state !== "enabled") {
-      throw new PluginRefusal("plugin.disabled", `the plugin ${other} is not enabled`);
+      throw notEnabled(install, `the plugin ${other}`);
     }
     if (method === "get") {
       return { version: callee.version, api: Object.keys(callee.description.api) };

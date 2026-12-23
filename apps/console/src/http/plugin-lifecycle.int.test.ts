@@ -213,7 +213,7 @@ describe("a new version of a plugin that asks more than was consented to", () =>
       const say = () => api.send(member, "POST", pluginPath("grows", "invoke"), { argv: ["say"] });
       const { items } = await api.readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
       expect(items.map(({ key, state }) => [key, state])).toEqual([["grows", "needs_consent"]]);
-      expect(await refused(await say())).toEqual([409, "plugin.disabled"]);
+      expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
       const consented = await api.send(admin, "POST", pluginPath("grows", "enable"), {
         consent: ["people:read"],
         board: null,
