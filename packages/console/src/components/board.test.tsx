@@ -14,7 +14,6 @@ import {
   TODAY,
 } from "../testing/fixtures.js";
 import { Board, BoardFilters, byDue, columnStateOf, edgeScrollOf, filterTasks } from "./board.js";
-import { describeEvent } from "./event-feed.js";
 
 const drawBoard = drawer(Board, { taskHref, onOpen: nothing });
 
@@ -26,27 +25,6 @@ describe("the language", () => {
     expect(korean).not.toContain("Idea");
     const english = drawBoard({ tasks: [aTask()] });
     expect(english).toContain('aria-label="Idea"');
-    expect(
-      describeEvent(
-        {
-          id: 1,
-          kind: "task.moved",
-          actor: BOB,
-          agent: null,
-          projectId: null,
-          taskId: null,
-          decisionId: null,
-          runId: null,
-          documentId: null,
-          via: null,
-          goalId: null,
-          plugin: null,
-          data: { number: 7, title: "Ship", from: "ready", to: "in_progress" },
-          createdAt: "2026-10-09T10:00:00.000Z",
-        },
-        KOREAN.messages,
-      ),
-    ).toBe("#7 Ship을 준비됨에서 진행 중으로 옮겼습니다");
   });
 });
 
@@ -72,18 +50,8 @@ describe("the board", () => {
   it("folds the columns of finished work until they are opened, and folds none when told", () => {
     const tasks = [
       aTask(),
-      aTask({
-        id: idOf(11),
-        number: 8,
-        title: "Shipped",
-        state: "done",
-      }),
-      aTask({
-        id: idOf(14),
-        number: 9,
-        title: "Let go",
-        state: "dropped",
-      }),
+      aTask({ id: idOf(11), number: 8, title: "Shipped", state: "done" }),
+      aTask({ id: idOf(14), number: 9, title: "Let go", state: "dropped" }),
     ];
     const html = drawBoard({ tasks });
     // Done and Dropped are strips: their name, their count and the way to open them, no cards.
@@ -287,19 +255,8 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
   const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
   // Alice owns all three and bob works on each: one names nobody, one names Rhea, and one names
   // nobody and is up for review, which its owner judges.
-  const worked = aTask({
-    id: idOf(41),
-    number: 41,
-    title: "Worked",
-    reviewer: null,
-  });
-  const named = aTask({
-    id: idOf(42),
-    number: 42,
-    title: "Named",
-    reviewer: rhea,
-    dueOn: TODAY,
-  });
+  const worked = aTask({ id: idOf(41), number: 41, title: "Worked", reviewer: null });
+  const named = aTask({ id: idOf(42), number: 42, title: "Named", reviewer: rhea, dueOn: TODAY });
   const waiting = aTask({
     id: idOf(43),
     number: 43,

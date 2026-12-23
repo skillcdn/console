@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { drawn, nothing } from "../testing/drawing.js";
-import { aRun, idOf } from "../testing/fixtures.js";
+import { aRun, aTask, idOf } from "../testing/fixtures.js";
 import { RunList } from "./runs.js";
 
 describe("runs", () => {
@@ -117,5 +117,25 @@ describe("runs", () => {
     expect(unlinked).not.toContain("sc-picture-thumb");
     expect(unlinked).toContain("board.png");
     expect(unlinked).toContain('<span class="sc-prose-image-text">after</span>');
+  });
+});
+
+describe("a run at work", () => {
+  it("says when its agent was last heard from, and an ended one does not", () => {
+    const open = aRun({
+      id: idOf(41),
+      taskId: aTask().id,
+      agent: "Codex",
+      startedAt: "2026-10-11T09:00:00.000Z",
+      lastHeardAt: "2026-10-11T10:30:00.000Z",
+    });
+    const html = drawn(<RunList runs={[open]} />);
+    expect(html).toContain("last heard");
+    expect(html).toContain('dateTime="2026-10-11T10:30:00.000Z"');
+    expect(html).toContain("Open");
+    const over = drawn(
+      <RunList runs={[{ ...open, status: "finished", endedAt: "2026-10-11T11:00:00.000Z" }]} />,
+    );
+    expect(over).not.toContain("last heard");
   });
 });
