@@ -3,6 +3,8 @@ import { EXIT } from "./cli.js";
 import { COMMENT, ME, PERSON, RULES, RUN, TASK, WHEN } from "./testing/board.js";
 import { accounts, fakeConsole, harness, IN, OPEN_RUNS, SIGNED_IN } from "./testing/cli.js";
 
+// The command where the library of a pack's reads does not load.
+
 describe("the command where the library of a pack's reads does not load (ADR-0179, ADR-0186)", () => {
   afterEach(() => {
     vi.doUnmock("./pack.js");
