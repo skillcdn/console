@@ -105,7 +105,7 @@ The board is a project's ([ADR-0008](../adr/workspace.md)): what belongs to one 
 | 409 | `project.too_many`, `task.too_many`, `goal.too_many`, `decision.too_many`, `document.too_many`, `run.too_many` | The workspace holds as many projects as one may (`MAX_PROJECTS_PER_WORKSPACE`); the project as many tasks, goals, decisions or pages (`MAX_TASKS_PER_PROJECT`, `MAX_GOALS_PER_PROJECT`, `MAX_DECISIONS_PER_PROJECT`, `MAX_DOCUMENTS_PER_PROJECT`), those put away counted; the task has been taken as many times as one may (`MAX_RUNS_PER_TASK`). Bounds a runaway script meets and real work does not. |
 | 409 | `project.too_many_bytes` | The files of the project, handed in by runs, put in comments and on decisions and attached to pages, hold as many bytes together as the deployment allows one project (`PROJECT_FILE_BYTES_AT_MOST`, [deploy/README.md](../../deploy/README.md#a-shared-console)); no bound unless set. Asked before any byte is kept. |
 | 503 | `feed.unsettled` | A read of a feed, `GET .../events` or a plugin's `GET .../plugin-events`, by a process of the console that has not seen the feed settle since it began, while a change is still under way ([ADR-0125](../adr/deploy.md)): it cannot say where the feed stands, and an empty page would be taken for a feed in which nothing ever happened. `retry-after: 1`; the reader asks again, and never goes on from the beginning in its place. |
-| 429 | `feed.too_many` | The person holds as many streams as one may at once (`MAX_STREAMS_PER_PERSON`), of the feed, of an agent account's signals and of a session's transcript together, or the process does for everyone (`MAX_STREAMS`); `retry-after` says when to try again. |
+| 429 | `feed.too_many` | The person holds as many streams as one may at once (`MAX_STREAMS_PER_PERSON`), of the names of what changed, of an agent account's signals and of a session's transcript together, or the process does for everyone (`MAX_STREAMS`); `retry-after` says when to try again. |
 | 403 | `picture.refused` | The console fetches no picture from that address: one of its own network, the loopback, a private or a link-local range, or a redirect to one ([ADR-0048](../adr/documents-and-files.md)). |
 | 502 | `picture.unavailable` | The picture could not be fetched from where it is named: the origin answered an error or something that is not a picture, sent more than `MAX_FILE_BYTES`, or could not be reached in time. |
 | 409 | `decision.answered` | The decision has an answer already: it is answered once, and stays as it was addressed. |
@@ -1065,6 +1065,7 @@ Each message is an `event` with `{ "names": [name, ...] }` as its data:
 - `hello`, the first: what changed since the reader last heard of anything, `away` seconds ago (a whole number, 0 where left out), and in the half minute before that, in which a page that opens the stream may have read.
   Where more happened meanwhile than is looked through, it carries `all: true` and no names, and everything is to be read again.
   `untold` lists the names this reader is never told, below.
+  `version` is the console's version, another than `GET /api/v1/me` said where the console was updated under an open page.
 - `changed`: what changed since the message before.
 - `beat`, every 25 seconds, with no names: a stream that says nothing for longer than two of them is dead, or held back by a proxy.
 - `end`: whoever listened is signed in no more, and is not to open the stream again as they are.
@@ -1088,24 +1089,20 @@ A member whose people are narrowed to those of their projects ([ADR-0035](../adr
 The stream ends with the session or the token that opened it, and with its person.
 
 Changes that come together are told together: the board is looked at a fifth of a second after a change, once for every stream of the process, and not again within a second of the last look, so that an import of hundreds of tasks is a few messages.
-What is told ends at the feed's settled end, as every read of the feed does ([below](#get-apiv1projectskeyeventsstreamafter)), and a process that knows none yet answers `feed.unsettled` (`503`).
+What is told ends at the feed's settled end, as every read of the feed does ([below](#following-a-project-by-number)), and a process that knows none yet answers `feed.unsettled` (`503`).
 Events are what most names are told from; a token, a decision that waits for the reader or a mark of what was read is no event, and is told in the half minute after it and not to a reader who was away for longer: after a gap a page reads `me`, `tokens`, and what it shows of an agent account or a plugin, without being told.
 
 A person holds at most `MAX_STREAMS_PER_PERSON` streams at once and a process `MAX_STREAMS` for everyone, this one, an agent account's signals and a session's transcript counted together: one more is `feed.too_many` (`429`, `retry-after`).
+A page that is refused one reads what it shows every half a minute and asks for a stream again, half a minute apart at the most.
 
-### `GET /api/v1/projects/<key>/events/stream?after=`
+### Following a project by number
 
-The same events as they happen, as server-sent events: one message per event, with `id` the event's number, `event` its kind and `data` the event as JSON; a comment (`: ping`) every 25 seconds of silence.
-A browser that reconnects sends `Last-Event-ID`, which wins over `after`, so that nothing is missed.
-The stream ends when the server shuts down, and when the person may no longer read the project, which is asked again before every delivery and every heartbeat: a member taken off a private project, a person deactivated or a token revoked stops reading within a heartbeat.
-An `EventSource` reconnects on its own, and is answered as any request is.
-A person holds at most `MAX_STREAMS_PER_PERSON` streams at once, across their tabs, and a process of the console `MAX_STREAMS` for everyone: one more is `feed.too_many` (`429`, `retry-after`), which a browser's `EventSource` does not retry on its own, as it retries no answer that is no stream, a gateway's error while the console restarts among them.
-The console's pages then show the board as it stands and open the stream again themselves, after the last event that arrived, a few seconds later and further apart while it is refused, half a minute at the most.
-
-The feed is written in the same transaction as the change it records, so what a stream carries happened, and what happened is carried; every process of the deployment learns of a change through the database's own channel, so a board with several `api` replicas is one board.
+What happened in a project is in no stream: a program that follows one asks for the events after the last number it has ([above](#get-apiv1projectskeyeventsafterlimittaskrundecisiondocumentgoal)), every so often or when `GET /api/v1/changes` names `project:<key>`.
+The number is all it keeps, and an answer lost on its way is asked for again.
+The feed is written in the same transaction as the change it records, so what it says happened, and what happened is in it; every process of the deployment learns of a change through the database's own channel, so a board with several `api` replicas is one board.
 
 An event is numbered when it is written and seen when its change is committed, and a change numbered first may be committed last.
-So every read of a feed by number ends at the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../adr/deploy.md)): a page of the feed (`after=`), its newest page (`latest=true`), the stream, and the wait for an answer.
+So every read of a feed by number ends at the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../adr/deploy.md)): a page of the feed (`after=`), its newest page (`latest=true`), the names of what changed, and the wait for an answer.
 Whoever comes back with the last number they were given has passed over nothing.
 An event committed while an earlier one is still under way is carried once that one has ended, in the order of the numbers; a page shown meanwhile ends before both.
 A process that has not seen the feed settle since it began, while a change is still under way, answers a read of the feed with `503` and `feed.unsettled` (`retry-after: 1`) and not with an empty page, whose reader would go on from the beginning: the pages ask again, a second apart and ten times, before they say that the project could not be loaded.

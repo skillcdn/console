@@ -51,23 +51,29 @@ The workspace is loaded as the console opens, its lists asked for along with who
 What the pages show is then kept current by one keeper under one rule, in place of a re-read named beside each action (ADR-0304): a piece is read again after every write the window made, whichever page or action sent it, since the client says of every write that it was answered;
 when the console names it as changed, over the one stream a window holds while it is looked at ([ADR-0316](../adr/pages.md)); when the window comes back into view; and with a beat while it is in view.
 What is named is read at the first word and from then on three seconds after its last read at the soonest, however much happens; what the window itself wrote is read after at once, whatever was read when.
+What a name changes only a little is heard while a page shows the piece and read half a minute after its last read at the soonest: a member's work, and on the front page a project's glance and the decisions that wait in each, for what happens in a project, the list of the agent accounts for how each stands.
 The beat is five minutes for what is named, in case a name was lost on its way, and half a minute for the rest, and for all of it while no names arrive: the stream refused as one too many, lost, or held back by a proxy that sends nothing on until it ends.
 The stream is let go of half a minute after the window went out of view and opened as it comes back, with how long the window heard nothing, so that what changed meanwhile is named first and nothing else is read.
 Whatever ended it, the page opens it again itself, after a few seconds and further apart, each window by a chance of its own, so that a console that restarts is not asked by all of them at one moment; one that says nothing for a minute is taken for dead.
 A claim a page repeats every few seconds while a person approves elsewhere, a pack token's connection, is such a write once it waits no more, and none while it answers that it still waits: the pages are read after it once, when the token is kept.
-Who is signed in, with the number beside My decisions and the bell's mark, the decisions that wait on My decisions and a member's work are read with every beat, and who is signed in once more as My decisions opens, so that the number and the list agree from the first look;
-the workspace's lists and the record of My decisions, which only grows, every five minutes, the lists with every beat while a page shows one and after a write that may have changed one, the record after every write, and both on the window's return where half a minute has passed since they were read;
-the lists of the project the page is on when its stream says something changed, in place of the beat.
+Named are who is signed in, with the number beside My decisions and the bell's mark, a person's decisions and work, the workspace's lists, an agent account's page and a plugin's events for its frames.
+When an agent's runner was last heard from is named by nobody and read with every beat; the record of My decisions, which only grows, and what is kept of an agent account, its secrets and its turns, every five minutes where nothing names them.
+The project the page is on is kept in pieces ([ADR-0317](../adr/pages.md)): its board, read whole once and from then on by the number of its last event, what happened after it and the tasks that is about;
+the decisions that wait and its goals, each read whole and only where an event may have changed one; and what the project is, with its members, where a name says so.
+A board further behind than a page of events is read whole again, as one is where a category or a member's name changed, which no event of the project says.
+A record is replaced by one of a read that began later or of a later moment, so that no late answer stands over what the window's own write was answered with.
+What a page of the project reads by itself, a task's discussion, the archive, a document, it reads again on what happened to that.
 One read of a piece is under way at a time, so that no answer arrives after a newer one, and one wanted meanwhile begins a moment after it ended, with whatever else came by then, never back to back.
 A read asked for before a write was answered is given up for one asked after it, two in a row at most: where writes come closer together than a read takes, the next is left to end, taken, and followed by one more, so that a run of writes holds no read off for good.
-A read that failed is tried again, after two seconds and then further apart, and what a stream says meanwhile does not cut that pause short: a write of the window and a page that asks do.
-So is the first read of a piece: the page that asked is told and says that it failed, over what it has, and what a later try answers mends what it shows, a list of the workspace that failed as the console opened among them.
-A project that could not be loaded is the exception, since its feed and its stream begin with it: its page says so with the way to load it again, and nothing is tried behind it.
-One the console refused for good, because nobody is signed in, or as not the asker's to see or not there (`401`, `403`, `404`), is not tried again a moment later, where the answer is the same: its piece is read after a write that may have changed it, when its stream says, and every five minutes where the beat reads it at all.
-A window out of view reads nothing, and reads what it owes when it comes back.
-Where who is signed in answers nobody where it answered a person, a session ended in another window, from the list of sessions or by running out, everything kept is let be and the project's stream is closed, and the page stays as it is under the word that the person is signed out, with the way to the sign-in:
+A read that failed is tried again, after two seconds and then further apart, and what is named meanwhile does not cut that pause short: a write of the window and a page that asks do.
+So is the first read of a piece: the page that asked is told and says that it failed, over what it has, and what a later try answers mends what it shows, a list of the workspace that failed as the console opened and a project that could not be loaded among them.
+One the console refused for good, because nobody is signed in, or as not the asker's to see or not there (`401`, `403`, `404`), is not tried again a moment later, where the answer is the same: its piece is read after a write that may have changed it, when a name says so, and every five minutes where the beat reads it at all.
+What is no more the reader's to see goes from the page, with why in its place, a project they were taken off among it.
+A window out of view reads nothing, and reads what it owes when it comes back; a read ten seconds old by then, as after the machine slept, is given up for a new one.
+Where who is signed in answers nobody where it answered a person, a session ended in another window, from the list of sessions or by running out, everything kept is let be and the window's stream is closed, and the page stays as it is under the word that the person is signed out, with the way to the sign-in:
 a form keeps what was typed into it, to be copied, where the sign-in page in its place would take it along.
-What a page opened after that asks for is refused (`401`) and, like every refusal for good, not tried again a moment later.
+What a page opened after that asks for is refused (`401`) and, like every refusal for good, not tried again a moment later; a claim that waits and the stream of an agent's session, which ask by themselves, stop at the first refusal.
+On a wide screen the word stays in reach as the page is scrolled; on a phone, where it would cover what is written in, it stands at the page's head.
 Where who is signed in answers another person than the one before, who signed in over them in another window of the browser, everything kept is let be, the pages go and the console opens anew, so that nothing of the person before stays on the page.
 A page of a console of one's own keeps what it reads by itself the same way (`data.actions.keep`), and says which list of the workspace it shows (`data.actions.shows`).
 What grows with every day the project lives is read by the page that shows it, a page at a time, and again on what happened to what it shows ([ADR-0271](../adr/pages.md)):
@@ -75,7 +81,7 @@ the record of the decisions twenty to a page, an answered decision by itself, an
 A page of the record has an address, and one past the end leads to the last; that there is no such decision is said apart from a read that failed.
 A list a press grows says how many a press shows of how many are left, as the page holds them or as the listing counts them (`total`), and a press that reads from the console reads a page as long as the step it shows:
 fifty for lines read at a glance, twenty for rows with something to read, ten for a small place ([ADR-0275](../adr/pages.md)).
-The documents are read by the page that shows them, a folder or a page at a time, since the tree may be large, and again whenever the feed brings an event.
+The documents are read by the page that shows them, a folder or a page at a time, since the tree may be large, and again when one of them was written or put away.
 My work and My decisions, come back to, stand at once with what they showed last and read again behind it, until the person signs out; a plugin's frame has a spinner in its place until its page has drawn.
 
 ## Plugins

@@ -669,7 +669,7 @@ which refuses every published command ([the gotchas](../docs/agreement/gotchas.m
    Migrations only add (expand); what the previous version reads is removed in a later release (contract), so the old `api` and `worker` keep working while the new ones roll out.
    After the migrations it builds, concurrently, the indexes made beside a running console, which hold no write of the board: the first time, about a second for a million events on a development machine.
 2. Start the new `api` replicas; the platform sends traffic once `GET /readyz` answers `200`, which it does only with the schema of this build applied and the workspace found.
-3. Stop the old replicas with `SIGTERM` and a stop timeout above `SHUTDOWN_GRACE_SECONDS`: readiness fails at once, requests in flight finish, the feed's streams end (browsers reconnect to the new replicas on their own, from where they were), and the process exits `0`.
+3. Stop the old replicas with `SIGTERM` and a stop timeout above `SHUTDOWN_GRACE_SECONDS`: readiness fails at once, requests in flight finish, the streams end (the pages open them again on the new replicas, a few seconds later and each after a wait of its own, and are told first what changed meanwhile), and the process exits `0`.
 4. Replace the `worker` the same way; a sweep it was in the middle of is the next one's work.
    The `worker` (the `api` with `WORKER_IN_PROCESS`) is also what wakes an agent account for the board, writes its briefings and notes a runner that is no longer heard from: a deployment with agent accounts runs one.
 

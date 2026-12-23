@@ -22,7 +22,7 @@ No read by number goes beyond that end, and a process that knows no settled end 
 Why: an event is numbered when it is inserted and seen when its transaction commits, so a reader that keeps the higher number as its place never reads a lower one committed later, a wake or a hook lost for good; any role of the database may take an advisory lock, and one that may use a schema may lock a table in it.
 Rejected: an advisory lock or a table in `public`, which a plugin's role can take; a reader that waits for the lock, behind which every writer queues; waiting at a gap in the numbers, which every failed write leaves.
 Open: the console's other advisory locks stay any role's to take.
-Spec: [rest.md](../specs/rest.md), "`GET /api/v1/projects/<key>/events/stream?after=`"; [apps/console/README.md](../../apps/console/README.md), "Data model".
+Spec: [rest.md](../specs/rest.md), "Following a project by number"; [apps/console/README.md](../../apps/console/README.md), "Data model".
 
 ## ADR-0285: An index on a table the board writes is built by `migrate`, concurrently, after the migrations
 

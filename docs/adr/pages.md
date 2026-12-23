@@ -17,7 +17,7 @@ Spec: [package.md](../architecture/package.md), "The package and custom consoles
 
 ## ADR-0271: A project's pages hold what is in hand, and what grows is read by the page that shows it
 
-What a project's pages hold from the moment one opens is what is in hand: the current tasks, the decisions that wait, the goals and the members, each whole, and the newest page of the feed, read again on the project's events (ADR-0304).
+What a project's pages hold from the moment one opens is what is in hand: the current tasks, the decisions that wait, the goals and the members, each whole, and the newest page of the feed, each kept current (ADR-0304, ADR-0317).
 What grows with every day the project lives, the record of the answered decisions, the runs, what happened to a task, is read by the page that shows it, the record and a task's history a page at a time, a task's runs and decisions with its discussion, and again on what happened to what it shows, which the number of the feed's last event of it tells and never the feed's length.
 A listing is a page at a time for every reader, the command among them.
 Why: nothing puts the decisions and the runs away, so reading them whole on every page and every event costs more with each day a project lives, and a bound on what is read hides what is past it.
@@ -38,8 +38,9 @@ Spec: [package.md](../architecture/package.md), "The package and custom consoles
 While a window is looked at it holds one stream for the whole console, which says the names of what changed and nothing of what it changed to: a project, a list of the workspace, what is the person's own.
 A process looks at the board once for all its windows when notifications of the database say that something changed, and asks the policy at that moment who may hear each name; whoever may not is sent nothing, not even an empty message.
 What no event of the board says, a token or a mark of what was read, is told by the same notification with whom it is for.
+There is no stream of a project's events beside it: a program reads them by number.
 Why: a stream for each project left everything else to timers, and every stream asked the database again on every change of any project; one look costs the same for one window as for thirty.
-Rejected: contents in the stream, which spare some 1,000 small reads a minute for thirty busy windows and make a second, ordered way into every piece; a WebSocket, an upgrade, a check of the origin and a reconnection of its own where a window has nothing to send;
+Rejected: contents in the stream, which spare some 1,000 small reads a minute for thirty busy windows and make a second, ordered way into every piece; a WebSocket, more to hold up where a window has nothing to send;
 `ETag`, which spares bytes and no query, where thirty idle windows move 0.3 MB a minute; a slower pace alone, under which whole lists read every three seconds still take fifty seconds of the server's thread in a minute; the number of the feed's end in each message, which tells a reader how much happens where they may not look.
 Spec: [rest.md](../specs/rest.md), "`GET /api/v1/changes?away=`".
 
