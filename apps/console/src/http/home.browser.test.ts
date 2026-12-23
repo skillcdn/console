@@ -325,9 +325,18 @@ describe("the front page in a browser (ADR-0061)", () => {
     for (let width = 320; width <= 2000; width += 40) {
       await page.setViewportSize({ width, height: 900 });
       await page.waitForTimeout(40);
-      expect(await page.evaluate(CUT_WORDS), `at ${width} pixels`).toEqual([]);
-      expect(await page.evaluate(NAMES_GONE), `at ${width} pixels`).toBe(0);
-      expect(await page.evaluate(COUNTS_OVER_MARKS), `at ${width} pixels`).toEqual([]);
+      // The tiles are laid out again a moment after the window has its width, and a longer one
+      // where the machine is busy.
+      await expect
+        .poll(
+          async () => ({
+            cut: await page.evaluate(CUT_WORDS),
+            namesGone: await page.evaluate(NAMES_GONE),
+            countsOver: await page.evaluate(COUNTS_OVER_MARKS),
+          }),
+          { message: `at ${width} pixels` },
+        )
+        .toEqual({ cut: [], namesGone: 0, countsOver: [] });
     }
     await page.context().close();
   });
