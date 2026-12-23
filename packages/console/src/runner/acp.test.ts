@@ -1880,6 +1880,8 @@ describe("the acp driver", () => {
       },
       { type: "ended", how: "crashed" },
     ]);
+    // A process that is gone takes nothing: the runner keeps what it would have handed over.
+    await expect(session.send(message("More."))).rejects.toThrow("takes no more input");
 
     // The end of what it wrote is kept with what the runner hands to keep it with, which takes
     // the secrets out first.

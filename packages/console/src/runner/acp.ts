@@ -421,6 +421,8 @@ function sessionOf(
   let began = false;
   /** Whether the session cannot go on, as was said: nothing more is said of how the process ends. */
   let gaveUp = false;
+  /** Whether the product's process is gone, or its output closed: it reads nothing more. */
+  let gone = false;
   let session: string | undefined;
   let takesImages = false;
   /** Whether the agent has said what it takes: before that, nothing is known of pictures. */
@@ -1087,6 +1089,7 @@ function sessionOf(
     });
     void late;
     await reading;
+    gone = true;
     await opening;
     flush();
     sayCalls();
@@ -1121,7 +1124,8 @@ function sessionOf(
     events: events(),
     images: () => (saidWhatItTakes ? takesImages : undefined),
     async send(message) {
-      if (stopping || gaveUp) {
+      // Kept by the runner, where it is not handed over: a product that is gone takes nothing.
+      if (stopping || gaveUp || gone) {
         throw new Error("the session takes no more input");
       }
       if (!ready || turn !== undefined) {

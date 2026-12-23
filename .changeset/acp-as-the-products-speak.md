@@ -10,4 +10,6 @@ The agent's version is said to the console where the agent says its choices agai
 
 An agent that puts its conversation in fewer words says so to the runner. The record says it as it does for Claude Code, where it showed a tool call before, and what the agent was handed from a conversation at the messenger is handed to it again where it is needed, since it holds a summary of it at best.
 
+A message that comes as the agent's process falls over is kept by the runner for the next session. The driver took it for a process that was gone, and it stood on the record of the session that had ended as well.
+
 What a tool of a server answered under Codex is on the record as its words, with its pictures handed in: a screenshot of the browser stood there as four thousand characters of data.
