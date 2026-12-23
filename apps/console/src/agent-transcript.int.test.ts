@@ -1,7 +1,6 @@
 import {
+  AUTH_ROUTES,
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   MAX_TRANSCRIPT_BATCH,
   MAX_TRANSCRIPT_FACT_LENGTH,
   MAX_TRANSCRIPT_FACT_NAME_LENGTH,
@@ -10,16 +9,11 @@ import {
   MAX_TRANSCRIPT_TEXT_BYTES,
   projectPath,
   REST_ROUTES,
-  restAgentSchema,
   restAgentSessionSchema,
   restAgentSessionsSchema,
-  restClaimSchema,
-  restConnectionSchema,
   restErrorSchema,
-  restMeSchema,
   restRunSchema,
   restTaskSchema,
-  restTokenCreatedSchema,
   restTranscriptBatchSchema,
   restTranscriptEventSchema,
   restTranscriptEventsSchema,
@@ -29,19 +23,19 @@ import {
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { loadConfig } from "./config/config.js";
 import { drizzleOf } from "./db/client.js";
 import { attachedMonths } from "./db/queries/transcript.js";
 import { checkTranscript } from "./db/queries/transcript-check.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
 import { RunnerWatch } from "./jobs/runner-watch.js";
 import { keptBytesOf } from "./picture-bytes.js";
 import { type BlobStore, BlobStoreError } from "./ports/blob-store.js";
 import { runVerify } from "./roles/verify.js";
+import { apiOf, bearer, boardOf, errorOf, JSON_HEADERS, tail } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
+import { createHarness } from "./testing/harness.js";
 import { jpegFromACamera, PLANTED, readAsText, tinyPng } from "./testing/picture-bytes.js";
 
 // The sessions of an agent account's runner and their transcript (ADR-0086,
@@ -50,8 +44,37 @@ import { jpegFromACamera, PLANTED, readAsText, tinyPng } from "./testing/picture
 // account's supervisors and the account a page at a time and as they happen, sealed by an
 // administrator, and still listed when their month is put away. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+/** The console's clock: mid-month and mid-day when the tests begin, so that no month turns while they run. */
+const BEGAN = Date.now();
+const clock = { now: () => new Date(Date.UTC(2026, 10, 10, 14) + Date.now() - BEGAN) };
+const MONTH = "2026-11";
+/** Whether the store refuses to let bytes go, as a bucket does whose role may not delete. */
+let refusing = false;
+/** The database's own store, which a test makes refuse a removal as a bucket would. */
+function mayRefuse(store: BlobStore): BlobStore {
+  return {
+    put: (bytes, now, shelf) => store.put(bytes, now, shelf),
+    get: (sha256, shelf) => store.get(sha256, shelf),
+    remove: async (sha256, shelf) => {
+      if (refusing) {
+        throw new BlobStoreError("forbidden", "the bucket refused the credentials (403)");
+      }
+      await store.remove(sha256, shelf);
+    },
+  };
+}
+
+const h = boardOf(process.env.TEST_DATABASE_URL, ({ database }) => ({
+  clock,
+  providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  live: true,
+  feed: { heartbeatMs: 300, pollMs: 60_000 },
+  blobs: mayRefuse(createPgBlobStore(database)),
+}));
+const { get, send, readAs, sendAs, idOf, commandOf, tokenOf, makeAgent } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let mira: string;
@@ -63,23 +86,8 @@ let command: string;
 let noorCommand: string;
 /** The session the tests write to, begun second. */
 let session: string;
-/** Whether the store refuses to let bytes go, as a bucket does whose role may not delete. */
-let refusing = false;
 
-const MONTH = new Date().toISOString().slice(0, 7);
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
-const raw = (statement: string) => drizzleOf(testDatabase.database).execute(sql.raw(statement));
+const raw = (statement: string) => drizzleOf(h.database).execute(sql.raw(statement));
 
 const OWN = agentPath("me", "sessions");
 const THEIRS = agentPath("mira", "sessions");
@@ -96,9 +104,7 @@ const beginning = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const begin = async (secret = command, over: Record<string, unknown> = {}) =>
-  restAgentSessionSchema.parse(
-    await (await send(bearer(secret), "POST", OWN, beginning(over))).json(),
-  );
+  await sendAs(restAgentSessionSchema, bearer(secret), "POST", OWN, beginning(over));
 /** One event as a runner reports it. */
 const event = (n: number, over: Record<string, unknown> = {}) => ({
   n,
@@ -112,11 +118,9 @@ const append = (id: string, events: unknown[], secret = command) =>
 const lastOf = async (response: Response) =>
   restTranscriptBatchSchema.parse(await response.json()).last;
 const eventsOf = async (headers: Record<string, string>, id: string, query = "") =>
-  restTranscriptEventsSchema.parse(
-    await (await get(headers, `${theirs(id, "events")}${query}`)).json(),
-  );
+  await readAs(restTranscriptEventsSchema, headers, `${theirs(id, "events")}${query}`);
 const sessionOf = async (headers: Record<string, string>, id: string) =>
-  restAgentSessionSchema.parse(await (await get(headers, theirs(id))).json());
+  await readAs(restAgentSessionSchema, headers, theirs(id));
 /** A whole picture with nothing beside its image, which is kept as it was sent. */
 const PNG = tinyPng();
 const upload = (id: string, bytes: Uint8Array, name: string, type: string, secret = command) => {
@@ -124,63 +128,6 @@ const upload = (id: string, bytes: Uint8Array, name: string, type: string, secre
   form.set("file", new File([Uint8Array.from(bytes)], name, { type }));
   return h.request(own(id, "files"), { method: "POST", headers: bearer(secret), body: form });
 };
-
-/** A command signed in as whoever the cookie carries: the secret of its session. */
-async function commandOf(cookie: string): Promise<string> {
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(cookie), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  if (claim.status !== "signed_in") {
-    throw new Error("the command was not signed in");
-  }
-  return claim.secret;
-}
-
-/** Reads an SSE stream a chunk at a time and hands back what it has seen so far. */
-function tail(response: Response) {
-  const reader = response.body?.getReader();
-  if (reader === undefined) {
-    throw new Error("no body to read");
-  }
-  const decoder = new TextDecoder();
-  let text = "";
-  let ended = false;
-  return {
-    /** Waits until the stream has carried `predicate` true, or it ended, or the deadline passes. */
-    async until(predicate: (text: string) => boolean, timeoutMs = 5000): Promise<string> {
-      const deadline = Date.now() + timeoutMs;
-      while (!predicate(text) && !ended) {
-        if (Date.now() > deadline) {
-          throw new Error(`the stream did not carry what was waited for:\n${text}`);
-        }
-        const { done, value, timedOut } = await Promise.race([
-          reader.read().then((read) => ({ ...read, timedOut: false })),
-          new Promise<{ done: true; value: undefined; timedOut: true }>((resolve) =>
-            setTimeout(
-              () => resolve({ done: true, value: undefined, timedOut: true }),
-              deadline - Date.now(),
-            ),
-          ),
-        ]);
-        if (value !== undefined) {
-          text += decoder.decode(value, { stream: true });
-        } else if (done) {
-          ended = !timedOut;
-          break;
-        }
-      }
-      return text;
-    },
-    cancel: () => reader.cancel(),
-    /** Whether the server ended the stream, as against the deadline passing. */
-    get ended() {
-      return ended;
-    },
-  };
-}
 
 /** What a stream carried, a block each: the id it was sent under, what it is called, and its data. */
 const blocksOf = (text: string) =>
@@ -194,65 +141,39 @@ const blocksOf = (text: string) =>
     }));
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  // The database's own store, which a test makes refuse a removal as a bucket would.
-  const store = createPgBlobStore(testDatabase.database);
-  const blobs: BlobStore = {
-    put: (bytes, now, shelf) => store.put(bytes, now, shelf),
-    get: (sha256, shelf) => store.get(sha256, shelf),
-    remove: async (sha256, shelf) => {
-      if (refusing) {
-        throw new BlobStoreError("forbidden", "the bucket refused the credentials (403)");
-      }
-      await store.remove(sha256, shelf);
-    },
-  };
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
-    admins: ["alice"],
-    listed: ["alice", "bob"],
-    live: true,
-    feed: { heartbeatMs: 300, pollMs: 60_000 },
-    blobs,
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
-  bobId =
-    restMeSchema.parse(await (await get({ cookie: bob }, REST_ROUTES.me)).json()).person?.id ?? "";
+  bobId = await idOf(bob);
   await h.project(alice, { key: "ops", name: "Operations", visibility: "private" });
   // Alice makes both accounts and is whom they report to. Bob sees them and supervises neither.
-  const made = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
-    host: "gh",
-    login: "carol",
-    handle: "mira",
-    name: "Mira",
-  });
-  miraId = restAgentSchema.parse(await made.json()).person.id;
-  const noor = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
-    host: "google",
-    login: "erin@mail.test",
-    handle: "noor",
-    name: "Noor",
-  });
+  miraId = await makeAgent(alice, { login: "carol", handle: "mira", name: "Mira" });
   // An account is made in no project (ADR-0181): Operations lists both as it lists any member.
-  for (const personId of [miraId, restAgentSchema.parse(await noor.json()).person.id]) {
-    await send(fromPages(alice), "POST", projectPath("ops", "members"), { personId });
+  for (const personId of [
+    miraId,
+    await makeAgent(alice, {
+      host: "google",
+      login: "erin@mail.test",
+      handle: "noor",
+      name: "Noor",
+    }),
+  ]) {
+    await send(alice, "POST", projectPath("ops", "members"), { personId });
   }
   mira = await h.signIn("carol");
   command = await commandOf(mira);
   noorCommand = await commandOf(await h.signIn("erin"));
 });
 
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
-});
-
 describe("the sessions of an agent account and their transcript (ADR-0086)", () => {
   it("begins a session for the account's runner, one at a time: a new one takes the open one over", async () => {
-    const begun = await send(bearer(command), "POST", OWN, beginning());
-    expect(begun.status).toBe(201);
-    const first = restAgentSessionSchema.parse(await begun.json());
+    const first = await sendAs(
+      restAgentSessionSchema,
+      bearer(command),
+      "POST",
+      OWN,
+      beginning(),
+      201,
+    );
     expect(first).toMatchObject({
       month: MONTH,
       endedAt: null,
@@ -280,11 +201,10 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     expect(await errorOf(late)).toBe("transcript.session_over");
 
     // Its runner begins one, and nothing else: not its browser, not a token it made, not a person.
-    const browser = await send(fromPages(mira), "POST", OWN, beginning());
+    const browser = await send(mira, "POST", OWN, beginning());
     expect(browser.status).toBe(403);
     expect(await errorOf(browser)).toBe("agent.own_command");
-    const made = await send(fromPages(mira), "POST", REST_ROUTES.tokens, { name: "a helper" });
-    const helper = restTokenCreatedSchema.parse(await made.json()).secret;
+    const helper = await tokenOf(mira, "a helper");
     expect((await send(bearer(helper), "POST", OWN, beginning())).status).toBe(403);
     const person = await send(bearer(await commandOf(bob)), "POST", OWN, beginning());
     expect(person.status).toBe(404);
@@ -344,9 +264,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     expect(await errorOf(other)).toBe("transcript.session_not_found");
     expect((await append("0199c4d8-0000-7000-8000-00000000dead", [event(1)])).status).toBe(404);
     expect((await append("not-an-id", [event(1)])).status).toBe(404);
-    expect(
-      (await send(fromPages(mira), "POST", own(session, "events"), { events: [] })).status,
-    ).toBe(403);
+    expect((await send(mira, "POST", own(session, "events"), { events: [] })).status).toBe(403);
   });
 
   it("takes what a runner sends as data: bounded, of the kinds it knows, kept as text and never run", async () => {
@@ -409,7 +327,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
         ]),
       ),
     ).toBe(5);
-    const read = await get({ cookie: alice }, `${theirs(session, "events")}?after=4`);
+    const read = await get(alice, `${theirs(session, "events")}?after=4`);
     expect(read.headers.get("content-type")).toContain("application/json");
     const [kept] = restTranscriptEventsSchema.parse(await read.json()).items;
     expect(kept).toMatchObject({
@@ -434,18 +352,15 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     expect(kept?.whole).toBe(60_000);
     expect(Buffer.byteLength(kept?.text ?? "")).toBe(TRANSCRIPT_INLINE_BYTES - 1);
     expect(long.startsWith(kept?.text ?? "x")).toBe(true);
-    const whole = await get({ cookie: alice }, theirs(session, "events", "6", "text"));
-    expect(restTranscriptTextSchema.parse(await whole.json())).toEqual({ n: 6, text: long });
+    expect(
+      await readAs(restTranscriptTextSchema, alice, theirs(session, "events", "6", "text")),
+    ).toEqual({ n: 6, text: long });
     // A text that is whole in its row reads the same way.
     expect(
-      restTranscriptTextSchema.parse(
-        await (await get({ cookie: alice }, theirs(session, "events", "1", "text"))).json(),
-      ).text,
+      (await readAs(restTranscriptTextSchema, alice, theirs(session, "events", "1", "text"))).text,
     ).toBe("Event 1.");
-    expect((await get({ cookie: alice }, theirs(session, "events", "99", "text"))).status).toBe(
-      404,
-    );
-    expect((await get({ cookie: alice }, theirs(session, "events", "x", "text"))).status).toBe(404);
+    expect((await get(alice, theirs(session, "events", "99", "text"))).status).toBe(404);
+    expect((await get(alice, theirs(session, "events", "x", "text"))).status).toBe(404);
     // The bytes are on the month's shelf, apart from the board's files.
     const shelf = await raw(`select month, size from transcript.blobs`);
     expect(shelf.rows).toEqual([{ month: MONTH, size: 60_000 }]);
@@ -511,17 +426,15 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     expect(await errorOf(borrowed)).toBe("transcript.unknown_file");
 
     // Read back as a picture shown in place, never sniffed and never run.
-    const read = await get({ cookie: alice }, theirs(session, "files", picture.id));
+    const read = await get(alice, theirs(session, "files", picture.id));
     expect(read.status).toBe(200);
     expect(read.headers.get("content-type")).toBe("image/png");
     expect(read.headers.get("x-content-type-options")).toBe("nosniff");
     expect(read.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
     expect(new Uint8Array(await read.arrayBuffer())).toEqual(PNG);
-    expect((await get({ cookie: bob }, theirs(session, "files", picture.id))).status).toBe(403);
-    expect((await get({ cookie: alice }, theirs(session, "files", theirPicture.id))).status).toBe(
-      404,
-    );
-    expect((await get({ cookie: alice }, theirs(session, "files", "x"))).status).toBe(404);
+    expect((await get(bob, theirs(session, "files", picture.id))).status).toBe(403);
+    expect((await get(alice, theirs(session, "files", theirPicture.id))).status).toBe(404);
+    expect((await get(alice, theirs(session, "files", "x"))).status).toBe(404);
   });
 
   it("keeps a picture of a session without what its camera wrote, and refuses one that cannot be read to its end (ADR-0278)", async () => {
@@ -529,7 +442,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     const handed = await upload(session, sent, "photo.jpg", "image/jpeg");
     expect(handed.status, await handed.clone().text()).toBe(201);
     const picture = restTranscriptFileSchema.parse(await handed.json());
-    const read = await get({ cookie: alice }, theirs(session, "files", picture.id));
+    const read = await get(alice, theirs(session, "files", picture.id));
     expect(read.status).toBe(200);
     const kept = new Uint8Array(await read.arrayBuffer());
     expect(kept).toEqual(keptBytesOf(sent));
@@ -549,9 +462,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
   });
 
   it("is read by the account's supervisors and by the account, and by nobody else", async () => {
-    const listed = restAgentSessionsSchema.parse(
-      await (await get({ cookie: alice }, THEIRS)).json(),
-    );
+    const listed = await readAs(restAgentSessionsSchema, alice, THEIRS);
     expect(listed.items.map((item) => [item.id === session, item.ended, item.events])).toEqual([
       [true, null, 7],
       [false, "taken_over", 1],
@@ -559,25 +470,20 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     expect(listed.more).toBe(false);
     // How many, for the page to say what is left past those shown (ADR-0275).
     expect(listed.total).toBe(2);
-    const page = restAgentSessionsSchema.parse(
-      await (await get({ cookie: alice }, `${THEIRS}?limit=1`)).json(),
-    );
+    const page = await readAs(restAgentSessionsSchema, alice, `${THEIRS}?limit=1`);
     expect(page.items.map((item) => item.id)).toEqual([session]);
     expect(page.more).toBe(true);
     expect(page.total).toBe(2);
-    const before = restAgentSessionsSchema.parse(
-      await (
-        await get(
-          { cookie: alice },
-          `${THEIRS}?before=${encodeURIComponent(page.items[0]?.startedAt ?? "")}`,
-        )
-      ).json(),
+    const before = await readAs(
+      restAgentSessionsSchema,
+      alice,
+      `${THEIRS}?before=${encodeURIComponent(page.items[0]?.startedAt ?? "")}`,
     );
     expect(before.items.map((item) => item.ended)).toEqual(["taken_over"]);
     // From before a moment, what is from there on: none after its one.
     expect(before.total).toBe(1);
     for (const query of ["limit=0", "limit=1000", "limit=x", "before=yesterday"]) {
-      expect((await get({ cookie: alice }, `${THEIRS}?${query}`)).status, query).toBe(400);
+      expect((await get(alice, `${THEIRS}?${query}`)).status, query).toBe(400);
     }
 
     // A page of the events, from a number on.
@@ -592,10 +498,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       "limit=0",
       "limit=100000",
     ]) {
-      expect(
-        (await get({ cookie: alice }, `${theirs(session, "events")}?${query}`)).status,
-        query,
-      ).toBe(400);
+      expect((await get(alice, `${theirs(session, "events")}?${query}`)).status, query).toBe(400);
     }
 
     // The account reads its own, as `me` or by its handle, on a session of its own.
@@ -607,8 +510,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     ] as const) {
       expect((await get(headers, path)).status, path).toBe(200);
     }
-    const made = await send(fromPages(mira), "POST", REST_ROUTES.tokens, { name: "a reader" });
-    const helper = restTokenCreatedSchema.parse(await made.json()).secret;
+    const helper = await tokenOf(mira, "a reader");
     const withToken = await get(bearer(helper), OWN);
     expect(withToken.status).toBe(403);
     expect(await errorOf(withToken)).toBe("agent.own_command");
@@ -622,47 +524,46 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       theirs(session, "events", "stream"),
       theirs(session, "events", "1", "text"),
     ]) {
-      const refused = await get({ cookie: bob }, path);
+      const refused = await get(bob, path);
       expect(refused.status, path).toBe(403);
       expect(await errorOf(refused)).toBe("auth.forbidden");
       expect((await get(bearer(noorCommand), path)).status, path).toBe(403);
       expect((await get({}, path)).status, path).toBe(401);
     }
-    expect((await get({ cookie: bob }, OWN)).status).toBe(404);
+    expect((await get(bob, OWN)).status).toBe(404);
     // A session is found under its own account alone.
-    expect((await get({ cookie: alice }, agentPath("noor", "sessions", session))).status).toBe(404);
-    expect((await get({ cookie: alice }, theirs("not-an-id"))).status).toBe(404);
-    expect((await get({ cookie: alice }, agentPath("nobody", "sessions"))).status).toBe(404);
+    expect((await get(alice, agentPath("noor", "sessions", session))).status).toBe(404);
+    expect((await get(alice, theirs("not-an-id"))).status).toBe(404);
+    expect((await get(alice, agentPath("nobody", "sessions"))).status).toBe(404);
 
     // Nothing of a transcript is on the board's feed.
-    const feed = await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).text();
+    const feed = await (await get(alice, `${REST_ROUTES.events}?after=0`)).text();
     expect(feed).not.toContain("Event 1.");
     expect(feed).not.toContain("session");
   });
 
   it("names the session on a run the account's command begins while one is open", async () => {
-    const task = restTaskSchema.parse(
-      await (
-        await send(fromPages(alice), "POST", `${projectPath("ops")}/tasks`, {
-          title: "Check the release",
-        })
-      ).json(),
-    );
+    const task = await sendAs(restTaskSchema, alice, "POST", `${projectPath("ops")}/tasks`, {
+      title: "Check the release",
+    });
     const runs = `${projectPath("ops")}/runs`;
-    const begun = await send(bearer(command), "POST", runs, { taskId: task.id });
-    expect(begun.status).toBe(201);
-    expect(restRunSchema.parse(await begun.json()).sessionId).toBe(session);
+    expect(
+      (await sendAs(restRunSchema, bearer(command), "POST", runs, { taskId: task.id }, 201))
+        .sessionId,
+    ).toBe(session);
     // A person's agent works in no session of a runner.
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.tokens, { name: "Claude Code" });
-    const alicesAgent = restTokenCreatedSchema.parse(await made.json()).secret;
-    const theirsRun = await send(bearer(alicesAgent), "POST", runs, { taskId: task.id });
-    expect(restRunSchema.parse(await theirsRun.json()).sessionId).toBeNull();
+    const alicesAgent = await tokenOf(alice, "Claude Code");
+    expect(
+      (await sendAs(restRunSchema, bearer(alicesAgent), "POST", runs, { taskId: task.id }))
+        .sessionId,
+    ).toBeNull();
   });
 
   it("streams the events of a session as they are appended, and says when it is over", async () => {
-    const stream = await h.request(`${theirs(session, "events", "stream")}?after=5`, {
-      headers: { cookie: alice, accept: "text/event-stream" },
-    });
+    const stream = await get(
+      { cookie: alice, accept: "text/event-stream" },
+      `${theirs(session, "events", "stream")}?after=5`,
+    );
     expect(stream.status).toBe(200);
     expect(stream.headers.get("content-type")).toContain("text/event-stream");
     const reading = tail(stream);
@@ -686,9 +587,10 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     await reading.until((text) => text.includes(": ping"));
 
     // Where the reader says it was wins over the query, as a connection made again says it.
-    const again = await h.request(`${theirs(session, "events", "stream")}?after=0`, {
-      headers: { ...bearer(command), "last-event-id": "7" },
-    });
+    const again = await get(
+      { ...bearer(command), "last-event-id": "7" },
+      `${theirs(session, "events", "stream")}?after=0`,
+    );
     const resumed = tail(again);
     expect(
       blocksOf(await resumed.until((text) => text.includes("data:"))).map((block) => block.id),
@@ -696,17 +598,23 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     await resumed.cancel();
     for (const after of ["x", "3000000000"]) {
       expect(
-        (await get({ cookie: alice }, `${theirs(session, "events", "stream")}?after=${after}`))
-          .status,
+        (await get(alice, `${theirs(session, "events", "stream")}?after=${after}`)).status,
         after,
       ).toBe(400);
     }
 
     // The runner ends the session: the stream carries what was left, says so, and ends.
     await append(session, [event(9, { kind: "status", text: "The session ended." })]);
-    const ended = await send(bearer(command), "POST", own(session, "end"), { how: "stopped" });
-    expect(ended.status).toBe(200);
-    expect(restAgentSessionSchema.parse(await ended.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restAgentSessionSchema,
+        bearer(command),
+        "POST",
+        own(session, "end"),
+        { how: "stopped" },
+        200,
+      ),
+    ).toMatchObject({
       id: session,
       ended: "stopped",
       events: 9,
@@ -721,8 +629,13 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     expect(reading.ended).toBe(true);
 
     // Ended already, it stays as it ended, and takes nothing more.
-    const twice = await send(bearer(command), "POST", own(session, "end"), { how: "crashed" });
-    expect(restAgentSessionSchema.parse(await twice.json()).ended).toBe("stopped");
+    expect(
+      (
+        await sendAs(restAgentSessionSchema, bearer(command), "POST", own(session, "end"), {
+          how: "crashed",
+        })
+      ).ended,
+    ).toBe("stopped");
     const late = await append(session, [event(10)]);
     expect(late.status).toBe(409);
     expect(await errorOf(late)).toBe("transcript.session_over");
@@ -734,37 +647,33 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       (await send(bearer(noorCommand), "POST", own(session, "end"), { how: "exited" })).status,
     ).toBe(404);
     // A stream of a session that is over carries it whole and ends.
-    const whole = tail(
-      await h.request(theirs(session, "events", "stream"), { headers: { cookie: alice } }),
-    );
+    const whole = tail(await get(alice, theirs(session, "events", "stream")));
     const all = blocksOf(await whole.until((text) => text.includes("event: end")));
     expect(all).toHaveLength(10);
   });
 
   it("is sealed by an administrator alone: what an event held is replaced by who sealed it and why", async () => {
     // Its manager supervises it and reads its transcript, and seals nothing.
-    await send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${miraId}`, { managerId: bobId });
-    expect((await get({ cookie: bob }, theirs(session, "events"))).status).toBe(200);
+    await send(alice, "PATCH", `${REST_ROUTES.people}/${miraId}`, { managerId: bobId });
+    expect((await get(bob, theirs(session, "events"))).status).toBe(200);
     const seal = (n: number | string) => theirs(session, "events", String(n), "seal");
-    const byManager = await send(fromPages(bob), "POST", seal(6), { reason: "A token in it." });
+    const byManager = await send(bob, "POST", seal(6), { reason: "A token in it." });
     expect(byManager.status).toBe(403);
     expect(await errorOf(byManager)).toBe("auth.forbidden");
     const elsewhere = await send({ cookie: alice }, "POST", seal(6), { reason: "A token in it." });
     expect(elsewhere.status).toBe(403);
     expect(await errorOf(elsewhere)).toBe("auth.forbidden_origin");
     for (const body of [{}, { reason: "   " }, { reason: "x".repeat(600) }]) {
-      expect((await send(fromPages(alice), "POST", seal(6), body)).status).toBe(400);
+      expect((await send(alice, "POST", seal(6), body)).status).toBe(400);
     }
-    expect((await send(fromPages(alice), "POST", seal(99), { reason: "None." })).status).toBe(404);
-    expect((await send(fromPages(alice), "POST", seal("x"), { reason: "None." })).status).toBe(404);
-    expect(
-      (await send(fromPages(alice), "POST", seal(3_000_000_000), { reason: "None." })).status,
-    ).toBe(404);
+    expect((await send(alice, "POST", seal(99), { reason: "None." })).status).toBe(404);
+    expect((await send(alice, "POST", seal("x"), { reason: "None." })).status).toBe(404);
+    expect((await send(alice, "POST", seal(3_000_000_000), { reason: "None." })).status).toBe(404);
 
     // A store that will not let the bytes go leaves the event as it was, and the answer says so
     // in words: nothing is sealed by halves, and the seal asked again goes through.
     refusing = true;
-    const held = await send(fromPages(alice), "POST", seal(6), { reason: "A token in it." });
+    const held = await send(alice, "POST", seal(6), { reason: "A token in it." });
     refusing = false;
     expect(held.status).toBe(503);
     expect(await errorOf(held)).toBe("file.store_unavailable");
@@ -782,9 +691,16 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     // The long text of event 6, and the picture of event 7.
     const picture = (await eventsOf({ cookie: alice }, session, "?after=6&limit=1")).items[0]
       ?.files[0];
-    const sealed = await send(fromPages(alice), "POST", seal(6), { reason: "A token in it." });
-    expect(sealed.status).toBe(200);
-    expect(restTranscriptEventSchema.parse(await sealed.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restTranscriptEventSchema,
+        alice,
+        "POST",
+        seal(6),
+        { reason: "A token in it." },
+        200,
+      ),
+    ).toMatchObject({
       n: 6,
       kind: "thinking",
       text: "",
@@ -794,21 +710,20 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       sealed: { by: { login: "Alice" }, reason: "A token in it." },
     });
     expect(
-      restTranscriptTextSchema.parse(
-        await (await get({ cookie: alice }, theirs(session, "events", "6", "text"))).json(),
-      ).text,
+      (await readAs(restTranscriptTextSchema, alice, theirs(session, "events", "6", "text"))).text,
     ).toBe("");
     // Its bytes are off the month's shelf, since nothing else named them.
     expect((await raw(`select size from transcript.blobs where size = 60000`)).rows).toEqual([]);
-    await send(fromPages(alice), "POST", seal(7), { reason: "A customer's screen." });
-    expect(
-      (await get({ cookie: alice }, theirs(session, "files", picture?.id ?? "x"))).status,
-    ).toBe(404);
+    await send(alice, "POST", seal(7), { reason: "A customer's screen." });
+    expect((await get(alice, theirs(session, "files", picture?.id ?? "x"))).status).toBe(404);
     // Sealed already, it stays as it was sealed.
-    const again = await send(fromPages(alice), "POST", seal(6), { reason: "Something else." });
-    expect(restTranscriptEventSchema.parse(await again.json()).sealed?.reason).toBe(
-      "A token in it.",
-    );
+    expect(
+      (
+        await sendAs(restTranscriptEventSchema, alice, "POST", seal(6), {
+          reason: "Something else.",
+        })
+      ).sealed?.reason,
+    ).toBe("A token in it.");
     // Its session keeps which of its events were sealed, each once (ADR-0103).
     expect(
       (await raw(`select sealed from transcript.sessions where id = '${session}'`)).rows,
@@ -832,15 +747,12 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     // A seal is an administrator's over another's record. Administering adds nothing over an
     // account's own: what it did stays for its supervisors to read.
     const role = (to: string) =>
-      send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${miraId}`, { role: to });
+      send(alice, "PATCH", `${REST_ROUTES.people}/${miraId}`, { role: to });
     expect((await role("admin")).status).toBe(200);
     try {
-      const fromItsPages = await send(
-        fromPages(mira),
-        "POST",
-        theirs(session, "events", "1", "seal"),
-        { reason: "Nothing to see." },
-      );
+      const fromItsPages = await send(mira, "POST", theirs(session, "events", "1", "seal"), {
+        reason: "Nothing to see.",
+      });
       expect(fromItsPages.status).toBe(403);
       expect(await errorOf(fromItsPages)).toBe("auth.forbidden");
       const withItsCommand = await send(
@@ -859,14 +771,18 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       // Another account's it seals, as any administrator does.
       const other = await begin(noorCommand);
       expect((await append(other.id, [event(1)], noorCommand)).status).toBe(200);
-      const ofAnother = await send(
-        fromPages(mira),
-        "POST",
-        agentPath("noor", "sessions", other.id, "events", "1", "seal"),
-        { reason: "A token in it." },
-      );
-      expect(ofAnother.status).toBe(200);
-      expect(restTranscriptEventSchema.parse(await ofAnother.json()).sealed?.by).toMatchObject({
+      expect(
+        (
+          await sendAs(
+            restTranscriptEventSchema,
+            mira,
+            "POST",
+            agentPath("noor", "sessions", other.id, "events", "1", "seal"),
+            { reason: "A token in it." },
+            200,
+          )
+        ).sealed?.by,
+      ).toMatchObject({
         login: "carol",
       });
     } finally {
@@ -881,21 +797,18 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     const kept = () => raw(`select size from transcript.blobs where size = ${long.length}`);
     expect((await kept()).rows).toHaveLength(1);
     const seal = (n: number) =>
-      send(
-        fromPages(alice),
-        "POST",
-        agentPath("mira", "sessions", next, "events", String(n), "seal"),
-        {
-          reason: "Said twice.",
-        },
-      );
+      send(alice, "POST", agentPath("mira", "sessions", next, "events", String(n), "seal"), {
+        reason: "Said twice.",
+      });
     await seal(1);
     expect((await kept()).rows).toHaveLength(1);
     expect(
-      restTranscriptTextSchema.parse(
-        await (
-          await get({ cookie: alice }, agentPath("mira", "sessions", next, "events", "2", "text"))
-        ).json(),
+      (
+        await readAs(
+          restTranscriptTextSchema,
+          alice,
+          agentPath("mira", "sessions", next, "events", "2", "text"),
+        )
       ).text,
     ).toBe(long);
     await seal(2);
@@ -918,9 +831,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       const away = await sessionOf({ cookie: alice }, session);
       expect(away).toMatchObject({ id: session, events: 9, ended: "stopped", away: true });
       expect(await eventsOf({ cookie: alice }, session)).toEqual({ items: [], more: false });
-      const listed = restAgentSessionsSchema.parse(
-        await (await get({ cookie: alice }, THEIRS)).json(),
-      );
+      const listed = await readAs(restAgentSessionsSchema, alice, THEIRS);
       expect(listed.items.every((item) => item.away)).toBe(true);
       // An open session of that month takes nothing more, and says why.
       const open = listed.items.find((item) => item.ended === null);
@@ -950,7 +861,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
   it("holds a session's events by a chain, which a month that was away is checked against (ADR-0090)", async () => {
     // Every session of the month holds as the tests above left it: the short texts and the
     // long, the pictures, and the event that was sealed, whose digest was kept.
-    const whole = await checkTranscript(testDatabase.database, { months: [MONTH] });
+    const whole = await checkTranscript(h.database, { months: [MONTH] });
     expect(whole.broken).toEqual([]);
     expect(whole.months).toEqual([MONTH]);
     expect(whole.away).toEqual([]);
@@ -958,9 +869,9 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     expect(whole.sealed).toBeGreaterThanOrEqual(1);
     expect(whole.events).toBeGreaterThanOrEqual(9);
     // Asked of nothing, it is every month whose events are there.
-    expect(await checkTranscript(testDatabase.database)).toEqual(whole);
+    expect(await checkTranscript(h.database)).toEqual(whole);
     // A month whose events are away is said to be, and nothing of it is checked.
-    expect(await checkTranscript(testDatabase.database, { months: ["2020-01"] })).toMatchObject({
+    expect(await checkTranscript(h.database, { months: ["2020-01"] })).toMatchObject({
       months: [],
       away: ["2020-01"],
       sessions: 0,
@@ -972,7 +883,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     const brokenBy = async (statement: string, undo: string) => {
       await raw(statement);
       try {
-        return (await checkTranscript(testDatabase.database, { months: [MONTH] })).broken;
+        return (await checkTranscript(h.database, { months: [MONTH] })).broken;
       } finally {
         await raw(undo);
       }
@@ -1050,7 +961,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     ).toEqual(fails(1, "an event has no digest"));
     // That last undo left another digest in its place: the event is no longer what it says.
     const [first] = (await eventsOf({ cookie: alice }, session, "?limit=1")).items;
-    expect((await checkTranscript(testDatabase.database, { months: [MONTH] })).broken).toEqual(
+    expect((await checkTranscript(h.database, { months: [MONTH] })).broken).toEqual(
       fails(1, "an event is not what its digest says"),
     );
     expect(first?.n).toBe(1);
@@ -1062,7 +973,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       { level: "info" },
       { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
     );
-    const config = loadConfig({ DATABASE_URL: testDatabase.connectionString }, () => {
+    const config = loadConfig({ DATABASE_URL: h.testDatabase.connectionString }, () => {
       throw new Error("no file is read");
     });
     expect(await runVerify(config, logger, [MONTH])).toEqual({ unheld: 1 });
@@ -1096,25 +1007,54 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     });
   });
 
+  it("carries nothing more to whoever may read it no longer: a supervisor who is none, a reader signed out", async () => {
+    const manager = (managerId: string) =>
+      send(alice, "PATCH", `${REST_ROUTES.people}/${miraId}`, { managerId });
+    expect((await manager(bobId)).status).toBe(200);
+    const open = (await begin()).id;
+    const watch = async (cookie: string) => {
+      const stream = await get(cookie, theirs(open, "events", "stream"));
+      expect(stream.status).toBe(200);
+      return tail(stream);
+    };
+    const session = await h.signIn("alice");
+    const supervisor = await watch(bob);
+    const signedOut = await watch(session);
+    const stays = await watch(alice);
+    await append(open, [event(1)]);
+    for (const reading of [supervisor, signedOut, stays]) {
+      await reading.until((text) => text.includes("Event 1."));
+    }
+    // Whom the account reports to is somebody else now: Bob supervises it no more.
+    expect((await manager(await idOf(alice))).status).toBe(200);
+    expect((await send(session, "POST", AUTH_ROUTES.logout)).ok).toBe(true);
+    await append(open, [event(2, { text: "Said once they had gone." })]);
+    expect(await stays.until((text) => text.includes("Said once"))).toContain("Said once");
+    for (const reading of [supervisor, signedOut]) {
+      const carried = await reading.until(() => false).catch((failure: Error) => failure.message);
+      expect(reading.ended).toBe(true);
+      expect(carried).not.toContain("Said once");
+      // Ended without a word: the session is not over, and nobody is told how it stands.
+      expect(carried).not.toContain("event: end");
+    }
+    await stays.cancel();
+  });
+
   it("counts a watch of a transcript and a runner's signals among the streams a person holds", async () => {
     // The same board with room for two streams a person: the feed's bound, held by every stream.
-    const narrow = createHarness(testDatabase, {
+    const narrow = createHarness(h.testDatabase, {
+      clock,
       providers: [createFixtureProvider("gh"), createFixtureProvider("google")],
       admins: ["alice"],
       listed: ["alice", "bob"],
       feed: { heartbeatMs: 300, pollMs: 60_000 },
       quotas: { streamsPerPerson: 2 },
     });
+    const on = apiOf(narrow);
     try {
-      const aliceId =
-        restMeSchema.parse(
-          await (await narrow.request(REST_ROUTES.me, { headers: { cookie: alice } })).json(),
-        ).person?.id ?? "";
+      const aliceId = await on.idOf(alice);
       const open = (await begin()).id;
-      const watch = () =>
-        narrow.request(agentPath("mira", "sessions", open, "events", "stream"), {
-          headers: { cookie: alice },
-        });
+      const watch = () => on.get(alice, agentPath("mira", "sessions", open, "events", "stream"));
       const first = await watch();
       const second = await watch();
       expect([first.status, second.status]).toEqual([200, 200]);
@@ -1123,7 +1063,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       expect(await errorOf(third)).toBe("feed.too_many");
       expect(third.headers.get("retry-after")).toBe("30");
       // A window's stream of names is one of the same.
-      const names = await narrow.request(REST_ROUTES.changes, { headers: { cookie: alice } });
+      const names = await on.get(alice, REST_ROUTES.changes);
       expect(names.status).toBe(429);
       expect(await errorOf(names)).toBe("feed.too_many");
       // One let go makes room for one.
@@ -1132,8 +1072,7 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
       const again = await watch();
       expect(again.status).toBe(200);
       // A runner's stream of signals is its account's, counted the same.
-      const signals = () =>
-        narrow.request(agentPath("me", "signals", "stream"), { headers: bearer(command) });
+      const signals = () => on.get(bearer(command), agentPath("me", "signals", "stream"));
       const held = [await signals(), await signals()];
       expect(held.map((stream) => stream.status)).toEqual([200, 200]);
       const over = await signals();
@@ -1150,13 +1089,13 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
 
   it("has its months made ahead of time by the worker", async () => {
     const watch = new RunnerWatch({
-      database: testDatabase.database,
+      database: h.database,
       clock: { now: () => new Date("2031-12-15T00:00:00.000Z") },
       logger: pino({ level: "silent" }),
     });
     await watch.sweep();
     await watch.close();
-    const months = await attachedMonths(testDatabase.database);
+    const months = await attachedMonths(h.database);
     expect([...months].sort()).toEqual([MONTH, "2031-12", "2032-01"]);
     // Each month a table of the events, of the pictures and of the bytes.
     const tables = await raw(
