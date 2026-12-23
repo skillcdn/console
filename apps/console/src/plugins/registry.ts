@@ -654,21 +654,25 @@ export class Plugins {
     try {
       await this.provisionSql(entry);
     } catch (error) {
-      const waits = error instanceof MigrationsWaitRefusal;
-      // One that waits still is told once and not at every try.
-      if (!waits || entry.schemaProblem?.waits !== true) {
-        this.options.logger.error(
-          { err: error, plugin: entry.key },
-          "the plugin's schema could not be provisioned",
-        );
-      }
-      // A refusal of the console's own says what to do; what the database said stays in the log.
-      const said =
-        error instanceof PluginRefusal
-          ? `the plugin's schema could not be provisioned: ${error.message}${waits ? ", which the console does by itself" : ""}`
-          : "the plugin's schema could not be provisioned";
-      entry.schemaProblem = { said, waits };
+      this.keepSchemaProblem(entry, error);
     }
+  }
+
+  private keepSchemaProblem(entry: Entry, error: unknown): void {
+    const waits = error instanceof MigrationsWaitRefusal;
+    // One that waits still is told once and not at every try.
+    if (!waits || entry.schemaProblem?.waits !== true) {
+      this.options.logger.error(
+        { err: error, plugin: entry.key },
+        "the plugin's schema could not be provisioned",
+      );
+    }
+    // A refusal of the console's own says what to do; what the database said stays in the log.
+    const said =
+      error instanceof PluginRefusal
+        ? `the plugin's schema could not be provisioned: ${error.message}${waits ? ", which the console does by itself" : ""}`
+        : "the plugin's schema could not be provisioned";
+    entry.schemaProblem = { said, waits };
   }
 
   /**
@@ -677,7 +681,11 @@ export class Plugins {
    * nobody has any more. It ends where none waits, and with the process.
    */
   private retrySchemasLater(): void {
-    if (this.stopped || ![...this.entries.values()].some((entry) => entry.schemaProblem?.waits)) {
+    if (
+      this.stopped ||
+      this.schemaRetry !== undefined ||
+      ![...this.entries.values()].some((entry) => entry.schemaProblem?.waits)
+    ) {
       return;
     }
     this.schemaRetry = setTimeout(() => {
@@ -685,7 +693,10 @@ export class Plugins {
         .catch((error: unknown) => {
           this.options.logger.warn({ err: error }, "the plugins' migrations were not tried again");
         })
-        .then(() => this.retrySchemasLater());
+        .then(() => {
+          this.schemaRetry = undefined;
+          this.retrySchemasLater();
+        });
     }, this.options.schemaRetryMs ?? SCHEMA_RETRY_MS);
     this.schemaRetry.unref();
   }
@@ -1514,6 +1525,35 @@ export class Plugins {
     if (required !== undefined) {
       throw new PluginRefusal("plugin.invalid_args", `the setting ${required} is required`);
     }
+    const enabled = current?.state === "enabled";
+    const provision = async (): Promise<void> => {
+      try {
+        await this.provisionSql(entry);
+      } catch (error) {
+        // One that is enabled answers on the schema it has, and a lock is no reason to end that.
+        if (enabled && error instanceof MigrationsWaitRefusal) {
+          this.keepSchemaProblem(entry, error);
+          this.retrySchemasLater();
+          throw new MigrationsWaitRefusal(
+            error.code,
+            `${error.message}; the plugin stays enabled as it was, and the console tries its migrations again by itself`,
+          );
+        }
+        await disableInstall(database, {
+          workspaceId: workspace.id,
+          key,
+          actor: by.actor,
+          now: this.options.clock.now(),
+        });
+        throw error;
+      }
+    };
+    // Before anything of a plugin that is enabled changes, so that refused it is as it was; one
+    // that is not is kept as an install first, which says what became of it.
+    const schema = input.consent.includes("storage:sql");
+    if (schema && enabled) {
+      await provision();
+    }
     const install = await enableInstall(database, {
       workspaceId: workspace.id,
       key,
@@ -1528,18 +1568,8 @@ export class Plugins {
       actor: by.actor,
       now,
     });
-    if (input.consent.includes("storage:sql")) {
-      try {
-        await this.provisionSql(entry);
-      } catch (error) {
-        await disableInstall(database, {
-          workspaceId: workspace.id,
-          key,
-          actor: by.actor,
-          now: this.options.clock.now(),
-        });
-        throw error;
-      }
+    if (schema && !enabled) {
+      await provision();
     }
     // Its hooks begin at the end of the streams: a plugin is not told of everything that ever
     // happened. The settled end (ADR-0125), so that an event under way now is its to hear of;

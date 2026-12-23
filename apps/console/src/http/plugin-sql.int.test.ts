@@ -314,7 +314,7 @@ describe("a plugin with a schema of its own", () => {
     expect(roles.rows[0]?.n).toBe(0);
   });
 
-  it("has the problem of a lock another run held no more, once tried again by itself or enabled again", async () => {
+  it("stays enabled while another run holds the migrations' lock, and has the problem no more once tried again by itself or enabled again", async () => {
     await enabledBefore();
     const run = new Client({
       connectionString: testDatabase.connectionString,
@@ -347,12 +347,27 @@ describe("a plugin with a schema of its own", () => {
       const late = await start({});
       expect(await problems(soon)).toEqual(held);
       expect(await problems(late)).toEqual(held);
+      // Enabled again meanwhile, as an administrator who reads the problem does, it is refused
+      // and stays as it was: turned off, it was tried again by nobody once the lock was let go.
+      const by = { person: alice, actor: { id: alice.id } };
+      await expect(
+        soon.enable("tally", { consent: ["storage:sql"], board: null, projects: [] }, by),
+      ).rejects.toMatchObject({
+        code: "plugin.unavailable",
+        message: expect.stringMatching(
+          /: console-migrate, .*; the plugin stays enabled as it was, and the console tries its migrations again by itself$/,
+        ),
+      });
+      expect(await problems(soon)).toEqual(held);
+      expect(await findInstall(testDatabase.database, workspace.id, "tally")).toMatchObject({
+        state: "enabled",
+        projects: "all",
+      });
       await run.end();
       await expect.poll(() => problems(soon)).toEqual([]);
       expect((await soon.invoke("tally", "command", "count", {}, invoker())).text).toBe("0");
       // The other has nothing left to apply, and names the problem until it is brought to look.
       expect(await problems(late)).toEqual(held);
-      const by = { person: alice, actor: { id: alice.id } };
       expect(
         await late.enable("tally", { consent: ["storage:sql"], board: null, projects: "all" }, by),
       ).toMatchObject({ state: "enabled", problems: [] });
