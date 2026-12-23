@@ -1,5 +1,5 @@
 ---
-"@skillcdn/console": minor
+"@skillcdn/console": patch
 ---
 
 A new page of the documents is written over none that stands at its path.
