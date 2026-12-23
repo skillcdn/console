@@ -469,98 +469,91 @@ describe.concurrent("the runner", () => {
   });
 
   // Refused as a request, or as a picture it cannot read to its end (ADR-0281): either is so of
-  // the same bytes whenever they are sent.
-  it.for<[number, string, string]>([
-    [413, "request.too_large", "The file is larger than 10 MiB."],
-    [400, "file.unreadable_picture", "The picture cannot be read to its end."],
+  // the same bytes whenever they are sent. An answer that is not the console's says nothing of
+  // the picture; and one that never reached the console is tried so often, and no more.
+  const NOT_KEPT =
+    "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B)";
+  const NOT_SENT =
+    "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not sent, screen.png (image/png, 3 B): the console did not take the same picture before";
+  it.for<[string, ApiError, { times: number; asked: [number, number]; lines: string[] }]>([
+    [
+      "and does not send the same picture again: too large",
+      new ApiError(413, "request.too_large", "The file is larger than 10 MiB."),
+      {
+        times: Number.POSITIVE_INFINITY,
+        asked: [1, 1],
+        lines: [
+          `${NOT_KEPT}: the console refused it (request.too_large, HTTP 413: The file is larger than 10 MiB.)`,
+          `${NOT_SENT} (request.too_large)`,
+        ],
+      },
+    ],
+    [
+      "and does not send the same picture again: one it cannot read to its end",
+      new ApiError(400, "file.unreadable_picture", "The picture cannot be read to its end."),
+      {
+        times: Number.POSITIVE_INFINITY,
+        asked: [1, 1],
+        lines: [
+          `${NOT_KEPT}: the console refused it (file.unreadable_picture, HTTP 400: The picture cannot be read to its end.)`,
+          `${NOT_SENT} (file.unreadable_picture)`,
+        ],
+      },
+    ],
+    [
+      "and sends it when it comes again: what answered was not the console",
+      new ApiError(504, "invalid_response", "The server answered unexpectedly."),
+      {
+        times: 1,
+        asked: [1, 2],
+        lines: [
+          `${NOT_KEPT}: what answered was not the console's own answer (invalid_response, HTTP 504)`,
+        ],
+      },
+    ],
+    [
+      "after three tries, and tries the same picture no fourth time: it never reached the console, which answers everything else",
+      new ApiError(0, "network", "The server could not be reached."),
+      {
+        times: Number.POSITIVE_INFINITY,
+        asked: [3, 3],
+        lines: [
+          `${NOT_KEPT}: it did not reach the console in 3 tries, while the console answered everything else (network)`,
+          `${NOT_SENT} (network)`,
+        ],
+      },
+    ],
   ])(
-    "says the console's own reason where it refused a picture (%i %s), and does not send the same picture again",
-    async ([status, code, message], { setup }) => {
-      let asked = 0;
-      const { console, product, log } = setup({
+    "says why the console has no picture, %s",
+    async ([, refusal, { times, asked, lines }], { setup }) => {
+      let sent = 0;
+      const { console, log, product } = setup({
         before: (at) => {
-          at.client.uploadTranscriptFile = async () => {
-            asked += 1;
-            throw new ApiError(status, code, message);
+          const upload = at.client.uploadTranscriptFile;
+          at.client.uploadTranscriptFile = async (id, file) => {
+            sent += 1;
+            if (sent <= times) {
+              throw refusal;
+            }
+            return upload(id, file);
           };
         },
       });
       console.signal({ text: "Look at this.", attachments: [PICTURE] });
       const session = await sessionOf(product);
       await until("the message", () => session.sent.length === 1);
+      // The event goes without it: nothing waits behind a picture for ever.
       await until("the transcript", () => console.events().length === 1);
+      expect(sent).toBe(asked[0]);
       console.signal({ text: "Once more.", attachments: [PICTURE] });
       await until("the second message", () => session.sent.length === 2);
       session.emit({ type: "taken" }, { type: "taken" });
       await until("the second event", () => console.events().length === 2);
-      expect(asked).toBe(1);
-      expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
-        `a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): the console refused it (${code}, HTTP ${status}: ${message})`,
-        `a picture of session 0199c4d8-0000-7000-8000-000000000001 was not sent, screen.png (image/png, 3 B): the console did not take the same picture before (${code})`,
-      ]);
+      expect(sent).toBe(asked[1]);
+      expect(console.uploads).toHaveLength(times === 1 ? 1 : 0);
+      expect(log.filter((line) => line.includes("a picture of session"))).toEqual(lines);
     },
   );
-
-  it("says the status where what answered for a picture was not the console, and tries the picture when it comes again", async ({
-    setup,
-  }) => {
-    let asked = 0;
-    const { console, product, log } = setup({
-      before: (at) => {
-        const upload = at.client.uploadTranscriptFile;
-        at.client.uploadTranscriptFile = async (id, file) => {
-          asked += 1;
-          if (asked === 1) {
-            throw new ApiError(504, "invalid_response", "The server answered unexpectedly.");
-          }
-          return upload(id, file);
-        };
-      },
-    });
-    console.signal({ text: "Look at this.", attachments: [PICTURE] });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    await until("the transcript", () => console.events().length === 1);
-    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
-      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): what answered was not the console's own answer (invalid_response, HTTP 504)",
-    ]);
-    // Nothing says the picture itself was at fault: it is sent when it comes again.
-    console.signal({ text: "Once more.", attachments: [PICTURE] });
-    await until("the second message", () => session.sent.length === 2);
-    session.emit({ type: "taken" }, { type: "taken" });
-    await until("the second event", () => console.events().length === 2);
-    expect(asked).toBe(2);
-    expect(console.uploads).toEqual(["screen.png"]);
-  });
-
-  it("tries a picture again that did not reach the console, and lets it go where the console answers everything else", async ({
-    setup,
-  }) => {
-    let asked = 0;
-    const { console, product, log } = setup({
-      before: (at) => {
-        at.client.uploadTranscriptFile = async () => {
-          asked += 1;
-          throw new ApiError(0, "network", "The server could not be reached.");
-        };
-      },
-    });
-    console.signal({ text: "Look at this.", attachments: [PICTURE] });
-    const session = await sessionOf(product);
-    await until("the message", () => session.sent.length === 1);
-    // Three times; then the event goes without it.
-    await until("the transcript", () => console.events().length === 1);
-    expect(asked).toBe(3);
-    expect(log.filter((line) => line.includes("a picture of session"))).toEqual([
-      "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B): it did not reach the console in 3 tries, while the console answered everything else (network)",
-    ]);
-    // And the same picture is not tried a fourth time.
-    console.signal({ text: "Once more.", attachments: [PICTURE] });
-    await until("the second message", () => session.sent.length === 2);
-    session.emit({ type: "taken" }, { type: "taken" });
-    await until("the second event", () => console.events().length === 2);
-    expect(asked).toBe(3);
-  });
 
   it("keeps a picture for as long as the console itself is away, and sends it once it is back", async ({
     setup,

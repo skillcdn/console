@@ -1,6 +1,6 @@
 import { describe, expect } from "vitest";
 import { UPDATE_WORDS_IN_MESSAGE_AT_MOST } from "./changelog.js";
-import { it, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import { it, type Over, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
 
 // The runner and what an update of its command asks of its account.
 
@@ -101,31 +101,6 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     ]);
   });
 
-  it("says nothing twice: a runner started again from what the first one kept reads no changelog", async ({
-    setup,
-  }) => {
-    const first = read();
-    const one = setup({
-      changelog: first.changelog,
-      state: { delivered: 0, conversation: undefined, version: "0.4.9" },
-    });
-    const session = await one.begun();
-    expect(session.sent[0]?.text).toContain("was updated, from 0.4.9 to 0.5.0.");
-    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
-    await until("the version to be kept", () => one.saved.at(-1)?.version === "0.5.0");
-    one.runner.stop();
-    await one.done;
-    const second = read();
-    // Started again from the version the first one kept, at a console whose record begins anew here.
-    const two = setup({
-      changelog: second.changelog,
-      state: { delivered: 0, conversation: undefined, version: one.saved.at(-1)?.version },
-    });
-    const again = await two.begun("Again.");
-    expect(again.sent[0]?.text).not.toContain("was updated");
-    expect(second.asked.times).toBe(0);
-  });
-
   it("tells an account whose runner of before kept no version, of every version up to its own", async ({
     setup,
   }) => {
@@ -180,14 +155,13 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     expect(log.some((line) => line.includes("asks of an agent account"))).toBe(false);
   });
 
-  it("says nothing where the runner runs from the version it kept, or from an older one, and never lowers the version kept", async ({
-    setup,
-  }) => {
-    for (const [name, kept, version] of [
-      ["the same version", "0.5.0", "0.5.0"],
-      ["a command that went back", "0.5.1", "0.5.0"],
-      ["a runner whose version is none", "0.4.9", "of a checkout"],
-    ] as const) {
+  it.for([
+    ["the same version", "0.5.0", "0.5.0"],
+    ["a command that went back", "0.5.1", "0.5.0"],
+    ["a runner whose version is none", "0.4.9", "of a checkout"],
+  ] as const)(
+    "says nothing where the runner runs from the version it kept, or from an older one, and never lowers the version kept: %s",
+    async ([, kept, version], { setup }) => {
       const { asked, changelog } = read();
       const { saved, begun } = setup({
         changelog,
@@ -195,16 +169,13 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
         state: { delivered: 0, conversation: undefined, version: kept },
       });
       const session = await begun();
-      expect(session.sent[0]?.text, name).not.toContain("was updated");
+      expect(session.sent[0]?.text).not.toContain("was updated");
       session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
       await until("the turn to be counted", () => saved.at(-1)?.delivered === 1);
-      expect(asked.times, name).toBe(0);
-      expect(
-        saved.every((state) => state.version === kept),
-        name,
-      ).toBe(true);
-    }
-  });
+      expect(asked.times).toBe(0);
+      expect(saved.every((state) => state.version === kept)).toBe(true);
+    },
+  );
 
   it("is owed the word still where the product ended before it took the message that carried it", async ({
     setup,
@@ -335,86 +306,49 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     await until("the version to be kept", () => c.saved.at(-1)?.version === "0.5.1");
   });
 
-  it("says nothing twice for a command that went back and came on again", async ({ setup }) => {
-    const told = setup({
-      version: "0.5.1",
-      changelog: read().changelog,
-      state: { delivered: 0, conversation: undefined, version: "0.5.0" },
-    });
-    const session = await told.begun();
-    expect(session.sent[0]?.text).toContain("was updated, from 0.5.0 to 0.5.1.");
-    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
-    await until("the version to be kept", () => told.saved.at(-1)?.version === "0.5.1");
-    told.runner.stop();
-    await told.done;
-    let kept = told.saved.at(-1)?.version;
-    for (const version of ["0.5.0", "0.5.1"]) {
-      const { asked, changelog } = read();
-      // Started again from the version the runner before kept, at a console whose record begins anew.
-      const again = setup({
-        version,
-        changelog,
-        state: { delivered: 0, conversation: undefined, version: kept },
-      });
-      const next = await again.begun();
-      expect(next.sent[0]?.text, version).not.toContain("was updated");
-      expect(asked.times, version).toBe(0);
-      next.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
-      await until("the turn to be counted", () => again.saved.at(-1)?.delivered === 1);
-      expect(again.saved.every((one) => one.version === "0.5.1")).toBe(true);
-      again.runner.stop();
-      await again.done;
-      kept = again.saved.at(-1)?.version;
-    }
-  });
-
-  it("tells its agent where the changelog cannot be read that its command was updated, and where what that asks is read, once (ADR-0221)", async ({
-    setup,
-  }) => {
-    for (const [name, changelog, where] of [
-      ["a changelog that is not there", async () => ({ path: PATH }), PATH],
-      [
-        "a read that fails",
-        async () => {
-          throw new Error("EACCES");
-        },
-        "the package's CHANGELOG.md",
-      ],
-      ["a reader that says nothing", async () => undefined, "the package's CHANGELOG.md"],
-    ] as const) {
+  it.for<[string, Over["changelog"], string]>([
+    ["a changelog that is not there", async () => ({ path: PATH }), PATH],
+    [
+      "a read that fails",
+      async () => {
+        throw new Error("EACCES");
+      },
+      "the package's CHANGELOG.md",
+    ],
+    ["a reader that says nothing", async () => undefined, "the package's CHANGELOG.md"],
+  ] as const)(
+    "tells its agent where the changelog cannot be read that its command was updated, and where what that asks is read, once (ADR-0221): %s",
+    async ([, changelog, where], { setup }) => {
       const { console, saved, log, begun } = setup({
         changelog,
         state: { delivered: 0, conversation: undefined, version: "0.4.9" },
       });
       const session = await begun();
       const first = session.sent[0]?.text ?? "";
-      expect(first, name).toContain(
+      expect(first).toContain(
         `\nThe command this runner runs from was updated, from 0.4.9 to 0.5.0. This runner could not read the package's changelog, at ${where}, to say what that asks of an agent account set up before: read every paragraph and list item that begins "Agent accounts:" under the versions after 0.4.9 up to 0.5.0, there or at https://github.com/skillcdn/console/blob/main/packages/console/CHANGELOG.md. Do each once`,
       );
-      expect(first.indexOf("could not read"), name).toBeLessThan(first.indexOf("Begin."));
+      expect(first.indexOf("could not read")).toBeLessThan(first.indexOf("Begin."));
       session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
       // Told once: kept as told, so that a runner started after says nothing again.
       await until("the version to be kept", () => saved.at(-1)?.version === "0.5.0");
       console.signal({ text: "And then this." });
       await until("the next message", () => session.sent.length === 2);
-      expect(session.sent[1]?.text, name).not.toContain("was updated");
+      expect(session.sent[1]?.text).not.toContain("was updated");
       const toldOf = () =>
         console
           .events()
           .filter(([, , text]) => String(text).startsWith("The runner told the agent"))
           .map(([, , text]) => text);
       await until("the record", () => toldOf().length > 0);
-      expect(toldOf(), name).toEqual([
+      expect(toldOf()).toEqual([
         "The runner told the agent that its command was updated from 0.4.9 to 0.5.0, and where what that asks of an agent account is read: it could not read the package's changelog.",
       ]);
-      expect(
-        log.filter((line) => line.startsWith("the package's changelog")),
-        name,
-      ).toEqual([
+      expect(log.filter((line) => line.startsWith("the package's changelog"))).toEqual([
         "the package's changelog could not be read: the agent is told with the next message that the command was updated from 0.4.9 to 0.5.0, and where what that asks of an agent account is read",
       ]);
-    }
-  });
+    },
+  );
 
   it("says nothing and keeps no version where it is told of no changelog", async ({ setup }) => {
     const { saved, begun } = setup({

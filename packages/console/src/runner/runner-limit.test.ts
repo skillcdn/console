@@ -3,6 +3,7 @@ import {
   heldClock,
   it,
   listening,
+  type Over,
   STARTED,
   sessionOf,
   sleep,
@@ -704,31 +705,24 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     expect(back).toContain("#1 · tell · Jane · 14:02]\nBegin.");
   });
 
-  it("says whole what a driver that does not vouch for its product's conversation said was taken", async ({
-    setup,
-  }) => {
-    const { begun } = setup({ driver: { holdsTaken: false } });
+  // Taken, then the conversation is put in fewer words, then the limit: the words of the message
+  // stand in a summary at best.
+  it.for<[string, Over, DriverEvent[]]>([
+    [
+      "said was taken by a driver that does not vouch for it",
+      { driver: { holdsTaken: false } },
+      [],
+    ],
+    ["the product took before it put the conversation in fewer words", {}, [{ type: "compacted" }]],
+  ])("says whole what %s", async ([, over, then], { setup }) => {
+    const { begun } = setup(over);
     const session = await begun();
-    session.emit(...STARTED, { type: "taken" }, limit());
+    session.emit(...STARTED, { type: "taken" }, ...then, limit());
     await until("the agent to be brought back", () => session.sent.length === 2);
     const back = session.sent[1]?.text ?? "";
     expect(back).not.toContain(NAMED);
     expect(back).toContain("#1 · tell · Jane · 14:02]\nBegin.");
     expect(back).toContain("What reached you meanwhile follows");
-  });
-
-  it("says whole what the product took before it put the conversation in fewer words", async ({
-    setup,
-  }) => {
-    const { begun } = setup();
-    const session = await begun();
-    // Taken, then the conversation is put in fewer words, then the limit: the words of the
-    // message stand in a summary at best.
-    session.emit(...STARTED, { type: "taken" }, { type: "compacted" }, limit());
-    await until("the agent to be brought back", () => session.sent.length === 2);
-    const back = session.sent[1]?.text ?? "";
-    expect(back).not.toContain(NAMED);
-    expect(back).toContain("#1 · tell · Jane · 14:02]\nBegin.");
   });
 
   it("forgets what it named at a reset: the new conversation is said it whole", async ({
@@ -866,15 +860,14 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     expect(began?.()).toBeGreaterThan(one);
   });
 
-  it("begins a conversation with a new day, and with a new week, where runner.json says so", async ({
-    setup,
-  }) => {
-    for (const [conversation, key] of [
-      ["daily", "day"],
-      ["weekly", "week"],
-    ] as const) {
+  it.for([
+    ["day", "daily"],
+    ["week", "weekly"],
+  ] as const)(
+    "begins a conversation with the wake of the %s runner.json names, when the agent is idle then",
+    async ([key, conversation], { setup }) => {
       const { source, host } = listening();
-      const { console, product, runner, done, begun } = setup({
+      const { console, product, begun } = setup({
         sources: [source],
         config: { conversation },
       });
@@ -888,13 +881,16 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
       console.signal({ kind: "wake", by: null, source: "schedule", key, text: "The briefing." });
       const second = await sessionOf(product, 2);
       await until("the message", () => second.sent.length === 1);
-      expect(second.options.resume, conversation).toBeUndefined();
-      expect(began?.(), conversation).toBeGreaterThanOrEqual(between);
-      expect(began?.(), conversation).toBeGreaterThan(one);
-      runner.stop();
-      await done;
-    }
-  });
+      expect(console.ended).toEqual(["restarted"]);
+      expect(second.options.resume).toBeUndefined();
+      expect(second.sent[0]?.text).toContain(
+        `#2 · wake · schedule: ${key} · 14:02]\nThe briefing.`,
+      );
+      expect(second.sent[0]?.text).not.toContain("You were reset");
+      expect(began?.()).toBeGreaterThanOrEqual(between);
+      expect(began?.()).toBeGreaterThan(one);
+    },
+  );
 
   it("counts what was handed over and not yet taken as held by a conversation put in fewer words, and hears of it as a session ends", async ({
     setup,

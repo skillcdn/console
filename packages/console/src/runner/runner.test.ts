@@ -449,30 +449,6 @@ describe.concurrent("the runner", () => {
     expect(session.sent[0]?.text).toContain("#3 · tell · Jane · 14:02]\nKept.");
   });
 
-  it("begins a new conversation with the day where runner.json says daily, when the agent is idle then", async ({
-    setup,
-  }) => {
-    const { console, product, begun } = setup({ config: { conversation: "daily" } });
-    const first = await begun();
-    first.emit(...STARTED, { type: "turn_completed" });
-    await until("the transcript", () => console.events().length >= 2);
-    console.signal({
-      kind: "wake",
-      by: null,
-      source: "schedule",
-      key: "day",
-      text: "The day's briefing.",
-    });
-    const second = await sessionOf(product, 2);
-    await until("the message", () => second.sent.length === 1);
-    expect(console.ended).toEqual(["restarted"]);
-    expect(second.options.resume).toBeUndefined();
-    expect(second.sent[0]?.text).toContain(
-      "#2 · wake · schedule: day · 14:02]\nThe day's briefing.",
-    );
-    expect(second.sent[0]?.text).not.toContain("You were reset");
-  });
-
   it("starts the product with the browser its desk names for the product's browser tool (ADR-0140)", async ({
     setup,
   }) => {

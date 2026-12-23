@@ -1,5 +1,15 @@
 import { describe, expect } from "vitest";
-import { heldClock, it, MIRA, STARTED, sessionOf, sleep, TOKEN, until } from "./testing/runner.js";
+import {
+  heldClock,
+  it,
+  MIRA,
+  type Over,
+  STARTED,
+  sessionOf,
+  sleep,
+  TOKEN,
+  until,
+} from "./testing/runner.js";
 import type { CommandEnd, RunCommand } from "./types.js";
 
 // The runner and its machine: its load, the desk's autosave, the jobs of runner.json, and the
@@ -193,87 +203,87 @@ describe.concurrent("the runner", () => {
     expect(saved.at(-1)?.lasting).toEqual([`4242:${started}`, `5151:${started}`]);
   });
 
-  it("saves the desk at the end of a session: committed where something changed, and pushed (ADR-0088)", async ({
+  // Staged, committed in the runner's own words where something changed, pushed; what the agent
+  // committed itself is pushed where nothing did. A step that fails is said by how git ended.
+  const ADDED = ["rev-parse --is-inside-work-tree", "add --all -- . :(exclude)work"];
+  const COMMITTED = [
+    ...ADDED,
+    "diff --cached --quiet",
+    "commit --quiet --message Autosave at the end of a session",
+  ];
+  const ends =
+    (codes: Record<string, number>) =>
+    ([step = ""]: readonly string[]): number =>
+      codes[step] ?? 0;
+  it.for<[string, Over, string[], string?]>([
+    [
+      "commits what changed, and pushes it",
+      { git: ends({ diff: 1 }) },
+      [...COMMITTED, "push --quiet"],
+      "the desk was saved",
+    ],
+    [
+      "commits nothing where nothing changed, and pushes",
+      {},
+      [...ADDED, "diff --cached --quiet", "push --quiet"],
+      "the desk was saved",
+    ],
+    [
+      "asks no more of a desk that is no repository",
+      { git: ends({ "rev-parse": 128 }) },
+      ["rev-parse --is-inside-work-tree"],
+    ],
+    ["asks nothing where runner.json says no", { config: { autosave: false } }, []],
+    [
+      "says that the push was refused",
+      { git: ends({ diff: 1, push: 128 }) },
+      [...COMMITTED, "push --quiet"],
+      "the desk was committed and not pushed: git push ended in 128",
+    ],
+    [
+      "says that the commit failed, and pushes nothing",
+      { git: ends({ diff: 1, commit: 1 }) },
+      COMMITTED,
+      "the desk was not saved: git commit ended in 1",
+    ],
+  ])(
+    "saves the desk at the end of a session (ADR-0088): %s",
+    async ([, over, steps, line], { setup }) => {
+      const { console, product, log, gitted, runner, done } = setup(over);
+      console.signal({ text: "Write it down." });
+      await sessionOf(product);
+      console.signal({ kind: "stop" });
+      await until("the session to end", () => log.some((one) => one.includes("ended: stopped")));
+      runner.stop();
+      await done;
+      expect(gitted).toEqual(steps);
+      expect(log.filter((one) => one.startsWith("the desk was "))).toEqual(
+        line === undefined ? [] : [line],
+      );
+    },
+  );
+
+  it("hands the push of the desk the token the account's store keeps for its git host, and no other step", async ({
     setup,
   }) => {
-    // Something changed in the desk: staged, committed in the runner's own words, pushed.
-    const changed = setup({ git: (args) => (args[0] === "diff" ? 1 : 0) });
-    changed.console.signal({ text: "Write it down." });
-    await sessionOf(changed.product);
-    changed.console.signal({ kind: "stop" });
-    await until("the desk to be saved", () => changed.log.includes("the desk was saved"));
-    expect(changed.gitted).toEqual([
-      "rev-parse --is-inside-work-tree",
-      "add --all -- . :(exclude)work",
-      "diff --cached --quiet",
-      "commit --quiet --message Autosave at the end of a session",
-      "push --quiet",
-    ]);
-    // The push is handed the token the account's store keeps for its git host; no other step is.
-    expect(changed.handedGit.get("push")).toEqual({ token: undefined });
-    expect(changed.handedGit.get("add")).toBeUndefined();
-    const kept = setup({
-      git: (args) => (args[0] === "diff" ? 1 : 0),
-      before: (at) => at.secrets.set("git.token", TOKEN),
-    });
-    kept.console.signal({ text: "Write it down." });
-    await sessionOf(kept.product);
-    kept.console.signal({ kind: "stop" });
-    await until("the desk to be saved", () => kept.log.includes("the desk was saved"));
-    expect(kept.handedGit.get("push")).toEqual({ token: TOKEN });
-    expect(kept.handedGit.get("commit")).toBeUndefined();
-    expect(kept.gitted.join("\n")).not.toContain(TOKEN);
-    // Nothing changed: nothing is committed, and what the agent committed itself is pushed.
-    const same = setup();
-    same.console.signal({ text: "Nothing to write." });
-    await sessionOf(same.product);
-    same.console.signal({ kind: "stop" });
-    await until("the push", () => same.gitted.includes("push --quiet"));
-    expect(same.gitted.some((line) => line.startsWith("commit"))).toBe(false);
-  });
-
-  it("saves nothing where the desk is no repository or runner.json says no, and says how git ended where it failed", async ({
-    setup,
-  }) => {
-    const plain = setup({ git: (args) => (args[0] === "rev-parse" ? 128 : 0) });
-    plain.console.signal({ text: "Hello." });
-    await sessionOf(plain.product);
-    plain.console.signal({ kind: "stop" });
-    await until("the session to end", () =>
-      plain.log.some((line) => line.includes("ended: stopped")),
-    );
-    await until("git to be asked", () => plain.gitted.length > 0);
-    expect(plain.gitted).toEqual(["rev-parse --is-inside-work-tree"]);
-
-    const off = setup({ config: { autosave: false } });
-    off.console.signal({ text: "Hello." });
-    await sessionOf(off.product);
-    off.console.signal({ kind: "stop" });
-    await until("the session to end", () =>
-      off.log.some((line) => line.includes("ended: stopped")),
-    );
-    expect(off.gitted).toEqual([]);
-
-    // A push that is refused is said by how git ended, and the runner goes on.
-    const refused = setup({
-      git: (args) => (args[0] === "push" ? 128 : args[0] === "diff" ? 1 : 0),
-    });
-    refused.console.signal({ text: "Hello." });
-    await sessionOf(refused.product);
-    refused.console.signal({ kind: "stop" });
-    await until("the line", () =>
-      refused.log.includes("the desk was committed and not pushed: git push ended in 128"),
-    );
-    const uncommitted = setup({
-      git: (args) => (args[0] === "commit" ? 1 : args[0] === "diff" ? 1 : 0),
-    });
-    uncommitted.console.signal({ text: "Hello." });
-    await sessionOf(uncommitted.product);
-    uncommitted.console.signal({ kind: "stop" });
-    await until("the line", () =>
-      uncommitted.log.includes("the desk was not saved: git commit ended in 1"),
-    );
-    expect(uncommitted.gitted).not.toContain("push --quiet");
+    for (const token of [undefined, TOKEN]) {
+      const { console, product, log, gitted, handedGit } = setup({
+        git: ends({ diff: 1 }),
+        before: (at) => {
+          if (token !== undefined) {
+            at.secrets.set("git.token", token);
+          }
+        },
+      });
+      console.signal({ text: "Write it down." });
+      await sessionOf(product);
+      console.signal({ kind: "stop" });
+      await until("the desk to be saved", () => log.includes("the desk was saved"));
+      expect(handedGit.get("push")).toEqual({ token });
+      expect(handedGit.get("add")).toBeUndefined();
+      expect(handedGit.get("commit")).toBeUndefined();
+      expect(gitted.join("\n")).not.toContain(TOKEN);
+    }
   });
 
   it("tells its agent with the next message from when to when it did not run, once, and begins no turn for it", async ({

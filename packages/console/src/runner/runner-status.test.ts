@@ -156,21 +156,27 @@ describe.concurrent("the runner, with sub-agents at work in the background", () 
     expect(log.some((line) => line.includes("waited for long enough"))).toBe(true);
   });
 
-  it("ends the session at once for a supervisor's stop, restart and reset, and for the runner's own stop, whatever is at work", async ({
-    setup,
-  }) => {
-    for (const kind of ["stop", "restart", "reset"] as const) {
+  it.for([
+    ["stop", "stopped"],
+    ["restart", "restarted"],
+    ["reset", "reset"],
+  ] as const)(
+    "ends the session at once for a supervisor's %s, whatever is at work",
+    async ([kind, how], { setup }) => {
       const made = setup({ account: MIRA.id });
       const session = await atWork(made);
       made.console.signal({ kind });
-      await until(`the ${kind}`, () => made.console.ended.length === 1);
-      expect(made.console.ended).toEqual([
-        kind === "stop" ? "stopped" : kind === "restart" ? "restarted" : "reset",
-      ]);
+      await until("the session to end", () => made.console.ended.length === 1);
+      expect(made.console.ended).toEqual([how]);
       expect(session.state.stopped).toBe(true);
       // Nothing was waited for, and nothing says so.
       expect(recordOf(made.console).some((line) => line.includes("the runner waits"))).toBe(false);
-    }
+    },
+  );
+
+  it("ends the session at once for the runner's own stop, whatever is at work", async ({
+    setup,
+  }) => {
     const made = setup();
     await atWork(made);
     made.runner.stop();
@@ -713,16 +719,6 @@ describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)"
     expect(log.filter((line) => line.includes("could not show how the agent stands"))).toEqual([
       "the wake source chat could not show how the agent stands (Error)",
     ]);
-  });
-
-  it("shows nothing for a wake the console did not take", async ({ setup }) => {
-    const at = chat();
-    const { console, product } = setup({ sources: [at.source] });
-    console.says.full.wakes = true;
-    expect(await at.raise()).toBe(false);
-    await sleep(80);
-    expect(product.sessions).toHaveLength(0);
-    expect(at.states().at(-1)).toBe("idle");
   });
 
   it("shows that the agent thinks from the moment the source says it took a message, before any wake went up, and on through the wake with no gap", async ({

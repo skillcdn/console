@@ -6,6 +6,7 @@ import {
   heldClock,
   it,
   type Made,
+  type Over,
   STARTED,
   sessionOf,
   sleep,
@@ -76,32 +77,34 @@ describe.concurrent("the runner, of a version of its product the driver was not 
     expect(said(unstarted.console)).toEqual([WHY]);
   });
 
-  it("says nothing of the version where the driver was tried with it, or where the product itself said why", async ({
-    setup,
-  }) => {
-    // A version the driver was tried with: a crash is a crash.
-    const tried = setup();
-    const first = await tried.begun();
-    first.emit(
-      ...STARTED,
-      { type: "cannot_go_on", state: "failed", reason: "crashed" },
-      { type: "ended", how: "crashed" },
-    );
-    await until("the end of the session", () => tried.console.ended.length === 1);
-    expect(said(tried.console)).toEqual([]);
-    // A sign-in that ran out, a model that refused and a usage limit say why themselves, and
-    // so does a process that ends badly after one of them.
-    for (const reason of ["sign_in", "model_refused", "usage_limit"] as const) {
-      const explained = setup({ driver: { version: "2.1.9" } });
-      const session = await explained.begun();
-      session.emit(
-        NEWER,
-        { type: "cannot_go_on", state: reason === "model_refused" ? "refused" : "failed", reason },
-        { type: "ended", how: "crashed" },
-      );
-      await until("the end of the session", () => explained.console.ended.length === 1);
-      expect(said(explained.console), reason).toEqual([]);
-    }
+  // A version the driver was tried with: a crash is a crash. A sign-in that ran out, a model that
+  // refused and a usage limit say why themselves, and so does a process that ends badly after one.
+  it.for<[string, Over, DriverEvent[]]>([
+    [
+      "the driver was tried with it",
+      {},
+      [...STARTED, { type: "cannot_go_on", state: "failed", reason: "crashed" }],
+    ],
+    ...(["sign_in", "model_refused", "usage_limit"] as const).map(
+      (reason): [string, Over, DriverEvent[]] => [
+        `the product itself said why, ${reason}`,
+        { driver: { version: "2.1.9" } },
+        [
+          NEWER,
+          {
+            type: "cannot_go_on",
+            state: reason === "model_refused" ? "refused" : "failed",
+            reason,
+          },
+        ],
+      ],
+    ),
+  ])("says nothing of the version where %s", async ([, over, events], { setup }) => {
+    const { console, begun } = setup(over);
+    const session = await begun();
+    session.emit(...events, { type: "ended", how: "crashed" });
+    await until("the end of the session", () => console.ended.length === 1);
+    expect(said(console)).toEqual([]);
   });
 
   it("notes what the driver has no reading for: in its lines a session, on the record once a kind, and with the failure after it", async ({
