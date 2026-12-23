@@ -288,6 +288,55 @@ describe("a read that failed as a page opened", () => {
   });
 });
 
+describe("the discussion of a task", () => {
+  it("stays as the last read of it says, where the answer to an earlier one comes in after", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "talk", name: "talk" });
+    const task = (await sent(page, "POST", "/api/v1/projects/talk/tasks", {
+      title: "Talk it over",
+    })) as { readonly id: string; readonly number: number };
+    await page.goto(`${console_.origin}/projects/talk/tasks/${task.number}`);
+    const form = page.locator('form[aria-label="Write a comment"]');
+    await form.waitFor();
+    // What the page read as it opened is behind it.
+    await page.waitForTimeout(1_000);
+    const comments = `/api/v1/projects/talk/tasks/${task.id}/comments`;
+    // The read the page makes after its own comment is answered as things stand then, and that
+    // answer is on its way until the test lets it go.
+    let letGo: () => void = () => undefined;
+    const arrives = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let held = 0;
+    await page.route(`**${comments}`, async (route: Route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      held += 1;
+      const first = held === 1;
+      const answer = await route.fetch();
+      if (first) {
+        await arrives;
+      }
+      await route.fulfill({ response: answer }).catch(() => undefined);
+    });
+    await form.locator("textarea").fill("Said here.");
+    await form.locator('button[type="submit"]').click();
+    const said = (words: string) => page.locator(`.sc-comment >> text=${words}`);
+    await said("Said here.").waitFor();
+    await sent(page, "POST", comments, { body: "Said elsewhere." });
+    await said("Said elsewhere.").waitFor();
+    letGo();
+    await page.waitForTimeout(1_000);
+    expect(held).toBeGreaterThan(1);
+    expect([await said("Said here.").count(), await said("Said elsewhere.").count()]).toEqual([
+      1, 1,
+    ]);
+    await page.context().close();
+  });
+});
+
 describe("a window whose session ended somewhere else", () => {
   it("keeps what the person was writing, says so, and leads them to sign in", async () => {
     const page = await signedIn(BROWSER_ADMIN);

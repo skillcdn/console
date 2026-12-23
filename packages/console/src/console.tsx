@@ -1183,12 +1183,36 @@ function TaskPage(props: {
       navigation.replace(taskHref(key, number, route.form));
     }
   }, [route.id, route.form, number, key, navigation]);
+  /** How many times the discussion was asked for: the answer to the last asking alone is shown, whichever comes in last. */
+  const threadAsked = useRef(0);
+  /**
+   * Reads the discussion, on what happened to the task and once the page changed something in it:
+   * a word taken into it, a decision raised, answered or addressed, a run given up. That is
+   * another request: where it fails, the discussion is said not to have been read, and what was
+   * sent stands taken all the same, so that its form is emptied and nothing is sent twice.
+   */
   const readThread = useCallback(
-    (of: string, signal?: AbortSignal) =>
-      Promise.all([taskComments(of, signal), taskRuns(of, signal), taskDecisions(of, signal)]).then(
-        ([comments, runs, decisions]) => ({ comments, runs, decisions }),
-      ),
-    [taskComments, taskRuns, taskDecisions],
+    async (of: string, signal?: AbortSignal): Promise<void> => {
+      threadAsked.current += 1;
+      const turn = threadAsked.current;
+      const last = () => turn === threadAsked.current && signal?.aborted !== true;
+      try {
+        const [comments, runs, decisions] = await Promise.all([
+          taskComments(of, signal),
+          taskRuns(of, signal),
+          taskDecisions(of, signal),
+        ]);
+        if (last()) {
+          setThread({ comments, runs, decisions });
+          settle("comments", undefined);
+        }
+      } catch {
+        if (last()) {
+          settle("comments", of);
+        }
+      }
+    },
+    [taskComments, taskRuns, taskDecisions, settle],
   );
   // Everything that happened to the task and its discussion, asked for again whenever the feed
   // brings something that happened to it: what happens elsewhere in the project changes neither.
@@ -1231,18 +1255,7 @@ function TaskPage(props: {
           settle("history", taskId);
         }
       });
-    readThread(taskId, controller.signal)
-      .then((read) => {
-        if (!controller.signal.aborted) {
-          setThread(read);
-          settle("comments", undefined);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          settle("comments", taskId);
-        }
-      });
+    void readThread(taskId, controller.signal);
     return () => controller.abort();
   }, [taskId, taskHistory, taskHistoryAfter, readThread, heard, settle]);
   /** The page of what happened before what the page holds, put before it; a read that failed is said as the history's. */
@@ -1271,20 +1284,6 @@ function TaskPage(props: {
       () => settle("history", taskId),
     );
   };
-  /**
-   * The discussion read again once the page changed something in it: a word taken into it, a
-   * decision raised, answered or addressed, a run given up. That is another request: where it
-   * fails, the discussion is said not to have been read, and what was sent stands taken all the
-   * same, so that its form is emptied and nothing is sent twice.
-   */
-  const readThreadAgain = (of: string): Promise<void> =>
-    readThread(of).then(
-      (read) => {
-        setThread(read);
-        settle("comments", undefined);
-      },
-      () => settle("comments", of),
-    );
   if (task === undefined) {
     if (wanted !== undefined && missing?.wanted !== wanted) {
       return <Spinner label={words.common.loading} />;
@@ -1355,20 +1354,20 @@ function TaskPage(props: {
         onRaiseDecision={(input, files) =>
           void act(async () => {
             await data.actions.raiseDecision(input, uploadsOf(files));
-            await readThreadAgain(task.id);
+            await readThread(task.id);
             navigation.replace(here);
           })
         }
         onAnswer={(decision, input) =>
           void act(async () => {
             await data.actions.answerDecision(decision.id, input);
-            await readThreadAgain(task.id);
+            await readThread(task.id);
           })
         }
         onUpdateDecision={(decision, patch) =>
           void act(async () => {
             await data.actions.updateDecision(decision.id, patch);
-            await readThreadAgain(task.id);
+            await readThread(task.id);
           })
         }
         addressing={{
@@ -1380,13 +1379,13 @@ function TaskPage(props: {
                 decision.id,
                 deciders.map((person) => person.id),
               );
-              await readThreadAgain(task.id);
+              await readThread(task.id);
             }),
         }}
         onAbandonRun={(run) =>
           void act(async () => {
             await data.actions.abandonRun(run.id);
-            await readThreadAgain(task.id);
+            await readThread(task.id);
           })
         }
         follow={
@@ -1429,7 +1428,7 @@ function TaskPage(props: {
             : (input) =>
                 send(async () => {
                   await data.actions.giveVerdict(task.id, input);
-                  await readThreadAgain(task.id);
+                  await readThread(task.id);
                 })
         }
         // Answered once the console took it, and failed with what it refused, which the form
@@ -1443,7 +1442,7 @@ function TaskPage(props: {
                     body: draft.body,
                     files: uploadsOf(draft.files),
                   });
-                  await readThreadAgain(task.id);
+                  await readThread(task.id);
                 })
         }
       />
