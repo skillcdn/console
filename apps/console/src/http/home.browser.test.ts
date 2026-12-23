@@ -227,6 +227,33 @@ describe("the front page in a browser (ADR-0061)", () => {
     await page.context().close();
   });
 
+  it("puts a tile down where the pointer lets it go, though that move was not drawn yet", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const tile = await made(page, "quick");
+    await page.goto(`${console_.origin}/`);
+    await page.waitForSelector(`[data-tile="${tile}"]`);
+    await page.click("text=Edit layout");
+    await page.waitForSelector(".sc-home-bar");
+    const from = await (await page.$(`[data-tile="${tile}"]`))?.boundingBox();
+    if (from === null || from === undefined) {
+      throw new Error("no tile on the page");
+    }
+    await page.mouse.move(from.x + 40, from.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + 60, { steps: 2 });
+    await page.waitForSelector(".sc-tile-held");
+    const to = await middleOf(page, 6, 1);
+    // The last move and the release in one go, as a quick hand's reach the page.
+    await page.evaluate(`for (const type of ["pointermove", "pointerup"]) {
+      window.dispatchEvent(new PointerEvent(type, {
+        clientX: ${to.x + 40 - from.width / 2},
+        clientY: ${to.y + 40 - from.height / 2},
+      }));
+    }`);
+    await expect.poll(() => placeOf(page, tile)).toEqual(["6", "1"]);
+    await page.context().close();
+  });
+
   it("lifts a tile under the pointer, shows where it would land, and slides those in the way aside", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     const held = await made(page, "held");

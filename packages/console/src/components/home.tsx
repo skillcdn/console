@@ -747,7 +747,11 @@ export function HomeGrid(props: HomeGridProps) {
     const release = (event: PointerEvent) => {
       const { drag: last, placed: now, columns: width, change: keep } = current.current;
       if (last?.moving === true && event.type === "pointerup") {
-        keep(moved(now, last.id, last.cell.x, last.cell.y, width));
+        // Where it is let go, of which the last move drawn may be short.
+        pointer.x = event.clientX;
+        pointer.y = event.clientY;
+        const cell = whereFor(last.grip)?.cell ?? last.cell;
+        keep(moved(now, last.id, cell.x, cell.y, width));
       }
       loose.current = false;
       setDrag(null);
