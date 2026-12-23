@@ -37,6 +37,8 @@ export const LIST_LIMIT = 500;
 export const GLANCE_ROWS = 20;
 /** How many events one page of the feed carries. */
 export const EVENTS_PAGE_LIMIT = 100;
+/** The longest a reader of the names of what changed says it heard nothing (ADR-0316): one away for longer says this. */
+export const SECONDS_AWAY_AT_MOST = 366 * 86_400;
 /**
  * The most a listing counts where counting every one would ask too much of each (ADR-0275): a
  * `total` of this many reads as this many or more. The notifications alone are counted so.

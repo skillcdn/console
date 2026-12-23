@@ -250,6 +250,7 @@ export {
   PREVIEW_EDGES,
   type PreviewEdge,
   previewBytesAtMost,
+  SECONDS_AWAY_AT_MOST,
   SECRET_OFFER_DAYS,
   SESSIONS_PAGE_LIMIT,
   SIGN_IN_TOLD_DAYS,

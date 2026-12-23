@@ -865,6 +865,19 @@ describe("what is told of by name (ADR-0316)", () => {
     expect(board.read()).toBe(before + 2);
   });
 
+  it("waits no longer than its pace where the clock was set back since its last read", async () => {
+    const { view, now, later, pass } = createStage();
+    let moved = 0;
+    const keeper = createKeeper({ view, now: () => now() + moved, later });
+    const board = quick({ again: "told", on: ["project:web"] });
+    await keeper.keep(board.options).again();
+    keeper.live(true);
+    moved = -120_000;
+    keeper.told(["project:web"]);
+    await pass(KEPT_PACE_MS);
+    expect(board.read()).toBe(2);
+  });
+
   it("is told of a little of it while a page shows it alone, and read at once for the rest", async () => {
     const { keeper, pass } = stage();
     const plate = quick({ again: "told", on: ["me"], shownOn: ["project:"] });

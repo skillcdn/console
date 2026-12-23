@@ -1,19 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { STREAM_RETRY_MOST_MS, STREAM_RETRY_MS } from "./agent-stream.js";
+import { SECONDS_AWAY_AT_MOST } from "./api.js";
 import { CHANGES_HIDDEN_MS, CHANGES_SILENT_MS, followChanges } from "./changes-stream.js";
-import { createKeeper, KEPT_AGAIN_MS, KEPT_PACE_MS } from "./kept.js";
+import { createKeeper, KEPT_AGAIN_MS, KEPT_PACE_MS, KEPT_SETTLE_MS } from "./kept.js";
 import { fakeStreams } from "./testing/fakes.js";
 import { createStage, settled } from "./testing/stage.js";
 
 /** What a test sees of a window that follows the names: its streams, and what it was told. */
-function followed(random = 0.5) {
+function followed(random = 0.5, hidden = false) {
   const stage = createStage();
+  if (hidden) {
+    stage.hide();
+  }
+  /** How far the clock moved without a timer running, as while the machine sleeps, or was set back. */
+  const clock = { moved: 0 };
+  const now = () => stage.now() + clock.moved;
   const { opened, EventSource } = fakeStreams();
   const names: { readonly names: readonly string[]; readonly all: boolean }[] = [];
   const live: (readonly string[] | false)[] = [];
   const versions: string[] = [];
   /** What the window's pages are kept by, told of the names as `useConsoleData` tells it. */
-  const keeper = createKeeper({ view: stage.view, now: stage.now, later: stage.later });
+  const keeper = createKeeper({ view: stage.view, now, later: stage.later });
   const stop = followChanges({
     url: (away) => (away === undefined ? "changes" : `changes?away=${away}`),
     onNames: (told, all) => {
@@ -27,12 +34,13 @@ function followed(random = 0.5) {
     onVersion: (version) => versions.push(version),
     EventSource,
     view: stage.view,
-    now: stage.now,
+    now,
     later: stage.later,
     random: () => random,
   });
   return {
     ...stage,
+    clock,
     opened,
     names,
     live,
@@ -102,6 +110,81 @@ describe("the stream of names a window holds (ADR-0316)", () => {
     expect(opened).toHaveLength(1);
     await show();
     expect(opened).toHaveLength(2);
+  });
+
+  it("says how long it heard nothing where the first stream was refused, or nobody looked as the page opened", async () => {
+    const refused = followed();
+    for (let tries = 0; tries < 4; tries += 1) {
+      refused.last().givesUp();
+      await refused.pass(STREAM_RETRY_MOST_MS);
+    }
+    expect(refused.opened.map((source) => source.url)).toEqual([
+      "changes",
+      "changes?away=3",
+      "changes?away=36",
+      "changes?away=72",
+      "changes?away=114",
+    ]);
+    // What no event says cannot be named for that time either.
+    refused.last().sends("hello", { names: ["categories"] });
+    expect(refused.names).toEqual([
+      { names: ["categories", "me", "tokens", "agent:", "plugin:"], all: false },
+    ]);
+
+    const behind = followed(0.5, true);
+    await behind.pass(600_000);
+    expect(behind.opened).toHaveLength(0);
+    await behind.show();
+    expect(behind.last().url).toBe("changes?away=600");
+  });
+
+  it("opens another at once where the machine slept, whose timers did not run: what was open is dead", async () => {
+    const { clock, hide, keeper, last, live, opened, pass, show } = followed();
+    let reads = 0;
+    const kept = keeper.keep({
+      read: async () => {
+        reads += 1;
+      },
+      take: () => undefined,
+      again: "told",
+      on: ["me"],
+    });
+    last().sends("hello", { names: [] });
+    await kept.again();
+    await pass(20_000);
+    last().sends("beat", { names: [] });
+    hide();
+    clock.moved = 8 * 3_600_000;
+    await show();
+    expect(opened.map((source) => source.closed)).toEqual([true, false]);
+    expect(last().url).toBe(`changes?away=${8 * 3_600}`);
+    expect(live).toEqual([[], false]);
+    last().sends("hello", { names: [] });
+    await pass(KEPT_SETTLE_MS);
+    expect(reads).toBe(2);
+  });
+
+  it("asks for everything where the clock was set back, which says no more how long it was", async () => {
+    const { clock, last, pass } = followed();
+    last().sends("hello", { names: [] });
+    clock.moved = -120_000;
+    last().givesUp();
+    await pass(STREAM_RETRY_MS);
+    expect(last().url).toBe(`changes?away=${SECONDS_AWAY_AT_MOST}`);
+    // Read by the clock as it is from the next word on.
+    last().sends("hello", { names: [], all: true });
+    last().givesUp();
+    await pass(STREAM_RETRY_MS);
+    expect(last().url).toBe("changes?away=3");
+  });
+
+  it("asks for no more than a console looks back, however long the machine was off", async () => {
+    const { clock, hide, last, show } = followed();
+    last().sends("hello", { names: [] });
+    hide();
+    clock.moved = SECONDS_AWAY_AT_MOST * 2 * 1000;
+    await show();
+    expect(last().url).toBe(`changes?away=${SECONDS_AWAY_AT_MOST}`);
   });
 
   it("says that more happened than was named", () => {

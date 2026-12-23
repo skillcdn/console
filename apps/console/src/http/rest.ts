@@ -119,6 +119,7 @@ import {
   restTokenInputSchema,
   restVerdictInputSchema,
   rulesPath,
+  SECONDS_AWAY_AT_MOST,
   TASK_STATES,
   taskFollowToKeep,
   taskTold,
@@ -482,8 +483,6 @@ const VERSION_NUMBER = /^[1-9]\d{0,8}$/;
 /** The most a read of a decision may ask to wait, in seconds; the server's own bound is lower. */
 const MAX_WAIT_SECONDS = 600;
 const DAY_MS = 86_400_000;
-/** The longest a window says it was away; one away for longer reads everything again as it is. */
-const SECONDS_AWAY_AT_MOST = 366 * 86_400;
 
 /** The board of one project: `/api/v1/projects/:key/...`. */
 const PROJECT = `${REST_ROUTES.projects}/:key`;

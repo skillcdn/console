@@ -394,7 +394,8 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     }
     entry.paced?.off();
     entry.paced = undefined;
-    const wait = at - now();
+    // Never longer than the pace itself, where the clock was set back since.
+    const wait = Math.min(ms, at - now());
     if (wait <= KEPT_SETTLE_MS || view.hidden()) {
       // Out of view it is owed, and read when the window comes back.
       owe(entry);

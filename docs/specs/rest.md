@@ -1062,7 +1062,7 @@ A name says that something may be another than it was and never what it is: whoe
 
 Each message is an `event` with `{ "names": [name, ...] }` as its data:
 
-- `hello`, the first: what changed since the reader last heard of anything, `away` seconds ago (a whole number, 0 where left out), and in the half minute before that, in which a page that opens the stream may have read.
+- `hello`, the first: what changed since the reader last heard of anything, `away` seconds ago (a whole number, `SECONDS_AWAY_AT_MOST` at most, 0 where left out), and in the half minute before that, in which a page that opens the stream may have read.
   Where more happened meanwhile than is looked through, it carries `all: true` and no names, and everything is to be read again.
   `untold` lists the names this reader is never told, below.
   `version` is the console's version, another than `GET /api/v1/me` said where the console was updated under an open page.
@@ -1093,7 +1093,7 @@ What is told ends at the feed's settled end, as every read of the feed does ([be
 Events are what most names are told from; a token, a decision that waits for the reader or a mark of what was read is no event, and is told in the half minute after it and not to a reader who was away for longer: after a gap a page reads `me`, `tokens`, and what it shows of an agent account or a plugin, without being told.
 
 A person holds at most `MAX_STREAMS_PER_PERSON` streams at once and a process `MAX_STREAMS` for everyone, this one, an agent account's signals and a session's transcript counted together: one more is `feed.too_many` (`429`, `retry-after`).
-A page that is refused one reads what it shows every half a minute and asks for a stream again, half a minute apart at the most.
+A page that is refused one reads what it shows every half a minute and asks for a stream again, three seconds later and then further apart, up to half a minute and by each window's own chance half as much more or less.
 
 ### Following a project by number
 

@@ -1,5 +1,5 @@
 import { STREAM_RETRY_MOST_MS, STREAM_RETRY_MS, type StreamSource } from "./agent-stream.js";
-import { type RestChanges, restChangesSchema } from "./api.js";
+import { type RestChanges, restChangesSchema, SECONDS_AWAY_AT_MOST } from "./api.js";
 import { documentView, type PageView } from "./page-view.js";
 
 // The one stream a window holds (ADR-0316): the console says the names of what changed, and
@@ -23,7 +23,7 @@ export const CHANGES_SILENT_MS = 60_000;
 const UNNUMBERED = ["me", "tokens", "agent:", "plugin:"] as const;
 
 export interface FollowChangesOptions {
-  /** Where the stream is, for a window that heard nothing for so many seconds; for one that never did, with none. */
+  /** Where the stream is, for a window that heard nothing for so many seconds; for one that begins to listen, with none. */
   readonly url: (away: number | undefined) => string;
   /** The names of what changed, or, with `all`, more than was named. */
   readonly onNames: (names: readonly string[], all: boolean) => void;
@@ -65,8 +65,10 @@ export function followChanges(options: FollowChangesOptions): () => void {
   const random = options.random ?? Math.random;
   let source: StreamSource | undefined;
   let live = false;
-  /** When the window last heard anything, by any of its streams. */
-  let heardAt: number | undefined;
+  /** When the window last heard anything, by any of its streams, and until it did, when it began to listen: what it shows may be as old. */
+  let heardAt = now();
+  /** When the stream there is was opened, or last said anything. */
+  let aliveAt = heardAt;
   let wait = STREAM_RETRY_MS;
   /** The ways to call off the next try, the end of the silence and the end of a view that is gone. */
   let retry: (() => void) | undefined;
@@ -91,24 +93,32 @@ export function followChanges(options: FollowChangesOptions): () => void {
       () => {
         retry = undefined;
         if (!view.hidden()) {
-          open();
+          open(away());
         }
       },
       Math.max(least, wait * (0.5 + random())),
     );
     wait = Math.min(wait * 2, STREAM_RETRY_MOST_MS);
   };
+  /**
+   * For how long the window heard nothing, in seconds. A clock set back meanwhile does not say,
+   * and is taken for the longest there is: everything is then read again.
+   */
+  const away = (): number => {
+    const seconds = Math.ceil((now() - heardAt) / 1000);
+    return seconds < 0 ? SECONDS_AWAY_AT_MOST : Math.min(seconds, SECONDS_AWAY_AT_MOST);
+  };
   const heard = (): void => {
     heardAt = now();
+    aliveAt = heardAt;
     silent?.();
     silent = later(() => again(), CHANGES_SILENT_MS);
   };
-  const open = (): void => {
-    const gap = heardAt !== undefined;
-    const stream = new Source(
-      options.url(heardAt === undefined ? undefined : Math.ceil((now() - heardAt) / 1000)),
-    );
+  /** Opens it, after `gap` seconds of hearing nothing; none for the first one of a window in view, which missed nothing yet. */
+  const open = (gap?: number): void => {
+    const stream = new Source(options.url(gap));
     source = stream;
+    aliveAt = now();
     // Nothing is said of it before its greeting: a proxy may open it and hold every word back.
     silent = later(() => again(), CHANGES_SILENT_MS);
     // Closed at any failure, the ones a browser would mend by itself among them: it would open
@@ -142,7 +152,7 @@ export function followChanges(options: FollowChangesOptions): () => void {
       wait = STREAM_RETRY_MS;
       live = true;
       options.onLive(true, untold ?? []);
-      options.onNames(gap ? [...names, ...UNNUMBERED] : names, all === true);
+      options.onNames(gap === undefined ? names : [...names, ...UNNUMBERED], all === true);
     });
     on("changed", ({ names }) => options.onNames(names, false));
     on("beat", () => undefined);
@@ -156,12 +166,16 @@ export function followChanges(options: FollowChangesOptions): () => void {
   const unwatch = view.onVisible(() => {
     hidden?.();
     hidden = undefined;
+    if (source !== undefined && now() - aliveAt >= CHANGES_SILENT_MS) {
+      // The machine slept, and the timer that takes a silent stream for dead did not run.
+      close();
+    }
     if (source === undefined) {
       // A person looks: at once, whatever pause a failure left.
       retry?.();
       retry = undefined;
       wait = STREAM_RETRY_MS;
-      open();
+      open(away());
     }
   });
   const unwatchHidden = view.onHidden(() => {
