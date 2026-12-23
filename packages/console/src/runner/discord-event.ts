@@ -97,6 +97,19 @@ export interface DiscordPlace {
    * event that says the membership carries). A word of the account's is weighed against it.
    */
   joined?: number | undefined;
+  /**
+   * For a thread the bot is a member of by a call of the source's own: the moment of what that
+   * call was made for, the account's word, its message, or the message that named it. A word
+   * the account said after that moment stands against this membership, whatever moment Discord
+   * gives the join: the word was on its way while the bot joined.
+   */
+  made?: number | undefined;
+  /**
+   * For a thread: set where nothing said whether the bot is a member of it, the thread first
+   * heard of in an event that carries no membership (a thread made, or changed). `member` is
+   * false then, and says nothing: no word of the account's is done with by it.
+   */
+  unsure?: true | undefined;
 }
 
 /**
@@ -144,8 +157,10 @@ const put = (places: Map<string, DiscordPlace>, place: string, one: DiscordPlace
  * Puts a thread among those the source knows. Where they are as many as it knows, what it needs
  * least makes room, the one it heard of first of each: an archived thread the bot is no member
  * of, then any thread it is no member of, and for a thread the bot is a member of, where every
- * other is one too, an archived one and then the oldest. A thread the bot is a member of is
- * never the one left out: its messages wake the agent.
+ * other is one too, an archived one and then the oldest. A thread the bot is a member of never
+ * gives way to one it is no member of, and the one that arrives is never the one left out: its
+ * messages wake the agent. Where every thread known is the bot's, an older one of them is
+ * known no more, and what is written there wakes nobody until Discord says the thread again.
  */
 function putThread(threads: Map<string, DiscordPlace>, thread: string, one: DiscordPlace): void {
   if (threads.size >= MAX_PLACES && !threads.has(thread)) {
@@ -218,18 +233,26 @@ function channelTaken(
  * source knows of the same server: a thread is never said to be under a channel on its word
  * alone. The bot is a member where the event says so, or where it was one already.
  */
-function takeThread(state: DiscordState, value: unknown, of?: string): void {
+function takeThread(state: DiscordState, value: unknown, says: boolean, of?: string): void {
   const thread = discordChannelOf(value);
   if (thread !== undefined) {
-    threadTaken(state, thread, of ?? thread.server);
+    threadTaken(state, thread, of ?? thread.server, says);
   }
 }
 
-/** A thread as Discord said it, in an event or in answer to a question, of a server the source knows. */
+/**
+ * A thread as Discord said it, in an event or in answer to a question, of a server the source
+ * knows. `says` is whether what carries it says the bot's membership: the threads of a server,
+ * those of channels the bot came to see, and the answer to a question name the bot's member
+ * where it is one, so a thread without it is one the bot is no member of. A thread made or
+ * changed carries none, and says nothing of it: what was known stands, and where nothing was,
+ * the membership is unsaid (`unsure`).
+ */
 function threadTaken(
   state: DiscordState,
   thread: DiscordChannel,
   server: string | undefined,
+  says: boolean,
 ): void {
   if (server === undefined || !state.servers.has(server) || !isDiscordThread(thread.type)) {
     return;
@@ -250,6 +273,10 @@ function threadTaken(
     archived: thread.archived,
     // What says the membership now says when it began; what says nothing of it leaves what was known.
     joined: member ? (thread.joined ?? was?.joined) : undefined,
+    made: member ? was?.made : undefined,
+    ...(!member && !says && (was === undefined || was.unsure === true)
+      ? { unsure: true as const }
+      : {}),
   });
 }
 
@@ -265,6 +292,8 @@ function member(
   if (was !== undefined) {
     was.member = is;
     was.joined = is ? (joined ?? was.joined) : undefined;
+    was.made = is ? was.made : undefined;
+    was.unsure = undefined;
     return;
   }
   const of = snowflakeOf(server);
@@ -319,7 +348,7 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
       takeChannel(state, channel, server);
     }
     for (const thread of listOf(parsed.data.threads).slice(0, MAX_THREADS)) {
-      takeThread(state, thread, server);
+      takeThread(state, thread, true, server);
     }
     return;
   }
@@ -337,7 +366,8 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
     return;
   }
   if (name === "THREAD_CREATE" || name === "THREAD_UPDATE") {
-    takeThread(state, data);
+    // Neither says whether the bot is a member, but for a thread the bot was added to.
+    takeThread(state, data, false);
     return;
   }
   if (name === "THREAD_LIST_SYNC") {
@@ -363,7 +393,7 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
         (under === undefined || (one.parent !== undefined && under.has(one.parent))),
     );
     for (const thread of listOf(parsed.data.threads).slice(0, MAX_THREADS)) {
-      takeThread(state, thread, server);
+      takeThread(state, thread, true, server);
     }
     // The members named are the bot's own, of the threads it was added to.
     for (const one of listOf(parsed.data.members).slice(0, MAX_THREADS)) {
@@ -373,6 +403,7 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
         known.member = true;
         known.joined =
           (isObject(one) ? momentOfTimestamp(one.join_timestamp) : undefined) ?? known.joined;
+        known.unsure = undefined;
       }
     }
     return;
@@ -432,21 +463,35 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
 /**
  * The bot joined a thread, or left one, by a call of the source's own that Discord answered:
  * known from the answer, before the event that says it too. A thread joined is one the bot is
- * a member of from `at`, the moment of the call by the runner's clock; a thread the source
- * knows nothing of stays unknown until an event names it.
+ * a member of from `at`, the moment of the call by the runner's clock, and `made` is the
+ * moment of what the call was made for (`DiscordPlace.made`), kept whichever of the answer
+ * and the event came first; a thread the source knows nothing of stays unknown until an event
+ * names it.
  */
-export function discordStateJoined(state: DiscordState, thread: string, at: number): void {
+export function discordStateJoined(
+  state: DiscordState,
+  thread: string,
+  at: number,
+  made?: number,
+): void {
   const known = state.threads.get(thread);
-  if (known !== undefined && !known.member) {
+  if (known === undefined) {
+    return;
+  }
+  if (!known.member) {
     known.member = true;
     known.joined = at;
   }
+  known.made = made;
+  known.unsure = undefined;
 }
 export function discordStateLeft(state: DiscordState, thread: string): void {
   const known = state.threads.get(thread);
   if (known !== undefined) {
     known.member = false;
     known.joined = undefined;
+    known.made = undefined;
+    known.unsure = undefined;
   }
 }
 
@@ -461,7 +506,7 @@ export function discordStateLearns(state: DiscordState, place: DiscordChannel): 
     return false;
   }
   if (isDiscordThread(place.type)) {
-    threadTaken(state, place, server);
+    threadTaken(state, place, server, true);
     return state.threads.get(place.id)?.server === server;
   }
   channelTaken(state, place, server);
@@ -507,6 +552,20 @@ export interface DiscordHears {
   leftOut(channel: string): boolean;
 }
 
+/**
+ * Whether the bot's membership of a thread began after a moment, by what Discord says of when
+ * it last joined. A join of the source's own that was made for something before that moment is
+ * none that began after it: the account's word was on its way while the bot joined.
+ */
+export const discordJoinedSince = (
+  known: Pick<DiscordPlace, "member" | "joined" | "made"> | undefined,
+  at: number,
+): boolean =>
+  known?.member === true &&
+  known.joined !== undefined &&
+  known.joined > at &&
+  !(known.made !== undefined && known.made < at);
+
 export function discordHearsOf(
   listens: readonly WakeListen[],
   kept: ReadonlyMap<string, string>,
@@ -538,7 +597,7 @@ export function discordHearsOf(
       // Discord says when the bot last joined: a membership begun after the word is none the
       // word was said of. Where it says no moment, the word stands.
       const known = state?.threads.get(thread);
-      if (known?.member === true && known.joined !== undefined && known.joined > word.at) {
+      if (discordJoinedSince(known, word.at)) {
         return true;
       }
       const since = kept.get(followedAs(thread));
@@ -653,16 +712,20 @@ const keyOf = (where: DiscordWhere, message: string): string =>
  * Whether the source knows too little of the place a message that wakes was written in to name
  * it as it will from then on: a thread it does not know, whose channel it cannot say, or a
  * place nothing says the kind of. Only of a server the source knows, where what Discord answers
- * of the place can be taken (`discordStateLearns`).
+ * of the place can be taken (`discordStateLearns`), and by what the source knows now: what it
+ * learned of the place since the message was heard is asked no second time.
  */
 export const discordPlaceUnsure = (heard: DiscordHeard, state: DiscordState): boolean => {
   const { where } = heard;
-  return (
-    !where.direct &&
-    where.server !== undefined &&
-    state.servers.has(where.server) &&
-    (where.unknown === true || (where.thread && !state.threads.has(where.id)))
-  );
+  if (where.direct || where.server === undefined || !state.servers.has(where.server)) {
+    return false;
+  }
+  if (state.threads.has(where.id)) {
+    return false;
+  }
+  return where.unknown === true
+    ? state.channels.get(where.id)?.server !== where.server
+    : where.thread;
 };
 
 /**
@@ -827,7 +890,9 @@ export function discordMeantOf(
       others: message.mentions.filter((one) => one !== me && one !== author.id),
     });
   }
-  return !where.thread && hears.follows(where.id)
+  // A place nothing says the kind of is noted on no name or word alone: it may be a thread the
+  // account follows that came back, which the news of the bot's membership will say.
+  return !where.thread && where.unknown !== true && hears.follows(where.id)
     ? { what: "noted", noted: { channel: where.id, server: where.server, message: message.id } }
     : undefined;
 }

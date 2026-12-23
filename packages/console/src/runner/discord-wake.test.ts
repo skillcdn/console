@@ -738,6 +738,80 @@ describe("a wake from a place the source knows too little of", () => {
     expect(limited.asks().filter((one) => one === place)).toHaveLength(2);
   });
 
+  it("has a wake heard before the answer go by what the source knows by then, and ask nothing", async () => {
+    const t = unsure(answers(threadOf()));
+    // Two messages heard while nothing was known of the place: the second waits behind the first.
+    const one = t.heard();
+    const two = t.heard({ id: idAt(-1000) });
+    expect(two.where.unknown).toBe(true);
+    await t.raise(one);
+    await t.raise(two);
+    expect(t.asks().filter((asked) => asked === place)).toHaveLength(1);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${THREAD}`,
+      `discord:${CHANNEL}:${THREAD}`,
+    ]);
+    // Where Discord refused the question, nothing is known by then: as it was heard, unasked.
+    const refused = unsure(answers({ code: 50001, message: "Missing Access" }, 403));
+    const early = [refused.heard(), refused.heard({ id: idAt(-1000) })] as const;
+    await refused.raise(early[0]);
+    await refused.raise(early[1]);
+    expect(refused.asks().filter((asked) => asked === place)).toHaveLength(1);
+    expect(refused.raised[1]).toMatchObject({ key: `discord:${THREAD}:${idAt(-1000)}` });
+  });
+
+  it("takes a token Discord refuses for no refusal of the place, and asks again at the next", async () => {
+    let refused = true;
+    const t = unsure((asked) =>
+      asked.method !== "GET" || asked.path !== `/channels/${THREAD}`
+        ? undefined
+        : refused
+          ? { status: 401, json: { code: 0, message: "401: Unauthorized" } }
+          : { status: 200, json: threadOf() },
+    );
+    await t.raise(t.heard());
+    expect(t.first()).toBe(
+      `# A mention at Discord, from the account ${TOM}, in ${THREAD}, a channel or a thread`,
+    );
+    refused = false;
+    await t.raise(t.heard({ id: idAt(-1000) }));
+    expect(t.asks().filter((asked) => asked === place)).toHaveLength(2);
+    expect(t.raised[1]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+  });
+
+  it("offers where nothing says the kind only the reply, which holds in a channel and in a thread", async () => {
+    let known = false;
+    const t = unsure((asked) =>
+      asked.method !== "GET" || asked.path !== `/channels/${THREAD}`
+        ? undefined
+        : known
+          ? { status: 200, json: { id: THREAD, type: 0, guild_id: SERVER } }
+          : { fails: true },
+    );
+    const last = (n: number): string => {
+      const wake = t.raised[n];
+      return wake === undefined || !("parts" in wake)
+        ? ""
+        : (wakeTextOf(wake.parts).split("\n").at(-1) ?? "");
+    };
+    await t.raise(t.heard());
+    expect(last(0)).toBe(
+      `# To answer there, pipe your words to: console agent say discord:${THREAD}:${M} --seen ${M}`,
+    );
+    // Known as a channel: that a thread may be begun on the message is said then, once.
+    known = true;
+    const next = idAt(-1000);
+    await t.raise(t.heard({ id: next }));
+    expect(last(1)).toBe(
+      `# To answer there, pipe your words to: console agent say discord:${THREAD}:${next} --seen ${next}, a reply to the message; with --thread "<name>" they begin a thread on it instead`,
+    );
+    const then = idAt(-2000);
+    await t.raise(t.heard({ id: then }));
+    expect(last(2)).toBe(
+      `# To answer there, pipe your words to: console agent say discord:${THREAD}:${then} --seen ${then}`,
+    );
+  });
+
   it("takes nothing an answer says of another place, of another server or of none", async () => {
     for (const json of [
       threadOf({ id: "700000000000000012" }),

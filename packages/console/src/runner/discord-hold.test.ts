@@ -6,6 +6,7 @@ import {
   DISCORD_SERVERS_HELD_MOST,
   DISCORD_SERVERS_WAIT_MS,
   DISCORD_THREAD_HELD_MOST,
+  DISCORD_THREAD_SAID_EVERY_MS,
   DISCORD_THREAD_WAIT_MS,
   discordHold,
 } from "./discord-hold.js";
@@ -248,6 +249,29 @@ describe("a message of a thread, before the event that says the bot is a member 
     expect(many.taken).toHaveLength(DISCORD_THREAD_HELD_MOST);
     expect(many.taken[0]).toBe(idAt(1000, 5));
     expect(many.taken.at(-1)).toBe(idAt(1000, DISCORD_THREAD_HELD_MOST + 4));
+  });
+
+  it("says how many gave way to later ones, in counts and no oftener than its interval", async () => {
+    const line = (count: number): string =>
+      `the discord wake source held more than ${DISCORD_THREAD_HELD_MOST} messages of threads at once for the news of a membership, and let go of ${count} before it came: one of a thread the account follows wakes nobody then`;
+    const t = standing(threadOf());
+    const pass = (from: number, count: number): void => {
+      for (let n = from; n < from + count; n += 1) {
+        t.hold.passed(written(1000, { id: idAt(1000, n), content: "words no line carries" }), 11);
+      }
+    };
+    pass(0, DISCORD_THREAD_HELD_MOST);
+    expect(t.log).toEqual([]);
+    // The first that gives way is said, and those after it within the interval are counted.
+    pass(DISCORD_THREAD_HELD_MOST, 5);
+    expect(t.log).toEqual([line(1)]);
+    await t.pass(DISCORD_THREAD_SAID_EVERY_MS - 1);
+    pass(100, DISCORD_THREAD_HELD_MOST + 1);
+    expect(t.log).toEqual([line(1)]);
+    await t.pass(1);
+    pass(200, 1);
+    expect(t.log).toEqual([line(1), line(4 + 1 + 1)]);
+    expect(t.log.join("\n")).not.toContain("words");
   });
 
   it("holds nothing that the news of a membership could not change", () => {

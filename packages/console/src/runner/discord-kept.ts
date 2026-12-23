@@ -1,3 +1,8 @@
+import {
+  MAX_AGENT_CONVERSATIONS_FOLLOWED,
+  MAX_AGENT_FOLLOWED,
+  MAX_AGENT_LISTENED,
+} from "../limits.js";
 import { gapKept, gapKeptFits, gapWoke } from "./messenger-gap.js";
 import { keep as keepLatest } from "./messenger-kept.js";
 
@@ -31,6 +36,7 @@ export const answeredAs = (place: string): string => `answered:${place}`;
 export const followedAs = (place: string): string => `followed:${place}`;
 /** The moment of the account's word of a thread that the source brought about last, in milliseconds: a word is acted on once. */
 export const saidAs = (thread: string): string => `said:${thread}`;
+const SAID = "said:";
 /** A direct conversation the source heard in, with the id of the last message heard there: Discord lists a bot none of them. */
 export const directAs = (channel: string): string => `direct:${channel}`;
 /** A channel in which something was written that woke nobody and was not handed over yet (ADR-0216), with the id of the first such message. */
@@ -57,6 +63,9 @@ const MOMENT = /^[0-9]{1,16}$/;
 
 /** How many direct conversations are kept by name, the latest heard in: they are kept apart from the latest names of every other kind. */
 export const DISCORD_DIRECT_MOST = 200;
+/** How many words of threads are kept as brought about, the latest: as many as the console keeps of where an account listens, so that each word has room for its own. */
+export const DISCORD_SAID_MOST =
+  MAX_AGENT_LISTENED + MAX_AGENT_FOLLOWED + MAX_AGENT_CONVERSATIONS_FOLLOWED;
 
 /**
  * Holds what the source kept to its own shapes (ADR-0166): it is read back from a file of the
@@ -84,14 +93,19 @@ export function discordKeptFits(kept: Map<string, string>): void {
 
 /**
  * Whether a name is kept apart from the latest so many: a channel that waits to be handed over
- * gathered, when that was last done, a direct conversation, and what a gap is told by
- * (`gapKept`). They are written seldom, a busy hour's names would let them go, and without them
- * what was noted would be lost, gathering would begin again from nothing at every interval, a
- * direct conversation would not be found again after a gap, and a gap would not be read from
- * its beginning.
+ * gathered, when that was last done, a direct conversation, what a gap is told by (`gapKept`),
+ * and a word of a thread that was brought about. They are written seldom, a busy hour's names
+ * would let them go, and without them what was noted would be lost, gathering would begin
+ * again from nothing at every interval, a direct conversation would not be found again after a
+ * gap, a gap would not be read from its beginning, and a word done with would be asked of
+ * Discord again, a thread someone took the bot out of joined once more.
  */
 const keptApart = (name: string): boolean =>
-  name === KEPT_GATHERED || KEPT_FRESH.test(name) || KEPT_DIRECT.test(name) || gapKept(name);
+  name === KEPT_GATHERED ||
+  KEPT_FRESH.test(name) ||
+  KEPT_DIRECT.test(name) ||
+  KEPT_SAID.test(name) ||
+  gapKept(name);
 
 /**
  * The places kept under one kind of name, the latest kept first: the direct conversations the
@@ -134,5 +148,23 @@ export function keepDirect(kept: Map<string, string>, channel: string, message: 
   const direct = [...kept.keys()].filter((name) => KEPT_DIRECT.test(name));
   for (const oldest of direct.slice(0, Math.max(0, direct.length - DISCORD_DIRECT_MOST))) {
     kept.delete(oldest);
+  }
+}
+
+/** Keeps the moment of a word of a thread as brought about, and lets go of the oldest such past their own bound. */
+export function keepSaid(kept: Map<string, string>, thread: string, moment: string): void {
+  keepDiscord(kept, saidAs(thread), moment);
+  const said = [...kept.keys()].filter((name) => KEPT_SAID.test(name));
+  for (const oldest of said.slice(0, Math.max(0, said.length - DISCORD_SAID_MOST))) {
+    kept.delete(oldest);
+  }
+}
+
+/** Lets go of what was kept of the words the account says no more: `stands` answers whether a thread has a word still. */
+export function forgetSaid(kept: Map<string, string>, stands: (thread: string) => boolean): void {
+  for (const name of [...kept.keys()]) {
+    if (KEPT_SAID.test(name) && !stands(name.slice(SAID.length))) {
+      kept.delete(name);
+    }
   }
 }

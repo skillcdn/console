@@ -5,6 +5,7 @@ import {
   discordChannelTypeOf,
   discordHeardKnown,
   discordHearsOf,
+  discordJoinedSince,
   discordMeantOf,
   discordPlaceNamed,
   discordPlaceUnsure,
@@ -615,6 +616,14 @@ describe("which message wakes the agent", () => {
       noted: { channel: CHANNEL, server: SERVER, message: idAt() },
     });
     expect(meant(state, {})).toBeUndefined();
+    // Nothing is noted on a name alone where nothing says the kind of the place: an id the
+    // account follows may be a thread's, whose messages wake a member and are no gathered news.
+    const elsewhere = discordHearsOf([word(OTHER_CHANNEL, undefined, false)], new Map());
+    expect(meant(state, { channel_id: OTHER_CHANNEL }, elsewhere)).toBeUndefined();
+    expect(meant(state, { channel_id: OTHER_CHANNEL, channel_type: 0 }, elsewhere)).toEqual({
+      what: "noted",
+      noted: { channel: OTHER_CHANNEL, server: SERVER, message: idAt() },
+    });
     // A reply in a thread the bot is no member of is not noted, whatever its channel.
     expect(meant(state, { channel_id: THREAD }, follows)).toBeUndefined();
     expect(
@@ -748,6 +757,107 @@ describe("when the bot's membership of a thread began", () => {
     discordStateJoined(state, "700000000000000012", AT);
     discordStateLeft(state, "700000000000000012");
     expect(state.threads.has("700000000000000012")).toBe(false);
+  });
+
+  it("is told apart from a membership nothing said: a thread made or changed says nothing of the bot", () => {
+    const state = known();
+    discordStateTakes(state, "THREAD_CREATE", threadOf());
+    expect(state.threads.get(THREAD)).toMatchObject({ member: false, unsure: true });
+    discordStateTakes(state, "THREAD_UPDATE", threadOf());
+    expect(state.threads.get(THREAD)?.unsure).toBe(true);
+    // The event of the membership says it, whichever way.
+    discordStateTakes(state, "THREAD_MEMBERS_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      removed_member_ids: [BOT],
+    });
+    expect(state.threads.get(THREAD)?.member).toBe(false);
+    expect(state.threads.get(THREAD)?.unsure).toBeUndefined();
+    for (const [name, data] of [
+      ["THREAD_MEMBER_UPDATE", { id: THREAD, guild_id: SERVER }],
+      [
+        "THREAD_MEMBERS_UPDATE",
+        { id: THREAD, guild_id: SERVER, added_members: [{ user_id: BOT }] },
+      ],
+      ["THREAD_CREATE", threadOf({ member: {} })],
+    ] as const) {
+      const said = known();
+      discordStateTakes(said, "THREAD_CREATE", threadOf());
+      discordStateTakes(said, name, data);
+      expect(said.threads.get(THREAD)?.member, name).toBe(true);
+      expect(said.threads.get(THREAD)?.unsure, name).toBeUndefined();
+    }
+    // The threads a session says of a server, those of channels the bot came to see, and the
+    // answer to a question say it too: a thread without the bot's member is none of its own.
+    expect(known({ threads: [threadOf()] }).threads.get(THREAD)?.unsure).toBeUndefined();
+    const synced = known();
+    discordStateTakes(synced, "THREAD_UPDATE", threadOf());
+    discordStateTakes(synced, "THREAD_LIST_SYNC", { guild_id: SERVER, threads: [threadOf()] });
+    expect(synced.threads.get(THREAD)?.member).toBe(false);
+    expect(synced.threads.get(THREAD)?.unsure).toBeUndefined();
+    const asked = known();
+    discordStateTakes(asked, "THREAD_UPDATE", threadOf());
+    const answer = discordChannelOf(threadOf());
+    expect(answer !== undefined && discordStateLearns(asked, answer)).toBe(true);
+    expect(asked.threads.get(THREAD)?.member).toBe(false);
+    expect(asked.threads.get(THREAD)?.unsure).toBeUndefined();
+    // What was said stands through an event that says nothing of it.
+    const said = known({ threads: [threadOf()] });
+    discordStateTakes(said, "THREAD_UPDATE", threadOf());
+    expect(said.threads.get(THREAD)?.unsure).toBeUndefined();
+    // A call of the source's own that Discord answered says it as well.
+    const called = known();
+    discordStateTakes(called, "THREAD_CREATE", threadOf());
+    discordStateLeft(called, THREAD);
+    expect(called.threads.get(THREAD)?.unsure).toBeUndefined();
+  });
+
+  it("is no later than a word said while the join it began with was on its way", () => {
+    const state = known({ threads: [threadOf()] });
+    // The source joined for something of a minute ago, and Discord answered now.
+    discordStateJoined(state, THREAD, AT, AT - 60_000);
+    const place = state.threads.get(THREAD);
+    expect(place).toMatchObject({ member: true, joined: AT, made: AT - 60_000 });
+    // A word from before what the join was made for is outweighed; one said since is not.
+    expect(discordJoinedSince(place, AT - 90_000)).toBe(true);
+    expect(discordJoinedSince(place, AT - 30_000)).toBe(false);
+    const off = [word(CHANNEL, THREAD, true, AT - 30_000)];
+    expect(discordHearsOf(off, new Map(), state).followsThread(THREAD)).toBe(false);
+    // The event that says the same membership changes nothing of that.
+    discordStateTakes(state, "THREAD_MEMBER_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      join_timestamp: stamp(-200),
+    });
+    expect(state.threads.get(THREAD)).toMatchObject({ joined: AT + 200, made: AT - 60_000 });
+    expect(discordHearsOf(off, new Map(), state).followsThread(THREAD)).toBe(false);
+    // Whichever came first, the event or the answer.
+    const echoed = known({ threads: [threadOf()] });
+    discordStateTakes(echoed, "THREAD_MEMBER_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      join_timestamp: stamp(0),
+    });
+    discordStateJoined(echoed, THREAD, AT + 200, AT - 60_000);
+    expect(echoed.threads.get(THREAD)).toMatchObject({ joined: AT, made: AT - 60_000 });
+    // A membership that ended took what it was made for with it: the next is someone's else.
+    discordStateTakes(state, "THREAD_MEMBERS_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      removed_member_ids: [BOT],
+    });
+    discordStateTakes(state, "THREAD_MEMBER_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      join_timestamp: stamp(-5000),
+    });
+    expect(state.threads.get(THREAD)?.joined).toBe(AT + 5000);
+    expect(state.threads.get(THREAD)?.made).toBeUndefined();
+    expect(discordHearsOf(off, new Map(), state).followsThread(THREAD)).toBe(true);
+    // No membership, or none with a moment, began since nothing.
+    expect(discordJoinedSince(undefined, 0)).toBe(false);
+    expect(discordJoinedSince({ member: true, joined: undefined, made: undefined }, 0)).toBe(false);
+    expect(discordJoinedSince({ member: false, joined: AT, made: undefined }, 0)).toBe(false);
   });
 });
 
@@ -890,6 +1000,12 @@ describe("a place the source knows too little of", () => {
     expect(byEvent?.where.unknown).toBeUndefined();
     // A thread whose channel the source cannot say is asked of all the same.
     expect(byEvent !== undefined && discordPlaceUnsure(byEvent, state)).toBe(true);
+    // Asked by what the source knows now: one heard before the place was known asks nothing.
+    const channel = discordChannelOf({ id: OTHER_CHANNEL, type: 0, guild_id: SERVER });
+    const early = heard(state, { channel_id: OTHER_CHANNEL, mentions: [{ id: BOT }] });
+    expect(early?.where.unknown).toBe(true);
+    expect(channel !== undefined && discordStateLearns(state, channel)).toBe(true);
+    expect(early !== undefined && discordPlaceUnsure(early, state)).toBe(false);
     // Nothing is asked of a server the source does not know, nor of a direct conversation.
     const far = heard(state, { ...elsewhere, guild_id: "800000000000000009" });
     expect(far !== undefined && discordPlaceUnsure(far, state)).toBe(false);
@@ -922,6 +1038,8 @@ describe("a place the source knows too little of", () => {
     });
     expect(now.kind).toBe("mention");
     expect(discordPlaceUnsure(now, state)).toBe(false);
+    // And so is the message as it was first heard: the source knows the thread by now.
+    expect(discordPlaceUnsure(first, state)).toBe(false);
     // The next message there is of the thread from the start, under the same key.
     expect(heard(state, { id: idAt(-1000), channel_id: THREAD })?.key).toBe(now.key);
   });

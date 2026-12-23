@@ -263,8 +263,13 @@ async function beforeOf(
   // thread in the thread. That a thread may be begun on the message in place of a reply, which
   // is the agent's to choose, is said once for a channel in a conversation of the agent's. In
   // a direct conversation nobody else answers and the command checks nothing: it is the same
-  // at every wake, and named once (ADR-0248).
-  const fuller = (where.direct || !where.thread) && keptOf(answeredAs(where.id)) === undefined;
+  // at every wake, and named once (ADR-0248). Where nothing says whether the place is a
+  // channel or a thread, the line is the reply, which holds in either, and offers no thread:
+  // that is said once the place is known.
+  const fuller =
+    (where.direct || !where.thread) &&
+    where.unknown !== true &&
+    keptOf(answeredAs(where.id)) === undefined;
   const sending: readonly WakePart[] = where.direct
     ? fuller
       ? [{ says: `To answer there, pipe your words to: console agent say ${place}` }]
@@ -490,8 +495,13 @@ async function placed(
   state: DiscordState | undefined,
   until: AbortSignal,
 ): Promise<DiscordHeard> {
-  if (state === undefined || !discordPlaceUnsure(heard, state)) {
+  if (state === undefined) {
     return heard;
+  }
+  if (!discordPlaceUnsure(heard, state)) {
+    // By what the source knows now: a wake that waited behind the one that asked goes under
+    // the same key, and asks nothing.
+    return discordHeardKnown(heard, state);
   }
   const refused = refusedOf.get(state) ?? new Set<string>();
   refusedOf.set(state, refused);
@@ -504,7 +514,13 @@ async function placed(
     if (answer.channel.id === heard.where.id && answer.channel.server === heard.where.server) {
       discordStateLearns(state, answer.channel);
     }
-  } else if (answer.refused && answer.after === undefined) {
+  } else if (
+    answer.refused &&
+    answer.after === undefined &&
+    // A token Discord refuses says nothing of the place.
+    answer.why !== "unauthorized" &&
+    answer.why !== "not_a_token"
+  ) {
     if (refused.size >= MAX_REFUSED) {
       refused.clear();
     }
@@ -565,7 +581,7 @@ export async function raiseDiscordWake(
           if (answer.ok) {
             // Known from the answer, before the event that says it too.
             if (state !== undefined) {
-              discordStateJoined(state, where.id, host.now?.() ?? Date.now());
+              discordStateJoined(state, where.id, host.now?.() ?? Date.now(), message.at);
             }
           } else {
             host.log(

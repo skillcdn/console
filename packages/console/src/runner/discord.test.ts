@@ -195,7 +195,7 @@ describe("the discord wake source", () => {
 
   it("joins and leaves a thread as the account said, once for each word", async () => {
     const said: WakeListen[] = [place(CHANNEL, THREAD, false, AT - 60_000)];
-    const t = await standing({ listens: () => said });
+    const t = await standing({ listens: () => said }, serverOf({ threads: [threadOf()] }));
     const join = `PUT /channels/${THREAD}/thread-members/@me`;
     const leave = `DELETE /channels/${THREAD}/thread-members/@me`;
     expect(t.asks().filter((one) => one === join)).toHaveLength(1);
@@ -558,6 +558,25 @@ describe("the discord wake source, through what Discord says out of order", () =
       typed({ id: idAt(1000), mentions: [{ id: BOT }], flags: DISCORD_FLAG.silent }),
     );
     expect(t.raised).toHaveLength(2);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("notes nothing where no kind is said of a followed id, and wakes once the membership is said", async () => {
+    // The account follows an id the source knows nothing of: a thread that was archived when
+    // the session began, which a message brings back. The event of the message names no kind.
+    const t = await standing({ listens: () => [place(THREAD, undefined, false, AT - 60_000)] });
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(1000), channel_id: THREAD }));
+    expect(t.raised).toEqual([]);
+    expect([...t.kept.keys()].filter((name) => name.startsWith("fresh:"))).toEqual([]);
+    await t.event("THREAD_UPDATE", threadOf());
+    await t.event("THREAD_MEMBER_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      join_timestamp: "2026-01-15T08:00:00.000000+00:00",
+    });
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+    expect(t.lines(0)[0]).toContain("# A message in a thread you follow");
     t.stop.abort();
     await t.ended;
   });

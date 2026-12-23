@@ -25,6 +25,8 @@ export const DISCORD_SERVERS_HELD_MOST = 50;
 /** How long a message passed over in a thread waits for the news that the bot is a member of it, and how many do: the latest. */
 export const DISCORD_THREAD_WAIT_MS = 5000;
 export const DISCORD_THREAD_HELD_MOST = 20;
+/** How often at the most a line says how many such messages were let go before their wait was over. */
+export const DISCORD_THREAD_SAID_EVERY_MS = 10 * 60_000;
 /** How long an answer still to come is remembered, which is how long Discord gives an app to end one, and how many are: the latest. */
 export const DISCORD_LOADING_MS = 15 * 60_000;
 export const DISCORD_LOADING_MOST = 200;
@@ -81,6 +83,9 @@ export function discordHold(options: {
   let waiting: AbortController | undefined;
   const behind: Held[] = [];
   let passed: (Held & { readonly until: number })[] = [];
+  /** How many messages of threads gave way to later ones before their wait was over, since a line last said so, and when it did. */
+  let gaveWay = 0;
+  let gaveWaySaid: number | undefined;
   /** The answers still to come, each with the moment it is remembered until. */
   const loading = new Map<string, number>();
 
@@ -177,7 +182,20 @@ export function discordHold(options: {
       const at = now();
       passed = passed.filter((one) => one.until > at && one.message.id !== message.id);
       passed.push({ message, channelType, until: at + DISCORD_THREAD_WAIT_MS });
+      if (passed.length <= DISCORD_THREAD_HELD_MOST) {
+        return;
+      }
+      // The earliest give way, in counts and never in words: one of a thread whose membership
+      // is said after this is not taken again, so the log says how many, at an interval.
+      gaveWay += passed.length - DISCORD_THREAD_HELD_MOST;
       passed = passed.slice(-DISCORD_THREAD_HELD_MOST);
+      if (gaveWaySaid === undefined || at - gaveWaySaid >= DISCORD_THREAD_SAID_EVERY_MS) {
+        host.log(
+          `the discord wake source held more than ${DISCORD_THREAD_HELD_MOST} messages of threads at once for the news of a membership, and let go of ${gaveWay} before it came: one of a thread the account follows wakes nobody then`,
+        );
+        gaveWaySaid = at;
+        gaveWay = 0;
+      }
     },
     news(name, data) {
       if (closed && (name === "GUILD_CREATE" || name === "GUILD_DELETE") && isObject(data)) {
