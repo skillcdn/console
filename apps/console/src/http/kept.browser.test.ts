@@ -335,6 +335,59 @@ describe("the discussion of a task", () => {
     ]);
     await page.context().close();
   });
+
+  it("is the one of the task the page is on, where a comment on another is taken after the page went on", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "apart", name: "apart" });
+    const tasks = "/api/v1/projects/apart/tasks";
+    type Made = { readonly id: string; readonly number: number };
+    const whole = (await sent(page, "POST", tasks, { title: "The whole" })) as Made;
+    const part = (await sent(page, "POST", tasks, {
+      title: "A part of it",
+      parentId: whole.id,
+    })) as Made;
+    await sent(page, "POST", `${tasks}/${whole.id}/comments`, { body: "Said of the whole." });
+    await sent(page, "POST", `${tasks}/${part.id}/comments`, { body: "Said of the part." });
+    const address = (task: Made) => `/projects/apart/tasks/${task.number}`;
+    await page.goto(`${console_.origin}${address(whole)}`);
+    const said = (words: string) => page.locator(`.sc-comment >> text=${words}`);
+    await said("Said of the whole.").waitFor();
+
+    // The comment's own answer, and what the console says of the part, wait for the test.
+    const held = async (path: string, method: string) => {
+      let letGo: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        letGo = resolve;
+      });
+      await page.route(`**${path}`, async (route: Route) => {
+        if (route.request().method() === method) {
+          await gate;
+        }
+        await route.continue().catch(() => undefined);
+      });
+      return letGo;
+    };
+    const taken = await held(`${tasks}/${whole.id}/comments`, "POST");
+    const answered = await held(`${tasks}/${part.id}/comments`, "GET");
+    const form = page.locator('form[aria-label="Write a comment"]');
+    await form.locator("textarea").fill("One more of the whole.");
+    await form.locator('button[type="submit"]').click();
+    await page
+      .locator(`.sc-main a[href="${address(part)}"]`)
+      .first()
+      .click();
+    await page.waitForURL((url) => url.pathname === address(part));
+    await page.waitForSelector(".sc-main >> text=A part of it");
+
+    const reply = page.waitForResponse((answer) => answer.request().method() === "POST");
+    taken();
+    await reply;
+    await page.waitForTimeout(300);
+    answered();
+    await said("Said of the part.").waitFor();
+    expect(await said("of the whole.").count()).toBe(0);
+    await page.context().close();
+  });
 });
 
 describe("a window whose session ended somewhere else", () => {

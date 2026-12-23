@@ -1168,6 +1168,7 @@ function TaskPage(props: {
   // been read together. The project's runs and its record of decisions are never read for it.
   const [thread, setThread] = useState<
     | {
+        readonly task: string;
         readonly comments: readonly RestComment[];
         readonly runs: readonly RestRun[];
         readonly decisions: readonly RestDecision[];
@@ -1183,6 +1184,9 @@ function TaskPage(props: {
       navigation.replace(taskHref(key, number, route.form));
     }
   }, [route.id, route.form, number, key, navigation]);
+  /** The task the page is on, for what is asked once an earlier one's change was taken. */
+  const onTask = useRef(taskId);
+  onTask.current = taskId;
   /** How many times the discussion was asked for: the answer to the last asking alone is shown, whichever comes in last. */
   const threadAsked = useRef(0);
   /**
@@ -1190,9 +1194,14 @@ function TaskPage(props: {
    * a word taken into it, a decision raised, answered or addressed, a run given up. That is
    * another request: where it fails, the discussion is said not to have been read, and what was
    * sent stands taken all the same, so that its form is emptied and nothing is sent twice.
+   * A task the page has gone on from is not asked of: it is read as it is come to again, and
+   * its answer would stand in the way of the one the page is on.
    */
   const readThread = useCallback(
     async (of: string, signal?: AbortSignal): Promise<void> => {
+      if (of !== onTask.current) {
+        return;
+      }
       threadAsked.current += 1;
       const turn = threadAsked.current;
       const last = () => turn === threadAsked.current && signal?.aborted !== true;
@@ -1203,7 +1212,7 @@ function TaskPage(props: {
           taskDecisions(of, signal),
         ]);
         if (last()) {
-          setThread({ comments, runs, decisions });
+          setThread({ task: of, comments, runs, decisions });
           settle("comments", undefined);
         }
       } catch {
@@ -1300,6 +1309,7 @@ function TaskPage(props: {
     );
   }
   const here = taskHref(key, task.number);
+  const said = thread?.task === task.id ? thread : undefined;
   return (
     <>
       <TaskPartsUnread
@@ -1318,9 +1328,9 @@ function TaskPage(props: {
         parent={parent}
         findTasks={data.actions.findTasks}
         findGoals={data.actions.findGoals}
-        decisions={thread?.decisions ?? []}
-        runs={thread?.runs ?? []}
-        comments={thread?.comments}
+        decisions={said?.decisions ?? []}
+        runs={said?.runs ?? []}
+        comments={said?.comments}
         history={history?.task === task.id ? history.items : undefined}
         earlierHistory={history?.task === task.id ? history.earlier : undefined}
         onEarlierHistory={
