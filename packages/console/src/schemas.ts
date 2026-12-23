@@ -3402,6 +3402,8 @@ export const restChangesSchema = z.object({
   all: z.optional(z.boolean()),
   /** On the first message: the names this reader is never told, who sees a part of what they stand for: read now and then in place of it. */
   untold: z.optional(z.array(z.string())),
+  /** On the first message: the console's version, which is another than `me` said where it was updated under an open page. */
+  version: z.optional(z.string()),
 });
 export type RestChanges = z.infer<typeof restChangesSchema>;
 

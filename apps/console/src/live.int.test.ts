@@ -153,6 +153,7 @@ async function open(headers: Record<string, string>, away?: number, harness = h)
   expect(response.headers.get("x-accel-buffering")).toBe("no");
   const window = windowOf(response);
   await expect.poll(() => window.told[0]?.event).toBe("hello");
+  expect(window.told[0]?.data.version).toMatch(/^\d+\.\d+\.\d+/);
   return window;
 }
 
@@ -202,7 +203,7 @@ describe("the names of what changed", () => {
     // Half an hour later, a window that was away for a minute and one that was for an hour.
     ahead += 30 * 60_000;
     const short = await open({ cookie: bob }, 60);
-    expect(short.told[0]?.data).toEqual({ names: [], untold: [] });
+    expect(short.told[0]?.data).toMatchObject({ names: [], untold: [] });
     const long = await open({ cookie: bob }, 3_600);
     expect(long.told[0]?.data.names).toEqual(
       expect.arrayContaining(["people", "project:web", "projects"]),

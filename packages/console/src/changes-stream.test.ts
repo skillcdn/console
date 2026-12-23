@@ -35,10 +35,12 @@ function followed(random = 0.5) {
   }
   const names: { readonly names: readonly string[]; readonly all: boolean }[] = [];
   const live: (readonly string[] | false)[] = [];
+  const versions: string[] = [];
   const stop = followChanges({
     url: (away) => (away === undefined ? "changes" : `changes?away=${away}`),
     onNames: (told, all) => names.push({ names: told, all }),
     onLive: (hears, untold) => live.push(hears && untold),
+    onVersion: (version) => versions.push(version),
     EventSource: Source,
     view: stage.view,
     now: stage.now,
@@ -50,6 +52,7 @@ function followed(random = 0.5) {
     opened,
     names,
     live,
+    versions,
     stop,
     last: () => {
       const source = opened.at(-1);
@@ -63,13 +66,14 @@ function followed(random = 0.5) {
 
 describe("the stream of names a window holds (ADR-0316)", () => {
   it("is live from its greeting on, and hands over what is named", () => {
-    const { last, live, names, opened } = followed();
+    const { last, live, names, opened, versions } = followed();
     expect(opened.map((source) => source.url)).toEqual(["changes"]);
     // Open is not enough: a proxy may hold back whatever is said.
     last().onopen?.();
     expect(live).toEqual([]);
-    last().says("hello", { names: ["project:web"], untold: ["people"] });
+    last().says("hello", { names: ["project:web"], untold: ["people"], version: "0.8.1" });
     expect(live).toEqual([["people"]]);
+    expect(versions).toEqual(["0.8.1"]);
     last().says("changed", { names: ["me"] });
     last().says("changed", "not what a console says");
     expect(names).toEqual([

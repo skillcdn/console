@@ -381,6 +381,11 @@ export interface ConsoleData {
    * be copied; whatever is sent is refused. `actions.signInAgain` leaves for the sign-in.
    */
   readonly sessionEnded?: boolean | undefined;
+  /**
+   * The console's version as it was said last, each time the window's stream was opened: another
+   * than `me.console.version` where the console was updated under the open page.
+   */
+  readonly consoleVersion?: string | undefined;
   /** The projects the person may see, by name. */
   readonly projects: readonly RestProject[];
   /** Everyone of the workspace, those in first, the deactivated last (ADR-0022). */
@@ -687,6 +692,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   const [projectError, setProjectError] = useState<string | undefined>(undefined);
   const [projectFailure, setProjectFailure] = useState<unknown>(undefined);
   const [live, setLive] = useState(false);
+  const [consoleVersion, setConsoleVersion] = useState<string | undefined>(undefined);
   const [tasks, setTasks] = useState<readonly RestTask[]>([]);
   const [decisions, setDecisions] = useState<readonly RestDecision[]>([]);
   const [goals, setGoals] = useState<readonly RestGoal[]>([]);
@@ -845,6 +851,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     return followChanges({
       url: (away) => client.changesUrl(away),
       onNames: (names, all) => keeper.told(names, all),
+      onVersion: setConsoleVersion,
       onLive: (hears, untold) => {
         keeper.live(hears, untold);
         hearing.current = hears && !untold.includes("people");
@@ -1352,6 +1359,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     failure,
     loaded,
     sessionEnded: ended !== undefined,
+    consoleVersion,
     projects,
     people,
     listed,

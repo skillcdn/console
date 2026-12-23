@@ -29,6 +29,8 @@ export interface FollowChangesOptions {
   readonly onNames: (names: readonly string[], all: boolean) => void;
   /** Whether the window hears the names, said each time that changes, and which of them it is never told. */
   readonly onLive: (live: boolean, untold: readonly string[]) => void;
+  /** The console's version, said with each greeting: another than before where the console was updated meanwhile. */
+  readonly onVersion?: ((version: string) => void) | undefined;
   /** What opens a stream: the browser's `EventSource` where left out, and no stream where there is none. */
   readonly EventSource?: (new (url: string) => StreamSource) | undefined;
   readonly view?: PageView | undefined;
@@ -133,7 +135,10 @@ export function followChanges(options: FollowChangesOptions): () => void {
         }
       });
     };
-    on("hello", ({ names, all, untold }) => {
+    on("hello", ({ names, all, untold, version }) => {
+      if (version !== undefined) {
+        options.onVersion?.(version);
+      }
       wait = STREAM_RETRY_MS;
       live = true;
       options.onLive(true, untold ?? []);

@@ -410,6 +410,8 @@ export interface RestDependencies {
   /** Agents connecting with a code (ADR-0011); left out where nobody signs in. */
   readonly connections: Connections | undefined;
   readonly feed: LiveFeed;
+  /** The console's version, for an open page to see that it was updated. */
+  readonly version: string;
   /** How much of the board a workspace, a project, a task or a person holds at once. */
   readonly quotas: Quotas;
   /** The pictures from elsewhere the pages show, fetched by the console and kept a while (ADR-0048). */
@@ -637,6 +639,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     sessions,
     connections,
     feed,
+    version,
     quotas,
     pictures,
     blobs,
@@ -2439,7 +2442,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       async (stream) => {
         stream.onAbort(() => opened.end());
         for await (const message of opened.messages()) {
-          await stream.writeSSE({ event: message.event, data: JSON.stringify(message.data) });
+          const data = message.event === "hello" ? { ...message.data, version } : message.data;
+          await stream.writeSSE({ event: message.event, data: JSON.stringify(data) });
         }
       },
       async (error) => {

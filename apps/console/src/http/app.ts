@@ -158,6 +158,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     console: { version: version.version, clientRange: version.clientRange },
   });
   registerRest(app, {
+    version: version.version,
     database,
     workspace,
     access,
