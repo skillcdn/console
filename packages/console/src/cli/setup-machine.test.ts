@@ -1,6 +1,10 @@
-import { posix, win32 } from "node:path";
-import { describe, expect, it } from "vitest";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, posix, win32 } from "node:path";
+import process from "node:process";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  createSetupMachine,
   type NamedLook,
   namedByPath,
   openInBrowser,
@@ -228,5 +232,59 @@ describe("namedByPath", () => {
         ),
       ),
     ).toBe(plain);
+  });
+});
+
+describe("createSetupMachine", () => {
+  const machine = createSetupMachine({}, undefined);
+  let dir: string;
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "console-setup-machine-"));
+  });
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("writes a file whole in the mode said, its folders made on the way, one that stood there in another too", async () => {
+    const path = machine.path(dir, "desks", "mira", "token");
+    expect(await machine.exists(path)).toBe(false);
+    expect(await machine.read(path)).toBeUndefined();
+    expect(await machine.holds(join(dir, "desks"))).toBe(false);
+    await machine.write(path, "the first, and longer", 0o644);
+    await machine.write(path, "the second", 0o600);
+    expect(await machine.exists(path)).toBe(true);
+    expect(await machine.read(path)).toBe("the second");
+    expect(await machine.holds(join(dir, "desks"))).toBe(true);
+    // Windows has no such mode.
+    if (process.platform !== "win32") {
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+    }
+    await mkdir(join(dir, "empty"));
+    expect(await machine.holds(join(dir, "empty"))).toBe(false);
+  });
+
+  it("runs a program through no shell, with what is added to its environment, and keeps the end of what it says", async () => {
+    const says =
+      "process.stdout.write('x'.repeat(40000) + process.env.CONSOLE_ADDED + process.argv[1])";
+    const ran = await machine.run(process.execPath, ["-e", says, " $(echo no) & echo no"], {
+      env: { CONSOLE_ADDED: "added" },
+    });
+    expect(ran).toMatchObject({ code: 0, err: "" });
+    expect(ran.out).toMatch(/xadded \$\(echo no\) & echo no$/);
+    expect(ran.out).toHaveLength(16 * 1024);
+    const failed = "process.stderr.write('no such thing'); process.exitCode = 3";
+    expect(await machine.run(process.execPath, ["-e", failed])).toEqual({
+      code: 3,
+      out: "",
+      err: "no such thing",
+    });
+  });
+
+  it("answers for a program that is not there as for one that did not run", async () => {
+    expect(await machine.run("console-has-no-such-program", [])).toEqual({
+      code: null,
+      out: "",
+      err: expect.stringContaining("ENOENT"),
+    });
   });
 });

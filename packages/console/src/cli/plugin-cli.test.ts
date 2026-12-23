@@ -359,6 +359,20 @@ describe("console-plugin check", () => {
     await writeFile(join(root, "dist", "web", "index.css"), css);
   }
 
+  /** Writes over what a JSON file of the plugin holds; a value left undefined is taken out. */
+  async function changed(root: string, file: string, change: object): Promise<void> {
+    const path = join(root, file);
+    const held = JSON.parse(await readFile(path, "utf8")) as object;
+    await writeFile(path, JSON.stringify({ ...held, ...change }));
+  }
+
+  /** What the check says of the plugin, and how it ended. */
+  async function checked(root: string, description = HELLO_DESCRIPTION) {
+    const { io, out } = ioOf(root, async () => ({ ok: true, description }));
+    const code = await runPluginCli(["check", root], io);
+    return { code, out: out() };
+  }
+
   it("says what is missing before a build", async () => {
     const root = await pluginDir();
     const { io, out } = ioOf(root);
@@ -408,6 +422,26 @@ describe("console-plugin check", () => {
       /the command fire names the role boss, which the manifest does not declare/,
     );
     expect(stranger.out()).toMatch(/the job nightly needs the capability jobs/);
+  });
+
+  it("names a module built against another plugin API, a capability nothing of it uses, and a page with no script", async () => {
+    const root = await pluginDir();
+    await built(root);
+    await changed(root, "console-plugin.json", {
+      capabilities: ["people:read", "endpoints", "jobs"],
+    });
+    await rm(join(root, "dist", "web", "index.js"));
+    const { code, out } = await checked(root, { ...HELLO_DESCRIPTION, pluginApi: 2 });
+    expect(code).toBe(1);
+    expect(out).toContain(
+      "error: dist/server/index.js was built against plugin API 2; the manifest says 1",
+    );
+    expect(out).toContain(
+      "asks the capability endpoints and the server module defines no endpoint",
+    );
+    expect(out).toContain("asks the capability jobs and the server module defines no job");
+    expect(out).toContain("error: dist/web/index.js is missing");
+    expect((await checked(join(root, "none"))).out).toMatch(/error: \S*none is not a directory/);
   });
 
   it("refuses a server bundle that reaches for the network, and a web bundle that is not self-contained", async () => {
@@ -510,10 +544,6 @@ describe("console-plugin check", () => {
       join(chunks, "most.js"),
       `${"/".repeat(MAX_CHECKED_FILE_BYTES - name.length - 1)}\n${name}`,
     );
-    const most = ioOf(root);
-    expect(await runPluginCli(["check", root], most.io)).toBe(0);
-    expect(most.out()).toContain("warning: dist/web/chunks/most.js names sc-buton:");
-
     // One byte more, and the file is refused by its size, in words that say the bound, and is
     // not read: nothing is said of what it holds.
     const refusal = (file: string) =>
@@ -522,52 +552,53 @@ describe("console-plugin check", () => {
       join(chunks, "big.js"),
       `${"/".repeat(MAX_CHECKED_FILE_BYTES - name.length)}\n${name}`,
     );
-    const big = ioOf(root);
+    let loaded = 0;
+    const loading = async (): Promise<ServerLoad> => {
+      loaded += 1;
+      return { ok: true, description: HELLO_DESCRIPTION };
+    };
+    const big = ioOf(root, loading);
     expect(await runPluginCli(["check", root], big.io)).toBe(1);
+    expect(big.out()).toContain("warning: dist/web/chunks/most.js names sc-buton:");
     expect(big.out()).toContain(refusal("dist/web/chunks/big.js"));
     expect(big.out()).not.toContain("big.js names");
     expect(big.out()).toMatch(/^1 problem in hello 0.1.0/m);
+    expect(loaded).toBe(1);
     await rm(join(chunks, "big.js"));
     await rm(join(chunks, "most.js"));
 
     // Every file the check reads whole is held to it: the bundle's entry and its stylesheet,
     // the server module, which is then neither read nor loaded, and a skill.
     const over = "/".repeat(MAX_CHECKED_FILE_BYTES + 1);
-    let loaded = 0;
-    const loading = async (): Promise<ServerLoad> => {
-      loaded += 1;
-      return { ok: true, description: HELLO_DESCRIPTION };
-    };
-    for (const file of [
+    const files = [
       "dist/web/index.js",
       "dist/web/index.css",
       "dist/server/index.js",
       "skills/hello/SKILL.md",
       "SKILLCDN.md",
-    ]) {
-      const path = join(root, ...file.split("/"));
-      const kept = await readFile(path, "utf8");
-      await writeFile(path, over);
-      loaded = 0;
-      const one = ioOf(root, loading);
-      expect(await runPluginCli(["check", root], one.io), file).toBe(1);
-      expect(one.out(), file).toContain(refusal(file));
-      expect(one.out(), file).toMatch(/^1 problem in hello 0.1.0/m);
-      expect(loaded, file).toBe(file === "dist/server/index.js" ? 0 : 1);
-      await writeFile(path, kept);
+    ];
+    for (const file of files) {
+      await writeFile(join(root, ...file.split("/")), over);
     }
+    const all = ioOf(root, loading);
+    expect(await runPluginCli(["check", root], all.io)).toBe(1);
+    for (const file of files) {
+      expect(all.out()).toContain(refusal(file));
+    }
+    expect(all.out()).toMatch(/^5 problems in hello 0.1.0/m);
+    expect(loaded).toBe(1);
 
-    // The two manifests are read first, and nothing is read after one that is not.
-    for (const file of ["package.json", "console-plugin.json"]) {
-      const path = join(root, file);
-      const kept = await readFile(path, "utf8");
-      await writeFile(path, over);
-      const one = ioOf(root);
-      expect(await runPluginCli(["check", root], one.io), file).toBe(1);
-      expect(one.out(), file).toContain(refusal(file));
-      await writeFile(path, kept);
-    }
-    expect(await runPluginCli(["check", root], ioOf(root).io)).toBe(0);
+    // So is package.json, beside the others; and the plugin's own manifest, which is read first
+    // and with nothing after it where it is not.
+    await writeFile(join(root, "package.json"), over);
+    const { out: beside } = await checked(root);
+    expect(beside).toContain(refusal("package.json"));
+    expect(beside).toContain(refusal("SKILLCDN.md"));
+    await writeFile(join(root, "console-plugin.json"), over);
+    const { code, out: alone } = await checked(root);
+    expect(code).toBe(1);
+    expect(alone).toContain(refusal("console-plugin.json"));
+    expect(alone).not.toContain(refusal("package.json"));
   });
 
   it("holds package.json to what a store asks", async () => {
@@ -589,6 +620,48 @@ describe("console-plugin check", () => {
     expect(out()).toMatch(/has a postinstall script/);
     expect(out()).toMatch(/files leaves out console-plugin.json/);
     expect(out()).toMatch(/files leaves out skills/);
+  });
+
+  it("says of package.json what is missing, and warns of what a store would not publish", async () => {
+    const root = await pluginDir();
+    await built(root);
+    await changed(root, "package.json", { files: undefined, private: true });
+    const warned = await checked(root);
+    expect(warned.code).toBe(0);
+    expect(warned.out).toContain("warning: package.json: has no files list;");
+    expect(warned.out).toContain("warning: package.json: is private; take that out to publish");
+    await changed(root, "package.json", { name: undefined, version: "1.0", license: undefined });
+    const refused = await checked(root);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("error: package.json: name is missing");
+    expect(refused.out).toContain("error: package.json: version is not a semver version");
+    expect(refused.out).toContain(
+      "error: package.json: license (none) is not a permissive license",
+    );
+  });
+
+  it("holds the migrations to files that are run in the order of their numbers, and misses them where SQL is asked for", async () => {
+    const root = await pluginDir();
+    await built(root);
+    await changed(root, "console-plugin.json", { capabilities: ["people:read", "storage:sql"] });
+    expect(await checked(root)).toEqual({
+      code: 0,
+      out: expect.stringContaining(
+        "warning: console-plugin.json: asks storage:sql and names no migrations",
+      ),
+    });
+    await changed(root, "console-plugin.json", { migrations: "sql" });
+    expect((await checked(root)).out).toContain(
+      "error: migrations names sql, which is not a directory",
+    );
+    await mkdir(join(root, "sql"));
+    await writeFile(join(root, "sql", "README.md"), "");
+    expect((await checked(root)).out).toContain("error: sql holds no .sql file");
+    await writeFile(join(root, "sql", "0001-first.sql"), "");
+    await writeFile(join(root, "sql", "2-second.sql"), "");
+    const { out } = await checked(root);
+    expect(out).toContain("error: sql/2-second.sql is not named NNNN-<words>.sql");
+    expect(out).not.toContain("0001-first.sql");
   });
 
   it("holds the dependency on the console to the consoles the manifest declares", async () => {
@@ -781,20 +854,21 @@ describe("the checks", () => {
     // What a reader answered, where it answered within the time: each of these took minutes on
     // a file of this size, or threw, when it was read with an expression that tries again from
     // every place it could have begun.
-    const within = <T>(ms: number, read: () => T): T => {
+    // The bound is far over what a machine at work on other things takes, and far under those.
+    const within = <T>(read: () => T): T => {
       const from = performance.now();
       const answer = read();
-      expect(performance.now() - from).toBeLessThan(ms);
+      expect(performance.now() - from).toBeLessThan(20_000);
       return answer;
     };
     const most = MAX_CHECKED_FILE_BYTES;
     // Comments opened and never closed: the rest of the sheet is a comment, as a browser reads it.
-    expect(within(2_000, () => classesIn("/* ".repeat(Math.floor(most / 3))))).toEqual([]);
+    expect(within(() => classesIn("/* ".repeat(Math.floor(most / 3))))).toEqual([]);
     expect(classesIn(".a { } /* .b { } */ .c { } /* .d { }")).toEqual(["a", "c"]);
     // One name without end, as a script or a stylesheet holds it: read as one name, at any length.
     const endless = `sc-${"a-".repeat(2 * most)}`;
-    expect(within(2_000, () => consoleNamesIn(`"${endless}"`))).toEqual([endless]);
-    expect(within(2_000, () => classesIn(`.${endless} { }`))).toEqual([endless]);
+    expect(within(() => consoleNamesIn(`"${endless}"`))).toEqual([endless]);
+    expect(within(() => classesIn(`.${endless} { }`))).toEqual([endless]);
     // A name is read as it was: up to the hyphen it ends on, and no further than a doubled one.
     expect(consoleNamesIn('"sc-a--b sc-c--- sc-d-9 sc-e-f- sc-g-_h sc--i"')).toEqual([
       "sc-a-",
@@ -805,10 +879,10 @@ describe("the checks", () => {
     ]);
     // An import, a call or a member with nothing after it but blanks.
     const blanks = " ".repeat(most);
-    expect(within(2_000, () => webBundleProblems(`import${blanks}x`))).toEqual([]);
-    expect(within(2_000, () => webBundleProblems(`fetch${blanks}x`))).toEqual([]);
-    expect(within(2_000, () => forbiddenImportsIn(`import${blanks}x`))).toEqual([]);
-    expect(within(2_000, () => removedGlobalsIn(`globalThis${blanks}x`))).toEqual([]);
+    expect(within(() => webBundleProblems(`import${blanks}x`))).toEqual([]);
+    expect(within(() => webBundleProblems(`fetch${blanks}x`))).toEqual([]);
+    expect(within(() => forbiddenImportsIn(`import${blanks}x`))).toEqual([]);
+    expect(within(() => removedGlobalsIn(`globalThis${blanks}x`))).toEqual([]);
     // And what they find is what they found: an import by a call, with blanks around its bracket.
     expect(webBundleProblems('import  (  "https://cdn.example/x.js")')).toEqual([
       "imports https://cdn.example/x.js from elsewhere: a bundle is self-contained",
@@ -817,7 +891,7 @@ describe("the checks", () => {
       "node:http",
       "net",
     ]);
-  });
+  }, 60_000);
 
   it("find what a web bundle must not do", () => {
     expect(

@@ -64,6 +64,16 @@ describe("the console command", () => {
     );
     expect(empty.kept()).toBeUndefined();
 
+    // Nothing typed, or a pipe with nothing in it, is no token: the console is not asked.
+    const asked = calls.length;
+    await refuses("login --url https://console.test --token-stdin", "No token was given.", {
+      exit: EXIT.failed,
+      store: empty.store,
+      readStdin: async () => " \n",
+    });
+    expect(empty.kept()).toBeUndefined();
+    expect(calls).toHaveLength(asked);
+
     await refuses("login --url https://console.test/board", "Not an origin", {
       store: memoryStore().store,
     });
@@ -892,6 +902,14 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       { url: OTHER, account: "alice", token: "cns_t_second", agent: "Codex", since: WHEN },
     ],
   };
+  /** Two accounts at one console. */
+  const two: Credentials = {
+    default: ORIGIN,
+    logins: [
+      { url: ORIGIN, account: "alice", token: "cns_t_alice", agent: undefined, since: undefined },
+      { url: ORIGIN, account: "bob", token: "cns_t_bob", agent: undefined, since: undefined },
+    ],
+  };
   const tasks = {
     [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: pageOf(TASK),
   };
@@ -952,13 +970,6 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
 
   it("tells two accounts at one console apart by --account or by the directory, and asks when nothing says which", async () => {
     const { fetch, first } = twoConsoles(tasks);
-    const two: Credentials = {
-      default: ORIGIN,
-      logins: [
-        { url: ORIGIN, account: "alice", token: "cns_t_alice", agent: undefined, since: undefined },
-        { url: ORIGIN, account: "bob", token: "cns_t_bob", agent: undefined, since: undefined },
-      ],
-    };
     const unsaid = await cliAt(fetch, "tasks", {
       store: memoryStore(two).store,
       directory: memoryDirectory({ project: "web" }).store,
@@ -1033,6 +1044,47 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
     expect(second).toHaveLength(1);
   });
 
+  it("signs out of the one account named where several are signed in at a console, and of none unasked", async () => {
+    const { calls, cli, refuses } = fakeConsole({ "DELETE /api/v1/me/token": { status: 204 } });
+    const memory = memoryStore(two);
+    await refuses(
+      "logout",
+      `Several accounts are signed in at ${ORIGIN} (alice, bob); say which: console logout --url ${ORIGIN} --account <login>`,
+      { exit: EXIT.failed, store: memory.store },
+    );
+    expect(memory.kept()).toEqual(two);
+    expect(calls).toEqual([]);
+    const out = await cli("logout --account bob", { store: memory.store });
+    expect(out.out()).toContain(`Signed out of ${ORIGIN} as bob`);
+    expect(calls.map((call) => new Headers(call.init?.headers).get("authorization"))).toEqual([
+      "Bearer cns_t_bob",
+    ]);
+    expect(memory.kept()).toEqual({ default: ORIGIN, logins: [two.logins[0]] });
+  });
+
+  it.each([
+    "console.test",
+    "/console",
+    "https://console.test/board",
+    "http://console.test",
+    "ftp://console.test",
+  ])(
+    "asks nothing of a console a directory's file names as %s, which is no origin",
+    async (url) => {
+      const { calls, refuses } = fakeConsole({});
+      await refuses(
+        "tasks",
+        `.skillcdn-console.json names a console that is not an origin: ${url}`,
+        {
+          exit: EXIT.failed,
+          store: memoryStore(one(ORIGIN, "cns_t_kept")).store,
+          directory: memoryDirectory({ project: "web", url }).store,
+        },
+      );
+      expect(calls).toEqual([]);
+    },
+  );
+
   it("binds a directory to the console and the account it used, and never to a token", async () => {
     const { fetch } = twoConsoles({ [`GET ${IN}`]: { body: PROJECT } });
     const directory = memoryDirectory();
@@ -1056,13 +1108,6 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       `Working in The web app (web) at ${ORIGIN} from this directory on`,
     );
     // Two accounts at a console: the one asked for is named, and only when it is asked for.
-    const two: Credentials = {
-      default: ORIGIN,
-      logins: [
-        { url: ORIGIN, account: "alice", token: "cns_t_alice", agent: undefined, since: undefined },
-        { url: ORIGIN, account: "bob", token: "cns_t_bob", agent: undefined, since: undefined },
-      ],
-    };
     const named = memoryDirectory();
     const asBob = await cliAt(fetch, "use web --account bob", {
       store: memoryStore(two).store,

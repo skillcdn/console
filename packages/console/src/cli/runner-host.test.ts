@@ -120,8 +120,53 @@ describe("the runner's host", () => {
         "runner-kept-slack.json",
         "runner-state.json",
       ]);
-      // Nothing outside the desk, as with every file of the runner's.
-      await expect(host.replacePrivate("../outside.json", "{}")).rejects.toThrow("under its desk");
+    } finally {
+      await rm(desk, { recursive: true, force: true });
+    }
+  });
+
+  it("reads, writes and removes nothing outside the desk, by a way up from it or a path of the machine's", async () => {
+    const root = await mkdtemp(join(tmpdir(), "console-runner-host-"));
+    try {
+      const desk = join(root, "desk");
+      const outside = join(root, "outside.json");
+      await mkdir(desk);
+      await writeFile(outside, "theirs");
+      const host = createRunnerHost(desk, {});
+      for (const path of ["../outside.json", "work/../../outside.json", outside, "."]) {
+        for (const tried of [
+          host.readText(path),
+          host.writePrivate(path, "mine"),
+          host.replacePrivate(path, "mine"),
+          host.remove(path),
+        ]) {
+          await expect(tried, path).rejects.toThrow("under its desk");
+        }
+      }
+      expect(await readFile(outside, "utf8")).toBe("theirs");
+      expect((await readdir(root)).sort()).toEqual(["desk", "outside.json"]);
+      expect(await readdir(desk)).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a file for its owner alone, one that stood there open to others too, until it is removed", async () => {
+    const desk = await mkdtemp(join(tmpdir(), "console-runner-host-"));
+    try {
+      const host = createRunnerHost(desk, {});
+      expect(await host.readText("work/note.md")).toBeUndefined();
+      await mkdir(join(desk, "work"));
+      await writeFile(join(desk, "work/note.md"), "before", { mode: 0o644 });
+      await host.writePrivate("work/note.md", "after");
+      expect(await host.readText("work/note.md")).toBe("after");
+      if (process.platform !== "win32") {
+        expect((await stat(join(desk, "work/note.md"))).mode & 0o777).toBe(0o600);
+      }
+      await host.remove("work/note.md");
+      expect(await readdir(join(desk, "work"))).toEqual([]);
+      // What is gone already is no failure.
+      await host.remove("work/note.md");
     } finally {
       await rm(desk, { recursive: true, force: true });
     }

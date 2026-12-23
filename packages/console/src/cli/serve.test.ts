@@ -167,6 +167,17 @@ describe("console serve", () => {
     expect(await stream.text()).toBe("event: hello\n\ndata: 1\n\n");
   });
 
+  it("says that the console could not be reached, and nothing of where it is or what was sent", async () => {
+    const handler = handlerWith(async () => {
+      throw new Error(`connect ECONNREFUSED ${UPSTREAM} with ${TOKEN}`);
+    });
+    const answer = await handler(new Request(`${AT}/api/v1/me`, { headers: fromPage }));
+    expect(answer.status).toBe(502);
+    expect(await answer.json()).toEqual({
+      error: { code: "network", message: "The console could not be reached." },
+    });
+  });
+
   it("refuses another site's page, and another name for this machine", async () => {
     const { fetch, calls } = fakeConsole();
     const handler = handlerWith(fetch);
@@ -335,24 +346,30 @@ describe("console serve", () => {
       expect(head.status).toBe(200);
       expect(await head.text()).toBe("");
       // A name made to resolve here, as a browser would send it: refused on the wire too.
-      const elsewhere = await new Promise<number>((resolve, reject) => {
-        const url = new URL(`${listening.url}api/v1/me`);
-        const sent = request(
-          {
-            host: url.hostname,
-            port: url.port,
-            path: url.pathname,
-            headers: { host: "evil.example" },
-          },
-          (res) => {
-            res.resume();
-            resolve(res.statusCode ?? 0);
-          },
-        );
-        sent.on("error", reject);
-        sent.end();
+      const answerTo = (host: string) =>
+        new Promise<{ status: number; text: string }>((resolve, reject) => {
+          const url = new URL(`${listening.url}api/v1/me`);
+          const sent = request(
+            { host: url.hostname, port: url.port, path: url.pathname, headers: { host } },
+            (res) => {
+              let text = "";
+              res.setEncoding("utf8");
+              res.on("data", (chunk: string) => {
+                text += chunk;
+              });
+              res.on("end", () => resolve({ status: res.statusCode ?? 0, text }));
+            },
+          );
+          sent.on("error", reject);
+          sent.end();
+        });
+      expect(await answerTo("evil.example")).toMatchObject({ status: 421 });
+      // A name that is none makes no request at all: it is said, and the next one is answered.
+      expect(await answerTo("not a host")).toEqual({
+        status: 400,
+        text: "The request was not understood.\n",
       });
-      expect(elsewhere).toBe(421);
+      expect(await answerTo(new URL(listening.url).host)).toMatchObject({ status: 200 });
     } finally {
       await listening.close();
     }
@@ -394,6 +411,7 @@ describe("a desk's records, served beside the build (ADR-0117)", () => {
     );
     writeFileSync(join(files, "page.html"), "<script>alert(1)</script>");
     writeFileSync(join(files, "notes.txt"), "plain");
+    writeFileSync(join(files, "it's (v2).txt"), "plain");
     writeFileSync(join(files, "empty.json"), "");
     writeFileSync(join(files, "big.mov"), POINTER);
     // What is beside the records is not the records': a file of the desk, and a way to it.
@@ -486,6 +504,12 @@ describe("a desk's records, served beside the build (ADR-0117)", () => {
       expect(answer.headers.get("x-content-type-options"), name).toBe("nosniff");
       await answer.arrayBuffer();
     }
+    // What a header reads as its own in a name is spelled out.
+    const spelled = await get("/records/ad-creatives/files/it's%20(v2).txt");
+    expect(spelled.headers.get("content-disposition")).toBe(
+      "attachment; filename*=UTF-8''it%27s%20%28v2%29.txt",
+    );
+    await spelled.arrayBuffer();
     const readme = await get("/records/README.md");
     expect(readme.headers.get("content-disposition")).toBe(
       "attachment; filename*=UTF-8''README.md",
