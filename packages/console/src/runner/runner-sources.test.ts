@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
@@ -467,6 +468,32 @@ describe.concurrent("the runner", () => {
       "the wake source chat ended (chat.refused); started again",
     ]);
     expect(log.join("\n")).not.toContain("hunter2");
+  });
+
+  it("leaves nothing on a signal for a wait of a wake source's that ended by itself", async ({
+    setup,
+  }) => {
+    const left: number[] = [];
+    const source: WakeSource = {
+      name: "chat",
+      async run(host, signal) {
+        // A source that listens for weeks waits on one signal every few seconds: a wait that
+        // is over holds on to nothing of it.
+        const own = new AbortController();
+        await Promise.all(Array.from({ length: 1000 }, () => host.wait(1, own.signal)));
+        left.push(getEventListeners(own.signal, "abort").length);
+        // One that the signal ends is over all the same, and one asked for after is at once.
+        const ended = host.wait(60_000, own.signal);
+        own.abort();
+        await ended;
+        await host.wait(60_000, own.signal);
+        left.push(getEventListeners(own.signal, "abort").length);
+        await host.wait(60_000, signal);
+      },
+    };
+    setup({ sources: [source] });
+    await until("the source's waits to be over", () => left.length === 2);
+    expect(left).toEqual([0, 0]);
   });
 
   it("says with its heartbeat how each wake source stands, and why where one does not listen (ADR-0144)", async ({

@@ -5005,22 +5005,23 @@ export function createRunner(options: RunnerOptions): Runner {
           kept: options.jobs.kept,
         });
 
-  /** Waits so long, or until the runner stops. */
+  /**
+   * Waits so long, or until the runner stops. A wait that is over leaves nothing on the signal:
+   * a wake source waits on the one signal every few seconds for as long as it listens.
+   */
   const pause = (ms: number, signal: AbortSignal = abort.signal): Promise<void> =>
     new Promise<void>((resolve) => {
       if (signal.aborted) {
         resolve();
         return;
       }
-      const timer = setTimeout(resolve, ms);
-      signal.addEventListener(
-        "abort",
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        { once: true },
-      );
+      const over = (): void => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", over);
+        resolve();
+      };
+      const timer = setTimeout(over, ms);
+      signal.addEventListener("abort", over, { once: true });
     });
 
   /**
