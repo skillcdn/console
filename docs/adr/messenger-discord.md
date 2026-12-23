@@ -1,0 +1,23 @@
+# Decisions: an agent account at Discord
+
+Discord as a messenger: one application's bot for an agent account and its connection, what wakes it there, how it answers, and the status and the typing it shows.
+What holds at every messenger, what wakes an account and what a wake carries, whose account wrote, where the account listens, how it answers and the status a runner decides, is in [messenger.md](messenger.md).
+How these pages are kept is in [README.md](README.md).
+
+## ADR-0322: An agent account is at Discord as the bot of an app of its own, heard over the gateway
+
+An agent account is at Discord as the bot of one app made for it, whose token the account keeps in its own store as it keeps its other secrets.
+The `discord` wake source hears what the bot may see over the bot's one connection to Discord's gateway, goes on with a session wherever Discord lets it, and connects no more where Discord refuses the bot for good, which the account's page then says.
+Every call of the bot goes through one module that keeps to the limits Discord names, and nothing of a session is kept on disk.
+Why: Discord hands a program the token of a bot and of no member, and tells of a message over the gateway alone; a bot of its own gives an account a name, a status and a direct conversation as a member has, and a token that lets go of that account and no other.
+Rejected: one app for every account of a workspace, by which an account is nobody at Discord and one token speaks for all of them; Discord's calls to an address of the runner's, which carry no message and take a machine the internet reaches;
+a session kept across restarts of the runner, a credential on disk for a session Discord ends as the runner closes it.
+Spec: [runner/discord.md](../specs/runner/discord.md), "The `discord` wake source" and "The Discord app's token, and the connection".
+
+## ADR-0327: At Discord a status is the words beside the bot's name, and the bot types for half a minute
+
+The `discord` wake source shows how its agent stands (ADR-0170) as the words of the bot's own status, sent over the connection it listens on: its listening and its showing find that connection by what the source keeps, and what a wake source is stays as it was.
+Where a message is on its way to the agent, the bot is shown as typing for the first half minute and no longer, and not once the agent is said to be at work.
+Why: Discord takes a bot's presence over the gateway alone, and shows nothing of a bot between a message and its answer; whoever wrote sees at once that the message was heard.
+Rejected: the sign of typing kept up through a turn, which says for minutes that an answer is seconds away; the connection handed to whatever shows a status, a change to every source's contract for one messenger.
+Spec: [runner/discord-status-and-sending.md](../specs/runner/discord-status-and-sending.md), "The agent's status at Discord".

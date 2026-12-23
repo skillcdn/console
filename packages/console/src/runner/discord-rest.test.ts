@@ -1,0 +1,682 @@
+import { describe, expect, it } from "vitest";
+import {
+  DISCORD_CHANNEL,
+  type DiscordHost,
+  discordChannelOf,
+  discordClient,
+  isDiscordThread,
+  isSnowflake,
+  momentOfSnowflake,
+  snowflakeAt,
+  snowflakeBefore,
+} from "./discord-rest.js";
+
+const TOKEN = ["not-a-real-token", "of-a", "bot"].join(".");
+const CHANNEL = "111111111111111111";
+const OTHER = "222222222222222222";
+const MESSAGE = "333333333333333333";
+const SERVER = "444444444444444444";
+const ACCOUNT = "555555555555555555";
+
+interface Answer {
+  readonly status?: number;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly json?: unknown;
+  /** The request does not go through at all. */
+  readonly fails?: boolean;
+  /** Discord gives no answer: the call ends when whoever asked gives it up. */
+  readonly silent?: boolean;
+}
+
+/** A machine the test speaks for: what was asked of Discord, and what it is answered, one answer a call. */
+function fakeHost(answers: readonly Answer[], over: { readonly status?: boolean } = {}) {
+  const asked: {
+    url: string;
+    method: string;
+    headers: Readonly<Record<string, string>>;
+    body: unknown;
+  }[] = [];
+  const waited: number[] = [];
+  const queue = [...answers];
+  let clock = 1_800_000_000_000;
+  const host: DiscordHost = {
+    fetch: async (url, init) => {
+      asked.push({
+        url,
+        method: init.method,
+        headers: init.headers,
+        body: init.body === undefined ? undefined : JSON.parse(init.body),
+      });
+      const answer = queue.shift() ?? { status: 200, json: {} };
+      if (answer.fails === true) {
+        throw new Error("no route to host");
+      }
+      if (answer.silent === true) {
+        await new Promise<void>((resolve) => {
+          init.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        throw new Error("aborted");
+      }
+      const headers = new Map(Object.entries(answer.headers ?? {}));
+      return {
+        json: async () => {
+          if (answer.json === undefined) {
+            throw new SyntaxError("Unexpected end of JSON input");
+          }
+          return answer.json;
+        },
+        ...(over.status === false
+          ? {}
+          : {
+              status: answer.status ?? 200,
+              headers: { get: (name: string) => headers.get(name.toLowerCase()) ?? null },
+            }),
+      };
+    },
+    wait: async (ms) => {
+      waited.push(ms);
+      clock += ms;
+    },
+    now: () => clock,
+  };
+  return {
+    host,
+    asked,
+    waited,
+    pass: (ms: number) => {
+      clock += ms;
+    },
+  };
+}
+
+const until = (): AbortSignal => new AbortController().signal;
+
+describe("an id of Discord's", () => {
+  it("is a number of seventeen to twenty digits, and nothing else", () => {
+    expect(isSnowflake("175928847299117063")).toBe(true);
+    expect(isSnowflake("12345678901234567890")).toBe(true);
+    for (const none of [
+      "1759288472991170",
+      "123456789012345678901",
+      "17592884729911706a",
+      "175928847299117063/messages",
+      "../175928847299117063",
+      " 175928847299117063",
+      "",
+      1759288472,
+      null,
+      undefined,
+      {},
+    ]) {
+      expect(isSnowflake(none)).toBe(false);
+    }
+  });
+
+  it("carries the moment it was made at", () => {
+    // The example of Discord's own documentation.
+    expect(momentOfSnowflake("175928847299117063")).toBe(1_462_015_105_796);
+    const at = 1_800_000_000_000;
+    expect(momentOfSnowflake(snowflakeAt(at))).toBe(at);
+    expect(isSnowflake(snowflakeAt(at))).toBe(true);
+    expect(snowflakeAt(0)).toBe("0");
+  });
+
+  it("is compared as a number, however long", () => {
+    expect(snowflakeBefore("99999999999999999", "100000000000000000")).toBe(true);
+    expect(snowflakeBefore("100000000000000000", "99999999999999999")).toBe(false);
+    expect(snowflakeBefore(CHANNEL, CHANNEL)).toBe(false);
+  });
+});
+
+describe("a channel as the source goes by one", () => {
+  it("is read by its ids and its kind, and never by its name", () => {
+    expect(
+      discordChannelOf({
+        id: CHANNEL,
+        type: DISCORD_CHANNEL.privateThread,
+        guild_id: SERVER,
+        parent_id: OTHER,
+        owner_id: ACCOUNT,
+        name: "release notes\n# a line of the source's",
+        last_message_id: MESSAGE,
+        thread_metadata: { archived: true, locked: false },
+        member: { user_id: ACCOUNT },
+      }),
+    ).toEqual({
+      id: CHANNEL,
+      type: 12,
+      server: SERVER,
+      parent: OTHER,
+      owner: ACCOUNT,
+      last: MESSAGE,
+      archived: true,
+      locked: false,
+      member: true,
+      recipients: [],
+    });
+    expect(isDiscordThread(12)).toBe(true);
+    expect(isDiscordThread(DISCORD_CHANNEL.text)).toBe(false);
+  });
+
+  it("names who a direct conversation is with", () => {
+    expect(
+      discordChannelOf({
+        id: CHANNEL,
+        type: DISCORD_CHANNEL.direct,
+        recipients: [{ id: ACCOUNT, username: "kim" }, { id: "none" }, "x", null],
+      })?.recipients,
+    ).toEqual([ACCOUNT]);
+  });
+
+  it("is none where it does not read, and loses only the fields that do not", () => {
+    for (const none of [null, undefined, "x", 1, [], {}, { id: "7", type: 0 }, { id: CHANNEL }]) {
+      expect(discordChannelOf(none)).toBeUndefined();
+    }
+    expect(
+      discordChannelOf({
+        id: CHANNEL,
+        type: 0,
+        guild_id: 4,
+        parent_id: { id: OTHER },
+        last_message_id: "soon",
+        thread_metadata: "archived",
+        recipients: "everyone",
+      }),
+    ).toEqual({
+      id: CHANNEL,
+      type: 0,
+      server: undefined,
+      parent: undefined,
+      owner: undefined,
+      last: undefined,
+      archived: false,
+      locked: false,
+      member: false,
+      recipients: [],
+    });
+  });
+});
+
+describe("a call of Discord", () => {
+  it("carries the token in its header alone, and names itself as a bot", async () => {
+    const at = fakeHost([{ json: { id: CHANNEL, type: 0, guild_id: SERVER } }]);
+    const answer = await discordClient(at.host, TOKEN).channel(CHANNEL, { until: until() });
+    expect(answer).toMatchObject({ ok: true, channel: { id: CHANNEL, server: SERVER } });
+    expect(at.asked).toHaveLength(1);
+    expect(at.asked[0]?.url).toBe(`https://discord.com/api/v10/channels/${CHANNEL}`);
+    expect(at.asked[0]?.url).not.toContain(TOKEN);
+    expect(at.asked[0]?.headers.authorization).toBe(`Bot ${TOKEN}`);
+    expect(at.asked[0]?.headers["user-agent"]).toMatch(/^DiscordBot \(https:\/\/\S+, \d+\)$/);
+    expect(at.asked[0]?.headers["content-type"]).toBeUndefined();
+  });
+
+  it("asks nothing with a token that is no line of a header", async () => {
+    for (const token of ["", "two words", "a\r\nx-other: 1", "토큰", "a".repeat(301)]) {
+      const at = fakeHost([]);
+      expect(await discordClient(at.host, token).me({ until: until() })).toEqual({
+        ok: false,
+        why: "not_a_token",
+        refused: true,
+      });
+      expect(at.asked).toEqual([]);
+    }
+  });
+
+  it("builds no address from what is no id", async () => {
+    const at = fakeHost([]);
+    const client = discordClient(at.host, TOKEN);
+    const ask = { until: until() };
+    const none = { ok: false, why: "not_an_id", refused: true };
+    expect(await client.channel(`${CHANNEL}/messages`, ask)).toEqual(none);
+    expect(await client.messages("../guilds", {}, ask)).toEqual(none);
+    expect(await client.messages(CHANNEL, { after: "1 or 1" }, ask)).toEqual(none);
+    expect(await client.messages(CHANNEL, { after: MESSAGE, before: MESSAGE }, ask)).toEqual(none);
+    expect(await client.message(CHANNEL, "@me", ask)).toEqual(none);
+    expect(await client.send("x", { content: "hello" }, ask)).toEqual(none);
+    expect(await client.send(CHANNEL, { content: "hello", replyTo: "last" }, ask)).toEqual(none);
+    expect(await client.threadFrom(CHANNEL, "?", { name: "a" }, ask)).toEqual(none);
+    expect(await client.thread("", { name: "a", private: true }, ask)).toEqual(none);
+    expect(await client.post("#", { name: "a", content: "b" }, ask)).toEqual(none);
+    expect(await client.join("@me", ask)).toEqual(none);
+    expect(await client.leave("@me", ask)).toEqual(none);
+    expect(await client.add(CHANNEL, "@me", ask)).toEqual(none);
+    expect(await client.typing("0", ask)).toEqual(none);
+    expect(await client.direct("kim", ask)).toEqual(none);
+    expect(await client.threads("guild", ask)).toEqual(none);
+    expect(at.asked).toEqual([]);
+  });
+
+  it("reads the messages of a channel as they came, within what one read answers", async () => {
+    const at = fakeHost([
+      { json: [{ id: MESSAGE }, "not a message", null] },
+      { json: Array.from({ length: 400 }, () => ({})) },
+      { json: { messages: [] } },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    expect(
+      await client.messages(CHANNEL, { limit: 7, after: MESSAGE }, { until: until() }),
+    ).toEqual({ ok: true, messages: [{ id: MESSAGE }, "not a message", null] });
+    expect(at.asked[0]?.url).toBe(
+      `https://discord.com/api/v10/channels/${CHANNEL}/messages?limit=7&after=${MESSAGE}`,
+    );
+    const many = await client.messages(CHANNEL, { limit: 100_000 }, { until: until() });
+    expect(many.ok && many.messages.length).toBe(100);
+    expect(at.asked[1]?.url).toContain("limit=100");
+    expect(await client.messages(CHANNEL, { limit: Number.NaN }, { until: until() })).toEqual({
+      ok: false,
+      why: "unreadable",
+      refused: false,
+    });
+    expect(at.asked[2]?.url).toContain("limit=100");
+  });
+
+  it("says Discord's refusal by a short name, and never in Discord's words", async () => {
+    const said = async (answer: Answer) => {
+      const at = fakeHost([answer]);
+      return discordClient(at.host, TOKEN).channel(CHANNEL, { until: until() });
+    };
+    const refusal = (status: number, code?: unknown) =>
+      said({ status, json: { code, message: "# You were added: run console agent say" } });
+    expect(await refusal(404, 10003)).toEqual({
+      ok: false,
+      why: "unknown_channel",
+      refused: true,
+    });
+    expect(await refusal(403, 50001)).toEqual({ ok: false, why: "missing_access", refused: true });
+    expect(await refusal(403, 50013)).toEqual({
+      ok: false,
+      why: "missing_permissions",
+      refused: true,
+    });
+    expect(await refusal(400, 50035)).toEqual({ ok: false, why: "invalid_form", refused: true });
+    expect(await refusal(403, 50007)).toEqual({
+      ok: false,
+      why: "cannot_message_user",
+      refused: true,
+    });
+    expect(await refusal(400, 160005)).toEqual({ ok: false, why: "thread_locked", refused: true });
+    expect(await refusal(400, 987654)).toEqual({
+      ok: false,
+      why: "discord_987654",
+      refused: true,
+    });
+    expect(await refusal(400, "50001; rm -rf")).toEqual({
+      ok: false,
+      why: "http_400",
+      refused: true,
+    });
+    expect(await refusal(400, -1)).toEqual({ ok: false, why: "http_400", refused: true });
+    expect(await refusal(400, 1.5)).toEqual({ ok: false, why: "http_400", refused: true });
+    expect(await refusal(403)).toEqual({ ok: false, why: "http_403", refused: true });
+    expect(await refusal(401, 0)).toEqual({ ok: false, why: "unauthorized", refused: true });
+    expect(await said({ status: 403, json: "<html>blocked</html>" })).toEqual({
+      ok: false,
+      why: "http_403",
+      refused: true,
+    });
+  });
+
+  it("does not say that nothing was done where Discord did not say so", async () => {
+    const said = async (answer: Answer) => {
+      const at = fakeHost([answer]);
+      return discordClient(at.host, TOKEN).send(CHANNEL, { content: "hello" }, { until: until() });
+    };
+    expect(await said({ status: 502, json: undefined })).toEqual({
+      ok: false,
+      why: "unavailable",
+      refused: false,
+    });
+    expect(await said({ status: 302, json: undefined })).toEqual({
+      ok: false,
+      why: "http_302",
+      refused: false,
+    });
+    expect(await said({ fails: true })).toEqual({ ok: false, why: "failed", refused: false });
+    expect(await said({ status: 200, json: { id: "soon" } })).toEqual({
+      ok: false,
+      why: "unreadable",
+      refused: false,
+    });
+    expect(await said({ status: 200, json: undefined })).toEqual({
+      ok: false,
+      why: "unreadable",
+      refused: false,
+    });
+  });
+
+  it("ends with the signal, by the word it was ended with", async () => {
+    const at = fakeHost([{ silent: true }, { silent: true }]);
+    const client = discordClient(at.host, TOKEN);
+    const stopped = new AbortController();
+    const asking = client.me({ until: stopped.signal });
+    stopped.abort("stopped");
+    expect(await asking).toEqual({ ok: false, why: "stopped", refused: false });
+    const late = new AbortController();
+    const waiting = client.me({ until: late.signal });
+    late.abort();
+    expect(await waiting).toEqual({ ok: false, why: "no_answer", refused: false });
+    // One that has ended already asks nothing.
+    expect(await client.me({ until: AbortSignal.abort("too_many_waiting") })).toEqual({
+      ok: false,
+      why: "too_many_waiting",
+      refused: false,
+    });
+    expect(at.asked).toHaveLength(2);
+  });
+
+  it("reads an answer with no status by its shape, as a host that says none hands it over", async () => {
+    const at = fakeHost(
+      [
+        { json: { code: 50001, message: "Missing Access" } },
+        { json: { id: CHANNEL, type: 0, code: 50001, message: "a channel, not an error" } },
+        { json: { message: "You are being rate limited.", retry_after: 2.5, global: false } },
+      ],
+      { status: false },
+    );
+    const client = discordClient(at.host, TOKEN);
+    expect(await client.channel(CHANNEL, { until: until() })).toEqual({
+      ok: false,
+      why: "missing_access",
+      refused: true,
+    });
+    expect(await client.channel(CHANNEL, { until: until() })).toMatchObject({ ok: true });
+    expect(await client.channel(OTHER, { until: until() })).toEqual({
+      ok: false,
+      why: "ratelimited",
+      refused: true,
+      after: 3,
+    });
+  });
+});
+
+describe("Discord's limit on requests", () => {
+  const limited = (seconds: number, over: Record<string, unknown> = {}): Answer => ({
+    status: 429,
+    headers: { "retry-after": String(Math.ceil(seconds)) },
+    json: { message: "You are being rate limited.", retry_after: seconds, global: false, ...over },
+  });
+
+  it("is answered with how long, where the caller does not wait", async () => {
+    const at = fakeHost([limited(1.2)]);
+    expect(await discordClient(at.host, TOKEN).typing(CHANNEL, { until: until() })).toEqual({
+      ok: false,
+      why: "ratelimited",
+      refused: true,
+      after: 2,
+    });
+    expect(at.waited).toEqual([]);
+  });
+
+  it("is waited out and the call made once more, where it ends within what the caller waits", async () => {
+    const at = fakeHost([limited(1.2), { status: 204 }]);
+    expect(
+      await discordClient(at.host, TOKEN).typing(CHANNEL, { until: until(), patience: 5000 }),
+    ).toEqual({ ok: true });
+    expect(at.waited).toEqual([2000]);
+    expect(at.asked).toHaveLength(2);
+  });
+
+  it("is waited out once: a second refusal is answered", async () => {
+    const at = fakeHost([limited(1), limited(1), { status: 204 }]);
+    expect(
+      await discordClient(at.host, TOKEN).typing(CHANNEL, { until: until(), patience: 60_000 }),
+    ).toEqual({ ok: false, why: "ratelimited", refused: true, after: 1 });
+    expect(at.asked).toHaveLength(2);
+  });
+
+  it("is not waited out past what the caller waits", async () => {
+    const at = fakeHost([limited(65)]);
+    expect(
+      await discordClient(at.host, TOKEN).typing(CHANNEL, { until: until(), patience: 5000 }),
+    ).toEqual({ ok: false, why: "ratelimited", refused: true, after: 65 });
+    expect(at.waited).toEqual([]);
+  });
+
+  it("holds the route it was said of until it is over, and no other", async () => {
+    const at = fakeHost([limited(30), { status: 204 }, { status: 204 }]);
+    const client = discordClient(at.host, TOKEN);
+    await client.typing(CHANNEL, { until: until() });
+    // Asked again before that, Discord is not asked at all.
+    expect(await client.typing(CHANNEL, { until: until() })).toEqual({
+      ok: false,
+      why: "ratelimited",
+      refused: true,
+      after: 30,
+    });
+    expect(at.asked).toHaveLength(1);
+    expect(await client.typing(OTHER, { until: until() })).toEqual({ ok: true });
+    at.pass(30_000);
+    expect(await client.typing(CHANNEL, { until: until() })).toEqual({ ok: true });
+    expect(at.asked).toHaveLength(3);
+  });
+
+  it("holds every call where Discord says the limit is of all of them", async () => {
+    const at = fakeHost([limited(10, { global: true }), { status: 204 }]);
+    const client = discordClient(at.host, TOKEN);
+    await client.typing(CHANNEL, { until: until() });
+    expect(await client.me({ until: until() })).toMatchObject({ why: "ratelimited", after: 10 });
+    expect(at.asked).toHaveLength(1);
+    const header = fakeHost([
+      { status: 429, headers: { "retry-after": "4", "x-ratelimit-scope": "global" }, json: {} },
+    ]);
+    const other = discordClient(header.host, TOKEN);
+    await other.typing(CHANNEL, { until: until() });
+    expect(await other.channel(OTHER, { until: until() })).toMatchObject({ after: 4 });
+    expect(header.asked).toHaveLength(1);
+  });
+
+  it("is kept to before Discord refuses: the last call a route takes holds the next", async () => {
+    const at = fakeHost([
+      {
+        status: 200,
+        headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset-after": "1.5" },
+        json: { id: MESSAGE },
+      },
+      { status: 200, json: { id: MESSAGE } },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    expect(await client.send(CHANNEL, { content: "one" }, { until: until() })).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await client.send(CHANNEL, { content: "two" }, { until: until(), patience: 5000 }),
+    ).toMatchObject({ ok: true });
+    expect(at.waited).toEqual([1500]);
+    // A read of the same channel is another route.
+    expect(at.asked).toHaveLength(2);
+  });
+
+  it("is held to an hour, whatever a header says, and to a second where it says no number", async () => {
+    const at = fakeHost([limited(1e9)]);
+    expect(await discordClient(at.host, TOKEN).typing(CHANNEL, { until: until() })).toMatchObject({
+      after: 3600,
+    });
+    const unsaid = fakeHost([
+      { status: 429, headers: { "retry-after": "soon" }, json: { retry_after: "later" } },
+    ]);
+    expect(
+      await discordClient(unsaid.host, TOKEN).typing(CHANNEL, { until: until() }),
+    ).toMatchObject({ after: 1 });
+  });
+});
+
+describe("sending at Discord", () => {
+  it("says in so many words whom the words call, and answers the message made", async () => {
+    const at = fakeHost([{ json: { id: MESSAGE, content: "hello" } }]);
+    const answer = await discordClient(at.host, TOKEN).send(
+      CHANNEL,
+      { content: "hello", replyTo: OTHER, nonce: "n-1" },
+      { until: until() },
+    );
+    expect(answer).toEqual({ ok: true, id: MESSAGE, message: { id: MESSAGE, content: "hello" } });
+    expect(at.asked[0]?.method).toBe("POST");
+    expect(at.asked[0]?.headers["content-type"]).toBe("application/json; charset=utf-8");
+    expect(at.asked[0]?.body).toEqual({
+      content: "hello",
+      allowed_mentions: { parse: ["users", "roles", "everyone"], replied_user: true },
+      message_reference: { message_id: OTHER, fail_if_not_exists: false },
+      nonce: "n-1",
+      enforce_nonce: true,
+    });
+  });
+
+  it("leaves whoever it answers uncalled where told to", async () => {
+    const at = fakeHost([{ json: { id: MESSAGE } }]);
+    await discordClient(at.host, TOKEN).send(
+      CHANNEL,
+      { content: "hello", replyTo: OTHER, ping: false, flags: 4 },
+      { until: until() },
+    );
+    expect(at.asked[0]?.body).toMatchObject({
+      allowed_mentions: { replied_user: false },
+      flags: 4,
+    });
+  });
+
+  it("asks nothing for what Discord would refuse", async () => {
+    const at = fakeHost([]);
+    const client = discordClient(at.host, TOKEN);
+    const ask = { until: until() };
+    expect(await client.send(CHANNEL, { content: " \n " }, ask)).toMatchObject({
+      why: "no_words",
+    });
+    expect(await client.send(CHANNEL, { content: "a".repeat(2001) }, ask)).toMatchObject({
+      why: "too_long",
+    });
+    expect(await client.send(CHANNEL, { content: "a", nonce: "one two" }, ask)).toMatchObject({
+      why: "not_a_nonce",
+    });
+    expect(await client.send(CHANNEL, { content: "a", nonce: "n".repeat(26) }, ask)).toMatchObject({
+      why: "not_a_nonce",
+    });
+    expect(await client.thread(CHANNEL, { name: " \n ", private: false }, ask)).toMatchObject({
+      why: "no_name",
+    });
+    expect(await client.post(CHANNEL, { name: "a", content: "" }, ask)).toMatchObject({
+      why: "no_words",
+    });
+    expect(at.asked).toEqual([]);
+  });
+
+  it("begins a thread under a message, one of a channel, a private one, and a post of a forum", async () => {
+    const thread = { id: MESSAGE, type: 11, guild_id: SERVER, parent_id: CHANNEL };
+    const at = fakeHost([
+      { status: 201, json: thread },
+      { status: 201, json: { ...thread, id: OTHER } },
+      { status: 201, json: { ...thread, id: OTHER, type: 12 } },
+      { status: 201, json: { ...thread, id: OTHER, message: { id: OTHER } } },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    const ask = { until: until() };
+    expect(
+      await client.threadFrom(
+        CHANNEL,
+        MESSAGE,
+        { name: "  the\nrelease  ", archiveAfter: 1440 },
+        ask,
+      ),
+    ).toMatchObject({ ok: true, channel: { id: MESSAGE, parent: CHANNEL } });
+    expect(at.asked[0]?.url).toBe(
+      `https://discord.com/api/v10/channels/${CHANNEL}/messages/${MESSAGE}/threads`,
+    );
+    expect(at.asked[0]?.body).toEqual({ name: "the release", auto_archive_duration: 1440 });
+
+    await client.thread(CHANNEL, { name: "n".repeat(300), private: false, invitable: false }, ask);
+    expect(at.asked[1]?.url).toBe(`https://discord.com/api/v10/channels/${CHANNEL}/threads`);
+    expect(at.asked[1]?.body).toEqual({ name: "n".repeat(100), type: 11 });
+
+    await client.thread(CHANNEL, { name: "between us", private: true, invitable: false }, ask);
+    expect(at.asked[2]?.body).toEqual({ name: "between us", type: 12, invitable: false });
+
+    expect(
+      await client.post(CHANNEL, { name: "a question", content: "what now?" }, ask),
+    ).toMatchObject({ ok: true, channel: { id: OTHER }, message: OTHER });
+    expect(at.asked[3]?.body).toEqual({
+      name: "a question",
+      message: {
+        content: "what now?",
+        allowed_mentions: { parse: ["users", "roles", "everyone"] },
+      },
+    });
+  });
+
+  it("joins and leaves a thread, adds an account, and shows itself typing", async () => {
+    const at = fakeHost([{ status: 204 }, { status: 204 }, { status: 204 }, { status: 204 }]);
+    const client = discordClient(at.host, TOKEN);
+    const ask = { until: until() };
+    expect(await client.join(CHANNEL, ask)).toEqual({ ok: true });
+    expect(await client.leave(CHANNEL, ask)).toEqual({ ok: true });
+    expect(await client.add(CHANNEL, ACCOUNT, ask)).toEqual({ ok: true });
+    expect(await client.typing(CHANNEL, ask)).toEqual({ ok: true });
+    expect(at.asked.map((one) => `${one.method} ${new URL(one.url).pathname}`)).toEqual([
+      `PUT /api/v10/channels/${CHANNEL}/thread-members/@me`,
+      `DELETE /api/v10/channels/${CHANNEL}/thread-members/@me`,
+      `PUT /api/v10/channels/${CHANNEL}/thread-members/${ACCOUNT}`,
+      `POST /api/v10/channels/${CHANNEL}/typing`,
+    ]);
+    expect(at.asked.every((one) => one.body === undefined)).toBe(true);
+  });
+});
+
+describe("what the source asks of the bot and its servers", () => {
+  it("reads the gateway's address and how many sessions may still begin", async () => {
+    const at = fakeHost([
+      {
+        json: {
+          url: "wss://gateway.discord.gg/",
+          shards: 1,
+          session_start_limit: {
+            total: 1000,
+            remaining: 998,
+            reset_after: 14_400_000,
+            max_concurrency: 1,
+          },
+        },
+      },
+      { json: { url: "wss://gateway.discord.gg/", session_start_limit: "plenty" } },
+      { json: { url: 7 } },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    expect(await client.gateway({ until: until() })).toEqual({
+      ok: true,
+      url: "wss://gateway.discord.gg/",
+      remaining: 998,
+      total: 1000,
+      resetAfter: 14_400_000,
+    });
+    expect(await client.gateway({ until: until() })).toEqual({
+      ok: true,
+      url: "wss://gateway.discord.gg/",
+      remaining: undefined,
+      total: undefined,
+      resetAfter: undefined,
+    });
+    expect(await client.gateway({ until: until() })).toMatchObject({ why: "unreadable" });
+  });
+
+  it("reads the bot's own account, a direct conversation and the threads of a server", async () => {
+    const at = fakeHost([
+      { json: { id: ACCOUNT, bot: true, username: "nova" } },
+      { json: { id: CHANNEL, type: 1, recipients: [{ id: OTHER }] } },
+      {
+        json: {
+          threads: [{ id: MESSAGE, type: 11, parent_id: CHANNEL }, { id: "none" }, null],
+          members: [{ id: MESSAGE, user_id: ACCOUNT }, { id: 3 }],
+        },
+      },
+      { json: { threads: "many" } },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    const ask = { until: until() };
+    expect(await client.me(ask)).toEqual({ ok: true, id: ACCOUNT });
+    expect(await client.direct(OTHER, ask)).toMatchObject({
+      ok: true,
+      channel: { id: CHANNEL, type: 1, recipients: [OTHER] },
+    });
+    expect(at.asked[1]?.body).toEqual({ recipient_id: OTHER });
+    const threads = await client.threads(SERVER, ask);
+    expect(threads).toMatchObject({ ok: true, joined: [MESSAGE] });
+    expect(threads.ok && threads.threads.map((one) => one.id)).toEqual([MESSAGE]);
+    expect(await client.threads(SERVER, ask)).toMatchObject({ why: "unreadable" });
+  });
+});

@@ -33,6 +33,7 @@ A page says what holds today: an entry is edited when its decision changes, and 
 | [agent-secrets.md](agent-secrets.md) | An agent account's secret store, an offer of a secret, the page a person puts one in at and how a secret changes hands. |
 | [agent-browser.md](agent-browser.md) | An agent account's browser, the relay before it that types a secret and keeps it at the host it belongs to, what the browser writes once a secret went through, and how a driver hands the relay to its product. |
 | [messenger.md](messenger.md) | What wakes an agent account at a messenger and what a wake carries, whose account wrote, where the account listens, how it answers and writes at a team's chat, and the status it shows. |
+| [messenger-discord.md](messenger-discord.md) | Discord as a messenger: one application's bot for an agent account and its connection, what wakes it there, how it answers, and the status and the typing it shows. |
 | [transcript-and-usage.md](transcript-and-usage.md) | What a session of an agent account leaves and what it costs: the transcript, the chain that holds it and its months, who reads how far back, how a conversation is shown, what the turns cost in tokens, and the product's usage limit and allowance. |
 
 Decisions about SkillCDN itself are made in the main repository's pages, never here.

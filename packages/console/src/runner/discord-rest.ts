@@ -1,0 +1,815 @@
+import * as z from "zod/mini";
+import { ENDED, endedBy, unlessEnded } from "./messenger-reads.js";
+import type { WakeHost } from "./types.js";
+
+// How the `discord` wake source asks Discord over HTTP (ADR-0322): every call goes through one
+// function, with the bot's token in the `authorization` header and nowhere else, an id held to
+// the shape of one before an address is built from it, the answer read by schema, and the
+// limit on requests kept to, by what Discord says of it in its headers and its `429`. Written
+// from Discord's own documentation of its HTTP API (version 10); what an answer holds is data,
+// bounded and never run, and nothing Discord writes in words reaches a line of the source's.
+
+/** The secret of the account's store that holds its bot's token. */
+export const DISCORD_BOT_TOKEN = "discord.bot_token";
+
+const API = "https://discord.com/api/v10";
+/**
+ * What Discord asks every bot to name itself with: the address of what calls and a version of
+ * it. The version is this module's own, raised where how it calls changes: no account's name,
+ * and nothing of the machine.
+ */
+const USER_AGENT = "DiscordBot (https://github.com/skillcdn/console, 1)";
+
+/** An id as Discord spells one: a number of seventeen to twenty digits, written as text. */
+const SNOWFLAKE = /^[0-9]{17,20}$/;
+/** Whether a value is an id as Discord spells one: nothing else is ever put into an address or a key. */
+export const isSnowflake = (value: unknown): value is string =>
+  typeof value === "string" && SNOWFLAKE.test(value);
+/** An id as Discord spells one, or nothing for anything else. */
+export const snowflakeOf = (value: unknown): string | undefined =>
+  isSnowflake(value) ? value : undefined;
+
+/** The first millisecond Discord counts its ids from: the beginning of 2015. */
+const DISCORD_EPOCH = 1_420_070_400_000;
+/** When the thing an id names was made, in milliseconds since the epoch: an id carries its moment. */
+export const momentOfSnowflake = (id: string): number => Number(BigInt(id) >> 22n) + DISCORD_EPOCH;
+/**
+ * The id a moment would have, for a read "after" or "before" a moment: what was made at that
+ * millisecond or later has a greater id. A moment before Discord's first is its first.
+ */
+export const snowflakeAt = (ms: number): string =>
+  String(BigInt(Math.max(0, Math.floor(ms) - DISCORD_EPOCH)) << 22n);
+/** Whether one id was made before another: ids are numbers too long to compare as text. */
+export const snowflakeBefore = (one: string, other: string): boolean => BigInt(one) < BigInt(other);
+
+/** The most a message holds, in the characters Discord counts; held to here so that no call is made for a refusal. */
+export const DISCORD_MESSAGE_MOST = 2000;
+/** The most messages a read is answered at once. */
+export const DISCORD_READ_MOST = 100;
+/** The kinds of channel the source tells apart, by Discord's numbers. */
+export const DISCORD_CHANNEL = {
+  text: 0,
+  direct: 1,
+  voice: 2,
+  group: 3,
+  category: 4,
+  announcement: 5,
+  announcementThread: 10,
+  publicThread: 11,
+  privateThread: 12,
+  stage: 13,
+  forum: 15,
+  media: 16,
+} as const;
+/** Whether a kind of channel is a thread: a channel of its own under another. */
+export const isDiscordThread = (type: number): boolean =>
+  type === DISCORD_CHANNEL.announcementThread ||
+  type === DISCORD_CHANNEL.publicThread ||
+  type === DISCORD_CHANNEL.privateThread;
+
+/** How long a thread stays in the channel's list with nothing written, in minutes: the four Discord takes. */
+export type DiscordArchiveAfter = 60 | 1440 | 4320 | 10080;
+
+/**
+ * Why a call came to nothing, in a short name: one of the source's own for what Discord
+ * numbers and the source acts on, `discord_<number>` for any other of its numbers,
+ * `http_<status>` where it gave none, `ratelimited` with how many seconds it asks to be left
+ * alone, `unavailable` for a failure of its own, `unreadable` for an answer that does not
+ * read, `failed` where the request did not go through, and the word the signal was ended with,
+ * `no_answer` where it has none. `refused` says that Discord answered, and did not do what was
+ * asked: where it is false, nothing says that it was not done.
+ */
+export interface DiscordRefusal {
+  readonly ok: false;
+  readonly why: string;
+  readonly refused: boolean;
+  /** For `ratelimited`: the seconds Discord asks to be left alone. */
+  readonly after?: number | undefined;
+}
+
+/** Discord's numbers for what the source acts on, each by a short name of the source's own. */
+const CODES: Readonly<Record<number, string>> = {
+  10003: "unknown_channel",
+  10008: "unknown_message",
+  10013: "unknown_user",
+  20016: "slowmode",
+  20028: "write_limit",
+  30033: "thread_full",
+  40001: "unauthorized",
+  40003: "direct_conversations_too_fast",
+  40005: "too_large",
+  40058: "forum_channel",
+  50001: "missing_access",
+  50006: "no_words",
+  50007: "cannot_message_user",
+  50008: "not_a_text_channel",
+  50013: "missing_permissions",
+  50024: "wrong_channel_kind",
+  50035: "invalid_form",
+  50083: "thread_archived",
+  50278: "no_server_in_common",
+  160002: "no_history_permission",
+  160004: "thread_exists",
+  160005: "thread_locked",
+  160006: "too_many_threads",
+  200000: "blocked_by_moderation",
+  240000: "blocked_link",
+};
+
+const errorSchema = z.object({
+  code: z.optional(z.unknown()),
+  retry_after: z.optional(z.unknown()),
+  global: z.optional(z.unknown()),
+});
+
+/** A channel as Discord answers one: what the source reads of it, and nothing else. */
+const channelSchema = z.object({
+  id: z.string().check(z.regex(SNOWFLAKE)),
+  type: z.number(),
+  guild_id: z.optional(z.unknown()),
+  parent_id: z.optional(z.unknown()),
+  owner_id: z.optional(z.unknown()),
+  last_message_id: z.optional(z.unknown()),
+  thread_metadata: z.optional(z.unknown()),
+  member: z.optional(z.unknown()),
+  recipients: z.optional(z.unknown()),
+  message: z.optional(z.unknown()),
+});
+
+/** A channel, or a thread, as the source goes by one: ids and what kind it is, never its name. */
+export interface DiscordChannel {
+  readonly id: string;
+  /** Discord's number for its kind (`DISCORD_CHANNEL`). */
+  readonly type: number;
+  /** The server it is of; nothing for a direct conversation. */
+  readonly server: string | undefined;
+  /** For a thread, the channel it is under; for a channel, its category. */
+  readonly parent: string | undefined;
+  /** Who began a thread. */
+  readonly owner: string | undefined;
+  /** The id of the last message written there, where Discord says: it may name one that is gone. */
+  readonly last: string | undefined;
+  /** For a thread: whether it is archived, and whether it is locked. */
+  readonly archived: boolean;
+  readonly locked: boolean;
+  /** Whether the answer names the bot as a member of the thread. */
+  readonly member: boolean;
+  /** The accounts of a direct conversation other than the bot's own. */
+  readonly recipients: readonly string[];
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A channel as the source goes by one, of what Discord answers or an event carries; nothing for what does not read. */
+export function discordChannelOf(value: unknown): DiscordChannel | undefined {
+  const parsed = channelSchema.safeParse(value);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const one = parsed.data;
+  const metadata = isObject(one.thread_metadata) ? one.thread_metadata : {};
+  return {
+    id: one.id,
+    type: one.type,
+    server: snowflakeOf(one.guild_id),
+    parent: snowflakeOf(one.parent_id),
+    owner: snowflakeOf(one.owner_id),
+    last: snowflakeOf(one.last_message_id),
+    archived: metadata.archived === true,
+    locked: metadata.locked === true,
+    member: isObject(one.member),
+    recipients: (Array.isArray(one.recipients) ? one.recipients : [])
+      .slice(0, 20)
+      .flatMap((each) => (isObject(each) && isSnowflake(each.id) ? [each.id] : [])),
+  };
+}
+
+/** What a message is sent with. */
+export interface DiscordWords {
+  /** The words, within `DISCORD_MESSAGE_MOST`. */
+  readonly content: string;
+  /** The message they answer, of the same channel: sent as a reply to it, and as a plain message where it is gone. */
+  readonly replyTo?: string | undefined;
+  /** Whether a reply calls whoever wrote the message it answers; it does where nothing says. */
+  readonly ping?: boolean | undefined;
+  /**
+   * A word of the sender's own for this sending, twenty-five characters at the most: asked
+   * again with the same word within a few minutes, Discord answers the message it made the
+   * first time and makes no second.
+   */
+  readonly nonce?: string | undefined;
+  /** Discord's flags for a message it is sent with: no previews of links (`1 << 2`), nobody notified (`1 << 12`). */
+  readonly flags?: number | undefined;
+}
+
+const NONCE = /^[A-Za-z0-9_-]{1,25}$/;
+/** The most a thread's name holds, in characters. */
+const NAME_MOST = 100;
+
+/** A thread's name as Discord takes one: one line, within its bound; nothing where no word is left. */
+function nameOf(name: string): string | undefined {
+  const line = [...name.replaceAll(/\s+/g, " ").trim()].slice(0, NAME_MOST).join("").trim();
+  return line === "" ? undefined : line;
+}
+
+/** A call as the one function takes it. */
+interface Call {
+  readonly method: "GET" | "POST" | "PUT" | "DELETE";
+  /** The path after the API's root, built from ids held to their shape. */
+  readonly path: string;
+  readonly query?: Readonly<Record<string, string>> | undefined;
+  readonly body?: unknown;
+  readonly until: AbortSignal;
+  /** How long a limit on requests is waited out before the call is made, once more at the most, in milliseconds; not waited where left out. */
+  readonly patience?: number | undefined;
+}
+
+/** What every call takes beside what it asks: until when, and how long a limit on requests is waited out. */
+export interface DiscordAsk {
+  readonly until: AbortSignal;
+  /** In milliseconds: a limit on requests that ends within it is waited out and the call made, once more at the most. Left out, a limit is answered as `ratelimited` at once. */
+  readonly patience?: number | undefined;
+}
+
+type Taken = { readonly ok: true; readonly json: unknown };
+
+/** What Discord asks of a bot's requests is counted by route: the method and the path, with every id but that of the channel or the server it is under left out. */
+function routeOf(method: string, path: string): string {
+  const [, top, first, ...rest] = path.split("/");
+  return `${method} /${top ?? ""}/${first ?? ""}/${rest.map((part) => (SNOWFLAKE.test(part) ? ":id" : part)).join("/")}`;
+}
+
+/** The longest a limit on requests is held to, whatever a header says: an hour. */
+const HELD_MOST_MS = 60 * 60_000;
+/** How long a limit is held where Discord names one and no number that reads. */
+const HELD_UNSAID_MS = 1000;
+/** How many routes a limit is remembered for: past that, those that are over are let go. */
+const ROUTES_MOST = 500;
+
+const secondsOf = (value: unknown): number | undefined => {
+  const seconds =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^[0-9]{1,9}(\.[0-9]{1,6})?$/.test(value.trim())
+        ? Number(value)
+        : Number.NaN;
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+};
+
+/** Waits so long by a timer of the process, or less where the signal ends the wait: for a host that has no wait of its own. */
+const timerOf = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const over = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", over);
+      resolve();
+    };
+    const timer = setTimeout(over, ms);
+    signal.addEventListener("abort", over, { once: true });
+  });
+
+/** What the calls are made through: the host's own request, and its wait and its clock where it has them. */
+export type DiscordHost = Pick<WakeHost, "fetch"> & Partial<Pick<WakeHost, "wait" | "now">>;
+
+/** The calls the source makes of Discord, each answered as what it read or as why it read nothing. */
+export interface DiscordClient {
+  /** The address of the gateway, and how many sessions the bot may still begin: `resetAfter` in milliseconds. */
+  gateway(ask: DiscordAsk): Promise<
+    | {
+        readonly ok: true;
+        readonly url: string;
+        readonly remaining: number | undefined;
+        readonly total: number | undefined;
+        readonly resetAfter: number | undefined;
+      }
+    | DiscordRefusal
+  >;
+  /** The bot's own account. */
+  me(ask: DiscordAsk): Promise<{ readonly ok: true; readonly id: string } | DiscordRefusal>;
+  /** A channel or a thread, by its id. */
+  channel(
+    id: string,
+    ask: DiscordAsk,
+  ): Promise<{ readonly ok: true; readonly channel: DiscordChannel } | DiscordRefusal>;
+  /** The messages of a channel or a thread, the newest first as Discord answers them, each as it came: read one at a time by `discordMessageOf`. One of `before`, `after` and `around` at the most. */
+  messages(
+    channel: string,
+    asked: {
+      readonly limit?: number | undefined;
+      readonly before?: string | undefined;
+      readonly after?: string | undefined;
+      readonly around?: string | undefined;
+    },
+    ask: DiscordAsk,
+  ): Promise<{ readonly ok: true; readonly messages: readonly unknown[] } | DiscordRefusal>;
+  /** One message of a channel, as it came. */
+  message(
+    channel: string,
+    id: string,
+    ask: DiscordAsk,
+  ): Promise<{ readonly ok: true; readonly message: unknown } | DiscordRefusal>;
+  /** Sends words to a channel, a thread or a direct conversation: the id of the message made, and the message as it came. */
+  send(
+    channel: string,
+    words: DiscordWords,
+    ask: DiscordAsk,
+  ): Promise<
+    { readonly ok: true; readonly id: string; readonly message: unknown } | DiscordRefusal
+  >;
+  /** Begins a thread under a message of a channel: the thread has the message's id. */
+  threadFrom(
+    channel: string,
+    message: string,
+    thread: { readonly name: string; readonly archiveAfter?: DiscordArchiveAfter | undefined },
+    ask: DiscordAsk,
+  ): Promise<{ readonly ok: true; readonly channel: DiscordChannel } | DiscordRefusal>;
+  /** Begins a thread of a channel under no message: one everyone of the channel sees, or a private one, which only its members and whoever manages threads see. */
+  thread(
+    channel: string,
+    thread: {
+      readonly name: string;
+      readonly private: boolean;
+      /** For a private one: whether its members may add others. */
+      readonly invitable?: boolean | undefined;
+      readonly archiveAfter?: DiscordArchiveAfter | undefined;
+    },
+    ask: DiscordAsk,
+  ): Promise<{ readonly ok: true; readonly channel: DiscordChannel } | DiscordRefusal>;
+  /** Begins a post of a forum, which is a thread with its first message: the thread, and the id of that message. */
+  post(
+    forum: string,
+    post: { readonly name: string; readonly content: string },
+    ask: DiscordAsk,
+  ): Promise<
+    | { readonly ok: true; readonly channel: DiscordChannel; readonly message: string | undefined }
+    | DiscordRefusal
+  >;
+  /** Has the bot join a thread, and leave one. */
+  join(thread: string, ask: DiscordAsk): Promise<{ readonly ok: true } | DiscordRefusal>;
+  leave(thread: string, ask: DiscordAsk): Promise<{ readonly ok: true } | DiscordRefusal>;
+  /** Adds an account to a thread. */
+  add(
+    thread: string,
+    account: string,
+    ask: DiscordAsk,
+  ): Promise<{ readonly ok: true } | DiscordRefusal>;
+  /** Shows the bot as typing in a channel, for the ten seconds Discord shows it. */
+  typing(channel: string, ask: DiscordAsk): Promise<{ readonly ok: true } | DiscordRefusal>;
+  /** The direct conversation with an account: made where there was none. */
+  direct(
+    account: string,
+    ask: DiscordAsk,
+  ): Promise<{ readonly ok: true; readonly channel: DiscordChannel } | DiscordRefusal>;
+  /** The threads of a server that are not archived, and those of them the bot is a member of. */
+  threads(
+    server: string,
+    ask: DiscordAsk,
+  ): Promise<
+    | {
+        readonly ok: true;
+        readonly threads: readonly DiscordChannel[];
+        readonly joined: readonly string[];
+      }
+    | DiscordRefusal
+  >;
+}
+
+const NOT_AN_ID: DiscordRefusal = { ok: false, why: "not_an_id", refused: true };
+
+/**
+ * The calls of one bot, by its token. One client keeps what Discord said of its limits on
+ * requests, by route and for all of them, so a source makes one for as long as it runs and a
+ * command one for itself. The token is held to what a header takes before anything is asked,
+ * and stands in the `authorization` header alone.
+ */
+export function discordClient(host: DiscordHost, token: string): DiscordClient {
+  const now = (): number => host.now?.() ?? Date.now();
+  const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+    host.wait === undefined ? timerOf(ms, signal) : host.wait(ms, signal);
+  /** Until when Discord asked to be left alone: by all calls, and by those of a route. */
+  let all = 0;
+  const routes = new Map<string, number>();
+  const hold = (route: string | undefined, ms: number): void => {
+    const until = now() + Math.min(HELD_MOST_MS, Math.max(0, Math.ceil(ms)));
+    if (route === undefined) {
+      all = Math.max(all, until);
+      return;
+    }
+    if (routes.size >= ROUTES_MOST) {
+      for (const [name, held] of routes) {
+        if (held <= now()) {
+          routes.delete(name);
+        }
+      }
+      if (routes.size >= ROUTES_MOST) {
+        routes.clear();
+      }
+    }
+    routes.set(route, Math.max(routes.get(route) ?? 0, until));
+  };
+
+  const call = async (asked: Call): Promise<Taken | DiscordRefusal> => {
+    const { until } = asked;
+    // A token that is no line of printable characters is no token: a header is never made of it.
+    if (!/^[\x21-\x7e]{1,300}$/.test(token)) {
+      return { ok: false, why: "not_a_token", refused: true };
+    }
+    const route = routeOf(asked.method, asked.path);
+    const query =
+      asked.query === undefined || Object.keys(asked.query).length === 0
+        ? ""
+        : `?${new URLSearchParams(asked.query).toString()}`;
+    let patience = Math.max(0, asked.patience ?? 0);
+    // How many times Discord was asked: a limit it answers with is waited out once.
+    let calls = 0;
+    for (;;) {
+      if (until.aborted) {
+        return { ok: false, why: endedBy(until), refused: false };
+      }
+      // Discord said when it takes this call again: asked before that, it would only refuse,
+      // and a bot that goes on asking is shut out for longer.
+      const held = Math.max(all, routes.get(route) ?? 0) - now();
+      if (held > 0) {
+        if (held > patience) {
+          return { ok: false, why: "ratelimited", refused: true, after: Math.ceil(held / 1000) };
+        }
+        patience -= held;
+        await pause(held, until);
+        continue;
+      }
+      calls += 1;
+      let answered:
+        | {
+            readonly status: number | undefined;
+            readonly headers: { get(name: string): string | null } | undefined;
+            readonly json: unknown;
+          }
+        | typeof ENDED;
+      try {
+        answered = await unlessEnded(
+          until,
+          host
+            .fetch(`${API}${asked.path}${query}`, {
+              method: asked.method,
+              headers: {
+                authorization: `Bot ${token}`,
+                "user-agent": USER_AGENT,
+                ...(asked.body === undefined
+                  ? {}
+                  : { "content-type": "application/json; charset=utf-8" }),
+              },
+              ...(asked.body === undefined ? {} : { body: JSON.stringify(asked.body) }),
+              signal: until,
+            })
+            .then(async (one) => ({
+              status: one.status,
+              headers: one.headers,
+              // An answer with nothing in it, as one that only says it was done, reads as nothing.
+              json: await one.json().catch(() => undefined),
+            })),
+        );
+      } catch {
+        return { ok: false, why: until.aborted ? endedBy(until) : "failed", refused: false };
+      }
+      if (answered === ENDED) {
+        return { ok: false, why: endedBy(until), refused: false };
+      }
+      const { status, headers, json } = answered;
+      const error = errorSchema.safeParse(json);
+      const said = error.success ? error.data : {};
+      const limited =
+        status === 429 || (status === undefined && secondsOf(said.retry_after) !== undefined);
+      if (limited) {
+        const seconds = Math.max(
+          secondsOf(said.retry_after) ?? 0,
+          secondsOf(headers?.get("retry-after")) ?? 0,
+        );
+        const ms = seconds > 0 ? Math.ceil(seconds * 1000) : HELD_UNSAID_MS;
+        const everything =
+          said.global === true ||
+          headers?.get("x-ratelimit-global") === "true" ||
+          headers?.get("x-ratelimit-scope") === "global";
+        hold(everything ? undefined : route, ms);
+        // Waited out above, where it ends within what the caller waits, and asked once more.
+        if (calls === 1 && ms <= patience) {
+          continue;
+        }
+        return {
+          ok: false,
+          why: "ratelimited",
+          refused: true,
+          after: Math.ceil(Math.min(HELD_MOST_MS, ms) / 1000),
+        };
+      }
+      // The last call the route takes for now: the next waits until Discord says it takes one again.
+      if (headers?.get("x-ratelimit-remaining") === "0") {
+        const after = secondsOf(headers.get("x-ratelimit-reset-after"));
+        if (after !== undefined && after > 0) {
+          hold(route, after * 1000);
+        }
+      }
+      const code =
+        typeof said.code === "number" && Number.isSafeInteger(said.code) && said.code >= 0
+          ? said.code
+          : undefined;
+      if (status === undefined) {
+        // A host that says no status: an answer that is an error's alone is one.
+        return code !== undefined && isObject(json) && !("id" in json) && "message" in json
+          ? { ok: false, why: CODES[code] ?? `discord_${code}`, refused: true }
+          : { ok: true, json };
+      }
+      if (status >= 200 && status < 300) {
+        return { ok: true, json };
+      }
+      if (status === 401) {
+        return { ok: false, why: "unauthorized", refused: true };
+      }
+      if (status >= 400 && status < 500) {
+        return {
+          ok: false,
+          why:
+            code === undefined || code === 0
+              ? `http_${status}`
+              : (CODES[code] ?? `discord_${code}`),
+          refused: true,
+        };
+      }
+      // A failure of Discord's own: nothing says whether what was asked was done.
+      return {
+        ok: false,
+        why: status >= 500 && status < 600 ? "unavailable" : `http_${status}`,
+        refused: false,
+      };
+    }
+  };
+
+  const UNREADABLE: DiscordRefusal = { ok: false, why: "unreadable", refused: false };
+  const channelBy = async (
+    asked: Call,
+  ): Promise<{ readonly ok: true; readonly channel: DiscordChannel } | DiscordRefusal> => {
+    const answer = await call(asked);
+    if (!answer.ok) {
+      return answer;
+    }
+    const channel = discordChannelOf(answer.json);
+    return channel === undefined ? UNREADABLE : { ok: true, channel };
+  };
+  const done = async (asked: Call): Promise<{ readonly ok: true } | DiscordRefusal> => {
+    const answer = await call(asked);
+    return answer.ok ? { ok: true } : answer;
+  };
+
+  return {
+    async gateway(ask) {
+      const answer = await call({ method: "GET", path: "/gateway/bot", ...ask });
+      if (!answer.ok) {
+        return answer;
+      }
+      const json = isObject(answer.json) ? answer.json : {};
+      const limit = isObject(json.session_start_limit) ? json.session_start_limit : {};
+      const count = (value: unknown): number | undefined =>
+        typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+      return typeof json.url !== "string" || json.url.length > 2000
+        ? UNREADABLE
+        : {
+            ok: true,
+            url: json.url,
+            remaining: count(limit.remaining),
+            total: count(limit.total),
+            resetAfter: count(limit.reset_after),
+          };
+    },
+    async me(ask) {
+      const answer = await call({ method: "GET", path: "/users/@me", ...ask });
+      if (!answer.ok) {
+        return answer;
+      }
+      const id = isObject(answer.json) ? snowflakeOf(answer.json.id) : undefined;
+      return id === undefined ? UNREADABLE : { ok: true, id };
+    },
+    async channel(id, ask) {
+      return isSnowflake(id)
+        ? channelBy({ method: "GET", path: `/channels/${id}`, ...ask })
+        : NOT_AN_ID;
+    },
+    async messages(channel, asked, ask) {
+      const around = [asked.before, asked.after, asked.around].filter((one) => one !== undefined);
+      if (!isSnowflake(channel) || around.length > 1 || !around.every(isSnowflake)) {
+        return NOT_AN_ID;
+      }
+      const limit = Math.min(
+        DISCORD_READ_MOST,
+        Math.max(1, Math.floor(asked.limit ?? DISCORD_READ_MOST)),
+      );
+      const answer = await call({
+        method: "GET",
+        path: `/channels/${channel}/messages`,
+        query: {
+          limit: String(Number.isFinite(limit) ? limit : DISCORD_READ_MOST),
+          ...(asked.before === undefined ? {} : { before: asked.before }),
+          ...(asked.after === undefined ? {} : { after: asked.after }),
+          ...(asked.around === undefined ? {} : { around: asked.around }),
+        },
+        ...ask,
+      });
+      if (!answer.ok) {
+        return answer;
+      }
+      return Array.isArray(answer.json)
+        ? { ok: true, messages: answer.json.slice(0, DISCORD_READ_MOST) }
+        : UNREADABLE;
+    },
+    async message(channel, id, ask) {
+      if (!isSnowflake(channel) || !isSnowflake(id)) {
+        return NOT_AN_ID;
+      }
+      const answer = await call({
+        method: "GET",
+        path: `/channels/${channel}/messages/${id}`,
+        ...ask,
+      });
+      if (!answer.ok) {
+        return answer;
+      }
+      return isObject(answer.json) ? { ok: true, message: answer.json } : UNREADABLE;
+    },
+    async send(channel, words, ask) {
+      if (!isSnowflake(channel) || (words.replyTo !== undefined && !isSnowflake(words.replyTo))) {
+        return NOT_AN_ID;
+      }
+      if (words.content.trim() === "") {
+        return { ok: false, why: "no_words", refused: true };
+      }
+      if (words.content.length > DISCORD_MESSAGE_MOST) {
+        return { ok: false, why: "too_long", refused: true };
+      }
+      if (words.nonce !== undefined && !NONCE.test(words.nonce)) {
+        return { ok: false, why: "not_a_nonce", refused: true };
+      }
+      const answer = await call({
+        method: "POST",
+        path: `/channels/${channel}/messages`,
+        body: {
+          content: words.content,
+          // Said in so many words, whatever Discord would take where nothing is said: the
+          // words call whom they name, and a reply calls whoever it answers unless told not to.
+          allowed_mentions: {
+            parse: ["users", "roles", "everyone"],
+            replied_user: words.ping !== false,
+          },
+          ...(words.replyTo === undefined
+            ? {}
+            : { message_reference: { message_id: words.replyTo, fail_if_not_exists: false } }),
+          ...(words.nonce === undefined ? {} : { nonce: words.nonce, enforce_nonce: true }),
+          ...(words.flags === undefined ? {} : { flags: words.flags }),
+        },
+        ...ask,
+      });
+      if (!answer.ok) {
+        return answer;
+      }
+      const id = isObject(answer.json) ? snowflakeOf(answer.json.id) : undefined;
+      return id === undefined ? UNREADABLE : { ok: true, id, message: answer.json };
+    },
+    async threadFrom(channel, message, thread, ask) {
+      if (!isSnowflake(channel) || !isSnowflake(message)) {
+        return NOT_AN_ID;
+      }
+      const name = nameOf(thread.name);
+      return name === undefined
+        ? { ok: false, why: "no_name", refused: true }
+        : channelBy({
+            method: "POST",
+            path: `/channels/${channel}/messages/${message}/threads`,
+            body: {
+              name,
+              ...(thread.archiveAfter === undefined
+                ? {}
+                : { auto_archive_duration: thread.archiveAfter }),
+            },
+            ...ask,
+          });
+    },
+    async thread(channel, thread, ask) {
+      if (!isSnowflake(channel)) {
+        return NOT_AN_ID;
+      }
+      const name = nameOf(thread.name);
+      return name === undefined
+        ? { ok: false, why: "no_name", refused: true }
+        : channelBy({
+            method: "POST",
+            path: `/channels/${channel}/threads`,
+            body: {
+              name,
+              // Said in so many words: where nothing is said Discord makes a private one.
+              type: thread.private ? DISCORD_CHANNEL.privateThread : DISCORD_CHANNEL.publicThread,
+              ...(thread.private && thread.invitable !== undefined
+                ? { invitable: thread.invitable }
+                : {}),
+              ...(thread.archiveAfter === undefined
+                ? {}
+                : { auto_archive_duration: thread.archiveAfter }),
+            },
+            ...ask,
+          });
+    },
+    async post(forum, post, ask) {
+      if (!isSnowflake(forum)) {
+        return NOT_AN_ID;
+      }
+      const name = nameOf(post.name);
+      if (name === undefined) {
+        return { ok: false, why: "no_name", refused: true };
+      }
+      if (post.content.trim() === "") {
+        return { ok: false, why: "no_words", refused: true };
+      }
+      if (post.content.length > DISCORD_MESSAGE_MOST) {
+        return { ok: false, why: "too_long", refused: true };
+      }
+      const answer = await call({
+        method: "POST",
+        path: `/channels/${forum}/threads`,
+        body: {
+          name,
+          message: {
+            content: post.content,
+            allowed_mentions: { parse: ["users", "roles", "everyone"] },
+          },
+        },
+        ...ask,
+      });
+      if (!answer.ok) {
+        return answer;
+      }
+      const channel = discordChannelOf(answer.json);
+      const first = isObject(answer.json) ? answer.json.message : undefined;
+      return channel === undefined
+        ? UNREADABLE
+        : { ok: true, channel, message: isObject(first) ? snowflakeOf(first.id) : undefined };
+    },
+    async join(thread, ask) {
+      return isSnowflake(thread)
+        ? done({ method: "PUT", path: `/channels/${thread}/thread-members/@me`, ...ask })
+        : NOT_AN_ID;
+    },
+    async leave(thread, ask) {
+      return isSnowflake(thread)
+        ? done({ method: "DELETE", path: `/channels/${thread}/thread-members/@me`, ...ask })
+        : NOT_AN_ID;
+    },
+    async add(thread, account, ask) {
+      return isSnowflake(thread) && isSnowflake(account)
+        ? done({ method: "PUT", path: `/channels/${thread}/thread-members/${account}`, ...ask })
+        : NOT_AN_ID;
+    },
+    async typing(channel, ask) {
+      return isSnowflake(channel)
+        ? done({ method: "POST", path: `/channels/${channel}/typing`, ...ask })
+        : NOT_AN_ID;
+    },
+    async direct(account, ask) {
+      return isSnowflake(account)
+        ? channelBy({
+            method: "POST",
+            path: "/users/@me/channels",
+            body: { recipient_id: account },
+            ...ask,
+          })
+        : NOT_AN_ID;
+    },
+    async threads(server, ask) {
+      if (!isSnowflake(server)) {
+        return NOT_AN_ID;
+      }
+      const answer = await call({
+        method: "GET",
+        path: `/guilds/${server}/threads/active`,
+        ...ask,
+      });
+      if (!answer.ok) {
+        return answer;
+      }
+      const json = isObject(answer.json) ? answer.json : undefined;
+      if (json === undefined || !Array.isArray(json.threads)) {
+        return UNREADABLE;
+      }
+      return {
+        ok: true,
+        threads: json.threads.slice(0, 1000).flatMap((one) => {
+          const thread = discordChannelOf(one);
+          return thread === undefined ? [] : [thread];
+        }),
+        joined: (Array.isArray(json.members) ? json.members : [])
+          .slice(0, 1000)
+          .flatMap((one) => (isObject(one) && isSnowflake(one.id) ? [one.id] : [])),
+      };
+    },
+  };
+}
