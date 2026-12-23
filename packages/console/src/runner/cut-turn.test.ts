@@ -226,6 +226,25 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     },
   );
 
+  it("is cut once by a machine that goes down, which ends the product a moment before the runner", async ({
+    setup,
+  }) => {
+    const first = setup();
+    (await atWork(first)).emit(...CRASHED);
+    await until("the cut", () => after(first)?.cut !== undefined);
+    const state = after(first);
+    const next = await sessionOf(
+      setup({ state, booted: () => (state?.cut?.at ?? 0) + 1, now: () => Date.now() + 60_000 })
+        .product,
+    );
+    await until("the message", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain(": the machine started again at ");
+    expect(next.sent[0]?.text).toContain(
+      "Every command and every sub-agent you had running is gone.",
+    );
+    expect(next.sent[0]?.text).not.toContain("in a row");
+  });
+
   it("is not brought back where its product ends at rest, or says itself why the agent cannot go on", async ({
     setup,
   }) => {
