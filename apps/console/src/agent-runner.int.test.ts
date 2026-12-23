@@ -24,7 +24,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { noteUnheardRunners, recordHeartbeat, sendSignal } from "./db/queries/agent-runners.js";
 import { EVENTS_CHANNEL } from "./db/queries/events.js";
-import { putMessengerAccount, removeMessengerAccount } from "./db/queries/messenger-accounts.js";
 import { findPerson } from "./db/queries/people.js";
 import { agentRunners, people } from "./db/schema.js";
 import { RUNNER_UNHEARD_MS, RunnerWatch } from "./jobs/runner-watch.js";
@@ -1365,7 +1364,7 @@ describe("an agent account's runner (ADR-0085)", () => {
 
   it("keeps that the agent waits to go on with work that was cut, which the page is told of and nobody else (ADR-0321)", async () => {
     await heartbeat({ reason: "resumed" });
-    const listener = new Client({ connectionString: testDatabase.connectionString });
+    const listener = new Client({ connectionString: h.testDatabase.connectionString });
     await listener.connect();
     const heard: (string | undefined)[] = [];
     listener.on("notification", (message) => heard.push(message.payload));
