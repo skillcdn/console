@@ -223,7 +223,7 @@ Written so that a cloud deployment is the image as containers, a managed Postgre
   A console whose packs are all in `SKILLS_DIR`, whose provider is inside its network and whose files are in the database needs none of it ([the smallest install](#the-smallest-install-and-a-closed-network)).
 - **Health probes** on `GET /healthz` (liveness) and `GET /readyz` (readiness), and a stop timeout above the shutdown grace period, so that `SIGTERM` lets requests in flight finish.
 - **Logs from stdout**, JSON, one line per event; they never contain tokens or what an agent handed in.
-- **A reverse proxy or load balancer** that terminates TLS and limits requests per client; the image does neither.
+- **A reverse proxy or load balancer** that terminates TLS, limits requests per client and passes streams on as they are written ([Behind a reverse proxy](#behind-a-reverse-proxy)); the image does neither of the first two.
 
 ## The smallest install, and a closed network
 
@@ -557,6 +557,19 @@ A proxy in front reuses idle connections to the console.
 `HTTP_REQUEST_TIMEOUT_SECONDS` bounds how long one request may take to arrive in full.
 
 A file handed in (`POST /api/v1/runs/<id>/files`) arrives in one request of up to 10 MiB and a little more, so the proxy's limit on a request body must allow it.
+
+**Some answers are streams, held open for as long as someone listens** (server-sent events).
+A window of the console in view holds one, on which the console names what changed ([`GET /api/v1/changes`](../docs/specs/rest/events-and-notifications.md#get-apiv1changesaway)), and lets go of it half a minute after it went out of view; a page that shows a session of an agent account as it happens holds a second, in view or not; and an account's runner holds one for its signals.
+They ask three things of the proxy:
+
+- **It passes each on as it is written.**
+  The console sends `x-accel-buffering: no` with every stream, and a proxy that does not read that header is set so by hand.
+  One that holds a window's stream back costs freshness and nothing else: the pages then read what they show every half a minute.
+  An agent account is not woken behind one: its runner hears a supervisor's word and the board's wakes on its stream and asks for them no other way.
+- **Its idle or read timeout on an answer is longer than 25 seconds**, the longest a stream goes without a word: the console then says that it is there.
+- **It speaks HTTP/2 or HTTP/3 to browsers.**
+  Over HTTP/1.1 a browser opens six connections to a host at once, counted over all windows of a profile, and each stream keeps one of them for itself: measured on a bare page that holds one stream, the seventh window in view no longer loads in Chromium and WebKit, and the tenth in Firefox.
+  A console reached without TLS on one's own machine is HTTP/1.1 and has this limit.
 
 The client address and the request id are read from the proxy's headers only when the proxy's address is in `TRUSTED_PROXIES`; from anyone else, the headers are ignored and the client is the peer.
 With `x-forwarded-for`, the chain is walked from the nearest proxy and the first address that is not a trusted proxy is the client.
