@@ -29,6 +29,8 @@ const DRIVERS = [
     create: createClaudeDriver,
     /** How a command that is not there is named. */
     command: "its command claude",
+    /** What it is asked to open a conversation, where it opens one by being asked. */
+    opens: undefined,
     /** What it prints unasked, and what it answers to a line of its input. */
     prints: [{ type: "system", subtype: "init", session_id: ID, model: "claude-sonnet-5-5" }],
     answers: () => [],
@@ -37,6 +39,7 @@ const DRIVERS = [
     name: "codex",
     create: createCodexDriver,
     command: "its command codex",
+    opens: "a conversation",
     prints: [],
     answers: answersOf({
       initialize: { userAgent: "skillcdn-console-runner/0.172.0 (Linux 6.8; x86_64) unknown" },
@@ -48,6 +51,7 @@ const DRIVERS = [
     name: "acp",
     create: (host: DriverHost) => createAcpDriver({ ...host, command: "lathe" }),
     command: "its command",
+    opens: "a session",
     prints: [],
     answers: answersOf({
       initialize: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] },
@@ -227,6 +231,34 @@ describe.each(DRIVERS)(
       expect(products.map((product) => product.killed.at(-1))).toEqual(
         products.map(() => "SIGKILL"),
       );
+    });
+  },
+);
+
+describe.each(DRIVERS.filter((driver) => driver.opens !== undefined))(
+  "the $name driver, whose product opens $opens by being asked",
+  ({ create, opens }) => {
+    it("gives up one that does not within two minutes: nothing was taken", async () => {
+      vi.useFakeTimers();
+      const product: FakeChild = fakeChild({ closed: () => product.exits(0) });
+      const session = create({ spawn: () => product.child, cwd: OPTIONS.cwd }).start(OPTIONS);
+      const events: DriverEvent[] = [];
+      const read = (async () => {
+        for await (const event of session.events) {
+          events.push(event);
+        }
+      })();
+      await session.send(message("Go."));
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(events).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await read;
+      expect(events).toEqual([
+        { type: "event", kind: "error", text: `The product did not open ${opens} in time.` },
+        { type: "cannot_go_on", state: "failed", reason: "start" },
+        { type: "ended", how: "exited" },
+      ]);
+      expect(product.sent.join("\n")).not.toContain("Go.");
     });
   },
 );

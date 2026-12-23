@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { restRunnerWakeSchema } from "../schemas.js";
 import { wakeTextOf } from "./message.js";
-import { fakeHost, MEMBER, message, payload, run, TOM, wholeOf } from "./testing/slack.js";
+import {
+  fakeHost,
+  MEMBER,
+  message,
+  missesFirst,
+  payload,
+  run,
+  TOM,
+  wholeOf,
+} from "./testing/slack.js";
 import type { RaisedWake } from "./types.js";
 
 // The `slack` wake source: what wakes nobody, gathered and handed over at an interval.
@@ -767,6 +776,87 @@ describe("the slack wake source", () => {
           waits: true,
         },
       ]);
+    });
+
+    it.for([
+      ["what was gathered", TOKEN],
+      ["that it keeps no token to read with", undefined],
+    ] as const)(
+      "hands over %s at the next interval where the console could not be told of it, and says why by the error's name alone",
+      async ([, member]) => {
+        const clock = clockAt(T0);
+        const one = talk("1762800000.000100", "Shipping at noon.");
+        const next = talk("1762803700.000100", "Shipped.");
+        const at = fakeHost({
+          token: "xapp-not-a-real-token",
+          member,
+          now: clock.now,
+          takes: missesFirst,
+          arrives: [event(one), clock.pass(60), event(next), clock.pass(60)],
+          read: history({ C0OPS: [one, next] }, [], clock.now),
+        });
+        await run(at.host);
+        expect(at.raised).toHaveLength(2);
+        expect(at.raised.map((wake) => wake.key)).toEqual(["slack:gathered", "slack:gathered"]);
+        // Nothing of the first counts as brought: the second says it whole.
+        expect(at.raised[1]).toMatchObject(
+          member === undefined
+            ? {
+                parts:
+                  at.raised[0] !== undefined && "parts" in at.raised[0] ? at.raised[0].parts : [],
+              }
+            : {},
+        );
+        expect(linesOf(at.raised[1]).filter((line) => line.startsWith("> "))).toEqual(
+          member === undefined ? [] : ["> Shipping at noon.", "> Shipped."],
+        );
+        expect(at.log).toContain("a wake from slack was not raised (TypeError)");
+        expect(at.log.join("\n")).not.toContain("hunter2");
+      },
+    );
+
+    it("goes on where a gathering failed in a way of its own, says so by the error's name alone, and gathers at the next interval", async () => {
+      const clock = clockAt(T0);
+      const one = talk("1762800000.000100", "Shipping at noon.");
+      const at = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        now: clock.now,
+        listens: () => {
+          if (clock.now() === T0 + 60 * MINUTE) {
+            throw new TypeError("connect ECONNREFUSED hunter2");
+          }
+          return [];
+        },
+        arrives: [event(one), clock.pass(60), clock.pass(60)],
+        read: history({ C0OPS: [one] }),
+      });
+      await run(at.host);
+      expect(at.log).toContain("what slack gathered was not handed over (TypeError)");
+      expect(at.log.join("\n")).not.toContain("hunter2");
+      expect(at.raised).toHaveLength(1);
+      expect(linesOf(at.raised[0])).toContain("> Shipping at noon.");
+    });
+
+    it("hands over what a runner before it noted where the messenger does not say whose the token is", async () => {
+      const clock = clockAt(T0 + 60 * MINUTE);
+      const at = fakeHost({
+        token: "xapp-not-a-real-token",
+        member: TOKEN,
+        now: clock.now,
+        kept: new Map([
+          ["gathered", "1762800000.000000"],
+          ["fresh:C0OPS", "1762800000.000100"],
+        ]),
+        arrives: [() => undefined],
+        read: (url) =>
+          url.pathname === "/api/auth.test"
+            ? { ok: false, error: "ratelimited" }
+            : history({ C0OPS: [talk("1762800000.000100", "Shipping at noon.")] })(url),
+      });
+      await run(at.host);
+      expect(at.raised).toHaveLength(1);
+      expect(linesOf(at.raised[0])).toContain("> Shipping at noon.");
     });
 
     it("reads what the messenger answers as data: what does not read is left out, and nothing a message says is a line of the source's", async () => {

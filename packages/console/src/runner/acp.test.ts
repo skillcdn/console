@@ -506,7 +506,7 @@ describe("the acp driver", () => {
       ],
     };
     /** An agent with modes of its own, which asks leave once in its turn. */
-    const moded = (over: { title?: string; opened?: Json } = {}) => {
+    const moded = (over: { title?: string; opened?: Json; refuses?: string } = {}) => {
       let prompt: unknown;
       return agentThat({
         initialized: {
@@ -530,6 +530,10 @@ describe("the acp driver", () => {
           });
         },
         other: (sent, one) => {
+          if (over.refuses !== undefined && sent.method === "session/set_config_option") {
+            one.says({ id: sent.id, error: { code: -32000, message: over.refuses } });
+            return true;
+          }
           if (sent.method === "session/set_mode") {
             one.says({ id: sent.id, result: {} });
             return true;
@@ -578,6 +582,19 @@ describe("the acp driver", () => {
     const allowed = await answerOf(moded({ title: "Codex" }), "allow");
     expect(allowed.set).toEqual([]);
     expect(allowed.answered).toEqual({ outcome: { outcome: "selected", optionId: "yes" } });
+
+    // An agent that refuses its own mode runs in the one it has, and is allowed nothing it asks.
+    const unwilling = await answerOf(moded({ refuses: "not today" }), "agent");
+    expect(unwilling.answered).toEqual({ outcome: { outcome: "selected", optionId: "no" } });
+    expect(unwilling.seen[0]).toEqual({
+      type: "event",
+      kind: "status",
+      text: "The agent did not take the mode agent (not today): it runs in its own, and what it asks leave for is refused.",
+    });
+    // One that is in the mode already is not asked to change it.
+    const already = await answerOf(moded(), "read-only");
+    expect(already.set).toEqual([]);
+    expect(already.answered).toEqual({ outcome: { outcome: "selected", optionId: "no" } });
 
     // A mode the agent does not offer is a mistake in the desk's file: said with what it
     // offers, and never read as leave to do more.
@@ -1839,6 +1856,24 @@ describe("the acp driver", () => {
     ]);
   });
 
+  it("says a session the agent opened without saying which", async () => {
+    // What it answers that is no object has no modes and no choices either.
+    const odd = agentThat({
+      other: (sent, one) => {
+        if (sent.method === "session/new") {
+          one.says({ id: sent.id, result: "sess-1" });
+          return true;
+        }
+        return false;
+      },
+    });
+    const seen = await until(driverFor(odd).start(OPTIONS), [], isType("ended"));
+    expect(seen.slice(1)).toEqual([
+      { type: "cannot_go_on", state: "failed", reason: "start" },
+      { type: "ended", how: "exited" },
+    ]);
+  });
+
   it("says the words an agent was in the middle of before how its process fell over", async () => {
     const falls = agentThat({
       prompt: (_asked, one) => {
@@ -1912,6 +1947,83 @@ describe("the acp driver", () => {
     });
     await driverFor(tidy).probe();
     expect(tidy.of("session/close").map((one) => one.params)).toEqual([{ sessionId: "sess-1" }]);
+  });
+
+  it("takes what an agent offers to choose from as data: what reads as a value, of a length, and a hundred of them", async () => {
+    const odd = [null, 7, "low", { value: 7 }, { value: "" }, { value: "x".repeat(201) }];
+    const many = Array.from({ length: 120 }, (_, at) => ({ value: `v-${at}` }));
+    const agent = agentThat({
+      opened: {
+        sessionId: "sess-1",
+        configOptions: [
+          null,
+          {
+            id: "model",
+            category: "model",
+            type: "select",
+            options: [...odd, { options: [...odd, ...many] }],
+          },
+          { id: "thinking", category: "thought_level", type: "select", options: "all" },
+        ],
+      },
+    });
+    expect(await driverFor(agent).probe()).toEqual({
+      version: "2.3.1",
+      models: many.slice(0, 100).map((one) => one.value),
+      efforts: [],
+    });
+    const moded = agentThat({
+      opened: {
+        sessionId: "sess-1",
+        modes: {
+          currentModeId: 7,
+          availableModes: [...odd, ...many].map((one) =>
+            typeof one === "object" && one !== null ? { id: one.value } : one,
+          ),
+        },
+      },
+    });
+    const seen = await until(
+      driverFor(moded).start({ ...OPTIONS, permissions: "yolo" }),
+      [],
+      isType("event"),
+    );
+    expect(seen.at(-1)).toMatchObject({
+      text: expect.stringContaining(
+        `(it offers ${many
+          .slice(0, 100)
+          .map((one) => one.value)
+          .join(", ")})`,
+      ),
+    });
+  });
+
+  it("answers an agent that asks while it is asked what it is that nothing is offered, and takes its version where it opens no session", async () => {
+    const agent = agentThat({
+      other: (sent, one) => {
+        if (sent.method === "session/new") {
+          one.says({ id: "ask-1", method: "fs/read_text_file", params: { path: "/etc/passwd" } });
+          one.says({ id: sent.id, error: { code: -32000, message: "sign in first" } });
+          return true;
+        }
+        return false;
+      },
+    });
+    expect(await driverFor(agent).probe()).toEqual({ version: "2.3.1", models: [], efforts: [] });
+    expect(agent.sent.find((one) => one.id === "ask-1")).toMatchObject({
+      error: { code: -32601, message: "fs/read_text_file is not offered" },
+    });
+    const refusing = agentThat({
+      other: (sent, one) => {
+        one.says({ id: sent.id, error: { code: -32600, message: "no" } });
+        return true;
+      },
+    });
+    expect(await driverFor(refusing).probe()).toEqual({
+      version: undefined,
+      models: [],
+      efforts: [],
+    });
   });
 
   it("says that the desk names no command, where it names the driver alone", async () => {

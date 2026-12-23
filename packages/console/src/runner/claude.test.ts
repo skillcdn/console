@@ -1515,6 +1515,36 @@ describe("the claude driver", () => {
     ]);
   });
 
+  it("keeps the names of five hundred sub-agents, and lets the one named longest ago go past them", async () => {
+    const { session, says, exits } = started();
+    const line = (parent: string) => ({
+      type: "assistant",
+      message: { content: [{ type: "text", text: "A line." }] },
+      parent_tool_use_id: parent,
+    });
+    says({
+      type: "assistant",
+      message: {
+        content: Array.from({ length: 501 }, (_, at) => ({
+          type: "tool_use",
+          id: `toolu_${at}`,
+          name: "Agent",
+          input: { subagent_type: `kind-${at}` },
+        })),
+      },
+    });
+    says(line("toolu_0"));
+    says(line("toolu_1"));
+    says(line("toolu_500"));
+    exits(0);
+    const events = (await collect(session.events)).filter((event) => event.type === "event");
+    expect(events.slice(501).map((event) => event.data)).toEqual([
+      { parent: "toolu_0" },
+      { parent: "toolu_1", subagent: "kind-1" },
+      { parent: "toolu_500", subagent: "kind-500" },
+    ]);
+  });
+
   it("cuts what a sub-agent is called, and the end of what the product wrote on its standard error, after the secrets are out", async () => {
     // The runner's own cuts, over a store of one value: a value that crosses the bound is not
     // shown in part, at the end of a name or at the head of what was printed last.
@@ -2037,6 +2067,20 @@ describe("the claude driver", () => {
       { type: "ended", how: "exited" },
     ]);
 
+    // One it is done with and never said back was taken all the same.
+    const silently = started();
+    silently.says(INIT);
+    await silently.session.send(message("One."));
+    silently.says(taken("m1", "One."));
+    await silently.session.send(message("Two."));
+    silently.says(became("m2", "completed"));
+    silently.exits(0);
+    expect((await collect(silently.session.events)).slice(3)).toEqual([
+      { type: "taken" },
+      { type: "taken" },
+      { type: "ended", how: "exited" },
+    ]);
+
     // A build that says no message back is read without: every result ends a turn.
     const silent = started();
     silent.says(INIT);
@@ -2082,6 +2126,9 @@ describe("the claude driver", () => {
     says({
       ...RESULT,
       permission_denials: [
+        // What does not read as one is none.
+        null,
+        "Write",
         {
           tool_name: "Write",
           tool_use_id: "toolu_01",

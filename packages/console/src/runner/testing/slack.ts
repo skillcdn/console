@@ -258,6 +258,13 @@ export function fakeHost(
     closed: () => closed,
   };
 }
+/** The answers of a console that could not be reached for the first wake (`takes`), and took the ones after. */
+export const missesFirst = (raisedBefore: number): boolean => {
+  if (raisedBefore === 0) {
+    throw new TypeError("connect ECONNREFUSED hunter2");
+  }
+  return true;
+};
 export const run = (host: WakeHost) => slack.run?.(host, new AbortController().signal);
 
 /** How a wake says the command that sends (ADR-0192), in a line at its end where an answer is sent by it. */

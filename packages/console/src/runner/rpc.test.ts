@@ -72,6 +72,20 @@ describe("the connection to a product", () => {
     await expect(last).rejects.toThrow("the product's process ended");
   });
 
+  it("refuses a request that could not be written, and one whose answer never came", async () => {
+    const fake = fakeChild();
+    const connection = connectionOf(fake.child);
+    const reading = connection.read({ notification: () => undefined, request: () => undefined });
+    const waits = connection.request("initialize", {});
+    fake.exits(0);
+    await expect(waits).rejects.not.toBeInstanceOf(RpcError);
+    await reading;
+    const late = connection.request("session/new", {});
+    await expect(late).rejects.toThrow("the process takes no more input");
+    // Neither is a refusal of the product's, which said nothing.
+    await expect(late).rejects.not.toBeInstanceOf(RpcError);
+  });
+
   it("passes over whatever is no message of the protocol, and runs none of it", async () => {
     const fake = fakeChild();
     const connection = connectionOf(fake.child);

@@ -77,6 +77,22 @@ describe.concurrent("a command run to its end", () => {
     expect(end.error).toContain("ENOENT");
   });
 
+  it("says so of words the system takes for no command's", async () => {
+    const end = await node("0;\0");
+    expect(end).toMatchObject({ code: null, signal: null, timedOut: false, output: "" });
+    expect(end.error).toContain("null bytes");
+  });
+
+  it("is over a moment after the command is, though what it left holds its pipes", async () => {
+    const began = Date.now();
+    const left = 'spawn(process.execPath, ["-e", "setTimeout(() => {}, 8000)"], how).unref();';
+    const end = await node(
+      `const { spawn } = require("node:child_process"); const how = { stdio: "inherit", detached: true, windowsHide: true }; ${left}`,
+    );
+    expect(end).toMatchObject({ code: 0, timedOut: false });
+    expect(Date.now() - began).toBeLessThan(7000);
+  }, 15_000);
+
   it("ends a command at the time it is given, with what it started", async (test) => {
     const folder = await folderOf(test);
     const mark = join(folder, "written-by-what-it-started");

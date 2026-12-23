@@ -36,12 +36,18 @@ function harness(
     jobs?: RunnerJob[];
     kept?: JobsKept;
     unreadable?: boolean;
+    /** Whether a command cannot even be tried: the run throws. */
+    unrunnable?: boolean;
     secrets?: string[];
     env?: Record<string, string>;
   } = {},
 ) {
   const clock = { now: START };
-  const says = { takes: true, paused: false };
+  const says: { takes: boolean | Error; paused: boolean; full: boolean } = {
+    takes: true,
+    paused: false,
+    full: false,
+  };
   const runs: {
     command: string;
     args: readonly string[];
@@ -49,7 +55,10 @@ function harness(
     end(end?: Partial<CommandEnd>): void;
   }[] = [];
   const run: RunCommand = (command, args, options) =>
-    new Promise((resolve) => {
+    new Promise((resolve, reject) => {
+      if (over.unrunnable === true) {
+        reject(new Error("EAGAIN: hunter2"));
+      }
       runs.push({
         command,
         args,
@@ -78,6 +87,9 @@ function harness(
     redact: () => redactorOf(over.secrets ?? []),
     raise: async (key, text) => {
       asked.push(key);
+      if (says.takes instanceof Error) {
+        throw says.takes;
+      }
       if (says.takes) {
         raised.push({ key, text });
       }
@@ -95,6 +107,9 @@ function harness(
         return over.kept;
       },
       save: async (kept) => {
+        if (says.full) {
+          throw new Error("ENOSPC: hunter2");
+        }
         saved.push(kept);
       },
     },
@@ -284,6 +299,15 @@ describe("the jobs of a runner", () => {
     expect(missing.jobs.said()[0]).toMatchObject({ ended: "unstarted", code: null });
   });
 
+  it("says a command that could not even be tried, and nothing of why but that", async () => {
+    const at = harness({ unrunnable: true });
+    await at.begin();
+    await at.jobs.settled();
+    expect(at.raised).toHaveLength(1);
+    expect(at.raised[0]?.text).toContain("the command could not be run");
+    expect(at.raised[0]?.text).not.toContain("hunter2");
+  });
+
   it("carries what a job wrote as material: its end, the account's secrets out, nothing a terminal obeys, in a block it cannot end", async () => {
     const secret = "s3cr3t-value-0123456789";
     const at = harness({ secrets: [secret] });
@@ -328,32 +352,38 @@ describe("the jobs of a runner", () => {
     );
   });
 
-  it("raises a wake the console did not take again later, as the job says by then, and lets it go where it is over", async () => {
-    const at = harness();
-    at.says.takes = false;
-    await at.begin();
-    await at.end(1, FAILED);
-    expect(at.asked).toEqual(["job-probe"]);
-    expect(at.raised).toEqual([]);
-    // Not asked again at once, and asked again after a minute.
-    await at.pass(0.5);
-    expect(at.asked).toHaveLength(1);
-    at.says.takes = true;
-    await at.pass(0.5);
-    await at.jobs.settled();
-    expect(at.raised).toHaveLength(1);
+  it.each([
+    ["was not taken", false],
+    ["could not be raised", new Error("ECONNRESET")],
+  ])(
+    "raises a wake that %s again later, as the job says by then, and lets it go where it is over",
+    async (_what, takes) => {
+      const at = harness();
+      at.says.takes = takes;
+      await at.begin();
+      await at.end(1, FAILED);
+      expect(at.asked).toEqual(["job-probe"]);
+      expect(at.raised).toEqual([]);
+      // Not asked again at once, and asked again after a minute.
+      await at.pass(0.5);
+      expect(at.asked).toHaveLength(1);
+      at.says.takes = true;
+      await at.pass(0.5);
+      await at.jobs.settled();
+      expect(at.raised).toHaveLength(1);
 
-    const over = harness();
-    over.says.takes = false;
-    await over.begin();
-    await over.end(1, FAILED);
-    await over.pass(5);
-    await over.end(2);
-    over.says.takes = true;
-    await over.pass(2);
-    await over.jobs.settled();
-    expect(over.raised).toEqual([]);
-  });
+      const over = harness();
+      over.says.takes = takes;
+      await over.begin();
+      await over.end(1, FAILED);
+      await over.pass(5);
+      await over.end(2);
+      over.says.takes = true;
+      await over.pass(2);
+      await over.jobs.settled();
+      expect(over.raised).toEqual([]);
+    },
+  );
 
   it("starts no run while the agent is stopped, and one when it is not any more", async () => {
     const at = harness();
@@ -398,6 +428,29 @@ describe("the jobs of a runner", () => {
     await again.pass(5);
     await again.end(1, FAILED);
     expect(again.raised).toEqual([]);
+  });
+
+  it("goes on where what it keeps cannot be written, and says so once until it can", async () => {
+    const LINE =
+      "what the runner keeps of its jobs could not be written; a runner started again may wake the agent a second time";
+    const at = harness();
+    const said = () => at.log.filter((line) => line === LINE).length;
+    at.says.full = true;
+    await at.begin();
+    await at.end(1, FAILED);
+    await at.pass(5);
+    await at.end(2, FAILED);
+    expect(at.raised).toHaveLength(1);
+    expect(said()).toBe(1);
+    at.says.full = false;
+    await at.pass(5);
+    await at.end(3);
+    expect(at.saved.length).toBeGreaterThan(0);
+    at.says.full = true;
+    await at.pass(5);
+    await at.end(4);
+    expect(said()).toBe(2);
+    expect(at.log.join("\n")).not.toContain("hunter2");
   });
 
   it("begins a job anew where its command or what it wakes for changed, or what was kept does not read", async () => {

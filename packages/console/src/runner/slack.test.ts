@@ -6,6 +6,7 @@ import {
   fakeHost,
   MEMBER,
   message,
+  missesFirst,
   payload,
   run,
   TOM,
@@ -27,6 +28,8 @@ describe("the slack wake source", () => {
         // Talk that names nobody is acknowledged, and wakes nobody.
         { type: "events_api", envelope_id: "e-2", payload: payload(message({ text: "Noon." })) },
         "not json at all",
+        ["no", "envelope"],
+        { type: "events_api", envelope_id: 7 },
         { type: "interactive", envelope_id: "e-3", payload: {} },
         { type: "disconnect", reason: "refresh_requested" },
         { type: "events_api", envelope_id: "e-4", payload: payload(message()) },
@@ -373,6 +376,39 @@ describe("the slack wake source", () => {
     });
   });
 
+  it.for([
+    ["a message", payload(message()), "slack:C0OPS:1762800000.000100"],
+    [
+      "that it was added to a channel",
+      payload({
+        type: "member_joined_channel",
+        user: MEMBER,
+        channel: "C0NEW",
+        channel_type: "C",
+        team: "T0ACME",
+        inviter: TOM,
+        event_ts: "1762800300.000100",
+      }),
+      "slack:C0NEW",
+    ],
+  ] as const)(
+    "raises %s again where the console could not be told of it, and once where it was, and says why by the error's name alone",
+    async ([, event, key]) => {
+      const [first, second, third] = arrives(event, event, event);
+      const at = fakeHost({
+        token: "xapp-not-a-real-token",
+        takes: missesFirst,
+        // Each once the one before it is done with, as the messenger sends an event again.
+        arrives: [first, () => undefined, second, () => undefined, third],
+      });
+      await run(at.host);
+      expect(at.sent).toHaveLength(3);
+      expect(at.raised.map((wake) => wake.key)).toEqual([key, key]);
+      expect(at.log).toContain("a wake from slack was not raised (TypeError)");
+      expect(at.log.join("\n")).not.toContain("hunter2");
+    },
+  );
+
   it("names a place as its wakes' keys do, for the account's own word of where it listens (ADR-0190)", () => {
     expect(slack.place?.("C0OPS")).toEqual({ conversation: "C0OPS" });
     expect(slack.place?.("C0OPS:1762800000.000100")).toEqual({
@@ -432,6 +468,11 @@ describe("the slack wake source", () => {
     await expect(run(refused.host)).rejects.toMatchObject({ name: "slack.invalid_auth" });
     const odd = fakeHost({ token: "xapp-x", opened: { ok: false, error: "<b>Nope</b>" } });
     await expect(run(odd.host)).rejects.toMatchObject({ name: "slack.refused" });
+    // Refused with no word of why, or opened with no address: there is nothing to connect to.
+    for (const opened of [{ ok: false }, { ok: true }]) {
+      const silent = fakeHost({ token: "xapp-x", opened });
+      await expect(run(silent.host)).rejects.toMatchObject({ name: "slack.no_address" });
+    }
     const unreadable = fakeHost({ token: "xapp-x", opened: "<html>" });
     await expect(run(unreadable.host)).rejects.toMatchObject({ name: "slack.unreadable" });
     for (const url of [

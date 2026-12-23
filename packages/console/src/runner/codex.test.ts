@@ -1556,6 +1556,25 @@ describe("the codex driver", () => {
     expect(out.taken.count).toBe(0);
   });
 
+  it("says a process that fell over as a turn was asked of it as that, and not as a turn refused", async () => {
+    const { session, opens, request, product, read, events } = started();
+    await opens();
+    await session.send(message("Go."));
+    await request("turn/start");
+    product.exits(1);
+    await read;
+    expect(events.slice(3)).toEqual([
+      { type: "event", kind: "error", text: "The product's process ended with code 1." },
+      {
+        type: "cannot_go_on",
+        state: "failed",
+        reason: "crashed",
+        exit: { code: 1, signal: null },
+      },
+      { type: "ended", how: "crashed" },
+    ]);
+  });
+
   it("says a conversation that does not open, ends the process, and takes nothing after", async () => {
     const refused = started();
     await refused.answers("initialize", INITIALIZED);
@@ -1788,17 +1807,23 @@ describe("the codex driver", () => {
     });
     expect(calls).toEqual([["--version"], ["debug", "models"]]);
 
-    // One whose list does not read offers nothing.
-    const odd = createCodexDriver({
-      spawn: (_command, args, options) => {
-        const fake = productChild(args, options);
-        fake.says(args[0] === "--version" ? "codex-cli 1.2.3" : "{ not json");
-        fake.exits(0);
-        return fake.child;
-      },
-      cwd: "/d",
+    // One whose list does not read, or is longer than one is read, offers nothing.
+    const long = JSON.stringify({
+      models: [{ slug: "gpt-6-sol", visibility: "list", supported_reasoning_levels: [] }],
+      padding: "x".repeat(8 * 1024 * 1024),
     });
-    expect(await odd.probe()).toEqual({ version: "1.2.3", models: [], efforts: [] });
+    for (const list of ["{ not json", long]) {
+      const odd = createCodexDriver({
+        spawn: (_command, args, options) => {
+          const fake = productChild(args, options);
+          fake.says(args[0] === "--version" ? "codex-cli 1.2.3" : list);
+          fake.exits(0);
+          return fake.child;
+        },
+        cwd: "/d",
+      });
+      expect(await odd.probe()).toEqual({ version: "1.2.3", models: [], efforts: [] });
+    }
   });
 
   it("asks the product within a bound of time, and ends one that does not answer within it", async () => {

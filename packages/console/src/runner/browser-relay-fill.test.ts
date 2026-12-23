@@ -53,6 +53,34 @@ describe("the relay before an agent's browser", () => {
     expect(leaked(made, VALUE)).toEqual([]);
   });
 
+  it.for([
+    [
+      "in its answer",
+      {
+        content: [{ type: "text", text: `\nCould not type "${PLAIN}".\nMore of it.` }],
+        isError: true,
+      },
+    ],
+    [
+      "as an error of the protocol's",
+      { error: { code: -1, message: `Could not type "${PLAIN}".` } },
+    ],
+  ] as const)(
+    "says why the program typed nothing where it said so %s, in its first line, with the value taken out of it",
+    async ([, answered]) => {
+      const made = stage();
+      made.elements.set("1_4", { page: { host: "accounts.example.com" }, value: "" });
+      made.store.set("site.password", { value: PLAIN, host: null });
+      made.answers = (name) => (name === "fill" ? answered : undefined);
+      expect(await made.call("fill_secret", { uid: "1_4", name: "site.password" })).toMatchObject({
+        isError: true,
+        text: RELAY_WORDS.notTyped('Could not type "[secret site.password]".'),
+      });
+      await made.end();
+      expect(leaked(made, PLAIN)).toEqual([]);
+    },
+  );
+
   it("types a value of a hundred characters or more by keys too: its beginning by the program's fill, the rest by its keys once the field proved to hold the focus (ADR-0254)", async () => {
     const calls = (made: Stage): { name: string; arguments: Json }[] =>
       made.sent

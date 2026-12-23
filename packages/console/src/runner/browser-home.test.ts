@@ -20,6 +20,8 @@ function played(
   refuse: {
     readonly link?: () => Error | undefined;
     readonly makeFolder?: Error;
+    /** What the system says where an empty folder is taken away, with what happened there in the meantime. */
+    readonly remove?: (files: Map<string, Played>) => Error;
     /** A look that never answers, as one inside a folder macOS guards. */
     readonly hangs?: boolean;
   } = {},
@@ -59,6 +61,9 @@ function played(
       }
     },
     async removeEmptyFolder(path) {
+      if (refuse.remove !== undefined) {
+        throw refuse.remove(files);
+      }
       if (holds(path)) {
         throw refusal("ENOTEMPTY");
       }
@@ -213,6 +218,28 @@ describe("the browser's own home on a Mac (ADR-0283, ADR-0288)", () => {
     const ready = await prepareBrowserHome(HOME, DESK, first.home);
     expect(ready.said).toHaveLength(1);
     expect(ready.said[0]).toContain(`not to ${DOWNLOADS}`);
+  });
+
+  it("looks again at a folder that was not empty any more, or gone, as it took it away, and throws where the system refused that", async () => {
+    const at = (code: string, meanwhile: (files: Map<string, Played>) => void = () => undefined) =>
+      played(
+        { [PLACE]: { kind: "folder" } },
+        {
+          remove: (files) => {
+            meanwhile(files);
+            return Object.assign(new Error(code), { code });
+          },
+        },
+      );
+    // A file came into it: it is left as it is.
+    const filled = at("ENOTEMPTY", (files) => files.set(`${PLACE}/a.zip`, { kind: "file" }));
+    expect((await prepareBrowserHome(HOME, DESK, filled.home)).downloads).toBe(PLACE);
+    expect(filled.files.get(`${PLACE}/a.zip`)).toEqual({ kind: "file" });
+    // Another took it away: the link is made.
+    const gone = at("ENOENT", (files) => files.delete(PLACE));
+    expect((await prepareBrowserHome(HOME, DESK, gone.home)).downloads).toBe(DOWNLOADS);
+    expect(gone.files.get(PLACE)).toEqual({ kind: "link", to: DOWNLOADS });
+    await expect(prepareBrowserHome(HOME, DESK, at("EACCES").home)).rejects.toThrow("EACCES");
   });
 
   it("throws what the system refused otherwise, for whoever starts the browser to say", async () => {

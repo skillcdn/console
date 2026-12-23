@@ -442,6 +442,38 @@ describe("the relay before an agent's browser", () => {
     expect(leaked(framed, VALUE)).toEqual([]);
   });
 
+  it.for<[string, ((answered: string) => string) | undefined]>([
+    ["that its script failed", undefined],
+    ["nothing between the marks it was asked with", () => '""'],
+    ["half a character", (answered) => answered.replace(/:[0-9a-f]+:/, ":7b7:")],
+    ["what is no JSON", (answered) => answered.replace(/:[0-9a-f]+:/, ":7b7b:")],
+    ["nothing of what it shows", (answered) => answered.replace(/:[0-9a-f]+:/, ":7b7d:")],
+  ])(
+    "takes no picture of a page that answers %s when it is asked what it shows (ADR-0235)",
+    async ([, forges]) => {
+      let forge = (answered: string): string => answered;
+      const page: Page = { host: "accounts.example.com", forge: (answered) => forge(answered) };
+      const made = stage({
+        tools: ["fill", "evaluate_script", "take_snapshot", "take_screenshot"],
+        top: page,
+      });
+      made.elements.set("1_4", { page, value: "", password: true });
+      made.store.set("site.password", { value: PLAIN, host: null });
+      await made.call("fill_secret", { uid: "1_4", name: "site.password" });
+      forge = forges ?? forge;
+      made.answers = (name) =>
+        forges === undefined && name === "evaluate_script"
+          ? { content: [{ type: "text", text: "The page crashed." }], isError: true }
+          : undefined;
+      expect(await made.call("take_screenshot", {})).toMatchObject({
+        isError: true,
+        text: RELAY_WORDS.notPictured,
+      });
+      await made.end();
+      expect(made.sent.some((line) => line.includes('"name":"take_screenshot"'))).toBe(false);
+    },
+  );
+
   it("asks the page a picture is of, by the id the agent gave, and leaves a picture of no page to a program that needs one (ADR-0235)", async () => {
     const one: Page = { host: "accounts.example.com" };
     const two: Page = { host: "git.example" };

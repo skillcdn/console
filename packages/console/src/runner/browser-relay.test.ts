@@ -383,6 +383,18 @@ describe("the relay before an agent's browser", () => {
     waits.die(1);
     expect((await pending).text).toBe(RELAY_WORDS.ended);
     expect(await waits.ended).toBe(1);
+
+    // One that takes no more lines, and has not said yet that it ended.
+    const deaf = stage();
+    await deaf.ask({ jsonrpc: "2.0", id: "list", method: "tools/list" });
+    deaf.before = () => {
+      throw new Error("write EPIPE");
+    };
+    expect(await deaf.call("fill_secret", { uid: "1_4", name: "site.password" })).toMatchObject({
+      isError: true,
+      text: RELAY_WORDS.ended,
+    });
+    await deaf.end();
   });
 
   it("passes on nothing the program answers to a call of its own after the wait for it ended", async () => {
@@ -499,6 +511,8 @@ describe("the relay before an agent's browser", () => {
       ["take_snapshot", { filePath: "snap.txt" }],
       ["get_network_request", { reqid: 3, responseFilePath: "body.json" }],
       ["everything", { save: [{ to: { FILEPATH: "deep.txt" } }] }],
+      // Too deep to be looked through: taken for one that names a file.
+      ["everything", JSON.parse(`${'{"a":'.repeat(300)}1${"}".repeat(300)}`)],
     ] as const) {
       expect(await made.call(tool, args), tool).toMatchObject({
         isError: true,
@@ -549,6 +563,17 @@ describe("the relay before an agent's browser", () => {
       "[1,2,3]",
       `{"jsonrpc":"2.0","method":"x","params":${"[".repeat(5000)}`,
     ]);
+
+    // A line longer than the longest it reads goes on unread: the list has none of its own tools.
+    const short = stage({ lineLength: 1024 });
+    const long = await short.ask({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+      params: { padding: "x".repeat(1024) },
+    });
+    expect((long.result as { tools: unknown[] }).tools).toHaveLength(5);
+    await short.end();
   });
 });
 

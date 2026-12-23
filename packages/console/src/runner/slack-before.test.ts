@@ -616,6 +616,20 @@ describe("the slack wake source", () => {
           says: `The thread is longer than a wake reads, so what was said there before it is not carried: ${command}`,
         },
       ]);
+      // So does one that says there is more, and no way to it.
+      const cut = fakeHost({
+        token: "xapp-x",
+        member: TOKEN,
+        arrives: arrives(inThread),
+        read: () => ({
+          ok: true,
+          messages: [wrote("1762800100.000100", NOVA, "One of many.", through)],
+          has_more: true,
+        }),
+      });
+      await run(cut.host);
+      expect(cut.asked).toHaveLength(2);
+      expect(partsOf(cut.raised[0])).toEqual(partsOf(endless.raised[0]));
       // The next wake reads a long thread by its first page, which says who writes there, and
       // from the message the last wake brought on, and not through to it.
       const next = fakeHost({

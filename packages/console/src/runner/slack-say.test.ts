@@ -295,6 +295,50 @@ describe("the slack wake source", () => {
       });
     });
 
+    it.for([
+      ["the thread it answers in", "C0OPS:1762800000.000100"],
+      ["a thread of the conversation that was answered since", "G0TEAM"],
+    ] as const)(
+      "sends nothing where who wrote since cannot be read in %s, and says why",
+      async ([, where]) => {
+        const at = sender({
+          history: () => ({
+            ok: true,
+            messages: [wrote(SEEN, TOM, "Who writes it up?", { thread_ts: SEEN })],
+          }),
+          replies: () => ({ ok: false, error: "ratelimited" }),
+        });
+        expect(await at.say(where, "I do.", SEEN)).toEqual({ sent: false, why: "ratelimited" });
+        expect(at.methods().at(-1)).toBe("GET conversations.replies");
+      },
+    );
+
+    it("says that the messenger could not be reached, and not in its words: nothing was sent where that was before the sending, and nobody knows after it", async () => {
+      const unreachable = (path: string) => {
+        const at = sender();
+        return slack.say?.(
+          {
+            ...at.host,
+            fetch: async (url, init) => {
+              if (new URL(url).pathname.endsWith(path)) {
+                throw new TypeError("connect ECONNREFUSED hunter2");
+              }
+              return at.host.fetch(url, init);
+            },
+          },
+          "G0TEAM",
+          { words: "I do.", now: NOW, seen: SEEN, signal: new AbortController().signal },
+        );
+      };
+      expect(await unreachable("/auth.test")).toEqual({ sent: false, why: "failed" });
+      expect(await unreachable("/conversations.history")).toEqual({ sent: false, why: "failed" });
+      expect(await unreachable("/chat.postMessage")).toEqual({
+        sent: false,
+        why: "failed",
+        unknown: true,
+      });
+    });
+
     it("shows the last few of what was written, so much of each, and says how the rest is read", async () => {
       const at = sender({
         history: () => ({

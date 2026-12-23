@@ -158,6 +158,8 @@ export interface Stage {
   sought: string[];
   /** Called before the program does what a tool of its own is called for: the tool, and which call of it this is. */
   before?: ((name: string, nth: number) => void) | undefined;
+  /** What the program answers a tool of its own in the place of what it would, where it answers something: a result, or an `error` as the protocol has one. */
+  answers?: ((name: string, nth: number) => Json | undefined) | undefined;
   /** The page goes on to another, in the place of the one that was open. */
   goes(page: Page): void;
 }
@@ -543,6 +545,17 @@ export function stage(
     const nth = (called.get(String(call.name)) ?? 0) + 1;
     called.set(String(call.name), nth);
     made.before?.(String(call.name), nth);
+    const instead = made.answers?.(String(call.name), nth);
+    if (instead !== undefined) {
+      program.push(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          ...("error" in instead ? instead : { result: instead }),
+        }),
+      );
+      return;
+    }
     // A program that names pages takes no call of a tool that acts on one without its page, in
     // the words chrome-devtools-mcp 1.14 refuses one with, and finds an element in that page alone.
     let tab: number | undefined;
