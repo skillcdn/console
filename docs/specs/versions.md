@@ -60,6 +60,8 @@ It keeps the version once the product took the message, so an update made before
    It takes the commands of its line from its floor, so nothing stops while the rest follows.
 2. **Then the agent accounts' commands,** which move by themselves: a runner that installs its own updates does so within a heartbeat of the console's first answer that names the new version, and one that does not tells its agent, which moves within a day of work.
 3. **Then a person's command,** which says once a day that a newer one exists, with the line that installs it.
+4. **And the pages left open in a browser,** which whoever has one open loads again after a move to the next line.
+   A page of the line before may listen to what the new console no longer answers: a project's page of 0.7 on a console of 0.8 shows nothing that others do, and does not say so.
 
 **A console of the next line is deployed only once every account's runner installs its own updates**, as one run from an install of the command for the machine or a project does: a console of the next line refuses the commands of the line before, and a runner it refuses that installs nothing itself, with no session open, stays refused until someone goes to its machine.
 Each account's runner version is on its page, under Settings, Runner (`/agents/<handle>/settings`), and `console agent <handle>` prints it as `runner: <version> on <machine>`.
