@@ -42,6 +42,15 @@ Where no service keeps the process and every service of the platform can tell, `
 It looks once: what changed since, lingering turned on say, is said by the runner that starts next.
 `console agent <handle>` and the account's page say it only where `login` is `true`, with what has the runner outlive a login ([cli.md](../cli.md)); the console keeps it with where the runner runs and raises nothing for it.
 
+**A keeper of one's own**, a unit written by hand, a container's restart policy or a supervisor of processes, is one the command does not know, and its runner takes itself for one started by hand (`by` is `null`).
+It works the same, and ends in two ways its keeper has to be set for:
+
+- After an update of its command, and when it is asked to stop, it ends with `0`: the keeper starts it again after every end, and not after a failure alone.
+- Beside another runner at its desk it starts nothing, writes `Another runner works at this desk (process 4711)` to its error output and ends with `1`, at every start until that one is gone: the keeper leaves ten seconds between two starts and never gives up.
+
+In a unit of systemd's that is `Restart=always` and `RestartSec=10`: with a delay of its own, a tenth of a second, systemd gives up after five starts within ten seconds.
+A container's `restart: always` does it as it is.
+
 **The machine is held awake while the runner runs** ([ADR-0140](../../adr/agent-accounts.md)), by the runner itself and not by its service, so that a runner started by hand holds it too: a helper of the system's own, started when the runner starts and ended when its process is gone, which needs no administrator and changes no setting.
 `/usr/bin/caffeinate -i -s -w <pid>` on macOS; on Windows a script handed to `powershell.exe` encoded, which asks the system to stay awake (`SetThreadExecutionState`) and waits for the runner's process; `systemd-inhibit --what=idle:sleep --mode=block` around a wait for that process on Linux.
 The runner says in its own lines whether it holds.

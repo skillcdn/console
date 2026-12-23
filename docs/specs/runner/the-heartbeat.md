@@ -43,7 +43,7 @@ The body:
 - `signIn` is when the product's sign-in ends, where the runner knows, and by whose word ([ADR-0261](../../adr/runner.md)):
   `{ "endsAt", "by" }`, `by` being `product`, the product's own word, or `secret`, the day of the secret the product is handed as its sign-in; `null` where the runner knows none.
 - `kept` is what keeps the runner running, as the runner finds of itself when it starts ([ADR-0292](../../adr/runner-service.md)):
-  `{ "by", "login" }`, `by` the service's name (`launchd`, `launchd-daemon`, `systemd-user`, `task-scheduler`, or one a console of one's own registered), `null` where none of the command's keeps it, a runner started by hand say;
+  `{ "by", "login" }`, `by` the service's name (`launchd`, `launchd-daemon`, `systemd-user`, `task-scheduler`, or one a console of one's own registered), `null` where none of the command's keeps it, a runner started by hand or by a keeper of one's own say;
   `login` whether what keeps it ends with a login session of its OS account, `true` where a logout ends the runner until the account logs in again, `false` where it outlives every login, `null` where nothing says.
   Left out where the runner cannot tell; the console keeps what the last heartbeat said, none where it said none, and answers it as `runner.kept` of the account ([the service](the-service.md)).
 - `load` is what the runner last measured of its machine ([ADR-0293](../../adr/runner-service.md), [ADR-0298](../../adr/runner-service.md)):

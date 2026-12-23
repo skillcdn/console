@@ -26,7 +26,8 @@ A page of [the runner's specification](../runner.md).
   On Windows that is a pipe, one for a desk; elsewhere it is a file, `work/runner-<eight hex digits>.sock`, under a name no other runner has, and a runner looks for the others once it listens itself:
   so one alone goes on of those that start at once, over the file a power cut left too, and a file nobody answers at is removed.
   Every OS account that may enter the desk's folder may ask at it, root's and a container's among them, and is told the runner's process number and nothing else.
-  One that finds another there does nothing: started by hand it ends and says which process has the desk, and kept by a service, which would only start it again, it waits until the other is gone.
+  One that finds another there does nothing: kept by a service of the command's, which would only start it again, or where nothing says what keeps it, it waits until the other is gone;
+  started by hand, or by a keeper the command does not know, it ends with `1` and says which process has the desk ([The service](the-service.md) says how such a keeper is set).
   - The runner waits until the console answered it and the stream brought what was sent while it was away, which it does for a few seconds and no longer, and hands the agent one message: its own words first, then what reached the agent meanwhile, each under its header, in the order it came:
 
     ```
