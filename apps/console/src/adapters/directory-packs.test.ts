@@ -182,6 +182,42 @@ describe("packs served from this machine (ADR-0031)", () => {
     expect(await failure(pack.browse({ path: "../elsewhere" }))).toBeInstanceOf(PackError);
   });
 
+  it("answer no file from out of the pack, none that is no text and none over the bound, each by its code", async () => {
+    const odd = join(root, "acme", "odd");
+    await writePack(odd);
+    await writeFile(join(odd, "docs", "picture.png"), Uint8Array.of(0x89, 0x50, 0xff, 0, 0xfe));
+    await writeFile(join(odd, "docs", "long.txt"), "x".repeat(4 * 1024 * 1024));
+    // Beside the packs, and in the pack beside this one: neither is this pack's to answer.
+    await writeFile(join(root, "acme", "beside.md"), "kept to itself");
+    const pack = sourceAt(() => 0).open(addressOf("/local/acme/odd"));
+    if (pack === undefined) {
+      throw new Error("a local address is served from the directory");
+    }
+    for (const path of [
+      "../beside.md",
+      "docs/../../beside.md",
+      "..\\beside.md",
+      "../skills/SKILLCDN.md",
+      "%2e%2e/beside.md",
+      join(root, "acme", "beside.md"),
+      "docs/\0handbook.md",
+    ]) {
+      const refused = await failure(pack.file({ path }));
+      expect(refused, path).toBeInstanceOf(PackError);
+      expect(["request.invalid", "file.not_found"], path).toContain((refused as PackError).code);
+      expect((refused as PackError).message, path).not.toContain("kept to itself");
+    }
+    expect(await failure(pack.file({ path: "../beside.md" }))).toMatchObject({ status: 400 });
+    expect(await failure(pack.file({ path: "docs/picture.png" }))).toMatchObject({
+      status: 415,
+      code: "file.not_text",
+    });
+    expect(await failure(pack.file({ path: "docs/long.txt" }))).toMatchObject({
+      status: 413,
+      code: "file.too_large",
+    });
+  });
+
   it("answer the tables and the code blocks of a document, or of every document under a folder, as data (ADR-0100)", async () => {
     const pack = sourceAt(() => 0).open(addressOf("/local/acme/manual"));
     if (pack === undefined) {

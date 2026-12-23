@@ -4889,7 +4889,7 @@ describe("a private pack connected with a code (ADR-0036)", () => {
     });
   });
 
-  it("says how a connection ended, passes the deployment's refusals on, and connects nothing without a deployment or a secret", async () => {
+  it("says how a connection ended, and passes the deployment's refusals on", async () => {
     const declining: PackConnector = {
       connect: async () => started(),
       claim: async () => {
@@ -5299,6 +5299,23 @@ describe("the workspace's SkillCDN token (ADR-0036)", () => {
       expect(await stateOf(standing(served, admin))).toEqual({ status: "none" });
     } finally {
       await token(served, admin, "DELETE");
+    }
+  });
+
+  it("is connected to nothing where no pack is named, and nor is a project's", async () => {
+    const unasked = () => Promise.reject(new Error("no deployment is asked"));
+    const alone = createHarness(h.testDatabase, {
+      providers: [createFixtureProvider()],
+      admins: ["alice"],
+      packConnector: { connect: unasked, claim: unasked },
+    });
+    const admin = await alone.signIn("alice");
+    for (const [at, code] of [
+      [REST_ROUTES.workspacePackToken, "workspace.pack_connect_refused"],
+      [`${IN}/pack-token`, "project.pack_connect_refused"],
+    ] as const) {
+      const refused = await apiOf(alone).send(admin, "POST", `${at}/connect`);
+      expect(`${refused.status} ${await errorOf(refused)}`).toBe(`400 ${code}`);
     }
   });
 });
