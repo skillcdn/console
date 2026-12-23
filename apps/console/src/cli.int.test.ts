@@ -22,11 +22,12 @@ import {
 import { type CliIo, EXIT, runCli } from "@skillcdn/console/cli";
 import { parseAddress, type ToolWords } from "@skillcdn/core";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createDirectorySource } from "./adapters/directory-packs.js";
 import { createSkillCdnSource } from "./adapters/skillcdn.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { createTestDatabase, DEV_DATABASE_URL } from "./db/testing.js";
 import { PackError } from "./ports/skill-source.js";
+import { apiOf, bearer, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 import { tinyPng } from "./testing/picture-bytes.js";
@@ -35,8 +36,14 @@ import { tinyPng } from "./testing/picture-bytes.js";
 // as its person, in the project the environment or the directory names, from taking it to
 // finishing it, with a person answering on the board meanwhile.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider()],
+  live: true,
+  feed: { heartbeatMs: 200, pollMs: 60_000 },
+  agents: { waitMs: 400 },
+});
+const { get, send, readAs, sendAs, tokenOf } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let aliceToken: string;
@@ -45,54 +52,23 @@ const IN = projectPath("web");
 /** A PNG one pixel large: the console reads an image's kind off its bytes, and reads it to its end. */
 const PNG = tinyPng();
 
-const JSON_HEADERS = { origin: SIGN_IN_URL, "content-type": "application/json" };
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider()],
-    live: true,
-    feed: { heartbeatMs: 200, pollMs: 60_000 },
-    agents: { waitMs: 400 },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
-  aliceToken = await tokenFor(alice, "Claude Code on the laptop");
+  aliceToken = await tokenOf(alice, "Claude Code on the laptop");
   await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
 });
 
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
-});
-
-async function tokenFor(cookie: string, name: string): Promise<string> {
-  const made = await h.request(REST_ROUTES.tokens, {
-    method: "POST",
-    headers: { cookie, ...JSON_HEADERS },
-    body: JSON.stringify({ name }),
-  });
-  expect(made.status).toBe(201);
-  return restTokenCreatedSchema.parse(await made.json()).secret;
-}
-
 async function writeTask(cookie: string, body: unknown) {
-  const written = await h.request(`${IN}/tasks`, {
-    method: "POST",
-    headers: { cookie, ...JSON_HEADERS },
-    body: JSON.stringify(body),
-  });
-  expect(written.status).toBe(201);
-  return restTaskSchema.parse(await written.json());
+  return await sendAs(restTaskSchema, cookie, "POST", `${IN}/tasks`, body, 201);
 }
 
 const readTask = async (cookie: string, id: string) =>
-  restTaskSchema.parse(
-    await (await h.request(`${IN}/tasks/${id}`, { headers: { cookie } })).json(),
-  );
+  await readAs(restTaskSchema, cookie, `${IN}/tasks/${id}`);
 const readRun = async (cookie: string, id: string) =>
-  restRunSchema.parse(await (await h.request(`${IN}/runs/${id}`, { headers: { cookie } })).json());
+  await readAs(restRunSchema, cookie, `${IN}/runs/${id}`);
 
 /** What the working directory says of the project, kept in memory. */
 function memoryDirectory(initial?: { project: string; url?: string | undefined }) {
@@ -207,10 +183,9 @@ describe("the command line", () => {
       throw new Error("the command showed no code");
     }
     expect(out.join("")).toContain(`${SIGN_IN_URL}/connect/${code}`);
-    const approved = await h.request(connectPath(code, "approve"), {
-      method: "POST",
-      headers: { cookie: bob, ...JSON_HEADERS },
-      body: JSON.stringify({ name: "Claude Code for Bob", expiresInDays: 30 }),
+    const approved = await send(bob, "POST", connectPath(code, "approve"), {
+      name: "Claude Code for Bob",
+      expiresInDays: 30,
     });
     expect(approved.status).toBe(200);
     expect(await login).toBe(EXIT.ok);
@@ -219,14 +194,10 @@ describe("the command line", () => {
     expect(out.join("")).not.toContain("cns_");
     expect(kept?.logins[0]?.token).toMatch(/^cns_t_/);
     // The token works as Bob's: his agents list it, and he takes it away again.
-    const listed = await h.request(REST_ROUTES.tokens, { headers: { cookie: bob } });
-    const mine = restTokensSchema.parse(await listed.json()).items;
+    const mine = (await readAs(restTokensSchema, bob, REST_ROUTES.tokens)).items;
     const held = mine.find((token) => token.name === "Claude Code for Bob");
     expect(held).toBeDefined();
-    const removed = await h.request(`${REST_ROUTES.tokens}/${held?.id}`, {
-      method: "DELETE",
-      headers: { cookie: bob, origin: SIGN_IN_URL },
-    });
+    const removed = await send(bob, "DELETE", `${REST_ROUTES.tokens}/${held?.id}`);
     expect(removed.status).toBe(204);
   });
 
@@ -277,7 +248,7 @@ describe("the command line", () => {
       label: "the report",
       file: { name: "report.md", contentType: "text/markdown" },
     });
-    const bytes = await h.request(`${IN}/files/${kept?.id ?? ""}`, { headers: { cookie: bob } });
+    const bytes = await get(bob, `${IN}/files/${kept?.id ?? ""}`);
     expect(bytes.status).toBe(200);
     expect(await bytes.text()).toBe("# The report\n\nAll of it.\n");
     const shown = await console_(["run", runId]);
@@ -303,10 +274,9 @@ describe("the command line", () => {
     // A person answers on the board while the command waits: it learns the answer at once.
     const waiting = console_(["decision", decisionId, "--wait", "10"]);
     await sleep(150);
-    const answered = await h.request(`${IN}/decisions/${decisionId}/answer`, {
-      method: "POST",
-      headers: { cookie: bob, ...JSON_HEADERS },
-      body: JSON.stringify({ option: "2", note: "Change it, carefully." }),
+    const answered = await send(bob, "POST", `${IN}/decisions/${decisionId}/answer`, {
+      option: "2",
+      note: "Change it, carefully.",
     });
     expect(answered.status).toBe(200);
     const outcome = await waiting;
@@ -584,7 +554,7 @@ describe("the command line", () => {
       ),
     );
     // A member's agent may not write them; the workspace's take an administrator, which nobody here is.
-    const bobToken = await tokenFor(bob, "Codex for Bob");
+    const bobToken = await tokenOf(bob, "Codex for Bob");
     const refused = await console_(["rules", "write", "--body", "# Mine"], bobToken);
     expect(refused.code).toBe(EXIT.failed);
     expect(refused.err).toContain("auth.forbidden");
@@ -668,7 +638,7 @@ describe("the command line", () => {
     expect(nobody.code).toBe(EXIT.failed);
     expect(nobody.err).toContain("auth.required");
     expect(nobody.err).toContain("console login");
-    const bobToken = await tokenFor(bob, "Bob's agent");
+    const bobToken = await tokenOf(bob, "Bob's agent");
     const task = await writeTask(alice, { title: "Write the docs" });
     const taken = await console_(["take", task.id, "--agent", "Codex"]);
     expect(taken.code, taken.err).toBe(EXIT.ok);
@@ -680,7 +650,7 @@ describe("the command line", () => {
     expect(theirs.out).toBe("No runs.\n");
     // Alice signs a second agent in, or the first one in again: the run begun through the
     // first is hers still. The command finds it, names it, and goes on with it by its id.
-    const again = await tokenFor(alice, "Codex on the desk");
+    const again = await tokenOf(alice, "Codex on the desk");
     expect((await console_(["runs", "--open", "--mine"], again)).out).toContain(runId);
     const lost = await console_(["report", "Still at it."], again);
     expect(lost.code).toBe(EXIT.failed);
@@ -724,8 +694,9 @@ describe("the command line", () => {
     expect(over.code, over.err).toBe(EXIT.ok);
     expect(over.out).toContain("A run that was open on it is over now");
     const whoami = await console_(["whoami"], bobToken);
-    expect(whoami.out).toBe(
-      `bob (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.0 <0.2.0; this command works with a console from 0.8.0 on.\n`,
+    // The whole of what it says is held above, on Alice's.
+    expect(whoami.out).toContain(
+      `bob (member) at Acme, ${SIGN_IN_URL}; project web (The web app), named by CONSOLE_PROJECT\n`,
     );
   });
 
@@ -792,7 +763,7 @@ describe("the command line", () => {
     expect(plate.code, plate.err).toBe(EXIT.ok);
     expect(plate.out).toContain("decisions waiting");
     // Bob works in the project and may not set its roadmap; and what is not a plan is refused.
-    const bobToken = await tokenFor(bob, "Codex on the desk");
+    const bobToken = await tokenOf(bob, "Codex on the desk");
     const refused = await console_(["goal", "new", "Bob's own"], bobToken);
     expect(refused.code).toBe(EXIT.failed);
     expect(refused.err).toContain("auth.forbidden");
@@ -816,20 +787,13 @@ describe("the command line", () => {
 
   it("configures as its person: a project set up, its members, the categories and a role, with a token; refused as a member; never the tokens", async () => {
     // An administrator's agent, on a console that names her one (ADR-0021).
-    const named = createHarness(testDatabase, {
+    const named = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       admins: ["alice"],
     });
+    const on = apiOf(named);
     const admin = await named.signIn("alice");
-    const agent = restTokenCreatedSchema.parse(
-      await (
-        await named.request(REST_ROUTES.tokens, {
-          method: "POST",
-          headers: { cookie: admin, ...JSON_HEADERS },
-          body: JSON.stringify({ name: "Claude Code setting up" }),
-        })
-      ).json(),
-    ).secret;
+    const agent = await on.tokenOf(admin, "Claude Code setting up");
     const as = (args: readonly string[], token = agent, project: string | undefined = "ops") =>
       console_(args, token, { harness: named, project });
     const made = await as([
@@ -911,12 +875,8 @@ describe("the command line", () => {
       "Category research removed.\n",
     );
     // Every one of these names the agent beside the person.
-    const inProject = restEventsSchema.parse(
-      await (
-        await named.request(`${projectPath("ops")}/events?after=0`, {
-          headers: { cookie: admin },
-        })
-      ).json(),
+    const inProject = (
+      await on.readAs(restEventsSchema, admin, `${projectPath("ops")}/events?after=0`)
     ).items;
     expect(inProject.map((event) => event.kind)).toEqual(
       expect.arrayContaining([
@@ -931,13 +891,10 @@ describe("the command line", () => {
       expect(event.agent, event.kind).toBe("Claude Code setting up");
       expect(event.actor?.login, event.kind).toBe("Alice");
     }
-    const inWorkspace = restEventsSchema
-      .parse(
-        await (
-          await named.request(`${REST_ROUTES.events}?after=0`, { headers: { cookie: admin } })
-        ).json(),
-      )
-      .items.filter((event) => event.agent === "Claude Code setting up")
+    const inWorkspace = (
+      await on.readAs(restEventsSchema, admin, `${REST_ROUTES.events}?after=0`)
+    ).items
+      .filter((event) => event.agent === "Claude Code setting up")
       .map((event) => event.kind);
     expect(inWorkspace).toEqual([
       "person.role_changed",
@@ -947,7 +904,7 @@ describe("the command line", () => {
       "category.removed",
     ]);
     // A member's agent is refused what a member is; and the tokens are refused to any token.
-    const bobToken = await tokenFor(bob, "Codex for Bob");
+    const bobToken = await tokenOf(bob, "Codex for Bob");
     for (const args of [
       ["project", "edit", "web", "--name", "Mine"],
       ["member", "add", "bob"],
@@ -958,9 +915,7 @@ describe("the command line", () => {
       expect(refused.code, args.join(" ")).toBe(EXIT.failed);
       expect(refused.err, args.join(" ")).toContain("auth.forbidden");
     }
-    const tokens = await named.request(REST_ROUTES.tokens, {
-      headers: { authorization: `Bearer ${agent}` },
-    });
+    const tokens = await on.get(bearer(agent), REST_ROUTES.tokens);
     expect(tokens.status).toBe(403);
     expect(restErrorSchema.parse(await tokens.json()).error.code).toBe("auth.session_required");
   });
@@ -974,13 +929,17 @@ describe("the command line", () => {
         providers: [createFixtureProvider()],
         admins: ["alice"],
       });
+      const on = apiOf(own);
       const tokenOf = async (person: string): Promise<string> => {
-        const made = await own.request(REST_ROUTES.tokens, {
-          method: "POST",
-          headers: { cookie: await own.signIn(person), ...JSON_HEADERS },
-          body: JSON.stringify({ name: `The agent of ${person}` }),
-        });
-        return restTokenCreatedSchema.parse(await made.json()).secret;
+        return (
+          await on.sendAs(
+            restTokenCreatedSchema,
+            await own.signIn(person),
+            "POST",
+            REST_ROUTES.tokens,
+            { name: `The agent of ${person}` },
+          )
+        ).secret;
       };
       const as =
         (token: string) =>
@@ -1236,13 +1195,14 @@ describe("the command line", () => {
         return json({ error: { code: "request.invalid", message: "Not a read." } }, 400);
       },
     });
-    const served = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: { address: "/gh/Acme/manual", source },
     });
+    const on = apiOf(served);
     const owner = await served.signIn("alice");
     await served.project(owner, { key: "manual", name: "The manual", visibility: "workspace" });
-    const agent = await tokenFor(bob, "Codex reading the manual");
+    const agent = await tokenOf(bob, "Codex reading the manual");
     const as = (args: readonly string[]) =>
       console_(args, agent, { harness: served, project: "manual" });
     // Without a token of the pack, the console is nobody at the deployment: the read fails, on
@@ -1278,10 +1238,8 @@ describe("the command line", () => {
     ).toBe(true);
     // An owner sets the pack token; a member's agent then takes the table whole, both pages of
     // it as one CSV, holding no token of the pack itself.
-    const set = await served.request(`${projectPath("manual")}/pack-token`, {
-      method: "PUT",
-      headers: { cookie: owner, ...JSON_HEADERS },
-      body: JSON.stringify({ token: "scdn_repo_manual" }),
+    const set = await on.send(owner, "PUT", `${projectPath("manual")}/pack-token`, {
+      token: "scdn_repo_manual",
     });
     expect(set.status).toBe(200);
     asked.length = 0;
@@ -1452,7 +1410,7 @@ describe("the command line", () => {
           readFile: (path) => shellLine(["console", "skill", "--file", path]) ?? "",
         })
       ).text;
-    const served = createHarness(testDatabase, {
+    const served = createHarness(h.testDatabase, {
       providers: [createFixtureProvider()],
       skills: {
         address: "/local/acme/manual",
@@ -1467,7 +1425,7 @@ describe("the command line", () => {
         name: "The handbook",
         visibility: "workspace",
       });
-      const agent = await tokenFor(bob, "Codex reading the manual on this machine");
+      const agent = await tokenOf(bob, "Codex reading the manual on this machine");
       const through = async (args: readonly string[]) => {
         const ran = await console_(args, agent, { harness: served, project: "handbook" });
         expect(ran.err, args.join(" ")).toBe("");

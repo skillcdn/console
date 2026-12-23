@@ -1,35 +1,34 @@
 import {
   agentPath,
-  CLAIM_PATH,
-  connectPath,
   MAX_AGENT_SECRET_BYTES,
   REST_ROUTES,
-  restAgentSchema,
   restAgentSecretAccessesSchema,
   restAgentSecretSchema,
   restAgentSecretsSchema,
   restAgentSecretValueSchema,
-  restClaimSchema,
-  restConnectionSchema,
   restErrorSchema,
   restEventsSchema,
   restMeSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { asc, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { agentSecrets, agentSignals } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
+import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // An agent account's secret store (ADR-0087): the account reads, writes and removes its own, on a
 // session of its own; a supervisor seeds one write-only and removes one, and never reads a
 // value; every access is on the account's record, by name. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob", "dana", "eli", "gus"],
+});
+const { get, send, readAs, sendAs, idOf, commandOf, makeAgent } = apiOf(h);
+
 let alice: string;
 let bob: string;
 let mira: string;
@@ -38,69 +37,39 @@ let bobId: string;
 /** The secret of Mira's command, signed in as the account itself. */
 let command: string;
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const get = (headers: Record<string, string>, path: string) => h.request(path, { headers });
-const send = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...headers, ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
 const own = (name?: string) =>
   name === undefined ? agentPath("me", "secrets") : agentPath("me", "secrets", name);
 const theirs = (name?: string) =>
   name === undefined ? agentPath("mira", "secrets") : agentPath("mira", "secrets", name);
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob", "dana", "eli", "gus"],
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
-  bobId =
-    restMeSchema.parse(await (await get({ cookie: bob }, REST_ROUTES.me)).json()).person?.id ?? "";
+  bobId = await idOf(bob);
   await h.project(alice, { key: "ops", name: "Operations", visibility: "private" });
-  const made = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
-    host: "gh",
-    login: "carol",
-    handle: "mira",
-    name: "Mira",
-  });
-  miraId = restAgentSchema.parse(await made.json()).person.id;
+  miraId = await makeAgent(alice, { login: "carol", handle: "mira", name: "Mira" });
   mira = await h.signIn("carol");
   // Its command, signed in as the account itself.
-  const begun = await send({}, "POST", REST_ROUTES.connect, { agent: "console", as: "self" });
-  const connection = restConnectionSchema.parse(await begun.json());
-  await send(fromPages(mira), "POST", connectPath(connection.code, "approve"));
-  const claim = restClaimSchema.parse(
-    await (await send({}, "POST", CLAIM_PATH, { secret: connection.secret })).json(),
-  );
-  command = claim.status === "signed_in" ? claim.secret : "";
-});
-
-afterAll(async () => {
-  await testDatabase?.drop();
+  command = await commandOf(mira);
 });
 
 describe("an agent account's secret store (ADR-0087)", () => {
   it("keeps what the account sets, sealed, and answers the value to the account alone", async () => {
-    const kept = await send(bearer(command), "PUT", own("git.token"), {
-      value: "not-a-real-token-1",
-      expiresOn: "2027-11-10",
-    });
-    expect(kept.status).toBe(200);
-    const secret = restAgentSecretSchema.parse(await kept.json());
+    const secret = await sendAs(
+      restAgentSecretSchema,
+      bearer(command),
+      "PUT",
+      own("git.token"),
+      {
+        value: "not-a-real-token-1",
+        expiresOn: "2027-11-10",
+      },
+      200,
+    );
     expect(secret).toMatchObject({ name: "git.token", seeded: false, expiresOn: "2027-11-10" });
     expect(JSON.stringify(secret)).not.toContain("not-a-real");
     // The names, with no value; and the value on the one route that reads it.
-    const listed = restAgentSecretsSchema.parse(await (await get(bearer(command), own())).json());
+    const listed = await readAs(restAgentSecretsSchema, bearer(command), own());
     expect(listed.items.map((item) => item.name)).toEqual(["git.token"]);
     const read = await get(bearer(command), own("git.token"));
     expect(read.headers.get("cache-control")).toBe("no-store");
@@ -110,37 +79,40 @@ describe("an agent account's secret store (ADR-0087)", () => {
       expiresOn: "2027-11-10",
     });
     // In the account's browser too, which is a session of its own; a change comes from its pages.
-    expect((await get({ cookie: mira }, own("git.token"))).status).toBe(200);
+    expect((await get(mira, own("git.token"))).status).toBe(200);
     expect((await send({ cookie: mira }, "PUT", own("x"), { value: "y" })).status).toBe(403);
     // What the database holds is sealed: neither the value nor anything that reads as it.
-    const [row] = await drizzleOf(testDatabase.database)
+    const [row] = await drizzleOf(h.database)
       .select({ sealed: agentSecrets.sealed })
       .from(agentSecrets)
       .where(eq(agentSecrets.personId, miraId));
     expect(row?.sealed).toMatch(/^v1\./);
     expect(row?.sealed).not.toContain("not-a-real");
     // Set again, it is the new value, with no day where none is said.
-    const again = await send(bearer(command), "PUT", own("git.token"), { value: "second" });
-    expect(restAgentSecretSchema.parse(await again.json()).expiresOn).toBeNull();
     expect(
-      restAgentSecretValueSchema.parse(await (await get(bearer(command), own("git.token"))).json())
-        .value,
+      (
+        await sendAs(restAgentSecretSchema, bearer(command), "PUT", own("git.token"), {
+          value: "second",
+        })
+      ).expiresOn,
+    ).toBeNull();
+    expect(
+      (await readAs(restAgentSecretValueSchema, bearer(command), own("git.token"))).value,
     ).toBe("second");
     // Nothing of it is on the board's feed.
-    const events = restEventsSchema.parse(
-      await (await get({ cookie: alice }, `${REST_ROUTES.events}?after=0`)).json(),
-    ).items;
+    const events = (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items;
     expect(JSON.stringify(events)).not.toContain("git.token");
   });
 
   it("is the account's own: not a person's, and not what a token the account made reads", async () => {
     // A person has no store; an agent account's is read on a session of its own.
-    const person = await get({ cookie: bob }, own());
+    const person = await get(bob, own());
     expect(person.status).toBe(404);
     expect(await errorOf(person)).toBe("agent.not_found");
     expect((await get({}, own())).status).toBe(401);
-    const made = await send(fromPages(mira), "POST", REST_ROUTES.tokens, { name: "a helper" });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
+    const token = (
+      await sendAs(restTokenCreatedSchema, mira, "POST", REST_ROUTES.tokens, { name: "a helper" })
+    ).secret;
     for (const [method, path, body] of [
       ["GET", own(), undefined],
       ["GET", own("git.token"), undefined],
@@ -152,59 +124,66 @@ describe("an agent account's secret store (ADR-0087)", () => {
       expect(await errorOf(refused)).toBe("secret.own_session");
     }
     expect(
-      restAgentSecretValueSchema.parse(await (await get(bearer(command), own("git.token"))).json())
-        .value,
+      (await readAs(restAgentSecretValueSchema, bearer(command), own("git.token"))).value,
     ).toBe("second");
   });
 
   it("is seeded write-only by a supervisor, who removes one and never reads a value", async () => {
     // Bob is no supervisor yet: he reads the account as a member and keeps nothing of its store.
-    const beside = await send(fromPages(bob), "PUT", theirs("mail.password"), { value: "x" });
+    const beside = await send(bob, "PUT", theirs("mail.password"), { value: "x" });
     expect(beside.status).toBe(403);
     expect(await errorOf(beside)).toBe("auth.forbidden");
-    expect((await get({ cookie: bob }, theirs())).status).toBe(403);
-    await send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${miraId}`, { managerId: bobId });
+    expect((await get(bob, theirs())).status).toBe(403);
+    await send(alice, "PATCH", `${REST_ROUTES.people}/${miraId}`, { managerId: bobId });
 
     // Its manager seeds one, on the pages or through an agent of their own (ADR-0021).
-    const seeded = await send(fromPages(bob), "PUT", theirs("mail.password"), {
-      value: "first-password",
-    });
-    expect(seeded.status).toBe(200);
-    expect(restAgentSecretSchema.parse(await seeded.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restAgentSecretSchema,
+        bob,
+        "PUT",
+        theirs("mail.password"),
+        {
+          value: "first-password",
+        },
+        200,
+      ),
+    ).toMatchObject({
       name: "mail.password",
       seeded: true,
     });
-    const made = await send(fromPages(bob), "POST", REST_ROUTES.tokens, { name: "Claude Code" });
-    const bobsAgent = restTokenCreatedSchema.parse(await made.json()).secret;
+    const bobsAgent = (
+      await sendAs(restTokenCreatedSchema, bob, "POST", REST_ROUTES.tokens, { name: "Claude Code" })
+    ).secret;
     expect(
       (await send(bearer(bobsAgent), "PUT", theirs("os.password"), { value: "pw" })).status,
     ).toBe(200);
     // The names, for a supervisor; no route of theirs answers a value.
-    const names = restAgentSecretsSchema.parse(await (await get({ cookie: bob }, theirs())).json());
+    const names = await readAs(restAgentSecretsSchema, bob, theirs());
     expect(names.items.map((item) => [item.name, item.seeded])).toEqual([
       ["git.token", false],
       ["mail.password", true],
       ["os.password", true],
     ]);
     expect(JSON.stringify(names)).not.toContain("first-password");
-    const value = await get({ cookie: bob }, theirs("mail.password"));
+    const value = await get(bob, theirs("mail.password"));
     expect(value.status).toBe(404);
     // The account reads what was handed to it.
     expect(
-      restAgentSecretValueSchema.parse(
-        await (await get(bearer(command), own("mail.password"))).json(),
-      ),
+      await readAs(restAgentSecretValueSchema, bearer(command), own("mail.password")),
     ).toMatchObject({ value: "first-password", seeded: true });
     // Removed by a supervisor, or by the account; one that is not there is not found.
-    expect((await send(fromPages(alice), "DELETE", theirs("os.password"))).status).toBe(204);
-    expect((await send(fromPages(alice), "DELETE", theirs("os.password"))).status).toBe(404);
+    expect((await send(alice, "DELETE", theirs("os.password"))).status).toBe(204);
+    expect((await send(alice, "DELETE", theirs("os.password"))).status).toBe(404);
     expect((await send(bearer(command), "DELETE", own("mail.password"))).status).toBe(204);
     expect((await get(bearer(command), own("mail.password"))).status).toBe(404);
   });
 
   it("writes every access on the account's record, by name, with who did it and through which agent", async () => {
-    const page = restAgentSecretAccessesSchema.parse(
-      await (await get({ cookie: bob }, agentPath("mira", "secret-accesses"))).json(),
+    const page = await readAs(
+      restAgentSecretAccessesSchema,
+      bob,
+      agentPath("mira", "secret-accesses"),
     );
     expect(page.more).toBe(false);
     // How many, every page of it, for the page to say what is left (ADR-0275).
@@ -227,34 +206,33 @@ describe("an agent account's secret store (ADR-0087)", () => {
     ]);
     expect(JSON.stringify(page)).not.toMatch(/not-a-real|first-password|second/);
     // A page at a time, from before a line on.
-    const first = restAgentSecretAccessesSchema.parse(
-      await (await get({ cookie: bob }, `${agentPath("mira", "secret-accesses")}?limit=2`)).json(),
+    const first = await readAs(
+      restAgentSecretAccessesSchema,
+      bob,
+      `${agentPath("mira", "secret-accesses")}?limit=2`,
     );
     expect(first.items).toHaveLength(2);
     expect(first.more).toBe(true);
     expect(first.total).toBe(11);
-    const next = restAgentSecretAccessesSchema.parse(
-      await (
-        await get(
-          { cookie: bob },
-          `${agentPath("mira", "secret-accesses")}?limit=2&before=${first.items.at(-1)?.id}`,
-        )
-      ).json(),
+    const next = await readAs(
+      restAgentSecretAccessesSchema,
+      bob,
+      `${agentPath("mira", "secret-accesses")}?limit=2&before=${first.items.at(-1)?.id}`,
     );
     expect(next.items.map((line) => line.action)).toEqual(["read", "set"]);
     // A page from before a line counts what is from there on: it and every older one.
     expect(next.total).toBe(9);
     // For its supervisors alone; the account does not read its own record here.
-    expect((await get({ cookie: mira }, agentPath("mira", "secret-accesses"))).status).toBe(403);
+    expect((await get(mira, agentPath("mira", "secret-accesses"))).status).toBe(403);
     for (const query of ["?limit=0", "?limit=201", "?before=x"]) {
       expect(
-        (await get({ cookie: bob }, `${agentPath("mira", "secret-accesses")}${query}`)).status,
+        (await get(bob, `${agentPath("mira", "secret-accesses")}${query}`)).status,
         query,
       ).toBe(400);
     }
   });
 
-  it("bounds a name, a value and how many an account keeps, and never says a value back", async () => {
+  it("bounds a name and a value, and never says a value back", async () => {
     for (const name of ["Git.Token", ".hidden", "a b", "x".repeat(65), "trailing."]) {
       const refused = await send(bearer(command), "PUT", own(name), { value: "v" });
       expect(refused.status, name).toBe(400);
@@ -274,10 +252,9 @@ describe("an agent account's secret store (ADR-0087)", () => {
     // A value that fits to the byte is kept, and comes back whole.
     const fits = "x".repeat(MAX_AGENT_SECRET_BYTES);
     expect((await send(bearer(command), "PUT", own("fits"), { value: fits })).status).toBe(200);
-    expect(
-      restAgentSecretValueSchema.parse(await (await get(bearer(command), own("fits"))).json())
-        .value,
-    ).toBe(fits);
+    expect((await readAs(restAgentSecretValueSchema, bearer(command), own("fits"))).value).toBe(
+      fits,
+    );
   });
 
   it("opens a value only for the account and the name it was sealed for", async () => {
@@ -285,7 +262,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
     await send(bearer(command), "PUT", own("b"), { value: "of b" });
     // A row's sealed value written over another's, as only whoever holds the database could:
     // it opens for nobody, and the account is told to set it again.
-    const table = drizzleOf(testDatabase.database);
+    const table = drizzleOf(h.database);
     const rows = await table
       .select({ name: agentSecrets.name, sealed: agentSecrets.sealed })
       .from(agentSecrets)
@@ -295,16 +272,14 @@ describe("an agent account's secret store (ADR-0087)", () => {
     const moved = await get(bearer(command), own("b"));
     expect(moved.status).toBe(409);
     expect(await errorOf(moved)).toBe("secret.unreadable");
-    expect(
-      restAgentSecretValueSchema.parse(await (await get(bearer(command), own("a"))).json()).value,
-    ).toBe("of a");
+    expect((await readAs(restAgentSecretValueSchema, bearer(command), own("a"))).value).toBe(
+      "of a",
+    );
   });
 
   it("is seeded by each of its supervisors and by nobody else, a file's text kept whole with the day it ends on (ADR-0184)", async () => {
-    const idOf = async (cookie: string) =>
-      restMeSchema.parse(await (await get({ cookie }, REST_ROUTES.me)).json()).person?.id ?? "";
     const reportsTo = (who: string, manager: string) =>
-      send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${who}`, { managerId: manager });
+      send(alice, "PATCH", `${REST_ROUTES.people}/${who}`, { managerId: manager });
     // Bob is Mira's manager, and Dana is Bob's. Juno, an agent account, reports to Mira, and Eli
     // to Juno; Gus stands nowhere in the line.
     const dana = await h.signIn("dana");
@@ -312,15 +287,12 @@ describe("an agent account's secret store (ADR-0087)", () => {
     const gus = await h.signIn("gus");
     const danaId = await idOf(dana);
     expect((await reportsTo(bobId, danaId)).status).toBe(200);
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.agents, {
-      host: "gh",
+    const junoId = await makeAgent(alice, {
       login: "acme-juno",
       handle: "juno",
       name: "Juno",
-      project: "ops",
       managerId: miraId,
     });
-    const junoId = restAgentSchema.parse(await made.json()).person.id;
     const juno = await h.signIn("acme-juno");
     expect((await reportsTo(await idOf(eli), junoId)).status).toBe(200);
 
@@ -330,7 +302,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
       .join("\n")
       .concat("\twith a tab");
     const seeds = async (cookie: string, name: string) => {
-      const seeded = await send(fromPages(cookie), "PUT", theirs(name), {
+      const seeded = await send(cookie, "PUT", theirs(name), {
         value: env,
         expiresOn: "2027-06-30",
       });
@@ -353,9 +325,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
         expiresOn: "2027-06-30",
       });
       expect(
-        restAgentSecretValueSchema.parse(
-          await (await get(bearer(command), own(`env.${who}`))).json(),
-        ),
+        await readAs(restAgentSecretValueSchema, bearer(command), own(`env.${who}`)),
         who,
       ).toMatchObject({ value: env, seeded: true, expiresOn: "2027-06-30" });
     }
@@ -376,7 +346,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
         "auth.forbidden",
       );
     }
-    const kept = restAgentSecretsSchema.parse(await (await get({ cookie: bob }, theirs())).json());
+    const kept = await readAs(restAgentSecretsSchema, bob, theirs());
     expect(kept.items.filter((item) => item.name.startsWith("not."))).toEqual([]);
     // A change on a browser's session comes from the console's own pages, a supervisor's too.
     expect(
@@ -386,7 +356,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
 
   it("tells the account of a secret a supervisor put in, changed or took out, by a wake of the console's own: who, the name and the day, never the value (ADR-0196)", async () => {
     const signalsOf = (accountId: string) =>
-      drizzleOf(testDatabase.database)
+      drizzleOf(h.database)
         .select({
           source: agentSignals.source,
           kind: agentSignals.kind,
@@ -404,7 +374,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
 
     // Its manager puts one in, with the day the value ends on: one wake, of the console's own.
     const before = await told();
-    const put = await send(fromPages(bob), "PUT", theirs("api.key"), {
+    const put = await send(bob, "PUT", theirs("api.key"), {
       value: first,
       expiresOn: "2027-03-31",
     });
@@ -420,8 +390,11 @@ describe("an agent account's secret store (ADR-0087)", () => {
 
     // The value of one that is there is changed, through an agent of the administrator's own:
     // told as a change, by the person, and with no day where none was said.
-    const made = await send(fromPages(alice), "POST", REST_ROUTES.tokens, { name: "Claude Code" });
-    const alicesAgent = restTokenCreatedSchema.parse(await made.json()).secret;
+    const alicesAgent = (
+      await sendAs(restTokenCreatedSchema, alice, "POST", REST_ROUTES.tokens, {
+        name: "Claude Code",
+      })
+    ).secret;
     const changed = await send(bearer(alicesAgent), "PUT", theirs("api.key"), { value: second });
     expect(changed.status).toBe(200);
     expect(await told()).toBe(before + 2);
@@ -433,51 +406,45 @@ describe("an agent account's secret store (ADR-0087)", () => {
       text: "@Alice, a supervisor of yours, changed the value of your secret api.key. Into a page's field it goes by fill_secret, never by your reading it; anywhere else, read it again: console secret api.key",
     });
     // What the account reads is the value last set; what it was told names neither.
-    expect(
-      restAgentSecretValueSchema.parse(await (await get(bearer(command), own("api.key"))).json())
-        .value,
-    ).toBe(second);
+    expect((await readAs(restAgentSecretValueSchema, bearer(command), own("api.key"))).value).toBe(
+      second,
+    );
 
     // An agent account that administers seeds as an administrator does (ADR-0180), and is named
     // as the account it is. Its own store is no supervisor's, its own neither.
     const juno = await h.signIn("acme-juno");
-    const junoId =
-      restMeSchema.parse(await (await get({ cookie: juno }, REST_ROUTES.me)).json()).person?.id ??
-      "";
+    const junoId = (await readAs(restMeSchema, juno, REST_ROUTES.me)).person?.id ?? "";
     expect(
-      (await send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${junoId}`, { role: "admin" }))
-        .status,
+      (await send(alice, "PATCH", `${REST_ROUTES.people}/${junoId}`, { role: "admin" })).status,
     ).toBe(200);
     try {
-      const byJuno = await send(fromPages(juno), "PUT", theirs("api.other"), { value: first });
+      const byJuno = await send(juno, "PUT", theirs("api.other"), { value: first });
       expect(byJuno.status).toBe(200);
       expect((await last())?.text).toBe(
         "The agent account @juno, a supervisor of yours, put a secret in your store, under the name api.other. Into a page's field it goes by fill_secret, never by your reading it; anywhere else, read it: console secret api.other",
       );
       const junoTold = (await signalsOf(junoId)).length;
-      const itself = await send(fromPages(juno), "PUT", agentPath("juno", "secrets", "x"), {
+      const itself = await send(juno, "PUT", agentPath("juno", "secrets", "x"), {
         value: first,
       });
       expect(itself.status).toBe(403);
       expect((await signalsOf(junoId)).length).toBe(junoTold);
     } finally {
-      await send(fromPages(alice), "PATCH", `${REST_ROUTES.people}/${junoId}`, { role: "member" });
+      await send(alice, "PATCH", `${REST_ROUTES.people}/${junoId}`, { role: "member" });
     }
 
     // Whoever supervises the account not is refused and tells it nothing; what the account sets
     // and removes itself is told to nobody.
     const quiet = await told();
     const gus = await h.signIn("gus");
-    expect((await send(fromPages(gus), "PUT", theirs("api.key"), { value: first })).status).toBe(
-      403,
-    );
-    expect((await send(fromPages(gus), "DELETE", theirs("api.key"))).status).toBe(403);
+    expect((await send(gus, "PUT", theirs("api.key"), { value: first })).status).toBe(403);
+    expect((await send(gus, "DELETE", theirs("api.key"))).status).toBe(403);
     expect((await send(bearer(command), "PUT", own("its.own"), { value: first })).status).toBe(200);
     expect((await send(bearer(command), "DELETE", own("its.own"))).status).toBe(204);
     expect(await told()).toBe(quiet);
 
     // One taken out by a supervisor is told, once; one that was not there tells nobody.
-    expect((await send(fromPages(bob), "DELETE", theirs("api.key"))).status).toBe(204);
+    expect((await send(bob, "DELETE", theirs("api.key"))).status).toBe(204);
     expect(await told()).toBe(quiet + 1);
     expect(await last()).toEqual({
       source: "console",
@@ -486,7 +453,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
       byId: null,
       text: "@bob, a supervisor of yours, took your secret api.key out of your store. console secret api.key answers none from now on.",
     });
-    expect((await send(fromPages(bob), "DELETE", theirs("api.key"))).status).toBe(404);
+    expect((await send(bob, "DELETE", theirs("api.key"))).status).toBe(404);
     expect(await told()).toBe(quiet + 1);
 
     // Nothing the account was ever sent holds a value.
@@ -500,23 +467,30 @@ describe("an agent account's secret store (ADR-0087)", () => {
     const host = (name: string) => `${own(name)}/host`;
     await send(bearer(command), "PUT", own("site.password"), { value: "a-first-value" });
     const readBack = async () =>
-      restAgentSecretValueSchema.parse(
-        await (await get(bearer(command), own("site.password"))).json(),
-      );
+      await readAs(restAgentSecretValueSchema, bearer(command), own("site.password"));
     // None until the account says one.
     expect((await readBack()).host).toBeNull();
     const accesses = async () =>
-      restAgentSecretAccessesSchema
-        .parse(
-          await (await get({ cookie: alice }, `${agentPath("mira", "secret-accesses")}`)).json(),
+      (
+        await readAs(
+          restAgentSecretAccessesSchema,
+          alice,
+          `${agentPath("mira", "secret-accesses")}`,
         )
-        .items.filter((item) => item.name === "site.password").length;
+      ).items.filter((item) => item.name === "site.password").length;
     const before = await accesses();
-    const bound = await send(bearer(command), "PUT", host("site.password"), {
-      host: "accounts.example.com",
-    });
-    expect(bound.status).toBe(200);
-    expect(restAgentSecretSchema.parse(await bound.json())).toMatchObject({
+    expect(
+      await sendAs(
+        restAgentSecretSchema,
+        bearer(command),
+        "PUT",
+        host("site.password"),
+        {
+          host: "accounts.example.com",
+        },
+        200,
+      ),
+    ).toMatchObject({
       name: "site.password",
       host: "accounts.example.com",
     });
@@ -524,10 +498,7 @@ describe("an agent account's secret store (ADR-0087)", () => {
     expect(await accesses()).toBe(before);
     // It is said with the value, in the account's listing and in a supervisor's.
     expect((await readBack()).host).toBe("accounts.example.com");
-    for (const listed of [
-      await get(bearer(command), own()),
-      await get({ cookie: alice }, theirs()),
-    ]) {
+    for (const listed of [await get(bearer(command), own()), await get(alice, theirs())]) {
       expect(
         restAgentSecretsSchema
           .parse(await listed.json())
@@ -565,21 +536,22 @@ describe("an agent account's secret store (ADR-0087)", () => {
 
     // The account alone says it: on a session of its own, never with a token it made, and
     // nobody above it, who has no such route; a secret that is not there has no host.
-    const made = await send(fromPages(mira), "POST", REST_ROUTES.tokens, { name: "another" });
-    const token = restTokenCreatedSchema.parse(await made.json()).secret;
+    const token = (
+      await sendAs(restTokenCreatedSchema, mira, "POST", REST_ROUTES.tokens, { name: "another" })
+    ).secret;
     const withToken = await send(bearer(token), "PUT", host("site.password"), {
       host: "elsewhere.example",
     });
     expect(withToken.status).toBe(403);
     expect(await errorOf(withToken)).toBe("secret.own_session");
-    const person = await send(fromPages(alice), "PUT", host("site.password"), {
+    const person = await send(alice, "PUT", host("site.password"), {
       host: "elsewhere.example",
     });
     expect(person.status).toBe(404);
     expect(await errorOf(person)).toBe("agent.not_found");
     expect(
       (
-        await send(fromPages(alice), "PUT", `${theirs("site.password")}/host`, {
+        await send(alice, "PUT", `${theirs("site.password")}/host`, {
           host: "elsewhere.example",
         })
       ).status,

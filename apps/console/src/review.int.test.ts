@@ -1,14 +1,10 @@
 import {
   agentPath,
-  MAX_COMMENTS_PER_TASK,
   personWorkPath,
   projectPath,
   REST_ROUTES,
-  restAgentSchema,
   restCommentsSchema,
-  restErrorSchema,
   restEventsSchema,
-  restMeSchema,
   restNotificationsSchema,
   restPersonWorkBriefSchema,
   restPersonWorkSchema,
@@ -21,7 +17,6 @@ import {
   wakePartsOf,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { plateOf } from "./db/queries/board-wakes.js";
@@ -29,16 +24,21 @@ import { CommentError } from "./db/queries/comments.js";
 import { findPerson } from "./db/queries/people.js";
 import { giveVerdict } from "./db/queries/verdicts.js";
 import { people, projects, workspaces } from "./db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./db/testing.js";
-import { BoardWakes } from "./jobs/board-wakes.js";
+import type { BoardWakes } from "./jobs/board-wakes.js";
+import { apiOf, boardOf, errorOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "./testing/harness.js";
 
 // The review of a task (ADR-0215): who judges it, the verdict given in one act, and what the
 // board tells of both. On a database of its own, with the worker's pass run by hand.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob", "eli"],
+  clock: { now: () => moment },
+});
+const { get, send, readAs, sendAs, idOf, makeAgent } = apiOf(h);
+
 let wakes: BoardWakes;
 let alice: string;
 let bob: string;
@@ -59,38 +59,26 @@ const later = () => {
   moment = new Date(moment.getTime() + 1_000);
 };
 
-const JSON_HEADERS = { "content-type": "application/json" };
-const fromPages = (cookie: string) => ({ cookie, origin: SIGN_IN_URL });
-const get = (cookie: string, path: string) => h.request(path, { headers: { cookie } });
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { ...fromPages(cookie), ...JSON_HEADERS },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 const OPS = projectPath("ops");
 const TASKS = projectPath("ops", "tasks");
 const at = (id: string | number) => projectPath("ops", "tasks", String(id));
-const errorOf = async (response: Response) =>
-  restErrorSchema.parse(await response.json()).error.code;
 const task = async (cookie: string, body: unknown) =>
-  restTaskSchema.parse(await (await send(cookie, "POST", TASKS, body)).json());
-const read = async (id: string) => restTaskSchema.parse(await (await get(alice, at(id))).json());
+  await sendAs(restTaskSchema, cookie, "POST", TASKS, body);
+const read = async (id: string) => await readAs(restTaskSchema, alice, at(id));
 const change = (cookie: string, id: string, body: unknown) => send(cookie, "PATCH", at(id), body);
 const verdict = (cookie: string, id: string | number, body: unknown) =>
   send(cookie, "POST", `${at(id)}/verdict`, body);
 const commentsOf = async (id: string) =>
-  restCommentsSchema.parse(await (await get(alice, `${at(id)}/comments`)).json()).items;
+  (await readAs(restCommentsSchema, alice, `${at(id)}/comments`)).items;
 /** What the project's feed says of a task, the oldest first: the kind of each event and what it carries. */
 const feedOf = async (id: string) =>
-  restEventsSchema
-    .parse(await (await get(alice, `${OPS}/events?task=${id}&after=0`)).json())
-    .items.sort((a, b) => a.id - b.id)
+  (await readAs(restEventsSchema, alice, `${OPS}/events?task=${id}&after=0`)).items
+    .sort((a, b) => a.id - b.id)
     .map((event) => ({ kind: event.kind, by: event.actor?.login ?? null, data: event.data }));
 /** A run on a task by an account, ended with the words given. */
 const ran = async (cookie: string, id: string, status: string, summary?: string) => {
   const RUNS = projectPath("ops", "runs");
-  const run = restRunSchema.parse(await (await send(cookie, "POST", RUNS, { taskId: id })).json());
+  const run = await sendAs(restRunSchema, cookie, "POST", RUNS, { taskId: id });
   const ended = await send(cookie, "POST", `${RUNS}/${run.id}/end`, {
     status,
     ...(summary === undefined ? {} : { summary }),
@@ -98,9 +86,7 @@ const ran = async (cookie: string, id: string, status: string, summary?: string)
   expect(ended.status).toBe(200);
 };
 const signalsOf = async (handle: string) =>
-  restSignalsSchema.parse(
-    await (await get(alice, `${agentPath(handle, "signals")}?limit=200`)).json(),
-  ).items;
+  (await readAs(restSignalsSchema, alice, `${agentPath(handle, "signals")}?limit=200`)).items;
 /** The last signal of each account that a test has read. */
 const seen = new Map<string, number>();
 /**
@@ -125,53 +111,34 @@ const settled = async () => {
 /** What a person was told of a task, after the worker's next pass: why, and of which event. */
 const toldOf = async (cookie: string, number: number) => {
   await wakes.sweep();
-  return restNotificationsSchema
-    .parse(await (await get(cookie, `${REST_ROUTES.notifications}?limit=200`)).json())
-    .items.filter((one) => one.event.data.number === number)
+  return (
+    await readAs(restNotificationsSchema, cookie, `${REST_ROUTES.notifications}?limit=200`)
+  ).items
+    .filter((one) => one.event.data.number === number)
     .map((one) => [one.kind, one.event.kind])
     .reverse();
 };
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob", "eli"],
-    clock: { now: () => moment },
-  });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   eli = await h.signIn("eli");
-  const idOf = async (cookie: string) =>
-    restMeSchema.parse(await (await get(cookie, REST_ROUTES.me)).json()).person?.id ?? "";
   bobId = await idOf(bob);
   eliId = await idOf(eli);
   await h.project(alice, { key: "ops", name: "Operations", visibility: "workspace" });
   await h.project(alice, { key: "lab", name: "Lab", visibility: "private" });
   const made = async (login: string, handle: string) =>
-    restAgentSchema.parse(
-      await (
-        await send(alice, "POST", REST_ROUTES.agents, { host: "gh", login, handle, name: handle })
-      ).json(),
-    ).person.id;
+    await makeAgent(alice, { login, handle, name: handle });
   miraId = await made("carol", "mira");
   noorId = await made("dana", "noor");
   mira = await h.signIn("carol");
   noor = await h.signIn("dana");
-  const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
-  wakes = new BoardWakes({
-    database: testDatabase.database,
-    workspaceId: async () => workspace?.id ?? "",
-    clock: { now: () => moment },
-    logger: pino({ level: "silent" }),
-  });
+  wakes = wakesOf(h, { now: () => moment });
   await wakes.sweep();
 });
 
 afterAll(async () => {
   await wakes?.close();
-  await testDatabase?.drop();
 });
 
 describe("who judges a task (ADR-0215)", () => {
@@ -335,14 +302,14 @@ describe("a verdict in one act (ADR-0215)", () => {
 
   it("writes neither the words nor the move where one of them is refused", async () => {
     const up = await task(alice, { title: "Both or neither", state: "in_review" });
-    const [project] = await drizzleOf(testDatabase.database)
+    const [project] = await drizzleOf(h.database)
       .select({ id: projects.id, workspaceId: projects.workspaceId })
       .from(projects)
       .where(eq(projects.key, "ops"));
     // The task carries as many comments as one may: the words cannot be written, and the task
     // is not moved without them.
     await expect(
-      giveVerdict(testDatabase.database, {
+      giveVerdict(h.database, {
         scope: { workspaceId: project?.workspaceId ?? "", projectId: project?.id ?? "" },
         actor: { id: bobId },
         taskId: up.id,
@@ -355,7 +322,6 @@ describe("a verdict in one act (ADR-0215)", () => {
     expect((await read(up.id)).state).toBe("in_review");
     expect(await commentsOf(up.id)).toEqual([]);
     expect((await feedOf(up.id)).map((event) => event.kind)).toEqual(["task.created"]);
-    expect(MAX_COMMENTS_PER_TASK).toBeGreaterThan(0);
   });
 
   it("is given by whoever may change the task, and by nobody who may not see its project", async () => {
@@ -372,14 +338,10 @@ describe("a verdict in one act (ADR-0215)", () => {
       200,
     );
     // The private project is not Bob's to see: it has no such task for him.
-    const hidden = restTaskSchema.parse(
-      await (
-        await send(alice, "POST", projectPath("lab", "tasks"), {
-          title: "Hidden",
-          state: "in_review",
-        })
-      ).json(),
-    );
+    const hidden = await sendAs(restTaskSchema, alice, "POST", projectPath("lab", "tasks"), {
+      title: "Hidden",
+      state: "in_review",
+    });
     const outside = await verdict(bob, hidden.id, { verdict: "pass" });
     expect(outside.status).toBe(404);
     const unseen = await send(bob, "POST", `${projectPath("lab", "tasks", hidden.id)}/verdict`, {
@@ -388,11 +350,12 @@ describe("a verdict in one act (ADR-0215)", () => {
     expect(unseen.status).toBe(404);
     expect(await errorOf(unseen)).toBe("project.not_found");
     // A session's request from another origin changes nothing.
-    const foreign = await h.request(`${at(hidden.id)}/verdict`, {
-      method: "POST",
-      headers: { cookie: alice, origin: "https://elsewhere.example", ...JSON_HEADERS },
-      body: JSON.stringify({ verdict: "pass" }),
-    });
+    const foreign = await send(
+      { cookie: alice, origin: "https://elsewhere.example" },
+      "POST",
+      `${at(hidden.id)}/verdict`,
+      { verdict: "pass" },
+    );
     expect(foreign.status).toBe(403);
   });
 });
@@ -690,7 +653,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
       reviewerId: bobId,
     });
     await settled();
-    const handle = drizzleOf(testDatabase.database);
+    const handle = drizzleOf(h.database);
     await handle
       .update(people)
       .set({ status: "deactivated", deactivatedAt: moment })
@@ -705,14 +668,14 @@ describe("what the board tells of a review (ADR-0215)", () => {
         `# #${left.number} in ops is up for review, and its verdict is yours. Its run finished, and ended with`,
       );
       // On her plate, and counted where her briefing counts it.
-      const plate = restWorkSchema.parse(await (await get(mira, REST_ROUTES.work)).json());
+      const plate = await readAs(restWorkSchema, mira, REST_ROUTES.work);
       expect((plate.reviews ?? []).map((one) => one.task.id)).toContain(left.id);
       const [workspace] = await handle.select().from(workspaces).limit(1);
-      const account = await findPerson(testDatabase.database, workspace?.id ?? "", miraId);
+      const account = await findPerson(h.database, workspace?.id ?? "", miraId);
       if (account === undefined) {
         throw new Error("the account is not there");
       }
-      expect((await plateOf(testDatabase.database, workspace?.id ?? "", account)).reviews).toBe(
+      expect((await plateOf(h.database, workspace?.id ?? "", account)).reviews).toBe(
         (plate.reviews ?? []).length,
       );
       // A change that names nobody, as the task is read, keeps who was named, as the task's
@@ -732,7 +695,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
     }
     // In again, the reviewer named judges it, and the owner no longer.
     expect((await read(left.id)).reviewer?.id).toBe(bobId);
-    const plate = restWorkSchema.parse(await (await get(mira, REST_ROUTES.work)).json());
+    const plate = await readAs(restWorkSchema, mira, REST_ROUTES.work);
     expect((plate.reviews ?? []).map((one) => one.task.id)).not.toContain(left.id);
   });
 
@@ -819,7 +782,7 @@ describe("what the board tells of a review (ADR-0215)", () => {
 
 describe("what is up for a member's verdict, on their plate (ADR-0215)", () => {
   const reviewsOf = async (cookie: string) =>
-    restWorkSchema.parse(await (await get(cookie, REST_ROUTES.work)).json()).reviews ?? [];
+    (await readAs(restWorkSchema, cookie, REST_ROUTES.work)).reviews ?? [];
   const titlesOf = async (cookie: string) =>
     (await reviewsOf(cookie)).map((one) => `${one.project.key} ${one.task.title}`);
 
@@ -846,25 +809,22 @@ describe("what is up for a member's verdict, on their plate (ADR-0215)", () => {
     const whole = (await reviewsOf(mira)).find((one) => one.task.id === named.id);
     expect(whole?.task.body).toBe("The whole of it.");
     const brief = (
-      restWorkBriefSchema.parse(await (await get(mira, `${REST_ROUTES.work}?brief=true`)).json())
-        .reviews ?? []
+      (await readAs(restWorkBriefSchema, mira, `${REST_ROUTES.work}?brief=true`)).reviews ?? []
     ).find((one) => one.task.id === named.id);
     expect(brief?.task.title).toBe("Plate: judged by a reviewer");
     expect(brief?.task).not.toHaveProperty("body");
     // A briefing counts what the plate lists.
-    const [workspace] = await drizzleOf(testDatabase.database).select().from(workspaces).limit(1);
-    const account = await findPerson(testDatabase.database, workspace?.id ?? "", miraId);
+    const [workspace] = await drizzleOf(h.database).select().from(workspaces).limit(1);
+    const account = await findPerson(h.database, workspace?.id ?? "", miraId);
     if (account === undefined) {
       throw new Error("the account is not there");
     }
-    const before = (await plateOf(testDatabase.database, workspace?.id ?? "", account)).reviews;
+    const before = (await plateOf(h.database, workspace?.id ?? "", account)).reviews;
     expect(before).toBe((await reviewsOf(mira)).length);
     // A verdict takes it off the plate.
     expect((await verdict(mira, named.id, { verdict: "pass" })).status).toBe(200);
     expect(await titlesOf(mira)).not.toContain("ops Plate: judged by a reviewer");
-    expect((await plateOf(testDatabase.database, workspace?.id ?? "", account)).reviews).toBe(
-      before - 1,
-    );
+    expect((await plateOf(h.database, workspace?.id ?? "", account)).reviews).toBe(before - 1);
   });
 
   it("lists the longest in review first, whatever was changed on one while it waited", async () => {
@@ -899,9 +859,7 @@ describe("what a member reviews, on their week and for whoever oversees them (AD
     expect((await change(alice, up.id, { state: "in_review" })).status).toBe(200);
     const over = await task(alice, { title: "Week: over", reviewerId: miraId });
     expect((await change(alice, over.id, { state: "done" })).status).toBe(200);
-    const brief = restWorkBriefSchema.parse(
-      await (await get(mira, `${REST_ROUTES.work}?brief=true`)).json(),
-    );
+    const brief = await readAs(restWorkBriefSchema, mira, `${REST_ROUTES.work}?brief=true`);
     expect(titled(brief.reviewing, "Week:")).toEqual([
       "Week: reviewed soon",
       "Week: reviewed later",
@@ -911,9 +869,7 @@ describe("what a member reviews, on their week and for whoever oversees them (AD
     // Up for review, a task is among what waits, and not among what is reviewed later.
     expect(titled(brief.reviews, "Week:")).toEqual(["Week: up already"]);
     // Nobody else's: its owner, who does not judge it, is answered none of them.
-    const owners = restWorkBriefSchema.parse(
-      await (await get(alice, `${REST_ROUTES.work}?brief=true`)).json(),
-    );
+    const owners = await readAs(restWorkBriefSchema, alice, `${REST_ROUTES.work}?brief=true`);
     expect(titled(owners.reviewing, "Week:")).toEqual([]);
     // The command reads the plate whole, and its plate is what waits now: no such list.
     const whole: unknown = await (await get(mira, REST_ROUTES.work)).json();
@@ -928,14 +884,10 @@ describe("what a member reviews, on their week and for whoever oversees them (AD
       personId: miraId,
     });
     expect(listed.status).toBe(201);
-    const hidden = restTaskSchema.parse(
-      await (
-        await send(alice, "POST", projectPath("lab", "tasks"), {
-          title: "Theirs: in the lab",
-          reviewerId: miraId,
-        })
-      ).json(),
-    );
+    const hidden = await sendAs(restTaskSchema, alice, "POST", projectPath("lab", "tasks"), {
+      title: "Theirs: in the lab",
+      reviewerId: miraId,
+    });
     const moved = await send(alice, "PATCH", projectPath("lab", "tasks", hidden.id), {
       state: "in_review",
     });
@@ -944,16 +896,14 @@ describe("what a member reviews, on their week and for whoever oversees them (AD
     expect((await change(alice, open.id, { state: "in_review" })).status).toBe(200);
     await task(alice, { title: "Theirs: later", reviewerId: miraId });
     // An administrator sees everyone's, in every project.
-    const whole = restPersonWorkSchema.parse(await (await get(alice, path)).json());
+    const whole = await readAs(restPersonWorkSchema, alice, path);
     expect(titled(whole.reviews, "Theirs:").sort()).toEqual([
       "Theirs: in the lab",
       "Theirs: in the open",
     ]);
     expect(whole).not.toHaveProperty("reviewing");
     expect(whole).not.toHaveProperty("decisions");
-    const brief = restPersonWorkBriefSchema.parse(
-      await (await get(alice, `${path}?brief=true`)).json(),
-    );
+    const brief = await readAs(restPersonWorkBriefSchema, alice, `${path}?brief=true`);
     expect(titled(brief.reviews, "Theirs:").sort()).toEqual([
       "Theirs: in the lab",
       "Theirs: in the open",
@@ -966,9 +916,7 @@ describe("what a member reviews, on their week and for whoever oversees them (AD
     await h.project(bob, { key: "bobs", name: "Bob's own", visibility: "private" });
     const joined = await send(bob, "POST", `${projectPath("bobs")}/members`, { personId: miraId });
     expect(joined.status).toBe(201);
-    const bobs = restPersonWorkBriefSchema.parse(
-      await (await get(bob, `${path}?brief=true`)).json(),
-    );
+    const bobs = await readAs(restPersonWorkBriefSchema, bob, `${path}?brief=true`);
     expect(titled(bobs.reviews, "Theirs:")).toEqual(["Theirs: in the open"]);
     expect(titled(bobs.reviewing, "Theirs:")).toEqual(["Theirs: later"]);
   });
