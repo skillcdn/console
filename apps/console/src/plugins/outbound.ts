@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import { MAX_PLUGIN_SECRET_LENGTH } from "@skillcdn/console/api";
 import {
   isPluginSecretKey,
@@ -329,10 +328,11 @@ export class Outbound {
       placed = placeSecret(placed, use.as, secret.value);
       carried.push({ name: use.name, key: use.key, forms: formsOf(secret.value, use.as) });
     }
-    const addresses =
-      isIP(host) !== 0
-        ? [host]
-        : await (this.options.resolve ?? systemResolve)(host).catch(() => [] as readonly string[]);
+    // An address in the URL is no host a capability can name; a resolver answers one with itself,
+    // and it would be held to the same check.
+    const addresses = await (this.options.resolve ?? systemResolve)(host).catch(
+      () => [] as readonly string[],
+    );
     if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
       throw new PluginRefusal(
         "plugin.forbidden",
