@@ -14,5 +14,5 @@ For whoever runs a console: move it and the commands that work with it in one si
 For whoever builds on the package: `GET /api/v1/agents/<handle>/listens` and what `POST /api/v1/agents/me/listens` answers hold a conversation with `off: false`, which no console answered before, so a reader that took every conversation's row for one left out reads `off`.
 `CLIENT_POLICY.atLeast` and `CONSOLE_AT_LEAST` are both `0.8.1`, and the REST snapshot is taken again at the floors.
 A wake source is handed such a place by `WakeHost.listens()` with `off` false and no thread.
-The console keeps its word of `MAX_AGENT_CONVERSATIONS_FOLLOWED` conversations followed, a new export, the oldest let go of where one more is said, and the language packs have one word more, `agents.page.settings.listens.kinds.conversationFollowed`.
+The console keeps its word of `MAX_AGENT_CONVERSATIONS_FOLLOWED` conversations followed, a new export, the oldest let go of where one more is said: each saying of one counts from then, so a conversation said again is not the oldest, and is a saying the runner reads the places again for. The language packs have one word more, `agents.page.settings.listens.kinds.conversationFollowed`.
 No migration: the table holds such a row as it is.

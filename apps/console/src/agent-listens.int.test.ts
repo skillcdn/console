@@ -116,14 +116,22 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     expect(placesOf(followed)).toEqual(["chat:room.7", "chat:room.9", "slack:C0OPS off"]);
     expect(followed.revision).toBe(4);
     expect((await heartbeat()).listens).toBe(4);
-    // Said again the same, nothing is written and nothing counted: its moment stays.
+    // Said again the same, it is the same row and counts from this word, as a thread's does:
+    // an account keeps a conversation among those it follows by saying so again.
     const again = await said({ listens: [{ source: "chat", place: "room.9" }] });
-    expect(again.revision).toBe(4);
-    expect(again.items[1]?.at).toBe(followed.items[1]?.at);
+    expect(placesOf(again)).toEqual(placesOf(followed));
+    expect(again.revision).toBe(5);
+    expect(Date.parse(again.items[1]?.at ?? "")).toBeGreaterThanOrEqual(
+      Date.parse(followed.items[1]?.at ?? ""),
+    );
     // Left out after all, it is the same row, now one left out.
     const out = await said({ listens: [{ source: "chat", place: "room.9", off: true }] });
     expect(placesOf(out)).toEqual(["chat:room.7", "chat:room.9 off", "slack:C0OPS off"]);
-    expect(out.revision).toBe(5);
+    expect(out.revision).toBe(6);
+    // One left out that is said so again writes nothing, and counts nothing: its moment stays.
+    const still = await said({ listens: [{ source: "chat", place: "room.9", off: true }] });
+    expect(still.revision).toBe(6);
+    expect(still.items[1]?.at).toBe(out.items[1]?.at);
   });
 
   it("keeps a thread as followed or as let go, each word counted from when it was last said", async () => {
@@ -310,9 +318,47 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     expect(placesOf(more)).toContain("chat:hall.more");
     expect(followedOf(more).map((item) => item.place)).not.toContain(oldest?.place);
     expect(more.items.length - followedOf(more).length).toBe(others);
+    // The oldest of them now, said again with one more, is kept: its word counts from then,
+    // so the next oldest is the one let go of, and a saying of it alone lets go of none.
+    const byAge = (listens: {
+      items: { source: string; place: string; off: boolean; at: string }[];
+    }) =>
+      listens.items
+        .filter((item) => !item.place.includes(":") && !item.off)
+        .sort((one, other) => {
+          const age = Date.parse(one.at) - Date.parse(other.at);
+          const [a, b] = [`${one.source} ${one.place}`, `${other.source} ${other.place}`];
+          return age !== 0 ? age : a < b ? -1 : a > b ? 1 : 0;
+        })
+        .map((item) => ({ source: item.source, place: item.place }));
+    const [first] = byAge(more);
+    if (first === undefined) {
+      throw new Error("no conversation is followed");
+    }
+    const alone = await said({ listens: [first] });
+    expect(
+      followedOf(alone)
+        .map((item) => item.place)
+        .sort(),
+    ).toEqual(
+      followedOf(more)
+        .map((item) => item.place)
+        .sort(),
+    );
+    const [next] = byAge(alone);
+    if (next === undefined) {
+      throw new Error("no conversation is followed");
+    }
+    expect(next).not.toEqual(first);
+    const kept2 = await said({ listens: [next, { source: "chat", place: "hall.again" }] });
+    expect(followedOf(kept2).length).toBe(MAX_AGENT_CONVERSATIONS_FOLLOWED);
+    expect(followedOf(kept2).map((item) => item.place)).toContain(next.place);
+    expect(followedOf(kept2).map((item) => item.place)).toContain("hall.again");
+    expect(followedOf(kept2).map((item) => item.place)).toContain(first.place);
+    expect(kept2.items.length - followedOf(kept2).length).toBe(others);
     // One left out turned into one followed takes a place among them as any other does, and
     // one followed that is left out is refused where the account leaves out as many as it may.
-    const left = more.items.find((item) => !item.place.includes(":") && item.off);
+    const left = kept2.items.find((item) => !item.place.includes(":") && item.off);
     expect(left).toBeDefined();
     const turned = await said({
       listens: [{ source: left?.source ?? "", place: left?.place ?? "" }],

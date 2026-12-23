@@ -68,9 +68,10 @@ export async function listensOf(database: Database, personId: string): Promise<L
  * and what following one means is the wake source's own. A thread is kept as followed or, with
  * `off`, as let go, which is a word of its own since the account's runner follows a thread by
  * itself too. The word of so many threads is kept, and of so many conversations followed, the
- * oldest of its kind let go of where one more is said. What is already so writes nothing, but
- * for a thread, whose word counts from when it was last said. Answers the places as they are
- * from then on.
+ * oldest of its kind let go of where one more is said. A word of either counts from when it was
+ * last said, so that one said again is not the oldest; a conversation left out, of which one
+ * more is refused and none let go, writes nothing where it is said so again. Answers the places
+ * as they are from then on.
  */
 export async function sayListens(
   database: Database,
@@ -120,14 +121,20 @@ export async function sayListens(
         );
       held.delete(nameOf(row.source, row.place));
     };
-    /** Makes room for one more of a kind whose word is kept so many of: the oldest are let go. */
+    /**
+     * Makes room for one more of a kind whose word is kept so many of: the oldest are let go,
+     * and of those said at one moment, as the words of one request are, the first by name, so
+     * that the same word lets go of the same one.
+     */
     const makeRoom = async (
       kind: (row: { readonly place: string; readonly off: boolean }) => boolean,
       most: number,
     ): Promise<void> => {
-      const rows = [...held.values()]
-        .filter(kind)
-        .sort((one, other) => one.setAt.getTime() - other.setAt.getTime());
+      const rows = [...held.values()].filter(kind).sort((one, other) => {
+        const age = one.setAt.getTime() - other.setAt.getTime();
+        const [a, b] = [nameOf(one.source, one.place), nameOf(other.source, other.place)];
+        return age !== 0 ? age : a < b ? -1 : a > b ? 1 : 0;
+      });
       for (const oldest of rows.slice(0, Math.max(0, rows.length - most + 1))) {
         await forget(oldest);
       }
@@ -138,18 +145,21 @@ export async function sayListens(
       const was = held.get(name);
       const off = said.off === true;
       if (!isThread(said.place)) {
-        // A conversation's word that is already so writes nothing, and counts nothing.
-        if (was?.off === off) {
-          continue;
-        }
         if (off) {
+          // A conversation left out that is said so again writes nothing, and counts nothing.
+          if (was?.off === true) {
+            continue;
+          }
           const left = [...held.values()].filter((row) => !isThread(row.place) && row.off).length;
           if (left >= input.conversations) {
             throw new ListenError();
           }
-        } else {
+        } else if (was?.off !== false) {
           await makeRoom((row) => !isThread(row.place) && !row.off, input.followed);
         }
+        // One followed already and said again takes no room: it is written with the moment of
+        // this word, as a thread is, so that the account keeps it by saying so and it is not
+        // the one let go of for the next.
       } else if (was === undefined) {
         await makeRoom((row) => isThread(row.place), input.threads);
       }
