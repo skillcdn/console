@@ -454,7 +454,6 @@ export {
   probeFile,
   type RatioFigure,
   RECORD_BEST,
-  RECORD_PREVIEW_KINDS,
   RECORD_WEEKS,
   RECORDS_BASE,
   type RecordFileState,

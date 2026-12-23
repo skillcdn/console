@@ -8,6 +8,7 @@ import {
   MAX_RECORD_USES,
   RECORD_ID,
   RECORD_KEY,
+  RECORD_PREVIEW_KINDS,
   type RecordsCollection,
   type RecordsItem,
   type RecordsMetricRow,
@@ -33,8 +34,6 @@ export const RECORDS_BASE = "/records";
 export const RECORD_WEEKS = 8;
 /** How many items a collection's results name as those that did best. */
 export const RECORD_BEST = 10;
-/** The kinds of picture a preview may be, by the end of its name. */
-export const RECORD_PREVIEW_KINDS = ["png", "jpg", "jpeg", "gif", "webp", "avif"] as const;
 
 /** What reads the records: the page's own `fetch`, and where they are served. */
 export interface RecordsReader {
@@ -458,10 +457,14 @@ export function fileSrc(
     : `${base}/${key}/${under.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-/** A preview as a path under the collection's `files/`: a file of it that is a picture by the end of its name. */
+/**
+ * A preview as a path under the collection's `files/`: a file of it that is a picture by the end
+ * of its name, of the kinds the format's check takes. An `svg` is one of them: a page draws it
+ * as an image, in which no script of it runs, and nothing opens it as a document.
+ */
 export function previewPath(preview: string | undefined): string | undefined {
   const under = filePath(preview);
-  const kind = /\.([A-Za-z0-9]+)$/.exec(under ?? "")?.[1]?.toLowerCase();
+  const kind = /\.[A-Za-z0-9]+$/.exec(under ?? "")?.[0].toLowerCase();
   return RECORD_PREVIEW_KINDS.some((one) => one === kind) ? under : undefined;
 }
 

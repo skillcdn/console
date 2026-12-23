@@ -20,9 +20,11 @@ import {
   statusCounts,
 } from "./desk-records.js";
 import {
+  isRecordPreviewPath,
   MAX_RECORD_COLLECTIONS,
   MAX_RECORD_FILE_BYTES,
   MAX_RECORD_ITEMS,
+  RECORD_PREVIEW_KINDS,
   type RecordsCollection,
   type RecordsItem,
   type RecordsMetricRow,
@@ -493,6 +495,12 @@ describe("what a record says, as a page may take it", () => {
     expect(previewPath("files/hook-1.png")).toBe("files/hook-1.png");
     expect(previewPath("hook-1.png")).toBe("files/hook-1.png");
     expect(previewPath("files/2026/hook 1.JPG")).toBe("files/2026/hook 1.JPG");
+    // Whatever the format's check takes, a page shows: one list for both.
+    for (const kind of RECORD_PREVIEW_KINDS) {
+      expect(isRecordPreviewPath(`files/mark${kind}`), kind).toBe(true);
+      expect(previewPath(`files/mark${kind}`), kind).toBe(`files/mark${kind}`);
+    }
+    expect(RECORD_PREVIEW_KINDS).toContain(".svg");
     for (const not of [
       undefined,
       "",
@@ -501,7 +509,6 @@ describe("what a record says, as a page may take it", () => {
       "files/../../secret.png",
       "/etc/passwd.png",
       "files/.hidden.png",
-      "files/hook-1.svg",
       "files/hook-1.png?x=1",
       "files/hook-1.png#x",
       "files/%2e%2e/x.png",
