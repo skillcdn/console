@@ -676,6 +676,78 @@ describe("a page of the documents that is written again", () => {
     expect(await sent(page, "GET", doc)).toMatchObject({ archivedAt: null });
     await page.context().close();
   });
+
+  it("is written over by no new page: what stands at the path is said, with the way to it, and the words are kept", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "first", name: "First" });
+    const docs = "/api/v1/projects/first/docs";
+    const stood = { title: "Notes", body: "What stood here." };
+    await sent(page, "PUT", `${docs}/notes`, stood);
+    const field = page.locator(".sc-panel input.sc-input");
+    const body = page.locator("textarea.sc-doc-editor");
+    const write = page.locator('button:text-is("Write the page")');
+    const TAKEN = "There is a page at this path already.";
+    /** The page the refusal leads to, opened apart. */
+    const opened = async () => {
+      const apart = page.waitForEvent("popup");
+      await page.locator('.sc-callout a:text-is("Open the page")').click();
+      return apart;
+    };
+
+    await page.goto(`${console_.origin}/projects/first/docs?new`);
+    await field.nth(0).fill("notes");
+    await field.nth(1).fill("Notes of mine");
+    await body.fill("What I wrote.");
+    await write.click();
+    await page.waitForSelector(`text=${TAKEN}`);
+    const there = await opened();
+    await there.waitForSelector(".sc-doc >> text=What stood here.");
+    await there.close();
+    expect(await field.nth(1).inputValue()).toBe("Notes of mine");
+    expect(await body.inputValue()).toBe("What I wrote.");
+    expect(await sent(page, "GET", `${docs}/notes`)).toMatchObject({ ...stood, version: 1 });
+
+    // At another path it is written. A picture refused after the words were taken leaves the
+    // page there, and the form goes on from it: its own page is not in its way.
+    await field.nth(0).fill("mine");
+    await page.locator(".sc-doc-form-pictures input").setInputFiles({
+      name: "plan.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("89504e470d0a1a0a00000000", "hex"),
+    });
+    const refused = page.waitForResponse((answer) => answer.url().endsWith("/docs/mine/files"));
+    await write.click();
+    expect((await refused).ok()).toBe(false);
+    await page.waitForSelector(".sc-main .sc-callout");
+    await page.locator(".sc-chosen-file button").click();
+    await body.fill("What I wrote, and no picture.");
+    await write.click();
+    await page.waitForSelector(".sc-doc >> text=What I wrote, and no picture.");
+    expect(await sent(page, "GET", `${docs}/mine`)).toMatchObject({ version: 2 });
+
+    // Given up, the refusal goes with the form.
+    await page.goto(`${console_.origin}/projects/first/docs?new`);
+    await field.nth(0).fill("notes");
+    await field.nth(1).fill("Notes");
+    await write.click();
+    await page.waitForSelector(`text=${TAKEN}`);
+    await page.locator('button:text-is("Cancel")').click();
+    await page.waitForSelector(".sc-docs >> text=Notes of mine");
+    expect(await mainOf(page)).not.toContain(TAKEN);
+
+    // The first rules of a project, where another wrote them while the form was open.
+    await page.goto(`${console_.origin}/projects/first/settings?rules`);
+    await body.fill("Ask me.");
+    await sent(page, "PUT", `${docs}/rules`, { title: "Rules", body: "Ask Alice." });
+    await page.locator('.sc-main button[type="submit"]').click();
+    await page.waitForSelector("text=The page changed while you were writing.");
+    const rules = await opened();
+    await rules.waitForSelector(".sc-main >> text=Ask Alice.");
+    await rules.close();
+    expect(await body.inputValue()).toBe("Ask me.");
+    expect(await sent(page, "GET", `${docs}/rules`)).toMatchObject({ version: 1 });
+    await page.context().close();
+  });
 });
 
 describe("the page an agent is connected on (ADR-0011)", () => {

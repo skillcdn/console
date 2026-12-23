@@ -41,6 +41,7 @@ import {
   restProjectInputSchema,
   restProjectPatchSchema,
   restProjectSchema,
+  restRulesInputSchema,
   restRunnerWakeSchema,
   restSignalInputSchema,
   restSignalSchema,
@@ -637,8 +638,13 @@ describe("documents", () => {
         .success,
     ).toBe(false);
     expect(
-      restDocumentInputSchema.safeParse({ title: "x", body: "ok", baseVersion: 0 }).success,
+      restDocumentInputSchema.safeParse({ title: "x", body: "ok", baseVersion: -1 }).success,
     ).toBe(false);
+    // From no page at all: the one version that is no page's.
+    expect(
+      restDocumentInputSchema.parse({ title: "x", body: "ok", baseVersion: 0 }).baseVersion,
+    ).toBe(0);
+    expect(restRulesInputSchema.parse({ body: "ok", baseVersion: 0 }).baseVersion).toBe(0);
     expect(restDocumentInputSchema.safeParse({ title: "", body: "ok" }).success).toBe(false);
     expect(restDecisionPatchSchema.parse({ outcome: "Done." })).toEqual({ outcome: "Done." });
     expect(restDecisionPatchSchema.parse({})).toEqual({});

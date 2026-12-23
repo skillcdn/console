@@ -104,10 +104,20 @@ describe("documents", () => {
     });
     expect(stale.status).toBe(409);
     expect(await errorOf(stale)).toBe("document.conflict");
-    // The plan links back: both pages say so.
+    // Written from no page, a page that stands there is left as it is, whatever is sent; and
+    // one is written where none does. The plan links back: both pages say so.
+    const over = await send(alice, "PUT", at("guides/onboarding"), {
+      title: "Onboarding",
+      body: second.body,
+      baseVersion: 0,
+    });
+    expect(over.status).toBe(409);
+    expect(await errorOf(over)).toBe("document.conflict");
+    expect(await read(alice, "guides/onboarding")).toMatchObject({ version: 2 });
     const plan = await write(alice, "plan", {
       title: "The plan",
       body: "Start with [onboarding](guides/onboarding).",
+      baseVersion: 0,
     });
     expect(plan.backlinks).toEqual([
       {
@@ -468,7 +478,9 @@ describe("the rules", () => {
     );
     expect(same).toMatchObject({ source: "reference", page: null, added: null });
     // An administrator writes what the organization adds, and the workspace's own feed says so.
-    const written = await rulesOf(await as(admin, "PUT", RULES, { body: "Ask first." }, named));
+    const written = await rulesOf(
+      await as(admin, "PUT", RULES, { body: "Ask first.", baseVersion: 0 }, named),
+    );
     expect(written).toMatchObject({
       source: "written",
       page: { path: "rules", title: "Rules", version: 1, agent: null, archivedAt: null },
@@ -494,6 +506,8 @@ describe("the rules", () => {
     // A write from a version the additions have moved on from is refused.
     const stale = await as(admin, "PUT", RULES, { body: "Older.", baseVersion: 3 }, named);
     expect(await errorOf(stale)).toBe("document.conflict");
+    const over = await as(admin, "PUT", RULES, { body: "Another's first.", baseVersion: 0 }, named);
+    expect(await errorOf(over)).toBe("document.conflict");
     // Someone sends the whole back, changed: what follows the console's rules is what is
     // added, and the console's rules are copied nowhere.
     const next = await rulesOf(
@@ -517,7 +531,10 @@ describe("the rules", () => {
     expect(
       await rulesOf(await as(admin, "POST", rulesPath("archive"), undefined, named)),
     ).toMatchObject({ source: "reference" });
-    const back = await rulesOf(await as(admin, "PUT", RULES, { body: "# Ours again" }, named));
+    // What was put away stands for nothing: the first addition is written from none.
+    const back = await rulesOf(
+      await as(admin, "PUT", RULES, { body: "# Ours again", baseVersion: 0 }, named),
+    );
     expect(back.page).toMatchObject({ version: 3, archivedAt: null });
     // The console's rules alone, sent as the whole, add nothing: what was added is put away.
     const reset = await rulesOf(await as(admin, "PUT", RULES, { body: CONSOLE_RULES }, named));

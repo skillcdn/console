@@ -143,6 +143,7 @@ export interface RulesFormProps {
   readonly error?: string | undefined;
   readonly onSubmit: (input: {
     readonly body: string;
+    /** The version the writing began from; `0` where nothing was written, which is written over nothing that is by now. */
     readonly baseVersion?: number | undefined;
   }) => void;
   readonly onCancel?: (() => void) | undefined;
@@ -169,7 +170,7 @@ export function RulesForm(props: RulesFormProps) {
   const [body, setBody] = useState(current ?? props.template);
   // The version the writing began from, which the write is held to: the rules are read again
   // while the form is open, and what another wrote meanwhile is not written over unseen.
-  const [baseVersion] = useState(page?.version);
+  const [baseVersion] = useState(page?.version ?? 0);
   const unchanged = body.trim() === (current ?? "").trim();
   const ready = !unchanged && body.trim().length > 0;
 
@@ -178,10 +179,7 @@ export function RulesForm(props: RulesFormProps) {
     if (!ready) {
       return;
     }
-    props.onSubmit({
-      body,
-      ...(baseVersion === undefined ? {} : { baseVersion }),
-    });
+    props.onSubmit({ body, baseVersion });
   };
 
   return (

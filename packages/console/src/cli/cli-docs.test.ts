@@ -75,6 +75,8 @@ describe("the console command", () => {
     const workspace = await cli('rules write --workspace --body "# Ours" --base 2');
     expect(workspace.out()).toBe("Wrote what this organization adds to the rules, version 1.\n");
     expect(calls.at(-1)?.body).toEqual({ body: "# Ours", baseVersion: 2 });
+    await cli('rules write --body "# Ours" --base 0');
+    expect(calls.at(-1)?.body).toEqual({ title: "Rules", body: "# Ours", baseVersion: 0 });
     const away = await cli("rules write none --workspace");
     expect(away.out()).toBe(
       "What this organization adds to the rules is put away: the console's stand alone.\n",
@@ -228,6 +230,16 @@ describe("the console command", () => {
           baseVersion: 1,
         },
       );
+      // From none, for a page that is to be the first at its path: said as it is typed, and an
+      // empty word is no number.
+      await cli('doc write guides/onboarding --title First --body "# First" --base 0');
+      expect(calls.at(-1)?.body).toEqual({ title: "First", body: "# First", baseVersion: 0 });
+      for (const base of ["--base=-1", "--base=", "--base 1.5"]) {
+        await refuses(
+          `doc write guides/onboarding --title First --body x ${base}`,
+          "Not a version number",
+        );
+      }
       // Without a title, the page keeps its own; a page that is not there yet needs one.
       await cli('doc write guides/onboarding --body "# Again"');
       h = await cli('doc write guides/new-page --body "# New"', { exit: EXIT.usage });

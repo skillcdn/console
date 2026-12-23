@@ -162,7 +162,7 @@ import {
   useConsoleData,
 } from "./data.js";
 import { monthOf, today } from "./dates.js";
-import { DocsPage } from "./docs-page.js";
+import { DocsPage, WriteRefused } from "./docs-page.js";
 import {
   browserPack,
   chooseLanguage,
@@ -2340,7 +2340,7 @@ function ProjectSettingsPage(props: {
 }) {
   const words = useWords();
   const { route, project, data, navigation } = props;
-  const { busy, error, act } = useAction();
+  const { busy, error, code, act } = useAction();
   const settings = words.projects.settings;
   const form = words.projects.form;
   const archived = isArchived(project);
@@ -2430,7 +2430,7 @@ function ProjectSettingsPage(props: {
     return (
       <>
         {head}
-        {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {error !== undefined && <WriteRefused said={error} code={code} pageHref={here} />}
         <section className="sc-panel sc-panel-form" aria-label={words.rules.projectRules}>
           <ReadPart value={rules} problem={rulesProblem} loading={words.rules.loading}>
             {(read) => (
@@ -2444,9 +2444,7 @@ function ProjectSettingsPage(props: {
                     await data.actions.writeDocument(RULES_PATH, {
                       title: RULES_TITLE,
                       body: input.body,
-                      ...(input.baseVersion === undefined
-                        ? {}
-                        : { baseVersion: input.baseVersion }),
+                      baseVersion: input.baseVersion,
                     });
                     navigation.replace(here);
                   })
@@ -2942,7 +2940,7 @@ function WorkspaceSettingsPage(props: {
 }) {
   const words = useWords();
   const { form, data, navigation, language } = props;
-  const { busy, error, act } = useAction();
+  const { busy, error, code, act } = useAction();
   const administrator = data.me?.person?.role === "admin";
   // How who is in is read (ADR-0242, ADR-0243): an administrator's to see and to act on.
   const [directories, setDirectories] = useState<RestMemberDirectories | undefined>(undefined);
@@ -3086,7 +3084,7 @@ function WorkspaceSettingsPage(props: {
     return (
       <>
         {head}
-        {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {error !== undefined && <WriteRefused said={error} code={code} pageHref={PATHS.settings} />}
         <section className="sc-panel sc-panel-form" aria-label={words.rules.title}>
           <ReadPart value={rules} problem={rulesProblem} loading={words.rules.loading}>
             {(read) => (
@@ -3100,9 +3098,7 @@ function WorkspaceSettingsPage(props: {
                     setRules(
                       await data.actions.writeRules({
                         body: input.body,
-                        ...(input.baseVersion === undefined
-                          ? {}
-                          : { baseVersion: input.baseVersion }),
+                        baseVersion: input.baseVersion,
                       }),
                     );
                     navigation.replace(PATHS.settings);

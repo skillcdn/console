@@ -1128,13 +1128,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "The console's rules and what the organization and the project add; rules write writes an addition, for whoever may.",
     about:
-      "What agents are asked on this board (ADR-0023, ADR-0120), under a first line that says what follows (ADR-0119): the mark of the rules, which parts there are and how many characters each is, who adds nothing, and that a take in this session leaves them out with console take <number> --rules <mark>. Then the parts, what differs first and what always holds last: what this project adds; a section Plugins, which names the plugins bound to the project that you hold a role in, or at the workspace every plugin you may use, a line each with the sentence its manifest gives agents and where to start: console plugin <key>; what the organization adds; and the console's rules, which always hold and which nobody edits. Where they differ the earlier part holds, and none takes back what the console's rules say never happens. The mark is the same for the same rules, and another once a rule changed, for another project's and in another language. rules write writes what this project adds, for an owner, or with --workspace what the organization adds, for an administrator; none puts what was added away. Without a project named, rules shows what the organization adds and the console's rules alone.",
+      "What agents are asked on this board (ADR-0023, ADR-0120), under a first line that says what follows (ADR-0119): the mark of the rules, which parts there are and how many characters each is, who adds nothing, and that a take in this session leaves them out with console take <number> --rules <mark>. Then the parts, what differs first and what always holds last: what this project adds; a section Plugins, which names the plugins bound to the project that you hold a role in, or at the workspace every plugin you may use, a line each with the sentence its manifest gives agents and where to start: console plugin <key>; what the organization adds; and the console's rules, which always hold and which nobody edits. Where they differ the earlier part holds, and none takes back what the console's rules say never happens. The mark is the same for the same rules, and another once a rule changed, for another project's and in another language. rules write writes what this project adds, for an owner, or with --workspace what the organization adds, for an administrator; none puts what was added away. With --base, the write is refused if what was added has moved on since that version; with --base 0, if something is added already. Without a project named, rules shows what the organization adds and the console's rules alone.",
     limits: [
       `body: Markdown, up to ${MAX_RULES_LENGTH} characters: what is added, and nothing of the console's rules`,
     ],
     refusals: [
       "auth.forbidden: an owner writes what a project adds, an administrator what the organization adds",
-      "document.conflict: what was added has moved on since --base; read the rules again",
+      "document.conflict: what was added has moved on since --base, or something is added where --base 0 said nothing is; read the rules again",
     ],
   },
   plugins: {
@@ -1391,7 +1391,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           'doc write <path> [--title "<title>"] --body <markdown>|--file <path> [--base <version>]',
         synopsis: "Writes a page: a new one at a path, or a new version of the page there.",
         about:
-          "Writes a page: the first version at a new path, or a new version of the page there. The title is shown above the body, on the page and by console doc, so the body does not begin with it as a heading. A link in the body whose destination is a page's path (guides/onboarding) refers to that page, and the page says what refers to it. Without --title the page keeps its title. With --base, the write is refused if the page has moved on since that version.",
+          "Writes a page: the first version at a new path, or a new version of the page there. The title is shown above the body, on the page and by console doc, so the body does not begin with it as a heading. A link in the body whose destination is a page's path (guides/onboarding) refers to that page, and the page says what refers to it. Without --title the page keeps its title. With --base, the write is refused if the page has moved on since that version; with --base 0, if a page stands at the path already.",
         limits: [
           `path: ${DOCUMENT_PATH}`,
           `title: one line, up to ${MAX_TITLE_LENGTH} characters`,
@@ -1400,7 +1400,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
         refusals: [
           "document.invalid_path: the path is not one",
-          "document.conflict: the page has moved on since --base; read it again",
+          "document.conflict: the page has moved on since --base, or one stands there where --base 0 said none does; read it again",
           "document.archived: the page is archived; restore it first",
           "document.too_many_versions: the page carries as many versions as one may; write a new page",
           "document.too_many: the project holds as many pages as one may; write on a page there is",

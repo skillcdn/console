@@ -25,10 +25,10 @@ A path that is not one, or has no page, or is in a project the asker may not see
 
 ### `PUT /api/v1/projects/<key>/docs/<path>`
 
-Writes the page: takes `title`, `body` (Markdown, `MAX_DOCUMENT_LENGTH`) and optionally `baseVersion`, the version the writer started from.
+Writes the page: takes `title`, `body` (Markdown, `MAX_DOCUMENT_LENGTH`) and optionally `baseVersion`, the version the writer started from, or `0` where they started from no page.
 The first write at a path answers `201` with the page at version 1; the next ones answer `200` with the next version, each kept with who wrote it, through which agent, and when.
 A write that changes nothing is no version and no event.
-The write is refused when the page has moved on since `baseVersion` (`document.conflict`), when the page is archived (`document.archived`), and when it carries as many versions as one may (`document.too_many_versions`).
+The write is refused when the page has moved on since `baseVersion`, or stands there at all where that is `0` (`document.conflict`), when the page is archived (`document.archived`), and when it carries as many versions as one may (`document.too_many_versions`).
 Every link in the body whose destination is a document path (`guides/onboarding`, from the project's root, with or without a `#fragment`) is recorded, and the page it names, written or not yet, says so.
 Writes a `document.written` event with `path`, `title` and `version`.
 
@@ -61,7 +61,7 @@ The two parts come apart as well: `own`, the console's rules by themselves, and 
 `PUT` takes `body` (Markdown, `MAX_RULES_LENGTH`) and optionally `baseVersion`, writes it as the next version of what the organization adds, bringing the page back when it was put away, and answers what `GET` answers.
 The console's rules are never written: a body that carries them whole, as a person copies them from what `console rules` printed, is written as what stands before them and after them, without the heading, and with nothing beside them it puts what was added away, as `POST .../archive` does.
 The whole is known as it was read: with `{language}` as it stands or filled with any words, as `console rules` prints it, and with lines that end in a line feed or in a carriage return and one; a body that quotes a sentence of the rules, or a part of them, is written as it is.
-A write from a version the additions have moved on from is `document.conflict`.
+A write from a version the additions have moved on from is `document.conflict`, and so is one with `baseVersion: 0`, from nothing added, while something is; what was put away stands for nothing added, for a project's rules as for these.
 The write is a `document.written` event in the workspace's own feed, with `path`, `title` and `version`.
 `POST .../archive` puts what the organization adds away, so that the console's rules stand alone (`document.archived`); what is put away already changes nothing.
 `.../versions` answers `{ "items": [version, ...] }` as a page's versions are answered, newest first, and `{ "items": [] }` while nothing is added.

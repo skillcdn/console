@@ -3821,13 +3821,13 @@ async function pluginGrant(
   return EXIT.ok;
 }
 
-/** A version number given as a flag, or nothing; anything else is not understood. */
+/** The version a write starts from, given as a flag, `0` where none is there yet, or nothing; anything else is not understood. */
 function versionOf(given: string | undefined): number | undefined {
   if (given === undefined) {
     return undefined;
   }
-  const version = Number(given);
-  if (!Number.isInteger(version) || version < 1) {
+  const version = given.trim() === "" ? Number.NaN : Number(given);
+  if (!Number.isInteger(version) || version < 0) {
     throw misuse(`Not a version number: ${given}`);
   }
   return version;
@@ -5352,11 +5352,7 @@ const write: Command = async (args, io) => {
       "Say what the page is to say: --body <markdown>, --file <path>, or --body - to read standard input.",
     );
   }
-  const base = text(values, "base");
-  const baseVersion = base === undefined ? undefined : Number(base);
-  if (baseVersion !== undefined && (!Number.isInteger(baseVersion) || baseVersion < 1)) {
-    throw misuse(`Not a version number: ${base}`);
-  }
+  const baseVersion = versionOf(text(values, "base"));
   const session = await open(io, values);
   const project = await session.project();
   let title = text(values, "title");
@@ -10190,7 +10186,7 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "document.not_found":
       return "No page has this path, in this project. console docs lists the pages of a folder; console doc write <path> writes one.\n";
     case "document.conflict":
-      return "The page has moved on since the version you started from. Read it again, and write from there.\n";
+      return "The page has moved on since the version you started from, or stands there where --base 0 said none does. Read it again, and write from there.\n";
     case "document.archived":
       return "The page is archived. console doc restore <path> brings it back first.\n";
     case "project.archived":

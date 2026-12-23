@@ -60,7 +60,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 | 502 | `picture.unavailable` | The picture could not be fetched from where it is named: the origin answered an error or something that is not a picture, sent more than `MAX_FILE_BYTES`, or could not be reached in time. |
 | 409 | `decision.answered` | The decision has an answer already: it is answered once, and stays as it was addressed. |
 | 409 | `decision.plugin_addressed` | The decision is a plugin's, which says itself whom it is for: nobody addresses it anew ([ADR-0096](../../adr/decisions-and-notifications.md)). |
-| 409 | `document.conflict` | The page has moved on since the version the write started from (`baseVersion`), or was written at that path by someone else first. |
+| 409 | `document.conflict` | The page has moved on since the version the write started from (`baseVersion`), or stands at that path where the write started from none (`baseVersion: 0`), or was written there first by another write under way. |
 | 409 | `document.archived` | The page is archived: restore it before writing to it or attaching to it. |
 | 409 | `document.too_many_versions`, `document.too_many_files` | The page carries as many versions, or files, as one may (`MAX_VERSIONS_PER_DOCUMENT`, `MAX_FILES_PER_DOCUMENT`). |
 | 409 | `token.too_many` | The person holds as many live tokens as one may (`MAX_TOKENS_PER_PERSON`). |

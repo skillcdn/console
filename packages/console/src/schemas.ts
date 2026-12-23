@@ -3911,8 +3911,8 @@ export type RestDocument = z.infer<typeof restDocumentSchema>;
 export const restDocumentInputSchema = z.object({
   title: line(MAX_TITLE_LENGTH),
   body: paragraphs(MAX_DOCUMENT_LENGTH),
-  /** The version the writer started from; the write is refused when the document has moved on. */
-  baseVersion: z.optional(z.int().check(z.positive())),
+  /** The version the writer started from, `0` for no page; the write is refused when the document has moved on, or when one stands there. */
+  baseVersion: z.optional(z.int().check(z.nonnegative())),
 });
 export type RestDocumentInput = z.infer<typeof restDocumentInputSchema>;
 
@@ -3971,8 +3971,8 @@ export type RestProjectRules = z.infer<typeof restProjectRulesSchema>;
  */
 export const restRulesInputSchema = z.object({
   body: paragraphs(MAX_RULES_LENGTH),
-  /** The version the writer started from; the write is refused when the rules have moved on. */
-  baseVersion: z.optional(z.int().check(z.positive())),
+  /** The version the writer started from, `0` for nothing added; the write is refused when the rules have moved on, or when something is added. */
+  baseVersion: z.optional(z.int().check(z.nonnegative())),
 });
 export type RestRulesInput = z.infer<typeof restRulesInputSchema>;
 

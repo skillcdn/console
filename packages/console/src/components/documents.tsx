@@ -202,6 +202,7 @@ export interface DocumentFormProps {
     readonly path: string;
     readonly title: string;
     readonly body: string;
+    /** The version the writing began from; `0` for a new page, which is written over none that stands there. */
     readonly baseVersion?: number | undefined;
     /** The pictures pasted or chosen into the body, to attach once the page is written. */
     readonly files: readonly File[];
@@ -275,7 +276,7 @@ export function DocumentForm(props: DocumentFormProps) {
       title: title.trim(),
       body,
       files,
-      ...(began.current === undefined ? {} : { baseVersion: began.current.version }),
+      baseVersion: began.current?.version ?? 0,
     });
   };
 

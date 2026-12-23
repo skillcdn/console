@@ -1968,6 +1968,10 @@ export const en = {
       title: "No pages",
       body: "No page was written in this project before it was archived.",
     },
+    /** Over the form of a new page, where one stands at its path; beside it, and over any page that moved on, the way to it. */
+    taken:
+      "There is a page at this path already. Open it and add your words there, or choose another path.",
+    openPage: "Open the page",
     emptyPath: {
       title: "No page at this path",
       body: "Nothing is written here yet, and no folder of that name holds a page.",

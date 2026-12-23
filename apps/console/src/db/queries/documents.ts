@@ -474,9 +474,10 @@ export async function recordLinks(
 /**
  * Writes a page: the first version at a new path, or the next version of the page there, and
  * tells the board. A write that changes nothing is no version and no event. With a base
- * version, the write is refused when the page has moved on since; an archived page is not
- * written to, unless the write is to bring it back (`restoreArchived`, for the rules, which
- * are put away and written again); and a page carries only so many versions.
+ * version, the write is refused when the page has moved on since, and with `0`, from no page,
+ * when one stands there; an archived page is not written to, unless the write is to bring it
+ * back (`restoreArchived`, for the rules, which are put away and written again, and which put
+ * away stand for none); and a page carries only so many versions.
  */
 export async function writeDocument(
   database: Database,
@@ -510,7 +511,7 @@ export async function writeDocument(
     let documentId: string;
     let version: number;
     if (existing === undefined) {
-      if (baseVersion !== undefined) {
+      if (baseVersion !== undefined && baseVersion !== 0) {
         throw new DocumentError("document.conflict");
       }
       // Two first writes at one path at once: the second waits on the project's row (the
@@ -568,7 +569,8 @@ export async function writeDocument(
       if (archived && input.restoreArchived !== true) {
         throw new DocumentError("document.archived");
       }
-      if (baseVersion !== undefined && baseVersion !== existing.version) {
+      const fromNone = archived && baseVersion === 0;
+      if (baseVersion !== undefined && baseVersion !== existing.version && !fromNone) {
         throw new DocumentError("document.conflict");
       }
       if (!archived && existing.title === title && existing.body === body) {

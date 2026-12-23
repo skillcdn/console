@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
   folderOf,
@@ -104,6 +104,41 @@ export function DocumentsUnread(props: {
   );
 }
 
+/**
+ * Over a form, what the console refused its write with: where another's page is in its way, with
+ * the way to that page, opened apart, so that the form keeps what was written in it.
+ */
+export function WriteRefused(props: {
+  /** What the refusal is said as. */
+  readonly said: string;
+  /** The code the console refused with, if it answered. */
+  readonly code: string | undefined;
+  /** Where the page that is there is read. */
+  readonly pageHref: string;
+}) {
+  const words = useWords().docs;
+  const stands = props.code === "document.conflict" || props.code === "document.archived";
+  return (
+    <Callout
+      tone="danger"
+      action={
+        stands && (
+          <a
+            className="sc-button sc-button-secondary sc-button-sm"
+            href={props.pageHref}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {words.openPage}
+          </a>
+        )
+      }
+    >
+      {props.said}
+    </Callout>
+  );
+}
+
 export function DocsPage(props: DocsPageProps) {
   const pack = useWords();
   const words = pack.docs;
@@ -138,7 +173,20 @@ export function DocsPage(props: DocsPageProps) {
   const [asked, setAsked] = useState(0);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [searched, setSearched] = useState(0);
-  const { busy, error, act } = useAction();
+  const { busy, error, code, act } = useAction();
+  // What a change was refused with is said where it was made, and left there: under another
+  // page, or once a form is closed, it would say something of what it is not about.
+  const address = docHref(props.project.key, path, view);
+  const [changedAt, setChangedAt] = useState(address);
+  const change = (work: () => Promise<unknown>): Promise<boolean> => {
+    setChangedAt(address);
+    return act(work);
+  };
+  const refused = changedAt === address ? error : undefined;
+  // Where the form of a new page was last sent to; and the page it wrote, where a picture sent
+  // after the words was refused: the page is its own by then, and the next write goes on from it.
+  const [sentTo, setSentTo] = useState("");
+  const begun = useRef<RestDocument | undefined>(undefined);
   const { actions } = data;
   const key = project.key;
   // An archived project's pages are read (ADR-0193): nothing here leads to a form, which the
@@ -146,6 +194,12 @@ export function DocsPage(props: DocsPageProps) {
   const written = project.archivedAt === null;
   // What last happened to a page of the project.
   const heard = lastEventOf(data, (event) => event.documentId !== null);
+  const isNew = view.kind === "new";
+  useEffect(() => {
+    if (!isNew) {
+      begun.current = undefined;
+    }
+  }, [isNew]);
   const wanted = view.kind === "read" ? view.version : undefined;
   const query = view.kind === "search" ? view.q : undefined;
   const latest = document?.version;
@@ -286,7 +340,7 @@ export function DocsPage(props: DocsPageProps) {
     <>
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.title}</h1>
-        {written && view.kind !== "new" && (
+        {written && !isNew && (
           <a className="sc-button sc-button-primary" href={docHref(key, folder, { kind: "new" })}>
             {words.newPage}
           </a>
@@ -299,7 +353,13 @@ export function DocsPage(props: DocsPageProps) {
       {problem !== undefined && (
         <DocumentsUnread said={problem} onAgain={() => setSearched((count) => count + 1)} />
       )}
-      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      {refused !== undefined && (
+        <WriteRefused
+          said={isNew && code === "document.conflict" ? words.taken : refused}
+          code={isNew || view.kind === "edit" ? code : undefined}
+          pageHref={isNew ? toDoc(sentTo) : here}
+        />
+      )}
     </>
   );
 
@@ -329,7 +389,7 @@ export function DocsPage(props: DocsPageProps) {
     );
   }
 
-  if (view.kind === "new") {
+  if (isNew) {
     return (
       <>
         {head}
@@ -338,11 +398,15 @@ export function DocsPage(props: DocsPageProps) {
             folder={folder}
             busy={busy}
             onSubmit={(input) =>
-              void act(async () => {
+              void change(async () => {
+                setSentTo(input.path);
+                const own = begun.current?.path === input.path ? begun.current : undefined;
                 const written = await actions.writeDocument(input.path, {
                   title: input.title,
                   body: input.body,
+                  baseVersion: own?.version ?? input.baseVersion,
                 });
+                begun.current = written;
                 await attachAll(written.path, input.files, written);
                 navigation.replace(toDoc(written.path));
               })
@@ -378,11 +442,11 @@ export function DocsPage(props: DocsPageProps) {
               document={page}
               busy={busy}
               onSubmit={(input) =>
-                void act(async () => {
+                void change(async () => {
                   const written = await actions.writeDocument(page.path, {
                     title: input.title,
                     body: input.body,
-                    ...(input.baseVersion === undefined ? {} : { baseVersion: input.baseVersion }),
+                    baseVersion: input.baseVersion,
                   });
                   setDocument(await attachAll(page.path, input.files, written));
                   navigation.replace(here);
@@ -416,18 +480,18 @@ export function DocsPage(props: DocsPageProps) {
             number === undefined ? here : docHref(key, path, { kind: "read", version: number })
           }
           onArchive={() =>
-            void act(async () => {
+            void change(async () => {
               setDocument(await actions.archiveDocument(page.path));
             })
           }
           onRestore={() =>
-            void act(async () => {
+            void change(async () => {
               setDocument(await actions.restoreDocument(page.path));
             })
           }
           // Answered with whether the console took it: the form keeps the file and its name where not.
           onAttach={(file, label) =>
-            act(async () => {
+            change(async () => {
               const bytes = new Uint8Array(await file.arrayBuffer());
               setDocument(
                 await actions.attachDocumentFile(page.path, {

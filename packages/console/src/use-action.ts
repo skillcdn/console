@@ -37,20 +37,24 @@ export function saysGone(failure: unknown): boolean {
 
 /**
  * Runs a change, keeps what went wrong for the page, and says when it is busy. `act` answers
- * whether the change went through, for a form that keeps what was written in it where it did not.
+ * whether the change went through, for a form that keeps what was written in it where it did not;
+ * `code` is what the console refused the last one with, for a page that offers a way on from it.
  */
 export function useAction() {
   const words = useWords();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [code, setCode] = useState<string | undefined>(undefined);
   const act = async (work: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
     setError(undefined);
+    setCode(undefined);
     try {
       await work();
       return true;
     } catch (failure) {
       setError(errorWords(failure, words.common.somethingWentWrong, words));
+      setCode(failure instanceof ApiError ? failure.code : undefined);
       return false;
     } finally {
       setBusy(false);
@@ -63,11 +67,12 @@ export function useAction() {
   const send = async <T>(work: () => Promise<T>): Promise<T> => {
     setBusy(true);
     setError(undefined);
+    setCode(undefined);
     try {
       return await work();
     } finally {
       setBusy(false);
     }
   };
-  return { busy, error, act, send };
+  return { busy, error, code, act, send };
 }

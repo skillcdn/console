@@ -19,6 +19,8 @@ An agent writes down what it learned where the next agent will read it, and refe
 | `doc attach <path> <file> [--label <words>]` | `POST .../docs/<path>/files`, as a form | how many files the page carries; a picture attached is shown where the page's body names it as `![words](its name)` |
 | `doc archive <path>`, `doc restore <path>` | `POST .../docs/<path>/archive`, `.../restore` | that the page is put away, or back. A form's word is the form where a path follows it, the form's flags before the path or after it, and a page's path alone: a page called `write` is read with `doc write`, and written with `doc write write` |
 
+`--base` is the `baseVersion` of the write, for a page and for the rules: refused where what is there has moved on since that version, and with `--base 0` where anything is there; left out, the write is made over whatever is there.
+
 ## Commands for the rules
 
 | Command | Asks the console | Says |
