@@ -1417,3 +1417,69 @@ describe("discordGateway: the presence, over the connection that stands", () => 
     await other.ended;
   });
 });
+
+describe("discordGateway: what a read after a gap goes by", () => {
+  it("says that a connection that stood is over, and whether the runner's stop ended it", async () => {
+    const ends: boolean[] = [];
+    const t = await standing({}, { ended: (stopped) => ends.push(stopped) });
+    expect(ends).toEqual([]);
+    // Discord asks for a new connection: the session is gone on with, and nothing says it heard until now.
+    t.socket().say({ op: 7, d: null });
+    await t.settle();
+    expect(ends).toEqual([false]);
+    await t.pass(3000);
+    t.socket().say(hello());
+    t.socket().say(dispatch("RESUMED", {}, 2));
+    await t.settle();
+    // Discord closes it.
+    t.socket().end();
+    await t.pass(1000);
+    expect(ends).toEqual([false, false]);
+    // The second in a row that did not hold: the next follows after a longer wait.
+    await t.pass(10_000);
+    expect(t.sockets).toHaveLength(3);
+    t.socket().say(hello());
+    t.socket().say(dispatch("RESUMED", {}, 3));
+    await t.settle();
+    t.stop.abort();
+    expect(await t.ended).toBe("stopped");
+    expect(ends).toEqual([false, false, true]);
+  });
+
+  it("says it of a connection whose beat went unanswered, and of none that never stood", async () => {
+    const ends: boolean[] = [];
+    const t = await standing({}, { ended: (stopped) => ends.push(stopped) });
+    await t.pass(22_500);
+    await t.pass(45_000);
+    expect(ends).toEqual([false]);
+    // The next is opened and ends before Discord said that the session goes on.
+    await t.pass(3000);
+    expect(t.sockets).toHaveLength(2);
+    t.socket().say(hello());
+    await t.settle();
+    t.socket().end();
+    await t.pass(1000);
+    expect(ends).toEqual([false]);
+    t.stop.abort();
+    await t.ended;
+    expect(ends).toEqual([false]);
+  });
+
+  it("goes on where whoever listens fails at a connection's end", async () => {
+    const t = await standing(
+      {},
+      {
+        ended: () => {
+          throw new Error("no");
+        },
+      },
+    );
+    t.socket().say({ op: 7, d: null });
+    await t.settle();
+    expect(t.log.at(-1)).toBe("the discord wake source could not take the end of a connection");
+    await t.pass(3000);
+    expect(t.sockets).toHaveLength(2);
+    t.stop.abort();
+    await t.ended;
+  });
+});

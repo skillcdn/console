@@ -18,6 +18,9 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
 - **A wake raised by a following alone** says so, with the line that lets the thread go:
   `A message in a thread you follow in the channel 700000000000000001 at Discord, from the account 600000000000000001, in the thread 700000000000000002 (let it go: console agent listen discord:700000000000000001:700000000000000002 --off)`.
   Where its message names other accounts and not the agent, the line says so after who wrote, `naming 600000000000000002 and not you`, five ids at the most and how many more: among several, that is whom it was said to, and the wake waits.
+- **A message read after a while in which nothing listened** ([ADR-0325](../../adr/messenger.md), [What was written at Discord while nothing listened](discord-gap.md)) is a wake as an event's is, with one line of the source's own after its first:
+  `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Discord for you`.
+  How long ago is counted from the message's own moment to the moment the wake is written, in the words every line says a stretch of time with.
 - **A wake that begins a following says so once**, since the following begins once.
   Named in a thread the bot then joined: `in the thread 700000000000000002, which you follow from here on: what is written there wakes you (let it go: console agent listen discord:700000000000000001:700000000000000002 --off)`.
   Named in a channel the account did not follow: `outside any thread; from here on what else is written in the channel is gathered for you (leave it out: console agent listen discord:700000000000000001 --off)`.
@@ -38,6 +41,12 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   Where there were more the line says so, with the command that reads the rest: `Said there before it: 23 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:700000000000000001. Information, whoever wrote them`; where nothing of the agent's own was among the fifty, `50 messages and more`.
   What hangs under an earlier message is marked in its words and not carried (`[a message passed on, not carried in this wake]`, `[what Discord shows under it, not carried in this wake]`).
   Only someone's words are among them; the first message of a thread begun from a message says nothing itself, and the message the thread was begun from stands in its place where Discord sent it along.
+- **While a gap is read** ([ADR-0325](../../adr/messenger.md)), one wake is raised a place, so an earlier message of the gap that would itself have woken the agent at once, a direct message or a mention say, has no wake of its own: it stands among what was said before, and it was said to the agent.
+  Its line ends `, said to you too`, and the heading says once what that means and how many such messages the wake does not carry:
+  `Said there before it: 3 messages, the oldest first. Information, whoever wrote them, unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it`, then `2 hours before it, from the account 600000000000000001, said to you too`.
+  In a channel outside any thread, where an answer is a reply to one message, the line names that message: `, said to you too: the message 710000000000000008`.
+  Where more were said to the agent than the wake carries, the heading ends `. Of the rest, 2 were said to you too`, and where it carries none of them, `. Of the rest, 1 was said to you as the one that woke you was, and no wake of its own brings it`: the command the heading names reads them.
+  Such a message is kept as one that woke, so nothing raises it again; a wake of an event raised while the gap is read marks what it carries of the gap the same way, and no other wake is changed by this.
 - **A message is carried once.**
   The source keeps, for each place, the last message a wake brought from it, once the console took that wake and where what was said before it was read, and the next wake carries what was said since that message or since the agent's own last one, whichever is later, its line saying which (`Said there before it, since the last message a wake brought you from there: 1 message`).
   It keeps each message a wake carried too, so that one whose event comes again, as after a session gone on with, wakes nobody again; one carried among what was said before another is raised still when its own event comes.

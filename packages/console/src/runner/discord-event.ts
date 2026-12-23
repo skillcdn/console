@@ -205,7 +205,9 @@ function channelTaken(
     server,
     type: channel.type,
     parent: undefined,
-    last: channel.last ?? was?.last,
+    // What Discord says of a channel the bot may not view is not gone by: nothing says that
+    // anything was written there, and nothing is read there after a gap.
+    last: channel.hidden ? undefined : (channel.last ?? was?.last),
     member: false,
     archived: false,
   });

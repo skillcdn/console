@@ -57,6 +57,9 @@ Written from Discord's documentation and tested against invented events and answ
   - **How it stands** is said to the runner each time the source looks, and once it gathered ([Wake sources](wake-sources.md)): how many channels wait, how many Discord refused, and when it last gathered or began to; that it reads, for as long as it holds the calls of a token.
   - **A restart loses nothing that was noted.**
     The notes and the moment of the last hand-over are among what the source keeps from one runner to the next, and are never let go for the latest names a busy hour brings.
+    What was written while nothing listened is read once a session begun anew stands ([ADR-0325](../../adr/messenger.md), [What was written at Discord while nothing listened](discord-gap.md)): what wakes nobody of it in a channel followed is noted as an event of it is, and handed over at the interval.
+    While a pass of that read is under way, or about to begin at a runner's start, nothing is handed over, fifteen minutes at the most: the two read with one token against Discord's limits on requests.
+    The look after the pass hands over, and the interval is counted from that look.
   - **Not built.**
     A forum or a media channel the account follows gathers nothing: its posts are threads, each followed by itself, and nothing is written in the channel outside them.
     The source says so in no wake; the skill's page does.

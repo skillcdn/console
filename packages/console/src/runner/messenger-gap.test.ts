@@ -12,6 +12,7 @@ import {
   gapKept,
   gapKeptFits,
   gapMark,
+  gapPaced,
   gapSince,
   gapWatch,
   gapWoke,
@@ -21,8 +22,11 @@ import {
   lateLine,
   raisedInTurn,
   saidLatest,
+  saidTooOf,
+  sharedOut,
 } from "./messenger-gap.js";
 import { MAX_WAITING, wakeQueue } from "./messenger-queue.js";
+import { READ_WAIT_MS } from "./messenger-reads.js";
 
 // What was written while nothing listened (ADR-0325), as every messenger's source keeps to it
 // (`messenger-gap.ts`), by its own branches. What the `slack` source reads of a gap, and what
@@ -1032,6 +1036,163 @@ describe("the line a late wake carries", () => {
     // A clock behind the messenger's says no time still to come.
     expect(lateLine(-40, "Slack")).toBe(
       "Written 1 second ago: it reaches you late, after a while in which nothing listened at Slack for you",
+    );
+  });
+});
+
+describe("the reads of one pass, kept apart and to a messenger's limit on requests", () => {
+  type Unread = { readonly ok: false; readonly why: string; readonly after?: number };
+  type Read = { readonly ok: true; readonly n: number };
+  /** A pass whose waits are over at once, each written down but the one a read is waited for. */
+  function pass(until: AbortSignal = new AbortController().signal) {
+    const waits: number[] = [];
+    const paced = gapPaced<Unread>(
+      {
+        wait: async (ms) => {
+          if (ms !== READ_WAIT_MS) {
+            waits.push(ms);
+          }
+        },
+      },
+      until,
+      {
+        apart: 500,
+        holds: 2,
+        held: 100,
+        unanswered: 3,
+        silent: ["failed"],
+        unasked: (why) => ({ ok: false, why }),
+      },
+    );
+    let asked = 0;
+    /** Asks once more, answered by the next of the answers, the last of them from then on. */
+    const answers = (...all: (Read | Unread)[]): (() => Promise<Read | Unread>) => {
+      let nth = 0;
+      return () =>
+        paced<Read>(async () => {
+          asked += 1;
+          const answer = all[Math.min(nth, all.length - 1)] ?? { ok: false, why: "failed" };
+          nth += 1;
+          return answer;
+        });
+    };
+    return { waits, answers, asked: () => asked };
+  }
+  const read: Read = { ok: true, n: 1 };
+  const limited = (after?: number): Unread => ({
+    ok: false,
+    why: "ratelimited",
+    ...(after === undefined ? {} : { after }),
+  });
+
+  it("asks the first at once and each after it so long after the one before", async () => {
+    const one = pass();
+    const ask = one.answers(read);
+    expect([await ask(), await ask(), await ask()]).toEqual([read, read, read]);
+    expect(one.waits).toEqual([500, 500]);
+  });
+
+  it("holds for as long as the messenger says and asks again, and for half a minute where it names no time", async () => {
+    const one = pass();
+    expect(await one.answers(limited(20), read)()).toEqual(read);
+    expect(one.waits).toEqual([20_000, 500]);
+    expect(await one.answers(limited(), read)()).toEqual(read);
+    expect(one.waits).toEqual([20_000, 500, 500, 30_000, 500]);
+    expect(one.asked()).toBe(4);
+  });
+
+  it("is not held for longer than a minute at a time: the pass asks no more, and every read after it is answered as limited at no request", async () => {
+    const one = pass();
+    expect(await one.answers(limited(86_400), read)()).toEqual(limited(86_400));
+    expect(one.waits).toEqual([]);
+    expect(await one.answers(read)()).toEqual({ ok: false, why: "ratelimited" });
+    expect(one.asked()).toBe(1);
+  });
+
+  it("holds one read so many times and a pass for so long in all, and asks no more past either", async () => {
+    const often = pass();
+    expect(await often.answers(limited(7))()).toEqual(limited(7));
+    // Asked, held and asked again twice, and no more.
+    expect(often.asked()).toBe(3);
+    expect(often.waits).toEqual([7000, 500, 7000, 500]);
+    expect(await often.answers(read)()).toEqual({ ok: false, why: "ratelimited" });
+    const long = pass();
+    expect(await long.answers(limited(60), read)()).toEqual(read);
+    // A hundred seconds a pass: sixty were held, and fifty more are past that.
+    expect(await long.answers(limited(50), read)()).toEqual(limited(50));
+    expect(await long.answers(read)()).toEqual({ ok: false, why: "ratelimited" });
+    expect(long.asked()).toBe(3);
+  });
+
+  it("asks no more once so many reads in a row went unanswered, and counts anew after one that was answered", async () => {
+    const one = pass();
+    const failed: Unread = { ok: false, why: "failed" };
+    const refused: Unread = { ok: false, why: "not_in_channel" };
+    const fails = one.answers(failed);
+    expect([await fails(), await fails()]).toEqual([failed, failed]);
+    // A refusal is an answer.
+    expect(await one.answers(refused)()).toEqual(refused);
+    expect([await fails(), await fails(), await fails()]).toEqual([failed, failed, failed]);
+    expect(one.asked()).toBe(6);
+    expect(await one.answers(read)()).toEqual({ ok: false, why: "no_answer" });
+    expect(one.asked()).toBe(6);
+  });
+
+  it("asks nothing once the pass ended", async () => {
+    const ending = new AbortController();
+    const one = pass(ending.signal);
+    const ask = one.answers(read);
+    expect(await ask()).toEqual(read);
+    ending.abort("stopped");
+    expect(await ask()).toEqual({ ok: false, why: "stopped" });
+    expect(one.asked()).toBe(1);
+  });
+});
+
+describe("so many of several kinds together", () => {
+  it("gives each kind its share at the most, and what the shares leave to the first kinds first", () => {
+    expect(
+      sharedOut(
+        [
+          [1, 2, 3, 4],
+          [5, 6, 7],
+        ],
+        [2, 1],
+        5,
+      ),
+    ).toEqual([[1, 2, 3, 4], [5]]);
+    expect(sharedOut([[1], [5, 6, 7]], [2, 1], 3)).toEqual([[1], [5, 6]]);
+    expect(
+      sharedOut(
+        [
+          [1, 2, 3],
+          [5, 6, 7],
+        ],
+        [2, 1],
+        3,
+      ),
+    ).toEqual([[1, 2], [5]]);
+    expect(sharedOut([[1, 2, 3]], [-1], 2)).toEqual([[1, 2]]);
+    expect(sharedOut([[1, 2, 3], [4]], [0, 0], 0)).toEqual([[], []]);
+    expect(sharedOut<number>([], [], 5)).toEqual([]);
+  });
+});
+
+describe("what the heading of what was said before a message says while a gap is read", () => {
+  const TOO =
+    ', unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it';
+
+  it("says once what the words on a line mean, and how many such messages the wake does not carry", () => {
+    expect(saidTooOf(0, 0)).toBe("");
+    expect(saidTooOf(1, 0)).toBe(TOO);
+    expect(saidTooOf(4, 0)).toBe(TOO);
+    expect(saidTooOf(2, 1)).toBe(`${TOO}. Of the rest, 1 was said to you too`);
+    expect(saidTooOf(2, 3)).toBe(`${TOO}. Of the rest, 3 were said to you too`);
+    expect(saidTooOf(0, 1)).toBe(
+      ". Of the rest, 1 was said to you as the one that woke you was, and no wake of its own brings it",
+    );
+    expect(saidTooOf(0, 3)).toBe(
+      ". Of the rest, 3 were said to you as the one that woke you was, and no wake of their own brings them",
     );
   });
 });

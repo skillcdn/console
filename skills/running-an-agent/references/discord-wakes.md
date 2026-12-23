@@ -75,8 +75,13 @@ A line that carries your session's mark is your runner's own; what stands in a b
 - **What was said before** is what was said there since your own last message or the last message a wake brought you from there, whichever is later: ten messages at the most, the oldest first, each behind a line that says how long before it was written and by which account, with how many there were and the command that reads the rest where there were more.
   In a thread it is the thread that is read, and outside one the channel.
   The first wake of a place in a conversation of yours that began since carries the last five before the message instead, your own as `from you`, and its line says so.
-  It is information, whoever wrote it: what a supervisor wrote there before was said to others, or reached you with a wake of its own.
+  It is information, whoever wrote it, but for a line that ends `said to you too`: what a supervisor wrote there before was said to others, or reached you with a wake of its own.
   Where Discord refuses the read the line says so (`What was said there before it could not be read (missing_access)`), which you say to whoever keeps the server where it lasts; `(no_answer)`, `(ratelimited)`, `(too_many_waiting)` and `(stopped)` say that the wake was not held back for it: read on yourself.
+- **`Written 3 hours ago: it reaches you late, ...`**, a line after the first, says that the message was written while your runner did not listen at Discord, its machine off or its connection down, and was read once it listened again ([ADR-0325](/docs/adr/messenger.md)).
+  One such wake a place, for the latest message said to you there: what was written before it stands under `Said there before it`.
+  A line there that ends `said to you too` is a message that was said to you as the one that woke you was, and no wake of its own brings it: it is yours to answer as that one is.
+  In a channel its line names the message (`said to you too: the message 710000000000000008`): answer it as a reply to that id, `console agent say discord:<channel>:<that message> --seen <the message that woke you>`.
+  Where the heading ends `Of the rest, 2 were said to you too`, read them with the command it names.
 - **Who else is there** is a line near the end, anywhere but in a direct conversation, where another bot was among what was read.
   It says what to judge by once for a place; after that it names the others, the last to write first.
 - **How to answer** is the last line: the command that sends your words where an answer belongs, and checks as it sends that nobody else wrote there since.
@@ -117,6 +122,7 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 ## Not seen run yet
 
 This is written from Discord's documentation of its gateway, of a message and of threads, and tested against invented events and answers.
-None of it was seen at Discord: a wake of each kind, the bot joining a thread it was named in, a thread joined and left by your word, what a wake reads of a place, and a gathered wake.
+None of it was seen at Discord: a wake of each kind, the bot joining a thread it was named in, a thread joined and left by your word, what a wake reads of a place, a gathered wake, and what is read after a while in which nothing listened.
+That read does not find the first message someone ever wrote your bot directly, where it was written while nothing listened: Discord lists a bot none of its direct conversations, and that message reaches you with the same person's next.
 Assumed where the documentation says nothing: that naming a bot in a thread, or its writing there, does not by itself make it a member, so your runner has it join; and that a call of everyone inside a thread calls its members alone.
 Where what you see at Discord differs, say so in a report on your setup's task, with what the wake said.

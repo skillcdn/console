@@ -12,6 +12,7 @@ import {
   saidAs,
 } from "./discord-kept.js";
 import { DISCORD_FLAG } from "./discord-message.js";
+import { KEPT_LISTENED } from "./messenger-gap.js";
 import { MAX_KEPT } from "./messenger-kept.js";
 import { ownRunnerModules } from "./modules.js";
 import {
@@ -87,10 +88,14 @@ describe("the discord wake source", () => {
     const t = await standing();
     const own = { author: { id: BOT, bot: true } };
     await t.event("MESSAGE_CREATE", typed({ id: idAt(9000) }));
-    expect(t.kept.size).toBe(0);
+    // Nothing but the moment it listened at, which a session that stands keeps (ADR-0325).
+    expect(Object.fromEntries(t.kept)).toEqual({ [KEPT_LISTENED]: String(AT) });
     await t.event("MESSAGE_CREATE", typed({ ...own, id: idAt(8000), mentions: [{ id: BOT }] }));
     expect(t.raised).toHaveLength(0);
-    expect(Object.fromEntries(t.kept)).toEqual({ [followedAs(CHANNEL)]: idAt(8000) });
+    expect(Object.fromEntries(t.kept)).toEqual({
+      [KEPT_LISTENED]: String(AT),
+      [followedAs(CHANNEL)]: idAt(8000),
+    });
     // What wakes nobody there is noted by the first such message, until it is handed over.
     await t.event("MESSAGE_CREATE", typed({ id: idAt(7000) }));
     await t.event("MESSAGE_CREATE", typed({ id: idAt(6000) }));
@@ -102,7 +107,7 @@ describe("the discord wake source", () => {
     await t.event("THREAD_CREATE", threadOf({ newly_created: true }));
     await t.event("MESSAGE_CREATE", typed({ id: idAt(5000), channel_id: THREAD }));
     expect(t.raised).toHaveLength(0);
-    expect(t.kept.size).toBe(2);
+    expect(t.kept.size).toBe(3);
     // Its own message in a direct conversation keeps that conversation too.
     await t.event(
       "MESSAGE_CREATE",

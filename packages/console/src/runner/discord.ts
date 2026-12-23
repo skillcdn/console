@@ -1,7 +1,7 @@
 import {
   type DiscordHeard,
+  type DiscordMeant,
   type DiscordNoted,
-  type DiscordState,
   discordChannelTypeOf,
   discordHearsOf,
   discordMeantOf,
@@ -10,13 +10,19 @@ import {
   discordStateHeard,
   discordStateTakes,
 } from "./discord-event.js";
+import {
+  type DiscordLeft,
+  type DiscordRunning,
+  discordSaidInGap,
+  sweepDiscordGap,
+} from "./discord-gap.js";
 import { DISCORD_REFUSED_WAIT_MS, discordConnectionOf, discordGateway } from "./discord-gateway.js";
 import { type DiscordSeen, noteDiscord, raiseDiscordGathered } from "./discord-gather.js";
 import { discordHold } from "./discord-hold.js";
 import {
-  carriedAs,
   discordKeptFits,
   discordNotedOf,
+  discordWoke,
   followedAs,
   KEPT_GATHERED,
   keepDirect,
@@ -35,6 +41,7 @@ import { readOf, sayOf } from "./discord-say.js";
 import { discordPresenceOf, discordTypingOf, showDiscordStatus } from "./discord-status.js";
 import { discordThreads } from "./discord-threads.js";
 import { raiseDiscordWake } from "./discord-wake.js";
+import { gapWatch } from "./messenger-gap.js";
 import { gatherClock, wakeQueue } from "./messenger-queue.js";
 import type { WakeHost, WakeSource } from "./types.js";
 
@@ -56,24 +63,6 @@ const THREAD_HEARD_OF: ReadonlySet<string> = new Set([
   "THREAD_MEMBER_UPDATE",
   "THREAD_MEMBERS_UPDATE",
 ]);
-
-/**
- * What the source holds while it runs, as whatever is added to its listening is handed it: the
- * gathered wake and the read after a gap begin from here.
- */
-interface DiscordRunning {
-  readonly host: WakeHost;
-  /** What the source knows of where its bot is: the servers, their channels and threads with the last message of each, and the threads the bot is a member of. */
-  readonly state: DiscordState;
-  /** The calls of the bot, by the token the account keeps now; nothing while it keeps none. */
-  client(): DiscordClient | undefined;
-  /** Takes a message by the rules an event of one meets, whoever read it: it wakes, is noted, or is nobody's. */
-  take(message: DiscordMessage, channelType: number | undefined): void;
-  /** Raises the wake of a message that wakes, in its turn among the wakes. */
-  hear(heard: DiscordHeard): void;
-  /** Notes a message that woke nobody in a channel the account follows, to be handed over gathered. */
-  note(noted: DiscordNoted): void;
-}
 
 /** Has the account follow a place from a message of its own or one that names it: kept as the latest, and never back to an earlier message. */
 function follow(kept: Map<string, string>, place: string, message: string): void {
@@ -105,15 +94,12 @@ export const discord: WakeSource = {
     // read for each before it is raised, and the connection is not kept waiting for that.
     const queue = wakeQueue(host);
 
-    const hear = (heard: DiscordHeard): void => {
-      const calls = client;
-      if (calls === undefined) {
-        return;
-      }
-      // Whoever wrote sees that the agent has the message from this moment (ADR-0170, ADR-0327),
-      // and not once the wake went up. Not for a message that woke already and whose event came
-      // again, nor for one whose wake waits, which is on its way to nobody's turn (ADR-0214).
-      const shown = !(heard.waits || host.kept.get(carriedAs(heard.message.id)) === "woke");
+    // Whoever wrote sees that the agent has the message from the moment its wake is on its way
+    // (ADR-0170, ADR-0327), and not once the wake went up. Not for a message that woke already
+    // and whose event came again, nor for one whose wake waits, which is on its way to nobody's
+    // turn (ADR-0214).
+    const shows = (heard: DiscordHeard): boolean => {
+      const shown = !(heard.waits || discordWoke(host.kept, heard.message.id));
       // The bot is shown as typing where something was said to the agent itself, and nowhere else.
       if (
         shown &&
@@ -121,12 +107,40 @@ export const discord: WakeSource = {
       ) {
         typing.said(heard.where.id, now());
       }
-      queue.hear(
-        (reading) =>
-          raiseDiscordWake(host, calls, heard, [...state.servers.keys()], reading, state),
-        shown,
-      );
+      return shown;
     };
+    const hear = (heard: DiscordHeard): void => {
+      const calls = client;
+      if (calls === undefined) {
+        return;
+      }
+      queue.hear(async (reading) => {
+        await raiseDiscordWake(host, calls, heard, [...state.servers.keys()], reading, state, {
+          // While a gap is read, what the wake carries of it that was said to the agent says so.
+          toAgent: (message) => discordSaidInGap({ host, state }, message, heard.where.direct),
+        });
+      }, shows(heard));
+    };
+
+    // The moment the source last knew itself to listen is kept while a session stands, and what
+    // was written in a gap is read once one begins anew, in the background of the listening and
+    // in the one order of wakes (ADR-0325, `gapWatch`). A name the watch keeps is kept apart from
+    // the latest names, so one that stands is written where it stands: a minute that passes
+    // moves no name, and whatever looks for what was kept since finds nothing new in it.
+    const watch = gapWatch<DiscordLeft>(host, {
+      name: "discord",
+      keep: (name, value) => {
+        if (host.kept.has(name)) {
+          host.kept.set(name, value);
+        } else {
+          keepDiscord(host.kept, name, value);
+        }
+      },
+      sweep: (pass, until) => sweepDiscordGap(running, pass, until),
+    });
+    /** Whether a session stands on a connection, and the servers the last one begun anew named. */
+    let up = false;
+    let named: readonly string[] = [];
 
     // What wakes nobody in a channel the account follows is noted by its channel, with the first
     // such message since the last hand-over (ADR-0216), and handed over gathered at an interval,
@@ -146,7 +160,8 @@ export const discord: WakeSource = {
     };
     // Once a minute the source looks whether the interval has passed since it last handed over
     // (`gatherClock`), and says how its gathering stands, for whoever asks the console of the
-    // account: counts and a moment. It reads with the token it listens with.
+    // account: counts and a moment. It reads with the token it listens with, and not while a
+    // pass of a read after a gap does, which the two would share Discord's limits with.
     const clock = gatherClock(
       host,
       queue,
@@ -172,6 +187,7 @@ export const discord: WakeSource = {
             at: gatheredAt(),
           });
         },
+        holds: () => watch.reads(),
       },
       signal,
     );
@@ -187,20 +203,27 @@ export const discord: WakeSource = {
       now,
     });
 
-    const take = (message: DiscordMessage, channelType: number | undefined): void => {
+    const take = (
+      message: DiscordMessage,
+      channelType: number | undefined,
+      read?: (heard: DiscordHeard) => void,
+    ): DiscordMeant | undefined => {
       discordStateHeard(state, message);
       const hears = discordHearsOf(host.listens(), host.kept, state);
       const meant = discordMeantOf(message, channelType, state, hears);
       if (meant === undefined) {
         // Nobody's as things stand: of a thread the source does not know as the bot's, it is
-        // held a moment for the event that says the membership, which may come after it.
-        hold.passed(message, channelType);
-        return;
+        // held a moment for the event that says the membership, which may come after it. What
+        // a read answered waits for no event.
+        if (read === undefined) {
+          hold.passed(message, channelType);
+        }
+        return undefined;
       }
       if (meant.what === "noted") {
         heardIn(host.kept, meant.noted.channel);
         note(meant.noted);
-        return;
+        return meant;
       }
       const where = meant.what === "own" ? meant.where : meant.heard.where;
       if (where.direct) {
@@ -220,7 +243,7 @@ export const discord: WakeSource = {
         } else if (!where.direct && !hears.leftOut(where.id)) {
           follow(host.kept, where.id, message.id);
         }
-        return;
+        return meant;
       }
       const heard = meant.heard;
       const named = heard.kind === "mention" || heard.kind === "reply";
@@ -232,14 +255,26 @@ export const discord: WakeSource = {
       } else {
         heardIn(host.kept, where.id);
       }
-      hear(heard);
+      (read ?? hear)(heard);
+      return meant;
     };
 
     // What arrives before the event it is read by waits for it, within a bound (`discord-hold.ts`):
     // a message for the servers a session named, one of a thread for the news that the bot is a
     // member of it, an app's answer for the update that ends it. Once a session's servers were
     // said, the account's words are looked at, against what the source knows by then.
-    const running: DiscordRunning = { host, state, client: () => client, take, hear, note };
+    const running: DiscordRunning = {
+      host,
+      state,
+      client: () => client,
+      take,
+      hear,
+      note,
+      queue,
+      shows,
+      named: () => named,
+      waits: () => hold.waits(),
+    };
     const hold = discordHold({
       host,
       state,
@@ -259,6 +294,9 @@ export const discord: WakeSource = {
       if (how === "resumed") {
         threads.look();
       }
+      // On a session gone on with, Discord itself sent again what was written meanwhile: no gap.
+      up = true;
+      watch.stands(how === "resumed");
     };
 
     const looking = new AbortController();
@@ -294,15 +332,29 @@ export const discord: WakeSource = {
           presence: () => discordPresenceOf(host.kept),
           ready: (bot) => {
             discordStateBegins(state, bot.user);
+            named = bot.servers;
             hold.begins(bot.servers);
             stood("anew");
           },
           resumed: () => stood("resumed"),
+          // Only the runner's own stop says that the source heard until a connection's end: after
+          // any other, a session gone on with brings what was written since, and one begun anew
+          // finds a gap, however soon it stands.
+          ended: (stopped) => {
+            up = false;
+            watch.ended(stopped);
+          },
           // Every event is read by schema by whatever takes it, and one that does not read
           // is passed over. A message is taken by the rules (`running.take`) at once, or once
           // what it is read by arrived; a change of one is nobody's, but for the one that ends
           // an app's answer that was still to come.
           event: (name, data) => {
+            // A word on a session that stands says that the connection lives, which matters to
+            // one a minute came late on (`gapWatch`): Discord numbers what it sends, so a
+            // connection that lives missed nothing.
+            if (up) {
+              watch.stands(true);
+            }
             if (name === "MESSAGE_CREATE" || name === "MESSAGE_UPDATE") {
               const message = discordMessageOf(data);
               if (message === undefined) {
@@ -333,6 +385,8 @@ export const discord: WakeSource = {
       looking.abort();
       await looks;
       await clock.end();
+      // A pass under way reads no further: what it has not read or raised, the next goes on from.
+      await watch.end();
       // What was heard before the source ended is raised still, with nothing more read for it,
       // what waited for a session's servers among it: a stop of the runner does not wait for
       // Discord to answer, a call to join or leave a thread no more than a wake's read.

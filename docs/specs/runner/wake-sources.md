@@ -181,7 +181,7 @@ The connection that stands next finds the gap, and so does the one that slept, w
   None where the account wrote there itself after that message.
   The earlier messages of the gap reach the agent as what was said before it, and one of them that was said to the agent as that message was says so on its own line, since no wake of its own brings it: what instructs an agent is what is said to it, and here that stands among what is otherwise information.
   What was written there after it was said to others: it reaches the agent with the next wake there, as what was said before it, and what would have woken nobody is noted as ever.
-  Such a wake carries one line more than a wake of an event, after its first: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you`.
+  Such a wake carries one line more than a wake of an event, after its first, with the messenger's name in it: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you`.
   Each is raised in its turn behind what was heard, counting for nothing among what a source lets wait.
 - **A read is taken up again** where a pass of it left something: a read the messenger did not answer, or limited, in passing; a wake the console did not take, which is neither counted as raised nor kept as brought; a place past the twenty wakes one pass raises.
   The next pass begins five minutes after the one before ended, at a connection that stands then, and reads only what that one could not: what was read, and who was woken for which place, is held in memory for the run.
@@ -194,7 +194,7 @@ The connection that stands next finds the gap, and so does the one that slept, w
 - **What can wait holds off.**
   Whoever reads the same messenger for what can wait, a gathering, hands nothing over while a pass reads or is about to, fifteen minutes at the most, so that the two do not share one limit on requests; the interval is counted from the look that hands over.
 - **What a read was refused, or did not reach within its bounds,** is said in a line of the runner's, in counts and never to the agent.
-  What is read, in which order and within which bounds, is each source's own: [What was written at Slack while nothing listened](slack.md#what-was-written-at-slack-while-nothing-listened).
+  What is read, in which order and within which bounds, is each source's own: [What was written at Slack while nothing listened](slack.md#what-was-written-at-slack-while-nothing-listened), [What was written at Discord while nothing listened](discord-gap.md).
 
 **A wake is raised in parts** ([ADR-0163](../../adr/messenger.md)): `{ says }`, a line of the source's own, which holds what the source says itself, an id and a moment among it, and never a word of a message; and `{ words }`, what someone else wrote.
 A signal carries one text, so the runner writes the parts as lines, a line of the source's behind `#` and each line of someone's words behind `>`, in the order given, and reads them back by those marks when the signal returns:

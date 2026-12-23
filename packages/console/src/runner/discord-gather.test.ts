@@ -15,6 +15,7 @@ import {
 } from "./discord-kept.js";
 import type { DiscordMessage } from "./discord-message.js";
 import { discordClient } from "./discord-rest.js";
+import { KEPT_LISTENED } from "./messenger-gap.js";
 import {
   BOT,
   CHANNEL,
@@ -1091,6 +1092,7 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
       "> Standup moved to ten.",
     ]);
     expect(Object.fromEntries(t.kept)).toEqual({
+      [KEPT_LISTENED]: String(AT + 61 * MINUTE),
       [KEPT_GATHERED]: String(AT + 61 * MINUTE),
       [broughtAs(CHANNEL)]: idAt(-MINUTE - 1000),
       [carriedAs(idAt(-MINUTE - 1000))]: "said",

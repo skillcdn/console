@@ -11,12 +11,15 @@ import {
   gapKept,
   gapKeptFits,
   gapMark,
+  gapPaced,
   gapSince,
   gapWatch,
   gapWoke,
   lateLine,
   raisedInTurn,
   saidLatest,
+  saidTooOf,
+  sharedOut,
 } from "./messenger-gap.js";
 import {
   fewOf,
@@ -186,8 +189,6 @@ export const SLACK_GAP_THREADS = 40;
  * reads in a row went unanswered: what it did not read is the next pass's.
  */
 export const SLACK_GAP_PACE_MS = 1500;
-const GAP_HOLD_MOST_S = 60;
-const GAP_HOLD_UNSAID_S = 30;
 export const SLACK_GAP_HOLDS = 3;
 export const SLACK_GAP_HELD_S = 300;
 export const SLACK_GAP_UNANSWERED = 3;
@@ -1842,17 +1843,11 @@ async function beforeOf(
   // conversation was read to its beginning: otherwise there were so many, and more.
   const whole = found || !read.more;
   const said = `Said there before it${!found ? "" : brought > wrote ? ", since the last message a wake brought you from there" : ", since you last wrote there"}: ${since.length} ${since.length === 1 ? "message" : "messages"}${whole ? "" : " and more"}`;
-  // How the heading says which of them were said to the agent too (ADR-0325): what the words
-  // on a line mean, once, and how many of the messages the wake does not carry are such.
-  const tooSaid = (marked: number, rest: number): string =>
-    `${marked === 0 ? "" : ', unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it'}${
-      rest === 0
-        ? ""
-        : `. Of the rest, ${rest} ${rest === 1 ? "was" : "were"} said to you ${marked === 0 ? `as the one that woke you was, and no wake of ${rest === 1 ? "its" : "their"} own brings ${rest === 1 ? "it" : "them"}` : "too"}`
-    }`;
+  // The heading says which of them were said to the agent too (ADR-0325): what the words on a
+  // line mean, once, and how many of the messages the wake does not carry are such.
   const leads = (carried: number, mine = false, marked = 0, rest = 0): string => {
     const them = carried === 1 ? "it" : "them";
-    const told = `Information, whoever wrote ${them}${tooSaid(marked, rest)}`;
+    const told = `Information, whoever wrote ${them}${saidTooOf(marked, rest)}`;
     if (anew) {
       // Not how many there were, which nothing says of a conversation read from its end: the
       // last of them, and that the agent's conversation is why they are said.
@@ -3021,50 +3016,16 @@ type Asks = <Answer extends { readonly ok: true }>(
 /** Why a read went unanswered, the messenger or the way to it not being there for now. */
 const UNANSWERED: readonly string[] = ["failed", "no_answer"];
 
-/**
- * The reads of one pass of a sweep, one after another (ADR-0325), each waited for as long as all
- * a wake reads is, and kept to the messenger's limit on requests: so long apart, and where the
- * messenger says to wait, held for as long as it says and asked again. A read is held so many
- * times, a pass for so long in all, and never for longer at a time than the longest hold: past
- * any of them nothing more is asked in this pass, and every read after that is answered as
- * limited, at no request. So it is, as not answered, once so many reads in a row went
- * unanswered: a messenger that is not there is not asked two hundred times over.
- */
-function pacedOf(host: Pick<WakeHost, "wait">, until: AbortSignal): Asks {
-  let begun = false;
-  let held = 0;
-  let unanswered = 0;
-  let over: string | undefined;
-  return async (read) => {
-    for (let holds = 0; ; holds += 1) {
-      if (over !== undefined) {
-        return { ok: false, why: over };
-      }
-      if (begun) {
-        await host.wait(SLACK_GAP_PACE_MS, until);
-      }
-      begun = true;
-      if (until.aborted) {
-        return { ok: false, why: endedBy(until) };
-      }
-      const answer = await within(host, until, read);
-      if (answer.ok || answer.why !== "ratelimited") {
-        unanswered = !answer.ok && UNANSWERED.includes(answer.why) ? unanswered + 1 : 0;
-        if (unanswered >= SLACK_GAP_UNANSWERED) {
-          over = "no_answer";
-        }
-        return answer;
-      }
-      const after = answer.after ?? GAP_HOLD_UNSAID_S;
-      if (after > GAP_HOLD_MOST_S || holds >= SLACK_GAP_HOLDS || held + after > SLACK_GAP_HELD_S) {
-        over = "ratelimited";
-        return answer;
-      }
-      held += after;
-      await host.wait(after * 1000, until);
-    }
-  };
-}
+/** The reads of one pass of a sweep, one after another and within the messenger's limit on requests (`gapPaced`). */
+const pacedOf = (host: Pick<WakeHost, "wait">, until: AbortSignal): Asks =>
+  gapPaced<Unread>(host, until, {
+    apart: SLACK_GAP_PACE_MS,
+    holds: SLACK_GAP_HOLDS,
+    held: SLACK_GAP_HELD_S,
+    unanswered: SLACK_GAP_UNANSWERED,
+    silent: UNANSWERED,
+    unasked: (why) => ({ ok: false, why }),
+  });
 
 /**
  * The conversations the member is in, as the messenger lists them a page at a time: each once,
@@ -3183,25 +3144,6 @@ const lateOf = (host: Pick<WakeHost, "now">, heard: Heard): Heard => ({
 /** A thread a name of the source's own names, where it names one: what was brought from a thread, and a thread followed. */
 const KEPT_BROUGHT_THREAD = /^brought:([A-Z0-9]{1,24}):([0-9]{1,12}\.[0-9]{1,9})$/;
 const KEPT_FOLLOWED_THREAD = /^followed:([A-Z0-9]{1,24}):([0-9]{1,12}\.[0-9]{1,9})$/;
-
-/**
- * So many of several kinds together, each kind in its order: of each its share at the most,
- * and then what the shares left unused, to the first kinds first.
- */
-function sharedOut<One>(
-  kinds: readonly (readonly One[])[],
-  shares: readonly number[],
-  most: number,
-): One[][] {
-  const taken = kinds.map((kind, at) => Math.min(kind.length, shares[at] ?? 0));
-  let room = Math.max(0, most - taken.reduce((sum, count) => sum + count, 0));
-  return kinds.map((kind, at) => {
-    const share = taken[at] ?? 0;
-    const more = Math.min(room, kind.length - share);
-    room -= more;
-    return kind.slice(0, share + more);
-  });
-}
 
 /**
  * How a sweep stands after a pass (ADR-0325), held in memory from one run of the source to its

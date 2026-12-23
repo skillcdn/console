@@ -1,5 +1,5 @@
 import type { WakeQueue } from "./messenger-queue.js";
-import { unlessEnded } from "./messenger-reads.js";
+import { endedBy, unlessEnded, within } from "./messenger-reads.js";
 import { stretchOf } from "./messenger-words.js";
 import type { WakeHost } from "./types.js";
 
@@ -526,6 +526,117 @@ export async function raisedInTurn(
   const answered = await unlessEnded(until, raised);
   return answered === true;
 }
+
+/**
+ * Why a read of a pass came to nothing, in a short name of the source's, and where the
+ * messenger limits requests (`ratelimited`), for how many seconds it says to wait, where it says.
+ */
+export interface GapUnread {
+  readonly ok: false;
+  readonly why: string;
+  readonly after?: number | undefined;
+}
+
+/** How a pass keeps its reads apart, and within a messenger's limit on requests (`gapPaced`). */
+export interface GapPace<Unread extends GapUnread> {
+  /** How long apart two reads are, in milliseconds. */
+  readonly apart: number;
+  /** How many times one read is held for a limit, and for how many seconds a pass is held in all. */
+  readonly holds: number;
+  readonly held: number;
+  /** After how many reads in a row that went unanswered the pass asks no more, and the names a read goes unanswered by. */
+  readonly unanswered: number;
+  readonly silent: readonly string[];
+  /** What a read is answered that the pass does not ask any more, by why. */
+  unasked(why: string): Unread;
+}
+
+/** The longest one hold for a limit, and the hold where the messenger names a limit and no time, in seconds. */
+export const GAP_HOLD_MOST_S = 60;
+const GAP_HOLD_UNSAID_S = 30;
+
+/**
+ * The reads of one pass, one after another (ADR-0325), each waited for as long as all a wake
+ * reads is, and kept to the messenger's limit on requests: so long apart, and where the
+ * messenger says to wait, held for as long as it says and asked again. A read is held so many
+ * times, a pass for so long in all, and never for longer at a time than the longest hold: past
+ * any of them nothing more is asked in this pass, and every read after that is answered as
+ * limited, at no request. So it is, as not answered, once so many reads in a row went
+ * unanswered: a messenger that is not there is not asked two hundred times over.
+ */
+export function gapPaced<Unread extends GapUnread>(
+  host: Pick<WakeHost, "wait">,
+  until: AbortSignal,
+  pace: GapPace<Unread>,
+): <Answer extends { readonly ok: true }>(
+  read: (until: AbortSignal) => Promise<Answer | Unread>,
+) => Promise<Answer | Unread> {
+  let begun = false;
+  let held = 0;
+  let unanswered = 0;
+  let over: string | undefined;
+  return async (read) => {
+    for (let holds = 0; ; holds += 1) {
+      if (over !== undefined) {
+        return pace.unasked(over);
+      }
+      if (begun) {
+        await host.wait(pace.apart, until);
+      }
+      begun = true;
+      if (until.aborted) {
+        return pace.unasked(endedBy(until));
+      }
+      const answer = await within(host, until, read);
+      if (answer.ok || answer.why !== "ratelimited") {
+        unanswered = !answer.ok && pace.silent.includes(answer.why) ? unanswered + 1 : 0;
+        if (unanswered >= pace.unanswered) {
+          over = "no_answer";
+        }
+        return answer;
+      }
+      const after = answer.after ?? GAP_HOLD_UNSAID_S;
+      if (after > GAP_HOLD_MOST_S || holds >= pace.holds || held + after > pace.held) {
+        over = "ratelimited";
+        return answer;
+      }
+      held += after;
+      await host.wait(after * 1000, until);
+    }
+  };
+}
+
+/**
+ * So many of several kinds together, each kind in its order: of each its share at the most,
+ * and then what the shares left unused, to the first kinds first.
+ */
+export function sharedOut<One>(
+  kinds: readonly (readonly One[])[],
+  shares: readonly number[],
+  most: number,
+): One[][] {
+  const taken = kinds.map((kind, at) => Math.min(kind.length, Math.max(0, shares[at] ?? 0)));
+  let room = Math.max(0, most - taken.reduce((sum, count) => sum + count, 0));
+  return kinds.map((kind, at) => {
+    const share = taken[at] ?? 0;
+    const more = Math.min(room, kind.length - share);
+    room -= more;
+    return kind.slice(0, share + more);
+  });
+}
+
+/**
+ * What the heading of what was said before a message ends with while a gap is read (ADR-0325),
+ * after it says that those messages are information: what the words on a line mean, once, where
+ * `marked` of the messages carried were said to the agent too, and how many of the messages the
+ * wake does not carry were (`rest`). Nothing where none was.
+ */
+export const saidTooOf = (marked: number, rest: number): string =>
+  `${marked === 0 ? "" : ', unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it'}${
+    rest === 0
+      ? ""
+      : `. Of the rest, ${rest} ${rest === 1 ? "was" : "were"} said to you ${marked === 0 ? `as the one that woke you was, and no wake of ${rest === 1 ? "its" : "their"} own brings ${rest === 1 ? "it" : "them"}` : "too"}`
+  }`;
 
 /**
  * The line a wake of a read of a gap carries after its first (ADR-0325): how long ago the

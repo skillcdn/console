@@ -159,6 +159,7 @@ const channelSchema = z.object({
   parent_id: z.optional(z.unknown()),
   owner_id: z.optional(z.unknown()),
   last_message_id: z.optional(z.unknown()),
+  flags: z.optional(z.unknown()),
   thread_metadata: z.optional(z.unknown()),
   member: z.optional(z.unknown()),
   recipients: z.optional(z.unknown()),
@@ -185,6 +186,12 @@ export interface DiscordChannel {
   readonly member: boolean;
   /** For a thread it names the bot as a member of: when the bot last joined it (`join_timestamp`), in milliseconds since the epoch, where that reads. */
   readonly joined?: number | undefined;
+  /**
+   * Whether the bot may not view it: Discord sends such a channel over its gateway all the
+   * same, with a flag that says so, and nothing it says of one but its id, its kind and what
+   * it is under is to be gone by.
+   */
+  readonly hidden: boolean;
   /** The accounts of a direct conversation other than the bot's own. */
   readonly recipients: readonly string[];
 }
@@ -209,6 +216,9 @@ export function momentOfTimestamp(value: unknown): number | undefined {
   return Number.isFinite(at) && at >= 0 ? at : undefined;
 }
 
+/** Discord's flag for a channel it sends with nothing told of it, the bot not being let to view it. */
+const CHANNEL_OBFUSCATED = 1 << 17;
+
 /** A channel as the source goes by one, of what Discord answers or an event carries; nothing for what does not read. */
 export function discordChannelOf(value: unknown): DiscordChannel | undefined {
   const parsed = channelSchema.safeParse(value);
@@ -228,6 +238,10 @@ export function discordChannelOf(value: unknown): DiscordChannel | undefined {
     locked: metadata.locked === true,
     member: isObject(one.member),
     joined: isObject(one.member) ? momentOfTimestamp(one.member.join_timestamp) : undefined,
+    hidden:
+      typeof one.flags === "number" &&
+      Number.isSafeInteger(one.flags) &&
+      (one.flags & CHANNEL_OBFUSCATED) !== 0,
     recipients: (Array.isArray(one.recipients) ? one.recipients : [])
       .slice(0, 20)
       .flatMap((each) => (isObject(each) && isSnowflake(each.id) ? [each.id] : [])),

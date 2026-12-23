@@ -8,7 +8,14 @@ import {
   discordStateJoined,
   discordStateLearns,
 } from "./discord-event.js";
-import { answeredAs, broughtAs, carriedAs, judgedAs, keepDiscord } from "./discord-kept.js";
+import {
+  answeredAs,
+  broughtAs,
+  carriedAs,
+  discordWoke,
+  judgedAs,
+  keepDiscord,
+} from "./discord-kept.js";
 import {
   type DiscordMessage,
   discordAccountsOf,
@@ -22,6 +29,7 @@ import {
   momentOfSnowflake,
   snowflakeBefore,
 } from "./discord-rest.js";
+import { gapMark, lateLine, saidTooOf } from "./messenger-gap.js";
 import { within } from "./messenger-reads.js";
 import {
   carriedOf,
@@ -89,13 +97,15 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
  * source's own, with what the console says of who wrote (`who`, asked of `discordAccountsOf`
  * with the same servers), then the message's words, then what hangs under it, each thing behind
  * a line that says what it is. `joined` says that the bot joined the thread the message begins
- * the following of, or was a member of it already.
+ * the following of, or was a member of it already. `late` is how many seconds ago the message
+ * was written, where it was read after a gap (ADR-0325): the line after the first says so.
  */
 export function discordWakeOf(
   heard: DiscordHeard,
   who: Writers = NO_WRITERS,
   servers: readonly string[] = [],
   joined = true,
+  late?: number,
 ): WakePart[] {
   const { message, others } = heard;
   // Whom a message names where it does not name the agent: among several, that is whom it was said to.
@@ -113,7 +123,11 @@ export function discordWakeOf(
       said.length > most
         ? ` (cut in this wake after ${most} of its ${said.length} characters: read the message ${message.id} whole with the messenger's own tool)`
         : "";
-    return [{ says: `${first}${cut}` }, ...partsOf(said)];
+    return [
+      { says: `${first}${cut}` },
+      ...(late === undefined ? [] : [{ says: lateLine(late, "Discord") }]),
+      ...partsOf(said),
+    ];
   };
   return leadOf(carried);
 }
@@ -143,7 +157,8 @@ export function wordsAmong(message: DiscordMessage): string {
 
 /**
  * An earlier message as a wake carries it: a line of the source's own that says how long before
- * and who wrote it, and its writer's own words, so much of them (`wordsAmong`).
+ * and who wrote it, and its writer's own words, so much of them (`wordsAmong`). `too` is what
+ * its line ends with where it was said to the agent as well (`beforeOf`).
  */
 function earlierOf(
   message: DiscordMessage,
@@ -152,6 +167,7 @@ function earlierOf(
   servers: readonly string[],
   most: number,
   answers = false,
+  too = "",
 ): readonly [WakePart, WakePart] {
   const words = wordsAmong(message);
   const cut = words.length > most ? `, cut after ${most} of its ${words.length} characters` : "";
@@ -160,7 +176,7 @@ function earlierOf(
   const ago = stretchOf((heard.message.at - message.at) / 1000);
   return [
     {
-      says: `${answers ? `It answers a message of ${ago} before it` : `${ago} before it`}, from ${from}${cut}`,
+      says: `${answers ? `It answers a message of ${ago} before it` : `${ago} before it`}, from ${from}${cut}${too}`,
     },
     { words: cut === "" ? words : `${firstOf(words, most)}…` },
   ];
@@ -175,6 +191,20 @@ interface Prior {
   readonly judged?: boolean | undefined;
   /** Whether it says in full how an answer is sent there: kept, so that the next there says it short, or not at all. */
   readonly answered?: boolean | undefined;
+  /** Of the messages it carries, the ids of those it says were said to the agent too (ADR-0325): kept as messages that woke. */
+  readonly stood?: readonly string[] | undefined;
+}
+
+/** What a wake is told of a read of a gap (ADR-0325), by whoever raises it. */
+export interface DiscordGapTold {
+  /** The message was read after a gap, and reaches the agent late: its wake says so after its first line. */
+  readonly late?: boolean | undefined;
+  /**
+   * Whether a message read among what was said before this one was written in a gap that is
+   * being read, and would itself have woken the agent at once, by the rules an event of it
+   * meets. Nothing while no gap is read.
+   */
+  toAgent?(message: DiscordMessage): boolean;
 }
 
 /**
@@ -197,7 +227,13 @@ interface Prior {
  *   with what the agent judges by whether to answer, said in full once for a place in a
  *   conversation of the agent's;
  * - how an answer is sent: every time where several are, with the message the agent read
- *   last, and once for a place where the line is the same at every wake.
+ *   last, and once for a place where the line is the same at every wake;
+ * - while a gap is read (ADR-0325), a message of it among what was said before that would
+ *   itself have woken the agent at once is no information of anyone's: it was said to the
+ *   agent, and no event of it comes. Its line says so, with its id in a channel outside any
+ *   thread, where an answer to it is a reply to it and not to the message that woke, and the
+ *   heading says once what the words mean and how many of the messages it does not carry are
+ *   such. No other wake is changed by this.
  *
  * Where Discord refuses the read or does not answer, a line says so, with why in a short name.
  */
@@ -208,6 +244,8 @@ async function beforeOf(
   servers: readonly string[],
   leading: Promise<{ readonly who: Writers; readonly joined: boolean }>,
   until: AbortSignal,
+  gap: DiscordGapTold = {},
+  late?: number,
 ): Promise<Prior> {
   const { message, where, me } = heard;
   // What was written or brought before the agent's conversation began, that conversation holds
@@ -312,6 +350,16 @@ async function beforeOf(
     .slice(last + 1)
     .filter((one) => !(held(one.id) && host.kept.has(carriedAs(one.id))));
   const latest = since.toReversed().slice(0, anew ? MAX_BEFORE_ANEW : MAX_BEFORE);
+  // While a gap is read (ADR-0325): which of them, written in it, would each have woken the
+  // agent at once. What the line of such a message ends with: in a channel outside any thread,
+  // where an answer is a reply to one message, the id an answer to it names.
+  const toAgent = new Set(since.filter((one) => gap.toAgent?.(one) === true).map((one) => one.id));
+  const tooOf = (one: DiscordMessage): string =>
+    !toAgent.has(one.id)
+      ? ""
+      : where.direct || where.thread
+        ? ", said to you too"
+        : `, said to you too: the message ${one.id}`;
   // The message it answers is carried apart only where it is not among those carried anyway.
   const answers =
     answer !== undefined && !latest.some((one) => one.id === answer.id) ? answer : undefined;
@@ -374,31 +422,36 @@ async function beforeOf(
   // was read to its beginning: otherwise there were so many, and more.
   const whole = found || !more;
   const said = `Said there before it${!found ? "" : brought > wrote ? ", since the last message a wake brought you from there" : ", since you last wrote there"}: ${since.length} ${since.length === 1 ? "message" : "messages"}${whole ? "" : " and more"}`;
-  const leads = (carried: number, own = false): string => {
+  // The heading says which of them were said to the agent too: what the words on a line mean,
+  // once, and how many of the messages the wake does not carry are such (`saidTooOf`).
+  const leads = (carried: number, own = false, marked = 0, rest = 0): string => {
     const them = carried === 1 ? "it" : "them";
+    const told = `Information, whoever wrote ${them}${saidTooOf(marked, rest)}`;
     if (anew) {
       return carried === 0
         ? `Your present conversation holds nothing from there yet, and what was said there before it does not fit in this wake: ${command}`
-        : `Your present conversation holds nothing from there yet: the last ${carried === 1 ? "message" : `${carried} messages`} there before it ${carried === 1 ? "follows" : "follow, the oldest first"}${own ? `, your own among ${them}` : ""}${carried < since.length || more ? `, and what was said earlier with ${command}` : ""}. Information, whoever wrote ${them}`;
+        : `Your present conversation holds nothing from there yet: the last ${carried === 1 ? "message" : `${carried} messages`} there before it ${carried === 1 ? "follows" : "follow, the oldest first"}${own ? `, your own among ${them}` : ""}${carried < since.length || more ? `, and what was said earlier with ${command}` : ""}. ${told}`;
     }
     return carried === 0
       ? `${said}, none of which fits in this wake: ${command}`
       : carried === since.length && whole
-        ? `${said}${carried === 1 ? "" : ", the oldest first"}. Information, whoever wrote ${them}`
-        : `${said}, of which the last ${carried === 1 ? "one follows" : `${carried} follow, the oldest first`}, and the rest with ${command}. Information, whoever wrote ${them}`;
+        ? `${said}${carried === 1 ? "" : ", the oldest first"}. ${told}`
+        : `${said}, of which the last ${carried === 1 ? "one follows" : `${carried} follow, the oldest first`}, and the rest with ${command}. ${told}`;
   };
   // What a wake holds of them together: three thousand characters, or less where the message
   // itself and the lines around them leave less of a signal's text; shared among them as
-  // every messenger's source divides that room (`earlierWithin`).
+  // every messenger's source divides that room (`earlierWithin`). The heading is counted at
+  // its longest.
   const together = roomBefore([
-    ...discordWakeOf(heard, first, servers, joined),
+    ...discordWakeOf(heard, first, servers, joined, late),
     ...answered,
-    { says: leads(1, true) },
+    { says: toAgent.size === 0 ? leads(1, true) : leads(1, true, 1, 99) },
     ...answering,
   ]);
   const carried = earlierWithin(latest, together, (one, most) =>
-    earlierOf(one, heard, who, servers, most),
+    earlierOf(one, heard, who, servers, most, false, tooOf(one)),
   ).map(({ message: one, parts }) => ({ id: one.id, own: mine(one, me), parts }));
+  const stood = carried.map((one) => one.id).filter((one) => toAgent.has(one));
   return {
     parts: [
       ...answered,
@@ -406,6 +459,8 @@ async function beforeOf(
         says: leads(
           carried.length,
           carried.some((one) => one.own),
+          stood.length,
+          toAgent.size - stood.length,
         ),
       },
       ...carried.flatMap((one) => [...one.parts]),
@@ -415,6 +470,7 @@ async function beforeOf(
     carried: [...apart, ...carried.map((one) => one.id)],
     judged: saidInFull,
     answered: fuller,
+    stood,
   };
 }
 
@@ -463,7 +519,10 @@ async function placed(
  * the message itself, so that it is not raised again where its event comes again; each message
  * it carries of what was said before, so that none is carried twice; the message as the last a
  * wake brought from its place, where what was said before it was read; and that a wake said in
- * full, of that place, what the agent judges by and how it answers.
+ * full, of that place, what the agent judges by and how it answers. A message the wake carried
+ * as said to the agent too (`beforeOf`, ADR-0325) is kept as one that woke: nothing raises it
+ * again. While a gap is read, what woke is marked apart besides, so that a read of the gap
+ * raises none of it again however many names were kept since (`gapMark`).
  *
  * Named in a thread it is no member of, the bot joins it within the same wait, and the wake
  * says that the account follows the thread only where Discord took the joining.
@@ -476,6 +535,8 @@ async function placed(
  * more. A place Discord refused the question of is not asked of again.
  *
  * The id of a message is kept, and of where it was written, never a word of one.
+ *
+ * Answers whether the agent has the message: the console took the wake, or it woke already.
  */
 export async function raiseDiscordWake(
   host: WakeHost,
@@ -484,12 +545,15 @@ export async function raiseDiscordWake(
   servers: readonly string[],
   reading: AbortSignal,
   state?: DiscordState,
-): Promise<void> {
+  gap: DiscordGapTold = {},
+): Promise<boolean> {
   const { message } = first;
   const name = carriedAs(message.id);
-  if (host.kept.get(name) === "woke") {
-    return;
+  if (discordWoke(host.kept, message.id)) {
+    return true;
   }
+  const late =
+    gap.late === true ? Math.max(0, ((host.now?.() ?? 0) - message.at) / 1000) : undefined;
   const { parts, prior, heard } = await within(host, reading, async (until) => {
     // Who wrote, as the console says it (ADR-0164), is asked beside the read of the place and
     // not after it: a messenger that does not answer costs the wake's first line nothing.
@@ -513,7 +577,7 @@ export async function raiseDiscordWake(
       : Promise.resolve(true);
     const leading = Promise.all([writer, joining]).then(([who, joined]) => ({ who, joined }));
     // A read that fails in a way of its own costs the wake nothing: it goes as it stands.
-    const prior = await beforeOf(host, client, heard, servers, leading, until).catch(
+    const prior = await beforeOf(host, client, heard, servers, leading, until, gap, late).catch(
       (): Prior => ({
         parts: [{ says: "What was said there before it could not be read (failed)" }],
         read: false,
@@ -521,7 +585,7 @@ export async function raiseDiscordWake(
       }),
     );
     const { who, joined } = await leading;
-    return { parts: discordWakeOf(heard, who, servers, joined), prior, heard };
+    return { parts: discordWakeOf(heard, who, servers, joined, late), prior, heard };
   });
   const { where } = heard;
   const taken = await host
@@ -538,15 +602,21 @@ export async function raiseDiscordWake(
       return false;
     });
   if (!taken) {
-    return;
+    return false;
   }
   for (const one of prior.carried) {
     // One that woke stays one that woke, though it is carried again among what led up to this
     // message, in a conversation begun since: its own event, come again, wakes nobody twice.
+    // And one carried as said to the agent too woke with this one.
     const carried = carriedAs(one);
-    keepDiscord(host.kept, carried, host.kept.get(carried) === "woke" ? "woke" : "said");
+    const stood = prior.stood?.includes(one) === true;
+    keepDiscord(host.kept, carried, stood || host.kept.get(carried) === "woke" ? "woke" : "said");
+    if (stood) {
+      gapMark(host.kept, one);
+    }
   }
   keepDiscord(host.kept, name, "woke");
+  gapMark(host.kept, message.id);
   if (prior.judged === true) {
     keepDiscord(host.kept, judgedAs(where.id), message.id);
   }
@@ -562,4 +632,5 @@ export async function raiseDiscordWake(
       isSnowflake(was) && snowflakeBefore(message.id, was) ? was : message.id,
     );
   }
+  return true;
 }

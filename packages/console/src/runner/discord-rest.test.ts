@@ -198,6 +198,7 @@ describe("a channel as the source goes by one", () => {
       archived: true,
       locked: false,
       member: true,
+      hidden: false,
       recipients: [],
     });
     expect(isDiscordThread(12)).toBe(true);
@@ -238,8 +239,18 @@ describe("a channel as the source goes by one", () => {
       archived: false,
       locked: false,
       member: false,
+      hidden: false,
       recipients: [],
     });
+  });
+
+  it("is hidden where Discord says the bot may not view it, by that flag alone", () => {
+    const of = (flags: unknown) => discordChannelOf({ id: CHANNEL, type: 0, flags })?.hidden;
+    expect(of(1 << 17)).toBe(true);
+    expect(of((1 << 17) | (1 << 4))).toBe(true);
+    for (const none of [undefined, null, 0, 1 << 4, "131072", 131072.5, Number.NaN, 2 ** 60, {}]) {
+      expect(of(none), String(none)).toBe(false);
+    }
   });
 });
 

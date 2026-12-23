@@ -172,6 +172,12 @@ export interface DiscordGatewayOptions {
   }): void;
   /** A session was gone on with: what was missed has been sent again before this is said. */
   resumed?(): void;
+  /**
+   * A connection that stood is over. `stopped` where the source ended it itself as the runner
+   * stops, having heard until then. Otherwise nothing says when it last heard: a session gone
+   * on with brings what was written since, and one begun anew brings none of it.
+   */
+  ended?(stopped: boolean): void;
   /** An event of Discord's, by its name, with its data as it came: read by schema by whoever takes it. */
   event(name: string, data: unknown): void;
   /** A number from 0 up to 1, for the waits Discord asks to be spread; the runtime's own where left out. */
@@ -549,6 +555,10 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       }
       shut(closedByUs === "resume" ? CLOSE_TO_RESUME : undefined);
       await beating;
+      if (stood !== undefined) {
+        const stopped = signal.aborted || closedByUs === "stopped";
+        taken("the end of a connection", () => options.ended?.(stopped));
+      }
     }
     const held = stood !== undefined && now() - stood >= HELD_MS;
     if (signal.aborted || closedByUs === "stopped") {

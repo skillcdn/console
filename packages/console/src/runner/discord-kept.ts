@@ -1,3 +1,4 @@
+import { gapKept, gapKeptFits, gapWoke } from "./messenger-gap.js";
 import { keep as keepLatest } from "./messenger-kept.js";
 
 // What the `discord` wake source keeps from one run to the next (`WakeHost.kept`, ADR-0166,
@@ -11,6 +12,13 @@ import { keep as keepLatest } from "./messenger-kept.js";
 export const broughtAs = (place: string): string => `brought:${place}`;
 /** A message a wake carried: `woke`, or `said` among what was said before another. */
 export const carriedAs = (message: string): string => `carried:${message}`;
+/**
+ * Whether a message woke the agent already, or was carried to it as said to it: by the name
+ * kept among the latest, and while a gap is read by its mark, which outlasts them (ADR-0325,
+ * `gapMark`). An id is of one message in all of Discord, and is what the mark names.
+ */
+export const discordWoke = (kept: ReadonlyMap<string, string>, message: string): boolean =>
+  kept.get(carriedAs(message)) === "woke" || gapWoke(kept, message);
 /** The id of the message whose wake last said in full, of a place, what the agent judges by whether to answer. */
 export const judgedAs = (place: string): string => `judged:${place}`;
 /** The id of the message whose wake last said in full, of a place, how an answer is sent there (ADR-0248): said once for a place in a conversation of the agent's. */
@@ -58,13 +66,16 @@ export const DISCORD_DIRECT_MOST = 200;
  */
 export function discordKeptFits(kept: Map<string, string>): void {
   for (const [name, value] of [...kept]) {
-    const fits = KEPT_ID.test(name)
-      ? SNOWFLAKE.test(value)
-      : KEPT_MESSAGE.test(name)
-        ? value === "woke" || value === "said"
-        : KEPT_REFUSED.test(name)
-          ? KEPT_WHY.test(value)
-          : (name === KEPT_GATHERED || KEPT_SAID.test(name)) && MOMENT.test(value);
+    // The moments a gap is told by, and the marks of what woke while one is read (ADR-0325).
+    const fits =
+      gapKeptFits(name, value) ??
+      (KEPT_ID.test(name)
+        ? SNOWFLAKE.test(value)
+        : KEPT_MESSAGE.test(name)
+          ? value === "woke" || value === "said"
+          : KEPT_REFUSED.test(name)
+            ? KEPT_WHY.test(value)
+            : (name === KEPT_GATHERED || KEPT_SAID.test(name)) && MOMENT.test(value));
     if (!fits) {
       kept.delete(name);
     }
@@ -73,13 +84,28 @@ export function discordKeptFits(kept: Map<string, string>): void {
 
 /**
  * Whether a name is kept apart from the latest so many: a channel that waits to be handed over
- * gathered, when that was last done, and a direct conversation. They are written seldom, a
- * busy hour's names would let them go, and without them what was noted would be lost,
- * gathering would begin again from nothing at every interval, and a direct conversation would
- * not be found again after a gap.
+ * gathered, when that was last done, a direct conversation, and what a gap is told by
+ * (`gapKept`). They are written seldom, a busy hour's names would let them go, and without them
+ * what was noted would be lost, gathering would begin again from nothing at every interval, a
+ * direct conversation would not be found again after a gap, and a gap would not be read from
+ * its beginning.
  */
 const keptApart = (name: string): boolean =>
-  name === KEPT_GATHERED || KEPT_FRESH.test(name) || KEPT_DIRECT.test(name);
+  name === KEPT_GATHERED || KEPT_FRESH.test(name) || KEPT_DIRECT.test(name) || gapKept(name);
+
+/**
+ * The places kept under one kind of name, the latest kept first: the direct conversations the
+ * source heard in, the places a wake brought the agent from, or those the account follows by
+ * itself. What a read after a gap goes by where no session names a place (ADR-0325).
+ */
+export const discordKeptPlaces = (
+  kept: ReadonlyMap<string, string>,
+  kind: "direct" | "brought" | "followed",
+): string[] =>
+  [...kept.keys()]
+    .filter((name) => name.startsWith(`${kind}:`) && KEPT_ID.test(name))
+    .map((name) => name.slice(kind.length + 1))
+    .toReversed();
 
 /** The channels in which something waits to be handed over gathered, each with the first message noted there, and how many Discord refused the read of. */
 export function discordNotedOf(kept: ReadonlyMap<string, string>): {

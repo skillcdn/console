@@ -46,6 +46,7 @@ Where that documentation says nothing, the source takes the careful side, and th
   Discord then sends again what was missed, which the source takes as it takes any event, before it says that the session goes on.
   So after Discord asks the bot to connect again, after it says that the session may be gone on with, after a connection that died, and after one Discord closed with any number but those named here.
   A session is begun anew where Discord says the session is over, in a frame or by the number it closes with (`4003`, `4007`, `4009`), and after four connections in a row that ended within a minute.
+  A session begun anew is sent nothing of what was written before it stood: the source reads that itself, after a gap ([What was written at Discord while nothing listened](discord-gap.md)).
   Between two connections the source waits one to five seconds, a time of its own so that not every bot returns at once, and where connections keep ending within a minute twice as long each time, five minutes at the most; it stands as `waiting` meanwhile.
 - **Refused for good**, the source does not connect again, since a bot that goes on asking loses its token.
   Discord closes with a number of its own for it: `4004` for a token it refuses, which a `401` to the question for the address says too, `4014` for an intent the app may not ask for, and `4010` to `4013` for a connection it takes in no case.
@@ -194,6 +195,9 @@ What is read back is held to these shapes before anything is compared with it, a
 | `fresh:<channel>` | the first message noted in a followed channel since any was handed over |
 | `gathered` | the moment the source last handed over what it gathered, or first listened, in milliseconds |
 | `refused:<channel>` | the source's short name of why Discord refused the bot the read of a channel it gathers |
+| `listened`, `behind` | the moment the source last knew itself to listen, and where a gap began whose read is not through, each in milliseconds ([Wake sources](wake-sources.md)) |
+| `late:<message>` | `woke` for a message that woke while a gap is read: the latest two hundred, let go with the gap |
 
 The names are the latest two thousand, the oldest let go; a channel that waits to be handed over, the moment of the last hand-over and a direct conversation are kept apart from that bound, the latest two hundred direct conversations.
+So are the two moments and the marks a gap is told by: the moment the source listened at is written about once a minute while a session stands, where it stands among the names, so a minute that passes moves no name and lets none go.
 A followed channel or thread is kept among the latest by each message heard there.
