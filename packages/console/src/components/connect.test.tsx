@@ -29,7 +29,9 @@ describe("connecting an agent", () => {
     expect(approval).not.toContain("<the>");
     expect(approval).toContain("ABCD-EFGH");
     expect(approval).toContain(">Approve<");
-    expect(approval).toContain(">Not mine<");
+    /** The way to say it is not theirs, which looks the same whatever asks. */
+    const notMine = (html: string) => /<button[^>]*>Not mine<\/button>/.exec(html)?.[0];
+    expect(notMine(approval)).toContain("sc-button-ghost");
     expect(approval).toContain('value="Claude Code on &lt;the&gt; laptop"');
     expect(approval).toContain("30 days");
     expect(approval).not.toContain("Does not expire");
@@ -40,7 +42,7 @@ describe("connecting an agent", () => {
     expect(itself).toContain("Claude Code on &lt;the&gt; laptop");
     expect(itself).toContain("ABCD-EFGH");
     expect(itself).toContain(">This is me<");
-    expect(itself).toContain(">Not mine<");
+    expect(notMine(itself)).toBe(notMine(approval));
     expect(itself).not.toContain(">Approve<");
     expect(itself).not.toContain("<input");
     expect(itself).not.toContain("30 days");

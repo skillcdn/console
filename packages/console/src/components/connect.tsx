@@ -148,7 +148,7 @@ export function ConnectApproval(props: ConnectApprovalProps) {
           >
             {words.asSelf.approve}
           </Button>
-          <Button disabled={props.busy === true} onClick={props.onDeny}>
+          <Button variant="ghost" disabled={props.busy === true} onClick={props.onDeny}>
             {words.notMine}
           </Button>
         </div>
