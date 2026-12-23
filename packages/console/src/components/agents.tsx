@@ -1,5 +1,5 @@
 import { type FormEvent, useContext, useEffect, useState } from "react";
-import { reasonMoment } from "../agent-state.js";
+import { reasonMoment, shownState } from "../agent-state.js";
 import {
   hostOfLogin,
   isHandle,
@@ -142,7 +142,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
         const out = person.status !== "active";
         const invited = person.invited === true;
         const title = person.title ?? "";
-        const { state } = agent;
+        const state = agent.state === null ? null : shownState(agent.state);
         // The reason has a moment of its own where it was said under a state that stayed; the
         // state's moment is said with the state's word, so that neither reads as the other's.
         const said = state === null ? undefined : reasonMoment(state);
@@ -177,7 +177,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
                 {out ? (
                   <Badge>{words.people.deactivated}</Badge>
                 ) : state !== null ? (
-                  <AgentStateBadge state={state} usage={agent.usage} />
+                  <AgentStateBadge state={agent.state} usage={agent.usage} />
                 ) : (
                   <Badge tone={invited ? "warning" : "neutral"}>
                     {invited ? accounts.invited : states.unset}

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { coresWords, reasonMoment } from "../agent-state.js";
+import { coresWords, reasonMoment, shownState } from "../agent-state.js";
 import { contextOf } from "../agent-turns.js";
 import {
   usageLimitWindow,
@@ -561,10 +561,10 @@ export function formatOwnWakeLine(wake: RestOwnWake): string {
  * it came with the state or the console keeps no moment for it.
  */
 export function formatAgentState(agent: RestAgent): string {
-  const { state } = agent;
-  if (state === null) {
+  if (agent.state === null) {
     return "no runner has been heard from yet";
   }
+  const state = shownState(agent.state);
   const said = reasonMoment(state);
   const until = state.until === null ? "" : `, until ${moment(state.until)}`;
   // Which window a usage limit stands in, where its product said (ADR-0232): a few hours, or the week.
@@ -573,7 +573,7 @@ export function formatAgentState(agent: RestAgent): string {
   const why =
     state.reason === null
       ? ""
-      : `; why: ${state.reason.replaceAll("_", " ")}${window === undefined ? "" : `, in its ${window} window`}${said === undefined ? "" : `, said ${moment(said)}`}`;
+      : `; why: ${state.state === "waiting" ? "its work was cut, and its runner goes on with it by itself" : state.reason.replaceAll("_", " ")}${window === undefined ? "" : `, in its ${window} window`}${said === undefined ? "" : `, said ${moment(said)}`}`;
   const heard =
     state.heardAt === null ? "" : `; its runner was last heard from ${moment(state.heardAt)}`;
   return `${state.state} since ${moment(state.since)}${until}${why}${heard}`;

@@ -1,4 +1,5 @@
 import type { RestAgentState } from "./schemas.js";
+import type { AgentState } from "./vocabulary.js";
 
 // How an agent account stands (ADR-0085), as the pages and the command read it: the state has
 // a moment, since when it stands, and the reason may have another, when it was said. A reason
@@ -30,6 +31,23 @@ export function reasonMoment(
   return Number.isNaN(said) || Number.isNaN(since) || Math.abs(said - since) < OWN_MOMENT_MS
     ? undefined
     : at;
+}
+
+/** How an agent account is shown to stand: `waiting` is a word of the pages and the command, and no state of the console's. */
+export interface ShownState extends Omit<RestAgentState, "state"> {
+  readonly state: AgentState | "waiting";
+}
+
+/**
+ * How an agent account stands, as the pages and the command show it: as the console keeps it,
+ * but for one whose work was cut and whose runner waits before it goes on with it (ADR-0321).
+ * It stands as running, since its runner puts it right by itself and nobody is told, and
+ * nothing runs all the same: it is waiting, since it was cut.
+ */
+export function shownState(state: RestAgentState): ShownState {
+  return state.state === "running" && state.reason === "was_cut"
+    ? { ...state, state: "waiting", since: state.reasonAt ?? state.since }
+    : state;
 }
 
 /**

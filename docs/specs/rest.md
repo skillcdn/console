@@ -1300,10 +1300,11 @@ A rotation of the deployment's secret ([ADR-0127](../adr/deploy.md)) seals each 
 What passes between the console and an agent account's runner ([ADR-0085](../adr/agent-sessions.md)) is specified in [runner.md](runner.md), the bodies with it; the routes, who asks them and what they refuse are here.
 
 **How an agent stands.**
-An agent object carries `state`, `{ "state", "reason", "since", "heardAt" }`: one of `running`, `stopped`, `refused`, `failed` and `unheard`; why, one of a short list of words (`started`, `resumed`, `reset`, `completed`, `stop`, `model_refused`, `sign_in`, `start`, `crashed`, `usage_limit`, `cut_again`, `no_heartbeat`); since when the state stands; and when its runner was last heard from.
+An agent object carries `state`, `{ "state", "reason", "since", "heardAt" }`: one of `running`, `stopped`, `refused`, `failed` and `unheard`;
+why, one of a short list of words (`started`, `resumed`, `reset`, `completed`, `stop`, `model_refused`, `sign_in`, `start`, `crashed`, `usage_limit`, `was_cut`, `cut_again`, `no_heartbeat`); since when the state stands; and when its runner was last heard from.
 `reasonAt` is when the reason was said, which is another moment than `since` where the reason changed under a state that stayed, a new conversation or a turn that completed while the agent ran on:
 the same moment as `since` where the two came together, `null` where the console keeps none, a row of before; a reason is shown beside this moment or beside none, never beside `since`.
-`until` is until when it stands so, where its runner said ([ADR-0150](../adr/transcript-and-usage.md)): the moment a usage limit resets, `null` where nothing says.
+`until` is until when it stands so, where its runner said ([ADR-0150](../adr/transcript-and-usage.md)): the moment a usage limit resets, or its runner goes on with work that was cut, `null` where nothing says.
 It is `null` until a runner has said anything of the account, and answered to whoever sees the account.
 `usage` is what its product last said of what its subscription allows ([ADR-0156](../adr/transcript-and-usage.md)), a window each, `{ "name", "used", "resetsAt", "near"?, "at" }`:
 the name its driver gives the window, the share used from 0 to 1 and the moment it resets, `null` each where the product does not say, whether the product calls it near its limit, and when the product said so.

@@ -80,6 +80,26 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(full).not.toContain("sc-badge-live");
   });
 
+  it("says that an agent waits, and until when, while its runner waits to go on with work that was cut (ADR-0321)", () => {
+    const waiting = drawAgentStateBadge({
+      state: {
+        ...standing("running", "was_cut"),
+        since: "2026-11-08T08:41:00.000Z",
+        reasonAt: "2026-11-10T14:02:11.000Z",
+        until: "2026-11-10T14:17:11.000Z",
+      },
+    });
+    expect(waiting).toContain("sc-badge-warning");
+    expect(waiting).toContain(">Waiting<");
+    expect(waiting).not.toContain("sc-badge-live");
+    expect(waiting).not.toContain("Running");
+    // Since it was cut, and not since it began to run days before.
+    expect(waiting).toMatch(
+      /since <time[^>]*dateTime="2026-11-10T14:02:11\.000Z"[^>]*>[^<]+<\/time> · until <time[^>]*dateTime="2026-11-10T14:17:11\.000Z"[^>]*>[^<]+<\/time> · its work was cut, and its runner goes on with it by itself · runner last heard from/,
+    );
+    expect(waiting).not.toContain("2026-11-08");
+  });
+
   it("lists its sessions with how each ended and what it holds", () => {
     const seen = drawn(
       <AgentSessionList

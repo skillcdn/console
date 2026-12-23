@@ -893,10 +893,13 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
   // Its work was cut each time its runner brought it back (ADR-0321): what that means and what
   // its manager can do about it stand in no word of the list.
   const cut = state === "failed" && reason === "cut_again";
-  const detail = limited || cut || reason === undefined ? "" : ` (${reason})`;
+  // One that its runner goes on with by itself is running and does nothing until then.
+  const waiting = state === "running" && reason === "was_cut";
+  const detail = limited || cut || waiting || reason === undefined ? "" : ` (${reason})`;
   const sentence = (inWindow: string | undefined): string => {
-    const stands =
-      state === "running"
+    const stands = waiting
+      ? `waits: its work was cut, and its runner goes on with it by itself${event.data.until === undefined ? "" : ` at ${event.data.until}`}`
+      : state === "running"
         ? "runs again"
         : state === "unheard"
           ? "is not heard from"

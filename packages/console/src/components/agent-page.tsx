@@ -9,7 +9,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { coresWords, machineUseTone, reasonMoment } from "../agent-state.js";
+import {
+  coresWords,
+  machineUseTone,
+  reasonMoment,
+  type ShownState,
+  shownState,
+} from "../agent-state.js";
 import {
   type AgentState,
   agentLabel,
@@ -77,8 +83,11 @@ import {
 // to save.
 
 /** How an agent stands, in a word, with the tone of it. */
-const STATE_TONES: Readonly<Record<AgentState, "success" | "neutral" | "warning" | "danger">> = {
+const STATE_TONES: Readonly<
+  Record<ShownState["state"], "success" | "neutral" | "warning" | "danger">
+> = {
   running: "success",
+  waiting: "warning",
   stopped: "neutral",
   refused: "warning",
   failed: "danger",
@@ -186,7 +195,7 @@ export function AgentUsageFact(props: {
  */
 export function stateReasonWords(
   words: Messages["agents"],
-  state: NonNullable<RestAgent["state"]>,
+  state: Pick<NonNullable<RestAgent["state"]>, "reason" | "until">,
   usage: RestAgent["usage"],
 ): string | undefined {
   if (state.reason === null) {
@@ -214,7 +223,7 @@ export function AgentStateBadge(props: {
 }) {
   const agents = useWords().agents;
   const words = agents.page.state;
-  const { state } = props;
+  const state = props.state === null ? null : shownState(props.state);
   if (state === null) {
     // Where there is room, an account no runner has spoken for says so as the others say how they
     // stand: a word in a badge, and why beside it.

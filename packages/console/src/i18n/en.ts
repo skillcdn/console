@@ -2478,6 +2478,8 @@ export const en = {
         none: "No runner has been heard from yet",
         unset: "Not set up",
         running: "Running",
+        /** Its work was cut, and its runner goes on with it by itself at the moment said (ADR-0321). */
+        waiting: "Waiting",
         stopped: "Stopped",
         refused: "Refused",
         failed: "Failed",
@@ -2505,6 +2507,7 @@ export const en = {
           start: "its product did not start",
           crashed: "its product crashed",
           usage_limit: "its product's usage limit is reached",
+          was_cut: "its work was cut, and its runner goes on with it by itself",
           cut_again: "its work was cut each time it was brought back",
           no_heartbeat: "its runner is not heard from",
         },

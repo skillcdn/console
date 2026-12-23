@@ -261,7 +261,7 @@ Some commands need more than their row:
   The console rolls the avatar, from `--seed` where one is given.
   The pages make one from proposals instead.
 - `agent <handle|me> [--avatar <file>] [--account <service>=<name|none>]... [--day-start <HH:MM|none>] [--day-end <HH:MM|none>]`:
-  how it stands ([ADR-0085](../adr/agent-sessions.md)), its state, since when it stands, until when where its runner said, as when a usage limit resets ([ADR-0150](../adr/transcript-and-usage.md)), why,
+  how it stands ([ADR-0085](../adr/agent-sessions.md)), its state, since when it stands, until when where its runner said, as when a usage limit resets ([ADR-0150](../adr/transcript-and-usage.md)), or `waiting` until its runner goes on with work that was cut ([ADR-0321](../adr/agent-sessions.md)), why,
   of a usage limit with the window it stands in where its product said which (`why: usage limit, in its 5-hour window`, [ADR-0232](../adr/transcript-and-usage.md)), and when its runner was last heard from,
   as `state: running since <moment>; why: reset, said <moment>; its runner was last heard from <moment>`: the moment after `since` is the state's alone, and the reason stands apart from it, with when it was said where that is another moment, a new conversation or a turn that completed under a state that stayed, and with none where it came with the state or the console keeps no moment for it;
   under the line of where its runner runs, and only where a login session of its OS account keeps the runner, what a logout would end and what has it outlive a login, by the service that keeps it ([ADR-0292](../adr/runner-service.md)):

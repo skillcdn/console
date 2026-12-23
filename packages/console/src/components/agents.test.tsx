@@ -136,6 +136,21 @@ describe("the agent accounts (ADR-0084)", () => {
       expect(count(together, "<time ")).toBe(2);
     });
 
+    it("says that an account waits where its work was cut and its runner goes on with it later (ADR-0321)", () => {
+      const state = aStanding("running", "was_cut", {
+        since: "2026-11-08T08:41:00.000Z",
+        reasonAt: limit.since,
+        until: limit.until,
+      });
+      const list = listOf(row({ state }));
+      expect(drawn(list)).toMatch(
+        /<span>its work was cut, and its runner goes on with it by itself<\/span><span class="sc-muted">waiting since <time[^>]*dateTime="2026-11-10T14:12:00\.000Z"/,
+      );
+      const korean = drawnIn(KOREAN, list);
+      expect(korean).toContain(">대기 중<");
+      expect(korean).not.toContain("실행 중");
+    });
+
     it("says which window a limit stands in, where its product said which (ADR-0232)", () => {
       // The card and the badge's title say it by the name the usage below shows it under.
       const at = "2026-11-10T14:11:58.000Z";

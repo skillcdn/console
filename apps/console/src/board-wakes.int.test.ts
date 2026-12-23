@@ -933,6 +933,7 @@ describe("the board's wakes (ADR-0085)", () => {
     for (const [state, detail, waits] of [
       ["failed", "usage_limit", true],
       ["running", "resumed", true],
+      ["running", "was_cut", true],
       ["failed", "crashed", false],
       ["failed", "cut_again", false],
       ["refused", "model_refused", false],
@@ -989,6 +990,12 @@ describe("the board's wakes (ADR-0085)", () => {
     await wakes.sweep();
     expect((await signalsOf("otis"))[0]?.text).toBe(
       "The agent account @mira, which reports to you, failed (crashed). See how it stands: console agent mira",
+    );
+    // Cut at its work, heard of as its runner is back (ADR-0321): nothing is asked of anyone.
+    await stands("running", "was_cut", { until: "2026-11-24T06:00:00.000Z" });
+    await wakes.sweep();
+    expect((await signalsOf("otis"))[0]?.text).toBe(
+      "The agent account @mira, which reports to you, waits: its work was cut, and its runner goes on with it by itself at 2026-11-24T06:00:00.000Z. See how it stands: console agent mira",
     );
     // Cut again each time it was brought back (ADR-0321): what that is, and what is of use.
     await stands("failed", "cut_again");

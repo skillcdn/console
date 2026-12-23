@@ -2101,6 +2101,7 @@ export function createRunner(options: RunnerOptions): Runner {
     if (goesBack() || pending.length > 0) {
       scheduleDeliver(waits?.until ?? now + timing.reconnectMs);
     }
+    push({ t: "heartbeat" });
   };
 
   /** Lets go of what was cut (ADR-0321): a supervisor or the account itself decided otherwise meanwhile. */
@@ -4708,18 +4709,39 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   /**
+   * What was cut and is gone on with later (ADR-0321), where nothing runs until then: not at the
+   * first cut, a few seconds long, nor where something else has the agent wait.
+   */
+  const waitsCut = (): (Cut & { readonly until: number }) | undefined =>
+    stands.state === "running" &&
+    goesBack() &&
+    limited === undefined &&
+    cut?.until !== undefined &&
+    cut.until > options.now()
+      ? { ...cut, until: cut.until }
+      : undefined;
+
+  /** How the agent stands in one line, as a heartbeat says it: said at once where it changed. */
+  const standing = (): string =>
+    `${stands.state} ${waitsCut() === undefined ? stands.reason : "was_cut"} ${session?.id ?? ""}`;
+
+  /**
    * Why the agent stands as it does, and until when where the runner knows: when its usage
-   * limit resets. With it, when the runner said so.
+   * limit resets, or when it goes on with what was cut. With it, when the runner said so.
    */
   const saidOfState = (): {
     reason: AgentStateReason;
     until?: string | null;
     reasonAt: string;
   } => {
+    const waited = waitsCut();
     // A moment kept by a runner before this one is taken as it reads; one that is no moment is now.
-    const at =
-      Number.isFinite(stands.at) && Math.abs(stands.at) <= 8.64e15 ? stands.at : options.now();
+    const from = waited?.at ?? stands.at;
+    const at = Number.isFinite(from) && Math.abs(from) <= 8.64e15 ? from : options.now();
     const reasonAt = new Date(at).toISOString();
+    if (waited !== undefined) {
+      return { reason: "was_cut", until: new Date(waited.until).toISOString(), reasonAt };
+    }
     if (stands.reason !== "usage_limit") {
       return { reason: stands.reason, reasonAt };
     }
@@ -4731,7 +4753,7 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   const beat = async (): Promise<void> => {
-    const now = `${stands.state} ${stands.reason} ${session?.id ?? ""}`;
+    const now = standing();
     said = now;
     try {
       const answer = await client.runnerHeartbeat({
@@ -5487,7 +5509,7 @@ export function createRunner(options: RunnerOptions): Runner {
       received = reread.size === 0 ? delivered : Math.min(delivered, Math.min(...reread) - 1);
       rereadBy = options.now() + timing.reconnectMs;
       handled = delivered;
-      said = `${stands.state} ${stands.reason} `;
+      said = standing();
       goOn();
       if (waits !== undefined) {
         scheduleDeliver(waits.until);
@@ -5600,7 +5622,7 @@ export function createRunner(options: RunnerOptions): Runner {
                 await deliver("next", true);
               }
               // Said every thirty seconds, and at once when how the agent stands changed.
-              const changed = said !== `${stands.state} ${stands.reason} ${session?.id ?? ""}`;
+              const changed = said !== standing();
               if (changed || !queue.some((queued) => queued.t === "heartbeat")) {
                 await beat();
                 if (await readSecrets()) {

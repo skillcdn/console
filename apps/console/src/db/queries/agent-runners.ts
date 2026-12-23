@@ -552,9 +552,15 @@ export async function recordHeartbeat(
     if (row === undefined) {
       throw new Error("agent runner update returned no row");
     }
-    // What a page of the account shows at once; what a heartbeat says over and over, when it
-    // was heard and what is left of its allowance, a page reads on its own beat.
-    if (tell || row.delivered !== before.delivered || before.heardAt === null) {
+    // What a page of the account shows at once, that it waits to go on with work that was cut
+    // among it (ADR-0321); what a heartbeat says over and over, when it was heard and what is
+    // left of its allowance, a page reads on its own beat.
+    if (
+      tell ||
+      row.delivered !== before.delivered ||
+      before.heardAt === null ||
+      (reason === "was_cut") !== (before.reason === "was_cut")
+    ) {
       await tellAgent(tx, account.id);
     }
     if (ending && signIn !== null) {

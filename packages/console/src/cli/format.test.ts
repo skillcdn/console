@@ -503,6 +503,24 @@ describe("how an agent account stands, in a line", () => {
     );
   });
 
+  it("says that an agent waits where its work was cut and its runner goes on with it later (ADR-0321)", () => {
+    expect(
+      formatAgentState({
+        ...mira,
+        state: {
+          state: "running",
+          reason: "was_cut",
+          since: SINCE,
+          reasonAt: "2026-11-25T14:12:00.000Z",
+          heardAt: HEARD,
+          until: "2026-11-25T14:27:00.000Z",
+        },
+      }),
+    ).toBe(
+      `waiting since 2026-11-25T14:12:00.000Z, until 2026-11-25T14:27:00.000Z; why: its work was cut, and its runner goes on with it by itself; its runner was last heard from ${HEARD}`,
+    );
+  });
+
   it("says a reason that came with its state, or that the console keeps no moment for, with none", () => {
     // With the state, a few seconds apart by two machines' clocks: one moment, the state's.
     expect(

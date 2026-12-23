@@ -820,4 +820,54 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       ]);
     },
   );
+
+  it("stands as cut for as long as its runner waits before it goes on, and as running from then on", async ({
+    setup,
+  }) => {
+    const time = heldClock();
+    const now = time.hold(SEEN + 60_000);
+    const over: Over = { coolDownMs: 60_000, maxCoolDownMs: 240_000 };
+    // Cut for the second time in a row, and found so by the runner started after.
+    const cut = {
+      since: SINCE,
+      at: SINCE,
+      by: "lost",
+      turn: true,
+      signals: [1],
+      times: 1,
+    } as const;
+    const made = setup({
+      ...over,
+      now: time.now,
+      state: { ...AT_WORK, cut },
+      before: meanwhile(),
+    });
+    await staysAtRest(made);
+    for (const beat of made.console.beats) {
+      expect(beat).toMatchObject({
+        state: "running",
+        reason: "was_cut",
+        reasonAt: new Date(SEEN).toISOString(),
+        until: new Date(now + 60_000).toISOString(),
+      });
+    }
+    // A supervisor's word is tried at once, and nothing waits any more.
+    made.console.signal({ text: "Go on now." });
+    const session = await sessionOf(made.product);
+    await until("the message", () => session.sent.length === 1);
+    await until("the session at the console", () => made.console.beats.at(-1)?.session !== null);
+    expect(made.console.beats.at(-1)?.reason).not.toBe("was_cut");
+    expect(made.console.beats.at(-1)).not.toHaveProperty("until");
+
+    // Found by the runner that lives on: said at once, and not at the first cut, a few seconds long.
+    const lives = setup({ ...over, heartbeatMs: 60_000 });
+    (await atWork(lives)).emit(...CRASHED);
+    const next = await sessionOf(lives.product, 2);
+    await until("the message", () => next.sent.length === 1);
+    expect(lives.console.beats.some((beat) => beat.reason === "was_cut")).toBe(false);
+    next.emit(...STARTED, { type: "taken" }, ...CRASHED);
+    await until("the state", () => lives.console.beats.at(-1)?.reason === "was_cut");
+    expect(lives.console.beats.at(-1)).toMatchObject({ state: "running", session: null });
+    expect(Date.parse(lives.console.beats.at(-1)?.until ?? "")).toBe(after(lives)?.cut?.until);
+  });
 });

@@ -18,10 +18,13 @@ import {
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
+import { Client } from "pg";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { noteUnheardRunners, recordHeartbeat, sendSignal } from "./db/queries/agent-runners.js";
+import { EVENTS_CHANNEL } from "./db/queries/events.js";
+import { putMessengerAccount, removeMessengerAccount } from "./db/queries/messenger-accounts.js";
 import { findPerson } from "./db/queries/people.js";
 import { agentRunners, people } from "./db/schema.js";
 import { RUNNER_UNHEARD_MS, RunnerWatch } from "./jobs/runner-watch.js";
@@ -1358,6 +1361,34 @@ describe("an agent account's runner (ADR-0085)", () => {
       state: "running",
       until: null,
     });
+  });
+
+  it("keeps that the agent waits to go on with work that was cut, which the page is told of and nobody else (ADR-0321)", async () => {
+    await heartbeat({ reason: "resumed" });
+    const listener = new Client({ connectionString: testDatabase.connectionString });
+    await listener.connect();
+    const heard: (string | undefined)[] = [];
+    listener.on("notification", (message) => heard.push(message.payload));
+    await listener.query(`listen ${EVENTS_CHANNEL}`);
+    try {
+      const until = "2026-11-20T18:30:00.000Z";
+      await heartbeat({ reason: "was_cut", until });
+      const shown = await agentOf({ cookie: bob });
+      expect(shown.state).toMatchObject({ state: "running", reason: "was_cut", until });
+      await expect.poll(() => heard).toEqual([`agent:${shown.person.id}`]);
+      // Said again it is no news, and that it goes on is.
+      await heartbeat({ reason: "was_cut", until });
+      await heartbeat({ reason: "resumed" });
+      await expect.poll(() => heard).toHaveLength(2);
+      expect((await agentOf({ cookie: bob })).state).toMatchObject({
+        reason: "resumed",
+        until: null,
+      });
+      // No event of the feed, by which its manager would be told, says any of it.
+      expect(heard).not.toContain("");
+    } finally {
+      await listener.end();
+    }
   });
 
   it("tells the feed which window a usage limit stands in, as its product said (ADR-0232)", async () => {

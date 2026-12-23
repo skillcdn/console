@@ -27,11 +27,12 @@ The body:
 
 - `state` is what the runner says of its agent: `running`, the session open or ready to open; `stopped`, by a supervisor's `stop`; `refused`, the model refused and the agent waits; `failed`, the product could not start or sign in.
   `unheard` is the console's word, never the runner's.
-- `reason` is one of a short list, never what was said: `started`, `resumed`, `reset`, `completed` (a turn completed after a wait) for `running`; `stop` for `stopped`; `model_refused` for `refused`; `sign_in`, `start`, `crashed`, `usage_limit`, `cut_again` (cut at work each time it was brought back, [ADR-0321](../../adr/agent-sessions.md)) for `failed`.
+- `reason` is one of a short list, never what was said: `started`, `resumed`, `reset`, `completed` (a turn completed after a wait), `was_cut` (its work was cut and is gone on with later) for `running`;
+  `stop` for `stopped`; `model_refused` for `refused`; `sign_in`, `start`, `crashed`, `usage_limit`, `cut_again` (cut at work each time it was brought back, [ADR-0321](../../adr/agent-sessions.md)) for `failed`.
 - `reasonAt` is when the runner said the reason, by its machine's clock.
   A reason is said anew under a state that stays, a `reset` after a `reset` while the agent runs on, and a heartbeat says the same reason every thirty seconds besides, so nothing else tells the console when it was said.
   The console dates a change of state itself; under a state that stays it keeps this moment, held between the moment the state began and now, and answers it apart from since when the state stands, so that the pages and the command never show a reason beside the state's moment as if it were its own.
-- `until` is until when the agent stands so, where the runner knows ([ADR-0150](../../adr/transcript-and-usage.md)): for `usage_limit`, the moment the product says its limit resets, `null` where it names none.
+- `until` is until when the agent stands so, where the runner knows ([ADR-0150](../../adr/transcript-and-usage.md)): for `usage_limit`, the moment the product says its limit resets, `null` where it names none; for `was_cut`, the moment the runner goes on.
   Left out otherwise; the console keeps what was last said and none while a supervisor's `stop` stands or the runner is not heard from.
 - `usage` is what the product last said of what its subscription allows ([ADR-0156](../../adr/transcript-and-usage.md)), a window each, `{ "name", "used", "resetsAt", "near"?, "at" }`:
   the name the driver gives the window (`5-hour`, `weekly`), the share used from 0 to 1 and the moment it resets, `null` each where the product does not say, whether the product itself calls it near its limit, and when the product said so; eight windows at most.
