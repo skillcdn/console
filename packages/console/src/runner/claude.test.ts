@@ -4,79 +4,14 @@ import { claudeArguments, createClaudeDriver, signInEndOf } from "./claude.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
 import { createSpawn } from "./process.js";
 import { cutShown, cutShownEnd, redactorOf, WITHHELD } from "./redact.js";
-import type { Child, DriverEvent, Spawn } from "./types.js";
+import { fakeChild } from "./testing/child.js";
+import type { DriverEvent, Spawn } from "./types.js";
 
 // The `claude` driver against a product that is not there: a child whose lines the test writes,
 // in the shapes the binary printed when the driver was run against it (2.1.321): each line cut
 // down to what a reader could take from it, with every id, name and path invented. What the
 // binary was not seen to print, a refusal and a sign-in that ran out, is in the shapes its
 // documentation gives.
-
-/** A child the test speaks for: what it was started with, what it was sent, and its output to write. */
-function fakeChild() {
-  const sent: string[] = [];
-  const killed: string[] = [];
-  const queue: (string | undefined)[] = [];
-  let waiting: (() => void) | undefined;
-  let exit: (how: { code: number | null; signal: string | null; error?: string }) => void = () =>
-    undefined;
-  let ended = false;
-  const exited = new Promise<{ code: number | null; signal: string | null; error?: string }>(
-    (resolve) => {
-      exit = resolve;
-    },
-  );
-  const push = (line: string | undefined) => {
-    queue.push(line);
-    waiting?.();
-  };
-  const child: Child = {
-    write: async (line) => {
-      sent.push(line);
-    },
-    end: () => {
-      ended = true;
-    },
-    lines: (async function* () {
-      for (;;) {
-        while (queue.length === 0) {
-          await new Promise<void>((resolve) => {
-            waiting = resolve;
-          });
-        }
-        const line = queue.shift();
-        if (line === undefined) {
-          return;
-        }
-        yield line;
-      }
-    })(),
-    errors: () => stderr,
-    kill: (signal) => {
-      killed.push(signal);
-    },
-    exited,
-  };
-  let stderr = "";
-  return {
-    child,
-    sent,
-    killed,
-    /** One line of output, as an object. */
-    says: (line: unknown) => push(typeof line === "string" ? line : JSON.stringify(line)),
-    /** The output closes and the process ends. */
-    exits: (code: number | null, signal: string | null = null, error?: string) => {
-      push(undefined);
-      exit({ code, signal, ...(error === undefined ? {} : { error }) });
-    },
-    writes: (text: string) => {
-      stderr = text;
-    },
-    get ended() {
-      return ended;
-    },
-  };
-}
 
 function started(over: Partial<Parameters<typeof claudeArguments>[0]> = {}) {
   const fake = fakeChild();

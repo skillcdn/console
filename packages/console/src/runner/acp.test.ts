@@ -3,7 +3,8 @@ import { acpMode, createAcpDriver } from "./acp.js";
 import { parseRunnerConfig } from "./config.js";
 import { ownRunnerModules } from "./modules.js";
 import type { DriverHost } from "./registry.js";
-import type { Child, DriverEvent, DriverSession, StartOptions } from "./types.js";
+import { fakeChild } from "./testing/child.js";
+import type { DriverEvent, DriverSession, StartOptions } from "./types.js";
 
 // The `acp` driver against an agent that is not there: a child whose answers the test writes, in
 // the shapes the protocol's documentation gives (version 1), with every id invented.
@@ -20,81 +21,23 @@ function fakeAgent(
   },
 ) {
   const sent: Json[] = [];
-  const killed: string[] = [];
-  const queue: (string | undefined)[] = [];
-  let waiting: (() => void) | undefined;
-  let exit: (how: { code: number | null; signal: string | null; error?: string }) => void = () =>
-    undefined;
-  let ended = false;
-  let gone = false;
-  let stderr = "";
-  const exited = new Promise<{ code: number | null; signal: string | null; error?: string }>(
-    (resolve) => {
-      exit = resolve;
-    },
-  );
-  const push = (line: string | undefined) => {
-    queue.push(line);
-    waiting?.();
-  };
-  const says = (...lines: Json[]) => {
-    for (const line of lines) {
-      push(JSON.stringify({ jsonrpc: "2.0", ...line }));
-    }
-  };
-  const exits = (code: number | null, signal: string | null = null, error?: string) => {
-    if (gone) {
-      return;
-    }
-    gone = true;
-    push(undefined);
-    exit({ code, signal, ...(error === undefined ? {} : { error }) });
-  };
-  const child: Child = {
-    write: async (line) => {
+  const fake = fakeChild({
+    written: (line) => {
       const message = JSON.parse(line) as Json;
       sent.push(message);
       answers(message, { says });
     },
     // An agent whose input closes ends, as a well-behaved one does.
-    end: () => {
-      ended = true;
-      exits(0);
-    },
-    lines: (async function* () {
-      for (;;) {
-        while (queue.length === 0) {
-          await new Promise<void>((resolve) => {
-            waiting = resolve;
-          });
-        }
-        const line = queue.shift();
-        if (line === undefined) {
-          return;
-        }
-        yield line;
-      }
-    })(),
-    errors: () => stderr,
-    kill: (signal) => {
-      killed.push(signal);
-      exits(null, signal);
-    },
-    exited,
-  };
+    closed: () => fake.exits(0),
+    signalled: (signal) => fake.exits(null, signal),
+  });
+  const says = (...lines: Json[]) =>
+    fake.says(...lines.map((line) => ({ jsonrpc: "2.0", ...line })));
   return {
-    child,
+    ...fake,
     started,
     sent,
-    killed,
     says,
-    exits,
-    writes: (text: string) => {
-      stderr = text;
-    },
-    get ended() {
-      return ended;
-    },
     /** The requests and notifications sent under a method, in order. */
     of: (method: string) => sent.filter((message) => message.method === method),
   };
@@ -328,7 +271,7 @@ describe("the acp driver", () => {
       { type: "running", model: "lathe-small", effort: "low", version: "2.3.1" },
     ]);
     await session.stop();
-    expect(agent.ended).toBe(true);
+    expect(agent.ended()).toBe(true);
     expect(await until(session, [], isType("ended"))).toEqual([{ type: "ended", how: "exited" }]);
     // The command's own version, where the runner was told it.
     const told = agentThat();
@@ -1863,7 +1806,7 @@ describe("the acp driver", () => {
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
       { type: "ended", how: "exited" },
     ]);
-    expect(agent.ended).toBe(true);
+    expect(agent.ended()).toBe(true);
     await expect(session.send(message("Again."))).rejects.toThrow("takes no more input");
   });
 
@@ -1994,7 +1937,7 @@ describe("the acp driver", () => {
     );
     expect((await known.probe()).version).toBe("2.6.0");
     expect(known.product).toEqual({ name: "Codex", tried: ["2.6.0", "2.16.1"] });
-    expect(agent.ended).toBe(true);
+    expect(agent.ended()).toBe(true);
     expect(agent.of("session/close")).toEqual([]);
     // An agent that closes a session is asked to close the one that was opened to ask.
     const tidy = agentThat({

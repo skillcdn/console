@@ -1,46 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { connectionOf, RpcError } from "./rpc.js";
-import type { Child } from "./types.js";
+import { fakeChild } from "./testing/child.js";
 
 // The connection the `acp` and the `codex` drivers speak over, against a process the test
 // speaks for: what it is written, and what it answers.
-
-function fakeChild() {
-  const sent: string[] = [];
-  const queue: (string | undefined)[] = [];
-  let waiting: (() => void) | undefined;
-  const child: Child = {
-    write: async (line) => {
-      sent.push(line);
-    },
-    end: () => undefined,
-    lines: (async function* () {
-      for (;;) {
-        while (queue.length === 0) {
-          await new Promise<void>((resolve) => {
-            waiting = resolve;
-          });
-        }
-        const line = queue.shift();
-        if (line === undefined) {
-          return;
-        }
-        yield line;
-      }
-    })(),
-    errors: () => "",
-    kill: () => undefined,
-    exited: new Promise(() => undefined),
-  };
-  return {
-    child,
-    sent,
-    says: (...lines: (string | undefined)[]) => {
-      queue.push(...lines);
-      waiting?.();
-    },
-  };
-}
 
 describe("the connection to a product", () => {
   it("writes a message a line under the protocol's version, and without it where the product leaves it out", async () => {
@@ -104,7 +67,7 @@ describe("the connection to a product", () => {
 
     // Nothing answers what was asked of a process that is gone.
     const last = connection.request("turn/interrupt", {});
-    fake.says(undefined);
+    fake.exits(0);
     await reading;
     await expect(last).rejects.toThrow("the product's process ended");
   });

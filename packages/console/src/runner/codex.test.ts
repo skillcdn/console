@@ -3,7 +3,8 @@ import { BROWSER_NOT_STARTED } from "./browser.js";
 import { codexBuild, createCodexDriver } from "./codex.js";
 import { ownRunnerModules } from "./modules.js";
 import type { DriverHost } from "./registry.js";
-import type { Child, DriverEvent, DriverMessage, StartOptions } from "./types.js";
+import { fakeChild } from "./testing/child.js";
+import type { DriverEvent, DriverMessage, StartOptions } from "./types.js";
 
 // The `codex` driver against a product that is not there: one process a session, which the test
 // speaks for, a JSON-RPC message a line. What it is written and what it answers are in the
@@ -16,76 +17,12 @@ import type { Child, DriverEvent, DriverMessage, StartOptions } from "./types.js
 
 type Json = Record<string, unknown>;
 
-/** A process the test speaks for: what it was started with, what it was sent, and its output to write. */
-function fakeChild(args: readonly string[], options: { cwd: string; env: object }) {
-  const sent: string[] = [];
-  const killed: string[] = [];
-  const queue: (string | undefined)[] = [];
-  let waiting: (() => void) | undefined;
-  let exit: (how: { code: number | null; signal: string | null; error?: string }) => void = () =>
-    undefined;
-  let ended = false;
-  let stderr = "";
-  const exited = new Promise<{ code: number | null; signal: string | null; error?: string }>(
-    (resolve) => {
-      exit = resolve;
-    },
-  );
-  const push = (line: string | undefined) => {
-    queue.push(line);
-    waiting?.();
-  };
-  const child: Child = {
-    write: async (line) => {
-      sent.push(line);
-    },
-    end: () => {
-      ended = true;
-    },
-    lines: (async function* () {
-      for (;;) {
-        while (queue.length === 0) {
-          await new Promise<void>((resolve) => {
-            waiting = resolve;
-          });
-        }
-        const line = queue.shift();
-        if (line === undefined) {
-          return;
-        }
-        yield line;
-      }
-    })(),
-    errors: () => stderr,
-    kill: (signal) => {
-      killed.push(signal);
-    },
-    exited,
-  };
-  return {
-    child,
-    args,
-    options,
-    sent,
-    killed,
-    says: (...lines: unknown[]) => {
-      for (const line of lines) {
-        push(typeof line === "string" ? line : JSON.stringify(line));
-      }
-    },
-    /** The output closes and the process ends. */
-    exits: (code: number | null, signal: string | null = null, error?: string) => {
-      push(undefined);
-      exit({ code, signal, ...(error === undefined ? {} : { error }) });
-    },
-    writes: (text: string) => {
-      stderr = text;
-    },
-    get ended() {
-      return ended;
-    },
-  };
-}
+/** A process the test speaks for, with what it was started with. */
+const productChild = (args: readonly string[], options: { cwd: string; env: object }) => ({
+  ...fakeChild(),
+  args,
+  options,
+});
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 async function until(what: string, test: () => boolean): Promise<void> {
@@ -257,12 +194,12 @@ const REVIEWED = {
 };
 
 function started(over: Partial<StartOptions> = {}, machine: Partial<DriverHost> = {}) {
-  const processes: ReturnType<typeof fakeChild>[] = [];
+  const processes: ReturnType<typeof productChild>[] = [];
   let ids = 0;
   const driver = createCodexDriver({
     ...machine,
     spawn: (_command, args, options) => {
-      const fake = fakeChild(args, options);
+      const fake = productChild(args, options);
       processes.push(fake);
       return fake.child;
     },
@@ -1685,7 +1622,7 @@ describe("the codex driver", () => {
       },
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
-    await until("the process to be ended", () => refused.product.ended);
+    await until("the process to be ended", () => refused.product.ended());
     await expect(refused.session.send(message("More."))).rejects.toThrow("takes no more input");
     expect(refused.count("turn/start")).toBe(0);
     refused.product.exits(0);
@@ -1840,7 +1777,7 @@ describe("the codex driver", () => {
     await answers("turn/start", { turn: turnOf(TURN) });
     const stopping = session.stop();
     // As the binary ends when its input closes, a turn under way or none (0.172.0).
-    await until("the product's input to be closed", () => product.ended);
+    await until("the product's input to be closed", () => product.ended());
     product.exits(0);
     await stopping;
     await read;
@@ -1890,7 +1827,7 @@ describe("the codex driver", () => {
     const driver = createCodexDriver({
       spawn: (_command, args, options) => {
         calls.push(args);
-        const fake = fakeChild(args, options);
+        const fake = productChild(args, options);
         fake.says(...answerOf(args));
         fake.exits(0);
         return fake.child;
@@ -1914,7 +1851,7 @@ describe("the codex driver", () => {
     expect(await gone.probe()).toEqual({ version: undefined, models: [], efforts: [] });
     const odd = createCodexDriver({
       spawn: (_command, args, options) => {
-        const fake = fakeChild(args, options);
+        const fake = productChild(args, options);
         fake.says(args[0] === "--version" ? "codex-cli 1.2.3" : "{ not json");
         fake.exits(0);
         return fake.child;
@@ -1927,10 +1864,10 @@ describe("the codex driver", () => {
   it("asks the product within a bound of time, and ends one that does not answer within it", async () => {
     // The runner asks between two turns, in its one queue: a product that hangs would stall
     // its heartbeat and every signal. The version is said; the list of models never ends.
-    const fakes: ReturnType<typeof fakeChild>[] = [];
+    const fakes: ReturnType<typeof productChild>[] = [];
     const driver = createCodexDriver({
       spawn: (_command, args, options) => {
-        const fake = fakeChild(args, options);
+        const fake = productChild(args, options);
         fakes.push(fake);
         if (args[0] === "--version") {
           fake.says("codex-cli 0.172.0");

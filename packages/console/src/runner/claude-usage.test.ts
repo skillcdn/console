@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createClaudeDriver } from "./claude.js";
-import type { Child, DriverEvent } from "./types.js";
+import { fakeChild } from "./testing/child.js";
+import type { DriverEvent } from "./types.js";
 
 // The `claude` driver and the product's allowance, against a product that is not there. The
 // line that says how much of the allowance is used is in the shape the binary printed when a
@@ -16,21 +17,9 @@ const WEEK = 1_794_700_800;
 
 /** A product that writes the lines it is given, in order, and ends; with what it was written. */
 function product(lines: readonly unknown[], messages = 1) {
-  const sent: string[] = [];
-  const child: Child = {
-    write: async (line) => {
-      sent.push(line);
-    },
-    end: () => undefined,
-    lines: (async function* () {
-      for (const line of lines) {
-        yield typeof line === "string" ? line : JSON.stringify(line);
-      }
-    })(),
-    errors: () => "",
-    kill: () => undefined,
-    exited: Promise.resolve({ code: 0, signal: null }),
-  };
+  const { child, sent, says: writes, exits } = fakeChild();
+  writes(...lines);
+  exits(0);
   let made = 0;
   const driver = createClaudeDriver({
     spawn: () => child,
