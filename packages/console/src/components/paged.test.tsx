@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
+import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   PAGE_SIZE,
   RECORD_PAGE_SIZE,
@@ -40,37 +40,29 @@ describe("the way to more", () => {
     // Past the count there is more, and how many is not known; with no more, nothing.
     expect(restOf({ total: 500, more: true, held: 500 })).toBeUndefined();
     expect(restOf({ total: 500, more: false, held: 490 })).toBe(0);
-    expect(renderToStaticMarkup(<Said rest={480} atLeast />)).toBe("Show 20 more of 480+");
-    expect(renderToStaticMarkup(<Said rest={480} atLeast={false} />)).toBe("Show 20 more of 480");
+    expect(drawn(<Said rest={480} atLeast />)).toBe("Show 20 more of 480+");
+    expect(drawn(<Said rest={480} atLeast={false} />)).toBe("Show 20 more of 480");
     // At least fewer than a press reads: how many it shows is not known, only that there is more.
-    expect(renderToStaticMarkup(<Said rest={10} atLeast />)).toBe("Show more");
-    expect(renderToStaticMarkup(<Said rest={10} atLeast={false} />)).toBe("Show 10 more of 10");
-    expect(
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>
-          <Said rest={480} atLeast />
-        </LanguageContext.Provider>,
-      ),
-    ).toBe("480+개 중 20개 더 보기");
+    expect(drawn(<Said rest={10} atLeast />)).toBe("Show more");
+    expect(drawn(<Said rest={10} atLeast={false} />)).toBe("Show 10 more of 10");
+    expect(drawnIn(KOREAN, <Said rest={480} atLeast />)).toBe("480+개 중 20개 더 보기");
   });
 
   it("says how many a press shows of how many are left, and nothing where none are", () => {
-    const more = (node: ReactNode) => renderToStaticMarkup(node);
-    expect(more(<ShowMore rest={45} pageSize={RECORD_PAGE_SIZE} onMore={() => undefined} />)).toBe(
+    const more = (node: ReactNode) => drawn(node);
+    expect(more(<ShowMore rest={45} pageSize={RECORD_PAGE_SIZE} onMore={nothing} />)).toBe(
       '<div class="sc-show-more"><button type="button" class="sc-button sc-button-secondary sc-button-sm">Show 20 more of 45</button></div>',
     );
-    expect(more(<ShowMore rest={7} onMore={() => undefined} />)).toContain("Show 7 more of 7");
-    expect(more(<ShowMore rest={0} onMore={() => undefined} />)).toBe("");
+    expect(more(<ShowMore rest={7} onMore={nothing} />)).toContain("Show 7 more of 7");
+    expect(more(<ShowMore rest={0} onMore={nothing} />)).toBe("");
     // Uncounted, only that there is more; and while a press is answered, the button waits.
-    expect(more(<ShowMore rest={undefined} onMore={() => undefined} />)).toContain(
-      ">Show more</button>",
-    );
-    expect(more(<ShowMore rest={45} busy onMore={() => undefined} />)).toContain('disabled=""');
+    expect(more(<ShowMore rest={undefined} onMore={nothing} />)).toContain(">Show more</button>");
+    expect(more(<ShowMore rest={45} busy onMore={nothing} />)).toContain('disabled=""');
     expect(
       more(
         <LanguageContext.Provider value={KOREAN}>
-          <ShowMore rest={45} pageSize={RECORD_PAGE_SIZE} onMore={() => undefined} />
-          <ShowMore rest={undefined} onMore={() => undefined} />
+          <ShowMore rest={45} pageSize={RECORD_PAGE_SIZE} onMore={nothing} />
+          <ShowMore rest={undefined} onMore={nothing} />
         </LanguageContext.Provider>,
       ),
     ).toContain(

@@ -1,9 +1,9 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ConsoleClient } from "../client.js";
 import { en } from "../i18n/en.js";
-import { KOREAN, LanguageContext } from "../i18n/index.js";
+import { KOREAN } from "../i18n/index.js";
 import type { RestPerson, RestPlugin, RestPluginDetail, RestProject } from "../schemas.js";
+import { count, drawnIn, nothing } from "../testing/drawing.js";
 import {
   boardMarkOf,
   boardToMake,
@@ -241,22 +241,19 @@ const client = {
   plugin: () => ({ events: () => Promise.resolve({ items: [], more: false }) }),
 } as unknown as ConsoleClient;
 
-const count = (html: string, piece: string): number => html.split(piece).length - 1;
-
 function render(detail: RestPluginDetail): string {
-  return renderToStaticMarkup(
-    <LanguageContext.Provider value={KOREAN}>
-      <PluginSettingsView
-        plugins={PLUGINS}
-        detail={detail}
-        projects={PROJECTS}
-        people={PEOPLE}
-        language="ko"
-        client={client}
-        onChanged={() => Promise.resolve()}
-        onPurged={() => undefined}
-      />
-    </LanguageContext.Provider>,
+  return drawnIn(
+    KOREAN,
+    <PluginSettingsView
+      plugins={PLUGINS}
+      detail={detail}
+      projects={PROJECTS}
+      people={PEOPLE}
+      language="ko"
+      client={client}
+      onChanged={() => Promise.resolve()}
+      onPurged={nothing}
+    />,
   );
 }
 
@@ -661,14 +658,13 @@ describe("a plugin's settings page", () => {
 
   it("marks in the list a plugin that runs with a problem, and leaves a failed one to its state", () => {
     const row = (plugin: Partial<RestPlugin>) =>
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>
-          <PluginSettingsList
-            plugins={[{ ...DETAIL, ...plugin } as RestPlugin]}
-            language="ko"
-            href={(one) => `/settings/plugins/${one.key}`}
-          />
-        </LanguageContext.Provider>,
+      drawnIn(
+        KOREAN,
+        <PluginSettingsList
+          plugins={[{ ...DETAIL, ...plugin } as RestPlugin]}
+          language="ko"
+          href={(one) => `/settings/plugins/${one.key}`}
+        />,
       );
     const badges = (html: string) => count(html, '<span class="sc-badge');
     const failing = row({ problems: ["the job match has failed since 2026-11-10T02:18:00Z"] });

@@ -1,12 +1,12 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { KOREAN, LanguageContext } from "../i18n/index.js";
+import { KOREAN } from "../i18n/index.js";
 import { GLYPHS, ICON_NAMES, type IconName } from "../icons/index.js";
+import { count, drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { Icon, IconPicker } from "./icon.js";
 
 describe("Icon", () => {
   it("draws a glyph of the pack as elements, in the colour of its text, hidden beside words", () => {
-    const html = renderToStaticMarkup(<Icon name="plus" />);
+    const html = drawn(<Icon name="plus" />);
     expect(html).toContain('class="sc-icon sc-icon-md"');
     expect(html).toContain('viewBox="0 0 20 20"');
     expect(html).toContain('stroke="currentColor"');
@@ -17,7 +17,7 @@ describe("Icon", () => {
   });
 
   it("is a picture with a name where it is given a label", () => {
-    const html = renderToStaticMarkup(<Icon name="lock" size="sm" label="Private" />);
+    const html = drawn(<Icon name="lock" size="sm" label="Private" />);
     expect(html).toContain('class="sc-icon sc-icon-sm"');
     expect(html).toContain('role="img"');
     expect(html).toContain('aria-label="Private"');
@@ -25,10 +25,9 @@ describe("Icon", () => {
   });
 
   it("draws a tinted part filled and never stroked, under the lines, and lines alone where a glyph has none (ADR-0149)", () => {
-    const count = (html: string, part: string): number => html.split(part).length - 1;
     const tinted = GLYPHS.calendar.filter((shape) => shape[2] === "tint").length;
     expect(tinted).toBeGreaterThan(0);
-    const html = renderToStaticMarkup(<Icon name="calendar" />);
+    const html = drawn(<Icon name="calendar" />);
     // By its class, which the stylesheet colours in the accent; and drawn on the element in
     // the text's colour, faint, for a page without the stylesheet, where the glyph's own
     // stroke would otherwise outline it.
@@ -43,28 +42,26 @@ describe("Icon", () => {
       false,
     );
     // A glyph with nothing to fill is its lines alone.
-    expect(renderToStaticMarkup(<Icon name="plus" />)).not.toContain("sc-icon-tint");
+    expect(drawn(<Icon name="plus" />)).not.toContain("sc-icon-tint");
     // And so for every glyph of the pack: as many tinted parts drawn as its data names.
     for (const name of ICON_NAMES) {
       const named = GLYPHS[name].filter((shape) => shape[2] === "tint").length;
-      expect(count(renderToStaticMarkup(<Icon name={name} />), "sc-icon-tint"), name).toBe(named);
+      expect(count(drawn(<Icon name={name} />), "sc-icon-tint"), name).toBe(named);
     }
   });
 
   it("draws an empty box of its size for a name the pack does not hold", () => {
-    const html = renderToStaticMarkup(<Icon name={"no-such-glyph" as IconName} />);
+    const html = drawn(<Icon name={"no-such-glyph" as IconName} />);
     expect(html).toContain('class="sc-icon sc-icon-md"');
     expect(html).not.toContain("<path");
     // A name every object has draws nothing either.
-    expect(renderToStaticMarkup(<Icon name={"constructor" as IconName} />)).not.toContain("<path");
+    expect(drawn(<Icon name={"constructor" as IconName} />)).not.toContain("<path");
   });
 });
 
 describe("IconPicker", () => {
   it("shows the choice in its field, closed until it is pressed", () => {
-    const html = renderToStaticMarkup(
-      <IconPicker value="calendar" label="Icon" onChange={() => undefined} />,
-    );
+    const html = drawn(<IconPicker value="calendar" label="Icon" onChange={nothing} />);
     expect(html).toContain('aria-haspopup="listbox"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-label="Icon: calendar"');
@@ -75,15 +72,9 @@ describe("IconPicker", () => {
   });
 
   it("says that none is chosen, in the reader's language", () => {
-    const english = renderToStaticMarkup(
-      <IconPicker value={null} label="Icon" onChange={() => undefined} />,
-    );
+    const english = drawn(<IconPicker value={null} label="Icon" onChange={nothing} />);
     expect(english).toContain('<span class="sc-icon-picker-value">No icon</span>');
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <IconPicker value={null} label="아이콘" onChange={() => undefined} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <IconPicker value={null} label="아이콘" onChange={nothing} />);
     expect(korean).toContain(KOREAN.messages.icons.none);
     expect(korean).not.toContain("No icon");
   });

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { count, drawn } from "../testing/drawing.js";
 import { BarList, Chart, FigureTable, Legend, ShareBar, Sparkline, Stat, Stats } from "./charts.js";
 
 // The charts (ADR-0123) as markup: what is drawn, by which measures, and what a reader who
@@ -9,12 +9,9 @@ import { BarList, Chart, FigureTable, Legend, ShareBar, Sparkline, Stat, Stats }
 
 const WEEKS = ["Jan 19", "Jan 26", "Feb 2", "Feb 9"];
 
-/** How many times a piece of markup stands in a page. */
-const count = (html: string, piece: string): number => html.split(piece).length - 1;
-
 describe("a figure", () => {
   it("is a number under its name, in a list a reader is told as names and values", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Stats label="The close in figures">
         <Stat label="Invoices sent" value="473" />
       </Stats>,
@@ -25,7 +22,7 @@ describe("a figure", () => {
   });
 
   it("says how it changed: the amount with its sign, against what, and in the tone the page gives", () => {
-    const good = renderToStaticMarkup(
+    const good = drawn(
       <Stat
         label="Paid on time"
         value="86%"
@@ -35,19 +32,17 @@ describe("a figure", () => {
     expect(good).toContain(
       '<dd class="sc-stat-change sc-stat-change-good"><span class="sc-stat-delta">+4 points</span> than last month</dd>',
     );
-    const bad = renderToStaticMarkup(
-      <Stat label="Disputed" value="27" change={{ words: "+9", tone: "bad" }} />,
-    );
+    const bad = drawn(<Stat label="Disputed" value="27" change={{ words: "+9", tone: "bad" }} />);
     expect(bad).toContain(
       '<dd class="sc-stat-change sc-stat-change-bad"><span class="sc-stat-delta">+9</span></dd>',
     );
     // Neither good nor bad where the page does not say: the sign alone says the direction.
-    const plain = renderToStaticMarkup(<Stat label="Open" value="6" change={{ words: "0" }} />);
+    const plain = drawn(<Stat label="Open" value="6" change={{ words: "0" }} />);
     expect(plain).toContain('<dd class="sc-stat-change"><span class="sc-stat-delta">0</span></dd>');
   });
 
   it("draws the run it came by as a sparkline, an ornament beside the figure's own words", () => {
-    const html = renderToStaticMarkup(<Stat label="Sent" value="83" trend={[42, 51, 83]} />);
+    const html = drawn(<Stat label="Sent" value="83" trend={[42, 51, 83]} />);
     expect(html).toContain('<dd class="sc-stat-trend"><svg class="sc-spark sc-series-1"');
     expect(html).toContain('aria-hidden="true"');
   });
@@ -55,9 +50,7 @@ describe("a figure", () => {
 
 describe("a sparkline", () => {
   it("is a line from amount to amount, the last amount a dot, every place a share of its box", () => {
-    const html = renderToStaticMarkup(
-      <Sparkline values={[1, 3, 2]} label="Up, then down a little" />,
-    );
+    const html = drawn(<Sparkline values={[1, 3, 2]} label="Up, then down a little" />);
     expect(html).toBe(
       '<svg class="sc-spark sc-series-1" role="img" aria-label="Up, then down a little" focusable="false">' +
         '<line class="sc-spark-line" x1="0%" y1="88%" x2="50%" y2="12%"></line>' +
@@ -67,11 +60,11 @@ describe("a sparkline", () => {
   });
 
   it("is a dot for one amount and nothing for none, in the colour of the series named", () => {
-    const one = renderToStaticMarkup(<Sparkline values={[4]} series={2} />);
+    const one = drawn(<Sparkline values={[4]} series={2} />);
     expect(one).toContain('class="sc-spark sc-series-3"');
     expect(count(one, "<line")).toBe(0);
     expect(one).toContain('<circle class="sc-spark-dot" cx="50%" cy="50%">');
-    const none = renderToStaticMarkup(<Sparkline values={[]} />);
+    const none = drawn(<Sparkline values={[]} />);
     expect(none).toBe(
       '<svg class="sc-spark sc-series-1" aria-hidden="true" focusable="false"></svg>',
     );
@@ -86,9 +79,7 @@ describe("a list of bars", () => {
   ];
 
   it("gives each row its name, its figure as text and a bar as long as its amount is of the largest", () => {
-    const html = renderToStaticMarkup(
-      <BarList label="Paid to each supplier" language="en" rows={rows} />,
-    );
+    const html = drawn(<BarList label="Paid to each supplier" language="en" rows={rows} />);
     expect(html).toContain('<ul class="sc-bars" aria-label="Paid to each supplier">');
     expect(html).toContain(
       '<li class="sc-bars-row"><span class="sc-bars-label">Northwind Freight</span><span class="sc-bars-value">48,200</span>' +
@@ -103,12 +94,12 @@ describe("a list of bars", () => {
   });
 
   it("is numbered for a reader where the order says something", () => {
-    const html = renderToStaticMarkup(<BarList label="Best" ranked language="en" rows={rows} />);
+    const html = drawn(<BarList label="Best" ranked language="en" rows={rows} />);
     expect(html).toContain('<ol class="sc-bars" aria-label="Best">');
   });
 
   it("leads where a name leads, says what stands after it, and writes a figure the page's way", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <BarList
         label="How far"
         whole={100}
@@ -133,7 +124,7 @@ describe("a list of bars", () => {
 
   it("keeps a name of any length whole, a small amount in sight, and a row with no amount", () => {
     const long = "Consolidated Paper and Packaging of the Lower Valley, Incorporated".repeat(4);
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <BarList
         label="Of very different size"
         language="en"
@@ -152,7 +143,7 @@ describe("a list of bars", () => {
   });
 
   it("takes for a name what the page shows for it, told apart by what the page names the row", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <BarList
         label="By project"
         rows={[
@@ -169,7 +160,7 @@ describe("a list of bars", () => {
   });
 
   it("is an empty list for no rows", () => {
-    expect(renderToStaticMarkup(<BarList label="None" rows={[]} />)).toBe(
+    expect(drawn(<BarList label="None" rows={[]} />)).toBe(
       '<ul class="sc-bars" aria-label="None"></ul>',
     );
   });
@@ -177,7 +168,7 @@ describe("a list of bars", () => {
 
 describe("a share", () => {
   it("is one bar with its parts one after the other, a gap between them, and each part's figures as text", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <ShareBar
         label="How the invoices stand"
         language="en"
@@ -210,7 +201,7 @@ describe("a share", () => {
   });
 
   it("draws nothing for a whole of nothing, and still names its parts", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <ShareBar label="Nothing yet" language="en" parts={[{ name: "Paid", value: 0 }]} />,
     );
     expect(count(html, "<rect")).toBe(0);
@@ -218,7 +209,7 @@ describe("a share", () => {
   });
 
   it("never says a part that is something is none, nor one that is not all is all", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <ShareBar
         label="A part far smaller"
         language="en"
@@ -237,7 +228,7 @@ describe("a share", () => {
   });
 
   it("wears the neutral past the sixth part", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <ShareBar
         label="Seven"
         language="en"
@@ -252,7 +243,7 @@ describe("a share", () => {
 
 describe("a legend", () => {
   it("is each series' colour as a key beside its name, the name in the colour of text", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Legend label="The series" items={[{ name: "Sent" }, { name: "Paid", series: 4 }]} />,
     );
     expect(html).toBe(
@@ -263,14 +254,14 @@ describe("a legend", () => {
   });
 
   it("keys a line by a stroke", () => {
-    const html = renderToStaticMarkup(<Legend mark="line" items={[{ name: "Sent" }]} />);
+    const html = drawn(<Legend mark="line" items={[{ name: "Sent" }]} />);
     expect(html).toContain('class="sc-legend-key sc-legend-key-line sc-series-1"');
   });
 });
 
 describe("a table of figures", () => {
   it("is rows by columns, numbers as the language writes them, with what they come to at the foot", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <FigureTable
         caption="Invoices by week"
         language="en"
@@ -296,7 +287,7 @@ describe("a table of figures", () => {
   });
 
   it("takes for a row's name what the page shows for it", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <FigureTable
         caption="By day"
         columns={["Day", "A"]}
@@ -312,7 +303,7 @@ describe("a table of figures", () => {
   });
 
   it("shows its caption where the page asks, and has as many cells as columns whatever a row holds", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <FigureTable
         caption="Shown"
         captionShown
@@ -325,7 +316,7 @@ describe("a table of figures", () => {
   });
 
   it("keeps its columns' heads in place and says them alone where the page shows them elsewhere", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <FigureTable
         caption="The second day"
         columnsShown={false}
@@ -337,15 +328,15 @@ describe("a table of figures", () => {
     expect(html).toContain(
       '<thead class="sc-figures-head-unshown"><tr><th scope="col"><span class="sc-visually-hidden">Began</span></th><th scope="col"><span class="sc-visually-hidden">Took</span></th></tr></thead>',
     );
-    expect(
-      renderToStaticMarkup(<FigureTable caption="Shown" columns={["Began"]} rows={[]} />),
-    ).toContain('<thead><tr><th scope="col">Began</th></tr></thead>');
+    expect(drawn(<FigureTable caption="Shown" columns={["Began"]} rows={[]} />)).toContain(
+      '<thead><tr><th scope="col">Began</th></tr></thead>',
+    );
   });
 });
 
 describe("a chart over time", () => {
   it("draws a column a point, from zero to its amount, with the scale beside it and the points' names under it", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="Invoices sent by week"
         language="en"
@@ -381,7 +372,7 @@ describe("a chart over time", () => {
   });
 
   it("stacks its columns where the page asks: a column a point, the first series at its foot", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="Turns by day"
         language="en"
@@ -417,7 +408,7 @@ describe("a chart over time", () => {
   });
 
   it("says its figures to a reader who cannot see it, as a table, and hides the drawing from them", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="Invoices sent and paid by week"
         language="en"
@@ -459,7 +450,7 @@ describe("a chart over time", () => {
   });
 
   it("names a point alone in its tooltip where no series has an amount there, and one series by its amount alone", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="Invoices sent by week"
         language="en"
@@ -476,7 +467,7 @@ describe("a chart over time", () => {
   });
 
   it("draws a line from point to point, a dot where it ends, and leaves a gap where a point has no amount", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="Hours by week"
         kind="line"
@@ -521,7 +512,7 @@ describe("a chart over time", () => {
   });
 
   it("is a column for one point, and a dot for a line of one point", () => {
-    const column = renderToStaticMarkup(
+    const column = drawn(
       <Chart
         title="One"
         language="en"
@@ -531,7 +522,7 @@ describe("a chart over time", () => {
     );
     expect(count(column, "sc-chart-bar")).toBe(1);
     expect(column).toContain('<span class="sc-chart-label">Mar 9</span>');
-    const line = renderToStaticMarkup(
+    const line = drawn(
       <Chart
         title="One"
         kind="line"
@@ -545,7 +536,7 @@ describe("a chart over time", () => {
   });
 
   it("says the words the page gives where no point has an amount, and draws nothing", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="Invoices sent by week"
         points={WEEKS}
@@ -556,13 +547,13 @@ describe("a chart over time", () => {
     expect(html).toBe(
       '<figure class="sc-chart"><figcaption class="sc-visually-hidden">Invoices sent by week</figcaption><p class="sc-muted">No figures are recorded yet.</p></figure>',
     );
-    expect(renderToStaticMarkup(<Chart title="None" points={[]} series={[]} />)).toBe(
+    expect(drawn(<Chart title="None" points={[]} series={[]} />)).toBe(
       '<figure class="sc-chart"><figcaption class="sc-visually-hidden">None</figcaption></figure>',
     );
   });
 
   it("holds amounts of very different size and amounts below zero by one scale", () => {
-    const sizes = renderToStaticMarkup(
+    const sizes = drawn(
       <Chart
         title="Sizes"
         language="en"
@@ -579,7 +570,7 @@ describe("a chart over time", () => {
     expect(sizes).toContain("<td>1,204,500</td>");
     // The small amount is drawn at the least a mark is drawn at, and never as nothing.
     expect(sizes).toContain('<svg y="99%" width="100%" height="1%" aria-hidden="true">');
-    const below = renderToStaticMarkup(
+    const below = drawn(
       <Chart
         title="Net"
         language="en"
@@ -596,7 +587,7 @@ describe("a chart over time", () => {
 
   it("writes as many of the points' names as fit, fewer in a narrow box, the last always", () => {
     const days = Array.from({ length: 30 }, (_, index) => `Day ${index + 1}`);
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="By day"
         language="en"
@@ -617,7 +608,7 @@ describe("a chart over time", () => {
   });
 
   it("leaves its figures to the page that shows them beside it, and says only what it is", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="Clicks by week"
         figures="beside"
@@ -633,7 +624,7 @@ describe("a chart over time", () => {
   });
 
   it("is shorter where the page asks, writes amounts the page's way, and takes two points of one name", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Chart
         title="Short"
         size="short"
@@ -659,7 +650,7 @@ describe("a chart over time", () => {
 describe("what the charts are given", () => {
   it("is shown as text, whatever it says", () => {
     const hostile = '<img src=x onerror="alert(1)">';
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <>
         <Chart
           title={hostile}
@@ -686,7 +677,7 @@ describe("what the charts are given", () => {
   });
 
   it("is placed by attributes alone: no chart sets a style on an element", async () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <>
         <Chart title="t" points={WEEKS} series={[{ name: "a", values: [1, 2, 3, 4] }]} />
         <Chart

@@ -1,10 +1,10 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { RestRunBrief, RestTask } from "../api.js";
 import { type DeskRun, figuresOf } from "../desk.js";
 import { DESK_PAGE_KEY, deskHref, deskPage, deskViewOf } from "../desk-page.js";
-import { KOREAN, LanguageContext } from "../i18n/index.js";
+import { KOREAN } from "../i18n/index.js";
 import { matchRoute } from "../router.js";
+import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { aDecision, aProjectRef, aRunBrief, aTask, idOf } from "../testing/fixtures.js";
 import {
   DeskArchive,
@@ -45,7 +45,7 @@ const TODAY = "2026-10-14";
 
 describe("a desk's views", () => {
   it("are tabs with an address each, the current one marked", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskViews view="figures" viewHref={(view) => deskHref("/pages/desk", view)} />,
     );
     expect(html).toContain('class="sc-subtabs sc-desk-views"');
@@ -64,10 +64,9 @@ describe("a desk's views", () => {
     expect(html).toContain(
       '<a class="sc-tab sc-tab-current" href="/pages/desk?view=figures" aria-current="page">Board figures</a>',
     );
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <DeskViews view="records" viewHref={(view) => deskHref("/pages/desk", view)} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <DeskViews view="records" viewHref={(view) => deskHref("/pages/desk", view)} />,
     );
     expect([...korean.matchAll(/>([^<]+)<\/a>/g)].map((match) => match[1])).toEqual([
       "기록",
@@ -118,7 +117,7 @@ describe("a desk's views", () => {
 describe("what stands now", () => {
   it("lists the decisions that wait, the open runs and the open tasks by state, in that order", () => {
     const working = task({ state: "in_progress", number: 3, title: "At work", openRuns: 1 });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskStanding
         tasks={[
           { project: web, task: working },
@@ -161,7 +160,7 @@ describe("what stands now", () => {
   });
 
   it("says so where no decision waits and no run is open", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskStanding
         tasks={[{ project: web, task: task({ state: "idea" }) }]}
         decisions={[]}
@@ -202,7 +201,7 @@ describe("the figures", () => {
   });
 
   it("lead with the figures that matter, then by week as one chart, then by project and by category as bars", () => {
-    const html = renderToStaticMarkup(<DeskFiguresView figures={figures} />);
+    const html = drawn(<DeskFiguresView figures={figures} />);
     for (const section of ["The last 2 weeks", "Done by week", "By project", "By category"]) {
       expect(html).toContain(`aria-label="${section}"`);
     }
@@ -247,14 +246,12 @@ describe("the figures", () => {
   });
 
   it("say what they were counted from where a project had more", () => {
-    const html = renderToStaticMarkup(
-      <DeskFiguresView figures={figures} partial={{ tasks: 100, runs: 30 }} />,
-    );
+    const html = drawn(<DeskFiguresView figures={figures} partial={{ tasks: 100, runs: 30 }} />);
     expect(html).toContain("Counted from the latest 100 tasks and 30 runs of each project.");
   });
 
   it("say what would be counted where nothing was closed in the weeks, and draw no axis", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskFiguresView
         figures={figuresOf({ today: TODAY, tasks: [], runs: [] })}
         partial={{ tasks: 100, runs: 30 }}
@@ -272,7 +269,7 @@ describe("the figures", () => {
   });
 
   it("say so in a pane with nothing in it, and draw no column of nothing where a run ended and no task was done", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskFiguresView
         figures={figuresOf({
           today: TODAY,
@@ -299,11 +296,7 @@ describe("the figures", () => {
   });
 
   it("speak Korean from the pack", () => {
-    const html = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <DeskFiguresView figures={figures} />
-      </LanguageContext.Provider>,
-    );
+    const html = drawnIn(KOREAN, <DeskFiguresView figures={figures} />);
     expect(html).toContain("주별 완료");
     expect(html).toContain("지난 2주");
     expect(html).toContain('<dt class="sc-stat-label">완료한 작업</dt>');
@@ -341,7 +334,7 @@ describe("the archive", () => {
   };
 
   it("lists the closed tasks and the ended runs, with the words they are found by", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskArchive
         tasks={[
           { project: docs, task: away },
@@ -349,9 +342,9 @@ describe("the archive", () => {
         ]}
         runs={[ended]}
         query="closed"
-        onSearch={() => undefined}
+        onSearch={nothing}
         more
-        onMore={() => undefined}
+        onMore={nothing}
         taskHref={hrefs.taskHref}
       />,
     );
@@ -365,17 +358,17 @@ describe("the archive", () => {
   });
 
   it("says so where nothing is closed yet, and where the words find nothing", () => {
-    const empty = renderToStaticMarkup(
-      <DeskArchive tasks={[]} runs={[]} onSearch={() => undefined} taskHref={hrefs.taskHref} />,
+    const empty = drawn(
+      <DeskArchive tasks={[]} runs={[]} onSearch={nothing} taskHref={hrefs.taskHref} />,
     );
     expect(empty).toContain("Nothing is closed yet");
     expect(empty).not.toContain("Read older ones");
-    const none = renderToStaticMarkup(
+    const none = drawn(
       <DeskArchive
         tasks={[]}
         runs={[]}
         query="nothing"
-        onSearch={() => undefined}
+        onSearch={nothing}
         taskHref={hrefs.taskHref}
       />,
     );
@@ -394,7 +387,7 @@ describe("a desk of one's own, on the Agents page", () => {
     /<div class="sc-copyable"><pre class="sc-code">([^<]*)<\/pre>/.exec(html)?.[1];
 
   it("is a title, one line and the block to tell an agent, and nothing after it", () => {
-    const html = renderToStaticMarkup(<DeskWords origin="https://console.acme.example" />);
+    const html = drawn(<DeskWords origin="https://console.acme.example" />);
     expect(html).toContain(
       '<section class="sc-panel sc-desk-command" aria-label="A desk of your own"><h2 class="sc-section-title">A desk of your own</h2><p>A place of your own to work with your agent, kept at your git account. Tell your agent, in its own chat:</p><div class="sc-copyable">',
     );
@@ -418,11 +411,7 @@ describe("a desk of one's own, on the Agents page", () => {
   });
 
   it("says the same in Korean, from the pack", () => {
-    const html = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <DeskWords origin="https://console.acme.example" />
-      </LanguageContext.Provider>,
-    );
+    const html = drawnIn(KOREAN, <DeskWords origin="https://console.acme.example" />);
     expect(html).toContain('aria-label="내 데스크"');
     expect(html).toContain(
       "<p>내 깃 계정에 두는, 에이전트와 일하는 나만의 공간입니다. 에이전트의 대화창에서 이렇게 말하세요:</p>",

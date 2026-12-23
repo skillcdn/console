@@ -1,8 +1,8 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { bestItems, itemResults, resultsOf } from "../desk-records.js";
-import { ENGLISH, KOREAN, LanguageContext } from "../i18n/index.js";
+import { ENGLISH, KOREAN } from "../i18n/index.js";
 import type { RecordsCollection, RecordsItem, RecordsMetricRow, RecordsUse } from "../records.js";
+import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   DeskCollectionResults,
   DeskCollections,
@@ -83,7 +83,7 @@ const taskHref = (project: string, number: number) => `/projects/${project}/task
 
 describe("where no records are, and where a file is wrong", () => {
   it("says what a record is and where the first comes from", () => {
-    const html = renderToStaticMarkup(<DeskNoRecords />);
+    const html = drawn(<DeskNoRecords />);
     expect(html).toContain("No records here yet");
     expect(html).toContain("records/ in your desk");
     // Nothing of the board is asked of a record, and nothing forbidden.
@@ -91,7 +91,7 @@ describe("where no records are, and where a file is wrong", () => {
   });
 
   it("names each file that is wrong with why, in a line, and how to learn the rest", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskRecordProblems
         problems={[
           { file: "index.json", kind: "not_json" },
@@ -111,21 +111,17 @@ describe("where no records are, and where a file is wrong", () => {
     expect(html).toContain("<p>records/ads/uses.json could not be read.</p>");
     expect(html).toContain("<p>records/ads/metrics.json is larger than the pages read.</p>");
     expect(html).toContain("console desk check");
-    expect(renderToStaticMarkup(<DeskRecordProblems problems={[]} />)).toBe("");
+    expect(drawn(<DeskRecordProblems problems={[]} />)).toBe("");
   });
 
   it("says a read of the records that failed, which is no desk without records, with the way to read again", () => {
-    const html = renderToStaticMarkup(<DeskRecordsUnread onAgain={() => undefined} />);
+    const html = drawn(<DeskRecordsUnread onAgain={nothing} />);
     expect(html).toContain('class="sc-callout sc-callout-danger" role="alert"');
     expect(html).toContain("The records could not be read.");
     expect(html).toContain(">Try again</button>");
     expect(html).not.toContain("No records here yet");
     expect(html).not.toContain("sc-spinner");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <DeskRecordsUnread onAgain={() => undefined} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <DeskRecordsUnread onAgain={nothing} />);
     expect(korean).toContain("기록을 불러오지 못했습니다.");
     expect(korean).toContain(">다시 시도</button>");
   });
@@ -133,7 +129,7 @@ describe("where no records are, and where a file is wrong", () => {
 
 describe("the collections of a desk", () => {
   it("are a row each: the items by status, how many there are, and when the last was made", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskCollections
         collections={[
           {
@@ -169,19 +165,19 @@ describe("the collections of a desk", () => {
     expect(html).toContain("3 items");
     expect(html).toContain("1 item<");
     expect(html).toContain('dateTime="2026-11-09"');
-    expect(
-      renderToStaticMarkup(<DeskCollections collections={[]} collectionHref={() => "/"} />),
-    ).toContain("The records name no collection yet.");
+    expect(drawn(<DeskCollections collections={[]} collectionHref={() => "/"} />)).toContain(
+      "The records name no collection yet.",
+    );
   });
 
   it("say that they could not be read where the index could not, and never that there is none", () => {
-    const unread = renderToStaticMarkup(
+    const unread = drawn(
       <DeskCollections collections={[]} indexed={false} collectionHref={() => "/"} />,
     );
     expect(unread).toContain("Which collections the records hold could not be read.");
     expect(unread).not.toContain("no collection yet");
     // A collection whose items could not be read is a row still, with no number it does not know.
-    const row = renderToStaticMarkup(
+    const row = drawn(
       <DeskCollections
         collections={[
           {
@@ -200,49 +196,45 @@ describe("the collections of a desk", () => {
     expect(row).toContain('href="/pages/desk?collection=documents"');
     expect(row).toContain("Its items could not be read.");
     expect(row).not.toContain("0 items");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <DeskCollections collections={[]} indexed={false} collectionHref={() => "/"} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <DeskCollections collections={[]} indexed={false} collectionHref={() => "/"} />,
     );
     expect(korean).toContain("기록에 어떤 컬렉션이 있는지 불러오지 못했습니다.");
     expect(korean).not.toContain("아직");
   });
 
   it("are read again at a press where the index could not be read, as other reads that failed are", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskCollections
         collections={[]}
         indexed={false}
         collectionHref={() => "/"}
-        onAgain={() => undefined}
+        onAgain={nothing}
       />,
     );
     expect(html).toContain('class="sc-callout sc-callout-danger" role="alert"');
     expect(html).toContain("Which collections the records hold could not be read.");
     expect(html).toContain(">Try again</button>");
     expect(html).not.toContain("sc-spinner");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <DeskCollections
-          collections={[]}
-          indexed={false}
-          collectionHref={() => "/"}
-          onAgain={() => undefined}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <DeskCollections
+        collections={[]}
+        indexed={false}
+        collectionHref={() => "/"}
+        onAgain={nothing}
+      />,
     );
     expect(korean).toContain(">다시 시도</button>");
     // An index that was read and names no collection is nothing to read again.
     expect(
-      renderToStaticMarkup(
-        <DeskCollections collections={[]} collectionHref={() => "/"} onAgain={() => undefined} />,
-      ),
+      drawn(<DeskCollections collections={[]} collectionHref={() => "/"} onAgain={nothing} />),
     ).not.toContain("Try again");
   });
 
   it("say the way down to where the view is", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskRecordCrumbs
         steps={[
           { label: "Records", href: "/pages/desk" },
@@ -259,12 +251,12 @@ describe("the collections of a desk", () => {
 
 describe("one collection", () => {
   it("shows its items as cards where any has a preview, each with its status, its day and its fields", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskCollectionView
         collectionKey="ad-creatives"
         collection={ads}
         items={[hook2, hook1]}
-        onStatus={() => undefined}
+        onStatus={nothing}
         itemHref={itemHref}
       />,
     );
@@ -293,25 +285,25 @@ describe("one collection", () => {
   });
 
   it("narrows its items to a status, and says so where none has it", () => {
-    const used = renderToStaticMarkup(
+    const used = drawn(
       <DeskCollectionView
         collectionKey="ad-creatives"
         collection={ads}
         items={[hook2, hook1]}
         status="used"
-        onStatus={() => undefined}
+        onStatus={nothing}
         itemHref={itemHref}
       />,
     );
     expect(used).toContain("1 of 2");
     expect(used).not.toContain("The second hook");
-    const none = renderToStaticMarkup(
+    const none = drawn(
       <DeskCollectionView
         collectionKey="ad-creatives"
         collection={{ ...ads, statuses: [...(ads.statuses ?? []), { key: "kept", label: "Kept" }] }}
         items={[hook2]}
         status="kept"
-        onStatus={() => undefined}
+        onStatus={nothing}
         itemHref={itemHref}
       />,
     );
@@ -319,7 +311,7 @@ describe("one collection", () => {
   });
 
   it("shows its items as rows where none has a preview, and takes no preview that is no file of it", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskCollectionView
         collectionKey="documents"
         collection={{ title: "Documents" }}
@@ -332,7 +324,7 @@ describe("one collection", () => {
             preview: "https://x.example/a.png",
           },
         ]}
-        onStatus={() => undefined}
+        onStatus={nothing}
         itemHref={(id) => `/pages/desk?collection=documents&item=${id}`}
       />,
     );
@@ -342,24 +334,24 @@ describe("one collection", () => {
     // A collection that names no status has nothing to narrow by.
     expect(html).not.toContain("<select");
     expect(
-      renderToStaticMarkup(
+      drawn(
         <DeskCollectionView
           collectionKey="documents"
           collection={{ title: "Documents" }}
           items={[]}
-          onStatus={() => undefined}
+          onStatus={nothing}
           itemHref={itemHref}
         />,
       ),
     ).toContain("Nothing is recorded here yet.");
     // Items that could not be read are not none recorded: said as that, in the list's place.
-    const unread = renderToStaticMarkup(
+    const unread = drawn(
       <DeskCollectionView
         collectionKey="ad-creatives"
         collection={ads}
         items={[]}
         itemsRead={false}
-        onStatus={() => undefined}
+        onStatus={nothing}
         itemHref={itemHref}
       />,
     );
@@ -373,7 +365,7 @@ describe("one collection", () => {
 
 describe("one item", () => {
   const view = (files: readonly DeskFile[], item: RecordsItem = hook1) =>
-    renderToStaticMarkup(
+    drawn(
       <DeskItemView
         collectionKey="ad-creatives"
         collection={ads}
@@ -406,7 +398,7 @@ describe("one item", () => {
   });
 
   it("says nothing of a task where it names none, and of uses and figures what there is", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskItemView
         collectionKey="documents"
         collection={{ title: "Documents" }}
@@ -523,23 +515,23 @@ describe("a collection's results", () => {
   const best = bestItems({ collection: ads, items, rows, by: "clicks" });
 
   const shown = (by?: string, collection: RecordsCollection = ads) =>
-    renderToStaticMarkup(
+    drawn(
       <DeskCollectionResults
         collection={collection}
         results={resultsOf({ collection, rows, today: "2026-11-11", weeks: 2 })}
         best={bestItems({ collection, items, rows, by })}
-        onBy={() => undefined}
+        onBy={nothing}
         itemHref={itemHref}
       />,
     );
 
   it("lead with each metric in all as a figure, then the metric picked: by week as one chart, and what did best as bars", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskCollectionResults
         collection={ads}
         results={results}
         best={best}
-        onBy={() => undefined}
+        onBy={nothing}
         itemHref={itemHref}
       />,
     );
@@ -603,7 +595,7 @@ describe("a collection's results", () => {
   });
 
   it("show the run a metric came by where it has figures in two weeks or more", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskCollectionResults
         collection={ads}
         results={resultsOf({
@@ -613,7 +605,7 @@ describe("a collection's results", () => {
           weeks: 2,
         })}
         best={best}
-        onBy={() => undefined}
+        onBy={nothing}
         itemHref={itemHref}
       />,
     );
@@ -638,12 +630,12 @@ describe("a collection's results", () => {
   });
 
   it("say what would fill them where a collection keeps figures and has none yet, and draw no axis", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskCollectionResults
         collection={ads}
         results={resultsOf({ collection: ads, rows: [], today: "2026-11-11" })}
         best={bestItems({ collection: ads, items, rows: [], by: undefined })}
-        onBy={() => undefined}
+        onBy={nothing}
         itemHref={itemHref}
       />,
     );
@@ -655,12 +647,12 @@ describe("a collection's results", () => {
   });
 
   it("say so of a collection that keeps no figures", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DeskCollectionResults
         collection={{ title: "Documents" }}
         results={resultsOf({ collection: documents, rows: [], today: "2026-11-11" })}
         best={bestItems({ collection: documents, items: [], rows: [], by: undefined })}
-        onBy={() => undefined}
+        onBy={nothing}
         itemHref={itemHref}
       />,
     );
@@ -681,16 +673,15 @@ describe("a collection's results", () => {
   });
 
   it("speaks Korean from the pack, with a name of its own beside the board's figures", () => {
-    const html = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <DeskCollectionResults
-          collection={ads}
-          results={results}
-          best={best}
-          onBy={() => undefined}
-          itemHref={itemHref}
-        />
-      </LanguageContext.Provider>,
+    const html = drawnIn(
+      KOREAN,
+      <DeskCollectionResults
+        collection={ads}
+        results={results}
+        best={best}
+        onBy={nothing}
+        itemHref={itemHref}
+      />,
     );
     expect(html).toContain('aria-label="전체"');
     expect(html).toContain('aria-label="가장 잘된 것"');

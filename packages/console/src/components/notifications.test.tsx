@@ -1,8 +1,8 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { RestEvent, RestNotification, RestNotificationSettings } from "../api.js";
-import { KOREAN, LanguageContext } from "../i18n/index.js";
+import { KOREAN } from "../i18n/index.js";
 import { matchRoute, PATHS } from "../router.js";
+import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { anEvent, aProjectRef } from "../testing/fixtures.js";
 import {
   NotificationSettings,
@@ -54,18 +54,18 @@ const SINCE = "2026-11-24T03:00:00.000Z";
 
 describe("the bell a member's notifications open under", () => {
   const menu = (over: Partial<NotificationsMenuProps> = {}) =>
-    renderToStaticMarkup(
+    drawn(
       <NotificationsMenu
         unread={0}
         notifications={[]}
-        href={() => undefined}
+        href={nothing}
         settingsHref={PATHS.notificationSettings}
-        onOpen={() => undefined}
-        onNavigate={() => undefined}
+        onOpen={nothing}
+        onNavigate={nothing}
         {...over}
       />,
     );
-  const drawn = (items: readonly RestNotification[], href?: string) =>
+  const listed = (items: readonly RestNotification[], href?: string) =>
     menu({ notifications: items, since: SINCE, href: () => href });
 
   it("is marked while something is not read, and says so to whoever does not see it", () => {
@@ -87,7 +87,7 @@ describe("the bell a member's notifications open under", () => {
   });
 
   it("says each as the feed says the event, with who did it, and why, where and when under it", () => {
-    const seen = drawn([notification()], "/projects/ops/tasks/12");
+    const seen = listed([notification()], "/projects/ops/tasks/12");
     expect(seen).toContain('<ul class="sc-menu-rows" aria-label="Notifications">');
     expect(seen).toContain('<a class="sc-menu-row sc-menu-row-new" href="/projects/ops/tasks/12">');
     expect(seen).toContain('<span class="sc-menu-row-who">Alice Example</span>');
@@ -101,13 +101,13 @@ describe("the bell a member's notifications open under", () => {
 
   it("marks what was new when the list opened, by when it was read, and nothing read before", () => {
     // Not read yet: it arrived as the list was being read.
-    expect(drawn([notification()])).toContain('aria-label="New"');
+    expect(listed([notification()])).toContain('aria-label="New"');
     // Read at the moment the list opened: new until then.
-    const opened = drawn([notification({ readAt: SINCE })]);
+    const opened = listed([notification({ readAt: SINCE })]);
     expect(opened).toContain("sc-menu-row-new");
     expect(opened).toContain('aria-label="New"');
     // Read before: seen at an opening before this one.
-    const before = drawn([notification({ readAt: "2026-11-24T02:59:59.999Z" })]);
+    const before = listed([notification({ readAt: "2026-11-24T02:59:59.999Z" })]);
     expect(before).not.toContain("sc-menu-row-new");
     expect(before).not.toContain('aria-label="New"');
     // With no moment of opening, only what is not read is new.
@@ -117,43 +117,43 @@ describe("the bell a member's notifications open under", () => {
   });
 
   it("says a task the member turned on as one, a kind it has no word for as it came, and an agent's doing as its own", () => {
-    expect(drawn([notification({ followed: true })])).toContain(
+    expect(listed([notification({ followed: true })])).toContain(
       "A task you turned on · Operations",
     );
-    expect(drawn([notification({ kind: "mentioned", project: null })])).toContain(
+    expect(listed([notification({ kind: "mentioned", project: null })])).toContain(
       '<span class="sc-menu-row-why">mentioned</span>',
     );
     // What every object has is no word of the pack.
-    expect(drawn([notification({ kind: "constructor", project: null })])).toContain(
+    expect(listed([notification({ kind: "constructor", project: null })])).toContain(
       '<span class="sc-menu-row-why">constructor</span>',
     );
-    const through = drawn([notification({ event: event({ agent: "Claude Code on a laptop" }) })]);
+    const through = listed([notification({ event: event({ agent: "Claude Code on a laptop" }) })]);
     expect(through).toContain("sc-feed-agent");
     // Where it leads nowhere the reader may go, it is a row and no link.
-    expect(drawn([notification()])).toContain('<span class="sc-menu-row sc-menu-row-new">');
+    expect(listed([notification()])).toContain('<span class="sc-menu-row sc-menu-row-new">');
     // The console's own doing has nobody's picture, and is said as the console's.
-    const own = drawn([notification({ event: event({ actor: null, kind: "task.archived" }) })]);
+    const own = listed([notification({ event: event({ actor: null, kind: "task.archived" }) })]);
     expect(own).toContain("sc-menu-row-glyph");
     expect(own).toContain('<span class="sc-menu-row-who">The console</span>');
   });
 
   it("cuts a long title, comment or question short in the row, keeps it whole in the row's title, and never reads a text as markup", () => {
     const long = "x".repeat(300);
-    const seen = drawn([
+    const seen = listed([
       notification({ event: event({ data: { number: 1, title: "t".repeat(90), excerpt: long } }) }),
     ]);
     expect(seen).toContain(`#1 ${"t".repeat(44)}…`);
     expect(seen).toContain(`${"x".repeat(72)}…`);
     // Whole where the pointer rests: the row's title.
     expect(seen).toContain(`title="commented on #1 ${"t".repeat(90)}: ${long}"`);
-    const asked = drawn([
+    const asked = listed([
       notification({
         kind: "decision",
         event: event({ kind: "decision.raised", data: { question: "q".repeat(200) } }),
       }),
     ]);
     expect(asked).toContain(`${"q".repeat(72)}…`);
-    const hostile = drawn([
+    const hostile = listed([
       notification({
         event: event({ data: { number: 1, title: "<b>bold</b>", excerpt: "<script>x</script>" } }),
       }),
@@ -170,12 +170,12 @@ describe("the bell a member's notifications open under", () => {
     expect(menu({ problem: "The notifications could not be loaded." })).toContain(
       '<p class="sc-menu-note" role="alert">The notifications could not be loaded.</p>',
     );
-    const more = menu({ notifications: [notification()], more: true, onMore: () => undefined });
+    const more = menu({ notifications: [notification()], more: true, onMore: nothing });
     expect(more).toContain('<button type="button" class="sc-menu-link">Show more</button>');
     expect(menu({ notifications: [notification()] })).not.toContain("Show more");
     // As the console counts them (ADR-0275): how many are left, and how many a press reads.
     expect(
-      menu({ notifications: [notification()], more: true, rest: 31, onMore: () => undefined }),
+      menu({ notifications: [notification()], more: true, rest: 31, onMore: nothing }),
     ).toContain('<button type="button" class="sc-menu-link">Show 20 more of 31</button>');
     // Counted up to the console's limit: at least so many.
     expect(
@@ -184,23 +184,22 @@ describe("the bell a member's notifications open under", () => {
         more: true,
         rest: 480,
         restAtLeast: true,
-        onMore: () => undefined,
+        onMore: nothing,
       }),
     ).toContain('<button type="button" class="sc-menu-link">Show 20 more of 480+</button>');
   });
 
   it("reads in Korean", () => {
-    const seen = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <NotificationsMenu
-          unread={2}
-          notifications={[notification()]}
-          href={() => undefined}
-          settingsHref={PATHS.notificationSettings}
-          onOpen={() => undefined}
-          onNavigate={() => undefined}
-        />
-      </LanguageContext.Provider>,
+    const seen = drawnIn(
+      KOREAN,
+      <NotificationsMenu
+        unread={2}
+        notifications={[notification()]}
+        href={nothing}
+        settingsHref={PATHS.notificationSettings}
+        onOpen={nothing}
+        onNavigate={nothing}
+      />,
     );
     expect(seen).toContain('aria-label="알림, 새 알림 2개"');
     expect(seen).toContain(">알림 설정</a>");
@@ -228,20 +227,20 @@ describe("what a member chose to be told of", () => {
     { key: "ops", name: "Operations" },
     { key: "lab", name: "Lab" },
   ];
-  const drawn = (value: RestNotificationSettings, agent = false) =>
-    renderToStaticMarkup(
+  const chosen = (value: RestNotificationSettings, agent = false) =>
+    drawn(
       <NotificationSettings
         settings={value}
         projects={projects}
         agent={agent}
-        onChange={() => undefined}
+        onChange={nothing}
       />,
     );
   const chip = (label: string, checked: boolean) =>
     `<label class="sc-toggle-chip"><input type="checkbox"${checked ? ' checked=""' : ""}/>${label}</label>`;
 
   it("offers each kind as a choice that is lit while on, by what it is of", () => {
-    const seen = drawn(settings({ kinds: { ...settings().kinds, commented: true } }));
+    const seen = chosen(settings({ kinds: { ...settings().kinds, commented: true } }));
     expect(seen).toContain(chip("Comment", true));
     expect(seen).toContain(chip("Given to you", false));
     expect(seen).toContain(chip("Your agent account", true));
@@ -251,16 +250,16 @@ describe("what a member chose to be told of", () => {
 
   it("offers the review of a task among the tasks' kinds, where the console has the kind (ADR-0215)", () => {
     const withReview = { ...settings().kinds, ready: false, review: true };
-    const seen = drawn(settings({ kinds: withReview, defaults: withReview }));
+    const seen = chosen(settings({ kinds: withReview, defaults: withReview }));
     expect(seen).toContain(chip("Review", true));
     expect(seen.indexOf("Ready to begin")).toBeLessThan(seen.indexOf("Review<"));
     expect(seen.indexOf("Review<")).toBeLessThan(seen.indexOf("Comment<"));
     // The console's answer names the kinds: one it leaves out is not offered.
-    expect(drawn(settings())).not.toContain("Review<");
+    expect(chosen(settings())).not.toContain("Review<");
   });
 
   it("has a row for each group of kinds, the projects and one's own agents, and none for a plugin", () => {
-    const seen = drawn(settings({ kinds: { ...settings().kinds, commented: true } }));
+    const seen = chosen(settings({ kinds: { ...settings().kinds, commented: true } }));
     expect(seen.match(/class="sc-settings-row"/g)).toHaveLength(5);
     // What a plugin sends on of this is the plugin's own setting: nothing here names one.
     expect(seen).not.toMatch(/plugin|messenger/i);
@@ -268,26 +267,26 @@ describe("what a member chose to be told of", () => {
 
   it("draws the workspace's group where the console answers its kind, and no empty row where not (ADR-0243)", () => {
     const withWorkspace = { ...settings().kinds, workspace: true };
-    const seen = drawn(settings({ kinds: withWorkspace, defaults: withWorkspace }));
+    const seen = chosen(settings({ kinds: withWorkspace, defaults: withWorkspace }));
     expect(seen.match(/class="sc-settings-row"/g)).toHaveLength(6);
     expect(seen).toContain(chip("Who is in", true));
-    expect(drawn(settings())).not.toContain("The workspace");
+    expect(chosen(settings())).not.toContain("The workspace");
   });
 
   it("offers each project on unless it was turned off, and nothing to reset where nothing was chosen", () => {
-    const untouched = drawn(settings());
+    const untouched = chosen(settings());
     expect(untouched).toContain(chip("Operations", true));
     expect(untouched).toMatch(/<button[^>]*disabled=""[^>]*>Back to the defaults<\/button>/);
-    const off = drawn(settings({ projectsOff: [{ key: "lab", name: "Lab" }] }));
+    const off = chosen(settings({ projectsOff: [{ key: "lab", name: "Lab" }] }));
     expect(off).toContain(chip("Lab", false));
     expect(off).not.toMatch(/<button[^>]*disabled=""[^>]*>Back to the defaults<\/button>/);
   });
 
   it("offers a kind a newer console adds under its own name, and an agent account no choice of its own agents", () => {
-    const newer = drawn(settings({ kinds: { ...settings().kinds, mentioned: true } }));
+    const newer = chosen(settings({ kinds: { ...settings().kinds, mentioned: true } }));
     expect(newer).toContain(chip("mentioned", true));
-    expect(drawn(settings())).toContain("Tell me of what my agents do as me");
-    const account = drawn(settings(), true);
+    expect(chosen(settings())).toContain("Tell me of what my agents do as me");
+    const account = chosen(settings(), true);
     expect(account).not.toContain("Tell me of what my agents do as me");
     expect(account).toContain("wakes the account");
   });
@@ -295,11 +294,11 @@ describe("what a member chose to be told of", () => {
 
 describe("a task's own bell", () => {
   it("is lit while the task tells the reader something, struck through while it does not, and says what a press does", () => {
-    const on = renderToStaticMarkup(<TaskBell on onChange={() => undefined} />);
+    const on = drawn(<TaskBell on onChange={nothing} />);
     expect(on).toContain('aria-pressed="true"');
     expect(on).toContain('aria-label="Turn this task&#x27;s notifications off"');
     expect(on).toContain('title="Notifications of this task are on"');
-    const off = renderToStaticMarkup(<TaskBell on={false} onChange={() => undefined} />);
+    const off = drawn(<TaskBell on={false} onChange={nothing} />);
     expect(off).toContain('aria-pressed="false"');
     expect(off).toContain('aria-label="Turn this task&#x27;s notifications on"');
     // Two glyphs, told apart by their lines: the bell that is off is struck through, and has
@@ -309,14 +308,8 @@ describe("a task's own bell", () => {
     expect(on).not.toContain(STRUCK);
     expect(on).toContain("sc-icon-tint");
     expect(off).not.toContain("sc-icon-tint");
-    expect(renderToStaticMarkup(<TaskBell on busy onChange={() => undefined} />)).toContain(
-      'disabled=""',
-    );
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <TaskBell on={false} onChange={() => undefined} />
-      </LanguageContext.Provider>,
-    );
+    expect(drawn(<TaskBell on busy onChange={nothing} />)).toContain('disabled=""');
+    const korean = drawnIn(KOREAN, <TaskBell on={false} onChange={nothing} />);
     expect(korean).toContain('aria-label="이 작업의 알림 활성화"');
   });
 });

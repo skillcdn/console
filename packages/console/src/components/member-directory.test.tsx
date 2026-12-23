@@ -1,6 +1,6 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { RestMemberDirectories } from "../api.js";
+import { drawn } from "../testing/drawing.js";
 import { MemberDirectories } from "./member-directory.js";
 
 // How who is in is read (ADR-0242, ADR-0243), on the workspace's settings: each place it is read
@@ -28,7 +28,7 @@ const directories = (google: Partial<NonNullable<RestMemberDirectories["google"]
   }) satisfies RestMemberDirectories;
 
 const render = (value: RestMemberDirectories) =>
-  renderToStaticMarkup(
+  drawn(
     <MemberDirectories directories={value} people={[]} onRead={() => {}} onDisconnect={() => {}} />,
   );
 

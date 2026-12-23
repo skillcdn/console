@@ -80,6 +80,21 @@ function frameOf(consoleOrigin: string | null = ORIGIN, pressed?: boolean) {
   return { win, doc, posted, set, receive, init, lastCall, listeners, opened };
 }
 
+/** A plugin connected through its frame, which says no height unless the test asks for it. */
+function connected(
+  frame: ReturnType<typeof frameOf>,
+  options: Parameters<typeof connect>[0] = {},
+): ReturnType<typeof connect> {
+  const connecting = connect({
+    window: frame.win,
+    document: frame.doc,
+    resize: false,
+    ...options,
+  });
+  frame.init();
+  return connecting;
+}
+
 describe("connect", () => {
   it("says ready, waits for init, applies the tokens and the language, and answers the connection", async () => {
     const frame = frameOf();
@@ -136,9 +151,7 @@ describe("connect", () => {
 
   it("performs calls through the page and settles them by id", async () => {
     const frame = frameOf();
-    const connecting = connect({ window: frame.win, document: frame.doc, resize: false });
-    frame.init();
-    const plugin = await connecting;
+    const plugin = await connected(frame);
     const pending = plugin.command("request", { from: "2026-11-01" });
     const call = frame.lastCall();
     expect(call).toEqual({
@@ -182,9 +195,7 @@ describe("connect", () => {
 
   it("asks for a person's picture by the person, keeps it, and takes none for an answer", async () => {
     const frame = frameOf();
-    const connecting = connect({ window: frame.win, document: frame.doc, resize: false });
-    frame.init();
-    const plugin = await connecting;
+    const plugin = await connected(frame);
     const answer = (id: string, value: unknown) =>
       frame.receive({ v: 1, t: "result", id, ok: true, value });
     const refuse = (id: string, code: string) =>
@@ -216,9 +227,7 @@ describe("connect", () => {
 
   it("navigates within the console only, and says its title", async () => {
     const frame = frameOf();
-    const connecting = connect({ window: frame.win, document: frame.doc, resize: false });
-    frame.init();
-    const plugin = await connecting;
+    const plugin = await connected(frame);
     plugin.navigate("/projects/web");
     expect(frame.posted.at(-1)?.message).toEqual({ v: 1, t: "navigate", path: "/projects/web" });
     expect(() => plugin.navigate("https://elsewhere.example/")).toThrow(PluginBridgeError);
@@ -239,28 +248,18 @@ describe("connect", () => {
 
   it("opens a link right after a press in the frame, and refuses one when the browser says there was none (ADR-0078)", async () => {
     const after = frameOf(ORIGIN, true);
-    const connecting = connect({ window: after.win, document: after.doc, resize: false });
-    after.init();
-    const plugin = await connecting;
+    const plugin = await connected(after);
     plugin.open("https://forms.example/leave");
     expect(after.opened).toHaveLength(1);
     const without = frameOf(ORIGIN, false);
-    const connectingWithout = connect({
-      window: without.win,
-      document: without.doc,
-      resize: false,
-    });
-    without.init();
-    const idle = await connectingWithout;
+    const idle = await connected(without);
     expect(() => idle.open("https://forms.example/leave")).toThrow(PluginBridgeError);
     expect(without.opened).toEqual([]);
   });
 
   it("subscribes once per kind and hands events, themes and paths to the handlers", async () => {
     const frame = frameOf();
-    const connecting = connect({ window: frame.win, document: frame.doc, resize: false });
-    frame.init();
-    const plugin = await connecting;
+    const plugin = await connected(frame);
     const events: unknown[] = [];
     const stop = plugin.onEvent(["records"], (kind, data) => events.push([kind, data]));
     plugin.onEvent(["records", "command"], () => {});
@@ -300,9 +299,7 @@ describe("connect", () => {
 
   it("says its height when asked to", async () => {
     const frame = frameOf();
-    const connecting = connect({ window: frame.win, document: frame.doc });
-    frame.init();
-    const plugin = await connecting;
+    const plugin = await connected(frame, { resize: true });
     expect(
       frame.posted.some(
         (post) =>
@@ -320,9 +317,7 @@ describe("connect", () => {
       ...frame.doc,
       body: { scrollHeight: 516, getBoundingClientRect: () => ({ height: 516.4 }) },
     };
-    const connecting = connect({ window: frame.win, document: doc });
-    frame.init();
-    const plugin = await connecting;
+    const plugin = await connected(frame, { document: doc, resize: true });
     const heights = frame.posted.flatMap((post) => {
       const message = post.message as { readonly t?: unknown; readonly height?: unknown };
       return message.t === "resize" ? [message.height] : [];
