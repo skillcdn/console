@@ -1,87 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { wakeTextOf } from "../wake-text.js";
 import { discord } from "./discord.js";
 import { carriedAs, directAs, followedAs, freshAs, saidAs } from "./discord-kept.js";
 import { ownRunnerModules } from "./modules.js";
-import {
-  type AskedOfDiscord,
-  BOT,
-  CHANNEL,
-  DIRECT,
-  type DiscordAnswer,
-  dispatch,
-  fakeDiscord,
-  hello,
-  NOVA,
-  ready,
-  SERVER,
-  THREAD,
-  TOM,
-} from "./testing/discord.js";
+import { BOT, CHANNEL, DIRECT, NOVA, SERVER, THREAD, TOM } from "./testing/discord.js";
 import { AT, idAt, serverOf, threadOf, typed } from "./testing/discord-frames.js";
+import { begin, place, standing } from "./testing/discord-source.js";
 import type { WakeListen } from "./types.js";
 
-// Discord's side of everything here is the test's own: frames and answers as its documentation
-// describes them, and some it would never send. Nothing connects anywhere.
-
-/** The source's own listening: a source that had none would be no source. */
-const run: NonNullable<typeof discord.run> = (host, signal) => {
-  if (discord.run === undefined) {
-    throw new Error("the discord wake source does not listen");
-  }
-  return discord.run(host, signal);
-};
-
-/** What Discord answers a read of a place with, where a test says nothing else: nothing written there. */
-const reads =
-  (over?: (asked: AskedOfDiscord) => DiscordAnswer | undefined) =>
-  (asked: AskedOfDiscord): DiscordAnswer | undefined =>
-    over?.(asked) ??
-    (asked.method === "GET" && asked.path.endsWith("/messages") ? { json: [] } : undefined);
-
-function begin(over: Parameters<typeof fakeDiscord>[0] = {}) {
-  const t = fakeDiscord({ ...over, rest: reads(over.rest) });
-  const stop = new AbortController();
-  const ended = run(t.host, stop.signal);
-  let seq = 2;
-  return {
-    ...t,
-    stop,
-    ended,
-    /** Discord sends an event of the session. */
-    event: async (name: string, data: unknown): Promise<void> => {
-      seq += 1;
-      t.socket().say(dispatch(name, data, seq));
-      await t.settle();
-    },
-    lines: (n = 0): string[] => {
-      const wake = t.raised[n];
-      return wake === undefined || !("parts" in wake) ? [] : wakeTextOf(wake.parts).split("\n");
-    },
-    asks: (): string[] => t.asked.map((one) => `${one.method} ${one.path}`),
-  };
-}
-
-/** A source whose session stands, in the one server Discord said. */
-async function standing(
-  over: Parameters<typeof fakeDiscord>[0] = {},
-  server: Record<string, unknown> = serverOf(),
-) {
-  const t = begin(over);
-  await t.settle();
-  t.socket().say(hello());
-  t.socket().say(ready());
-  t.socket().say(dispatch("GUILD_CREATE", server, 2));
-  await t.settle();
-  return t;
-}
-
-const place = (
-  conversation: string,
-  thread: string | undefined,
-  off: boolean,
-  at: number,
-): WakeListen => ({ conversation, ...(thread === undefined ? {} : { thread }), off, at });
+// The source as it runs (`testing/discord-source.ts`): Discord's side of everything here is the
+// test's own, frames and answers as its documentation describes them, and some it would never
+// send. Nothing connects anywhere.
 
 describe("the discord wake source", () => {
   it("is a module the package ships, which listens, names its places and shows a status", () => {
@@ -339,6 +267,30 @@ describe("the discord wake source", () => {
             }
           : undefined,
     });
+    expect(t.kept.has(saidAs(THREAD))).toBe(false);
+    limited = false;
+    await t.pass(16_000);
+    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("asks again past a limit Discord numbers, whichever it names, and counts no such word as acted on", async () => {
+    let limited = true;
+    const t = await standing({
+      listens: () => [place(CHANNEL, THREAD, false, AT - 60_000)],
+      rest: (asked) =>
+        asked.method === "PUT" && limited
+          ? {
+              status: 429,
+              json: { code: 20028, retry_after: 10, global: false },
+              headers: { "retry-after": "10" },
+            }
+          : undefined,
+    });
+    expect(t.log).toContain(
+      "the discord wake source could not join a thread as the account said (write_limit)",
+    );
     expect(t.kept.has(saidAs(THREAD))).toBe(false);
     limited = false;
     await t.pass(16_000);

@@ -105,6 +105,8 @@ export function fakeDiscord(
     readonly now?: number;
     /** A socket of this machine says nothing of how it was closed. */
     readonly unsaid?: boolean;
+    /** Discord answers every heartbeat, as it does while a connection lives: for a test in which more time passes than one is waited for. */
+    readonly beats?: boolean;
   } = {},
 ) {
   const token = "token" in over ? over.token : TOKEN;
@@ -114,6 +116,7 @@ export function fakeDiscord(
   const log: string[] = [];
   const stood: string[] = [];
   const askedOf: (readonly WakeAccount[])[] = [];
+  const gatherings: Parameters<NonNullable<WakeHost["gathers"]>>[0][] = [];
   const kept = over.kept ?? new Map<string, string>();
   let clock = over.now ?? 1_800_000_000_000;
   const timers: { readonly at: number; readonly ring: () => void }[] = [];
@@ -159,6 +162,9 @@ export function fakeDiscord(
     log: (line) => log.push(line),
     stands: (state, why) => {
       stood.push(why === undefined ? state : `${state}: ${why}`);
+    },
+    gathers: (said) => {
+      gatherings.push({ ...said });
     },
     fetch: async (url, init) => {
       const address = new URL(url);
@@ -255,7 +261,12 @@ export function fakeDiscord(
         })(),
         send: (text) => {
           if (!ended) {
-            sent.push(JSON.parse(text) as Record<string, unknown>);
+            const frame = JSON.parse(text) as Record<string, unknown>;
+            sent.push(frame);
+            if (over.beats === true && frame.op === 1) {
+              waiting.push(JSON.stringify({ op: 11 }));
+              turn();
+            }
           }
         },
         close: (code) => {
@@ -306,6 +317,8 @@ export function fakeDiscord(
     raised,
     log,
     stood,
+    /** What the source said of its gathering, each time it said it. */
+    gatherings,
     now: () => clock,
     settle,
     pass,

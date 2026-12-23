@@ -27,6 +27,14 @@ export const saidAs = (thread: string): string => `said:${thread}`;
 export const directAs = (channel: string): string => `direct:${channel}`;
 /** A channel in which something was written that woke nobody and was not handed over yet (ADR-0216), with the id of the first such message. */
 export const freshAs = (channel: string): string => `fresh:${channel}`;
+/** When the source last handed over what it gathered, or first listened, in milliseconds since the epoch. */
+export const KEPT_GATHERED = "gathered";
+/**
+ * A channel Discord refused the bot the read of, with the source's short name of why
+ * (ADR-0216): named to the agent once, and again only where it was read since or is refused
+ * for another reason.
+ */
+export const refusedAs = (channel: string): string => `refused:${channel}`;
 
 const ID = "[0-9]{17,20}";
 const KEPT_ID = new RegExp(`^(?:brought|judged|answered|followed|direct|fresh):${ID}$`);
@@ -34,6 +42,8 @@ const KEPT_MESSAGE = new RegExp(`^carried:${ID}$`);
 const KEPT_SAID = new RegExp(`^said:${ID}$`);
 const KEPT_DIRECT = new RegExp(`^direct:${ID}$`);
 const KEPT_FRESH = new RegExp(`^fresh:${ID}$`);
+const KEPT_REFUSED = new RegExp(`^refused:${ID}$`);
+const KEPT_WHY = /^[a-z0-9_]{1,60}$/;
 const SNOWFLAKE = new RegExp(`^${ID}$`);
 const MOMENT = /^[0-9]{1,16}$/;
 
@@ -52,7 +62,9 @@ export function discordKeptFits(kept: Map<string, string>): void {
       ? SNOWFLAKE.test(value)
       : KEPT_MESSAGE.test(name)
         ? value === "woke" || value === "said"
-        : KEPT_SAID.test(name) && MOMENT.test(value);
+        : KEPT_REFUSED.test(name)
+          ? KEPT_WHY.test(value)
+          : (name === KEPT_GATHERED || KEPT_SAID.test(name)) && MOMENT.test(value);
     if (!fits) {
       kept.delete(name);
     }
@@ -61,11 +73,30 @@ export function discordKeptFits(kept: Map<string, string>): void {
 
 /**
  * Whether a name is kept apart from the latest so many: a channel that waits to be handed over
- * gathered, and a direct conversation. They are written seldom, a busy hour's names would let
- * them go, and without them what was noted would be lost and a direct conversation not found
- * again after a gap.
+ * gathered, when that was last done, and a direct conversation. They are written seldom, a
+ * busy hour's names would let them go, and without them what was noted would be lost,
+ * gathering would begin again from nothing at every interval, and a direct conversation would
+ * not be found again after a gap.
  */
-const keptApart = (name: string): boolean => KEPT_FRESH.test(name) || KEPT_DIRECT.test(name);
+const keptApart = (name: string): boolean =>
+  name === KEPT_GATHERED || KEPT_FRESH.test(name) || KEPT_DIRECT.test(name);
+
+/** The channels in which something waits to be handed over gathered, each with the first message noted there, and how many Discord refused the read of. */
+export function discordNotedOf(kept: ReadonlyMap<string, string>): {
+  readonly noted: { readonly channel: string; readonly since: string }[];
+  readonly refused: number;
+} {
+  const noted: { readonly channel: string; readonly since: string }[] = [];
+  let refused = 0;
+  for (const [name, value] of kept) {
+    if (KEPT_FRESH.test(name)) {
+      noted.push({ channel: name.slice("fresh:".length), since: value });
+    } else if (KEPT_REFUSED.test(name)) {
+      refused += 1;
+    }
+  }
+  return { noted, refused };
+}
 
 /** Keeps a name as the latest, and lets go of the oldest past the most (`MAX_KEPT`), but for what is kept apart. */
 export const keepDiscord = (kept: Map<string, string>, name: string, value: string): void =>

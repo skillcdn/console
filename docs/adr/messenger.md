@@ -58,7 +58,8 @@ Why: a turn reads the account's whole conversation again, whatever the message s
 Rejected: a channel heard whole within a share of the hour, still a turn for a message that asked nothing; an interval counted from each message, a wake of its own for every quiet channel's message; gathering the replies of threads not followed, which crowd out the channel; a digest written by a model, a second reader of other people's words;
 reading every conversation the account is in as its runner starts, which takes a list of them and a request for each.
 Open: whether the interval is the account's own to set, as what it leaves out is.
-Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [runner/slack.md](../specs/runner/slack.md), "The `slack` wake source"; [runner/slack-gathering.md](../specs/runner/slack-gathering.md), "What the `slack` wake source gathers"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
+Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [runner/slack.md](../specs/runner/slack.md), "The `slack` wake source"; [runner/slack-gathering.md](../specs/runner/slack-gathering.md), "What the `slack` wake source gathers";
+[runner/discord-gathering.md](../specs/runner/discord-gathering.md), "What the `discord` wake source gathers"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
 
 ## ADR-0325: What was written at a messenger while nothing listened is brought once its source listens again
 

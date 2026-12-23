@@ -155,7 +155,7 @@ What else is written where the agent is a member wakes nobody: a source may note
 The runner gives the source its clock (`now`) and the interval the desk names (`gatherEvery`, from `gather.every` of [`runner.json`](runner-json.md)); a host with no clock gathers nothing.
 A source says of a wake whether it waits (`waits`, [ADR-0214](../../adr/decisions-and-notifications.md)): the runner sends the word with the wake, and holds a wake that waits as [a signal that waits](how-a-signal-reaches-the-product.md).
 No wake is raised by an account's listening to a conversation whole, and the runner holds none to a share of the hour: of the wakes it raises, the console's own bound (above) is the one there is.
-`slack` is the source that gathers ([What the `slack` wake source gathers](slack-gathering.md)).
+`slack` and `discord` gather ([What the `slack` wake source gathers](slack-gathering.md), [What the `discord` wake source gathers](discord-gathering.md)), by one clock and within the same bounds.
 
 **What was written while nothing listened is brought once a source listens again** ([ADR-0325](../../adr/messenger.md)).
 A messenger sends nothing again that no connection of the source's heard: what was written while the runner was down, or its socket broken, would otherwise reach the agent only with the next message in the same place.

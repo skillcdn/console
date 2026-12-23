@@ -106,24 +106,17 @@ export function discordWakeOf(
 }
 
 /** Whether a message is the bot's own. */
-const mine = (message: DiscordMessage, me: string): boolean =>
+export const mine = (message: DiscordMessage, me: string): boolean =>
   message.author?.id === me && !message.author.webhook;
 
 /**
- * An earlier message as a wake carries it: a line of the source's own that says how long before
- * and who wrote it, and its writer's own words, so much of them. What hangs under it is marked
- * in the words and not carried: the agent reads it with the command.
+ * A message's words as a wake carries them among others, before the message that woke or
+ * gathered: what hangs under it is marked in the words and not carried, and the agent reads it
+ * with the command.
  */
-function earlierOf(
-  message: DiscordMessage,
-  heard: DiscordHeard,
-  who: Writers,
-  servers: readonly string[],
-  most: number,
-  answers = false,
-): readonly [WakePart, WakePart] {
+export function wordsAmong(message: DiscordMessage): string {
   const said = discordSaidOf(message.shown);
-  const words = [
+  return [
     said.words,
     ...said.under.map((one) =>
       one.passedOn
@@ -133,6 +126,21 @@ function earlierOf(
   ]
     .filter((part) => part !== "")
     .join("\n");
+}
+
+/**
+ * An earlier message as a wake carries it: a line of the source's own that says how long before
+ * and who wrote it, and its writer's own words, so much of them (`wordsAmong`).
+ */
+function earlierOf(
+  message: DiscordMessage,
+  heard: DiscordHeard,
+  who: Writers,
+  servers: readonly string[],
+  most: number,
+  answers = false,
+): readonly [WakePart, WakePart] {
+  const words = wordsAmong(message);
   const cut = words.length > most ? `, cut after ${most} of its ${words.length} characters` : "";
   // The agent's own message, carried where its conversation holds it no more, is said as its own.
   const from = mine(message, heard.me) ? "you" : discordWriterOf(message, who, servers);

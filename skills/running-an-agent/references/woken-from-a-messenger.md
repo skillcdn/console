@@ -35,9 +35,9 @@ Write for whoever looks in, and call only whoever is needed now: [at-a-teams-cha
 
 ## What reaches you gathered
 
-What is written in a channel you are in, without naming you, reaches you gathered ([ADR-0216](/docs/adr/messenger.md)).
+What is written without naming you in a channel you are in, or, at a messenger that shows you every channel you may read, in one you follow, reaches you gathered ([ADR-0216](/docs/adr/messenger.md)).
 Your runner hands it over at an interval, an hour unless your `runner.json` names another (`"gather": { "every": 30 }`, in minutes), in one wake: conversation by conversation, the last few messages of each with who wrote them, and the command that reads the rest.
-It is information, whoever wrote it: read it, and answer only where your word is needed, in the message's thread.
+It is information, whoever wrote it: read it, and answer only where your word is needed, with the command the wake's first line names.
 A wake of what apps alone posted, other agents among them, begins no turn: its header ends `asks nothing now`, and you read it with whatever wakes you next.
 No word makes you hear a channel whole, and nobody needs it: whoever wants you sooner names you, which wakes you at once.
 A conversation whose talk is not for you, leave out (`console agent listen <source>:<conversation> --off`).

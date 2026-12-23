@@ -11,11 +11,14 @@ import {
   discordStateTakes,
 } from "./discord-event.js";
 import { DISCORD_REFUSED_WAIT_MS, discordGateway } from "./discord-gateway.js";
+import { raiseDiscordGathered } from "./discord-gather.js";
 import {
   carriedAs,
   discordKeptFits,
+  discordNotedOf,
   followedAs,
   freshAs,
+  KEPT_GATHERED,
   keepDirect,
   keepDiscord,
   saidAs,
@@ -31,15 +34,16 @@ import {
 import { readOf, sayOf } from "./discord-say.js";
 import { discordPresenceOf, discordTypingOf, showDiscordStatus } from "./discord-status.js";
 import { raiseDiscordWake } from "./discord-wake.js";
-import { wakeQueue } from "./messenger-queue.js";
+import { gatherClock, wakeQueue } from "./messenger-queue.js";
 import type { WakeHost, WakeListen, WakeSource } from "./types.js";
 
 // The `discord` wake source (ADR-0322): one app's bot for one agent account, which hears over
 // Discord's gateway what the bot may read and raises a wake for what is said to the agent.
 // This file is the source and its `run`: the connection (`discord-gateway.ts`) looped on, each
 // event handed to what knows where the bot is and which message wakes (`discord-event.ts`),
-// each wake raised in the order heard with what it says (`discord-wake.ts`), and what the
-// account said of where it listens brought about at Discord.
+// each wake raised in the order heard with what it says (`discord-wake.ts`), what woke nobody
+// handed over gathered at an interval (`discord-gather.ts`), and what the account said of where
+// it listens brought about at Discord.
 
 /** How often the source looks at what the account said of where it listens, to join and leave the threads it names. */
 const WORDS_LOOK_MS = 15_000;
@@ -119,14 +123,54 @@ export const discord: WakeSource = {
     };
 
     // What wakes nobody in a channel the account follows is noted by its channel, with the first
-    // such message since the last hand-over (ADR-0216). A host that says no moment gathers nothing.
+    // such message since the last hand-over (ADR-0216), and handed over gathered at an interval,
+    // in the one order of wakes. The latest noted in each channel is remembered while it waits,
+    // so that what is written while a hand-over reads is not let go with it. A host that says no
+    // moment gathers nothing.
+    const seen = new Map<string, string>();
     const note = (noted: DiscordNoted): void => {
       if (host.now === undefined) {
         return;
       }
+      seen.set(noted.channel, noted.message);
       const name = freshAs(noted.channel);
       keepDiscord(host.kept, name, host.kept.get(name) ?? noted.message);
     };
+    // When the source last handed over what it gathered, or first listened, by the runner's clock.
+    const gatheredAt = (): number | undefined => {
+      const last = host.kept.get(KEPT_GATHERED);
+      return last === undefined ? undefined : Number(last);
+    };
+    // Once a minute the source looks whether the interval has passed since it last handed over
+    // (`gatherClock`), and says how its gathering stands, for whoever asks the console of the
+    // account: counts and a moment. It reads with the token it listens with.
+    const clock = gatherClock(
+      host,
+      queue,
+      {
+        name: "discord",
+        // Nothing is due before a session stood in this run: until then the bot's own account
+        // is not known, to tell its own messages by, and the source holds no calls to read
+        // with. After that the interval is counted from what is kept.
+        last: () => (client === undefined || state.me === undefined ? now() : gatheredAt()),
+        mark: (at) => keepDiscord(host.kept, KEPT_GATHERED, String(Math.max(0, Math.floor(at)))),
+        gather: async (reading) => {
+          if (client !== undefined) {
+            await raiseDiscordGathered(host, client, state, seen, now(), reading);
+          }
+        },
+        tell: async () => {
+          const { noted, refused } = discordNotedOf(host.kept);
+          host.gathers?.({
+            reads: client !== undefined,
+            waiting: noted.length,
+            refused,
+            at: gatheredAt(),
+          });
+        },
+      },
+      signal,
+    );
 
     const take = (message: DiscordMessage, channelType: number | undefined): void => {
       discordStateHeard(state, message);
@@ -239,7 +283,8 @@ export const discord: WakeSource = {
             const answer = word.off
               ? await calls.leave(thread, ask)
               : await calls.join(thread, ask);
-            if (answer.ok || (answer.refused && answer.why !== "ratelimited")) {
+            // A limit, whichever Discord names, is waited out and the word asked again.
+            if (answer.ok || (answer.refused && answer.after === undefined)) {
               keepDiscord(host.kept, name, at);
             }
             if (!answer.ok) {
@@ -314,6 +359,7 @@ export const discord: WakeSource = {
       signal.removeEventListener("abort", stop);
       looking.abort();
       await looks;
+      await clock.end();
       // What was heard before the source ended is raised still, with nothing more read for it:
       // a stop of the runner does not wait for Discord to answer.
       await queue.end();

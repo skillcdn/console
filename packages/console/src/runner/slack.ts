@@ -12,6 +12,14 @@ import {
   raisedInTurn,
   saidLatest,
 } from "./messenger-gap.js";
+import {
+  fewOf,
+  type GatheredPlace as Gathered,
+  gatheredWithin,
+  gatheredWords,
+  MAX_GATHER_NAMED,
+  MAX_GATHER_READ,
+} from "./messenger-gather.js";
 import { keep as keepLatest } from "./messenger-kept.js";
 import {
   GATHER_EVERY_MS,
@@ -142,17 +150,8 @@ const NO_TOKEN_WAIT_MS = 5 * 60_000;
 export const SLACK_GATHER_EVERY_MS = GATHER_EVERY_MS;
 export const SLACK_GATHER_LEAST_MS = GATHER_LEAST_MS;
 export const SLACK_GATHER_LOOK_MS = GATHER_LOOK_MS;
-/** How many conversations one gathered wake reads, the ones noted first; the rest it names. */
-const MAX_GATHER_READ = 12;
-/** How many of the rest it names by their ids before it counts them. */
-const MAX_GATHER_NAMED = 20;
-/** How many messages it carries of a conversation, the latest, and how much of each. */
-const MAX_GATHER_EACH = 3;
-const MAX_GATHER_TEXT = 400;
 /** The key of a gathered wake: it names no place, since it is of several. */
 const GATHERED_KEY = "slack:gathered";
-/** What a gathered wake leaves unused of the text a signal carries. */
-const GATHER_MARGIN = 200;
 /** Where the conversations a member is in are listed. */
 const LIST_URL = "https://slack.com/api/users.conversations";
 /**
@@ -2480,10 +2479,7 @@ function gatheredMessage(
   ]
     .filter((part) => part !== "")
     .join("\n");
-  const cut =
-    words.length > MAX_GATHER_TEXT
-      ? `, cut after ${MAX_GATHER_TEXT} of its ${words.length} characters`
-      : "";
+  const { cut, part } = gatheredWords(words);
   const replies = countOf(message.reply_count, 9999);
   const answered =
     replies === 0 ? "" : `, with ${replies} ${replies === 1 ? "reply" : "replies"} under it`;
@@ -2491,17 +2487,13 @@ function gatheredMessage(
     {
       says: `${stretchOf(Math.max(0, place.now - secondsOf(message.ts)))} ago, from ${writerOf(message, place.own, who)}, the message ${message.ts}${answered}${cut}`,
     },
-    { words: cut === "" ? words : `${firstOf(words, MAX_GATHER_TEXT)}…` },
+    part,
   ];
 }
 
 /** A conversation as a gathered wake says it: with its messages, or in the one line that names it where they do not fit. */
-interface GatheredPlace {
+interface GatheredPlace extends Gathered {
   readonly channel: string;
-  /** Whether a person wrote any of what is new there: a wake that carries such a conversation wakes. */
-  readonly person: boolean;
-  readonly whole: readonly WakePart[];
-  readonly brief: WakePart;
   /** The moment of the latest message read there: as far as this wake brings the agent the conversation. */
   readonly upTo: string;
   /** The moments of the messages it carries where it is said whole. */
@@ -2678,12 +2670,7 @@ async function raiseGathered(
           !(held(message.ts) && host.kept.has(carriedAs(one.channel, message.ts))),
       );
       // A few of them: a person's rather than an app's, and of either the latest.
-      const persons = fresh.filter(byPerson).slice(-MAX_GATHER_EACH);
-      const left = MAX_GATHER_EACH - persons.length;
-      const picked = [
-        ...persons,
-        ...(left > 0 ? fresh.filter((message) => !byPerson(message)).slice(-left) : []),
-      ].sort(inTime);
+      const picked = fewOf(fresh, byPerson, inTime);
       return [{ ...one, about, fresh, picked, upTo: latest.ts, more: one.read.more }];
     });
     // Who wrote each, as the console says it (ADR-0164): asked once for each workspace a
@@ -2797,11 +2784,6 @@ async function raiseGathered(
   if (gathered.places.length === 0 && unread.length === 0 && refused.length === 0) {
     return;
   }
-  // The conversations a person wrote in first: what an app posted is read after.
-  const places = [
-    ...gathered.places.filter((one) => one.person),
-    ...gathered.places.filter((one) => !one.person),
-  ];
   const first: WakePart = {
     says: "Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>",
   };
@@ -2824,27 +2806,13 @@ async function raiseGathered(
         .join(", ")}`,
     });
   }
-  // Whole for as many as fit, in their order, and a line for each of the others.
-  const lengthOf = (parts: readonly WakePart[]): number =>
-    wakeTextOf(parts, Number.MAX_SAFE_INTEGER).length;
-  let room =
-    MAX_SIGNAL_LENGTH -
-    GATHER_MARGIN -
-    lengthOf([first, ...places.map((one) => one.brief), ...rest]);
-  const whole: GatheredPlace[] = [];
-  const said = places.map((one) => {
-    const takes = lengthOf(one.whole) - lengthOf([one.brief]);
-    if (takes > room) {
-      return [one.brief];
-    }
-    room -= takes;
-    whole.push(one);
-    return one.whole;
-  });
+  // The conversations a person wrote in first, whole for as many as fit, and a line for each
+  // of the others (`gatheredWithin`).
+  const { parts, whole, places } = gatheredWithin(first, gathered.places, rest);
   const taken = await host
     .raise({
       key: GATHERED_KEY,
-      parts: [first, ...said.flat(), ...rest],
+      parts,
       // What apps posted and nobody else wrote is read with whatever wakes the agent next.
       ...(places.some((one) => one.person) ? {} : { waits: true }),
     })

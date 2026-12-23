@@ -127,7 +127,7 @@ and how long Discord holds a session whose connection nobody closed as over, and
   A wake raised by a following alone says so in its first line, with the line that lets the thread go, and where its message names other accounts and not the bot it is theirs first: the wake waits ([ADR-0214](../../adr/decisions-and-notifications.md)).
 - **The account's word of a thread is brought about at Discord**: `console agent listen discord:<channel>:<thread>` has the bot join the thread, and `--off` has it leave (`DELETE /channels/<thread>/thread-members/@me`).
   The source looks at what the account said as a session stands and every fifteen seconds after, and acts once on each word, in the one order of its wakes: the moment of the word it brought about last is kept (`said:<thread>`).
-  Where Discord refuses, the word counts as acted on and the runner's lines say why; past a limit on requests it is asked again at the next look.
+  Where Discord refuses, the word counts as acted on and the runner's lines say why; past a limit, whichever Discord names, it is asked again at the next look.
   A word that lets a thread go is done with, and the bot leaves nothing, where the account wrote there or was named there after it and before the source looked.
   A thread named by its own id, as one whose channel the source does not know is, is taken the same where the source knows it as a thread.
   A thread the account let go by its word is followed no more by anything before that word, whether or not the bot is a member of it still, and again once the account writes there or is named there after it (`followed:<thread>`).
@@ -135,7 +135,7 @@ and how long Discord holds a session whose connection nobody closed as over, and
   A channel the account let go by its word (`--off`) stays let go until it says otherwise: a mention there wakes it still, and has nothing followed again.
   A wake that begins a following says so once in its first line, with the line that lets the channel go.
   What is written in a followed channel outside its threads and wakes nobody is noted: the source keeps the id of the first such message since it last handed any over (`fresh:<channel>`).
-  The gathering that hands it over is not built yet: until it is, what is noted reaches no wake.
+  It is handed over gathered, at an interval ([What the `discord` wake source gathers](discord-gathering.md)).
   A reply in a thread the bot is no member of is not noted.
 
 ## What the `discord` wake source keeps
@@ -153,6 +153,8 @@ What is read back is held to these shapes before anything is compared with it, a
 | `said:<thread>` | the moment of the account's word of the thread that was brought about last |
 | `direct:<channel>` | the last message heard in a direct conversation: Discord lists a bot none of them, so each is kept as it is heard in |
 | `fresh:<channel>` | the first message noted in a followed channel since any was handed over |
+| `gathered` | the moment the source last handed over what it gathered, or first listened, in milliseconds |
+| `refused:<channel>` | the source's short name of why Discord refused the bot the read of a channel it gathers |
 
-The names are the latest two thousand, the oldest let go; a channel that waits to be handed over and a direct conversation are kept apart from that bound, the latest two hundred direct conversations.
+The names are the latest two thousand, the oldest let go; a channel that waits to be handed over, the moment of the last hand-over and a direct conversation are kept apart from that bound, the latest two hundred direct conversations.
 A followed channel or thread is kept among the latest by each message heard there.
