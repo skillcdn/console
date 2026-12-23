@@ -11,7 +11,13 @@ import {
   type RestTask,
 } from "./api.js";
 import { createKeeper, KEPT_AGAIN_MS, KEPT_PACE_MS, KEPT_SETTLE_MS } from "./kept.js";
-import { createRecords, FEED_KEEP, keepProject, PAGES_AT_MOST } from "./project-data.js";
+import {
+  createRecords,
+  FEED_KEEP,
+  KEPT_WHOLE_BEATS,
+  keepProject,
+  PAGES_AT_MOST,
+} from "./project-data.js";
 import { aDecision, aGoal, anEvent, aProject, aTask, idOf } from "./testing/fixtures.js";
 import { createStage, settled } from "./testing/stage.js";
 
@@ -269,7 +275,7 @@ async function opened(fake = fakeProject()) {
         shown.tasks = [];
       },
     },
-    { now: stage.now },
+    { now: stage.now, random: () => 0.5 },
   );
   const hears = (live: boolean): void => {
     keeper.live(live);
@@ -480,6 +486,25 @@ describe("a project the page is on", () => {
     expect(page.since()).toEqual(["about", "after 2", "members", "rules"]);
     await page.stage.pass(KEPT_AGAIN_MS * 9);
     expect(page.since().filter((name) => name === "tasks")).toHaveLength(1);
+  });
+
+  it("is read whole now and then while the window hears the names too, so that one lost on its way is lost for no longer", async () => {
+    const page = await opened(withTasks(1));
+    page.since();
+    // Nothing says so: neither an event of the project nor, this time, a name.
+    const task = page.so.tasks.get(1);
+    if (task === undefined) {
+      throw new Error("the project has no task");
+    }
+    page.so.tasks.set(1, { ...task, title: "Under its category's new name" });
+    await page.stage.pass(KEPT_AGAIN_MS * (KEPT_WHOLE_BEATS - 1));
+    expect(page.shown.tasks).toEqual(["Task 1"]);
+    expect(page.since()).not.toContain("tasks");
+    await page.stage.pass(KEPT_AGAIN_MS);
+    expect(page.shown.tasks).toEqual(["Under its category's new name"]);
+    // Once, and nothing of its feed was missed.
+    expect(page.since().filter((name) => name === "tasks")).toEqual(["tasks"]);
+    expect([page.shown.events, page.shown.begun]).toEqual([[1], 0]);
   });
 
   it("goes from the page once it is no more the reader's to see, and comes back whole when it is again", async () => {

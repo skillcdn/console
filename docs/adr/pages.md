@@ -47,7 +47,7 @@ Spec: [rest.md](../specs/rest.md), "`GET /api/v1/changes?away=`".
 ## ADR-0317: A project's tasks are read whole once, and from then on by the number of its last event
 
 A page that keeps a project's tasks reads them whole once, with the number of the last event they are no older than, and from then on asks what happened after that number and is answered the events and the tasks they are about.
-It reads the board whole again where it is further behind than one page of events, or where the console never gave the number it holds.
+It reads the board whole again where it is further behind than one page of events, or where the console never gave the number it holds, as over a database put back from a copy, and once in about half an hour: a category's or a member's new name, which stands on the tasks, is told by a name alone, and that may be lost.
 What it holds is replaced by the number and the task's own moment, never by the order in which answers arrive.
 Why: a board was read whole by every window on every event of its project, which was nearly every row and byte the console served, for the handful of tasks that had changed.
 Rejected: `brief` for the board, which spares 46% of the bytes and none of the time, and opens a task without its body, so it is a change of its own; the changed tasks in the stream itself (ADR-0316); the changed tasks asked for by their ids, which the reader does not know before it has read the events.

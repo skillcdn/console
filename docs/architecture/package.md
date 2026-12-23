@@ -61,7 +61,7 @@ Named are who is signed in, with the number beside My decisions and the bell's m
 When an agent's runner was last heard from is named by nobody and read with every beat; the record of My decisions, which only grows, and what is kept of an agent account, its secrets and its turns, every five minutes where nothing names them.
 The project the page is on is kept in pieces ([ADR-0317](../adr/pages.md)): its board, read whole once and from then on by the number of its last event, what happened after it and the tasks that is about;
 the decisions that wait and its goals, each read whole and only where an event may have changed one; and what the project is, with its members, where a name says so.
-A board further behind than a page of events is read whole again, as one is where a category or a member's name changed, which no event of the project says.
+A board further behind than a page of events is read whole again, as one is where a category or a member's name changed, which no event of the project says; and once in about half an hour (`KEPT_WHOLE_BEATS`), by each window's own chance, in case that name was lost.
 A record is replaced by one of a read that began later or of a later moment, so that no late answer stands over what the window's own write was answered with.
 What a page of the project reads by itself, a task's discussion, the archive, a document, it reads again on what happened to that.
 One read of a piece is under way at a time, so that no answer arrives after a newer one, and one wanted meanwhile begins a moment after it ended, with whatever else came by then, never back to back.

@@ -33,6 +33,14 @@ import {
 
 /** How many events the feed keeps on the page. */
 export const FEED_KEEP = 200;
+/**
+ * How many beats pass between two whole reads of a board whose window hears the names: half an
+ * hour, a quarter of it more or less by each window's own chance. A category's or a member's name
+ * stands on the tasks and in no event of the project, so a name lost on its way would leave the
+ * old one there for good. Read whole as often as the rest of what is told (`KEPT_SELDOM_BEATS`),
+ * the boards would be most of what a quiet console serves.
+ */
+export const KEPT_WHOLE_BEATS = 60;
 /** How many pages of the current tasks, of the decisions that wait and of the goals are read before they are shown as they stand. */
 export const PAGES_AT_MOST = 20;
 
@@ -159,6 +167,8 @@ export interface ProjectKept extends Readonly<Record<Piece, Kept>> {
 export interface KeepProjectOptions {
   /** The moment it is, in milliseconds; the clock's, where left out. */
   readonly now?: (() => number) | undefined;
+  /** A number from 0 to 1, for two windows not to read their boards whole at one moment; `Math.random`, where left out. */
+  readonly random?: (() => number) | undefined;
 }
 
 /** What a page writes of a board and its pages: nothing of what the project is, or of the workspace's lists. */
@@ -242,6 +252,7 @@ export function keepProject(
   options: KeepProjectOptions = {},
 ): ProjectKept {
   const now = options.now ?? Date.now;
+  const random = options.random ?? Math.random;
   const scope = client.project(key);
   const under = projectPath(key);
   const own = `project:${key}`;
@@ -252,8 +263,9 @@ export function keepProject(
   let events: readonly RestEvent[] = [];
   /** The number of the last event the board holds; none before it was read whole. */
   let through: number | undefined;
-  /** When it was last read whole. */
+  /** When it was last read whole, and how long after that it is while the window hears the names. */
   let wholeAt = 0;
+  let wholeAgainMs = 0;
   let hears = false;
 
   const answered = new Set<Piece>();
@@ -399,7 +411,7 @@ export function keepProject(
       const begun = tasks.begin();
       const named = [...said].some((name) => name !== own);
       // While the window hears nothing, no name says so: read whole as often as what is told is.
-      const long = !hears && now() - wholeAt >= KEPT_AGAIN_MS * KEPT_SELDOM_BEATS;
+      const long = now() - wholeAt >= (hears ? wholeAgainMs : KEPT_AGAIN_MS * KEPT_SELDOM_BEATS);
       if (through !== undefined && !named && !long) {
         const changed = await readAfter(through, signal);
         if (changed !== undefined) {
@@ -428,6 +440,7 @@ export function keepProject(
       if (answer.whole) {
         tasks.all(answer.begun, answer.tasks);
         wholeAt = answer.at ?? now();
+        wholeAgainMs = KEPT_AGAIN_MS * KEPT_WHOLE_BEATS * (0.75 + random() / 2);
       } else {
         tasks.some(answer.begun, answer.tasks);
       }
