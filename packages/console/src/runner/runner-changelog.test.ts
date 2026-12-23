@@ -274,7 +274,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
   it("tells once of every version from the one kept, where a second update came before the first was told: A to C, and not A to B and B to C", async ({
     setup,
   }) => {
-    // Updated from 0.4.8 to 0.5.0: owed, handed over, and never taken, since the product ended.
+    // Updated from 0.4.8 to 0.5.0: owed, handed over, and never taken, since the agent was stopped.
     let installed = "0.5.0";
     const b = setup({
       changelog: read().changelog,
@@ -283,7 +283,7 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     });
     const session = await b.begun();
     expect(session.sent[0]?.text).toContain("was updated, from 0.4.8 to 0.5.0.");
-    session.emit({ type: "ended", how: "crashed" });
+    b.console.signal({ kind: "stop" });
     await until("the end of the session", () => b.console.ended.length === 1);
     // Then updated again, to 0.5.1, before any message carried it again.
     installed = "0.5.1";

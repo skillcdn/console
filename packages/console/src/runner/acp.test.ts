@@ -1196,7 +1196,8 @@ describe("the acp driver", () => {
         ...INITIALIZED,
         agentCapabilities: { sessionCapabilities: { resume: {} }, loadSession: true },
       },
-      answers: { "session/resume": { result: {} } },
+      // It went on, and says nothing of how: neither modes nor choices.
+      answers: { "session/resume": { result: null } },
     });
     const resumed = driverFor(resumes).start({ ...OPTIONS, resume: "sess-9" });
     expect(await until(resumed, [], isType("running"))).toEqual([

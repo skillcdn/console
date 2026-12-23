@@ -943,12 +943,13 @@ describe.concurrent("the runner", () => {
     held.runner.stop();
     await held.done;
     // Asked once more at the session's end, whatever the hold, and refused: what waited went
-    // with the session, and the runner's line says how many, the session's end among them.
+    // with the session, and the runner's line says how many, that the agent was cut and the
+    // session's end among them.
     expect(held.console.says.asked.events).toBe(before + 2);
     expect(held.console.events()).toHaveLength(1);
     expect(held.log.filter((line) => line === kept)).toHaveLength(1);
     expect(held.log).toContain(
-      `3 events of session ${id} were let go unsent when it ended: the console takes no more of it within the hour (transcript.too_many)`,
+      `4 events of session ${id} were let go unsent when it ended: the console takes no more of it within the hour (transcript.too_many)`,
     );
     expect(held.log.indexOf(kept)).toBeLessThan(
       held.log.findIndex((line) => line.includes("were let go unsent when it ended")),

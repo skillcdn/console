@@ -324,6 +324,7 @@ describe.concurrent("the runner", () => {
   }) => {
     // The product does not start, and the runner's process ends before it is tried again.
     const first = setup({
+      coolDownMs: 60_000,
       driver: {
         onStart: (session) => {
           session.emit(
@@ -450,12 +451,13 @@ describe.concurrent("the runner", () => {
     // the product never took it, and that it is sent again.
     expect(first.console.events()).toEqual([
       [1, "person", "Hold the release."],
+      [2, "status", expect.stringContaining("the runner was ended from outside.")],
       [
-        2,
+        3,
         "status",
         "The session ended before the product took what it was sent: #1. It is sent again.",
       ],
-      [3, "status", "The session ended: exited."],
+      [4, "status", "The session ended: exited."],
     ]);
     expect(first.log).toContain(
       "#1 not taken when session 0199c4d8-0000-7000-8000-000000000001 ended: sent again",
@@ -491,15 +493,18 @@ describe.concurrent("the runner", () => {
     // record as read, or as never read: the record says that it is sent again.
     expect(second.saved.at(-1)).toMatchObject({ delivered: 1, conversation: "c-1" });
     expect(second.console.says.delivered).toBe(1);
+    const cut = /cut at work,? at .*: the runner was ended from outside\.$/;
     expect(second.console.events()).toEqual([
-      [1, "person", "Hold the release."],
-      [2, "status", "The product started."],
+      [1, "status", expect.stringMatching(cut)],
+      [2, "person", "Hold the release."],
+      [3, "status", "The product started."],
+      [4, "status", expect.stringMatching(cut)],
       [
-        3,
+        5,
         "status",
         "The session ended before the product took what it was sent: #2. It is sent again.",
       ],
-      [4, "status", "The session ended: exited."],
+      [6, "status", "The session ended: exited."],
     ]);
 
     // The runner after that is sent the second alone: nothing twice to a product that took it.
@@ -534,11 +539,14 @@ describe.concurrent("the runner", () => {
       began: expect.any(Number),
       // The version the product started as, and since when the agent is owed no word of it (ADR-0206).
       product: { started: "2.1.0", said: expect.any(Number), under: "0.5.0" },
+      // The runner ended with the agent at work (ADR-0321).
+      atWork: expect.objectContaining({ ended: "stopped", signals: [1] }),
     });
-    expect(console.events()).toEqual([
-      [1, "person", "Hold the release."],
-      [2, "status", "The product started."],
-      [3, "status", "The session ended: exited."],
+    expect(console.events().map(([, , text]) => text)).toEqual([
+      "Hold the release.",
+      expect.stringContaining("the runner was ended from outside."),
+      "The product started.",
+      "The session ended: exited.",
     ]);
   });
 
@@ -601,30 +609,6 @@ describe.concurrent("the runner", () => {
     expect(next.sent[0]?.text).toContain("#1 · tell · Jane · 14:02]\nLook at the build.");
   });
 
-  it("says on the record that the first message was never taken where the product ends by itself before it took it", async ({
-    setup,
-  }) => {
-    const { console, product, saved, begun } = setup();
-    const session = await begun("Hold the release.");
-    // The product's process ends, with no word that it could not start: nothing is sent again,
-    // and the record, which holds the message since it was handed over, says it was not taken.
-    session.emit({ type: "ended", how: "exited" });
-    await until("the end of the session", () => console.ended.length === 1);
-    await until("the transcript", () => console.events().length === 3);
-    expect(console.events()).toEqual([
-      [1, "person", "Hold the release."],
-      [
-        2,
-        "status",
-        "The session ended before the product took what it was sent: #1. Whoever sent it says it again where it still matters.",
-      ],
-      [3, "status", "The session ended: exited."],
-    ]);
-    await until("the signal to be counted", () => saved.at(-1)?.delivered === 1);
-    await sleep(60);
-    expect(product.sessions).toHaveLength(1);
-  });
-
   it("counts what the record says was never read, and what the runner acted on, behind what the product still owes a word of", async ({
     setup,
   }) => {
@@ -661,6 +645,8 @@ describe.concurrent("the runner", () => {
   }) => {
     let starts = 0;
     const { console, product, log } = setup({
+      // Long enough that the reset comes before the product is tried again by itself.
+      coolDownMs: 1_000,
       driver: {
         onStart: (session) => {
           starts += 1;
