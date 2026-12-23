@@ -216,6 +216,10 @@ describe("documents", () => {
     expect(folder).toContain("setup/");
     expect(folder).toContain('href="/projects/web/docs/guides/onboarding"');
     expect(folder).toContain("Archived");
+    // The dots stand by themselves, so that the row puts the same room on both sides of each.
+    expect(folder).toMatch(
+      /onboarding<\/code> <span>·<\/span> <span>v\d+<\/span> <span>·<\/span> </,
+    );
     const empty = drawn(<DocumentList items={[]} docHref={docHref} empty={<p>Nothing</p>} />);
     expect(empty).toContain("Nothing");
     const fresh = drawn(<DocumentForm folder="guides" onSubmit={nothing} />);

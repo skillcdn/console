@@ -110,8 +110,9 @@ export function DocumentList(props: DocumentListProps) {
           </a>
           {document.archivedAt !== null && <Badge tone="neutral">{words.archived}</Badge>}
           <span className="sc-doc-meta sc-fine">
-            <code className="sc-doc-path">{document.path}</code> · {words.version(document.version)}{" "}
-            · <Writer by={document.updatedBy} agent={document.agent} />{" "}
+            <code className="sc-doc-path">{document.path}</code> <span>·</span>{" "}
+            <span>{words.version(document.version)}</span> <span>·</span>{" "}
+            <Writer by={document.updatedBy} agent={document.agent} />{" "}
             <Time iso={document.updatedAt} />
           </span>
         </li>
