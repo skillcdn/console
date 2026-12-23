@@ -242,7 +242,7 @@ describe("the names of what changed", () => {
     await bobs.close();
   });
 
-  it("are gathered: a hundred changes at once are told in a few messages", async () => {
+  it("are gathered: a hundred changes in a burst are told in a few messages", async () => {
     const slower = createHarness(h.testDatabase, {
       ...OPTIONS,
       feed: { gatherMs: 200, restMs: 1_000, heartbeatMs: 25_000, pollMs: 60_000 },
@@ -250,9 +250,16 @@ describe("the names of what changed", () => {
     try {
       const window = await open({ cookie: alice }, undefined, slower);
       const from = performance.now();
-      await Promise.all(
-        Array.from({ length: 100 }, (_, index) => writeTask(WEB, `Imported ${index}`)),
-      );
+      // Ten at a time: every write waits for its workspace's row behind the ones before it, and
+      // a hundred at once, on a machine whose cores the other test files keep busy, left the
+      // last of them waiting past the five seconds a statement waits for a lock.
+      for (let batch = 0; batch < 10; batch += 1) {
+        await Promise.all(
+          Array.from({ length: 10 }, (_, index) =>
+            writeTask(WEB, `Imported ${batch * 10 + index}`),
+          ),
+        );
+      }
       await window.hears("project:web");
       await new Promise((resolve) => setTimeout(resolve, 1_300));
       const seconds = (performance.now() - from) / 1_000;
