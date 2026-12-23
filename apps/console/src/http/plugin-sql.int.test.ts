@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { pluginPath, REST_ROUTES, restErrorSchema, restPluginsSchema } from "@skillcdn/console/api";
 import { eq, sql } from "drizzle-orm";
@@ -267,9 +270,8 @@ describe("a plugin with a schema of its own", () => {
       expect(await problems(late)).toEqual(held);
       // Enabled again meanwhile, as an administrator who reads the problem does, it is refused
       // and stays as it was: turned off, it was tried again by nobody once the lock was let go.
-      const by = { person: alice, actor: { id: alice.id } };
       await expect(
-        soon.enable("tally", { consent: ["storage:sql"], board: null, projects: [] }, by),
+        soon.enable("tally", { consent: ["storage:sql"], board: null, projects: [] }, alice),
       ).rejects.toMatchObject({
         code: "plugin.unavailable",
         message: expect.stringMatching(
@@ -277,7 +279,7 @@ describe("a plugin with a schema of its own", () => {
         ),
       });
       expect(await problems(soon)).toEqual(held);
-      expect(await findInstall(testDatabase.database, workspace.id, "tally")).toMatchObject({
+      expect(await findInstall(h.database, h.workspace.id, "tally")).toMatchObject({
         state: "enabled",
         projects: "all",
       });
@@ -319,15 +321,15 @@ describe("a plugin with a schema of its own", () => {
         return super.applyMigrations(key, slow);
       }
     }
-    const run = new Client({ connectionString: testDatabase.connectionString });
+    const run = new Client({ connectionString: h.testDatabase.connectionString });
     await run.connect();
     let made: Plugins | undefined;
     try {
       await run.query("select pg_advisory_lock(5434002)");
       made = await pluginsWith(
         new SlowMigrations({
-          database: testDatabase.database,
-          connectionString: testDatabase.connectionString,
+          database: h.database,
+          connectionString: h.testDatabase.connectionString,
           ca: undefined,
           logger,
           lockWaitMs: 100,
@@ -337,7 +339,7 @@ describe("a plugin with a schema of its own", () => {
       await run.query("select pg_advisory_unlock(5434002)");
       const sleeping = async () =>
         (
-          await drizzleOf(testDatabase.database).execute(
+          await drizzleOf(h.database).execute(
             sql`select 1 from pg_stat_activity where datname = current_database() and state = 'active' and usename = 'plugin_tally' and query like '%pg_sleep%'`,
           )
         ).rows.length;
@@ -346,7 +348,7 @@ describe("a plugin with a schema of its own", () => {
       await made.stop();
       expect(performance.now() - began).toBeLessThan(5_000);
       expect(await sleeping()).toBe(0);
-      const failed = await drizzleOf(testDatabase.database).execute(
+      const failed = await drizzleOf(h.database).execute(
         sql`select 1 from events where kind = 'plugin.failed' and data->>'problem' like '%0009-slow%'`,
       );
       expect(failed.rows).toEqual([]);

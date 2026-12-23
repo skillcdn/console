@@ -333,8 +333,7 @@ describe("the names of what changed", () => {
     });
     try {
       const cookie = await other.signIn("alice");
-      const read = (query: string) =>
-        other.request(`${VAULT}/events?${query}`, { headers: { cookie } });
+      const at = (path: string) => other.request(path, { headers: { cookie } });
       const slow = handle.transaction(async (tx) => {
         await recordEvent(tx, {
           workspaceId: task.workspaceId,
@@ -352,27 +351,27 @@ describe("the names of what changed", () => {
         await wasNumbered;
         // An empty page would be taken for a feed with nothing in it: the page's stream would go
         // on from the beginning, and be sent the project's whole history. It is told to ask again.
-        for (const query of ["latest=true", "after=0"]) {
-          const refused = await read(query);
-          expect(refused.status, query).toBe(503);
-          expect(refused.headers.get("retry-after"), query).toBe("1");
-          expect(await refused.json(), query).toMatchObject({ error: { code: "feed.unsettled" } });
-        }
-        const tasksRefused = await other.request(`${VAULT}/tasks?through=true`, {
-          headers: { cookie },
+        // Nor does a stream begin, which could not say what its window has read already. Each of
+        // them looks for a while whether the feed settles: they are asked together.
+        const refusals = [
+          `${VAULT}/events?latest=true`,
+          `${VAULT}/events?after=0`,
+          `${VAULT}/tasks?through=true`,
+          REST_ROUTES.changes,
+        ].map(async (path) => {
+          const refused = await at(path);
+          expect(refused.status, path).toBe(503);
+          expect(refused.headers.get("retry-after"), path).toBe("1");
+          expect(await refused.json(), path).toMatchObject({ error: { code: "feed.unsettled" } });
         });
-        expect(tasksRefused.status).toBe(503);
-        // Nor does a stream begin, which could not say what its window has read already.
-        const stream = await other.request(REST_ROUTES.changes, { headers: { cookie } });
-        expect(stream.status).toBe(503);
-        expect(await stream.json()).toMatchObject({ error: { code: "feed.unsettled" } });
+        await Promise.all(refusals);
         expect(other.feed.streams).toBe(0);
       } finally {
         commit();
         await slow;
       }
       // Once the writer has ended the feed is read as it stands.
-      const shown = await read("latest=true");
+      const shown = await at(`${VAULT}/events?latest=true`);
       expect(shown.status).toBe(200);
       const { items } = (await shown.json()) as { items: { data: { excerpt?: string } }[] };
       expect(items.at(-1)?.data.excerpt).toBe("Still under way");

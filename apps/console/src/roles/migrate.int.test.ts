@@ -1,6 +1,7 @@
 import process from "node:process";
 import { REST_ROUTES, restPluginsSchema } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { Client } from "pg";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.js";
@@ -198,7 +199,7 @@ describe("the migrate role, with a plugin in the image", () => {
 
   it("waits while another run holds the migrations' lock, saying whom for, and fails where it does not get it", async () => {
     const other = new Client({
-      connectionString: testDatabase.connectionString,
+      connectionString: h.testDatabase.connectionString,
       application_name: "console-plugin-migrate",
     });
     await other.connect();
@@ -210,7 +211,7 @@ describe("the migrate role, with a plugin in the image", () => {
       const going = migrate({});
       const waiting = async () =>
         (
-          await drizzleOf(testDatabase.database).execute(
+          await drizzleOf(h.database).execute(
             sql`select 1 from pg_stat_activity where datname = current_database() and application_name = 'console-migrate' and query like '%pg_try_advisory_lock%'`,
           )
         ).rows.length;
