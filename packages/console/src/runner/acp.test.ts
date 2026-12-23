@@ -1778,6 +1778,26 @@ describe("the acp driver", () => {
     ]);
   });
 
+  it("says of a product that ends before its session is open that it did not start", async () => {
+    const falls = agentThat({
+      other: (sent) => {
+        if (sent.method === "session/new") {
+          falls.writes("no such model");
+          falls.exits(1);
+          return true;
+        }
+        return false;
+      },
+    });
+    const session = driverFor(falls).start(OPTIONS);
+    await session.send(message("A task."));
+    expect(await until(session, [], isType("ended"))).toEqual([
+      eventOf("error", "The product's process ended with code 1.\nno such model"),
+      { type: "cannot_go_on", state: "failed", reason: "start" },
+      { type: "ended", how: "crashed" },
+    ]);
+  });
+
   it("asks the product what it is and offers without a session to run, and leaves it", async () => {
     const agent = agentThat();
     const driver = driverFor(agent);

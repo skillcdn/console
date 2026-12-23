@@ -417,8 +417,6 @@ function sessionOf(
   }
 
   let stopping = false;
-  /** Whether the product answered at all: a process that ends before is one that did not start. */
-  let began = false;
   /** Whether the session cannot go on, as was said: nothing more is said of how the process ends. */
   let gaveUp = false;
   /** Whether the product's process is gone, or its output closed: it reads nothing more. */
@@ -456,6 +454,7 @@ function sessionOf(
   let turn: { cut: "message" | "stopped" | undefined; refused: boolean } | undefined;
   /** The messages that wait for the session to open, or for the turn under way to end. */
   let waiting: DriverMessage[] = [];
+  /** Whether the session is open: a process that ends before is one that did not start, whatever it answered. */
   let ready = false;
   let results = 0;
   /** The compaction whose end was said last: an agent may say more of one that is over. */
@@ -951,7 +950,6 @@ function sessionOf(
 
   const open = async (): Promise<void> => {
     const initialized = await connection.request("initialize", hello(own));
-    began = true;
     const version = isObject(initialized) ? initialized.protocolVersion : undefined;
     if (version !== PROTOCOL_VERSION) {
       cannotStart(
@@ -1099,7 +1097,7 @@ function sessionOf(
       const errors = child.errors().trim();
       // Its end, cut after the secrets are out, so that none stands at the cut.
       const shown = errorsShown(errors, options.cutEnd ?? plainCutEnd);
-      const reason = SIGN_IN.test(errors) ? "sign_in" : began ? "crashed" : "start";
+      const reason = SIGN_IN.test(errors) ? "sign_in" : ready ? "crashed" : "start";
       emit(
         {
           type: "event",
