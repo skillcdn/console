@@ -146,7 +146,7 @@ From a checkout:
 ```sh
 git clone https://github.com/skillcdn/console.git && cd console
 pnpm install                                          # pnpm 12.4 or newer; the Node.js runtime is pinned and fetched by pnpm
-docker compose -f deploy/compose.dev.yaml up -d       # PostgreSQL 18 on 127.0.0.1:5433, and a bucket with the S3 API
+docker compose -f deploy/compose.dev.yaml up -d       # PostgreSQL 18 on 127.0.0.1:5433, one for the tests on 5434, and a bucket with the S3 API
 pnpm dev                                              # the console with an invented organization's work: http://127.0.0.1:11200, sign in as alice
 ```
 

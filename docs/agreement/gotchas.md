@@ -22,8 +22,9 @@ Read it when a tool fails here as nothing in the code explains, and add what you
   `skillcdn check` says so before a push.
 - `zod` must resolve to one copy across the workspace and `@skillcdn/core`, or the package's build fails with TS2883 on every schema composed from core's (`restSkillsSchema` and its kind): the declarations cannot name the other copy's types.
   After raising `zod`, or when a `@skillcdn` release moves it, run `pnpm dedupe` and commit the lockfile, then `pnpm clean` before the next build: the incremental build state in `dist/` still names the old copy, and the error outlives the fix.
-- An integration test run that is killed (a crash, a Ctrl-C) leaves its `console_test_<hex>` database in the local PostgreSQL, and a role a plugin test made keeps objects there, so that `sql.int.test.ts` then fails to drop the role.
-  Drop every `console_test_%` database (`with (force)`) and the role `plugin_tallytest`; nothing else uses them.
+- An integration test run that is killed (a crash, a Ctrl-C) leaves its `console_test_<hex>` database on the server, and a role a plugin test made keeps objects there, so that `sql.int.test.ts` then fails to drop the role; a few hundred such databases slow every run after.
+  `docker compose -f deploy/compose.dev.yaml restart postgres-tests` empties the tests' own server.
+  On another, drop every `console_test_%` database nothing is connected to (`with (force)`) and the role `plugin_tallytest`; nothing else uses them.
 - The browser the tests drive blocks no window a page opens on its own, in the headless shell and in the full build alike, and whatever a test asks of a page (`evaluate`, the checks a click makes) hands a user activation to every frame of it, the sandboxed ones included.
   A test of what a press allows can hold only what a frame notes on its own, left alone past the five seconds a press lasts, as the `call` fixture's page does; what a browser does with a press elsewhere is not seen there.
 - `apps/console` compiles without the DOM lib, so a browser test (`*.browser.test.ts`) that names `document` or `window` in a `page.evaluate` callback fails `pnpm typecheck` while passing under vitest, which does not typecheck.
@@ -41,10 +42,9 @@ Read it when a tool fails here as nothing in the code explains, and add what you
   The scheduler reads a definition that names no encoding in the machine's own code page, and fills a variable in wherever its arguments hold a name between two percent signs: the definition is written in ASCII, a letter beyond it by its number, and no percent sign is written in it.
 - The development servers are one origin, `http://127.0.0.1:<port>`, as a console is: signing in, a cookie and a plugin's frame (`frame-ancestors`) hold there and nowhere else, so opened as `localhost` the sign-in ends on a refusal and every frame stays empty.
   Both servers send a browser that came as `localhost` on to that address, and `.claude/launch.json` names it for Claude Code's preview, which opens `localhost` unless told.
-- Several `pnpm check` runs at once, in worktrees side by side, share the local PostgreSQL, and `plugin-sql.int.test.ts` fails where two of them make and drop the plugin's role in the same moment.
+- Several `pnpm check` runs at once, in worktrees side by side, share the tests' PostgreSQL, and `plugin-sql.int.test.ts` fails where two of them make and drop the plugin's role in the same moment.
   Run that file alone to tell it from a real failure, and run the check before a push when nothing else runs.
-  Four or five at once fill the server's hundred connections (`too many clients`) and then its disk: whole files fail in `afterAll` with `Hook timed out` on the drop of their database, and the runner's tests that wait a few milliseconds slip.
-  A second server for the checks, held in memory, takes that away: `postgres:18` run with `--init`, `--tmpfs /var/lib/postgresql`, the user and the password of `deploy/compose.dev.yaml`, a port of its own, and `-c max_connections=400 -c fsync=off`, named to a check by `TEST_DATABASE_URL`.
+  On a server with a disk (`TEST_DATABASE_URL` at port 5433) whole files fail there in `afterAll` with `Hook timed out`, since the drop of a database waits for the disk: leave the variable unset, and the tests take the one held in memory.
 - `skillcdn check` reads every file under the checkout, the worktrees under `.claude/worktrees` among them, which git and biome leave out.
   With four worktrees there the pack passes the indexer's limit of files, `docs/start.md` is served no more, and `pnpm check` of the main checkout fails with `start_missing` while each worktree's own check passes.
   Run the main checkout's check in a worktree as well, or once the others are removed.
@@ -67,9 +67,8 @@ Read it when a tool fails here as nothing in the code explains, and add what you
 - A database's container without an init process restarts itself under load: Docker ends a health check that passed its timeout, the `pg_isready` it leaves behind is reparented to PostgreSQL as process 1, and its "no response" reads there as a crashed child, so every backend is ended and the server recovers for minutes (`untracked child process ... exited with exit code 2` in its log).
   Both compose files give it `init: true`; a container made before that is recreated with `docker compose -f deploy/compose.dev.yaml up -d`.
 - A desk's pages are served by no console of this repository: a look at `DeskRecords` is a scratch harness mounted on `/parts` of `pnpm dev`, removed before the commit.
-- Git Bash rewrites the path of `--tmpfs /var/lib/postgresql` when the in-memory server for the checks is started, and the part after the colon of `git show <commit>:<path>`; start the one from PowerShell and give the other `MSYS_NO_PATHCONV=1`.
+- Git Bash rewrites the part after the colon of `git show <commit>:<path>`, and a path given to a container (`docker run --tmpfs /var/lib/...`): give the command `MSYS_NO_PATHCONV=1`, or run it from PowerShell.
 - From 3.1.0 on, `changeset version` formats the changelog with the formatter it finds in the repository, and here it finds none it can run: the release workflow's version step ended with exit 1 before the version pull request was written.
   `"format": false` in `.changeset/config.json` keeps it off; keep it so.
 - A whole `pnpm check` beside others on one machine fails on timeouts that are no fault of the change: an integration test past its thirty seconds, a hook that timed out, a runner test that waits a tenth of a second.
   Run the file that failed alone before calling it a failure, and after a rebase onto commits that leave the change's files alone run what the rebase could have changed, not the whole again.
-  A run that was killed leaves its `console_test_` database behind, and a few hundred of them slow the server for every run after: drop those nothing is connected to.

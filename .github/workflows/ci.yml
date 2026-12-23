@@ -18,8 +18,9 @@ jobs:
     name: Lint, build, typecheck, test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Integration tests run against real PostgreSQL, same version and credentials as
-    # deploy/compose.dev.yaml. Throwaway values: the database lives for the length of the job.
+    # Integration tests run against real PostgreSQL, held in memory: same version, credentials and
+    # settings as postgres-tests of deploy/compose.dev.yaml. Throwaway values: the database lives
+    # for the length of the job.
     services:
       postgres:
         image: postgres:18
@@ -27,10 +28,12 @@ jobs:
           POSTGRES_USER: console
           POSTGRES_PASSWORD: console-dev-only
           POSTGRES_DB: console
+          POSTGRES_INITDB_ARGS: "-c fsync=off -c full_page_writes=off -c max_wal_size=256MB -c max_connections=400"
         ports:
           - 5432:5432
         options: >-
           --init
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U console -d console"
           --health-interval 5s
           --health-timeout 5s
@@ -46,7 +49,7 @@ jobs:
       # deploy/compose.dev.yaml runs, at the version named there, started here since a service
       # container takes no command. Dependabot moves the compose file; this line moves with it.
       - name: A bucket with the S3 API
-        run: docker run -d --name bucket -p 127.0.0.1:7070:7070 -e ROOT_ACCESS_KEY=console -e ROOT_SECRET_KEY=console-dev-only -v bucket-data:/data versity/versitygw:v1.10.0 posix /data
+        run: docker run -d --name bucket -p 127.0.0.1:7070:7070 -e ROOT_ACCESS_KEY=console -e ROOT_SECRET_KEY=console-dev-only -v bucket-data:/data versity/versitygw:v1.12.0 posix /data
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -69,10 +72,12 @@ jobs:
           POSTGRES_USER: console
           POSTGRES_PASSWORD: console-dev-only
           POSTGRES_DB: console
+          POSTGRES_INITDB_ARGS: "-c fsync=off -c full_page_writes=off -c max_wal_size=256MB -c max_connections=400"
         ports:
           - 5432:5432
         options: >-
           --init
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U console -d console"
           --health-interval 5s
           --health-timeout 5s

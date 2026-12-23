@@ -42,7 +42,8 @@ async function until(check: () => Promise<boolean>): Promise<void> {
 }
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(ADMIN_URL);
+  testDatabase = await createTestDatabase(ADMIN_URL, { empty: true });
+  await migrateDatabase(testDatabase.connectionString);
 });
 
 afterAll(async () => {

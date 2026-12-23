@@ -1,12 +1,14 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { createDatabase, type Database } from "./client.js";
 import { migrateDatabase } from "./migrate.js";
 
 // Support for integration tests: a database of their own per test file. Not compiled into dist.
 
-/** Where `deploy/compose.dev.yaml` listens. Tests use it unless TEST_DATABASE_URL says otherwise. */
-export const DEV_DATABASE_URL = "postgres://console:console-dev-only@127.0.0.1:5433/console";
+/** Where the tests' own server of `deploy/compose.dev.yaml` listens, held in memory. Tests use it unless TEST_DATABASE_URL says otherwise. */
+export const DEV_DATABASE_URL = "postgres://console:console-dev-only@127.0.0.1:5434/console";
 
 export interface TestDatabase {
   readonly database: Database;
@@ -24,18 +26,92 @@ export interface TestDatabaseOptions {
   readonly name?: string | undefined;
   /** Whether `drop` leaves the database, for the next run to start from. */
   readonly keep?: boolean | undefined;
+  /** Whether it is made with nothing in it, for a test of the migrations themselves. */
+  readonly empty?: boolean | undefined;
+}
+
+const MIGRATIONS = fileURLToPath(new URL("../../migrations", import.meta.url));
+/** Serializes the making of a template, and the copies with the dropping of the old ones. */
+const TEMPLATE_LOCK_KEY = 5_434_099;
+const TEMPLATE_PREFIX = "console_template_";
+/** How many templates a server keeps: a checkout beside this one has its own, and an older one goes. */
+const TEMPLATES_KEPT = 5;
+
+/**
+ * The name of the database the others are copied from: another set of migrations, or another way
+ * of running them, is another template, so that none is ever out of date.
+ */
+function templateName(): string {
+  const files = [
+    ...readdirSync(MIGRATIONS)
+      .filter((file) => file.endsWith(".sql"))
+      .sort()
+      .map((file) => `${MIGRATIONS}/${file}`),
+    `${MIGRATIONS}/meta/_journal.json`,
+    ...["./migrate.ts", "./indexes.ts"].map((file) =>
+      fileURLToPath(new URL(file, import.meta.url)),
+    ),
+  ];
+  const sum = createHash("sha256");
+  for (const file of files) {
+    sum.update(readFileSync(file));
+  }
+  return `${TEMPLATE_PREFIX}${sum.digest("hex").slice(0, 12)}`;
+}
+
+const atDatabase = (adminUrl: string, name: string): string => {
+  const url = new URL(adminUrl);
+  url.pathname = `/${name}`;
+  return url.href;
+};
+
+const isThere = async (admin: Client, name: string): Promise<boolean> =>
+  (await admin.query("select 1 from pg_database where datname = $1", [name])).rowCount === 1;
+
+/**
+ * Copies `name` from the migrated template, which the first file to ask makes, once for each set
+ * of migrations. The locks are the session's, and end with `admin`: a copy is made under a shared
+ * one, so that no other checkout drops the template meanwhile.
+ */
+async function copyTemplate(admin: Client, adminUrl: string, name: string): Promise<void> {
+  // Identifiers cannot be bound as parameters; escaping is the supported way to pass one.
+  const quoted = (identifier: string) => admin.escapeIdentifier(identifier);
+  const template = templateName();
+  await admin.query("select pg_advisory_lock_shared($1)", [TEMPLATE_LOCK_KEY]);
+  if (!(await isThere(admin, template))) {
+    await admin.query("select pg_advisory_unlock_shared($1)", [TEMPLATE_LOCK_KEY]);
+    await admin.query("select pg_advisory_lock($1)", [TEMPLATE_LOCK_KEY]);
+    if (!(await isThere(admin, template))) {
+      // Named a template only once it is whole: a run ended halfway leaves none that is not.
+      const making = `console_test_${randomBytes(6).toString("hex")}`;
+      await admin.query(`create database ${quoted(making)}`);
+      await migrateDatabase(atDatabase(adminUrl, making));
+      await admin.query(`alter database ${quoted(making)} rename to ${quoted(template)}`);
+      const { rows } = await admin.query<{ datname: string }>(
+        "select datname from pg_database where starts_with(datname, $1) order by oid desc offset $2",
+        [TEMPLATE_PREFIX, TEMPLATES_KEPT],
+      );
+      for (const { datname } of rows) {
+        await admin.query(`drop database if exists ${quoted(datname)}`);
+      }
+    }
+  }
+  // Never `strategy file_copy`, which has the server write all it holds to its disk, twice.
+  await admin.query(`create database ${quoted(name)} template ${quoted(template)}`);
 }
 
 /**
- * Creates a database of its own for one test file and migrates it with the real migrations, so
- * files run in parallel without seeing each other. `adminUrl` needs the right to create databases.
- * A database named is used as it is, made when it is not there and migrated up to date.
+ * Creates a database of its own for one test file, migrated with the real migrations, so files
+ * run in parallel without seeing each other: copied from one that was migrated once. `adminUrl`
+ * needs the right to create databases. A database named is used as it is, made when it is not
+ * there and migrated up to date.
  */
 export async function createTestDatabase(
   adminUrl: string,
   options: TestDatabaseOptions = {},
 ): Promise<TestDatabase> {
   const name = options.name ?? `console_test_${randomBytes(6).toString("hex")}`;
+  const connectionString = atDatabase(adminUrl, name);
   const admin = new Client({ connectionString: adminUrl });
   try {
     await admin.connect();
@@ -46,19 +122,16 @@ export async function createTestDatabase(
     );
   }
   try {
-    const found = await admin.query("select 1 from pg_database where datname = $1", [name]);
-    if (found.rowCount === 0) {
-      // Identifiers cannot be bound as parameters; escaping is the supported way to pass one.
+    if (options.empty === true) {
       await admin.query(`create database ${admin.escapeIdentifier(name)}`);
+    } else if (await isThere(admin, name)) {
+      await migrateDatabase(connectionString);
+    } else {
+      await copyTemplate(admin, adminUrl, name);
     }
   } finally {
     await admin.end();
   }
-
-  const url = new URL(adminUrl);
-  url.pathname = `/${name}`;
-  const connectionString = url.href;
-  await migrateDatabase(connectionString);
   const database = createDatabase({ connectionString, maxConnections: 4 });
 
   return {

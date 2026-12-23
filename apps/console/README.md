@@ -14,7 +14,7 @@ What it does and how its parts fit together is in [docs/architecture.md](../../d
 ## Running locally
 
 ```sh
-docker compose -f deploy/compose.dev.yaml up -d      # PostgreSQL 18 on 127.0.0.1:5433, and a bucket on 7070
+docker compose -f deploy/compose.dev.yaml up -d      # PostgreSQL 18 on 127.0.0.1:5433, the tests' on 5434, and a bucket on 7070
 cp .env.example .env                                 # safe local defaults; set WEB_ROOT to serve the UI
 pnpm build                                           # the server, and the UI into web/dist
 pnpm --filter @skillcdn/console-app run start migrate
@@ -296,8 +296,10 @@ Migrations follow expand, then contract, across separate releases: a release nev
 An index on a table the board writes all the time (`events` above all) is never built in a migration, whose transaction would hold every write for the length of the build:
 it is listed in `src/db/indexes.ts` (`BUILT_INDEXES`), which `migrate` builds concurrently after the migrations, and is left out of `src/db/schema.ts`, so that the generator never writes a migration for it ([ADR-0285](../../docs/adr/deploy.md)).
 The generator does not know such an index: a migration that changes a column one is on, `events.task_id` or `events.id` today, takes the index into account by hand.
-Integration tests (`*.int.test.ts`) create a database per test file, apply the real migrations and drop it afterwards.
-They connect to the compose database unless `TEST_DATABASE_URL` points elsewhere, and they fail, not skip, when no server answers.
+Integration tests (`*.int.test.ts`) create a database per test file and drop it afterwards.
+It is copied from a template, which the first file to need it makes with the real migrations, once for each set of them (`src/db/testing.ts`); a test of the migrations themselves asks for one that is `empty`.
+They connect to `postgres-tests` of the compose file, a server held in memory on 5434, unless `TEST_DATABASE_URL` points elsewhere, and they fail, not skip, when no server answers.
+Any PostgreSQL 18 whose user may make databases and roles serves; on one with a disk the drop of each database waits for it.
 
 ## Data model
 

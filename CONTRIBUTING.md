@@ -18,7 +18,7 @@ You need:
 
 ```sh
 pnpm install
-docker compose -f deploy/compose.dev.yaml up -d     # PostgreSQL 18 on 127.0.0.1:5433, and a bucket on 7070
+docker compose -f deploy/compose.dev.yaml up -d     # PostgreSQL 18 on 127.0.0.1:5433, the tests' on 5434, and a bucket on 7070
 cp .env.example .env
 pnpm check                                          # lint, build, typecheck, test: must pass before every commit
 ```

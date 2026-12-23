@@ -28,6 +28,11 @@ import {
 // changes how the pages look. Not compiled.
 
 const DEFAULT_PORT = 11200;
+/**
+ * The server of `deploy/compose.dev.yaml` that has a disk, unless TEST_DATABASE_URL names
+ * another: what `--keep` keeps outlives a restart there, which it does not on the tests' own.
+ */
+const DATABASE_URL = "postgres://console:console-dev-only@127.0.0.1:5433/console";
 
 const stop = (message: string): never => {
   process.stderr.write(`${message}\n`);
@@ -57,7 +62,7 @@ try {
   started = await startBrowserConsole({
     // Live, the port is the pages': the console listens behind them on one of its own.
     ...(wanted.live ? { pagesAt: `http://127.0.0.1:${port}` } : { port }),
-    databaseUrl: process.env.TEST_DATABASE_URL,
+    databaseUrl: process.env.TEST_DATABASE_URL ?? DATABASE_URL,
     env: process.env,
     plugins,
     publicUrl: wanted.publicUrl,

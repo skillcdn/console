@@ -142,13 +142,24 @@ afterAll(async () => {
 
 describe("migrations", () => {
   it("are applied, idempotently, and readiness sees the schema as current", async () => {
-    const first = await migrateDatabase(testDatabase.connectionString);
-    const second = await migrateDatabase(testDatabase.connectionString);
-    // The latest migration this build ships, whichever it is: the names change with the schema.
-    expect(first.latest).toMatch(/^\d{4}_\w+$/);
-    expect(second.latest).toBe(first.latest);
-    expect(await getSchemaStatus(database)).toEqual({ current: true, expected: first.latest });
-    expect(await database.ping()).toBe(true);
+    const empty = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL, {
+      empty: true,
+    });
+    try {
+      expect(await getSchemaStatus(empty.database)).toMatchObject({ current: false });
+      const first = await migrateDatabase(empty.connectionString);
+      const second = await migrateDatabase(empty.connectionString);
+      // The latest migration this build ships, whichever it is: the names change with the schema.
+      expect(first.latest).toMatch(/^\d{4}_\w+$/);
+      expect(second.latest).toBe(first.latest);
+      expect(await getSchemaStatus(empty.database)).toEqual({
+        current: true,
+        expected: first.latest,
+      });
+      expect(await empty.database.ping()).toBe(true);
+    } finally {
+      await empty.drop();
+    }
   });
 });
 
