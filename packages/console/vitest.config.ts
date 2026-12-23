@@ -9,5 +9,8 @@ export default defineConfig({
     // `pnpm check` runs every workspace's tests at once, and on a machine busy with that each
     // has taken longer than the five seconds a test gets by default, a different one each run.
     testTimeout: 20_000,
+    // The runner's tests wait on short timers and share nothing, so those of a file run side by
+    // side: what this bounds is what waits at once, not what computes.
+    maxConcurrency: 16,
   },
 });

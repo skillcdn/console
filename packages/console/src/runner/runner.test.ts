@@ -1,698 +1,37 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
-import {
-  type RestAgentSession,
-  type RestAgentSessionInput,
-  type RestListens,
-  type RestRunnerHeartbeatInput,
-  type RestSignal,
-  type RestTranscriptEventInput,
-  restRunnerHeartbeatInputSchema,
-} from "../schemas.js";
+import type { RestSignal } from "../schemas.js";
 import { UPDATE_WORDS_IN_MESSAGE_AT_MOST } from "./changelog.js";
-import { DEFAULT_RUNNER_CONFIG, type RunnerConfig } from "./config.js";
+import { DEFAULT_RUNNER_CONFIG } from "./config.js";
 import { AT_A_CHAT } from "./message.js";
 import { WITHHELD } from "./redact.js";
+import { createRunner, type KeptBySource, type RunnerClient, type RunnerState } from "./runner.js";
 import {
-  createRunner,
-  type KeptBySource,
-  type RunnerClient,
-  type RunnerOptions,
-  type RunnerState,
-} from "./runner.js";
+  type FakeConsole,
+  fakeConsole,
+  fakeDriver,
+  heldClock,
+  it,
+  type Made,
+  MIRA,
+  STARTED,
+  sessionOf,
+  sleep,
+  TOKEN,
+  until,
+  WHEN,
+} from "./testing/runner.js";
 import type {
   AgentStatus,
   CommandEnd,
-  Driver,
   DriverEvent,
-  DriverMessage,
   RunCommand,
-  StartOptions,
   WakeHost,
   WakeSource,
 } from "./types.js";
 
-// The runner against a console and a product that are both the test's: what it asks of the
-// one and hands the other, in order. The durations are shortened; nothing waits on a clock the
-// test does not let run.
-
-const WHEN = "2026-11-10T14:02:11.000Z";
-const JANE = {
-  id: "0199c4d8-0000-7000-8000-000000000001",
-  host: "gh",
-  login: "jane",
-  name: "Jane",
-  avatarUrl: null,
-  role: "member",
-  status: "active",
-  createdAt: WHEN,
-} as unknown as NonNullable<RestSignal["by"]>;
-/** The agent account the runner is, where a test says which: what it sends itself is its own. */
-const MIRA = {
-  ...JANE,
-  id: "0199c4d8-0000-7000-8000-000000000002",
-  login: "mira",
-  name: "Mira",
-  kind: "agent",
-  handle: "mira",
-} as unknown as NonNullable<RestSignal["by"]>;
-const TOKEN = "not-a-real-token-4f9a2c71";
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(what: string, predicate: () => boolean, ms = 3000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!predicate()) {
-    if (Date.now() > deadline) {
-      throw new Error(`waited in vain for ${what}`);
-    }
-    await sleep(5);
-  }
-}
-
-/**
- * A clock that runs as the machine's until the test holds it, and runs on from the moment the
- * test names: what the runner holds back until a moment, a usage limit say, is then decided by
- * the clock alone, however slowly the test runs, and not by how long its pauses last.
- */
-function heldClock() {
-  let held: number | undefined;
-  let ahead = 0;
-  return {
-    now: (): number => held ?? Date.now() + ahead,
-    /** Stops the clock where it is, or at the moment named, and says where. */
-    hold(at?: number): number {
-      held = at ?? held ?? Date.now() + ahead;
-      return held;
-    },
-    /** Sets it running again from a moment. */
-    runFrom(at: number): void {
-      ahead = at - Date.now();
-      held = undefined;
-    },
-  };
-}
-
-/** A session of a product the test speaks for. */
-function fakeSession(options: StartOptions, can: { set: boolean }) {
-  const sent: DriverMessage[] = [];
-  const queue: DriverEvent[] = [];
-  let waiting: (() => void) | undefined;
-  let closed = false;
-  const emit = (...events: DriverEvent[]) => {
-    queue.push(...events);
-    waiting?.();
-  };
-  const state = { interrupted: 0, stopped: false, set: [] as object[] };
-  return {
-    options,
-    sent,
-    state,
-    emit,
-    session: {
-      send: async (message: DriverMessage) => {
-        if (closed) {
-          throw new Error("the process takes no more input");
-        }
-        sent.push(message);
-      },
-      interrupt: async () => {
-        state.interrupted += 1;
-      },
-      set: async (choice: object) => {
-        state.set.push(choice);
-        return can.set;
-      },
-      stop: async () => {
-        state.stopped = true;
-        emit({ type: "ended", how: "exited" });
-      },
-      events: (async function* () {
-        for (;;) {
-          while (queue.length === 0) {
-            await new Promise<void>((resolve) => {
-              waiting = resolve;
-            });
-          }
-          const event = queue.shift();
-          if (event === undefined) {
-            continue;
-          }
-          yield event;
-          if (event.type === "ended") {
-            closed = true;
-            return;
-          }
-        }
-      })(),
-    },
-  };
-}
-
-function fakeDriver(
-  over: {
-    set?: boolean;
-    /** Whether the product takes a picture; one that does where nothing is said. */
-    images?: boolean;
-    onStart?: (session: ReturnType<typeof fakeSession>) => void;
-    /** What the product offers to choose from; two models and two levels of effort where nothing is said. */
-    offers?: { models: readonly string[]; efforts: readonly string[] };
-    /** Whether the product goes on with a conversation from one session to the next; one that does where nothing is said. */
-    resume?: boolean;
-    /** Whether a message the product took stands in its conversation whatever became of the turn; one of which it does where nothing is said. */
-    holdsTaken?: boolean;
-    /** The version the product says it is when asked, each time it is; the one the driver was tried with where nothing is said. */
-    version?: string | (() => string);
-    /** Whether the product takes a message within a turn; one that does where nothing is said. */
-    steer?: boolean;
-    /** The product's sign-in as the runner watches it (ADR-0261); a driver that knows nothing of it where nothing is said. */
-    signIn?: Driver["signIn"];
-  } = {},
-) {
-  const sessions: ReturnType<typeof fakeSession>[] = [];
-  const driver: Driver = {
-    name: "claude",
-    product: { name: "Claude Code", tried: ["2.1.0"] },
-    can: {
-      steer: over.steer ?? true,
-      images: over.images ?? true,
-      resume: over.resume ?? true,
-      set: over.set ?? false,
-      holdsTaken: over.holdsTaken ?? true,
-    },
-    permissions: { modes: ["auto", "dontAsk"], unattended: "auto", least: "dontAsk" },
-    signIn: over.signIn,
-    probe: async () => ({
-      version: (typeof over.version === "function" ? over.version() : over.version) ?? "2.1.0",
-      models: over.offers?.models ?? ["opus", "sonnet"],
-      efforts: over.offers?.efforts ?? ["low", "high"],
-    }),
-    start(options) {
-      const session = fakeSession(options, { set: over.set ?? false });
-      sessions.push(session);
-      over.onStart?.(session);
-      return session.session;
-    },
-  };
-  return { driver, sessions };
-}
-
-/** A console the test speaks for: what it was told, and what it sends. */
-function fakeConsole() {
-  const beats: RestRunnerHeartbeatInput[] = [];
-  const begun: RestAgentSessionInput[] = [];
-  const ended: string[] = [];
-  const streams: number[] = [];
-  const kept = new Map<string, RestTranscriptEventInput[]>();
-  const uploads: string[] = [];
-  const signals: RestSignal[] = [];
-  /** The wakes the runner raised itself, from a wake source. */
-  const raised: {
-    source: string;
-    key: string;
-    text?: string | undefined;
-    waits?: boolean | undefined;
-  }[] = [];
-  /** The wakes the account raised for itself: those of its runner's jobs (ADR-0295). */
-  const ownWakes: { key?: string | undefined; text?: string | undefined }[] = [];
-  const secrets = new Map<string, string>();
-  /** When a secret was set and the day it carries, where a test says; set at one moment and with no day where it says nothing. */
-  const secretSaid = new Map<string, { setAt: string; expiresOn: string | null }>();
-  const read: string[] = [];
-  /** The pictures of signals the runner asked for, as number and id. */
-  const fetched: string[] = [];
-  const listeners = new Set<() => void>();
-  const says = {
-    delivered: 0,
-    state: undefined as "stopped" | undefined,
-    settings: { model: null as string | null, effort: null as string | null },
-    /** What the next sending of a transcript is answered with, once. */
-    refuse: undefined as ApiError | undefined,
-    /** Whether the console refuses the runner's command as too old, at every heartbeat. */
-    tooOld: false,
-    sessions: 0,
-    /** The ids of files of a signal the console answers no bytes of. */
-    lost: new Set<string>(),
-    /** The most bytes the console takes in one sending of a transcript, as its body is. */
-    bodyLimit: 2 * 1024 * 1024,
-    /** Whether the console is away: no transcript reaches it. */
-    away: false,
-    /** How many sendings of a transcript the console refused as too large. */
-    tooLarge: 0,
-    /** What the console refuses as more than an hour takes (ADR-0132), while it says so. */
-    full: { events: false, sessions: false, wakes: false, ownWakes: false },
-    /** How many times each was asked of the console, refused or not. */
-    asked: { events: 0, sessions: 0, wakes: 0 },
-    /** Where the account listens by its own word (ADR-0190). */
-    listens: { revision: 0, items: [] } as RestListens,
-  };
-  const sessionOf = (id: string, input?: RestAgentSessionInput): RestAgentSession => ({
-    id,
-    month: "2026-11",
-    startedAt: WHEN,
-    endedAt: null,
-    ended: null,
-    product: input?.product ?? {
-      driver: "claude",
-      name: "Claude Code",
-      version: null,
-      tried: false,
-    },
-    model: input?.model ?? null,
-    effort: input?.effort ?? null,
-    resumed: input?.resumed ?? false,
-    machine: input?.machine ?? { name: "m", os: "o", user: "u" },
-    events: kept.get(id)?.length ?? 0,
-    lastEventAt: null,
-    away: false,
-    older: null,
-  });
-  const client: RunnerClient = {
-    runnerHeartbeat: async (input) => {
-      if (says.tooOld) {
-        throw new ApiError(
-          426,
-          "client.outdated",
-          "This command, 0.5.0, is older than this console takes (>=0.5.3 <0.6.0; the console is 0.5.3). Update it to 0.5.3.",
-        );
-      }
-      // As the console does: a heartbeat that is not in its shape is refused whole.
-      if (!restRunnerHeartbeatInputSchema.safeParse(input).success) {
-        throw new ApiError(400, "request.invalid", "The request is not valid.");
-      }
-      beats.push(input);
-      says.delivered = Math.max(says.delivered, input.delivered);
-      return {
-        latest: signals.length,
-        delivered: says.delivered,
-        settings: says.settings,
-        state: says.state ?? input.state,
-        listens: says.listens.revision,
-      };
-    },
-    // As the console does: where an account listens. The runner reads it and writes none: its
-    // client has no way to (ADR-0216).
-    listens: async () => says.listens,
-    // As the console does: a wake the runner raises is recorded, by nobody, and sent back in order.
-    raiseWake: async (input) => {
-      says.asked.wakes += 1;
-      if (says.full.wakes) {
-        throw new ApiError(429, "signal.too_many", "As many wakes as an hour takes.");
-      }
-      raised.push(input);
-      const signal: RestSignal = {
-        number: signals.length + 1,
-        kind: "wake",
-        by: null,
-        agent: null,
-        plugin: null,
-        source: input.source,
-        key: input.key,
-        text: input.text ?? "",
-        set: null,
-        attachments: [],
-        at: new Date().toISOString(),
-        // As the console does: the word is kept with the signal, and sent back with it.
-        ...(input.waits === true ? { waits: true } : {}),
-      };
-      signals.push(signal);
-      for (const listener of [...listeners]) {
-        listener();
-      }
-      return signal;
-    },
-    // As the console does: a wake the account raises for itself is recorded as its own, under
-    // its name, and sent back in order (ADR-0145); so is the wake of a job (ADR-0295).
-    raiseOwnWake: async (input) => {
-      if (says.full.ownWakes) {
-        throw new ApiError(429, "signal.too_many", "As many wakes as an hour takes.");
-      }
-      ownWakes.push({ key: input.key, text: input.text });
-      const signal: RestSignal = {
-        number: signals.length + 1,
-        kind: "wake",
-        by: MIRA,
-        agent: null,
-        plugin: null,
-        source: "person",
-        key: input.key ?? null,
-        text: input.text ?? "",
-        set: null,
-        attachments: [],
-        at: new Date().toISOString(),
-      };
-      signals.push(signal);
-      for (const listener of [...listeners]) {
-        listener();
-      }
-      return { signal: { number: signal.number }, kept: null };
-    },
-    signalStream: (after, abort) => {
-      streams.push(after);
-      return (async function* () {
-        let cursor = after;
-        while (!abort.aborted) {
-          const next = signals.find((signal) => signal.number > cursor);
-          if (next !== undefined) {
-            cursor = next.number;
-            yield next;
-            continue;
-          }
-          await new Promise<void>((resolve) => {
-            const done = () => {
-              listeners.delete(done);
-              resolve();
-            };
-            listeners.add(done);
-            abort.addEventListener("abort", done, { once: true });
-          });
-        }
-      })();
-    },
-    beginAgentSession: async (input) => {
-      says.asked.sessions += 1;
-      if (says.full.sessions) {
-        throw new ApiError(429, "transcript.too_many_sessions", "As many sessions as an hour.");
-      }
-      begun.push(input);
-      says.sessions += 1;
-      const id = `0199c4d8-0000-7000-8000-00000000000${says.sessions}`;
-      kept.set(id, []);
-      return sessionOf(id, input);
-    },
-    sendTranscript: async (id, input) => {
-      says.asked.events += 1;
-      if (says.full.events) {
-        throw new ApiError(429, "transcript.too_many", "As many events as an hour takes.");
-      }
-      if (says.away) {
-        throw new ApiError(0, "network", "The server could not be reached.");
-      }
-      // As the console does: the body is bounded as it is sent, whatever it holds.
-      if (Buffer.byteLength(JSON.stringify(input)) > says.bodyLimit) {
-        says.tooLarge += 1;
-        throw new ApiError(413, "request.too_large", "The request is too large.");
-      }
-      if (says.refuse !== undefined) {
-        const refusal = says.refuse;
-        says.refuse = undefined;
-        throw refusal;
-      }
-      const events = kept.get(id) ?? [];
-      for (const event of input.events) {
-        if (event.n === events.length + 1) {
-          events.push(event);
-        } else if (event.n > events.length + 1) {
-          throw new ApiError(409, "transcript.gap", "A gap.");
-        }
-      }
-      kept.set(id, events);
-      return { last: events.length };
-    },
-    uploadTranscriptFile: async (_id, file) => {
-      uploads.push(file.name);
-      return {
-        id: `0199c4d8-0000-7000-8000-0000000000f${uploads.length}`,
-        name: file.name,
-        size: 3,
-        contentType: file.contentType ?? "image/png",
-      };
-    },
-    endAgentSession: async (id, input) => {
-      ended.push(input.how);
-      return sessionOf(id);
-    },
-    agentSession: async (_handle, id) => sessionOf(id),
-    secrets: async () => ({
-      items: [...secrets.keys()].map((name) => ({
-        name,
-        setAt: secretSaid.get(name)?.setAt ?? WHEN,
-        seeded: false,
-        expiresOn: secretSaid.get(name)?.expiresOn ?? null,
-        host: null,
-      })),
-    }),
-    readSignalFile: async (number, fileId) => {
-      fetched.push(`${number}/${fileId}`);
-      if (says.lost.has(fileId)) {
-        throw new ApiError(404, "file.not_found", "The file was not found.");
-      }
-      return { name: fileId, contentType: "image/png", bytes: Uint8Array.from([9, 8, 7]) };
-    },
-    secret: async (name) => {
-      read.push(name);
-      return {
-        name,
-        value: secrets.get(name) ?? "",
-        setAt: WHEN,
-        seeded: false,
-        expiresOn: null,
-        host: null,
-      };
-    },
-  };
-  return {
-    client,
-    beats,
-    begun,
-    ended,
-    streams,
-    kept,
-    uploads,
-    secrets,
-    secretSaid,
-    raised,
-    ownWakes,
-    read,
-    fetched,
-    says,
-    /** Sends a signal: the next number of the record. */
-    signal(over: Partial<RestSignal> = {}): RestSignal {
-      const signal: RestSignal = {
-        number: signals.length + 1,
-        kind: "tell",
-        by: JANE,
-        agent: null,
-        plugin: null,
-        source: "person",
-        key: null,
-        text: "",
-        set: null,
-        attachments: [],
-        at: new Date().toISOString(),
-        ...over,
-      };
-      signals.push(signal);
-      // As the console does: a choice is kept with the account, and the heartbeat answers it.
-      if (signal.kind === "set" && signal.set !== null) {
-        says.settings = signal.set;
-      }
-      for (const listener of [...listeners]) {
-        listener();
-      }
-      return signal;
-    },
-    /** The events the console has of the session begun `index`th, as kind and text. */
-    events: (index = 1) =>
-      (kept.get(`0199c4d8-0000-7000-8000-00000000000${index}`) ?? []).map((event) => [
-        event.n,
-        event.kind,
-        event.text,
-      ]),
-  };
-}
-
-const running: { stop(): void; done: Promise<unknown> }[] = [];
-afterEach(async () => {
-  for (const one of running.splice(0)) {
-    one.stop();
-    await one.done;
-  }
-});
-
-function setup(
-  over: {
-    config?: Partial<RunnerConfig>;
-    /** The id of the account the runner is; a runner that knows of none where left out. */
-    account?: string;
-    /** What reads what is the account's own; a runner that reads none where left out. */
-    own?: RunnerOptions["own"];
-    driver?: Parameters<typeof fakeDriver>[0];
-    state?: RunnerState;
-    before?: (console: ReturnType<typeof fakeConsole>) => void;
-    /** The wake sources the runner keeps beside the console's own. */
-    sources?: readonly WakeSource[];
-    /** Where what a wake source keeps outlasts the runner; a machine that keeps nothing where left out. */
-    kept?: NonNullable<RunnerOptions["wakes"]>["kept"];
-    /** How git ends for the autosave, by its first words; a desk that is a repository with nothing to save where left out. */
-    git?: (args: readonly string[]) => number | null;
-    /** The version of the package on the machine, read again; a runner that never looks where left out. */
-    installed?: () => Promise<string | undefined>;
-    /** The command that installs the console's version here. */
-    updateCommand?: () => string | undefined;
-    /** What installs a version of the package the way the command was installed; a runner that installs nothing where left out. */
-    install?: RunnerOptions["install"];
-    /** How long the runner waits before it tries again a version it could not install; a day where left out. */
-    installAgainMs?: number;
-    /** The console's version as its last answer said it; a runner that is told none where left out. */
-    consoleVersion?: () => string | undefined;
-    /** The version of the package the runner runs from; 0.5.0 where left out. */
-    version?: string;
-    /** What keeps the runner, as it was found when it started (ADR-0292); nothing said where left out. */
-    keeper?: { by: string | null; login: boolean | null };
-    /** The package's changelog as it stands on the machine; a runner that is told none where left out. */
-    changelog?: RunnerOptions["changelog"];
-    /** How the desk's runner.json stands against the one the runner was started with; a runner that never looks where left out. */
-    reconfigured?: () => Promise<"same" | "changed" | { readonly problem: string }>;
-    /** The most bytes that wait to be sent before the oldest are let go. */
-    outboxBytes?: number;
-    /** The clock the runner reads; the machine's own where left out. */
-    now?: () => number;
-    /** The language of the workspace, where the runner is told one. */
-    language?: string;
-    /** How often the runner's heartbeat timer fires; every forty milliseconds where left out. */
-    heartbeatMs?: number;
-    /** How long the runner waits for sub-agents in the background, and for the turn that hands in a report; its own durations where left out. */
-    subagentsMs?: number;
-    reportMs?: number;
-    /** How long after the agent was told to keep its product current it is told again; a week where left out. */
-    productEveryMs?: number;
-    /** How long the first cool-down lasts; 200 milliseconds where left out. */
-    coolDownMs?: number;
-    /** How long the runner waits for the console to take a picture; its own duration where left out. */
-    pictureMs?: number;
-    /** How often the runner looks at its product's sign-in; every six hours where left out. */
-    signInLookMs?: number;
-    /** What the jobs of runner.json need of the machine (ADR-0295); a runner that runs none where left out. */
-    jobs?: RunnerOptions["jobs"];
-    /** A look at the machine's load (ADR-0293); a runner that measures nothing where left out. */
-    load?: RunnerOptions["load"];
-    /** How long after it starts the runner first looks at its machine's load, and how long between two looks; its own durations where left out. */
-    loadFirstMs?: number;
-    loadEveryMs?: number;
-  } = {},
-) {
-  const console = fakeConsole();
-  over.before?.(console);
-  const product = fakeDriver(over.driver);
-  const saved: RunnerState[] = [];
-  const files = {
-    written: [] as [string, string | Uint8Array][],
-    removed: [] as string[],
-    /** Paths the desk takes no file at, for a test of a desk that cannot be written. */
-    refused: new Set<string>(),
-  };
-  const log: string[] = [];
-  const gitted: string[] = [];
-  /** What git was handed beside its arguments, by its first word. */
-  const handedGit = new Map<string, { readonly token?: string | undefined } | undefined>();
-  const runner = createRunner({
-    git: async (args, handed) => {
-      gitted.push(args.join(" "));
-      handedGit.set(args[0] ?? "", handed);
-      return over.git === undefined ? 0 : over.git(args);
-    },
-    bounds: {
-      ...(over.outboxBytes === undefined ? {} : { outboxBytes: over.outboxBytes }),
-    },
-    client: console.client,
-    driver: product.driver,
-    config: { ...DEFAULT_RUNNER_CONFIG, ...over.config },
-    account: over.account,
-    own: over.own,
-    cwd: "/home/mira/desk",
-    machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
-    kept: over.keeper,
-    load: over.load,
-    version: over.version ?? "0.5.0",
-    changelog: over.changelog,
-    installed: over.installed,
-    updateCommand: over.updateCommand,
-    install: over.install,
-    consoleVersion: over.consoleVersion,
-    reconfigured: over.reconfigured,
-    now: over.now ?? (() => Date.now()),
-    random: () => 0.5,
-    time: () => "14:02",
-    language: over.language,
-    files: {
-      write: async (path, text) => {
-        if (files.refused.has(path)) {
-          throw new Error("EACCES");
-        }
-        files.written.push([path, text]);
-      },
-      remove: async (path) => {
-        files.removed.push(path);
-      },
-    },
-    state: {
-      // A state as a runner of this version wrote it, where a test's own says nothing of the
-      // product: the agent was told to keep it current a moment ago (ADR-0206).
-      load: async () =>
-        over.state === undefined
-          ? undefined
-          : {
-              product: { said: (over.now ?? Date.now)(), under: over.version ?? "0.5.0" },
-              ...over.state,
-            },
-      save: async (state) => {
-        saved.push(state);
-      },
-    },
-    log: (line) => log.push(line),
-    jobs: over.jobs,
-    wakes: {
-      sources: over.sources ?? [],
-      ...(over.kept === undefined ? {} : { kept: over.kept }),
-      fetch: async () => ({ json: async () => ({}) }),
-      socket: () => {
-        throw new Error("no socket is opened here");
-      },
-    },
-    timing: {
-      heartbeatMs: over.heartbeatMs ?? 40,
-      batchMs: 10,
-      groupWindowMs: 25,
-      coolDownMs: over.coolDownMs ?? 200,
-      maxCoolDownMs: Math.max(500, over.coolDownMs ?? 0),
-      reconnectMs: 10,
-      holdMs: 150,
-      maxHoldMs: 300,
-      resetMarginMs: 30,
-      ...(over.subagentsMs === undefined ? {} : { subagentsMs: over.subagentsMs }),
-      ...(over.reportMs === undefined ? {} : { reportMs: over.reportMs }),
-      ...(over.productEveryMs === undefined ? {} : { productEveryMs: over.productEveryMs }),
-      ...(over.installAgainMs === undefined ? {} : { installAgainMs: over.installAgainMs }),
-      ...(over.pictureMs === undefined ? {} : { pictureMs: over.pictureMs }),
-      ...(over.signInLookMs === undefined ? {} : { signInLookMs: over.signInLookMs }),
-      // The jobs' clock is looked at often, so that a test waits for no second.
-      jobsMs: 10,
-      ...(over.loadFirstMs === undefined ? {} : { loadFirstMs: over.loadFirstMs }),
-      ...(over.loadEveryMs === undefined ? {} : { loadEveryMs: over.loadEveryMs }),
-    },
-  });
-  const done = runner.run();
-  running.push({ stop: () => runner.stop(), done });
-  return { console, product, saved, files, log, gitted, handedGit, runner, done };
-}
-
-/** The session started `index`th, once it was. */
-async function sessionOf(product: ReturnType<typeof fakeDriver>, index = 1) {
-  await until(`session ${index} to start`, () => product.sessions.length >= index);
-  const session = product.sessions[index - 1];
-  if (session === undefined) {
-    throw new Error("no session");
-  }
-  return session;
-}
-const STARTED: DriverEvent[] = [
-  { type: "running", model: "opus", effort: "high", version: "2.1.0" },
-  { type: "conversation", id: "c-1" },
-  { type: "event", kind: "status", text: "The product started." },
-];
-
-describe("the runner", () => {
-  it("says it is there, and listens from where the console's record stands", async () => {
+describe.concurrent("the runner", () => {
+  it("says it is there, and listens from where the console's record stands", async ({ setup }) => {
     const { console } = setup({
       state: { delivered: 3, conversation: "c-0" },
       before: (at) => {
@@ -727,7 +66,9 @@ describe("the runner", () => {
     await until("a second heartbeat", () => console.beats.length >= 2);
   });
 
-  it("says what keeps it with every heartbeat, as it was found when it started, and nothing where nothing was (ADR-0292)", async () => {
+  it("says what keeps it with every heartbeat, as it was found when it started, and nothing where nothing was (ADR-0292)", async ({
+    setup,
+  }) => {
     const { console } = setup({ keeper: { by: "launchd", login: true } });
     await until("a second heartbeat", () => console.beats.length >= 2);
     expect(console.beats.map((beat) => beat.kept)).toEqual(
@@ -743,7 +84,9 @@ describe("the runner", () => {
     expect(mute.console.beats[0]).not.toHaveProperty("kept");
   });
 
-  it("says what it measured of its machine with the heartbeats after a look, a few minutes apart, and nothing where it measures nothing (ADR-0293)", async () => {
+  it("says what it measured of its machine with the heartbeats after a look, a few minutes apart, and nothing where it measures nothing (ADR-0293)", async ({
+    setup,
+  }) => {
     const load = {
       at: "2031-03-03T09:00:00.000Z",
       account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
@@ -782,7 +125,9 @@ describe("the runner", () => {
     expect(mute.console.beats.at(-1)).not.toHaveProperty("load");
   });
 
-  it("goes on where a look at the machine fails, and says nothing of it but in its log (ADR-0293)", async () => {
+  it("goes on where a look at the machine fails, and says nothing of it but in its log (ADR-0293)", async ({
+    setup,
+  }) => {
     const { console, log } = setup({
       loadFirstMs: 0,
       loadEveryMs: 60_000,
@@ -813,7 +158,9 @@ describe("the runner", () => {
     expect(odd.console.beats.at(-1)).not.toHaveProperty("load");
   });
 
-  it("tells its agent once, with its next message, of a process of its account that passed a day, and keeps that it did (ADR-0293)", async () => {
+  it("tells its agent once, with its next message, of a process of its account that passed a day, and keeps that it did (ADR-0293)", async ({
+    setup,
+  }) => {
     const load = {
       at: "2031-03-03T09:00:00.000Z",
       account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
@@ -854,7 +201,9 @@ describe("the runner", () => {
     expect(session.sent[1]?.text).not.toContain("more than a day");
   });
 
-  it("says nothing again of a process a runner before it told its agent of, and says one that came since (ADR-0293)", async () => {
+  it("says nothing again of a process a runner before it told its agent of, and says one that came since (ADR-0293)", async ({
+    setup,
+  }) => {
     const load = {
       at: "2031-03-03T09:00:00.000Z",
       account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
@@ -904,7 +253,9 @@ describe("the runner", () => {
     expect(saved.at(-1)?.lasting).toEqual([`4242:${started}`, `5151:${started}`]);
   });
 
-  it("says with the reason when it said it, a moment that moves with the reason under a state that stays", async () => {
+  it("says with the reason when it said it, a moment that moves with the reason under a state that stays", async ({
+    setup,
+  }) => {
     const began = Date.now();
     const { console, product } = setup();
     await until("the first heartbeat", () => console.beats.length >= 1);
@@ -929,7 +280,9 @@ describe("the runner", () => {
     expect(Date.parse(last?.reasonAt ?? "")).toBeGreaterThan(first);
   });
 
-  it("begins a session when there is something to deliver, and hands it over under a header", async () => {
+  it("begins a session when there is something to deliver, and hands it over under a header", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup();
     console.signal({ text: "Hold the release." });
     const session = await sessionOf(product);
@@ -1006,7 +359,9 @@ describe("the runner", () => {
     );
   });
 
-  it("goes on with the conversation kept for its own product, and begins a new one where it was another's", async () => {
+  it("goes on with the conversation kept for its own product, and begins a new one where it was another's", async ({
+    setup,
+  }) => {
     // Kept under the same driver: gone on with.
     const same = setup({ state: { delivered: 0, conversation: "c-0", driver: "claude" } });
     same.console.signal({ text: "Go on." });
@@ -1027,7 +382,9 @@ describe("the runner", () => {
     );
   });
 
-  it("hands over what arrives together as one message, and says what a header is once a session", async () => {
+  it("hands over what arrives together as one message, and says what a header is once a session", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "First." });
     console.signal({ kind: "wake", by: null, source: "board", key: "#412", text: "ready" });
@@ -1045,7 +402,9 @@ describe("the runner", () => {
     expect(console.events().map((event) => event[1])).toContain("wake");
   });
 
-  it("writes what a turn read and wrote on the status it ends with, where the product counted it (ADR-0233, ADR-0265)", async () => {
+  it("writes what a turn read and wrote on the status it ends with, where the product counted it (ADR-0233, ADR-0265)", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "First." });
     const session = await sessionOf(product);
@@ -1078,7 +437,9 @@ describe("the runner", () => {
     ]);
   });
 
-  it("stops the turn under way for an interrupt, and gives its words at once", async () => {
+  it("stops the turn under way for an interrupt, and gives its words at once", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "A long task." });
     const session = await sessionOf(product);
@@ -1095,7 +456,9 @@ describe("the runner", () => {
     expect(session.sent[2]).toMatchObject({ priority: "next" });
   });
 
-  it("writes a message handed over in a turn on the record when the product takes it, and not before", async () => {
+  it("writes a message handed over in a turn on the record when the product takes it, and not before", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "A long task." });
     const session = await sessionOf(product);
@@ -1128,7 +491,9 @@ describe("the runner", () => {
     ]);
   });
 
-  it("says on the record that a message was never read where the session ends before the product takes it", async () => {
+  it("says on the record that a message was never read where the session ends before the product takes it", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "A long task." });
     const session = await sessionOf(product);
@@ -1151,7 +516,9 @@ describe("the runner", () => {
     expect(kept[0]?.data).not.toHaveProperty("unread");
   });
 
-  it("stops the turn for an interrupt without words, so that what the agent was sent is read now, and sends no message of its own", async () => {
+  it("stops the turn for an interrupt without words, so that what the agent was sent is read now, and sends no message of its own", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "A long task." });
     const session = await sessionOf(product);
@@ -1188,7 +555,9 @@ describe("the runner", () => {
     );
   });
 
-  it("stops for a supervisor and stays stopped: what arrives is kept until a restart, which goes on with the conversation", async () => {
+  it("stops for a supervisor and stays stopped: what arrives is kept until a restart, which goes on with the conversation", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -1235,7 +604,9 @@ describe("the runner", () => {
     expect(console.beats.some((beat) => beat.reason === "resumed")).toBe(true);
   });
 
-  it("says how the account writes at a team's chat ahead of the first wake from a messenger in a conversation, once, and again in a new one (ADR-0248)", async () => {
+  it("says how the account writes at a team's chat ahead of the first wake from a messenger in a conversation, once, and again in a new one (ADR-0248)", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup();
     // What the board wakes it for says nothing of a chat.
     console.signal({ kind: "wake", by: null, source: "board", key: "#7" });
@@ -1299,7 +670,9 @@ describe("the runner", () => {
     expect(second.sent[1]?.text).toContain(`· runner]\n${AT_A_CHAT}\n\n[console `);
   });
 
-  it("says nothing of a chat again where a runner started after goes on with the conversation that holds it (ADR-0248)", async () => {
+  it("says nothing of a chat again where a runner started after goes on with the conversation that holds it (ADR-0248)", async ({
+    setup,
+  }) => {
     const said = Date.now() - 60_000;
     const { console, product } = setup({
       state: { delivered: 0, conversation: "c-0", began: said - 60_000, chat: said },
@@ -1317,7 +690,7 @@ describe("the runner", () => {
     expect(session.sent[0]?.text).not.toContain(AT_A_CHAT);
   });
 
-  it("begins a new conversation for a reset, and says who reset it", async () => {
+  it("begins a new conversation for a reset, and says who reset it", async ({ setup }) => {
     const { console, product, saved } = setup();
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -1341,7 +714,9 @@ describe("the runner", () => {
     );
   });
 
-  it("takes the account's own reset when the turn it was sent in is over, and begins the new conversation with its words (ADR-0154)", async () => {
+  it("takes the account's own reset when the turn it was sent in is over, and begins the new conversation with its words (ADR-0154)", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup({ account: MIRA.id });
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -1402,7 +777,9 @@ describe("the runner", () => {
     expect(saved.at(-1)).toMatchObject({ conversation: "c-2", delivered: 3 });
   });
 
-  it("takes the account's own reset a runner before it held, and hands over nothing the agent took after it", async () => {
+  it("takes the account's own reset a runner before it held, and hands over nothing the agent took after it", async ({
+    setup,
+  }) => {
     // A runner that held the account's own reset #2 for its turn to end, and took a tell #3
     // meanwhile, ended there: an update of the command, or the machine. What it wrote down is
     // what the next one starts from.
@@ -1431,7 +808,9 @@ describe("the runner", () => {
     expect(session.sent).toHaveLength(1);
   });
 
-  it("holds the account's own reset while the agent cannot go on, and takes it once a turn completed again", async () => {
+  it("holds the account's own reset while the agent cannot go on, and takes it once a turn completed again", async ({
+    setup,
+  }) => {
     const { console, product } = setup({ account: MIRA.id });
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -1456,7 +835,9 @@ describe("the runner", () => {
     expect(second.sent[0]?.text).toContain("You began this conversation yourself");
   });
 
-  it("lets the account's own reset go with a stop where the agent could not go on, so that a restart begins no new conversation", async () => {
+  it("lets the account's own reset go with a stop where the agent could not go on, so that a restart begins no new conversation", async ({
+    setup,
+  }) => {
     const { console, product, saved, log } = setup({ account: MIRA.id });
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -1489,7 +870,9 @@ describe("the runner", () => {
     expect(product.sessions).toHaveLength(2);
   });
 
-  it("takes the account's own reset at once where no turn is under way, and a supervisor's at once whatever is", async () => {
+  it("takes the account's own reset at once where no turn is under way, and a supervisor's at once whatever is", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup({ account: MIRA.id });
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -1515,7 +898,9 @@ describe("the runner", () => {
     expect(third.sent[0]?.text).not.toContain("You began this conversation yourself");
   });
 
-  it("lets the account's own reset go where a supervisor stopped the agent before its turn was over, and says so of one a second stood for", async () => {
+  it("lets the account's own reset go where a supervisor stopped the agent before its turn was over, and says so of one a second stood for", async ({
+    setup,
+  }) => {
     const { console, product, saved, log, runner, done } = setup({ account: MIRA.id });
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -1560,7 +945,9 @@ describe("the runner", () => {
     expect(console.ended).toEqual(["stopped", "exited"]);
   });
 
-  it("takes the model and the effort chosen for it at the next session, which begins when no turn is under way", async () => {
+  it("takes the model and the effort chosen for it at the next session, which begins when no turn is under way", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -1592,7 +979,9 @@ describe("the runner", () => {
     expect(live.console.ended).toEqual([]);
   });
 
-  it("waits when the agent cannot go on: a supervisor's word is tried at once, the rest after a cool-down", async () => {
+  it("waits when the agent cannot go on: a supervisor's word is tried at once, the rest after a cool-down", async ({
+    setup,
+  }) => {
     // The clock stands where the test holds it, so that the cool-down is over when the test
     // says and not when a slow run's pauses outlast it.
     const time = heldClock();
@@ -1638,7 +1027,9 @@ describe("the runner", () => {
     expect(console.begun).toHaveLength(1);
   });
 
-  it("tries again what a product that did not start never took, after the cool-down, and says it failed", async () => {
+  it("tries again what a product that did not start never took, after the cool-down, and says it failed", async ({
+    setup,
+  }) => {
     let starts = 0;
     const { console, product } = setup({
       driver: {
@@ -1669,7 +1060,9 @@ describe("the runner", () => {
     await until("the state", () => console.beats.at(-1)?.state === "running");
   });
 
-  it("waits out a usage limit: says until when, keeps what arrives, and brings the agent back by itself", async () => {
+  it("waits out a usage limit: says until when, keeps what arrives, and brings the agent back by itself", async ({
+    setup,
+  }) => {
     const time = heldClock();
     const { console, product, saved, log } = setup({ now: time.now });
     console.signal({ text: "Begin." });
@@ -1745,7 +1138,9 @@ describe("the runner", () => {
     expect(product.sessions).toHaveLength(1);
   });
 
-  it("hands over again what the agent never read when a usage limit stopped it, and nothing it had answered", async () => {
+  it("hands over again what the agent never read when a usage limit stopped it, and nothing it had answered", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -1795,7 +1190,9 @@ describe("the runner", () => {
     ).toHaveLength(1);
   });
 
-  it("brings the agent back with nothing to hand it, after the cool-down where the product names no reset", async () => {
+  it("brings the agent back with nothing to hand it, after the cool-down where the product names no reset", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -1833,7 +1230,9 @@ describe("the runner", () => {
     await until("the state", () => console.beats.at(-1)?.state === "running");
   });
 
-  it("keeps a usage limit of no known end where a turn the runner began none of ends, and ends it where the turn of its own try does", async () => {
+  it("keeps a usage limit of no known end where a turn the runner began none of ends, and ends it where the turn of its own try does", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -1874,7 +1273,9 @@ describe("the runner", () => {
     expect(saved.at(-1)?.limited).toBeUndefined();
   });
 
-  it("keeps a usage limit where a turn ends that the product began before it took a supervisor's word tried ahead of the reset", async () => {
+  it("keeps a usage limit where a turn ends that the product began before it took a supervisor's word tried ahead of the reset", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -1913,7 +1314,9 @@ describe("the runner", () => {
     expect(saved.at(-1)?.limited).toBeUndefined();
   });
 
-  it("tries a supervisor's word alone under a usage limit, keeps the rest undelivered, and starts at once for a restart", async () => {
+  it("tries a supervisor's word alone under a usage limit, keeps the rest undelivered, and starts at once for a restart", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -1989,7 +1392,9 @@ describe("the runner", () => {
     expect(console.beats.at(-1)).not.toHaveProperty("until");
   });
 
-  it("brings the agent back again where the product ended before it answered the word that it is back", async () => {
+  it("brings the agent back again where the product ended before it answered the word that it is back", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -2024,7 +1429,9 @@ describe("the runner", () => {
     await until("the state", () => console.beats.at(-1)?.state === "running");
   });
 
-  it("hands over again, with the word that it is back, what the product ended on before it took it", async () => {
+  it("hands over again, with the word that it is back, what the product ended on before it took it", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -2068,7 +1475,9 @@ describe("the runner", () => {
     expect(second.sent).toHaveLength(1);
   });
 
-  it("writes down what the product took and the agent never read under a usage limit, and takes it from the stream once more", async () => {
+  it("writes down what the product took and the agent never read under a usage limit, and takes it from the stream once more", async ({
+    setup,
+  }) => {
     // A runner that met the limit: the word it was handed was taken, and so delivered, and never read.
     const first = setup();
     first.console.signal({ text: "Begin." });
@@ -2124,7 +1533,9 @@ describe("the runner", () => {
     expect(back.sent).toHaveLength(1);
   });
 
-  it("brings the agent back by the clock, where the timer for it rings late over a sleep", async () => {
+  it("brings the agent back by the clock, where the timer for it rings late over a sleep", async ({
+    onTestFinished,
+  }) => {
     const console = fakeConsole();
     const product = fakeDriver();
     // The clock the runner reads is the test's, which leaps as a machine's does over a sleep.
@@ -2145,7 +1556,10 @@ describe("the runner", () => {
       timing: { heartbeatMs: 40, batchMs: 10, groupWindowMs: 10, reconnectMs: 10 },
     });
     const done = runner.run();
-    running.push({ stop: () => runner.stop(), done });
+    onTestFinished(async () => {
+      runner.stop();
+      await done;
+    });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
@@ -2170,7 +1584,9 @@ describe("the runner", () => {
     expect(session.sent[1]?.text).toContain("The limit reset");
   });
 
-  it("tells the agent of its allowance at a mark, once and at once: in the turn under way, or in a turn of its own", async () => {
+  it("tells the agent of its allowance at a mark, once and at once: in the turn under way, or in a turn of its own", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -2225,7 +1641,9 @@ describe("the runner", () => {
     expect(console.says.delivered).toBe(1);
   });
 
-  it("tells the console with its heartbeat what the product said of its allowance, whatever the share (ADR-0156)", async () => {
+  it("tells the console with its heartbeat what the product said of its allowance, whatever the share (ADR-0156)", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -2258,7 +1676,9 @@ describe("the runner", () => {
     expect(console.beats.at(-1)?.usage?.map((window) => window.name)).toEqual(["5-hour", "weekly"]);
   });
 
-  it("counts as told only what it could say: a mark met under a usage limit is said when the agent is back", async () => {
+  it("counts as told only what it could say: a mark met under a usage limit is said when the agent is back", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -2284,7 +1704,9 @@ describe("the runner", () => {
     expect(session.sent[2]?.text).toContain("85% used in its weekly window");
   });
 
-  it("brings the agent back from a usage limit a runner before it met, in the conversation it was stopped in", async () => {
+  it("brings the agent back from a usage limit a runner before it met, in the conversation it was stopped in", async ({
+    setup,
+  }) => {
     const since = Date.now() - 60_000;
     const { console, product } = setup({
       state: {
@@ -2308,7 +1730,9 @@ describe("the runner", () => {
     expect(session.sent[0]?.text).toContain("Nothing reached you meanwhile.");
   });
 
-  it("hands a session the secrets runner.json names, and takes every value of the store out of what it reports", async () => {
+  it("hands a session the secrets runner.json names, and takes every value of the store out of what it reports", async ({
+    setup,
+  }) => {
     const { console, product, files, runner, done } = setup({
       config: {
         secrets: {
@@ -2351,7 +1775,9 @@ describe("the runner", () => {
     expect(console.ended).toEqual(["exited"]);
   });
 
-  it("hands a driver what cuts a text once the store's values are out of it, so that a value at the cut is not shown in part", async () => {
+  it("hands a driver what cuts a text once the store's values are out of it, so that a value at the cut is not shown in part", async ({
+    setup,
+  }) => {
     const { console, product } = setup({
       before: (at) => {
         at.secrets.set("git.token", TOKEN);
@@ -2391,7 +1817,9 @@ describe("the runner", () => {
     expect(cutEnd?.(printed, most)).not.toContain(TOKEN.slice(-2));
   });
 
-  it("hands in the pictures an event carries, and goes on from where the console stands after a gap or a refusal", async () => {
+  it("hands in the pictures an event carries, and goes on from where the console stands after a gap or a refusal", async ({
+    setup,
+  }) => {
     const { console, product, log } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -2432,7 +1860,9 @@ describe("the runner", () => {
     expect(console.events()).toHaveLength(1);
   });
 
-  it("sizes a batch as the console counts it, and sends in halves what the console refuses as too large, down to one event cut (never the same batch twice)", async () => {
+  it("sizes a batch as the console counts it, and sends in halves what the console refuses as too large, down to one event cut (never the same batch twice)", async ({
+    setup,
+  }) => {
     const { console, product, log } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -2477,7 +1907,9 @@ describe("the runner", () => {
     expect(console.events()[13]).toEqual([14, "assistant", "And on."]);
   });
 
-  it("lets go of the oldest of what waits once more waits than it keeps, says so on the record in their place, and says once that the console is away", async () => {
+  it("lets go of the oldest of what waits once more waits than it keeps, says so on the record in their place, and says once that the console is away", async ({
+    setup,
+  }) => {
     const { console, product, log } = setup({ outboxBytes: 64 * 1024 });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -2509,7 +1941,9 @@ describe("the runner", () => {
     expect(log.filter((line) => line.includes("is sent again"))).toHaveLength(1);
   });
 
-  it("says of its product only what the console takes: a name it would refuse is left out, and the heartbeat goes on", async () => {
+  it("says of its product only what the console takes: a name it would refuse is left out, and the heartbeat goes on", async ({
+    setup,
+  }) => {
     // An agent that offers more models than the console takes, some under names it refuses.
     const models = [
       "anthropic/claude-sonnet-4.5",
@@ -2567,7 +2001,9 @@ describe("the runner", () => {
     contentType: "text/csv",
   };
 
-  it("hands the product the files a supervisor sent: each in the desk and named in the message, a picture as a picture too", async () => {
+  it("hands the product the files a supervisor sent: each in the desk and named in the message, a picture as a picture too", async ({
+    setup,
+  }) => {
     const { console, product, files } = setup();
     console.signal({ text: "Look at this.", attachments: [PICTURE, SHEET] });
     const session = await sessionOf(product);
@@ -2610,7 +2046,9 @@ describe("the runner", () => {
     expect(event?.data).not.toHaveProperty("unseen");
   });
 
-  it("says so where the product takes no picture: the agent is told to open the file, and the record says it was not shown", async () => {
+  it("says so where the product takes no picture: the agent is told to open the file, and the record says it was not shown", async ({
+    setup,
+  }) => {
     const { console, product, files } = setup({ driver: { images: false } });
     console.signal({ text: "Look at this.", attachments: [PICTURE] });
     const session = await sessionOf(product);
@@ -2629,7 +2067,7 @@ describe("the runner", () => {
   });
 
   /** An upload the test holds: nothing is answered until the test lets it go, or the runner gives it up. */
-  const heldUpload = (at: ReturnType<typeof fakeConsole>) => {
+  const heldUpload = (at: FakeConsole) => {
     const upload = at.client.uploadTranscriptFile;
     const held = { begun: 0, given: 0, release: () => {} };
     at.client.uploadTranscriptFile = async (id, file, signal) => {
@@ -2650,7 +2088,9 @@ describe("the runner", () => {
     return held;
   };
 
-  it("goes on with its heartbeat and takes a signal while the console is slow to take a picture", async () => {
+  it("goes on with its heartbeat and takes a signal while the console is slow to take a picture", async ({
+    setup,
+  }) => {
     let held: ReturnType<typeof heldUpload> | undefined;
     const { console, product } = setup({
       before: (at) => {
@@ -2679,7 +2119,7 @@ describe("the runner", () => {
     ]);
   });
 
-  it("sends what came before a picture without waiting for the picture", async () => {
+  it("sends what came before a picture without waiting for the picture", async ({ setup }) => {
     let held: ReturnType<typeof heldUpload> | undefined;
     let first: (() => void) | undefined;
     const { console, product } = setup({
@@ -2714,7 +2154,9 @@ describe("the runner", () => {
     await until("the picture's event", () => console.events().length === 3);
   });
 
-  it("lets go of a picture the console did not take within the time it waits, and says so", async () => {
+  it("lets go of a picture the console did not take within the time it waits, and says so", async ({
+    setup,
+  }) => {
     let held: ReturnType<typeof heldUpload> | undefined;
     const { console, product, log } = setup({
       pictureMs: 60,
@@ -2745,12 +2187,12 @@ describe("the runner", () => {
 
   // Refused as a request, or as a picture it cannot read to its end (ADR-0281): either is so of
   // the same bytes whenever they are sent.
-  it.each([
+  it.for<[number, string, string]>([
     [413, "request.too_large", "The file is larger than 10 MiB."],
     [400, "file.unreadable_picture", "The picture cannot be read to its end."],
   ])(
     "says the console's own reason where it refused a picture (%i %s), and does not send the same picture again",
-    async (status, code, message) => {
+    async ([status, code, message], { setup }) => {
       let asked = 0;
       const { console, product, log } = setup({
         before: (at) => {
@@ -2776,7 +2218,9 @@ describe("the runner", () => {
     },
   );
 
-  it("says the status where what answered for a picture was not the console, and tries the picture when it comes again", async () => {
+  it("says the status where what answered for a picture was not the console, and tries the picture when it comes again", async ({
+    setup,
+  }) => {
     let asked = 0;
     const { console, product, log } = setup({
       before: (at) => {
@@ -2806,7 +2250,9 @@ describe("the runner", () => {
     expect(console.uploads).toEqual(["screen.png"]);
   });
 
-  it("tries a picture again that did not reach the console, and lets it go where the console answers everything else", async () => {
+  it("tries a picture again that did not reach the console, and lets it go where the console answers everything else", async ({
+    setup,
+  }) => {
     let asked = 0;
     const { console, product, log } = setup({
       before: (at) => {
@@ -2833,7 +2279,9 @@ describe("the runner", () => {
     expect(asked).toBe(3);
   });
 
-  it("keeps a picture for as long as the console itself is away, and sends it once it is back", async () => {
+  it("keeps a picture for as long as the console itself is away, and sends it once it is back", async ({
+    setup,
+  }) => {
     let asked = 0;
     let away = true;
     const { console, product, log } = setup({
@@ -2873,7 +2321,9 @@ describe("the runner", () => {
     });
   });
 
-  it("does not send a picture twice that the console took, where one after it did not reach the console", async () => {
+  it("does not send a picture twice that the console took, where one after it did not reach the console", async ({
+    setup,
+  }) => {
     const second = { ...PICTURE, id: "0199c4d8-0000-7000-8000-0000000000a3", name: "second.png" };
     let failed = false;
     const { console, product } = setup({
@@ -2898,7 +2348,9 @@ describe("the runner", () => {
     });
   });
 
-  it("ends a session without waiting for a picture longer than it waits for one", async () => {
+  it("ends a session without waiting for a picture longer than it waits for one", async ({
+    setup,
+  }) => {
     let held: ReturnType<typeof heldUpload> | undefined;
     const { console, product, runner, done, log } = setup({
       pictureMs: 400,
@@ -2944,7 +2396,9 @@ describe("the runner", () => {
     ]);
   });
 
-  it("writes a file under a name that is one, and says what could not be handed over", async () => {
+  it("writes a file under a name that is one, and says what could not be handed over", async ({
+    setup,
+  }) => {
     const { console, product, files, log } = setup({
       before: (at) => {
         at.says.lost.add("0199c4d8-0000-7000-8000-0000000000b3");
@@ -2998,7 +2452,9 @@ describe("the runner", () => {
     expect(log.join("\n")).not.toContain("authorized_keys");
   });
 
-  it("holds a stop the console says stands, which the runner did not see itself", async () => {
+  it("holds a stop the console says stands, which the runner did not see itself", async ({
+    setup,
+  }) => {
     const { console, product } = setup({
       state: { delivered: 2, conversation: "c-1" },
       before: (at) => {
@@ -3020,7 +2476,9 @@ describe("the runner", () => {
     expect(session.sent[0]?.text).toContain("#3 · tell · Jane · 14:02]\nKept.");
   });
 
-  it("begins a new conversation with the day where runner.json says daily, when the agent is idle then", async () => {
+  it("begins a new conversation with the day where runner.json says daily, when the agent is idle then", async ({
+    setup,
+  }) => {
     const { console, product } = setup({ config: { conversation: "daily" } });
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -3044,7 +2502,9 @@ describe("the runner", () => {
     expect(second.sent[0]?.text).not.toContain("You were reset");
   });
 
-  it("saves the desk at the end of a session: committed where something changed, and pushed (ADR-0088)", async () => {
+  it("saves the desk at the end of a session: committed where something changed, and pushed (ADR-0088)", async ({
+    setup,
+  }) => {
     // Something changed in the desk: staged, committed in the runner's own words, pushed.
     const changed = setup({ git: (args) => (args[0] === "diff" ? 1 : 0) });
     changed.console.signal({ text: "Write it down." });
@@ -3081,7 +2541,9 @@ describe("the runner", () => {
     expect(same.gitted.some((line) => line.startsWith("commit"))).toBe(false);
   });
 
-  it("saves nothing where the desk is no repository or runner.json says no, and says how git ended where it failed", async () => {
+  it("saves nothing where the desk is no repository or runner.json says no, and says how git ended where it failed", async ({
+    setup,
+  }) => {
     const plain = setup({ git: (args) => (args[0] === "rev-parse" ? 128 : 0) });
     plain.console.signal({ text: "Hello." });
     await sessionOf(plain.product);
@@ -3123,7 +2585,9 @@ describe("the runner", () => {
     expect(uncommitted.gitted).not.toContain("push --quiet");
   });
 
-  it("asks the console who wrote for a wake source, of the messenger the source is named for, and hands a source nothing to ask where the console has no such question (ADR-0164)", async () => {
+  it("asks the console who wrote for a wake source, of the messenger the source is named for, and hands a source nothing to ask where the console has no such question (ADR-0164)", async ({
+    setup,
+  }) => {
     const answered: unknown[] = [];
     const offered: boolean[] = [];
     const source: WakeSource = {
@@ -3184,7 +2648,9 @@ describe("the runner", () => {
     await second.done;
   });
 
-  it("keeps what a wake source keeps from one runner to the next, and writes it when it changed (ADR-0166)", async () => {
+  it("keeps what a wake source keeps from one runner to the next, and writes it when it changed (ADR-0166)", async ({
+    setup,
+  }) => {
     const seen: [string, string][][] = [];
     let keep: ((name: string, value: string) => void) | undefined;
     const source: WakeSource = {
@@ -3252,7 +2718,9 @@ describe("the runner", () => {
     await third.done;
   });
 
-  it("says to a wake source when the agent's conversation began: at a reset, at a compaction, and not where a session goes on with the one before (ADR-0166)", async () => {
+  it("says to a wake source when the agent's conversation began: at a reset, at a compaction, and not where a session goes on with the one before (ADR-0166)", async ({
+    setup,
+  }) => {
     let began: (() => number) | undefined;
     const source: WakeSource = {
       name: "chat",
@@ -3307,7 +2775,9 @@ describe("the runner", () => {
     expect(saved.at(-1)?.conversation).toBeUndefined();
   });
 
-  it("begins a conversation when its first session does, where a runner kept none (ADR-0166)", async () => {
+  it("begins a conversation when its first session does, where a runner kept none (ADR-0166)", async ({
+    setup,
+  }) => {
     let began: (() => number) | undefined;
     const source: WakeSource = {
       name: "chat",
@@ -3327,7 +2797,9 @@ describe("the runner", () => {
     expect(began?.()).toBeGreaterThanOrEqual(before);
   });
 
-  it("takes a conversation to begin before the wakes that wait to be handed over in it (ADR-0166)", async () => {
+  it("takes a conversation to begin before the wakes that wait to be handed over in it (ADR-0166)", async ({
+    setup,
+  }) => {
     let began: (() => number) | undefined;
     const source: WakeSource = {
       name: "chat",
@@ -3372,7 +2844,9 @@ describe("the runner", () => {
     expect(began?.()).toBe(raised - 60_000);
   });
 
-  it("says a wake the account kept for itself as its own, and a supervisor's by who sent it (ADR-0166)", async () => {
+  it("says a wake the account kept for itself as its own, and a supervisor's by who sent it (ADR-0166)", async ({
+    setup,
+  }) => {
     const { console, product } = setup({ account: MIRA.id });
     console.signal({ kind: "wake", by: MIRA, key: "deploy", text: "Look at the deploy again." });
     console.signal({ kind: "wake", text: "There is something to do." });
@@ -3389,7 +2863,9 @@ describe("the runner", () => {
     expect(second.sent[0]?.text).toContain("#1 · wake · Mira · 14:02]");
   });
 
-  it("keeps a wake source listening, and carries what it raises to the agent as someone else's words", async () => {
+  it("keeps a wake source listening, and carries what it raises to the agent as someone else's words", async ({
+    setup,
+  }) => {
     const seen: (string | undefined)[] = [];
     const listened: string[] = [];
     const source: WakeSource = {
@@ -3468,7 +2944,9 @@ describe("the runner", () => {
     },
   });
 
-  it("hands a wake source where the account listens by its own word, and reads it again when a heartbeat counts another saying (ADR-0190)", async () => {
+  it("hands a wake source where the account listens by its own word, and reads it again when a heartbeat counts another saying (ADR-0190)", async ({
+    setup,
+  }) => {
     const heard: string[] = [];
     const AT = Date.parse(WHEN);
     const { console, log } = setup({
@@ -3506,7 +2984,9 @@ describe("the runner", () => {
     expect(heard).toHaveLength(2);
   });
 
-  it("moves no channel a runner.json of before names, and listens to none by it: no conversation is heard whole (ADR-0216)", async () => {
+  it("moves no channel a runner.json of before names, and listens to none by it: no conversation is heard whole (ADR-0216)", async ({
+    setup,
+  }) => {
     // An account that never said where it listens.
     const heard: string[] = [];
     setup({
@@ -3517,7 +2997,9 @@ describe("the runner", () => {
     expect(heard[0]).toBe("");
   });
 
-  it("hands the agent a wake source's own lines under the session's mark, apart from what someone wrote (ADR-0163)", async () => {
+  it("hands the agent a wake source's own lines under the session's mark, apart from what someone wrote (ADR-0163)", async ({
+    setup,
+  }) => {
     const source: WakeSource = {
       name: "chat",
       async run(host, signal) {
@@ -3573,7 +3055,9 @@ describe("the runner", () => {
     await done;
   });
 
-  it("starts a wake source again when it ends, and says so by a name and never by what was said", async () => {
+  it("starts a wake source again when it ends, and says so by a name and never by what was said", async ({
+    setup,
+  }) => {
     let runs = 0;
     const source: WakeSource = {
       name: "chat",
@@ -3596,7 +3080,9 @@ describe("the runner", () => {
     expect(log.join("\n")).not.toContain("hunter2");
   });
 
-  it("ends by itself once the command it runs from was updated, seen twice, and at once where no turn is under way (ADR-0101)", async () => {
+  it("ends by itself once the command it runs from was updated, seen twice, and at once where no turn is under way (ADR-0101)", async ({
+    setup,
+  }) => {
     // What the manifest says at each look: the runner's own version, a manifest that does not
     // read, another version once, as an install under way may show, then the new one to stay.
     const manifest: (string | undefined)[] = ["0.5.0", undefined, "0.5.1", "0.5.0"];
@@ -3632,7 +3118,9 @@ describe("the runner", () => {
     expect(blind.log.at(-1)).toBe("the runner stopped");
   });
 
-  it("takes an update between two turns: the turn under way ends first, nothing more is handed over, and the session goes on after as one restarted", async () => {
+  it("takes an update between two turns: the turn under way ends first, nothing more is handed over, and the session goes on after as one restarted", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product, done, log, saved } = setup({ installed: async () => version });
     console.signal({ text: "Begin." });
@@ -3677,7 +3165,9 @@ describe("the runner", () => {
     expect(next.sent[0]?.text).not.toContain("Begin.");
   });
 
-  it("tells its agent, once, what installs the version the console takes when the console refuses the runner as too old", async () => {
+  it("tells its agent, once, what installs the version the console takes when the console refuses the runner as too old", async ({
+    setup,
+  }) => {
     const { console, product, log } = setup({
       updateCommand: () => "npm install -g @skillcdn/console@0.5.3",
     });
@@ -3712,7 +3202,9 @@ describe("the runner", () => {
     expect(other.sent[1]?.text).not.toContain("Update it:");
   });
 
-  it("counts the second sighting of an update a heartbeat's interval after the first: two looks a moment apart are one", async () => {
+  it("counts the second sighting of an update a heartbeat's interval after the first: two looks a moment apart are one", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product, log } = setup({ installed: async () => version });
     console.signal({ text: "Begin." });
@@ -3734,7 +3226,9 @@ describe("the runner", () => {
     expect(Date.now() - updated).toBeGreaterThanOrEqual(15);
   });
 
-  it("takes an update its agent made at its word only when the turn of that word ends, and stops a turn for an interrupt once an update was seen", async () => {
+  it("takes an update its agent made at its word only when the turn of that word ends, and stops a turn for an interrupt once an update was seen", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product, done, log, saved } = setup({
       installed: async () => version,
@@ -3773,7 +3267,9 @@ describe("the runner", () => {
     expect(console.events().some(([, , text]) => String(text).includes("Stop that."))).toBe(false);
   });
 
-  it("stops the turn for an interrupt without words once an update was seen, and hands nothing over", async () => {
+  it("stops the turn for an interrupt without words once an update was seen, and hands nothing over", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product, done, log } = setup({ installed: async () => version });
     console.signal({ text: "Begin." });
@@ -3792,7 +3288,9 @@ describe("the runner", () => {
     expect(await done).toBe("updated");
   });
 
-  it("counts a signal as delivered when the product took it: a product that did not start, and a runner ended then, lose none", async () => {
+  it("counts a signal as delivered when the product took it: a product that did not start, and a runner ended then, lose none", async ({
+    setup,
+  }) => {
     // The product does not start, and the runner's process ends before it is tried again.
     const first = setup({
       driver: {
@@ -3815,7 +3313,7 @@ describe("the runner", () => {
     expect(first.console.says.delivered).toBe(0);
 
     // The runner started after is sent it again from the console's record, and hands it over once.
-    const again = (at: ReturnType<typeof fakeConsole>, delivered: number) => {
+    const again = (at: FakeConsole, delivered: number) => {
       at.says.delivered = delivered;
       at.signal({ text: "Hold the release." });
     };
@@ -3847,7 +3345,9 @@ describe("the runner", () => {
     expect(third.product.sessions).toHaveLength(0);
   });
 
-  it("counts nothing its product had not taken when the runner itself ends: the runner started after is sent it again", async () => {
+  it("counts nothing its product had not taken when the runner itself ends: the runner started after is sent it again", async ({
+    setup,
+  }) => {
     // A signal is handed over, and the product is still starting: it has said nothing.
     const first = setup();
     first.console.signal({ text: "Hold the release." });
@@ -3877,7 +3377,7 @@ describe("the runner", () => {
     );
 
     // The runner started after is sent it again from the console's record, and hands it over.
-    const again = (at: ReturnType<typeof fakeConsole>, delivered: number, texts: string[]) => {
+    const again = (at: FakeConsole, delivered: number, texts: string[]) => {
       at.says.delivered = delivered;
       for (const text of texts) {
         at.signal({ text });
@@ -3932,7 +3432,9 @@ describe("the runner", () => {
     expect(last.options.resume).toBe("c-1");
   });
 
-  it("hears what the product said as its session was ended: a message it took then is taken, and is not sent again", async () => {
+  it("hears what the product said as its session was ended: a message it took then is taken, and is not sent again", async ({
+    setup,
+  }) => {
     const { console, product, runner, done, saved } = setup();
     console.signal({ text: "Hold the release." });
     const session = await sessionOf(product);
@@ -3957,7 +3459,9 @@ describe("the runner", () => {
     ]);
   });
 
-  it("hands what a product that had taken nothing was sent to the session that follows, where a supervisor ends the session", async () => {
+  it("hands what a product that had taken nothing was sent to the session that follows, where a supervisor ends the session", async ({
+    setup,
+  }) => {
     const { console, product, saved, log } = setup();
     console.signal({ text: "Hold the release." });
     const first = await sessionOf(product);
@@ -4018,7 +3522,9 @@ describe("the runner", () => {
     expect(next.sent[0]?.text).toContain("#1 · tell · Jane · 14:02]\nLook at the build.");
   });
 
-  it("says on the record that the first message was never taken where the product ends by itself before it took it", async () => {
+  it("says on the record that the first message was never taken where the product ends by itself before it took it", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup();
     console.signal({ text: "Hold the release." });
     const session = await sessionOf(product);
@@ -4042,7 +3548,9 @@ describe("the runner", () => {
     expect(product.sessions).toHaveLength(1);
   });
 
-  it("counts what the record says was never read, and what the runner acted on, behind what the product still owes a word of", async () => {
+  it("counts what the record says was never read, and what the runner acted on, behind what the product still owes a word of", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup();
     console.signal({ text: "First." });
     const session = await sessionOf(product);
@@ -4073,7 +3581,9 @@ describe("the runner", () => {
     ).toEqual(expect.arrayContaining([["Second.", true]]));
   });
 
-  it("gives what a product never took one more try after a reset, and lets it go where the product does not start with it again", async () => {
+  it("gives what a product never took one more try after a reset, and lets it go where the product does not start with it again", async ({
+    setup,
+  }) => {
     let starts = 0;
     const { console, product, log } = setup({
       driver: {
@@ -4119,7 +3629,9 @@ describe("the runner", () => {
     await until("the state", () => console.beats.at(-1)?.state === "running");
   });
 
-  it("holds back the events of a session the console takes no more of within the hour, and sends them once it does (ADR-0132)", async () => {
+  it("holds back the events of a session the console takes no more of within the hour, and sends them once it does (ADR-0132)", async ({
+    setup,
+  }) => {
     // The clock stands where the test holds it: how long the runner holds back is decided by
     // the clock alone, however slowly the test runs.
     const time = heldClock();
@@ -4164,7 +3676,9 @@ describe("the runner", () => {
     );
   });
 
-  it("says how many events were let go where a session ends while the console takes no more of it within the hour", async () => {
+  it("says how many events were let go where a session ends while the console takes no more of it within the hour", async ({
+    setup,
+  }) => {
     const id = "0199c4d8-0000-7000-8000-000000000001";
     const kept = `the console takes no more events of session ${id} within the hour (transcript.too_many); they are kept and sent again later`;
     // Held back first, and the session ends before the hour has room.
@@ -4221,7 +3735,9 @@ describe("the runner", () => {
     );
   });
 
-  it("tries a session the console would not begin within the hour again after the cool-down, and loses nothing it was to hand over", async () => {
+  it("tries a session the console would not begin within the hour again after the cool-down, and loses nothing it was to hand over", async ({
+    setup,
+  }) => {
     // A cool-down far longer than any pause of the test's, which the test passes by moving the
     // clock: what is tried before it ends is decided by the clock alone.
     const time = heldClock();
@@ -4250,7 +3766,9 @@ describe("the runner", () => {
     expect(session.sent[0]?.text).toContain("#1 · tell · Jane · 14:02]\nBegin.");
   });
 
-  it("says with its heartbeat how each wake source stands, and why where one does not listen (ADR-0144)", async () => {
+  it("says with its heartbeat how each wake source stands, and why where one does not listen (ADR-0144)", async ({
+    setup,
+  }) => {
     let tries = 0;
     const source: WakeSource = {
       name: "chat",
@@ -4289,7 +3807,9 @@ describe("the runner", () => {
     await done;
   });
 
-  it("says with its heartbeat how a wake source's gathering stands, in counts and a moment, while the source listens (ADR-0216)", async () => {
+  it("says with its heartbeat how a wake source's gathering stands, in counts and a moment, while the source listens (ADR-0216)", async ({
+    setup,
+  }) => {
     const at = 1_762_800_000_000;
     const source: WakeSource = {
       name: "chat",
@@ -4321,7 +3841,9 @@ describe("the runner", () => {
     await done;
   });
 
-  it("starts the product with the browser its desk names for the product's browser tool (ADR-0140)", async () => {
+  it("starts the product with the browser its desk names for the product's browser tool (ADR-0140)", async ({
+    setup,
+  }) => {
     const { console, product } = setup({ config: { browser: "chrome" } });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -4336,7 +3858,9 @@ describe("the runner", () => {
     expect((await sessionOf(none.product)).options).toMatchObject({ browser: "none" });
   });
 
-  it("ends for a runner.json that changed, between two turns, to be begun again with it (ADR-0144)", async () => {
+  it("ends for a runner.json that changed, between two turns, to be begun again with it (ADR-0144)", async ({
+    setup,
+  }) => {
     let now: "same" | "changed" = "same";
     const { console, product, done, log, saved } = setup({ reconfigured: async () => now });
     console.signal({ text: "Begin." });
@@ -4369,7 +3893,9 @@ describe("the runner", () => {
     expect(await blind.done).toBe("stopped");
   });
 
-  it("goes on with what it has where runner.json does not read, and tells its agent what is wrong with it, once", async () => {
+  it("goes on with what it has where runner.json does not read, and tells its agent what is wrong with it, once", async ({
+    setup,
+  }) => {
     let now: "same" | { readonly problem: string } = "same";
     const { console, product, done, log, runner } = setup({ reconfigured: async () => now });
     console.signal({ text: "Begin." });
@@ -4404,7 +3930,9 @@ describe("the runner", () => {
     expect(await done).toBe("stopped");
   });
 
-  it("ends for nothing where a runner.json that changed was put back, or stopped reading, before the turn ended", async () => {
+  it("ends for nothing where a runner.json that changed was put back, or stopped reading, before the turn ended", async ({
+    setup,
+  }) => {
     let now: "same" | "changed" | { readonly problem: string } = "same";
     const { console, product, done, log, runner } = setup({ reconfigured: async () => now });
     console.signal({ text: "Begin." });
@@ -4435,7 +3963,9 @@ describe("the runner", () => {
     expect(await done).toBe("stopped");
   });
 
-  it("ends for nothing where a runner.json it was to end for is put back as it was before the turn ends", async () => {
+  it("ends for nothing where a runner.json it was to end for is put back as it was before the turn ends", async ({
+    setup,
+  }) => {
     let now: "same" | "changed" = "same";
     const { console, product, done, log, runner } = setup({ reconfigured: async () => now });
     console.signal({ text: "Begin." });
@@ -4459,7 +3989,9 @@ describe("the runner", () => {
     expect(await done).toBe("stopped");
   });
 
-  it("tells its agent of a runner.json that does not read in the session that opens later, where none was open", async () => {
+  it("tells its agent of a runner.json that does not read in the session that opens later, where none was open", async ({
+    setup,
+  }) => {
     const problem = { problem: "runner.json is not readable JSON" };
     const { console, product, log, runner, done } = setup({ reconfigured: async () => problem });
     // No session is open: the runner's own line says it, and nothing else can.
@@ -4486,7 +4018,9 @@ describe("the runner", () => {
     await done;
   });
 
-  it("tells its agent with the next message from when to when it did not run, once, and begins no turn for it", async () => {
+  it("tells its agent with the next message from when to when it did not run, once, and begins no turn for it", async ({
+    setup,
+  }) => {
     // The clock the runner reads is the test's, which leaps as a machine's does over a sleep.
     let ahead = 0;
     const { console, product, log, runner, done } = setup({ now: () => Date.now() + ahead });
@@ -4529,7 +4063,9 @@ describe("the runner", () => {
     expect(await done).toBe("stopped");
   });
 
-  it("says the stretches it did not run in together, where one followed another before a message", async () => {
+  it("says the stretches it did not run in together, where one followed another before a message", async ({
+    setup,
+  }) => {
     let ahead = 0;
     const { console, product, log } = setup({ now: () => Date.now() + ahead });
     const stretches = () => log.filter((line) => line.includes("did not run")).length;
@@ -4551,7 +4087,9 @@ describe("the runner", () => {
     );
   });
 
-  it("finds a stretch it did not run in when it hands a message over, before its timer fired", async () => {
+  it("finds a stretch it did not run in when it hands a message over, before its timer fired", async ({
+    setup,
+  }) => {
     // A timer that counts no time the machine sleeps in fires a while after the machine woke:
     // here it does not fire at all, and what woke the agent is handed over first.
     let ahead = 0;
@@ -4569,7 +4107,9 @@ describe("the runner", () => {
     expect(log.filter((line) => line.includes("did not run"))).toHaveLength(1);
   });
 
-  it("says a wake source waits once it ended without an error, until it listens again (ADR-0144)", async () => {
+  it("says a wake source waits once it ended without an error, until it listens again (ADR-0144)", async ({
+    setup,
+  }) => {
     let runs = 0;
     const source: WakeSource = {
       name: "chat",
@@ -4597,7 +4137,9 @@ describe("the runner", () => {
     await done;
   });
 
-  it("lets go of what its wake sources raise once the console takes no more wakes within the hour, says so once, and raises again after a while", async () => {
+  it("lets go of what its wake sources raise once the console takes no more wakes within the hour, says so once, and raises again after a while", async ({
+    setup,
+  }) => {
     const wakes: ((key: string) => Promise<boolean>)[] = [];
     const { console, log } = setup({
       sources: [
@@ -4643,7 +4185,9 @@ describe("the runner", () => {
     console.client.raiseWake = failing;
   });
 
-  it("gives a wake source its clock, and the interval the desk says it gathers by (ADR-0216)", async () => {
+  it("gives a wake source its clock, and the interval the desk says it gathers by (ADR-0216)", async ({
+    setup,
+  }) => {
     /** A wake source that hands the test its host, and listens until the runner ends it. */
     const sourceOf = (hosts: WakeHost[]): WakeSource => ({
       name: "slack",
@@ -4668,7 +4212,9 @@ describe("the runner", () => {
     expect(others[0]?.gatherEvery?.()).toBe(30 * 60_000);
   });
 
-  it("asks for its stream again when it ends, from the last signal it received", async () => {
+  it("asks for its stream again when it ends, from the last signal it received", async ({
+    onTestFinished,
+  }) => {
     const console = fakeConsole();
     const product = fakeDriver();
     let asked = 0;
@@ -4703,7 +4249,10 @@ describe("the runner", () => {
       timing: { heartbeatMs: 40, batchMs: 10, groupWindowMs: 10, reconnectMs: 10 },
     });
     const done = runner.run();
-    running.push({ stop: () => runner.stop(), done });
+    onTestFinished(async () => {
+      runner.stop();
+      await done;
+    });
     console.signal({ text: "After the stream came back." });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
@@ -4715,13 +4264,13 @@ describe("the runner", () => {
 // What goes on in a session once the agent's own turn is over (ADR-0162): sub-agents at work in
 // the background, as a driver says how many, and the turn the product starts to hand the agent
 // a report.
-describe("the runner, with sub-agents at work in the background", () => {
+describe.concurrent("the runner, with sub-agents at work in the background", () => {
   const background = (agents: number): DriverEvent => ({ type: "background", agents });
   const BEGAN: DriverEvent = { type: "turn_started" };
   const DONE: DriverEvent = { type: "turn_completed" };
   const said = (text: string): DriverEvent => ({ type: "event", kind: "assistant", text });
   /** A session whose agent started sub-agents in the background and ended its turn. */
-  async function atWork(made: ReturnType<typeof setup>, agents = 1) {
+  async function atWork(made: Made, agents = 1) {
     made.console.signal({ text: "Begin." });
     const session = await sessionOf(made.product);
     await until("the message", () => session.sent.length === 1);
@@ -4732,17 +4281,16 @@ describe("the runner, with sub-agents at work in the background", () => {
     return session;
   }
   /** A model chosen, which the product takes when it starts: what ends a session that is idle. */
-  async function choose(
-    made: ReturnType<typeof setup>,
-    session: Awaited<ReturnType<typeof sessionOf>>,
-  ) {
+  async function choose(made: Made, session: Awaited<ReturnType<typeof sessionOf>>) {
     made.console.signal({ kind: "set", set: { model: "sonnet", effort: "low" } });
     await until("the driver to be asked", () => session.state.set.length === 1);
   }
-  const recordOf = (console: ReturnType<typeof fakeConsole>, index = 1) =>
+  const recordOf = (console: FakeConsole, index = 1) =>
     console.events(index).map(([, kind, text]) => `${kind}: ${text}`);
 
-  it("holds a model chosen until no sub-agent is at work and its report was read, and says on the record that it waits", async () => {
+  it("holds a model chosen until no sub-agent is at work and its report was read, and says on the record that it waits", async ({
+    setup,
+  }) => {
     const made = setup({ reportMs: 60 });
     const { console, product } = made;
     const session = await atWork(made, 2);
@@ -4776,7 +4324,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(second.options).toMatchObject({ model: "sonnet", effort: "low", resume: "c-1" });
   });
 
-  it("ends the session a moment after the last sub-agent ended where the product starts no turn for its report", async () => {
+  it("ends the session a moment after the last sub-agent ended where the product starts no turn for its report", async ({
+    setup,
+  }) => {
     // Longer than a busy machine stretches a short wait by, so that the moment is seen to hold.
     const made = setup({ reportMs: 400 });
     const session = await atWork(made);
@@ -4788,7 +4338,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(made.console.ended).toEqual(["restarted"]);
   });
 
-  it("leaves the product its moment after a turn too, for the report that came while the turn was under way", async () => {
+  it("leaves the product its moment after a turn too, for the report that came while the turn was under way", async ({
+    setup,
+  }) => {
     const made = setup({ reportMs: 400 });
     const session = await atWork(made);
     made.console.signal({ text: "And this?" });
@@ -4806,7 +4358,7 @@ describe("the runner, with sub-agents at work in the background", () => {
     await until("the session to end", () => made.console.ended.length === 1);
   });
 
-  it("waits for a sub-agent that is started again before it does anything", async () => {
+  it("waits for a sub-agent that is started again before it does anything", async ({ setup }) => {
     const made = setup({ account: MIRA.id, reportMs: 20 });
     const session = await atWork(made);
     session.emit(background(0), BEGAN, said("It is done."), DONE);
@@ -4825,7 +4377,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(made.console.ended).toEqual(["reset"]);
   });
 
-  it("holds the account's own reset for its sub-agents, and no longer than it waits: the session then ends with them at work, and the record says so", async () => {
+  it("holds the account's own reset for its sub-agents, and no longer than it waits: the session then ends with them at work, and the record says so", async ({
+    setup,
+  }) => {
     // A wait far longer than any pause of the test's, which the test passes by moving the clock.
     const time = heldClock();
     const made = setup({ account: MIRA.id, subagentsMs: 20_000, reportMs: 20, now: time.now });
@@ -4847,7 +4401,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(log.some((line) => line.includes("waited for long enough"))).toBe(true);
   });
 
-  it("ends the session at once for a supervisor's stop, restart and reset, and for the runner's own stop, whatever is at work", async () => {
+  it("ends the session at once for a supervisor's stop, restart and reset, and for the runner's own stop, whatever is at work", async ({
+    setup,
+  }) => {
     for (const kind of ["stop", "restart", "reset"] as const) {
       const made = setup({ account: MIRA.id });
       const session = await atWork(made);
@@ -4867,7 +4423,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(made.console.ended).toEqual(["exited"]);
   });
 
-  it("holds an update for its sub-agents and goes on handing over what arrives meanwhile, then ends for it", async () => {
+  it("holds an update for its sub-agents and goes on handing over what arrives meanwhile, then ends for it", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const made = setup({ installed: async () => version, reportMs: 20 });
     const { console, done, log } = made;
@@ -4894,7 +4452,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(record.at(-1)).toBe("status: The session ended: restarted.");
   });
 
-  it("holds a runner.json that changed for its sub-agents, and counts anew where the file was put back meanwhile", async () => {
+  it("holds a runner.json that changed for its sub-agents, and counts anew where the file was put back meanwhile", async ({
+    setup,
+  }) => {
     let now: "same" | "changed" = "same";
     // A wait far longer than any pause of the test's, which the test passes by moving the clock:
     // how long the runner has waited is decided by the clock alone, however slowly the test runs.
@@ -4936,7 +4496,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(console.ended).toEqual(["restarted"]);
   });
 
-  it("goes on with the conversation at a new day where sub-agents are at work, as it does under a turn", async () => {
+  it("goes on with the conversation at a new day where sub-agents are at work, as it does under a turn", async ({
+    setup,
+  }) => {
     const made = setup({ config: { conversation: "daily" } });
     const { console, product } = made;
     const session = await atWork(made);
@@ -4952,7 +4514,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(product.sessions).toHaveLength(1);
   });
 
-  it("waits for nothing in a session whose driver said no sub-agent is in the background, whatever it writes after its turn", async () => {
+  it("waits for nothing in a session whose driver said no sub-agent is in the background, whatever it writes after its turn", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const made = setup({ installed: async () => version });
     const { console, done, log } = made;
@@ -4981,7 +4545,9 @@ describe("the runner, with sub-agents at work in the background", () => {
     expect(await done).toBe("updated");
   });
 
-  it("ends a session for a model chosen in a turn only where the turn completed: not on a usage limit, and a crash is a crash", async () => {
+  it("ends a session for a model chosen in a turn only where the turn completed: not on a usage limit, and a crash is a crash", async ({
+    setup,
+  }) => {
     const crashed = setup();
     const first = await atWork(crashed, 0);
     crashed.console.signal({ text: "Go on." });
@@ -5017,7 +4583,7 @@ describe("the runner, with sub-agents at work in the background", () => {
   });
 });
 
-describe("the runner, of what its agent's conversation holds (ADR-0166)", () => {
+describe.concurrent("the runner, of what its agent's conversation holds (ADR-0166)", () => {
   /** A wake source that only says when the runner takes the agent's conversation to have begun. */
   const watching = () => {
     const seen: { began: (() => number) | undefined } = { began: undefined };
@@ -5038,7 +4604,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
   });
   const NAMED = "above in this conversation, handed to you before and not said again";
 
-  it("says whole, in a session begun after, what the product took as its limit was reached: nothing says before a session's first message that it went on with the conversation", async () => {
+  it("says whole, in a session begun after, what the product took as its limit was reached: nothing says before a session's first message that it went on with the conversation", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -5054,7 +4622,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     expect(back).toContain("#1 · tell · Jane · 14:02]\nBegin.");
   });
 
-  it("says whole what a driver that does not vouch for its product's conversation said was taken", async () => {
+  it("says whole what a driver that does not vouch for its product's conversation said was taken", async ({
+    setup,
+  }) => {
     const { console, product } = setup({ driver: { holdsTaken: false } });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -5067,7 +4637,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     expect(back).toContain("What reached you meanwhile follows");
   });
 
-  it("says whole what the product took before it put the conversation in fewer words", async () => {
+  it("says whole what the product took before it put the conversation in fewer words", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -5081,7 +4653,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     expect(back).toContain("#1 · tell · Jane · 14:02]\nBegin.");
   });
 
-  it("forgets what it named at a reset: the new conversation is said it whole", async () => {
+  it("forgets what it named at a reset: the new conversation is said it whole", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     console.signal({ text: "Begin." });
     const first = await sessionOf(product);
@@ -5097,7 +4671,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     expect(anew).toContain("#1 · tell · Jane · 14:02]\nBegin.");
   });
 
-  it("names it while the turn that follows the limit is under way, and no more once a turn completed", async () => {
+  it("names it while the turn that follows the limit is under way, and no more once a turn completed", async ({
+    setup,
+  }) => {
     // Named where the agent answers a supervisor's word tried ahead of the reset: the session
     // is the one whose product took the signal.
     const answering = setup();
@@ -5129,7 +4705,7 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     expect(second.sent[2]?.text).toContain("#1 · tell · Jane · 14:02]\nBegin.");
   });
 
-  it("hands no picture again with a signal it only names", async () => {
+  it("hands no picture again with a signal it only names", async ({ setup }) => {
     const PICTURE = {
       id: "0199c4d8-0000-7000-8000-0000000000a1",
       name: "screen.png",
@@ -5153,7 +4729,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     expect(files.written).toHaveLength(1);
   });
 
-  it("begins a conversation where the driver says its product went on with none, with what was handed over in it", async () => {
+  it("begins a conversation where the driver says its product went on with none, with what was handed over in it", async ({
+    setup,
+  }) => {
     const { seen, source } = watching();
     const { console, product, saved } = setup({
       sources: [source],
@@ -5192,7 +4770,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     expect(seen.began?.()).toBe(raised - 60_000);
   });
 
-  it("begins a conversation with every session of a product that goes on with none", async () => {
+  it("begins a conversation with every session of a product that goes on with none", async ({
+    setup,
+  }) => {
     const { seen, source } = watching();
     const { console, product } = setup({ sources: [source], driver: { resume: false } });
     await until("the source to listen", () => seen.began !== undefined);
@@ -5218,7 +4798,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     expect(seen.began?.()).toBeGreaterThan(one);
   });
 
-  it("begins a conversation with a new day, and with a new week, where runner.json says so", async () => {
+  it("begins a conversation with a new day, and with a new week, where runner.json says so", async ({
+    setup,
+  }) => {
     for (const [conversation, key] of [
       ["daily", "day"],
       ["weekly", "week"],
@@ -5250,7 +4832,9 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
     }
   });
 
-  it("counts what was handed over and not yet taken as held by a conversation put in fewer words, and hears of it as a session ends", async () => {
+  it("counts what was handed over and not yet taken as held by a conversation put in fewer words, and hears of it as a session ends", async ({
+    setup,
+  }) => {
     const { seen, source } = watching();
     const { console, product, runner, done, saved } = setup({ sources: [source] });
     await until("the source to listen", () => seen.began !== undefined);
@@ -5289,8 +4873,10 @@ describe("the runner, of what its agent's conversation holds (ADR-0166)", () => 
   });
 });
 
-describe("the runner, of what it keeps on the machine (ADR-0166)", () => {
-  it("takes a conversation said to have begun after now to have begun now, and keeps it so", async () => {
+describe.concurrent("the runner, of what it keeps on the machine (ADR-0166)", () => {
+  it("takes a conversation said to have begun after now to have begun now, and keeps it so", async ({
+    setup,
+  }) => {
     let began: (() => number) | undefined;
     const source: WakeSource = {
       name: "chat",
@@ -5319,7 +4905,7 @@ describe("the runner, of what it keeps on the machine (ADR-0166)", () => {
     expect(began?.()).toBe(said);
   });
 
-  it("holds the same for a clock that is set back while the runner runs", async () => {
+  it("holds the same for a clock that is set back while the runner runs", async ({ setup }) => {
     let began: (() => number) | undefined;
     const source: WakeSource = {
       name: "chat",
@@ -5346,7 +4932,9 @@ describe("the runner, of what it keeps on the machine (ADR-0166)", () => {
     await until("the state", () => saved.at(-1)?.began === said);
   });
 
-  it("writes what a wake source keeps as the runner ends, and says once where it cannot be written", async () => {
+  it("writes what a wake source keeps as the runner ends, and says once where it cannot be written", async ({
+    setup,
+  }) => {
     // What the source of the runner that listens keeps under: the one started last.
     const listening: { keep?: ((name: string, value: string) => void) | undefined } = {};
     const source: WakeSource = {
@@ -5403,7 +4991,7 @@ describe("the runner, of what it keeps on the machine (ADR-0166)", () => {
   });
 });
 
-describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
+describe.concurrent("how the agent stands, as a wake source shows it (ADR-0170)", () => {
   /** A wake source that listens to nothing, raises what the test has it raise, and notes what it is told to show. */
   function chat(over: { readonly fails?: boolean } = {}) {
     const shown: AgentStatus[] = [];
@@ -5475,7 +5063,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
   /** Past the half minute a turn is given before the agent is said to be at work. */
   const HALF_MINUTE = 31_000;
 
-  it("shows nothing of a message whose wake the console takes none of for a while, which is let go", async () => {
+  it("shows nothing of a message whose wake the console takes none of for a while, which is let go", async ({
+    setup,
+  }) => {
     const at = chat();
     // The clock stands still, so that the while the runner holds the rest back for is not over
     // before the test is: however slowly the test runs, the hold is decided by the clock alone.
@@ -5498,7 +5088,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(console.says.asked.wakes).toBe(1);
   });
 
-  it("shows that the agent thinks over what the source raised, from when it reached the runner until the turn it began is over", async () => {
+  it("shows that the agent thinks over what the source raised, from when it reached the runner until the turn it began is over", async ({
+    setup,
+  }) => {
     const at = chat();
     const { product } = setup({ sources: [at.source] });
     // It begins with nothing to show, which the source is told.
@@ -5518,7 +5110,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states()).toEqual(["idle", "thinking", "idle"]);
   });
 
-  it("shows nothing for what the board, a supervisor or another source woke it for, until the turn has gone on for longer than runner.json gives one", async () => {
+  it("shows nothing for what the board, a supervisor or another source woke it for, until the turn has gone on for longer than runner.json gives one", async ({
+    setup,
+  }) => {
     const at = chat();
     const time = clock();
     const { console, product } = setup({ sources: [at.source], now: time.now });
@@ -5538,7 +5132,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states()).toEqual(["idle", "working", "idle"]);
   });
 
-  it("shows the agent at work once the turn a message began goes on, and leaves it so when another arrives meanwhile", async () => {
+  it("shows the agent at work once the turn a message began goes on, and leaves it so when another arrives meanwhile", async ({
+    setup,
+  }) => {
     const at = chat();
     const time = clock();
     const { product } = setup({ sources: [at.source], now: time.now });
@@ -5558,7 +5154,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states()).toEqual(["idle", "thinking", "working", "idle"]);
   });
 
-  it("keeps the agent shown as at work while sub-agents work on in its background, and until the turn that hands in what they did may begin", async () => {
+  it("keeps the agent shown as at work while sub-agents work on in its background, and until the turn that hands in what they did may begin", async ({
+    setup,
+  }) => {
     const at = chat();
     const time = clock();
     const { console, product } = setup({ sources: [at.source], now: time.now, reportMs: 40 });
@@ -5580,7 +5178,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states()).toEqual(["idle", "working", "idle"]);
   });
 
-  it("shows that the usage limit stopped the agent, until the moment the product named, and nothing from then on", async () => {
+  it("shows that the usage limit stopped the agent, until the moment the product named, and nothing from then on", async ({
+    setup,
+  }) => {
     const at = chat();
     const time = clock();
     const { console, product } = setup({ sources: [at.source], now: time.now });
@@ -5611,7 +5211,7 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states().filter((state) => state !== "idle")).toEqual(["limited", "thinking"]);
   });
 
-  it("shows a usage limit of no known end until the agent is back from it", async () => {
+  it("shows a usage limit of no known end until the agent is back from it", async ({ setup }) => {
     const at = chat();
     const { console, product } = setup({ sources: [at.source] });
     console.signal({ text: "Begin." });
@@ -5634,7 +5234,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states()).toEqual(["idle", "limited", "idle"]);
   });
 
-  it("keeps a usage limit, and shows it, where a turn the runner began none of ends before the moment the product named", async () => {
+  it("keeps a usage limit, and shows it, where a turn the runner began none of ends before the moment the product named", async ({
+    setup,
+  }) => {
     // What an account met on a machine: the limit stopped it mid-turn with a sub-agent at work
     // in its background, a turn ended three minutes later, and the account stood as running,
     // shown as at work, an hour and a half before the product took a request again.
@@ -5697,7 +5299,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(saved.at(-1)?.limited).toBeUndefined();
   });
 
-  it("shows nothing once the session fails for another reason, or is stopped", async () => {
+  it("shows nothing once the session fails for another reason, or is stopped", async ({
+    setup,
+  }) => {
     const failing = chat();
     const failed = setup({ sources: [failing.source] });
     await failing.raise();
@@ -5723,7 +5327,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(stopping.states()).toEqual(["idle", "thinking", "idle"]);
   });
 
-  it("has the source take back what it showed as the runner stops, as the last thing it is said", async () => {
+  it("has the source take back what it showed as the runner stops, as the last thing it is said", async ({
+    setup,
+  }) => {
     const at = chat();
     const { product, runner, done } = setup({ sources: [at.source] });
     await at.raise();
@@ -5736,7 +5342,7 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states()).toEqual(["idle", "thinking", "last"]);
   });
 
-  it("says nothing to a source where runner.json turned the status off", async () => {
+  it("says nothing to a source where runner.json turned the status off", async ({ setup }) => {
     const at = chat();
     const { console, product, runner, done } = setup({
       sources: [at.source],
@@ -5753,7 +5359,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.shown).toEqual([]);
   });
 
-  it("says it again every heartbeat while it stands, with the desk's words, the workspace's language and a moment as a status says one", async () => {
+  it("says it again every heartbeat while it stands, with the desk's words, the workspace's language and a moment as a status says one", async ({
+    setup,
+  }) => {
     const at = chat();
     const status = {
       after: 30,
@@ -5780,7 +5388,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     });
   });
 
-  it("goes on as it would where a source cannot show how the agent stands, and says so once", async () => {
+  it("goes on as it would where a source cannot show how the agent stands, and says so once", async ({
+    setup,
+  }) => {
     const at = chat({ fails: true });
     const { product, log, runner, done } = setup({ sources: [at.source] });
     await at.raise();
@@ -5796,7 +5406,7 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     ]);
   });
 
-  it("shows nothing for a wake the console did not take", async () => {
+  it("shows nothing for a wake the console did not take", async ({ setup }) => {
     const at = chat();
     const { console, product } = setup({ sources: [at.source] });
     console.says.full.wakes = true;
@@ -5806,7 +5416,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states().at(-1)).toBe("idle");
   });
 
-  it("shows that the agent thinks from the moment the source says it took a message, before any wake went up, and on through the wake with no gap", async () => {
+  it("shows that the agent thinks from the moment the source says it took a message, before any wake went up, and on through the wake with no gap", async ({
+    setup,
+  }) => {
     const at = chat();
     const { console, product } = setup({ sources: [at.source] });
     await until("the first word", () => at.shown.length > 0);
@@ -5827,7 +5439,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(at.states()).toEqual(["idle", "thinking", "idle"]);
   });
 
-  it("leaves nothing shown for a message whose wake never went up, whether the console did not take it or the source raised none", async () => {
+  it("leaves nothing shown for a message whose wake never went up, whether the console did not take it or the source raised none", async ({
+    setup,
+  }) => {
     const at = chat();
     const { console, product } = setup({ sources: [at.source] });
     await until("the first word", () => at.shown.length > 0);
@@ -5849,7 +5463,7 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
     expect(product.sessions).toHaveLength(0);
   });
 
-  it("shows nothing for a message taken while a supervisor's stop stands", async () => {
+  it("shows nothing for a message taken while a supervisor's stop stands", async ({ setup }) => {
     const at = chat();
     const { console, product } = setup({
       sources: [at.source],
@@ -5867,9 +5481,9 @@ describe("how the agent stands, as a wake source shows it (ADR-0170)", () => {
   });
 });
 
-describe("the runner, of a version of its product the driver was not tried with (ADR-0182)", () => {
+describe.concurrent("the runner, of a version of its product the driver was not tried with (ADR-0182)", () => {
   /** What the record of the first session says of the product's version, or of what the driver does not read. */
-  const said = (console: ReturnType<typeof fakeConsole>): string[] =>
+  const said = (console: FakeConsole): string[] =>
     console
       .events()
       .map(([, , text]) => String(text))
@@ -5879,7 +5493,9 @@ describe("the runner, of a version of its product the driver was not tried with 
     "Claude Code 2.1.9 is a version the driver was not tried with (the newest it was tried with is 2.1.0)";
   const WHY = `The product's version may be why: ${UNTRIED}. A newer console command may know it.`;
 
-  it("says that the version may be why where the product failed, once, on the record and in its lines", async () => {
+  it("says that the version may be why where the product failed, once, on the record and in its lines", async ({
+    setup,
+  }) => {
     const { console, product, log } = setup({ driver: { version: "2.1.9" } });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -5899,7 +5515,9 @@ describe("the runner, of a version of its product the driver was not tried with 
     ]);
   });
 
-  it("says it of a session that ended as none should with no word of the product's, and of a product that did not start", async () => {
+  it("says it of a session that ended as none should with no word of the product's, and of a product that did not start", async ({
+    setup,
+  }) => {
     const ended = setup({ driver: { version: "2.1.9" } });
     ended.console.signal({ text: "Begin." });
     const session = await sessionOf(ended.product);
@@ -5927,7 +5545,9 @@ describe("the runner, of a version of its product the driver was not tried with 
     expect(said(unstarted.console)).toEqual([WHY]);
   });
 
-  it("says nothing of the version where the driver was tried with it, or where the product itself said why", async () => {
+  it("says nothing of the version where the driver was tried with it, or where the product itself said why", async ({
+    setup,
+  }) => {
     // A version the driver was tried with: a crash is a crash.
     const tried = setup();
     tried.console.signal({ text: "Begin." });
@@ -5957,7 +5577,9 @@ describe("the runner, of a version of its product the driver was not tried with 
     }
   });
 
-  it("notes what the driver has no reading for: in its lines a session, on the record once a kind, and with the failure after it", async () => {
+  it("notes what the driver has no reading for: in its lines a session, on the record once a kind, and with the failure after it", async ({
+    setup,
+  }) => {
     const what = 'a line of the kind "tool_stream"';
     const { console, product, log, saved } = setup({ driver: { version: "2.1.9" } });
     console.signal({ text: "Begin." });
@@ -5980,7 +5602,9 @@ describe("the runner, of a version of its product the driver was not tried with 
     ]);
   });
 
-  it("says a kind on no record twice, and on none under a version the driver was tried with", async () => {
+  it("says a kind on no record twice, and on none under a version the driver was tried with", async ({
+    setup,
+  }) => {
     const what = 'a line of the kind "tool_stream"';
     // Said on a record under a runner before this one: its lines say it, the record does not.
     const again = setup({
@@ -6013,7 +5637,7 @@ describe("the runner, of a version of its product the driver was not tried with 
   });
 });
 
-describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
+describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
   const INSTALL = "npm install -g @skillcdn/console@0.5.2";
   const FOLLOWS = `${INSTALL}\nThe runner sees the update and is started again with it by itself, once no turn is under way.\nWhere you cannot update it, say so to whom you report to.`;
   const TOLD = `A newer command exists: the console runs 0.5.2, and this runner runs from 0.5.0. Nothing is refused meanwhile. Update it once what you are at allows: ${FOLLOWS}`;
@@ -6022,7 +5646,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
   const says = (text: string | undefined): boolean =>
     text?.includes("A newer command exists") === true;
 
-  it("tells an agent at work with the next message it hands over, under its own header and ahead of the message, and begins no message for it while a turn is under way", async () => {
+  it("tells an agent at work with the next message it hands over, under its own header and ahead of the message, and begins no message for it while a turn is under way", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product, log, saved } = setup({
       consoleVersion: () => version,
@@ -6063,7 +5689,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(says(session.sent[3]?.text)).toBe(false);
   });
 
-  it("wakes an agent at rest for it, once for a version of the console: a message of the runner's own with nothing delivered, and the record says why a turn began", async () => {
+  it("wakes an agent at rest for it, once for a version of the console: a message of the runner's own with nothing delivered, and the record says why a turn began", async ({
+    setup,
+  }) => {
     let version = "0.5.2";
     const { console, product, log, saved } = setup({
       consoleVersion: () => version,
@@ -6106,7 +5734,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(product.sessions).toHaveLength(1);
   });
 
-  it("tries the wake again once the cool-down is over, where the session it began could not be begun at the console", async () => {
+  it("tries the wake again once the cool-down is over, where the session it began could not be begun at the console", async ({
+    setup,
+  }) => {
     const { console, product } = setup({
       consoleVersion: () => "0.5.2",
       updateCommand: () => INSTALL,
@@ -6122,7 +5752,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(session.sent[0]?.text.endsWith(WOKEN)).toBe(true);
   });
 
-  it("wakes no agent while sub-agents of its work on in the background after its turn, and does once they are done", async () => {
+  it("wakes no agent while sub-agents of its work on in the background after its turn, and does once they are done", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product } = setup({
       consoleVersion: () => version,
@@ -6146,7 +5778,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(session.sent[1]?.text).toContain(WOKEN);
   });
 
-  it("wakes no agent that could not go on, the cool-down over or not, and tells it with the next message", async () => {
+  it("wakes no agent that could not go on, the cool-down over or not, and tells it with the next message", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product } = setup({
       consoleVersion: () => version,
@@ -6170,7 +5804,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(session.sent[1]?.text).toContain(TOLD);
   });
 
-  it("hands no word of its own to an agent whose session is about to end: for its own reset, a runner.json that changed, or an update of its command", async () => {
+  it("hands no word of its own to an agent whose session is about to end: for its own reset, a runner.json that changed, or an update of its command", async ({
+    setup,
+  }) => {
     for (const about of ["reset", "runner.json", "update"] as const) {
       let changed = false;
       const { console, product, done } = setup({
@@ -6206,7 +5842,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     }
   });
 
-  it("wakes an agent whose turn ended, where no message came while it was at work", async () => {
+  it("wakes an agent whose turn ended, where no message came while it was at work", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product } = setup({
       consoleVersion: () => version,
@@ -6224,7 +5862,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(session.sent[1]?.text).toContain(WOKEN);
   });
 
-  it("says it with the word that the agent is back where a usage limit holds it, and wakes nothing for it meanwhile", async () => {
+  it("says it with the word that the agent is back where a usage limit holds it, and wakes nothing for it meanwhile", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const time = heldClock();
     const { console, product } = setup({
@@ -6260,7 +5900,7 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(session.sent).toHaveLength(2);
   });
 
-  it("wakes nobody a supervisor stopped, until it is started again", async () => {
+  it("wakes nobody a supervisor stopped, until it is started again", async ({ setup }) => {
     const { console, product } = setup({
       consoleVersion: () => "0.5.2",
       updateCommand: () => INSTALL,
@@ -6277,7 +5917,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(session.sent[0]?.text).toContain(WOKEN);
   });
 
-  it("says nothing again where the console goes back to a version it told of, or two of a deployment answer in turn", async () => {
+  it("says nothing again where the console goes back to a version it told of, or two of a deployment answer in turn", async ({
+    setup,
+  }) => {
     let version = "0.5.3";
     const { console, product } = setup({
       consoleVersion: () => version,
@@ -6304,7 +5946,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     }
   });
 
-  it("says nothing a second time for a version a runner before it told the agent of, and wakes nobody for it", async () => {
+  it("says nothing a second time for a version a runner before it told the agent of, and wakes nobody for it", async ({
+    setup,
+  }) => {
     const { console, product } = setup({
       consoleVersion: () => "0.5.2",
       updateCommand: () => INSTALL,
@@ -6318,7 +5962,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     expect(says(session.sent[0]?.text)).toBe(false);
   });
 
-  it("says nothing, and wakes nobody, where the console is no newer, says no version or one that is none, or cannot be said what installs it", async () => {
+  it("says nothing, and wakes nobody, where the console is no newer, says no version or one that is none, or cannot be said what installs it", async ({
+    setup,
+  }) => {
     for (const [name, over] of [
       ["the same version", { consoleVersion: () => "0.5.0", updateCommand: () => INSTALL }],
       ["an older console", { consoleVersion: () => "0.4.9", updateCommand: () => INSTALL }],
@@ -6344,7 +5990,9 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
     }
   });
 
-  it("says nothing while the package on the machine is another version already: the runner ends for that by itself", async () => {
+  it("says nothing while the package on the machine is another version already: the runner ends for that by itself", async ({
+    setup,
+  }) => {
     const { console, product, log } = setup({
       consoleVersion: () => "0.5.2",
       updateCommand: () => INSTALL,
@@ -6363,7 +6011,7 @@ describe("the runner, of a newer command (ADR-0182, ADR-0204)", () => {
   });
 });
 
-describe("the runner, of a signal that waits (ADR-0214)", () => {
+describe.concurrent("the runner, of a signal that waits (ADR-0214)", () => {
   /** News of the board that waits: a wake by nobody, which asks nothing of the account now. */
   const news = (text: string, key = "task:7"): Partial<RestSignal> => ({
     kind: "wake",
@@ -6375,7 +6023,9 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
   });
   const MOVED = "Task 7 was moved to done.";
 
-  it("holds one while the agent rests: no session begins, nothing is delivered, and the next signal that wakes carries what was held in one message, the oldest first", async () => {
+  it("holds one while the agent rests: no session begins, nothing is delivered, and the next signal that wakes carries what was held in one message, the oldest first", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup();
     console.signal(news(MOVED));
     console.signal({ text: "The release went out.", waits: true });
@@ -6401,7 +6051,9 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     expect(saved.at(-1)?.delivered).toBe(3);
   });
 
-  it("hands one over within a turn while a tool call of the agent's own is under way, and holds one that comes as the turn's last answer is written, which begins no turn after", async () => {
+  it("hands one over within a turn while a tool call of the agent's own is under way, and holds one that comes as the turn's last answer is written, which begins no turn after", async ({
+    setup,
+  }) => {
     const { console, product } = setup();
     const call = (id: string): Extract<DriverEvent, { type: "event" }> => ({
       type: "event",
@@ -6452,7 +6104,9 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     expect(session.sent[3]?.text).toContain("And the next one.");
   });
 
-  it("holds one through the turn of a product that takes a message only when the turn is over, and begins no turn for it after", async () => {
+  it("holds one through the turn of a product that takes a message only when the turn is over, and begins no turn for it after", async ({
+    setup,
+  }) => {
     const { console, product } = setup({ driver: { steer: false } });
     const sent = (): string[] =>
       product.sessions.flatMap((one) => one.sent.map((message) => message.text));
@@ -6474,7 +6128,9 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     expect(sent()[1]).toContain("And the next one.");
   });
 
-  it("counts nothing past one it holds, is sent it again when it is started again, and holds it again", async () => {
+  it("counts nothing past one it holds, is sent it again when it is started again, and holds it again", async ({
+    setup,
+  }) => {
     const first = setup();
     first.console.signal(news(MOVED));
     // A choice of model, which the runner acts on itself, is not counted ahead of what is held.
@@ -6506,7 +6162,9 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     await until("all of it to be delivered", () => second.console.says.delivered === 3);
   });
 
-  it("holds no other kind, whatever it says of itself, hands what it held over with a supervisor's interruption that has no words, and begins no session for it with a restart or a reset that has none", async () => {
+  it("holds no other kind, whatever it says of itself, hands what it held over with a supervisor's interruption that has no words, and begins no session for it with a restart or a reset that has none", async ({
+    setup,
+  }) => {
     // Only a wake and a tell may wait: an interruption that said so is handed over at once.
     const said = setup();
     said.console.signal({ kind: "interrupt", text: "Read this now.", waits: true });
@@ -6545,7 +6203,9 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     }
   });
 
-  it("hands what it held over where the runner wakes the agent for a word of its own, which says that it woke for that alone, and the record says why the turn began", async () => {
+  it("hands what it held over where the runner wakes the agent for a word of its own, which says that it woke for that alone, and the record says why the turn began", async ({
+    setup,
+  }) => {
     let version = "0.5.0";
     const { console, product } = setup({
       consoleVersion: () => version,
@@ -6568,7 +6228,9 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     );
   });
 
-  it("raises a wake of a wake source's that waits with the word, holds it as any other, and shows no agent thinking over it while it is held", async () => {
+  it("raises a wake of a wake source's that waits with the word, holds it as any other, and shows no agent thinking over it while it is held", async ({
+    setup,
+  }) => {
     const shown: string[] = [];
     const source: WakeSource = {
       name: "chat",
@@ -6593,7 +6255,9 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
     expect(session.sent[0]?.text).toContain("Begin the review.");
   });
 
-  it("tries no product its usage limit stopped for a supervisor's word that waits", async () => {
+  it("tries no product its usage limit stopped for a supervisor's word that waits", async ({
+    setup,
+  }) => {
     // A limit that names no reset is tried again after the cool-down, here longer than the test.
     const { console, product } = setup({ coolDownMs: 20_000 });
     console.signal({ text: "Begin." });
@@ -6612,7 +6276,7 @@ describe("the runner, of a signal that waits (ADR-0214)", () => {
   });
 });
 
-describe("the runner, of installing a newer command itself (ADR-0220)", () => {
+describe.concurrent("the runner, of installing a newer command itself (ADR-0220)", () => {
   const FOLLOWS =
     "The runner sees the update and is started again with it by itself, once no turn is under way.\nWhere you cannot update it, say so to whom you report to.";
   /**
@@ -6639,7 +6303,9 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
     };
   };
 
-  it("installs the version the console takes where it refuses the runner as too old and no session is open, tells nobody, and ends for it", async () => {
+  it("installs the version the console takes where it refuses the runner as too old and no session is open, tells nobody, and ends for it", async ({
+    setup,
+  }) => {
     const play = played();
     let version = "0.5.0";
     const { console, product, done, log } = setup({
@@ -6664,7 +6330,9 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
     expect(log.some((line) => line.includes("What installs it:"))).toBe(false);
   });
 
-  it("installs it with a session open and tells the agent nothing, the update taken once the turn under way is over", async () => {
+  it("installs it with a session open and tells the agent nothing, the update taken once the turn under way is over", async ({
+    setup,
+  }) => {
     const play = played();
     let version = "0.5.0";
     const { console, product, done } = setup({
@@ -6689,7 +6357,9 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
     expect(session.sent).toHaveLength(1);
   });
 
-  it("says once, on its output and to its agent with what installs it, that its install failed, and tries that version no more", async () => {
+  it("says once, on its output and to its agent with what installs it, that its install failed, and tries that version no more", async ({
+    setup,
+  }) => {
     const play = played({ fails: "npm ended in 243" });
     let version = "0.5.0";
     const { console, product, log } = setup({
@@ -6719,7 +6389,9 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
     expect(log.filter((line) => line.startsWith("the runner could not install"))).toHaveLength(1);
   });
 
-  it("tries another version at once, and one it could not install again only after a long while", async () => {
+  it("tries another version at once, and one it could not install again only after a long while", async ({
+    setup,
+  }) => {
     const play = played({ fails: "npm ended in 1" });
     let version = "0.5.2";
     setup({
@@ -6740,7 +6412,9 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
     expect(play.asked).toEqual(["0.5.2", "0.5.3", "0.5.3"]);
   });
 
-  it("installs nothing the console names that is no newer version, and tells the agent what installs one as before", async () => {
+  it("installs nothing the console names that is no newer version, and tells the agent what installs one as before", async ({
+    setup,
+  }) => {
     for (const seen of ["0.4.9", "0.5.0", "0.6.0-rc.1", "latest"]) {
       const play = played();
       const { console, product, log } = setup({
@@ -6769,7 +6443,9 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
     }
   });
 
-  it("takes no update while its own install is under way, which may write the manifest before its last file", async () => {
+  it("takes no update while its own install is under way, which may write the manifest before its last file", async ({
+    setup,
+  }) => {
     let disk = "0.5.0";
     let finish: (() => void) | undefined;
     const { done, log } = setup({
@@ -6791,7 +6467,9 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
     expect(await done).toBe("updated");
   });
 
-  it("installs a newer command within the line itself, and wakes no agent at rest for it", async () => {
+  it("installs a newer command within the line itself, and wakes no agent at rest for it", async ({
+    setup,
+  }) => {
     const play = played();
     let version = "0.5.0";
     const { product, done } = setup({
@@ -6807,7 +6485,9 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
     expect(product.sessions).toHaveLength(0);
   });
 
-  it("wakes the agent at rest with the word of a newer command where its install failed, or put the package elsewhere, and says why", async () => {
+  it("wakes the agent at rest with the word of a newer command where its install failed, or put the package elsewhere, and says why", async ({
+    setup,
+  }) => {
     for (const [play, why] of [
       [played({ fails: "npm ended in 1" }), "npm ended in 1"],
       [played({ elsewhere: true }), "the package the runner runs from is 0.5.0 still"],
@@ -6832,7 +6512,7 @@ describe("the runner, of installing a newer command itself (ADR-0220)", () => {
   });
 });
 
-describe("the runner, of keeping its product current (ADR-0206)", () => {
+describe.concurrent("the runner, of keeping its product current (ADR-0206)", () => {
   const DAY = 24 * 3_600_000;
   /**
    * The word as an agent reads it: of a product seen so, woken for it alone or told with
@@ -6856,7 +6536,9 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     },
   });
 
-  it("wakes an agent at rest after an update of the command, once: it names the product and the version it last started as, and the record says why a turn began", async () => {
+  it("wakes an agent at rest after an update of the command, once: it names the product and the version it last started as, and the record says why a turn began", async ({
+    setup,
+  }) => {
     const { console, product, saved, log } = setup({ state: told({ under: "0.4.9" }) });
     const session = await sessionOf(product);
     await until("the message", () => session.sent.length === 1);
@@ -6888,7 +6570,9 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     expect(says(session.sent[1]?.text)).toBe(false);
   });
 
-  it("keeps the words owed where the product did not start with the message that woke the agent for them, and says them with the next message, unwoken meanwhile", async () => {
+  it("keeps the words owed where the product did not start with the message that woke the agent for them, and says them with the next message, unwoken meanwhile", async ({
+    setup,
+  }) => {
     const { console, product, saved } = setup({
       state: told({ under: "0.4.9" }),
       consoleVersion: () => "0.5.2",
@@ -6921,7 +6605,7 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     });
   });
 
-  it("wakes it again a week after it was told, and not before", async () => {
+  it("wakes it again a week after it was told, and not before", async ({ setup }) => {
     const early = setup({ state: told({ said: Date.now() - 6 * DAY }) });
     await sleep(150);
     expect(early.product.sessions).toHaveLength(0);
@@ -6931,7 +6615,9 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     expect(session.sent[0]?.text).toContain(words(STARTED_AS, true));
   });
 
-  it("asks the agent to tell whom it reports to where it cannot update its product once for a version, and again once the product started as another", async () => {
+  it("asks the agent to tell whom it reports to where it cannot update its product once for a version, and again once the product started as another", async ({
+    setup,
+  }) => {
     // Told of 2.1.0 a week ago and asked to tell whom it reports to: it is not asked again.
     const again = setup({ state: told({ said: Date.now() - 8 * DAY, reported: "2.1.0" }) });
     const session = await sessionOf(again.product);
@@ -6951,7 +6637,9 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     await until("it to be kept", () => changed.saved.at(-1)?.product?.reported === "2.1.0");
   });
 
-  it("holds a moment it was told at that is ahead of the clock to now, so that a clock set back silences no week", async () => {
+  it("holds a moment it was told at that is ahead of the clock to now, so that a clock set back silences no week", async ({
+    setup,
+  }) => {
     // Written while the clock ran a month ahead: the week is counted from the start.
     const { product } = setup({
       state: told({ said: Date.now() + 30 * DAY }),
@@ -6964,7 +6652,9 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     expect(session.sent[0]?.text).toContain(words(STARTED_AS, true));
   });
 
-  it("tells an account set up before a runner kept any of it at once, by what the product says it is, and one set up now in a week", async () => {
+  it("tells an account set up before a runner kept any of it at once, by what the product says it is, and one set up now in a week", async ({
+    setup,
+  }) => {
     const before = setup({ state: { delivered: 0, conversation: undefined, product: undefined } });
     const session = await sessionOf(before.product);
     await until("the message", () => session.sent.length === 1);
@@ -6984,7 +6674,9 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     expect(fresh.saved.at(-1)?.product?.under).toBe("0.5.0");
   });
 
-  it("tells an agent at work with the next message it hands over, ahead of it, and says nothing into its turn", async () => {
+  it("tells an agent at work with the next message it hands over, ahead of it, and says nothing into its turn", async ({
+    setup,
+  }) => {
     const { console, product } = setup({ productEveryMs: 600 });
     console.signal({ text: "Begin." });
     const session = await sessionOf(product);
@@ -7006,7 +6698,9 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     expect(session.sent).toHaveLength(2);
   });
 
-  it("says what the update asks of the account in the same message, where both are owed, and wakes the agent for them", async () => {
+  it("says what the update asks of the account in the same message, where both are owed, and wakes the agent for them", async ({
+    setup,
+  }) => {
     const text =
       "# @skillcdn/console\n\n## 0.5.0\n\n### Patch Changes\n\n- 0675ddb: A change.\n\n  Agent accounts: put `status` in your `runner.json`.\n";
     const { product } = setup({
@@ -7025,7 +6719,9 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     );
   });
 
-  it("ends the session once the turn is over where the product on the machine is another version, and the next one starts with it, in the same conversation", async () => {
+  it("ends the session once the turn is over where the product on the machine is another version, and the next one starts with it, in the same conversation", async ({
+    setup,
+  }) => {
     let installed = "2.1.0";
     const { console, product, saved, log } = setup({
       state: told({ under: "0.4.9" }),
@@ -7059,8 +6755,10 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
     await until("the version to be noted", () => saved.at(-1)?.product?.started === "2.1.4");
   });
 
-  it("names the change where the product does not start after its version changed, and nothing where it is the version that last started or where it did start", async () => {
-    const failed = (at: ReturnType<typeof setup>): boolean =>
+  it("names the change where the product does not start after its version changed, and nothing where it is the version that last started or where it did start", async ({
+    setup,
+  }) => {
+    const failed = (at: Made): boolean =>
       at.console
         .events()
         .some(([, , text]) => String(text).startsWith("The product did not start"));
@@ -7102,7 +6800,7 @@ describe("the runner, of keeping its product current (ADR-0206)", () => {
   });
 });
 
-describe("the runner, of what an update asks of its account (ADR-0187)", () => {
+describe.concurrent("the runner, of what an update asks of its account (ADR-0187)", () => {
   const PATH = "/usr/lib/node_modules/@skillcdn/console/CHANGELOG.md";
   /** A changelog as the release writes one, the newest version first: each version with its entries, a changeset's lines each. */
   const changelogOf = (versions: readonly (readonly [string, readonly string[]])[]): string =>
@@ -7146,7 +6844,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
   const SAID =
     'The command this runner runs from was updated, from 0.4.8 to 0.5.0. What an agent account set up before does itself for that, as the package\'s changelog says under each version, its words behind ">":\n\n0.4.9\n> put `status` in your `runner.json`.\n\n0.5.0\n> add the scope `reactions:write` to your messenger app, and install it again.\n\nDo each once what you are at allows, and say to whom you report to what you cannot do.';
 
-  it("tells its agent once what the versions it was updated across ask of an account: ahead of the next message it hands over, under its own header, and keeps the version once the product took it", async () => {
+  it("tells its agent once what the versions it was updated across ask of an account: ahead of the next message it hands over, under its own header, and keeps the version once the product took it", async ({
+    setup,
+  }) => {
     const { asked, changelog } = read();
     const { console, product, saved, log } = setup({
       changelog,
@@ -7199,7 +6899,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     ]);
   });
 
-  it("says nothing twice: a runner started again from what the first one kept reads no changelog", async () => {
+  it("says nothing twice: a runner started again from what the first one kept reads no changelog", async ({
+    setup,
+  }) => {
     const first = read();
     const one = setup({
       changelog: first.changelog,
@@ -7226,7 +6928,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     expect(second.asked.times).toBe(0);
   });
 
-  it("tells an account whose runner of before kept no version, of every version up to its own", async () => {
+  it("tells an account whose runner of before kept no version, of every version up to its own", async ({
+    setup,
+  }) => {
     const { changelog } = read();
     const { console, product, saved } = setup({
       changelog,
@@ -7248,7 +6952,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     expect(saved.at(-1)).toMatchObject({ conversation: "c-1", version: "0.5.0" });
   });
 
-  it("tells a fresh account nothing, and keeps the version it was set up with from its first start", async () => {
+  it("tells a fresh account nothing, and keeps the version it was set up with from its first start", async ({
+    setup,
+  }) => {
     const { asked, changelog } = read();
     const { console, product, saved } = setup({ changelog });
     await until("the version to be kept", () => saved.at(-1)?.version === "0.5.0");
@@ -7260,7 +6966,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     expect(saved.every((state) => state.version === "0.5.0")).toBe(true);
   });
 
-  it("says nothing where the changelog asks nothing of an account for those versions, and keeps the version", async () => {
+  it("says nothing where the changelog asks nothing of an account for those versions, and keeps the version", async ({
+    setup,
+  }) => {
     const { asked, changelog } = read(
       changelogOf([
         ["0.5.0", ["A fix.\n\nFor agent accounts: nothing to do."]],
@@ -7280,7 +6988,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     expect(log.some((line) => line.includes("asks of an agent account"))).toBe(false);
   });
 
-  it("says nothing where the runner runs from the version it kept, or from an older one, and never lowers the version kept", async () => {
+  it("says nothing where the runner runs from the version it kept, or from an older one, and never lowers the version kept", async ({
+    setup,
+  }) => {
     for (const [name, kept, version] of [
       ["the same version", "0.5.0", "0.5.0"],
       ["a command that went back", "0.5.1", "0.5.0"],
@@ -7306,7 +7016,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     }
   });
 
-  it("is owed the word still where the product ended before it took the message that carried it", async () => {
+  it("is owed the word still where the product ended before it took the message that carried it", async ({
+    setup,
+  }) => {
     const { changelog } = read();
     const { console, product, saved } = setup({
       changelog,
@@ -7332,7 +7044,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     await until("the version to be kept", () => saved.at(-1)?.version === "0.5.0");
   });
 
-  it("is owed the word still where no session could begin, or the product could not sign in, until a message that carries it is taken", async () => {
+  it("is owed the word still where no session could begin, or the product could not sign in, until a message that carries it is taken", async ({
+    setup,
+  }) => {
     const { changelog } = read();
     const { console, product, saved } = setup({
       changelog,
@@ -7373,7 +7087,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     await until("the version to be kept", () => saved.at(-1)?.version === "0.5.0");
   });
 
-  it("tells, after an update the runner saw itself and ended for, what the versions between ask: from the version it kept, whoever installed the package", async () => {
+  it("tells, after an update the runner saw itself and ended for, what the versions between ask: from the version it kept, whoever installed the package", async ({
+    setup,
+  }) => {
     // A fresh account set up with 0.4.9, which is owed nothing and keeps its version.
     let installed = "0.4.9";
     const before = setup({
@@ -7398,7 +7114,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     expect(asked.times).toBe(1);
   });
 
-  it("tells once of every version from the one kept, where a second update came before the first was told: A to C, and not A to B and B to C", async () => {
+  it("tells once of every version from the one kept, where a second update came before the first was told: A to C, and not A to B and B to C", async ({
+    setup,
+  }) => {
     // Updated from 0.4.8 to 0.5.0: owed, handed over, and never taken, since the product ended.
     let installed = "0.5.0";
     const b = setup({
@@ -7435,7 +7153,7 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     await until("the version to be kept", () => c.saved.at(-1)?.version === "0.5.1");
   });
 
-  it("says nothing twice for a command that went back and came on again", async () => {
+  it("says nothing twice for a command that went back and came on again", async ({ setup }) => {
     const told = setup({
       version: "0.5.1",
       changelog: read().changelog,
@@ -7472,7 +7190,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     }
   });
 
-  it("tells its agent where the changelog cannot be read that its command was updated, and where what that asks is read, once (ADR-0221)", async () => {
+  it("tells its agent where the changelog cannot be read that its command was updated, and where what that asks is read, once (ADR-0221)", async ({
+    setup,
+  }) => {
     for (const [name, changelog, where] of [
       ["a changelog that is not there", async () => ({ path: PATH }), PATH],
       [
@@ -7520,7 +7240,7 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     }
   });
 
-  it("says nothing and keeps no version where it is told of no changelog", async () => {
+  it("says nothing and keeps no version where it is told of no changelog", async ({ setup }) => {
     const { console, product, saved } = setup({
       state: { delivered: 0, conversation: undefined },
     });
@@ -7552,7 +7272,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     ],
   ]);
 
-  it("writes all of it whole to a file of its own where it comes to more than a message carries, names it in the message, and leaves no line of it to be read as a header (ADR-0221)", async () => {
+  it("writes all of it whole to a file of its own where it comes to more than a message carries, names it in the message, and leaves no line of it to be read as a header (ADR-0221)", async ({
+    setup,
+  }) => {
     const { changelog } = read(LONG);
     const { console, product, files, saved, log } = setup({
       changelog,
@@ -7604,7 +7326,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     );
   });
 
-  it("says all of it in the message where no file can be written, whole all the same", async () => {
+  it("says all of it in the message where no file can be written, whole all the same", async ({
+    setup,
+  }) => {
     const { changelog } = read(LONG);
     const { console, product, files, log } = setup({
       changelog,
@@ -7625,7 +7349,9 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
     );
   });
 
-  it("tells, after the runner's own install of a newer command (ADR-0220), what the versions between ask, from the version it kept", async () => {
+  it("tells, after the runner's own install of a newer command (ADR-0220), what the versions between ask, from the version it kept", async ({
+    setup,
+  }) => {
     // A runner of 0.5.0 that told its agent of everything up to 0.5.0, at a console that moves on.
     let disk = "0.5.0";
     let version = "0.5.0";
@@ -7671,8 +7397,10 @@ describe("the runner, of what an update asks of its account (ADR-0187)", () => {
   });
 });
 
-describe("what a session's product is told is the account's own (ADR-0188)", () => {
-  it("reads it as each session begins and hands it to the driver, and begins without it where the read fails", async () => {
+describe.concurrent("what a session's product is told is the account's own (ADR-0188)", () => {
+  it("reads it as each session begins and hands it to the driver, and begins without it where the read fails", async ({
+    setup,
+  }) => {
     const answers: (() => Promise<{ console: string; accounts: Record<string, string> }>)[] = [
       async () => ({ console: "console.example.com", accounts: { github: "quill-agent" } }),
       async () => {
@@ -7709,7 +7437,7 @@ describe("what a session's product is told is the account's own (ADR-0188)", () 
   });
 });
 
-describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
+describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)", () => {
   const DAY = 24 * 3_600_000;
   const says = (text: string | undefined): boolean =>
     text?.includes("Your product's sign-in ends") === true;
@@ -7718,7 +7446,9 @@ describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
     product.sessions.flatMap((session) => session.sent.map((message) => message.text));
   const NOTHING_KEPT: RunnerState = { delivered: 0, conversation: undefined };
 
-  it("wakes an agent at rest ahead of the end its product reports, at the lead it lies within, says the end to the console, and keeps the lead once the product took the word", async () => {
+  it("wakes an agent at rest ahead of the end its product reports, at the lead it lies within, says the end to the console, and keeps the lead once the product took the word", async ({
+    setup,
+  }) => {
     const end = new Date(Date.now() + 2.5 * DAY).toISOString();
     const asked: Readonly<Record<string, string>>[] = [];
     const { console, product, saved, log } = setup({
@@ -7770,7 +7500,9 @@ describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
     expect(says(session.sent[1]?.text)).toBe(false);
   });
 
-  it("says nothing beyond the first lead, each lead once as it comes, and nothing of an end that moves on or was renewed, which begins anew", async () => {
+  it("says nothing beyond the first lead, each lead once as it comes, and nothing of an end that moves on or was renewed, which begins anew", async ({
+    setup,
+  }) => {
     // The machine's clock, moved on by days as the test goes.
     let shift = 0;
     const clock = (): number => Date.now() + shift;
@@ -7810,7 +7542,9 @@ describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
     expect(sentOf(product).filter(says)[1]).toContain("in 2 days");
   });
 
-  it("tells an agent at work with its next message, ahead of what woke it, and hands nothing over for it meanwhile", async () => {
+  it("tells an agent at work with its next message, ahead of what woke it, and hands nothing over for it meanwhile", async ({
+    setup,
+  }) => {
     let end = new Date(Date.now() + 30 * DAY).toISOString();
     const { console, product } = setup({
       signInLookMs: 20,
@@ -7833,7 +7567,9 @@ describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
     expect(second.indexOf("Your product's sign-in ends")).toBeLessThan(second.indexOf("And this."));
   });
 
-  it("takes the end from the day of the secret runner.json hands the product as its sign-in, without asking the product; says once that a secret carries no day, waking nobody; and begins the next session with a secret that was set again", async () => {
+  it("takes the end from the day of the secret runner.json hands the product as its sign-in, without asking the product; says once that a secret carries no day, waking nobody; and begins the next session with a secret that was set again", async ({
+    setup,
+  }) => {
     const asked: number[] = [];
     const { console, product, saved, log } = setup({
       config: { secrets: { env: { PRODUCT_TOKEN: "product.token" }, files: {} } },
@@ -7888,7 +7624,9 @@ describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
     );
   });
 
-  it("does not ask a product that renews its sign-in by itself, and tells the console of no end where the product says none", async () => {
+  it("does not ask a product that renews its sign-in by itself, and tells the console of no end where the product says none", async ({
+    setup,
+  }) => {
     const asked: number[] = [];
     const renews = setup({
       state: NOTHING_KEPT,
@@ -7915,7 +7653,9 @@ describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
     expect(silent.product.sessions).toHaveLength(0);
   });
 
-  it("goes on from what a runner before it kept: a lead that was said is not said again, and the one after it is", async () => {
+  it("goes on from what a runner before it kept: a lead that was said is not said again, and the one after it is", async ({
+    setup,
+  }) => {
     const end = new Date(Date.now() + 2.5 * DAY).toISOString();
     const driver = { signIn: { ends: async () => ({ endsAt: end }) } };
     const said = setup({ state: { ...NOTHING_KEPT, signIn: { end, said: 3 } }, driver });
@@ -7928,7 +7668,7 @@ describe("the runner, of the end of its product's sign-in (ADR-0261)", () => {
   });
 });
 
-describe("the jobs a desk's runner.json names (ADR-0295)", () => {
+describe.concurrent("the jobs a desk's runner.json names (ADR-0295)", () => {
   const PROBE = {
     name: "probe",
     run: ["probe", "--once"],
@@ -7955,7 +7695,9 @@ describe("the jobs a desk's runner.json names (ADR-0295)", () => {
     return { calls, run };
   };
 
-  it("runs a job by itself with what a session is handed of the store, says it in the heartbeat, and wakes the agent as its own when it fails", async () => {
+  it("runs a job by itself with what a session is handed of the store, says it in the heartbeat, and wakes the agent as its own when it fails", async ({
+    setup,
+  }) => {
     const job = runs(() => ({ code: 7, output: `refused, with ${SECRET}\n` }));
     const { console, product, log } = setup({
       account: MIRA.id,
@@ -8007,7 +7749,9 @@ describe("the jobs a desk's runner.json names (ADR-0295)", () => {
     expect(log.join("\n")).not.toContain(SECRET);
   });
 
-  it("begins no session for a run that ends well, and says the job in the first heartbeat as a runner before kept it", async () => {
+  it("begins no session for a run that ends well, and says the job in the first heartbeat as a runner before kept it", async ({
+    setup,
+  }) => {
     const job = runs(() => ({}));
     const ran = Date.now() - 60_000;
     const { console, product } = setup({
@@ -8049,7 +7793,9 @@ describe("the jobs a desk's runner.json names (ADR-0295)", () => {
     expect(product.sessions).toHaveLength(0);
   });
 
-  it("runs no job while a supervisor's stop stands, and runs it once the agent is restarted", async () => {
+  it("runs no job while a supervisor's stop stands, and runs it once the agent is restarted", async ({
+    setup,
+  }) => {
     const job = runs(() => ({}));
     const { console } = setup({
       config: { jobs: [PROBE] },
@@ -8066,7 +7812,9 @@ describe("the jobs a desk's runner.json names (ADR-0295)", () => {
     await until("the job to run", () => job.calls.length === 1);
   });
 
-  it("holds a job's wake while the console takes no more of the account's own within the hour, and raises it after", async () => {
+  it("holds a job's wake while the console takes no more of the account's own within the hour, and raises it after", async ({
+    setup,
+  }) => {
     const job = runs(() => ({ code: 1 }));
     const { console, log } = setup({
       account: MIRA.id,
@@ -8086,7 +7834,9 @@ describe("the jobs a desk's runner.json names (ADR-0295)", () => {
     expect(log).toContain("the console takes the wakes of the runner's jobs again");
   });
 
-  it("says nothing of jobs, and runs none, where the desk names none or the machine has nothing to run one with", async () => {
+  it("says nothing of jobs, and runs none, where the desk names none or the machine has nothing to run one with", async ({
+    setup,
+  }) => {
     const job = runs(() => ({}));
     const none = setup({ jobs: { run: job.run } });
     const unable = setup({ config: { jobs: [PROBE] } });
