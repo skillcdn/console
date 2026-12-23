@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -378,4 +378,55 @@ describe("a plugin with a schema of its own", () => {
       }
     }
   });
+
+  it("stops at once while a later try applies a migration that takes long, which is left for the next start", async () => {
+    await enabledBefore();
+    const slow = await mkdtemp(join(tmpdir(), "console-migrations-"));
+    await writeFile(
+      join(slow, "0009-slow.sql"),
+      "set local statement_timeout = 0;\nselect pg_sleep(60);\n",
+    );
+    /** The plugin's own migrations are in already: one that takes long is given in their place. */
+    class SlowMigrations extends PluginSqlService {
+      override applyMigrations(key: string): Promise<number> {
+        return super.applyMigrations(key, slow);
+      }
+    }
+    const run = new Client({ connectionString: testDatabase.connectionString });
+    await run.connect();
+    let made: Plugins | undefined;
+    try {
+      await run.query("select pg_advisory_lock(5434002)");
+      made = await pluginsWith(
+        new SlowMigrations({
+          database: testDatabase.database,
+          connectionString: testDatabase.connectionString,
+          ca: undefined,
+          logger,
+          lockWaitMs: 100,
+        }),
+        { schemaRetryMs: 100 },
+      );
+      await run.query("select pg_advisory_unlock(5434002)");
+      const sleeping = async () =>
+        (
+          await drizzleOf(testDatabase.database).execute(
+            sql`select 1 from pg_stat_activity where datname = current_database() and state = 'active' and usename = 'plugin_tally' and query like '%pg_sleep%'`,
+          )
+        ).rows.length;
+      await expect.poll(sleeping, { timeout: 5_000 }).toBe(1);
+      const began = performance.now();
+      await made.stop();
+      expect(performance.now() - began).toBeLessThan(5_000);
+      expect(await sleeping()).toBe(0);
+      const failed = await drizzleOf(testDatabase.database).execute(
+        sql`select 1 from events where kind = 'plugin.failed' and data->>'problem' like '%0009-slow%'`,
+      );
+      expect(failed.rows).toEqual([]);
+    } finally {
+      await run.end();
+      await made?.stop();
+      await rm(slow, { recursive: true, force: true });
+    }
+  }, 90_000);
 });

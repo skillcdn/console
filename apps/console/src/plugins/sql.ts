@@ -316,7 +316,7 @@ interface OpenTransaction {
   over: "time" | "stopped" | undefined;
 }
 
-/** What a plugin's migrations are refused with where only the migrations' lock was in their way, held by another run or lost: tried again later, they go through. */
+/** What a plugin's migrations are refused with where only the migrations' lock was in their way, held by another run or lost, or the process stopped: tried again later, they go through. */
 export class MigrationsWaitRefusal extends PluginRefusal {}
 
 export class PluginSqlService {
@@ -326,6 +326,9 @@ export class PluginSqlService {
    * another process of the deployment and seen to reach nothing of the console's.
    */
   private readonly ready = new Set<string>();
+  /** The sessions that apply a migration now, each with its plugin: what a stop ends. */
+  private readonly migrating = new Map<PoolClient, string>();
+  private stopping = false;
   private readonly pools = new Map<string, Pool>();
   private readonly transactions = new Map<string, OpenTransaction>();
   private counter = 0;
@@ -1070,7 +1073,13 @@ export class PluginSqlService {
     lock.on("error", (error) => {
       lost ??= error;
     });
-    const refuseIfLost = (name: string): void => {
+    const refuseIfOver = (name: string): void => {
+      if (this.stopping) {
+        throw new MigrationsWaitRefusal(
+          "plugin.unavailable",
+          `the console stopped before ${name} was in; try again`,
+        );
+      }
       if (lost !== undefined) {
         throw new MigrationsWaitRefusal(
           "plugin.unavailable",
@@ -1091,7 +1100,6 @@ export class PluginSqlService {
         if (done.has(name)) {
           continue;
         }
-        refuseIfLost(name);
         const text = await readFile(join(dir, name), "utf8");
         const client = await this.connect(key);
         // A migration is the plugin's own text and may set itself any timeout, and it runs under
@@ -1103,15 +1111,17 @@ export class PluginSqlService {
           void this.endSession(key, client, "a migration");
         }, this.options.migrationMs ?? PLUGIN_LIFECYCLE_MS);
         timer.unref();
+        this.migrating.set(client, key);
         try {
+          refuseIfOver(name);
           await client.query("begin");
           await client.query(text);
           await client.query("insert into _migrations (name) values ($1)", [name]);
-          refuseIfLost(name);
+          refuseIfOver(name);
           await client.query("commit");
         } catch (error) {
           await client.query("rollback").catch(() => undefined);
-          refuseIfLost(name);
+          refuseIfOver(name);
           throw late
             ? new PluginRefusal("plugin.timeout", `the migration ${name} ran past its time`)
             : new PluginRefusal(
@@ -1120,6 +1130,7 @@ export class PluginSqlService {
               );
         } finally {
           clearTimeout(timer);
+          this.migrating.delete(client);
           // A migration is the plugin's own text: what it set or took for its session goes too.
           await this.giveBack(client);
         }
@@ -1170,6 +1181,10 @@ export class PluginSqlService {
 
   /** Ends what is open, a statement that still runs with it, and every pool. */
   async stop(): Promise<void> {
+    this.stopping = true;
+    for (const [client, key] of this.migrating) {
+      await this.endSession(key, client, "a migration");
+    }
     for (const id of [...this.transactions.keys()]) {
       await this.expire(id, "stopped").catch(() => undefined);
     }

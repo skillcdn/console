@@ -733,8 +733,9 @@ export class Plugins {
   async stop(): Promise<void> {
     this.stopped = true;
     clearTimeout(this.schemaRetry);
-    await this.retrying;
+    // First: a try of the migrations that is under way ends by it, and else in minutes.
     await this.options.sql?.stop();
+    await this.retrying;
     await this.options.host?.stop();
   }
 
