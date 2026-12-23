@@ -172,6 +172,17 @@ export function unsettledFor(database: Database, stream: EventStream): number {
 }
 
 /**
+ * Whether a settled end this process gave a moment ago may be short of what is committed: it was
+ * refused the lock then, or has moved on since. Another process may have settled further and told
+ * of what this one cannot answer yet, so a read within that end asks whether there is more of its
+ * own (`happenedBeyond`, `emittedBeyond`) and says so.
+ */
+export function maybeShort(database: Database, stream: EventStream, through: number): boolean {
+  const { refusedSince, end } = settlingOf(database, stream);
+  return refusedSince !== undefined || (end !== undefined && end > through);
+}
+
+/**
  * A feed this process cannot read by number yet: it never saw the feed settle, and a writer has
  * been under way for as long as it asked. What a read that answers a page of the feed says in
  * place of an empty one, which its reader would take for the feed's beginning.

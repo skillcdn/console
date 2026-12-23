@@ -108,6 +108,8 @@ function fakeProject() {
     /** Whether the rules can be read: they come from the pack, wherever that is kept. */
     rules: true,
     name: "The web app",
+    /** The number of the last event the process that answers can tell of, where another told of more. */
+    end: undefined as number | undefined,
   };
   let second = 0;
   const asked: string[] = [];
@@ -177,15 +179,18 @@ function fakeProject() {
       }),
     events: (after: number, filter: { latest?: boolean; tasks?: boolean }) =>
       answer(filter.latest === true ? "feed" : `after ${after}`, () => {
+        const told = so.events.filter((event) => event.id <= (so.end ?? last()));
+        const behind = told.length < so.events.length ? { behind: true } : {};
         if (filter.latest === true) {
-          return { items: so.events.slice(-so.page), more: so.events.length > so.page };
+          return { items: told.slice(-so.page), more: told.length > so.page, ...behind };
         }
-        const later = so.events.filter((event) => event.id > after);
+        const later = told.filter((event) => event.id > after);
         const items = later.slice(0, so.page);
         const more = later.length > so.page;
         const ids = new Set(items.map((event) => event.taskId));
         const tasks = [...so.tasks.values()].filter((task) => ids.has(task.id));
-        return { items, more, ...(more ? {} : { tasks }) };
+        // None after a number the console never gave.
+        return { items, more, ...(more || after > last() ? {} : { tasks }), ...behind };
       }),
     decisions: (page: Page) =>
       answer(from("decisions", page), () =>
@@ -505,6 +510,36 @@ describe("a project the page is on", () => {
     // Once, and nothing of its feed was missed.
     expect(page.since().filter((name) => name === "tasks")).toEqual(["tasks"]);
     expect([page.shown.events, page.shown.begun]).toEqual([[1], 0]);
+  });
+
+  it("asks again, at its pace, where the console that answers cannot tell yet what another told of", async () => {
+    const page = await opened(withTasks(2));
+    page.since();
+    page.so.end = 2;
+    page.write(1, { title: "Titled anew" }, "task.updated");
+    await page.told();
+    expect(page.shown.tasks).toEqual(["Task 2", "Task 1"]);
+    // No name says it again. The console tells it once the change before it has ended.
+    await page.stage.pass(KEPT_PACE_MS * 3);
+    const asked = page.since();
+    expect(new Set(asked)).toEqual(new Set(["after 2"]));
+    expect(asked.length).toBeLessThanOrEqual(5);
+    page.so.end = undefined;
+    await page.stage.pass(KEPT_PACE_MS);
+    expect(page.shown.tasks).toEqual(["Task 2", "Titled anew"]);
+    page.since();
+    await page.stage.pass(KEPT_AGAIN_MS);
+    expect(page.since()).toEqual([]);
+  });
+
+  it("misses nothing where it was read whole of a console that could not tell all of it yet", async () => {
+    const fake = withTasks(2);
+    fake.so.end = 1;
+    const page = await opened(fake);
+    expect(page.shown.events).toEqual([1]);
+    page.so.end = undefined;
+    await page.stage.pass(KEPT_PACE_MS + KEPT_SETTLE_MS);
+    expect(page.shown.events).toEqual([1, 2]);
   });
 
   it("goes from the page once it is no more the reader's to see, and comes back whole when it is again", async () => {

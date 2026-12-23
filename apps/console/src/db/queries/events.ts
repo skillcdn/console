@@ -17,7 +17,7 @@ import { pluginEventReadableBy } from "../../auth/policy.js";
 import { ProjectArchivedError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { events, projects } from "../schema.js";
-import { holdEventOrder, settledEnd } from "./event-order.js";
+import { holdEventOrder, maybeShort, settledEnd } from "./event-order.js";
 import { actors, type PersonRecord, personColumns, toPerson } from "./people.js";
 
 // Everything that happened to the board, written in the same transaction as the change it
@@ -369,6 +369,27 @@ export async function listLatestEvents(
     more: rows.length > limit,
     total,
   };
+}
+
+/**
+ * Whether something happened in `scope` that a read up to `through`, the settled end, does not
+ * say: it is committed, and a change numbered before it may still be under way (ADR-0125). The
+ * database is asked only where the end may be short, which is seldom.
+ */
+export async function happenedBeyond(
+  database: Database,
+  scope: EventScope,
+  through: number,
+): Promise<boolean> {
+  if (!maybeShort(database, "console", through)) {
+    return false;
+  }
+  const [row] = await drizzleOf(database)
+    .select({ id: events.id })
+    .from(events)
+    .where(and(within(scope), gt(events.id, through)))
+    .limit(1);
+  return row !== undefined;
 }
 
 /** The number of the newest event of `scope` up to `through`, or `0` where nothing has happened in it yet. */

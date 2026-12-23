@@ -1051,6 +1051,7 @@ what a page that reads them a page at a time says is left ([ADR-0275](../adr/pag
 With `after`, `tasks=true` adds `tasks`: the tasks these events are about, each once and as it is now, those put away among them (`archivedAt`), read after the events and so never older than they are ([ADR-0317](../adr/pages.md)).
 `tasks` is left out where `more` is true, and where `after` is a number no event was given, as over a database put back from a copy: whoever keeps the board reads it whole then.
 What an event about no task changes in one is read whole too: a category renamed or taken away, a member's name, who may judge a task of a project they left.
+`behind: true` says that more of what was asked for happened than this process of the console can tell yet ([below](#following-a-project-by-number)): its reader asks again a few seconds later.
 An event carries its `id` (the number), `kind` (one of `EVENT_KINDS`), the `actor` (a person, or, for what an agent did, the person it acts for), `agent` (what the person acted through: the run's agent for what a run did, else the name of the token presented;
 `null` when a person acted themselves), `projectId`, `taskId`, `decisionId`, `runId`, `documentId` and `goalId` (or `null`), `data` (what a feed shows without asking for the subject:
 `number`, `title`, `fields`, `changes`, `from`, `to`, `question`, `option`, `login`, `role`, `key`, `name`, `agent`, `status`, `label`, `excerpt`, `commentId`, `verdict`, `path`, `version`, each only when the kind has it), and `createdAt`.
@@ -1105,6 +1106,7 @@ An event is numbered when it is written and seen when its change is committed, a
 So every read of a feed by number ends at the feed's settled end, the highest number below which no change is still under way ([ADR-0125](../adr/deploy.md)): a page of the feed (`after=`), its newest page (`latest=true`), the names of what changed, and the wait for an answer.
 Whoever comes back with the last number they were given has passed over nothing.
 An event committed while an earlier one is still under way is carried once that one has ended, in the order of the numbers; a page shown meanwhile ends before both.
+Where several processes serve the board, one may have told of an event that another cannot answer yet: that answer ends before the event and carries `behind: true`, and a reader who was told of it asks again.
 A process that has not seen the feed settle since it began, while a change is still under way, answers a read of the feed with `503` and `feed.unsettled` (`retry-after: 1`) and not with an empty page, whose reader would go on from the beginning: the pages ask again, a second apart and ten times, before they say that the project could not be loaded.
 
 ## Agent accounts

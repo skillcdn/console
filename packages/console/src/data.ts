@@ -23,6 +23,7 @@ import {
   type RestDocumentInput,
   type RestDocuments,
   type RestEvent,
+  type RestEvents,
   type RestGoal,
   type RestGoalInput,
   type RestGoalPatch,
@@ -447,6 +448,8 @@ const searchWordsOf = (query: string): { readonly q?: string } =>
 
 const wordsOf = (failure: unknown, fallback: string): string =>
   failure instanceof ApiError ? failure.message : fallback;
+
+const isBehind = (page: RestEvents): boolean => page.behind === true;
 
 /**
  * What a page that reads by itself reads again on: another value whenever something of interest,
@@ -1277,7 +1280,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       async taskHistory(taskId, before, signal) {
         const page = await whileFeedSettles(
           () => scope().events(0, { task: taskId, latest: true, before, limit: PAGE_SIZE }, signal),
-          { signal },
+          { signal, behind: isBehind },
         );
         return {
           items: page.items,
@@ -1291,7 +1294,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
           const from = after;
           const result = await whileFeedSettles(
             () => scope().events(from, { task: taskId }, signal),
-            { signal },
+            { signal, behind: isBehind },
           );
           history.push(...result.items);
           after = result.items.at(-1)?.id ?? after;

@@ -331,7 +331,12 @@ export function keepProject(
     const page = await scope.events(after, { tasks: true }, signal);
     return page.tasks === undefined || page.items.some(movesAnyTask)
       ? undefined
-      : { tasks: page.tasks, events: page.items, through: page.items.at(-1)?.id ?? after };
+      : {
+          tasks: page.tasks,
+          events: page.items,
+          through: page.items.at(-1)?.id ?? after,
+          behind: page.behind === true,
+        };
   };
 
   /**
@@ -429,6 +434,7 @@ export function keepProject(
         events: feed.items,
         // What either was read before is read again after it.
         through: Math.min(current.through, feed.items.at(-1)?.id ?? current.through),
+        behind: feed.behind === true,
         begun,
         whole: true,
         at,
@@ -462,6 +468,11 @@ export function keepProject(
       } else {
         waiting.follow();
         roadmap.follow();
+      }
+      if (answer.behind) {
+        // Asked of another process than the one that told of it, which cannot say it yet: no
+        // name says it again, so it is asked for as if one had.
+        board.changed();
       }
     },
   });

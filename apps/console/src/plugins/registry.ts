@@ -81,6 +81,7 @@ import {
   beginCursor,
   deleteCursor,
   emitPluginEvent,
+  emittedBeyond,
   listPluginEventsOf,
   newestPluginEventOf,
   type PluginJobRecord,
@@ -3511,6 +3512,8 @@ export class Plugins {
     readonly more: boolean;
     /** The number of the newest event, 0 where there is none: where the stream stands. */
     readonly newest: number;
+    /** Whether it emitted more that this process cannot tell yet (ADR-0125). */
+    readonly behind?: true;
   }> {
     this.entryOf(key);
     const workspace = await this.options.workspace();
@@ -3518,9 +3521,10 @@ export class Plugins {
     // where this process knows no settled end: `newest` would be 0, and a frame would go on from
     // the stream's beginning.
     const through = await settledEndOrRefused(this.options.database, "plugin");
-    const [read, newest] = await Promise.all([
+    const [read, newest, behind] = await Promise.all([
       listPluginEventsOf(this.options.database, workspace.id, key, page, through),
       newestPluginEventOf(this.options.database, workspace.id, key, through),
+      emittedBeyond(this.options.database, workspace.id, key, through),
     ]);
     return {
       items: read.items.map((event) => ({
@@ -3531,6 +3535,7 @@ export class Plugins {
       })),
       more: read.more,
       newest,
+      ...(behind ? { behind } : {}),
     };
   }
 

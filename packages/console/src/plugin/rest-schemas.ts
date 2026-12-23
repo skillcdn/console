@@ -506,6 +506,8 @@ export const restPluginEventsSchema = z.object({
    * a frame that reads it from now.
    */
   newest: z.int().check(z.nonnegative()),
+  /** The plugin emitted more than is said here, which this process of the console cannot tell yet (ADR-0125): its reader asks again a few seconds later. */
+  behind: z.optional(z.boolean()),
 });
 export type RestPluginEvents = z.infer<typeof restPluginEventsSchema>;
 

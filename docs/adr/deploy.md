@@ -18,7 +18,7 @@ Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several rol
 
 Each of the two feeds, the console's events and the plugins', has its order: a table of the console's own that never holds a row, in a schema no other role may use.
 One function writes each feed and locks its table shared inside the transaction, before the event is numbered; a reader asks to hold the table alone and never waits for it, through a function that gives the lock up within its one statement, and where it is given, the highest number committed before is the feed's settled end.
-No read by number goes beyond that end, and a process that knows no settled end yet reads nothing, and refuses a request for the feed.
+No read by number goes beyond that end, and one that stops short of a committed event says so (`behind`); a process that knows no end yet reads nothing, and refuses a request for the feed.
 Why: an event is numbered when it is inserted and seen when its transaction commits, so a reader that keeps the higher number as its place never reads a lower one committed later, a wake or a hook lost for good; any role of the database may take an advisory lock, and one that may use a schema may lock a table in it.
 Rejected: an advisory lock or a table in `public`, which a plugin's role can take; a reader that waits for the lock, behind which every writer queues; waiting at a gap in the numbers, which every failed write leaves.
 Open: the console's other advisory locks stay any role's to take.

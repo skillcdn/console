@@ -3388,6 +3388,12 @@ export const restEventsSchema = z.object({
    * never gave the number they are asked for after: the reader reads the board whole.
    */
   tasks: z.optional(z.array(restTaskSchema)),
+  /**
+   * More happened than is said here: an event of what was asked for is committed, and this
+   * process of the console cannot tell it yet, while a change numbered before it is under way
+   * (ADR-0125). Its reader asks again a few seconds later. Left out where there is none.
+   */
+  behind: z.optional(z.boolean()),
 });
 export type RestEvents = z.infer<typeof restEventsSchema>;
 

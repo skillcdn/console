@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api.js";
-import { FEED_UNSETTLED_RETRY_MS, FEED_UNSETTLED_TRIES, whileFeedSettles } from "./feed-settles.js";
+import {
+  FEED_BEHIND_TRIES,
+  FEED_UNSETTLED_RETRY_MS,
+  FEED_UNSETTLED_TRIES,
+  whileFeedSettles,
+} from "./feed-settles.js";
 
 describe("a read of the feed while the console cannot say where it stands", () => {
   const unsettled = () =>
@@ -23,6 +28,21 @@ describe("a read of the feed while the console cannot say where it stands", () =
     });
     expect(answer.items).toEqual([7]);
     expect([asked, waits]).toEqual([3, [FEED_UNSETTLED_RETRY_MS, FEED_UNSETTLED_RETRY_MS]]);
+  });
+
+  it("asks again for an answer that is short of what happened, and takes it as it stands after a few", async () => {
+    const answers = (short: number) => {
+      let asked = 0;
+      return whileFeedSettles(
+        async () => {
+          asked += 1;
+          return { asked, behind: asked <= short };
+        },
+        { sleep: async () => undefined, behind: (answer) => answer.behind },
+      );
+    };
+    expect(await answers(1)).toEqual({ asked: 2, behind: false });
+    expect(await answers(99)).toEqual({ asked: FEED_BEHIND_TRIES, behind: true });
   });
 
   it("gives any other refusal to whoever asked at once, and this one after its tries or once nobody waits for it", async () => {

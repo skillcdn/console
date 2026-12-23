@@ -75,6 +75,7 @@ export class PluginEventsReader {
         readonly after: number;
         readonly items: readonly RestPluginEvent[];
         readonly more?: boolean;
+        readonly behind?: boolean | undefined;
       }) => {
         after = page.after;
         for (const event of page.items) {
@@ -83,7 +84,7 @@ export class PluginEventsReader {
             hear(event);
           }
         }
-        if (page.more === true) {
+        if (page.more === true || page.behind === true) {
           kept.changed();
         }
       },

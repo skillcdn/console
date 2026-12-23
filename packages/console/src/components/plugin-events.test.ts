@@ -24,7 +24,11 @@ function reading(...emitted: number[]) {
   const keeper = createKeeper({ view: stage.view, later: stage.later, now: stage.now });
   keeper.live(true);
   const asks: string[] = [];
-  const so = { refusals: 0 };
+  const so = {
+    refusals: 0,
+    /** The number of the last event the process that answers can tell of, where another told of more. */
+    end: undefined as number | undefined,
+  };
   const reader = new PluginEventsReader(
     {
       pluginEvents: async ({ after, limit }): Promise<RestPluginEvents> => {
@@ -33,11 +37,13 @@ function reading(...emitted: number[]) {
           so.refusals -= 1;
           throw new ApiError(503, "feed.unsettled", "The feed cannot be read yet.");
         }
-        const items = emitted.filter((id) => id > after).map(eventOf);
+        const told = emitted.filter((id) => id <= (so.end ?? id));
+        const items = told.filter((id) => id > after).map(eventOf);
         return {
           items: items.slice(0, limit),
           more: items.length > limit,
-          newest: emitted.at(-1) ?? 0,
+          newest: told.at(-1) ?? 0,
+          ...(told.length < emitted.length ? { behind: true } : {}),
         };
       },
     },
@@ -129,6 +135,20 @@ describe("the reader of a plugin's events", () => {
     expect(page.asks).toEqual(["1 after 0", "1 after 0", "1 after 0"]);
     await page.emits(3);
     expect(page.heard).toEqual([3]);
+  });
+
+  it("asks again, at its pace, where the console that answers cannot tell yet what another told of", async () => {
+    const page = reading(1, 2);
+    page.listen();
+    await settled();
+    // Another process told of it, and this one answers short of what the frames heard before.
+    page.so.end = 1;
+    await page.emits(3);
+    expect(page.heard).toEqual([]);
+    page.so.end = undefined;
+    await page.pass(KEPT_PACE_MS);
+    expect(page.heard).toEqual([3]);
+    expect(new Set(page.asks)).toEqual(new Set(["1 after 0", "50 after 2"]));
   });
 
   it("asks nothing while the window is out of view, and once it is back", async () => {

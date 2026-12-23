@@ -199,6 +199,8 @@ import {
 import { highestCommitted, settledEnd } from "../db/queries/event-order.js";
 import {
   type Actor,
+  type EventScope,
+  happenedBeyond,
   latestEventOf,
   listEventsAfter,
   listEventsByIds,
@@ -2382,6 +2384,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return c.json(brief ? { ...body, reviewing: reviewing.flatMap(withProject) } : body);
   });
 
+  /** What a page of the feed says beside its events where more of them are committed than it could tell (ADR-0125). */
+  const behindOf = async (scope: EventScope, through: number): Promise<{ behind?: true }> =>
+    (await happenedBeyond(database, scope, through)) ? { behind: true } : {};
+
   // The workspace's own events: what happened to its people, which no project holds; read by
   // whom the policy shows everyone (ADR-0035).
   app.get(REST_ROUTES.events, async (c) => {
@@ -2408,7 +2414,11 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       query.data.latest === "true"
         ? await listLatestEvents(database, scope, query.data.limit, endBefore(through, query.data))
         : await listEventsAfter(database, scope, query.data.after, query.data.limit, through);
-    const body: RestEvents = { items: page.items.map(restEvent), more: page.more };
+    const body: RestEvents = {
+      items: page.items.map(restEvent),
+      more: page.more,
+      ...(await behindOf(scope, through)),
+    };
     return c.json(body);
   });
 
@@ -5218,6 +5228,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         items: page.items.map(restEvent),
         more: page.more,
         ...(tasks === undefined ? {} : { tasks: tasks.map(restTask) }),
+        ...(await behindOf(scope, through)),
       };
       return c.json(body);
     }
@@ -5232,6 +5243,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       items: page.items.map(restEvent),
       more: page.more,
       ...(page.total === undefined ? {} : { total: page.total }),
+      ...(query.data.before === undefined ? await behindOf(scope, through) : {}),
     };
     return c.json(body);
   });

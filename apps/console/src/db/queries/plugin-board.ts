@@ -2,7 +2,7 @@ import { and, asc, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { pluginCursors, pluginEvents, pluginJobs, pluginLinks, projects } from "../schema.js";
 import { tellPlugin } from "./changes.js";
-import { holdEventOrder, settledEnd } from "./event-order.js";
+import { holdEventOrder, maybeShort, settledEnd } from "./event-order.js";
 
 // What a plugin leaves on the board and in the stream of events (ADR-0052, docs/specs/plugins.md,
 // "The board" and "Events, hooks and jobs"): the mark on an item a plugin made, the events a
@@ -255,6 +255,19 @@ export async function newestPluginEventOf(
       ),
     );
   return Number(row?.newest ?? 0);
+}
+
+/** Whether a plugin emitted something that a read up to `through` does not say, as `happenedBeyond` says it of the board. */
+export async function emittedBeyond(
+  database: Database,
+  workspaceId: string,
+  key: string,
+  through: number,
+): Promise<boolean> {
+  return (
+    maybeShort(database, "plugin", through) &&
+    (await newestPluginEventOf(database, workspaceId, key, Number.MAX_SAFE_INTEGER)) > through
+  );
 }
 
 /**
