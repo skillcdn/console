@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -74,6 +75,8 @@ export interface LockWait {
   readonly since?: number | undefined;
   /** Told once, as a wait begins, which session holds the lock. */
   readonly onWait?: ((holder: string | undefined) => void) | undefined;
+  /** Ends the wait at once, with the signal's own reason. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -87,9 +90,10 @@ export interface LockWait {
  */
 export async function takeMigrationLock(
   client: Client,
-  { waitMs = MIGRATION_LOCK_WAIT_MS, since = Date.now(), onWait }: LockWait = {},
+  { waitMs = MIGRATION_LOCK_WAIT_MS, since = Date.now(), onWait, signal }: LockWait = {},
 ): Promise<void> {
   for (let waits = false; ; waits = true) {
+    signal?.throwIfAborted();
     const { rows } = await client.query<{ locked: boolean }>(
       "select pg_try_advisory_lock($1) as locked",
       [MIGRATION_LOCK_KEY],
@@ -106,7 +110,7 @@ export async function takeMigrationLock(
     if (!waits) {
       onWait?.(await lockHolder(client));
     }
-    await new Promise((resolve) => setTimeout(resolve, MIGRATION_LOCK_RETRY_MS));
+    await sleep(MIGRATION_LOCK_RETRY_MS, undefined, { signal });
   }
 }
 

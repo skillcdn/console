@@ -36,8 +36,8 @@ The `migrate` role, which serves nobody meanwhile, waits five minutes, and ends 
 The plugins of one start wait once between them: the next one asks once more and gives up at once, so that a start is held up by ten seconds and not by ten for each plugin.
 The plugin then answers on the schema it has, and the process tries it again by itself every half a minute, until it gets the lock or finds nothing left to apply, as where the run that held it applied them.
 An administrator who enables it again while the lock is still held is refused in those words, and the plugin stays enabled as it was and is tried again all the same.
-Where the session that holds the lock is ended at the database meanwhile, by whoever keeps it or as it fails over, the migration under way is not committed, its problem says so, and it is tried again the same way.
-A process that stops ends the migration it applies, which is left for the next start.
+Where the process's own session that waits for the lock or holds it is ended at the database meanwhile, by whoever keeps it or as it fails over, the migration under way is not committed, its problem says so, and it is tried again the same way.
+A process that stops ends the migration it applies, or its wait for the lock, and leaves the rest for the next start.
 A problem of provisioning leaves the plugin's problems once provisioning goes through, at such a try or as an administrator enables the plugin again; any other than that lock waits for the next start or for that administrator.
 `ctx.sql.query` and `transaction` run on a pool of the plugin's role in the parent, and a result is bounded to 10,000 rows and 4 MiB.
 

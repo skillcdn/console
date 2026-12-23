@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../db/client.js";
 import { migrateDatabase } from "../db/migrate.js";
 import { DEV_DATABASE_URL } from "../db/testing.js";
-import { type PluginSqlOptions, PluginSqlService } from "./sql.js";
+import { MigrationsWaitRefusal, type PluginSqlOptions, PluginSqlService } from "./sql.js";
 
 // A plugin's role between the processes of one deployment (ADR-0148): the `api`, the `worker` and
 // the `migrate` role each make a service of their own over one database, and each provisions the
@@ -532,7 +532,7 @@ describe("a migration of a plugin's", () => {
       expect(await applying).toMatchObject({
         code: "plugin.unavailable",
         message: expect.stringMatching(
-          /^the session that held the migrations' lock ended at the database before 0001-slow\.sql was in \(.+\); try again$/,
+          /^the session of the migrations' lock ended at the database before 0001-slow\.sql was in \(.+\); try again$/,
         ),
       });
       expect(
@@ -543,6 +543,85 @@ describe("a migration of a plugin's", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  /** A process that waits for the migrations' lock, which another run holds, with one to apply. */
+  async function waitingForTheLock(
+    name: string,
+    work: (waiting: {
+      readonly key: string;
+      readonly api: PluginSqlService;
+      readonly applying: Promise<unknown>;
+      again(): Promise<number>;
+    }) => Promise<void>,
+  ): Promise<void> {
+    const key = keyOf(name);
+    const api = processOf();
+    await api.provision(key);
+    const dir = await mkdtemp(join(tmpdir(), "console-migrations-"));
+    const run = new Client({ connectionString: url });
+    await run.connect();
+    try {
+      await writeFile(join(dir, "0001-first.sql"), "create table things (id int);\n");
+      await run.query("select pg_advisory_lock(5434002)");
+      const applying = api.applyMigrations(key, dir).then(
+        (applied) => applied,
+        (error: unknown) => error,
+      );
+      await expect.poll(() => lockSessions(), { timeout: 5_000 }).toBe(1);
+      const again = async (): Promise<number> => {
+        await run.query("select pg_advisory_unlock(5434002)");
+        return api.applyMigrations(key, dir);
+      };
+      await work({ key, api, applying, again });
+    } finally {
+      await run.end();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  /** The sessions that asked for the migrations' lock for a plugin; ended by the server where `end` says so. */
+  const lockSessions = async (end = false): Promise<number> =>
+    (
+      await drizzleOf(console_).execute(
+        sql`select case when ${end} then pg_terminate_backend(pid) end from pg_stat_activity where application_name = 'console-plugin-migrate' and datname = current_database() and query like '%advisory%'`,
+      )
+    ).rows.length;
+
+  it(
+    "waits to be tried again where the session that waits for the lock is ended, as where the lock was lost",
+    () =>
+      waitingForTheLock("cutoff", async ({ applying, again }) => {
+        expect(await lockSessions(true)).toBe(1);
+        const refused = await applying;
+        // By this kind of refusal an enabled plugin stays enabled, and a start tries it again.
+        expect(refused).toBeInstanceOf(MigrationsWaitRefusal);
+        expect(refused).toMatchObject({
+          message: expect.stringMatching(
+            /^the session of the migrations' lock ended at the database before 0001-first\.sql was in \(.+\); try again$/,
+          ),
+        });
+        expect(await again()).toBe(1);
+      }),
+    30_000,
+  );
+
+  it(
+    "ends its wait for the lock with the process, and leaves no session of the role",
+    () =>
+      waitingForTheLock("halted", async ({ key, api, applying, again }) => {
+        const began = performance.now();
+        await api.stop();
+        const refused = await applying;
+        expect(performance.now() - began).toBeLessThan(5_000);
+        expect(refused).toBeInstanceOf(MigrationsWaitRefusal);
+        expect(refused).toMatchObject({
+          message: "the console stopped before 0001-first.sql was in; try again",
+        });
+        // Nor does what comes after the stop open one, which nobody would end.
+        await expect(again()).rejects.toBeInstanceOf(MigrationsWaitRefusal);
+        expect(await sessionsOf(key)).toBe(0);
+      }),
+    30_000,
+  );
 });
 
 describe("ending a transaction of a plugin's", () => {

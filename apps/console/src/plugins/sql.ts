@@ -331,7 +331,7 @@ export class PluginSqlService {
   private readonly ready = new Set<string>();
   /** The sessions that apply a migration now, each with its plugin: what a stop ends. */
   private readonly migrating = new Map<PoolClient, string>();
-  private stopping = false;
+  private readonly stopping = new AbortController();
   private readonly pools = new Map<string, Pool>();
   private readonly transactions = new Map<string, OpenTransaction>();
   private counter = 0;
@@ -640,6 +640,10 @@ export class PluginSqlService {
     let pool = this.pools.get(key);
     if (pool !== undefined) {
       return pool;
+    }
+    if (this.stopping.signal.aborted) {
+      // Made now, it would be nobody's to end; what a migration needs it for waits for the next start.
+      throw new MigrationsWaitRefusal("plugin.unavailable", "the console is stopping; try again");
     }
     const password = rolePassword(this.options.connectionString, sqlNameOf(key));
     if (password === undefined) {
@@ -1044,6 +1048,7 @@ export class PluginSqlService {
         since,
         onWait: (holder) =>
           this.options.logger.info({ plugin: key, holder }, "waiting for the migrations' lock"),
+        signal: this.stopping.signal,
       });
       this.lockWait = undefined;
     } catch (error) {
@@ -1082,7 +1087,7 @@ export class PluginSqlService {
       lost ??= error;
     });
     const refuseIfOver = (name: string): void => {
-      if (this.stopping) {
+      if (this.stopping.signal.aborted) {
         throw new MigrationsWaitRefusal(
           "plugin.unavailable",
           `the console stopped before ${name} was in; try again`,
@@ -1091,7 +1096,7 @@ export class PluginSqlService {
       if (lost !== undefined) {
         throw new MigrationsWaitRefusal(
           "plugin.unavailable",
-          `the session that held the migrations' lock ended at the database before ${name} was in (${lost.message}); try again`,
+          `the session of the migrations' lock ended at the database before ${name} was in (${lost.message}); try again`,
         );
       }
     };
@@ -1101,9 +1106,20 @@ export class PluginSqlService {
       // The console's own migration lock, never asked for in a statement that waits: an index a
       // run of `migrate` builds under the lock would wait for that statement, which waits for
       // the run (ADR-0285).
-      await this.takeLock(key, lock);
-      // Read again under the lock: the run that held it may have applied them.
-      const done = await this.appliedOf(key, true);
+      let done: ReadonlySet<string>;
+      try {
+        await this.takeLock(key, lock);
+        // Read again under the lock: the run that held it may have applied them.
+        done = await this.appliedOf(key, true);
+      } catch (error) {
+        // A question the session was ended under fails before the driver says that it ended.
+        lost ??= await lock.query("select 1").then(
+          () => undefined,
+          (gone: Error) => gone,
+        );
+        refuseIfOver(names.find((name) => !before.has(name)) ?? "the first");
+        throw error;
+      }
       for (const name of names) {
         if (done.has(name)) {
           continue;
@@ -1189,7 +1205,7 @@ export class PluginSqlService {
 
   /** Ends what is open, a statement that still runs with it, and every pool. */
   async stop(): Promise<void> {
-    this.stopping = true;
+    this.stopping.abort();
     for (const [client, key] of this.migrating) {
       await this.endSession(key, client, "a migration");
     }
