@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, realpath, rm } from "node:fs/promises";
-import { connect, createServer, type Server } from "node:net";
+import { connect, createServer, type ListenOptions, type Server } from "node:net";
 import { join, relative } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -71,18 +71,23 @@ const codeOf = (error: unknown): string | undefined =>
     : undefined;
 
 /** Listens at an address and answers whoever asks with a line: what listens, or that another has the address, or that nothing can. */
-function listenAt(address: string, line: () => string): Promise<Server | "had" | "cannot"> {
+function listenAt(at: ListenOptions, line: () => string): Promise<Server | "had" | "cannot"> {
   return new Promise((done) => {
     const server = createServer((socket) => {
       socket.on("error", () => undefined);
       socket.end(`${line()}\n`);
     });
     server.on("error", (error) => done(codeOf(error) === "EADDRINUSE" ? "had" : "cannot"));
-    server.listen(address, () => {
-      // It keeps no process running that is done.
-      server.unref();
-      done(server);
-    });
+    try {
+      server.listen(at, () => {
+        // It keeps no process running that is done.
+        server.unref();
+        done(server);
+      });
+    } catch {
+      // Thrown, and no event, where the disk does not let the socket be opened to others.
+      done("cannot");
+    }
   });
 }
 
@@ -143,7 +148,7 @@ export async function takeDesk(
   const until = performance.now() + askMs;
   if (platform === "win32") {
     for (;;) {
-      if ((await listenAt(address, () => String(pid))) !== "had") {
+      if ((await listenAt({ path: address }, () => String(pid))) !== "had") {
         return undefined;
       }
       const other = await askAt(address, platform, askMs);
@@ -160,7 +165,12 @@ export async function takeDesk(
   const folder = join(desk, FOLDER);
   await mkdir(folder, { recursive: true }).catch(() => undefined);
   let has = false;
-  const listening = await listenAt(address, () => (has ? String(pid) : `${pid} looks`));
+  // Another OS account's runner, root's or a container's at a desk it is handed, asks here too,
+  // and one that is kept from asking reads as if nobody were here. So every account that may
+  // enter the folder may ask: it is told a process's number, and nothing it sends is read.
+  const listening = await listenAt({ path: address, readableAll: true, writableAll: true }, () =>
+    has ? String(pid) : `${pid} looks`,
+  );
   // One that cannot be seen, in a folder it may not write in say, looks all the same.
   const server = typeof listening === "string" ? undefined : listening;
   for (;;) {

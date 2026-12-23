@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -105,6 +105,16 @@ describe("the desk a runner takes", () => {
     );
     expect(await takeDesk(desk, process.platform, 4712)).toBeUndefined();
   });
+
+  it.skipIf(process.platform === "win32")(
+    "is asked for by every OS account that may enter its folder, since another's runner may start there",
+    async () => {
+      const desk = await deskOf();
+      await takeDesk(desk, process.platform, 4711);
+      const [socket = ""] = await readdir(join(desk, "work"));
+      expect((await stat(join(desk, "work", socket))).mode & 0o222).toBe(0o222);
+    },
+  );
 
   it("is another's where that one says no number, or nothing in time", async () => {
     for (const says of ["a stranger\n", "", undefined]) {

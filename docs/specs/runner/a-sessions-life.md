@@ -25,6 +25,7 @@ A page of [the runner's specification](../runner.md).
   One runner works at a desk, since a second would take the first's turn for one that was cut: a runner listens on a socket of the machine's own for as long as it runs, which the system lets go of however its process ends.
   On Windows that is a pipe, one for a desk; elsewhere it is a file, `work/runner-<eight hex digits>.sock`, under a name no other runner has, and a runner looks for the others once it listens itself:
   so one alone goes on of those that start at once, over the file a power cut left too, and a file nobody answers at is removed.
+  Every OS account that may enter the desk's folder may ask at it, root's and a container's among them, and is told the runner's process number and nothing else.
   One that finds another there does nothing: started by hand it ends and says which process has the desk, and kept by a service, which would only start it again, it waits until the other is gone.
   - The runner waits until the console answered it and the stream brought what was sent while it was away, which it does for a few seconds and no longer, and hands the agent one message: its own words first, then what reached the agent meanwhile, each under its header, in the order it came:
 
