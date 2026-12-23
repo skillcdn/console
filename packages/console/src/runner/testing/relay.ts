@@ -116,7 +116,7 @@ export const PLAIN = ["plain", "0", "value", "7"].join("-");
 export const LONG = Array.from({ length: 30 }, (_, at) => `q${String(at).padStart(2, "0")}z-`).join(
   "",
 );
-const writings = (value: string): string[] => [
+export const writings = (value: string): string[] => [
   value,
   JSON.stringify(value).slice(1, -1),
   encodeURIComponent(value),
