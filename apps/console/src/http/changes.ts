@@ -43,7 +43,7 @@ const PLUGINS_FOR_ALL: readonly EventKind[] = [
   "plugin.disabled",
   "plugin.upgraded",
 ];
-/** Those an administrator's alone is another after. */
+/** Those an administrator's alone is another after, but for whom a role of it was given to. */
 const PLUGINS_FOR_ADMINISTRATORS: readonly EventKind[] = [
   "plugin.configured",
   "plugin.granted",
@@ -51,6 +51,16 @@ const PLUGINS_FOR_ADMINISTRATORS: readonly EventKind[] = [
   "plugin.failed",
   "plugin.purged",
 ];
+
+/**
+ * Whether a role of a plugin was given to more than one member, or taken from them: to everyone,
+ * a team or a project's members. The event says of the last two what they are called and not who
+ * they are, so that everyone's list is read, which is their own to read.
+ */
+const givenToMany = ({ kind, data }: ChangeRecord): boolean =>
+  data.everyone === true ||
+  ((kind === "plugin.granted" || kind === "plugin.revoked") &&
+    (data.team !== undefined || data.key !== undefined));
 
 /** The names an event says changed, each with who hears it. */
 export function wordsOf(change: ChangeRecord): readonly Word[] {
@@ -67,12 +77,13 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
           words.push(...say(project, "me"));
         }
         if (data.fields?.includes("visibility") === true) {
-          // Everyone saw it before or sees it now.
-          words.push(...say("everyone", "projects"));
+          // Everyone saw it before or sees it now, with the decisions that wait for them there
+          // and the roles its members have in the plugins.
+          words.push(...say("everyone", "projects", "me", "plugins"));
         }
         if (data.login !== undefined) {
           // Listed, or listed no more: whoever left sees it no longer, and learns so by their list.
-          words.push(...say({ login: data.login }, "projects", "me"));
+          words.push(...say({ login: data.login }, "projects", "me", "plugins"));
         }
       }
       break;
@@ -84,9 +95,18 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
           words.push(...say({ login: data.login }, ...BY_ROLE));
         }
       }
+      if (typeof data.manager === "string") {
+        // Whoever has somebody under them may hold a role of a plugin by it (ADR-0068). Whose
+        // the member was before is not said, and is read with the page's beat.
+        words.push(...say({ login: data.manager }, "plugins"));
+      }
       break;
     case "team":
       words.push(...say("whole", "teams", "people"));
+      if (data.login !== undefined) {
+        // A role of a plugin may be the team's.
+        words.push(...say({ login: data.login }, "plugins"));
+      }
       break;
     case "category":
       words.push(...say("everyone", "categories"));
@@ -103,10 +123,13 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
       words.push(...say("whole", "agents"));
       break;
     case "plugin":
-      if (PLUGINS_FOR_ALL.includes(kind) || data.everyone === true) {
+      if (PLUGINS_FOR_ALL.includes(kind) || givenToMany(change)) {
         words.push(...say("everyone", "plugins"));
       } else if (PLUGINS_FOR_ADMINISTRATORS.includes(kind)) {
         words.push(...say("administrators", "plugins"));
+        if (data.login !== undefined) {
+          words.push(...say({ login: data.login }, "plugins"));
+        }
       }
       break;
     default:

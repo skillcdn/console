@@ -187,8 +187,10 @@ const movesGoals = (event: RestEvent): boolean =>
   (event.kind.startsWith("task.") &&
     (!COUNTED_BY_NO_GOAL.includes(event.kind) || event.data.fields?.includes("goalId") === true));
 
-/** Whether what happened may have changed tasks it does not name: who judges one is read by who may work in the project. */
-const movesAnyTask = (event: RestEvent): boolean => event.kind.startsWith("project.member_");
+/** Whether what happened may have changed tasks it does not name: who judges one is read by who may work in the project, its members or, in one open to the workspace, everyone. */
+const movesAnyTask = (event: RestEvent): boolean =>
+  event.kind.startsWith("project.member_") ||
+  (event.kind === "project.updated" && event.data.fields?.includes("visibility") === true);
 
 /** Whether the console said that the project is not there, or not the asker's to see, which it says alike. */
 const saysNone = (failure: unknown): boolean =>

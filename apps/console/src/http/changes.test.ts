@@ -35,7 +35,7 @@ describe("what an event says changed", () => {
     ["a project's words", ["projects > project P"], "project.updated", { fields: ["name"] }],
     [
       "who may see a project",
-      ["projects > project P", "projects > everyone"],
+      ["projects > project P", "projects > everyone", "me > everyone", "plugins > everyone"],
       "project.updated",
       { fields: ["visibility"] },
     ],
@@ -47,13 +47,13 @@ describe("what an event says changed", () => {
     ],
     [
       "a member listed, who sees it from now on",
-      ["projects > project P", "projects > login bob", "me > login bob"],
+      ["projects > project P", "projects > login bob", "me > login bob", "plugins > login bob"],
       "project.member_added",
       { login: "bob" },
     ],
     [
       "a member taken off, who sees it no longer",
-      ["projects > project P", "projects > login bob", "me > login bob"],
+      ["projects > project P", "projects > login bob", "me > login bob", "plugins > login bob"],
       "project.member_removed",
       { login: "bob" },
     ],
@@ -86,7 +86,25 @@ describe("what an event says changed", () => {
       "person.role_changed",
       { login: "bob" },
     ],
+    [
+      "whom a member reports to, by whom a role of a plugin may be held",
+      ["people > whole", "agents > whole", "me > login bob", "plugins > login carol"],
+      "person.manager_changed",
+      { login: "bob", manager: "carol" },
+    ],
+    [
+      "a member who reports to nobody",
+      ["people > whole", "agents > whole", "me > login bob"],
+      "person.manager_changed",
+      { login: "bob", manager: null },
+    ],
     ["a team", ["teams > whole", "people > whole"], "team.created", {}],
+    [
+      "one who joined a team, with the roles it was given",
+      ["teams > whole", "people > whole", "plugins > login bob"],
+      "team.member_added",
+      { login: "bob" },
+    ],
     ["a category", ["categories > everyone"], "category.created", {}],
     ["the workspace's settings", ["me > everyone", "people > everyone"], "workspace.updated", {}],
     ["how an agent stands", ["agents > whole"], "agent.state_changed", { login: "mira" }],
@@ -97,6 +115,30 @@ describe("what an event says changed", () => {
       ["plugins > everyone"],
       "plugin.granted",
       { everyone: true },
+    ],
+    [
+      "a role of a plugin given to a member",
+      ["plugins > administrators", "plugins > login bob"],
+      "plugin.granted",
+      { role: "editor", login: "bob", everyone: false },
+    ],
+    [
+      "one taken from a team, whose members the event does not name",
+      ["plugins > everyone"],
+      "plugin.revoked",
+      { role: "editor", team: "Design", everyone: false },
+    ],
+    [
+      "one given to a project's members, whom the event does not name either",
+      ["plugins > everyone"],
+      "plugin.granted",
+      { role: "editor", key: "web", name: "The web app", everyone: false },
+    ],
+    [
+      "one given to a plugin, which is no member's",
+      ["plugins > administrators"],
+      "plugin.granted",
+      { role: "editor", grantee: "hello", everyone: false },
     ],
   ])("is told of %s", (_, words, kind, data) => {
     expect(said(kind, data)).toEqual(words);

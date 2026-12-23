@@ -1050,7 +1050,7 @@ Read so with `latest=true`, the page also answers `total`, how many of them ther
 what a page that reads them a page at a time says is left ([ADR-0275](../adr/pages.md)); the feed read whole is not counted.
 With `after`, `tasks=true` adds `tasks`: the tasks these events are about, each once and as it is now, those put away among them (`archivedAt`), read after the events and so never older than they are ([ADR-0317](../adr/pages.md)).
 `tasks` is left out where `more` is true, and where `after` is a number no event was given, as over a database put back from a copy: whoever keeps the board reads it whole then.
-What an event about no task changes in one is read whole too: a category renamed or taken away, a member's name, who may judge a task of a project they left.
+What an event about no task changes in one is read whole too: a category renamed or taken away, a member's name, who may judge a task of a project they left or whose visibility changed.
 `behind: true` says that more of what was asked for happened than this process of the console can tell yet ([below](#following-a-project-by-number)): its reader asks again a few seconds later.
 An event carries its `id` (the number), `kind` (one of `EVENT_KINDS`), the `actor` (a person, or, for what an agent did, the person it acts for), `agent` (what the person acted through: the run's agent for what a run did, else the name of the token presented;
 `null` when a person acted themselves), `projectId`, `taskId`, `decisionId`, `runId`, `documentId` and `goalId` (or `null`), `data` (what a feed shows without asking for the subject:

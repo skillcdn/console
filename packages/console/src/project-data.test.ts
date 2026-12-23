@@ -409,8 +409,15 @@ describe("a project the page is on", () => {
     page.happen("project.member_removed");
     await page.told();
     expect(page.since()).toEqual(["after 2", "decisions", "feed", "goals", "tasks"]);
+    // Who judges a task is one who may work in the project, in an open one everyone.
+    page.happen("project.updated", { data: { fields: ["visibility"] } });
+    await page.told();
+    expect(page.since()).toEqual(["after 3", "decisions", "feed", "goals", "tasks"]);
+    page.happen("project.updated", { data: { fields: ["name"] } });
+    await page.told();
+    expect(page.since()).toEqual(["after 4"]);
     // Nothing of its feed was missed: what a page reads by itself on it is not read again.
-    expect([page.shown.events, page.shown.begun]).toEqual([[1, 2, 3], 0]);
+    expect([page.shown.events, page.shown.begun]).toEqual([[1, 2, 3, 4, 5], 0]);
   });
 
   it("reads the decisions that wait where one was raised after they were read, and no more", async () => {
