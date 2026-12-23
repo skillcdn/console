@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
-import { agentPath, CLAIM_PATH, connectPath, REST_ROUTES } from "@skillcdn/console/api";
+import {
+  agentPath,
+  CLAIM_PATH,
+  connectPath,
+  REST_ROUTES,
+  restConnectionSchema,
+} from "@skillcdn/console/api";
 import type { Page, Route } from "playwright";
 import { describe, expect, it } from "vitest";
 import { browserOn, sent } from "../testing/browser.js";
@@ -669,6 +675,104 @@ describe("a page of the documents that is written again", () => {
     expect(await mainOf(page)).not.toContain("This page is archived");
     expect(await sent(page, "GET", doc)).toMatchObject({ archivedAt: null });
     await page.context().close();
+  });
+});
+
+describe("the page an agent is connected on (ADR-0011)", () => {
+  /** A command that asks to connect, signed in nowhere: its code, and how its claim stands. */
+  const asked = async (agent: string) => {
+    const post = (path: string, body: unknown) =>
+      fetch(`${console_.origin}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const begun = restConnectionSchema.parse(
+      await (await post(REST_ROUTES.connect, { agent })).json(),
+    );
+    return { code: begun.code, claim: () => post(CLAIM_PATH, { secret: begun.secret }) };
+  };
+
+  it("says of a code what it is, connects the agent on approval alone, and nothing where the person says it is not theirs", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const typed = page.locator(".sc-code-input");
+    const type = async (code: string) => {
+      await typed.fill(code);
+      await page.locator('button:text-is("Continue")').click();
+      await page.waitForURL((url) => url.pathname === `/connect/${code}`);
+    };
+
+    // An address that carries no code, and one nothing asks under: each said, the form under it.
+    await page.goto(`${console_.origin}/connect/nonsense`);
+    await page.waitForSelector("text=That is not a code");
+    await type("WXYZ-2345");
+    await page.waitForSelector("text=No agent asks to connect with this code.");
+    // A read that failed is no code that is not there.
+    const stranger = await asked("Another's agent");
+    const back = await answering(page, readOf(connectPath(stranger.code)), FAILED);
+    await type(stranger.code);
+    await page.waitForSelector("text=The console could not be asked.");
+    expect(await mainOf(page)).not.toContain("No agent asks to connect");
+    await back();
+
+    // Not theirs: nothing is connected, and the code is spent.
+    await page.reload();
+    await page.waitForSelector("text=An agent asks to connect as you");
+    expect(await page.locator(".sc-code-shown").textContent()).toBe(stranger.code);
+    expect(await mainOf(page)).toContain("Another's agent");
+    expect((await stranger.claim()).status).toBe(202);
+    await page.locator('button:text-is("Not mine")').click();
+    await page.waitForSelector("text=Nothing was connected");
+    expect((await stranger.claim()).status).toBe(404);
+
+    // Theirs: the agent claims its token once the person approved, under the name they gave it.
+    const own = await asked("Codex on a laptop");
+    await type(own.code);
+    await page.waitForSelector("text=An agent asks to connect as you");
+    expect(await mainOf(page)).toContain("Codex on a laptop");
+    await page.locator(".sc-main form input").first().fill("Laptop");
+    expect((await own.claim()).status).toBe(202);
+    await page.locator('button:text-is("Approve")').click();
+    await page.waitForSelector('text="Codex on a laptop" is connected as you');
+    expect(await (await own.claim()).json()).toMatchObject({
+      status: "connected",
+      token: { name: "Laptop" },
+    });
+    await page.locator('.sc-main a:text-is("Agents page")').click();
+    await page.waitForSelector(".sc-main >> text=Laptop");
+    await page.context().close();
+  });
+});
+
+describe("the People page", () => {
+  it("offers an administrator what changes a member, and a member none of it, at any of its addresses", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const member = await signedIn("bob");
+    await sent(admin, "POST", REST_ROUTES.teams, { key: "release", name: "Release" });
+    const changes = (page: Page) =>
+      page.locator(
+        [
+          ".sc-main button",
+          ".sc-main input",
+          ".sc-main select",
+          ".sc-main form",
+          '.sc-main a[href$="/new"]',
+        ].join(", "),
+      );
+    for (const path of ["/people", "/people/new", "/people/teams", "/people/teams/new"]) {
+      for (const [page, may] of [
+        [admin, true],
+        [member, false],
+      ] as const) {
+        await page.goto(`${console_.origin}${path}`);
+        await page.waitForSelector(
+          `.sc-main >> text=${path.includes("teams") ? "Release" : "Bob"}`,
+        );
+        expect((await changes(page).count()) > 0, `${path} of an administrator: ${may}`).toBe(may);
+      }
+    }
+    await member.context().close();
+    await admin.context().close();
   });
 });
 
