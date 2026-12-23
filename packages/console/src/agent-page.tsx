@@ -2,7 +2,6 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useStat
 import { followSession, type StreamStanding } from "./agent-stream.js";
 import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
 import {
-  ApiError,
   type ConsoleClient,
   isLoginAt,
   type RestAgent,
@@ -37,17 +36,15 @@ import {
   AgentUsage,
   atWorkOf,
   ChatPane,
-  isOwnReset,
   lacksStarter,
-  ownResetWaiting,
   runnerMeasured,
   SessionOlder,
   SignalComposer,
+  stillWaiting,
   TalkWaiting,
   TalkWorking,
   TranscriptView,
   takenOf,
-  waitingOf,
   waitingWhyOf,
   withEarlier,
   wordOf,
@@ -73,8 +70,7 @@ import { useWords } from "./i18n/index.js";
 import { keeperOf } from "./kept.js";
 import { MAX_TURNS_PAGE_LIMIT } from "./limits.js";
 import { type AgentTab, agentHref, PATHS, setupHref } from "./router.js";
-import { useAction } from "./use-action.js";
-import { useRead } from "./use-read.js";
+import { saysGone, useAction } from "./use-action.js";
 
 // An agent account's page (ADR-0085, ADR-0086): how it stands, what it is doing as it happens
 // with the way to say something to it, its sessions, its plate, and what is kept of it. Its
@@ -420,28 +416,18 @@ function AgentLive(props: {
     // A sub-agent that goes on in the background is at work past the turn that started it
     // (ADR-0161): read of an agent at work in an open session, a turn under way or none.
     const agents = open && state === "running" ? atWorkOf(events, Date.now()) : undefined;
-    // Signals are taken in order: everything up to the last one the record says was taken is.
-    // Where the record says none, what the runner says is delivered counts as taken: what the
-    // product took, or the record of an earlier session says was never read (ADR-0131).
-    const floor = open ? (taken ?? delivered) : Math.max(taken ?? 0, delivered);
-    // The account's own reset waits for the turn under way to end, whatever its product takes
-    // in a turn and whatever was taken after it (ADR-0154): taking it ends the session, so one
-    // sent since the open session began waits still, the last of them for those before it.
-    const anew = open
-      ? ownResetWaiting(signals ?? [], agent.person.id, session?.startedAt)
-      : undefined;
-    const waiting = [
-      ...waitingOf(
-        (signals ?? []).filter((signal) => !isOwnReset(signal, agent.person.id)),
-        floor,
-      ),
-      ...(anew === undefined ? [] : [anew]),
-    ];
+    const { waiting, anew } = stillWaiting({
+      signals: signals ?? [],
+      account: agent.person.id,
+      began: open ? session.startedAt : undefined,
+      taken,
+      delivered,
+    });
     const why = waitingWhyOf({
       state,
       working,
       waiting,
-      anew: anew !== undefined,
+      anew,
       steers: agent.runner?.offers?.steer,
     });
     return (
@@ -1222,6 +1208,20 @@ export function agentViewOf(tab: AgentTab, supervised: boolean): AgentTab | "clo
   return tab === "live" ? "work" : "closed";
 }
 
+/** What stands in the page's place where the account is not there, or could not be read. */
+export function AgentUnread(props: { readonly failure: unknown }) {
+  const all = useWords();
+  const words = all.agents.page;
+  const gone = saysGone(props.failure);
+  return (
+    <EmptyState
+      title={gone ? words.notFound.title : words.live.couldNotLoad}
+      body={gone ? words.notFound.body : undefined}
+      action={<LinkButton href={PATHS.agents}>{all.nav.agents}</LinkButton>}
+    />
+  );
+}
+
 export function AgentPage(props: AgentPageProps) {
   const all = useWords();
   const words = all.agents.page;
@@ -1238,14 +1238,7 @@ export function AgentPage(props: AgentPageProps) {
         </div>
       );
     }
-    const gone = found.failed instanceof ApiError && found.failed.status === 404;
-    return (
-      <EmptyState
-        title={gone ? words.notFound.title : words.live.couldNotLoad}
-        body={gone ? words.notFound.body : undefined}
-        action={<LinkButton href={PATHS.agents}>{all.nav.agents}</LinkButton>}
-      />
-    );
+    return <AgentUnread failure={found.failed} />;
   }
   const { person } = agent;
   const labels: Readonly<Record<AgentTab, string>> = words.tabs;

@@ -915,6 +915,34 @@ export function ownResetWaiting(
     .at(-1);
 }
 
+/** The words sent to an account that still wait, and whether its own reset is among them. */
+export function stillWaiting(at: {
+  readonly signals: readonly RestSignal[];
+  /** The id of the account the words were sent to. */
+  readonly account: string;
+  /** When the open session began; nothing where none is open. */
+  readonly began: string | undefined;
+  /** The number of the last signal the record of the session shown says was taken. */
+  readonly taken: number | undefined;
+  /** The number of the last signal the account's runner says it delivered. */
+  readonly delivered: number;
+}): { readonly waiting: readonly RestSignal[]; readonly anew: boolean } {
+  // Signals are taken in order: everything up to the last one the record says was taken is.
+  // Where the record says none, what the runner says is delivered counts as taken: what the
+  // product took, or the record of an earlier session says was never read (ADR-0131).
+  const open = at.began !== undefined;
+  const floor = open ? (at.taken ?? at.delivered) : Math.max(at.taken ?? 0, at.delivered);
+  // The account's own reset waits for the turn under way to end, whatever its product takes
+  // in a turn and whatever was taken after it (ADR-0154): taking it ends the session, so one
+  // sent since the open session began waits still, the last of them for those before it.
+  const anew = ownResetWaiting(at.signals, at.account, at.began);
+  const others = waitingOf(
+    at.signals.filter((signal) => !isOwnReset(signal, at.account)),
+    floor,
+  );
+  return { waiting: anew === undefined ? others : [...others, anew], anew: anew !== undefined };
+}
+
 /** The texts read whole in a session: the session they were read in, and each by its event's number. */
 export interface WholeTexts {
   readonly of: string | undefined;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { AgentsNeedingYou, agentViewOf } from "./agent-page.js";
+import { AgentsNeedingYou, AgentUnread, agentViewOf } from "./agent-page.js";
+import { ApiError } from "./client.js";
+import { en } from "./i18n/en.js";
 import { KOREAN } from "./i18n/index.js";
 import { drawn, drawnIn } from "./testing/drawing.js";
 import { ALICE, agentAccount, aStanding, BOB, idOf } from "./testing/fixtures.js";
@@ -20,6 +22,29 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(agentViewOf("work", true)).toBe("work");
     // The page itself, opened by whoever only sees the account, is its work: what they may read.
     expect(agentViewOf("live", false)).toBe("work");
+  });
+});
+
+describe("the place of an account's page that has nothing to show", () => {
+  it("says that there is no such account only where the console said so", () => {
+    const gone = drawn(
+      <AgentUnread failure={new ApiError(404, "agent.not_found", "The agent was not found.")} />,
+    );
+    expect(gone).toContain(en.agents.page.notFound.title);
+    expect(gone).not.toContain(en.agents.page.live.couldNotLoad);
+    expect(gone).toContain('href="/agents"');
+  });
+
+  it.each([
+    ["the console failed", new ApiError(500, "internal", "The console failed.")],
+    ["it is not the reader's to see", new ApiError(403, "auth.forbidden", "Not allowed.")],
+    ["nothing answered", new ApiError(0, "network", "The server could not be reached.")],
+    ["the page itself failed", new TypeError("Failed to fetch")],
+  ])("says that it could not be read, and never that it is gone, where %s", (_, failure) => {
+    const unread = drawn(<AgentUnread failure={failure} />);
+    expect(unread).toContain(en.agents.page.live.couldNotLoad);
+    expect(unread).not.toContain(en.agents.page.notFound.title);
+    expect(unread).toContain('href="/agents"');
   });
 });
 

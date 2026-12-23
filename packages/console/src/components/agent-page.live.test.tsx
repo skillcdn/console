@@ -21,6 +21,7 @@ import {
   ownResetWaiting,
   pastedName,
   SignalComposer,
+  stillWaiting,
   TalkWaiting,
   TalkWorking,
   takenOf,
@@ -205,6 +206,44 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(ownResetWaiting([...all, second], own.id, began)?.number).toBe(16);
       // Another account's is no reset of this one.
       expect(ownResetWaiting(all, ALICE.id, began)).toBeUndefined();
+    });
+
+    describe("by what the record and the runner say was taken (ADR-0131)", () => {
+      const BEGAN = "2026-10-10T10:00:00.000Z";
+      const signals = [
+        aSignal(6, { text: "Then this." }),
+        aSignal(5, { kind: "reset", by: own, text: "Anew.", at: "2026-10-10T10:20:00.000Z" }),
+        aSignal(4, { text: "And that." }),
+        aSignal(3, { text: "Do this." }),
+      ];
+
+      it.each<[string, { began?: string; taken?: number; delivered: number }, number[]]>([
+        [
+          "after the last the record of an open session took",
+          { began: BEGAN, taken: 3, delivered: 6 },
+          [4, 6, 5],
+        ],
+        [
+          "after the last delivered, where that record says none",
+          { began: BEGAN, delivered: 4 },
+          [6, 5],
+        ],
+        ["none but the reset, once all is taken", { began: BEGAN, taken: 6, delivered: 6 }, [5]],
+        ["after the later of the two, once the session ended", { taken: 3, delivered: 4 }, [6]],
+        ["and so where the record is ahead of the runner", { taken: 6, delivered: 4 }, []],
+        ["after the last delivered, where no session is", { delivered: 3 }, [4, 6]],
+      ])("wait %s", (_, { began, taken, delivered }, numbers) => {
+        const { waiting, anew } = stillWaiting({
+          signals,
+          account: own.id,
+          began,
+          taken,
+          delivered,
+        });
+        // The account's own reset last, whatever its number: it waits for the turn to end.
+        expect(waiting.map((one) => one.number)).toEqual(numbers);
+        expect(anew).toBe(numbers.includes(5));
+      });
     });
 
     it("follows a pane while whoever reads is at its end, and leaves it where a hand put it", () => {
