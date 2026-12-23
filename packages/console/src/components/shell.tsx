@@ -127,15 +127,6 @@ const HOVER_OPEN_MS = 80;
 /** How long a list stays once the mouse has left it and its tab: the moment it takes to cross from one to the other. */
 const HOVER_LEAVE_MS = 200;
 
-/** Whether a click is a mouse's, which had the list open under it before it clicked; a finger's, a pen's or a key's otherwise. */
-function byMouse(event: Event): boolean {
-  return (
-    typeof PointerEvent !== "undefined" &&
-    event instanceof PointerEvent &&
-    event.pointerType === "mouse"
-  );
-}
-
 /**
  * A tab that opens a list of pages, as a group of several plugins does. The list is a popover:
  * in the top layer, out of the row of tabs, which scrolls sideways and clips whatever hangs out
@@ -152,6 +143,9 @@ function TabGroup(props: { readonly item: NavItem; readonly onNavigate: (href: s
   const panel = useRef<HTMLDivElement>(null);
   const { open, show, hide, toggle } = useListPopover(tab, panel);
   const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // What pressed the tab last. The press is asked and not the click after it: a click may be no
+  // pointer's event at all, and a WebKit says "mouse" of the click it makes of a finger's tap.
+  const pressedBy = useRef("");
   const { item } = props;
   const after = (ms: number, what: () => void) => {
     clearTimeout(resting.current);
@@ -183,10 +177,14 @@ function TabGroup(props: { readonly item: NavItem; readonly onNavigate: (href: s
         aria-controls={id}
         popoverTarget={id}
         {...tabLabel(item.label)}
+        onPointerDown={(event) => {
+          pressedBy.current = event.pointerType;
+        }}
         onClick={(event) => {
           event.preventDefault();
           clearTimeout(resting.current);
-          if (byMouse(event.nativeEvent)) {
+          // A mouse had the list open under it before it clicked. A key's click counts no presses.
+          if (event.detail > 0 && pressedBy.current === "mouse") {
             hide();
             props.onNavigate(item.href);
             return;

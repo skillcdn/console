@@ -172,6 +172,13 @@ describe("the header over the pages", () => {
     ).toMatchObject({ key: "call", state: "enabled" });
     // A finger's browser: a phone's width, touching.
     const phone = await newPage({ viewport: { width: 390, height: 720 }, hasTouch: true });
+    // Its click after a tap calls itself a mouse's, as one of the engines has it.
+    await phone.addInitScript(`(() => {
+      const own = Object.getOwnPropertyDescriptor(PointerEvent.prototype, "pointerType").get;
+      Object.defineProperty(PointerEvent.prototype, "pointerType", {
+        get() { return this.type === "click" ? "mouse" : own.call(this); },
+      });
+    })()`);
     try {
       const openCount = 'document.querySelectorAll(".sc-tab-group-panel:popover-open").length';
       const linkOf = (where: Page) =>
@@ -202,7 +209,9 @@ describe("the header over the pages", () => {
       await linkOf(page).click();
       await page.waitForURL((url) => url.pathname === "/plugins/call/room");
       expect(await page.evaluate(openCount)).toBe(0);
-      // Resting on the tab again opens it; leaving the tab and the list closes it a moment later.
+      // Resting on the tab again opens it, for a mouse that crossed the page on its way back;
+      // leaving the tab and the list closes it a moment later.
+      await page.mouse.move(640, 600);
       await tab.hover();
       await linkOf(page).waitFor({ state: "visible" });
       await page.mouse.move(640, 600);
@@ -214,6 +223,12 @@ describe("the header over the pages", () => {
       await tab.click();
       await page.waitForURL((url) => url.pathname === "/plugins/call/room");
       expect(await page.evaluate(openCount)).toBe(0);
+      // A key on the tab a mouse pressed last opens the list all the same, and escape closes it.
+      await page.mouse.move(640, 600);
+      await tab.press("Enter");
+      await pressable(page, 1280);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => page.evaluate(openCount)).toBe(0);
       // A finger: a tap on the tab opens the list, and a tap on a link follows it.
       await signIn(phone, BROWSER_ADMIN);
       await phone.goto(`${console_.origin}/plugins/hello/greetings`);
