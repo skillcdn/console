@@ -1,5 +1,3 @@
-import { lookup } from "node:dns/promises";
-import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { MAX_PLUGIN_SECRET_LENGTH } from "@skillcdn/console/api";
 import {
@@ -17,6 +15,7 @@ import {
   withholdAnswer,
 } from "@skillcdn/console/plugin";
 import { isPublicAddress } from "../adapters/https-pictures.js";
+import { readUpTo, sendPinned, systemResolve } from "../adapters/pinned-https.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import {
@@ -132,78 +131,30 @@ export interface OutboundOptions {
   readonly perMinute?: number | undefined;
 }
 
-const systemResolve = async (host: string): Promise<readonly string[]> =>
-  (await lookup(host, { all: true })).map((found) => found.address);
-
-/** One request over https to the address given, the host's name on the connection and in the request. */
-const httpsSend: OutboundSend = ({ url, address, method, headers, body, timeoutMs, maxBytes }) =>
-  new Promise((resolve, reject) => {
-    const family = isIP(address) === 6 ? 6 : 4;
-    const request = httpsRequest(
-      url,
-      {
-        method,
-        headers: {
-          ...headers,
-          ...(body === undefined ? {} : { "content-length": body.byteLength }),
-        },
-        servername: url.hostname,
-        timeout: timeoutMs,
-        // The address was checked; a name resolved again could lead elsewhere.
-        lookup: (_host, options, callback) => {
-          if (options.all === true) {
-            (callback as (err: null, addresses: { address: string; family: number }[]) => void)(
-              null,
-              [{ address, family }],
-            );
-          } else {
-            (callback as (err: null, address: string, family: number) => void)(
-              null,
-              address,
-              family,
-            );
-          }
-        },
-      },
-      (response) => {
-        const flat: Record<string, string> = {};
-        for (const [name, value] of Object.entries(response.headers)) {
-          if (value !== undefined) {
-            flat[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
-          }
-        }
-        const chunks: Uint8Array[] = [];
-        let total = 0;
-        response.on("data", (chunk: Uint8Array) => {
-          total += chunk.byteLength;
-          if (total > maxBytes) {
-            response.destroy();
-            reject(new PluginRefusal("plugin.too_many", `the answer is over ${maxBytes} bytes`));
-            return;
-          }
-          chunks.push(chunk);
-        });
-        response.on("end", () => {
-          const bytes = new Uint8Array(total);
-          let offset = 0;
-          for (const chunk of chunks) {
-            bytes.set(chunk, offset);
-            offset += chunk.byteLength;
-          }
-          resolve({ status: response.statusCode ?? 0, headers: flat, bytes });
-        });
-        response.on("error", reject);
-      },
-    );
-    request.on("timeout", () => {
-      request.destroy(new PluginRefusal("plugin.timeout", "the host did not answer in time"));
-    });
-    request.on("error", reject);
-    if (body !== undefined) {
-      request.write(body);
+/**
+ * The transport over https: the answer read whole to its bound, and all of it, from the
+ * connection to the last byte, within the time a request has: a host that sends a byte now and
+ * then holds a request no longer than one that is silent. The host's certificate is checked
+ * against `ca`, or the platform's authorities where none is given.
+ */
+export const httpsSend =
+  (ca?: string): OutboundSend =>
+  async ({ timeoutMs, maxBytes, ...request }) => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      const answer = await sendPinned({ ...request, signal, ca });
+      const bytes = await readUpTo(answer.body, maxBytes);
+      if (bytes === undefined) {
+        throw new PluginRefusal("plugin.too_many", `the answer is over ${maxBytes} bytes`);
+      }
+      return { status: answer.status, headers: answer.headers, bytes };
+    } catch (error) {
+      if (signal.aborted && !(error instanceof PluginRefusal)) {
+        throw new PluginRefusal("plugin.timeout", "the host did not answer in time");
+      }
+      throw error;
     }
-    request.end();
-  });
+  };
 
 /** The secrets a request names, the one and the several together, each named once. */
 function secretsOf(init: PluginFetchInit): readonly SecretUse[] {
@@ -392,7 +343,7 @@ export class Outbound {
     const startedAt = performance.now();
     let answer: OutboundAnswer;
     try {
-      answer = await (this.options.send ?? httpsSend)({
+      answer = await (this.options.send ?? httpsSend())({
         url: placed.url,
         address,
         method,

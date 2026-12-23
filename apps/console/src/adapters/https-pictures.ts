@@ -1,5 +1,3 @@
-import { lookup } from "node:dns/promises";
-import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import {
   type PictureFetch,
@@ -7,6 +5,7 @@ import {
   type PictureSource,
   pictureUrlOf,
 } from "../ports/picture-source.js";
+import { readUpTo, sendPinned, systemResolve } from "./pinned-https.js";
 
 // Fetches a picture over HTTPS from a public address (ADR-0048). The host is resolved first, and
 // every address it resolves to is checked against the networks nobody fetches from: the
@@ -145,86 +144,26 @@ async function readBody(
   maxBytes: number,
   signal: AbortSignal,
 ): Promise<Uint8Array | undefined> {
-  const chunks: Uint8Array[] = [];
-  let total = 0;
   const close = () => sent.close();
   signal.addEventListener("abort", close, { once: true });
   try {
     if (signal.aborted) {
       throw late();
     }
-    for await (const chunk of sent.body) {
-      total += chunk.byteLength;
-      if (total > maxBytes) {
-        sent.close();
-        return undefined;
-      }
-      chunks.push(chunk);
+    const body = await readUpTo(sent.body, maxBytes);
+    if (body !== undefined && signal.aborted) {
+      throw late();
     }
+    return body;
   } finally {
     signal.removeEventListener("abort", close);
     sent.close();
   }
-  if (signal.aborted) {
-    throw late();
-  }
-  const body = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
 }
 
-const systemResolve = async (host: string): Promise<readonly string[]> =>
-  (await lookup(host, { all: true })).map((found) => found.address);
-
-/** One request over https to the address given, the host's name on the connection and in the request. */
-const httpsSend: Send = ({ url, address, headers, timeoutMs, signal }) =>
-  new Promise((resolve, reject) => {
-    const family = isIP(address) === 6 ? 6 : 4;
-    const request = httpsRequest(
-      url,
-      {
-        method: "GET",
-        headers,
-        servername: url.hostname,
-        timeout: timeoutMs,
-        signal,
-        // The address was checked; a name resolved again could lead elsewhere.
-        lookup: (_host, options, callback) => {
-          if (options.all === true) {
-            (callback as (err: null, addresses: { address: string; family: number }[]) => void)(
-              null,
-              [{ address, family }],
-            );
-          } else {
-            (callback as (err: null, address: string, family: number) => void)(
-              null,
-              address,
-              family,
-            );
-          }
-        },
-      },
-      (response) => {
-        const flat: Record<string, string | undefined> = {};
-        for (const [name, value] of Object.entries(response.headers)) {
-          flat[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
-        }
-        resolve({
-          status: response.statusCode ?? 0,
-          headers: flat,
-          body: response as AsyncIterable<Uint8Array>,
-          close: () => response.destroy(),
-        });
-      },
-    );
-    request.on("timeout", () => request.destroy(new Error("the origin did not answer in time")));
-    request.on("error", reject);
-    request.end();
-  });
+/** One request over https to the address given, given up once it stands idle for `timeoutMs`. */
+const httpsSend: Send = ({ timeoutMs, ...input }) =>
+  sendPinned({ ...input, method: "GET", idleMs: timeoutMs });
 
 export function createHttpsPictures(options: HttpsPicturesOptions): PictureSource {
   const resolve = options.resolve ?? systemResolve;

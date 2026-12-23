@@ -5,16 +5,31 @@ import {
   PluginRefusal,
 } from "@skillcdn/console/plugin";
 import { pino } from "pino";
-import { describe, expect, it, vi } from "vitest";
-import { Outbound, type OutboundAnswer, type OutboundSend, type SecretAccess } from "./outbound.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { serveTls, type TlsServer } from "../testing/tls-server.js";
+import {
+  httpsSend,
+  Outbound,
+  type OutboundAnswer,
+  type OutboundSend,
+  type SecretAccess,
+} from "./outbound.js";
 
 // A plugin's outbound request with the wire answered from here (docs/specs/plugins.md, "The
 // context", `ctx.fetch`; ADR-0070): the methods it may use, what a plugin reads of an answer to a
 // request the console put a secret into or was to seal one out of, and the hosts a secret is
-// sealed from. What a server sends back of the request never hands the plugin a secret.
+// sealed from; and the wire itself, against a server of the test's own. What a server sends back
+// of the request never hands the plugin a secret.
 
 type Sent = Parameters<OutboundSend>[0];
 
+/** What the plugin was consented to reach; an address too, as a test may write one in the URL. */
+const CONSENT = [
+  "outbound:api.example.test",
+  "outbound:*.elsewhere.test",
+  "outbound:10.0.0.7",
+  "outbound:93.184.216.34",
+];
 const encode = (text: string) => new TextEncoder().encode(text);
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
@@ -42,7 +57,12 @@ const SETTINGS: Readonly<
 
 function harness(
   answer: (input: Sent) => OutboundAnswer,
-  options: { readonly keepsNothingMore?: boolean } = {},
+  options: {
+    readonly keepsNothingMore?: boolean;
+    /** The addresses each host resolves to; a public one when left out. */
+    readonly resolve?: (host: string) => Promise<readonly string[]>;
+    readonly perMinute?: number;
+  } = {},
 ) {
   const sent: Sent[] = [];
   const sealed: { name: string; key?: string; value: string; host: string }[] = [];
@@ -57,11 +77,12 @@ function harness(
   );
   const outbound = new Outbound({
     clock: { now: () => new Date("2026-11-08T12:00:00.000Z") },
+    perMinute: options.perMinute,
     logger: pino(
       { level: "info" },
       { write: (line: string) => logged.push(JSON.parse(line) as Record<string, unknown>) },
     ),
-    resolve: async () => ["93.184.216.34"],
+    resolve: options.resolve ?? (async () => ["93.184.216.34"]),
     send: async (input) => {
       sent.push(input);
       return answer(input);
@@ -100,13 +121,7 @@ function harness(
     },
   };
   const fetch = (url: string, init: PluginFetchInit) =>
-    outbound.fetch(
-      "leave",
-      ["outbound:api.example.test", "outbound:*.elsewhere.test"],
-      url,
-      init,
-      secrets,
-    );
+    outbound.fetch("leave", CONSENT, url, init, secrets);
   return { fetch, sent, sealed, logged };
 }
 
@@ -135,6 +150,135 @@ async function codeOf(attempt: Promise<unknown>): Promise<string | undefined> {
     return (error as { readonly code?: string }).code;
   }
 }
+
+describe("where a plugin's request goes", () => {
+  const API = "https://api.example.test/";
+
+  it.each([
+    ["the console's own machine", ["127.0.0.1"]],
+    ["a network of its own", ["10.0.0.7"]],
+    ["where a platform hands out its credentials", ["169.254.169.254"]],
+    ["a private address of IPv6", ["fd00::1"]],
+    ["a public address and a private one", ["93.184.216.34", "192.168.0.10"]],
+    ["nothing", []],
+  ])("is no host whose name resolves to %s", async (_, addresses) => {
+    const { fetch, sent } = harness(echo, { resolve: async () => addresses });
+    const attempt = fetch(API, { secret: { name: "apiToken", as: "bearer" } });
+    await expect(attempt).rejects.toMatchObject({
+      code: "plugin.forbidden",
+      message: "api.example.test does not resolve to a public address the console reaches",
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it("is no host the resolver cannot answer for, and no address written in the URL", async () => {
+    const { fetch, sent } = harness(echo, {
+      resolve: (host) => Promise.reject(new Error(`${host}: ENOTFOUND`)),
+    });
+    expect(await codeOf(fetch(API, {}))).toBe("plugin.forbidden");
+    // A capability names a host by its name: one that names an address opens nothing.
+    expect(await codeOf(fetch("https://10.0.0.7/", {}))).toBe("plugin.forbidden");
+    expect(await codeOf(fetch("https://93.184.216.34/", {}))).toBe("plugin.forbidden");
+    expect(sent).toEqual([]);
+  });
+
+  it("is the address that was checked, for the transport to connect to", async () => {
+    const asked: string[] = [];
+    const { fetch, sent } = harness(echo, {
+      resolve: async (host) => {
+        asked.push(host);
+        return ["93.184.216.34", "2606:2800:220:1::1"];
+      },
+    });
+    await fetch(API, {});
+    expect(asked).toEqual(["api.example.test"]);
+    expect(sent.map((one) => [one.url.href, one.address])).toEqual([[API, "93.184.216.34"]]);
+  });
+
+  it.each(["http:", "ftp:", "file:", "data:"])(
+    "is https alone, never %s, with a secret or without one",
+    async (protocol) => {
+      const { fetch, sent } = harness(echo);
+      for (const init of [{}, { secret: { name: "apiToken", as: "bearer" } }] as const) {
+        await expect(fetch(`${protocol}//api.example.test/`, init)).rejects.toMatchObject({
+          code: "plugin.invalid_args",
+          message: "an outbound request is https",
+        });
+      }
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it("is a host the plugin was consented to, and no other", async () => {
+    const { fetch, sent } = harness(echo);
+    for (const host of ["other.example.test", "elsewhere.test", "api.example.test.evil.test"]) {
+      expect(await codeOf(fetch(`https://${host}/`, {})), host).toBe("plugin.forbidden");
+    }
+    expect(await codeOf(fetch("api.example.test", {}))).toBe("plugin.invalid_args");
+    expect(sent).toEqual([]);
+    expect(await codeOf(fetch("https://a.elsewhere.test/", {}))).toBe("sent");
+  });
+
+  it("is reached so many times a minute, whatever it asks for there", async () => {
+    const { fetch, sent } = harness(echo, { perMinute: 2 });
+    expect(await codeOf(fetch(`${API}one`, {}))).toBe("sent");
+    expect(await codeOf(fetch("https://a.elsewhere.test/two", { method: "POST" }))).toBe("sent");
+    await expect(fetch(`${API}three`, {})).rejects.toMatchObject({
+      code: "plugin.rate_limited",
+      message: "the plugin makes 2 outbound requests a minute",
+    });
+    expect(sent).toHaveLength(2);
+  });
+});
+
+describe("a plugin's request over https, to a server of the test's own", () => {
+  const HOST = "api.example.test";
+  let server: TlsServer;
+  beforeAll(async () => {
+    server = await serveTls(HOST, (request, response) => {
+      response.writeHead(request.url === "/moved" ? 302 : 200, { location: "/elsewhere" });
+      if (request.url === "/slow") {
+        // A byte now and then: never silent, and never done.
+        const drip = setInterval(() => response.write("."), 20);
+        response.on("close", () => clearInterval(drip));
+      } else {
+        response.end("x".repeat(64));
+      }
+    });
+  });
+  afterAll(() => server.close());
+  const send = (path: string, bounds: { timeoutMs?: number; maxBytes?: number } = {}) =>
+    httpsSend(server.ca)({
+      url: server.url(path),
+      address: "127.0.0.1",
+      method: "GET",
+      headers: {},
+      body: undefined,
+      timeoutMs: 10_000,
+      maxBytes: 64,
+      ...bounds,
+    });
+
+  it("is answered whole at the bound, and refused a byte past it", async () => {
+    expect(text((await send("/")).bytes)).toBe("x".repeat(64));
+    await expect(send("/", { maxBytes: 63 })).rejects.toMatchObject({
+      code: "plugin.too_many",
+      message: "the answer is over 63 bytes",
+    });
+  });
+
+  it("follows no redirect", async () => {
+    const moved = await send("/moved");
+    expect([moved.status, moved.headers.location]).toEqual([302, "/elsewhere"]);
+  });
+
+  it("ends when its time is over, though the host sends a byte now and then", async () => {
+    await expect(send("/slow", { timeoutMs: 200, maxBytes: 1_000_000 })).rejects.toMatchObject({
+      code: "plugin.timeout",
+      message: "the host did not answer in time",
+    });
+  });
+});
 
 describe("the methods a plugin's request may use", () => {
   it("takes GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS, and refuses TRACE and any other before anything is sent", async () => {
