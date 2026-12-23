@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
-import {
-  ALICE,
-  agentAccount,
-  aTranscriptEvent,
-  HEARD,
-  idOf,
-} from "../testing/fixtures.js";
+import { ALICE, agentAccount, aTranscriptEvent, HEARD, idOf } from "../testing/fixtures.js";
 import {
   atWorkOf,
   clockOf,
