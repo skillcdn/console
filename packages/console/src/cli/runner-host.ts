@@ -26,7 +26,7 @@ import {
   uptime,
   userInfo,
 } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { type Awake, holdAwake } from "../runner/awake.js";
 import type { HomeFiles } from "../runner/browser-home.js";
@@ -225,6 +225,23 @@ async function takeName(from: string, to: string): Promise<void> {
   }
 }
 
+/** How old a file written beside another is before it is one that a crash left there. */
+const LEFT_BESIDE_MS = 60_000;
+
+/** Takes away what a write cut short, by a crash or a machine that went down, left beside a file (`replacePrivate`). */
+async function sweepBeside(full: string): Promise<void> {
+  const folder = dirname(full);
+  const name = `${basename(full)}.`;
+  for (const entry of await readdir(folder)) {
+    if (entry.startsWith(name) && /^[0-9a-f]{12}\.tmp$/.test(entry.slice(name.length))) {
+      const path = join(folder, entry);
+      if (Date.now() - (await lstat(path)).mtimeMs > LEFT_BESIDE_MS) {
+        await rm(path, { force: true });
+      }
+    }
+  }
+}
+
 /**
  * The runner's host on this machine, in `cwd`, with `env` as what a product's process begins
  * from, and where a keeper names itself (`CONSOLE_RUNNER_KEEPER`).
@@ -243,6 +260,8 @@ export function createRunnerHost(
     }
     return full;
   };
+  /** The files put in place by this process, beside which what a crash left was looked for: once each. */
+  const swept = new Set<string>();
   let user = "";
   try {
     user = userInfo().username;
@@ -362,6 +381,10 @@ export function createRunnerHost(
     async replacePrivate(path, text) {
       const full = under(path);
       await mkdir(dirname(full), { recursive: true });
+      if (!swept.has(full)) {
+        swept.add(full);
+        await sweepBeside(full).catch(() => undefined);
+      }
       // Beside the file, so that giving it the name moves nothing from one volume to another;
       // under a name of its own, so that two writes at once never share one.
       const beside = `${full}.${randomBytes(6).toString("hex")}.tmp`;

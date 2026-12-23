@@ -9,6 +9,7 @@ import {
   rm,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -167,6 +168,34 @@ describe("the runner's host", () => {
       expect(await readdir(join(desk, "work"))).toEqual([]);
       // What is gone already is no failure.
       await host.remove("work/note.md");
+    } finally {
+      await rm(desk, { recursive: true, force: true });
+    }
+  });
+
+  it("takes away what a write cut short by a crash left beside its file, and nothing else", async () => {
+    const desk = await mkdtemp(join(tmpdir(), "runner-host-"));
+    try {
+      const left = "runner-state.json.0123456789ab.tmp";
+      const others = [
+        // Of another file, of nobody's naming, and one that may be being written now.
+        "runner-kept-slack.json.0123456789ab.tmp",
+        "runner-state.json.mine.tmp",
+        "runner-state.json.ba9876543210.tmp",
+      ];
+      await mkdir(join(desk, "work"));
+      const before = new Date(Date.now() - 3_600_000);
+      for (const name of [left, ...others]) {
+        await writeFile(join(desk, "work", name), "{");
+        if (name !== others[2]) {
+          await utimes(join(desk, "work", name), before, before);
+        }
+      }
+      const host = createRunnerHost(desk, {});
+      await host.replacePrivate("work/runner-state.json", "{}\n");
+      expect((await readdir(join(desk, "work"))).sort()).toEqual(
+        [...others, "runner-state.json"].sort(),
+      );
     } finally {
       await rm(desk, { recursive: true, force: true });
     }
