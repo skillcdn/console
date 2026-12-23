@@ -127,6 +127,17 @@ export function DeskPage(props: DeskPageProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const couldNotLoad = words.couldNotLoad;
+  // A read that failed is made again as another view is come to, whichever of the closed work's
+  // the two are; what was read well stands under both.
+  const [seen, setSeen] = useState(view);
+  const [again, setAgain] = useState(0);
+  if (seen !== view) {
+    setSeen(view);
+    if (problem !== undefined) {
+      setProblem(undefined);
+      setAgain(again + 1);
+    }
+  }
 
   // What stands now is read each time the view is come to: the plate, then the open runs of
   // the projects where a task of the plate says one is.
@@ -155,11 +166,12 @@ export function DeskPage(props: DeskPageProps) {
     return () => controller.abort();
   }, [client, view, personId, couldNotLoad, pack]);
 
-  // The closed work is read each time a view that shows it is come to, or its words change:
-  // the first page of each project, for the figures everything, for the archive what the
-  // words find.
+  // The closed work is read as a view that shows it is come to from one that does not, after a
+  // read that failed, and as its words change: the first page of each project, for the figures
+  // everything, for the archive what the words find.
   const wanted = view === "archive" ? query : "";
   const reads = view === "figures" || view === "archive";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `again` is a trigger
   useEffect(() => {
     if (!reads || personId === undefined) {
       return;
@@ -184,7 +196,7 @@ export function DeskPage(props: DeskPageProps) {
         }
       });
     return () => controller.abort();
-  }, [client, reads, wanted, personId, projects, couldNotLoad, pack]);
+  }, [client, reads, wanted, again, personId, projects, couldNotLoad, pack]);
 
   if (personId === undefined) {
     return null;

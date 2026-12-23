@@ -168,13 +168,13 @@ describe("a desk's records that could not be read", () => {
     await page.goto(`${at}/pages/desk`);
     await page.waitForSelector(".sc-main a:text-is('Posts')");
     expect(await mainOf(page)).toContain("1 item");
-
-    // The file that names the collections: named, no collection said to be none, and the
     // On a phone the words under the page's name go on to a second line, not past the window.
     await page.setViewportSize({ width: 390, height: 844 });
     const lead = await page.locator(".sc-page-lead").boundingBox();
     expect((lead?.x ?? 0) + (lead?.width ?? 1000)).toBeLessThanOrEqual(390);
     await page.setViewportSize({ width: 1280, height: 900 });
+
+    // The file that names the collections: named, no collection said to be none, and the
     // collections read again at a press.
     let back = await failing(page, "**/records/index.json", "refused");
     await page.reload();
@@ -264,14 +264,14 @@ describe("a desk's work on the board that could not be read", () => {
     await unread(now);
     await unread(figures);
     await unread(archive);
-    // Each is read again as it is come to, and what was said of the read before it goes.
+    // Each is read again as it is come to, from whichever view, and what was said of the read
+    // before it goes.
     await plate();
     await read(now);
     await unread(figures);
-    await come("Records");
     await closed();
-    await read(figures);
     await read(archive);
+    await read(figures);
     await page.context().close();
   });
 });
