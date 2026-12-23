@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EXIT, runCli } from "./cli.js";
+import { EXIT } from "./cli.js";
 import { ME, PERSON, RULES, RULES_DOC, RULES_PAGE, TASK, WHEN } from "./testing/board.js";
-import { fakeConsole, harness, IN, ORIGIN, SIGNED_IN } from "./testing/cli.js";
+import { fakeConsole, IN, refusalOf, UNBOUND } from "./testing/cli.js";
 
 // A project's pages and its rules, on the command line.
 
@@ -16,29 +16,25 @@ describe("the console command", () => {
         own: "# Rules. Write what people read in {language}.",
       },
     };
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       [`GET ${IN}/rules`]: { body: ruled },
       "GET /api/v1/me": { body: { ...ME, language: "ko" } },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules"], h.io)).toBe(EXIT.ok);
+    const h = await cli("rules");
     expect(h.out()).toContain("Write what people read in Korean.");
     expect(h.out()).not.toContain("{language}");
-    const asJson = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules", "--json"], asJson.io)).toBe(EXIT.ok);
+    const asJson = await cli("rules --json");
     expect(JSON.parse(asJson.out()).workspace.body).toContain("in Korean.");
     // No language yet: the task's, as the people of the board wrote it.
-    const unchosen = harness({
-      fetch: fakeConsole({ [`GET ${IN}/rules`]: { body: ruled }, "GET /api/v1/me": { body: ME } })
-        .fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["rules"], unchosen.io)).toBe(EXIT.ok);
+    const unchosen = await fakeConsole({
+      [`GET ${IN}/rules`]: { body: ruled },
+      "GET /api/v1/me": { body: ME },
+    }).cli("rules");
     expect(unchosen.out()).toContain("in the language the task is written in.");
   });
 
   it("reads the rules that hold, writes what a project or the organization adds, and puts it away", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/rules`]: { body: RULES },
       "GET /api/v1/rules": { body: RULES.workspace },
       "GET /api/v1/me": { body: ME },
@@ -55,8 +51,7 @@ describe("the console command", () => {
       "POST /api/v1/rules/archive": { body: RULES.workspace },
       [`POST ${IN}/docs/rules/archive`]: { body: { ...RULES_DOC, archivedAt: WHEN } },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules"], h.io)).toBe(EXIT.ok);
+    const h = await cli("rules");
     expect(h.out()).toContain("The console's rules, which always hold:");
     expect(h.out()).toContain("Read these.");
     expect(h.out()).toContain("What this project adds (v2, by alice; ");
@@ -65,47 +60,32 @@ describe("the console command", () => {
     expect(h.out()).toMatch(
       /^Rules [0-9a-f]{8}: this project's additions first \(\d+ characters\), then the console's \(\d+ characters\), the earlier holding where they differ; the organization adds nothing\. Now that they are read, a take in this session leaves them out: console take <number> --rules [0-9a-f]{8}\n/,
     );
-    const ruled = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules", "--json"], ruled.io)).toBe(EXIT.ok);
+    const ruled = await cli("rules --json");
     expect(JSON.parse(ruled.out())).toMatchObject({
       ...RULES,
       mark: expect.stringMatching(/^[0-9a-f]{8}$/),
     });
     // Without a project named, the console's and what the organization adds, alone.
-    const alone = harness({ fetch, env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" } });
-    expect(await runCli(["rules"], alone.io)).toBe(EXIT.ok);
+    const alone = await cli("rules", { env: UNBOUND });
     expect(alone.out()).toContain("Read these.");
     expect(alone.out()).not.toContain("this project");
-    const written = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules", "write", "--body", "# Ours"], written.io)).toBe(EXIT.ok);
+    const written = await cli('rules write --body "# Ours"');
     expect(written.out()).toBe("Wrote what this project adds to the rules, version 3.\n");
     expect(calls.at(-1)?.body).toEqual({ title: "Rules", body: "# Ours" });
-    const workspace = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["rules", "write", "--workspace", "--body", "# Ours", "--base", "2"],
-        workspace.io,
-      ),
-    ).toBe(EXIT.ok);
+    const workspace = await cli('rules write --workspace --body "# Ours" --base 2');
     expect(workspace.out()).toBe("Wrote what this organization adds to the rules, version 1.\n");
     expect(calls.at(-1)?.body).toEqual({ body: "# Ours", baseVersion: 2 });
-    const away = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules", "write", "none", "--workspace"], away.io)).toBe(EXIT.ok);
+    const away = await cli("rules write none --workspace");
     expect(away.out()).toBe(
       "What this organization adds to the rules is put away: the console's stand alone.\n",
     );
-    const projectAway = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules", "write", "none"], projectAway.io)).toBe(EXIT.ok);
+    const projectAway = await cli("rules write none");
     expect(projectAway.out()).toBe(
       "What this project adds to the rules is put away: it adds nothing now.\n",
     );
-    const nothing = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules", "write"], nothing.io)).toBe(EXIT.usage);
+    const nothing = await cli("rules write", { exit: EXIT.usage });
     expect(nothing.err()).toContain("none to put what was added away");
-    const odd = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules", "write", "--body", "x", "--base", "zero"], odd.io)).toBe(
-      EXIT.usage,
-    );
+    await cli("rules write --body x --base zero", { exit: EXIT.usage });
   });
 
   it("lists, reads, writes, attaches to, archives and restores the project's pages", async () => {
@@ -139,17 +119,18 @@ describe("the console command", () => {
         },
       ],
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/docs`]: { body: { folder: "", folders: ["guides"], items: [] } },
       [`GET ${IN}/docs?folder=guides`]: { body: { folder: "guides", folders: [], items: [page] } },
       [`GET ${IN}/docs?q=welcome&archived=true`]: {
         body: { folder: "", folders: [], items: [page] },
       },
       [`GET ${IN}/docs/guides%2Fonboarding`]: { body: page },
-      [`GET ${IN}/docs/guides%2Fnew-page`]: {
-        status: 404,
-        body: { error: { code: "document.not_found", message: "The page was not found." } },
-      },
+      [`GET ${IN}/docs/guides%2Fnew-page`]: refusalOf(
+        404,
+        "document.not_found",
+        "The page was not found.",
+      ),
       [`GET ${IN}/docs/guides%2Fonboarding/versions`]: {
         body: {
           items: [
@@ -182,71 +163,46 @@ describe("the console command", () => {
       [`POST ${IN}/docs/guides%2Fonboarding/archive`]: { body: { ...page, archivedAt: WHEN } },
       [`POST ${IN}/docs/guides%2Fonboarding/restore`]: { body: page },
     });
-    const h = harness({
-      fetch,
-      env: SIGNED_IN,
-      readBytes: async () => new TextEncoder().encode("# The report"),
-    });
-    expect(await runCli(["docs"], h.io)).toBe(EXIT.ok);
+    let h = await cli("docs");
     expect(h.out()).toBe("guides/\n");
-    expect(await runCli(["docs", "guides"], h.io)).toBe(EXIT.ok);
+    h = await cli("docs guides");
     expect(h.out()).toContain("guides/onboarding  Onboarding  (v1, by Claude Code for alice;");
     // A folder as the listing prints it, with its slash, is the same folder.
-    expect(await runCli(["docs", "guides/"], h.io)).toBe(EXIT.ok);
+    h = await cli("docs guides/");
     expect(h.out()).toContain("guides/onboarding  Onboarding  (v1, by Claude Code for alice;");
-    expect(await runCli(["docs", "--search", "welcome", "--archived"], h.io)).toBe(EXIT.ok);
+    await cli("docs --search welcome --archived");
     // A search is of every page, and every bare word is of it (ADR-0179): a second word typed
     // without quotes was read as a folder, which a search does not look at, and was dropped.
-    const searching = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["docs", "--search", "welcome", "guide"], searching.io)).toBe(EXIT.ok);
+    await cli("docs --search welcome guide");
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=welcome+guide`);
-    expect(await runCli(["docs", "guide", "--search", "welcome"], searching.io)).toBe(EXIT.ok);
+    await cli("docs guide --search welcome");
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=guide+welcome`);
     // A search that finds nothing says what it looked for: a folder typed before the words is
     // a word of them, and the answer shows it.
-    const nothing = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["docs", "guides", "--search", "card"], nothing.io)).toBe(EXIT.ok);
+    const nothing = await cli("docs guides --search card");
     expect(nothing.out()).toBe(
       'No pages: none holds every word of "guides card". A search is of every page of the project, whatever its folder, and fewer words find more.\n',
     );
-    const one = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["docs", "--search", "card"], one.io)).toBe(EXIT.ok);
+    const one = await cli("docs --search card");
     expect(one.out()).toBe('No pages: none holds "card".\n');
-    const blank = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["docs", "--search", " "], blank.io)).toBe(EXIT.usage);
+    const blank = await cli('docs --search " "', { exit: EXIT.usage });
     expect(blank.err()).toContain('Say what to search for: console docs --search "<words>"');
-    const two = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["docs", "guides", "notes"], two.io)).toBe(EXIT.usage);
+    const two = await cli("docs guides notes", { exit: EXIT.usage });
     expect(two.err()).toContain('console docs --search "<words>"');
-    expect(await runCli(["doc", "guides/onboarding"], h.io)).toBe(EXIT.ok);
+    h = await cli("doc guides/onboarding");
     expect(h.out()).toContain(
       "guides/onboarding: Onboarding\nversion 1, by Claude Code for alice at",
     );
     expect(h.out()).toContain("# Welcome");
     expect(h.out()).toContain("refers to:\n  plan  (no page there yet)");
     expect(h.out()).toContain("referred to by:\n  task #7  Fix the parser");
-    expect(await runCli(["doc", "guides/onboarding", "--versions"], h.io)).toBe(EXIT.ok);
+    h = await cli("doc guides/onboarding --versions");
     expect(h.out()).toContain("v1  Onboarding  (by Claude Code for alice;");
-    expect(await runCli(["doc", "guides/onboarding", "--version", "1"], h.io)).toBe(EXIT.ok);
+    h = await cli("doc guides/onboarding --version 1");
     expect(h.out()).toContain("# Old");
-    expect(await runCli(["doc", "guides/onboarding", "--version", "x"], h.io)).toBe(EXIT.usage);
+    await cli("doc guides/onboarding --version x", { exit: EXIT.usage });
 
-    expect(
-      await runCli(
-        [
-          "doc",
-          "write",
-          "guides/onboarding",
-          "--title",
-          "Onboarding",
-          "--body",
-          "# Welcome",
-          "--base",
-          "1",
-        ],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    h = await cli('doc write guides/onboarding --title Onboarding --body "# Welcome" --base 1');
     expect(h.out()).toContain("Wrote guides/onboarding (Onboarding), version 1; refers to plan");
     expect(calls.find((call) => call.key === `PUT ${IN}/docs/guides%2Fonboarding`)?.body).toEqual({
       title: "Onboarding",
@@ -254,27 +210,20 @@ describe("the console command", () => {
       baseVersion: 1,
     });
     // Without a title, the page keeps its own; a page that is not there yet needs one.
-    expect(await runCli(["doc", "write", "guides/onboarding", "--body", "# Again"], h.io)).toBe(
-      EXIT.ok,
-    );
-    expect(await runCli(["doc", "write", "guides/new-page", "--body", "# New"], h.io)).toBe(
-      EXIT.usage,
-    );
+    await cli('doc write guides/onboarding --body "# Again"');
+    h = await cli('doc write guides/new-page --body "# New"', { exit: EXIT.usage });
     expect(h.err()).toContain("Say its title");
-    expect(await runCli(["doc", "write", "guides/onboarding"], h.io)).toBe(EXIT.usage);
+    await cli("doc write guides/onboarding", { exit: EXIT.usage });
 
-    expect(
-      await runCli(
-        ["doc", "attach", "guides/onboarding", "./report.md", "--label", "the report"],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    h = await cli('doc attach guides/onboarding ./report.md --label "the report"', {
+      readBytes: async () => new TextEncoder().encode("# The report"),
+    });
     expect(h.out()).toContain(
       "Attached report.md (12 bytes) to guides/onboarding: 1 file on the page.",
     );
-    expect(await runCli(["doc", "archive", "guides/onboarding"], h.io)).toBe(EXIT.ok);
+    h = await cli("doc archive guides/onboarding");
     expect(h.out()).toContain("Archived guides/onboarding (Onboarding)");
-    expect(await runCli(["doc", "restore", "guides/onboarding"], h.io)).toBe(EXIT.ok);
+    h = await cli("doc restore guides/onboarding");
     expect(h.out()).toContain("Restored guides/onboarding (Onboarding).");
   });
 
@@ -296,15 +245,14 @@ describe("the console command", () => {
       backlinks: [],
       files: [],
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/docs/write`]: { body: page },
       [`PUT ${IN}/docs/write`]: { status: 201, body: page },
       [`POST ${IN}/docs/write/archive`]: { body: { ...page, archivedAt: WHEN } },
       [`POST ${IN}/docs/write/restore`]: { body: page },
     });
     const ran = async (...args: string[]): Promise<string> => {
-      const h = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.ok);
+      const h = await cli(args);
       return h.out();
     };
     // A form's word where a command stands is no command, whatever follows it: nothing is
@@ -314,8 +262,7 @@ describe("the console command", () => {
       ["archive", "write"],
       ["restore", "write"],
     ]) {
-      const h = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.usage);
+      const h = await cli(args, { exit: EXIT.usage });
       expect(h.out()).toBe("");
       expect(h.err()).toMatch(
         new RegExp(`^Not a command: ${args[0]}\\. It is a form: doc ${args[0]}[,.]`),
@@ -348,8 +295,7 @@ describe("the console command", () => {
       `POST ${IN}/docs/write/archive`,
     ]);
     // A form whose path was forgotten says so in its own words, and asks the console nothing.
-    const forgotten = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["doc", "write", "--body", "Plainly."], forgotten.io)).toBe(EXIT.usage);
+    const forgotten = await cli("doc write --body Plainly.", { exit: EXIT.usage });
     expect(forgotten.err()).toBe(
       'Say which page: console doc write <path> --title "<title>" --body <markdown>|--file <path>\nIts forms and flags: console help doc write\n',
     );

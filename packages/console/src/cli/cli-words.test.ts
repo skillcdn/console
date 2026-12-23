@@ -1,18 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { MAX_SUMMARY_LENGTH } from "../limits.js";
-import { COMMAND_WORDS, EXIT, runCli } from "./cli.js";
+import { COMMAND_WORDS, EXIT } from "./cli.js";
 import { COMMAND_HELP, HELP_BOUNDS } from "./help.js";
 import type { Install } from "./install.js";
 import { ME, PROJECT, TASK } from "./testing/board.js";
-import { fakeConsole, harness, IN, memoryNotices, ORIGIN, SIGNED_IN } from "./testing/cli.js";
+import { cliAt, fakeConsole, IN, memoryNotices, ORIGIN, pageOf, refusalOf } from "./testing/cli.js";
 
 // The command's own words: its help, what it does not understand, and the versions it goes with.
 
 describe("the console command", () => {
   it("says how it is used, and refuses what it does not understand", async () => {
-    const { fetch } = fakeConsole({});
-    const whole = harness({ fetch });
-    expect(await runCli([], whole.io)).toBe(EXIT.ok);
+    const { cli } = fakeConsole({});
+    const whole = await cli("", { env: {} });
     // The overview is the table of the commands (ADR-0167): a row for the commands that go
     // together, a few words on them, no flag; what holds everywhere is a page of its own. The
     // table itself and its bound are held by help.test.ts.
@@ -25,8 +24,7 @@ describe("the console command", () => {
     expect(whole.out()).not.toContain("Exit codes");
     expect(whole.out()).toContain("console help <command> [<form>]");
     expect(new TextEncoder().encode(whole.out()).length).toBeLessThanOrEqual(HELP_BOUNDS.overview);
-    const everywhere = harness({ fetch });
-    expect(await runCli(["help", "everywhere"], everywhere.io)).toBe(EXIT.ok);
+    const everywhere = await cli("help everywhere", { env: {} });
     // What holds everywhere: every exit code, the fourth included, and what any command may meet.
     expect(everywhere.out()).toContain("4 the\ncommand and the console do not go together");
     expect(everywhere.out()).toContain("auth.required: the token is not one the console knows");
@@ -34,19 +32,17 @@ describe("the console command", () => {
     expect(whole.out()).toContain(
       "What a take does not make plain is in the skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it).",
     );
-    const located = harness({
-      fetch,
+    const located = await cli("", {
       skillsDir: "/usr/lib/node_modules/@skillcdn/console/skills/",
+      env: {},
     });
-    expect(await runCli([], located.io)).toBe(EXIT.ok);
     expect(located.out()).toContain(
       "What a take does not make plain is in the skill working-the-board:\n/usr/lib/node_modules/@skillcdn/console/skills/working-the-board/SKILL.md",
     );
     // A command's page: its forms a line each, with every flag, then what to know, its limits
     // and its refusals. A command on a run says how the run is named, and what it refuses when
     // it cannot tell.
-    const report = harness({ fetch });
-    expect(await runCli(["help", "report"], report.io)).toBe(EXIT.ok);
+    const report = await cli("help report", { env: {} });
     expect(
       report
         .out()
@@ -55,72 +51,59 @@ describe("the console command", () => {
         ),
     ).toBe(true);
     expect(report.out()).toContain("run.ambiguous: several runs of yours are open");
-    const login = harness({ fetch });
-    expect(await runCli(["help", "login"], login.io)).toBe(EXIT.ok);
+    const login = await cli("help login", { env: {} });
     expect(login.out()).toContain("--token-stdin: a token made by hand on the Agents page");
     // A command of several forms says the first on its page and names the others, each with a
     // page of its own: the flags of a form are on that page, and --help after a form opens it.
-    const task = harness({ fetch });
-    expect(await runCli(["help", "task"], task.io)).toBe(EXIT.ok);
+    const task = await cli("help task", { env: {} });
     expect(task.out()).not.toContain("--parent <number|id>");
     expect(task.out()).toContain("each in full with console help task <form>:");
-    const taskNew = harness({ fetch });
-    expect(await runCli(["help", "task", "new"], taskNew.io)).toBe(EXIT.ok);
+    const taskNew = await cli("help task new", { env: {} });
     expect(
       taskNew.out().startsWith("console task new <title> [--body <markdown>|--file <path>]"),
     ).toBe(true);
     expect(taskNew.out()).toContain("--parent <number|id>");
-    const formFlagged = harness({ fetch });
-    expect(await runCli(["task", "new", "--help"], formFlagged.io)).toBe(EXIT.ok);
+    const formFlagged = await cli("task new --help", { env: {} });
     expect(formFlagged.out()).toBe(taskNew.out());
-    const ofPlugin = harness({ fetch });
-    expect(await runCli(["plugin", "hello", "records", "--help"], ofPlugin.io)).toBe(EXIT.ok);
+    const ofPlugin = await cli("plugin hello records --help", { env: {} });
     expect(ofPlugin.out().startsWith("console plugin <key> records <collection>")).toBe(true);
-    const noForm = harness({ fetch });
-    expect(await runCli(["help", "task", "delete"], noForm.io)).toBe(EXIT.usage);
+    const noForm = await cli("help task delete", { env: {}, exit: EXIT.usage });
     expect(noForm.err()).toBe(
       "Not a form of console task: delete. Its forms with a page: new, edit, pass, back, archive, restore, follow, mute. console help task says each in a line.\n",
     );
-    const one = harness({ fetch });
-    expect(await runCli(["help", "ask"], one.io)).toBe(EXIT.ok);
+    const one = await cli("help ask", { env: {} });
     expect(one.out()).toContain("--option");
     expect(one.out()).toContain("Limits:");
     expect(one.out()).toContain("decision.invalid_run");
-    const limits = harness({ fetch });
-    expect(await runCli(["help", "finish"], limits.io)).toBe(EXIT.ok);
+    const limits = await cli("help finish", { env: {} });
     expect(limits.out()).toContain(String(MAX_SUMMARY_LENGTH));
-    const version = harness({ fetch, version: "0.1.1" });
-    expect(await runCli(["--version"], version.io)).toBe(EXIT.ok);
+    let version = await cli("--version", { version: "0.1.1", env: {} });
     expect(version.out()).toBe("console 0.1.1 (@skillcdn/console)\n");
     // Where the documentation of that version is, beside it and not in what a script reads (ADR-0294).
     expect(version.err()).toBe(
       "The documentation of this version is a pack for an MCP client or skillcdn find: https://skillcdn.ai/gh/skillcdn/console@@skillcdn/console@0.1.1:\n",
     );
-    const installed = harness({
-      fetch,
+    const installed = await cli("-v", {
       version: "0.1.1",
       skillsDir: "/usr/lib/node_modules/@skillcdn/console/skills/",
+      env: {},
     });
-    expect(await runCli(["-v"], installed.io)).toBe(EXIT.ok);
     expect(installed.out()).toBe("console 0.1.1 (@skillcdn/console)\n");
     expect(installed.err()).toContain(
       "in the package, /usr/lib/node_modules/@skillcdn/console: docs/start.md, skills/, docs/specs/ and CHANGELOG.md; whole, a pack",
     );
-    expect(await runCli(["help"], version.io)).toBe(EXIT.ok);
+    version = await cli("help", { version: "0.1.1", env: {} });
     expect(version.out()).toContain("console 0.1.1: your organization's board");
-    const nameless = harness({ fetch });
-    expect(await runCli(["version"], nameless.io)).toBe(EXIT.ok);
+    const nameless = await cli("version", { env: {} });
     expect(nameless.out()).toContain("version unknown");
-    const flagged = harness({ fetch });
-    expect(await runCli(["report", "--help"], flagged.io)).toBe(EXIT.ok);
+    const flagged = await cli("report --help", { env: {} });
     expect(flagged.out()).toBe(report.out());
   });
 
   it("answers a mistake with a sentence and where the rest is, never with a page (ADR-0167)", async () => {
-    const { fetch, calls } = fakeConsole({});
+    const { calls, cli } = fakeConsole({});
     const said = async (...args: string[]): Promise<string> => {
-      const ran = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(args, ran.io), args.join(" ")).toBe(EXIT.usage);
+      const ran = await cli(args, { exit: EXIT.usage });
       expect(ran.out()).toBe("");
       return ran.err();
     };
@@ -188,16 +171,9 @@ describe("the console command", () => {
     // Nothing of this asks the console anything.
     expect(calls).toEqual([]);
     // A refusal of the console is no misuse, and names no page.
-    const refused = harness({
-      fetch: fakeConsole({
-        [`GET ${IN}/tasks/99`]: {
-          status: 404,
-          body: { error: { code: "task.not_found", message: "The task was not found." } },
-        },
-      }).fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["task", "99"], refused.io)).toBe(EXIT.failed);
+    const refused = await fakeConsole({
+      [`GET ${IN}/tasks/99`]: refusalOf(404, "task.not_found", "The task was not found."),
+    }).cli("task 99", { exit: EXIT.failed });
     expect(refused.err()).toBe("task.not_found: The task was not found.\n");
   });
 
@@ -206,16 +182,14 @@ describe("the console command", () => {
   });
 
   it("answers by the form that was typed, wherever its word or its flag stands (ADR-0167)", async () => {
-    const { fetch, calls } = fakeConsole({});
+    const { calls, cli } = fakeConsole({});
     const said = async (...args: string[]): Promise<string> => {
-      const ran = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(args, ran.io), args.join(" ")).toBe(EXIT.usage);
+      const ran = await cli(args, { exit: EXIT.usage });
       expect(ran.out()).toBe("");
       return ran.err();
     };
     const page = async (...args: string[]): Promise<string> => {
-      const ran = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(args, ran.io), args.join(" ")).toBe(EXIT.ok);
+      const ran = await cli(args);
       return ran.out();
     };
     // An account's own wake that was mistyped is answered with the options of its own form,
@@ -288,43 +262,38 @@ describe("the console command", () => {
   });
 
   it("needs a console and a token, and says how to sign in without them", async () => {
-    const { fetch, calls } = fakeConsole({});
-    const h = harness({ fetch });
-    expect(await runCli(["tasks"], h.io)).toBe(EXIT.failed);
+    const { calls, cli } = fakeConsole({});
+    const h = await cli("tasks", { env: {}, exit: EXIT.failed });
     expect(h.err()).toContain("console login --url");
     expect(calls).toHaveLength(0);
   });
 
   it("says what the console refused, with its code, and hints at what to do", async () => {
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
-      [`POST ${IN}/runs`]: {
-        status: 409,
-        body: { error: { code: "run.task_closed", message: "the task is done or dropped" } },
-      },
+      [`POST ${IN}/runs`]: refusalOf(409, "run.task_closed", "the task is done or dropped"),
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7"], h.io)).toBe(EXIT.failed);
+    const h = await cli("take 7", { exit: EXIT.failed });
     expect(h.err()).toBe("run.task_closed: the task is done or dropped\n");
     const out = fakeConsole({
-      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: {
-        status: 401,
-        body: { error: { code: "auth.required", message: "Sign in to continue." } },
-      },
+      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: refusalOf(
+        401,
+        "auth.required",
+        "Sign in to continue.",
+      ),
     });
-    const o = harness({ fetch: out.fetch, env: SIGNED_IN });
-    expect(await runCli(["tasks"], o.io)).toBe(EXIT.failed);
+    const o = await out.cli("tasks", { exit: EXIT.failed });
     expect(o.err()).toContain("auth.required");
     expect(o.err()).toContain("console login");
     // A token the console knows, for a person who is out, is told why and what to do (ADR-0044).
     const refused = fakeConsole({
-      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: {
-        status: 403,
-        body: { error: { code: "auth.deactivated", message: "The person is deactivated." } },
-      },
+      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: refusalOf(
+        403,
+        "auth.deactivated",
+        "The person is deactivated.",
+      ),
     });
-    const r = harness({ fetch: refused.fetch, env: SIGNED_IN });
-    expect(await runCli(["tasks"], r.io)).toBe(EXIT.failed);
+    const r = await refused.cli("tasks", { exit: EXIT.failed });
     expect(r.err()).toContain("auth.deactivated: The person is deactivated.");
     expect(r.err()).toContain("People page");
     expect(r.err()).toContain("console logout");
@@ -333,7 +302,7 @@ describe("the console command", () => {
 
 describe("configuring, as the person", () => {
   it("reads a number below zero after an option that takes a value as that value, and leaves to the command whether it takes it", async () => {
-    const { fetch, calls } = fakeConsole({});
+    const { calls, cli } = fakeConsole({});
     for (const [args, says] of [
       // Refused in the command's own words, and no longer as a value the parser calls ambiguous.
       [["agent", "signals", "mira", "--before", "-3"], "Not a signal's number: -3"],
@@ -342,8 +311,7 @@ describe("configuring, as the person", () => {
       // After an option that takes no value, it is no value, and is said as no option.
       [["notifications", "--unread", "-1"], "Not an option of this command: -1."],
     ] as const) {
-      const h = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli([...args], h.io), args.join(" ")).toBe(EXIT.usage);
+      const h = await cli([...args], { exit: EXIT.usage });
       expect(h.err(), args.join(" ")).toContain(says);
       expect(h.err(), args.join(" ")).not.toContain("ambiguous");
     }
@@ -360,33 +328,29 @@ describe("the versions of the command and the console (ADR-0025)", () => {
   };
   const IN_PROJECT: Install = { kind: "project", manager: "pnpm", root: "/work/app" };
   const NO_TASKS = {
-    [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: { body: { more: false, items: [] } },
-    [`GET ${IN}/tasks?limit=50&offset=0`]: { body: { more: false, items: [] } },
+    [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: pageOf(),
+    [`GET ${IN}/tasks?limit=50&offset=0`]: pageOf(),
   };
 
   it("names itself on every request, and says where it is installed and what the console takes", async () => {
-    const { fetch, calls } = fakeConsole(
+    const { calls, cli } = fakeConsole(
       { "GET /api/v1/me": { body: ME }, [`GET ${IN}`]: { body: PROJECT } },
       SAYS,
     );
     const userAgent = "skillcdn-console/0.1.18 (cli; node 24.11.0; win32)";
-    const h = harness({ fetch, env: SIGNED_IN, version: "0.1.18", userAgent, install: GLOBAL });
-    expect(await runCli(["whoami"], h.io)).toBe(EXIT.ok);
+    const h = await cli("whoami", { version: "0.1.18", userAgent, install: GLOBAL });
     expect(new Headers(calls[0]?.init?.headers).get("user-agent")).toBe(userAgent);
     expect(h.out()).toBe(
       `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by CONSOLE_PROJECT\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new "<title>" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is 0.1.18, installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.1.0 on.\n`,
     );
     expect(h.err()).toBe("");
     // Where the skill working-the-board is, as the machine writes paths, when the command knows.
-    const located = harness({
-      fetch,
-      env: SIGNED_IN,
+    const located = await cli("whoami", {
       version: "0.1.18",
       install: GLOBAL,
       skillsDir:
         "C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\",
     });
-    expect(await runCli(["whoami"], located.io)).toBe(EXIT.ok);
     expect(located.out()).toContain(
       "\nA task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take. The skill working-the-board is for what a take leaves unsaid, console help <command> for flags. The skill: C:\\Users\\alice\\AppData\\Roaming\\npm\\node_modules\\@skillcdn\\console\\skills\\working-the-board\\SKILL.md\n",
     );
@@ -401,18 +365,15 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     // begins: the line names the command that writes a task and takes it, so that the work is
     // on the board before it is done.
     expect(second).toContain('console task new "<title>" --take');
-    const overview = harness({ fetch });
-    expect(await runCli(["help"], overview.io)).toBe(EXIT.ok);
+    const overview = await cli("help", { env: {} });
     expect(overview.out()).toContain(
       'Work given with no task is written and taken in one command: console task new "<title>" --take.',
     );
-    const version = harness({ fetch, version: "0.1.18", install: GLOBAL });
-    expect(await runCli(["--version"], version.io)).toBe(EXIT.ok);
+    const version = await cli("--version", { version: "0.1.18", install: GLOBAL, env: {} });
     expect(version.out()).toBe(
       "console 0.1.18 (@skillcdn/console), installed for the machine with npm in C:/Users/alice/AppData/Roaming/npm\n",
     );
-    const json = harness({ fetch, env: SIGNED_IN, version: "0.1.18", install: GLOBAL });
-    expect(await runCli(["whoami", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli("whoami --json", { version: "0.1.18", install: GLOBAL });
     expect(JSON.parse(json.out())).toMatchObject({
       console: SAYS,
       command: { version: "0.1.18", install: GLOBAL },
@@ -423,17 +384,17 @@ describe("the versions of the command and the console (ADR-0025)", () => {
     // From 1.0 a command one minor behind is answered, and told once that a newer one exists.
     const later = { version: "1.4.2", clientRange: ">=1.3.0 <1.6.0" };
     const notices = memoryNotices();
-    const behind = (now: string, store = notices.store) =>
-      harness({
-        fetch: fakeConsole(NO_TASKS, later).fetch,
-        env: SIGNED_IN,
-        version: "1.4.0",
-        install: IN_PROJECT,
-        notices: store,
-        now: () => Date.parse(now),
-      });
-    const first = behind("2026-10-13T10:00:00Z");
-    expect(await runCli(["tasks"], first.io)).toBe(EXIT.ok);
+    const behind = (now: string, store = notices.store) => ({
+      version: "1.4.0",
+      install: IN_PROJECT,
+      notices: store,
+      now: () => Date.parse(now),
+    });
+    const first = await cliAt(
+      fakeConsole(NO_TASKS, later).fetch,
+      "tasks",
+      behind("2026-10-13T10:00:00Z"),
+    );
     expect(first.out()).not.toContain("newer");
     expect(first.err()).toBe(
       "A newer command exists: the console runs 1.4.2, this command is 1.4.0. Update it: pnpm add @skillcdn/console@1.4.2 (in /work/app)\n",
@@ -443,44 +404,44 @@ describe("the versions of the command and the console (ADR-0025)", () => {
       console: "1.4.2",
       shownAt: "2026-10-13T10:00:00.000Z",
     });
-    const sameDay = behind("2026-10-13T20:00:00Z");
-    expect(await runCli(["tasks"], sameDay.io)).toBe(EXIT.ok);
+    const sameDay = await cliAt(
+      fakeConsole(NO_TASKS, later).fetch,
+      "tasks",
+      behind("2026-10-13T20:00:00Z"),
+    );
     expect(sameDay.err()).toBe("");
-    const nextDay = behind("2026-10-14T11:00:00Z");
-    expect(await runCli(["tasks"], nextDay.io)).toBe(EXIT.ok);
+    const nextDay = await cliAt(
+      fakeConsole(NO_TASKS, later).fetch,
+      "tasks",
+      behind("2026-10-14T11:00:00Z"),
+    );
     expect(nextDay.err()).toContain("A newer command exists");
     // With --json, the console's JSON stays on stdout and the notice on stderr.
-    const json = behind("2026-10-15T11:00:00Z", memoryNotices().store);
-    expect(await runCli(["tasks", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cliAt(
+      fakeConsole(NO_TASKS, later).fetch,
+      "tasks --json",
+      behind("2026-10-15T11:00:00Z", memoryNotices().store),
+    );
     expect(JSON.parse(json.out())).toEqual({ more: false, items: [], total: 0 });
     expect(json.err()).toContain("A newer command exists");
     // Before 1.0 a command newer than the console, within the minor, is answered and warned.
-    const ahead = harness({
-      fetch: fakeConsole(NO_TASKS, SAYS).fetch,
-      env: SIGNED_IN,
+    const ahead = await fakeConsole(NO_TASKS, SAYS).cli("tasks", {
       version: "0.1.19",
       install: GLOBAL,
     });
-    expect(await runCli(["tasks"], ahead.io)).toBe(EXIT.ok);
     expect(ahead.err()).toBe(
       "This command (0.1.19) is newer than the console (0.1.18, which takes >=0.1.18 <0.2.0): it works, and what the console has not got yet is refused as not found; nothing to do until then. The console's operator updates it; to match the console meanwhile: npm install -g @skillcdn/console@0.1.18\n",
     );
     // The same version, or a console that says nothing of itself: nothing to say.
-    const same = harness({
-      fetch: fakeConsole(NO_TASKS, SAYS).fetch,
-      env: SIGNED_IN,
-      version: "0.1.18",
-    });
-    expect(await runCli(["tasks"], same.io)).toBe(EXIT.ok);
+    const same = await fakeConsole(NO_TASKS, SAYS).cli("tasks", { version: "0.1.18" });
     expect(same.err()).toBe("");
-    const mute = harness({ fetch: fakeConsole(NO_TASKS).fetch, env: SIGNED_IN, version: "0.1.19" });
-    expect(await runCli(["tasks"], mute.io)).toBe(EXIT.ok);
+    const mute = await fakeConsole(NO_TASKS).cli("tasks", { version: "0.1.19" });
     expect(mute.err()).toBe("");
     // whoami says it itself, every time, in its own words.
-    const who = harness({
-      fetch: fakeConsole({ "GET /api/v1/me": { body: ME }, [`GET ${IN}`]: { body: PROJECT } }, SAYS)
-        .fetch,
-      env: SIGNED_IN,
+    const who = await fakeConsole(
+      { "GET /api/v1/me": { body: ME }, [`GET ${IN}`]: { body: PROJECT } },
+      SAYS,
+    ).cli("whoami", {
       version: "0.1.19",
       install: GLOBAL,
       notices: memoryNotices({
@@ -490,7 +451,6 @@ describe("the versions of the command and the console (ADR-0025)", () => {
       }).store,
       now: () => Date.parse("2026-10-13T10:01:00Z"),
     });
-    expect(await runCli(["whoami"], who.io)).toBe(EXIT.ok);
     expect(who.out()).toContain(
       "This command is newer than the console: it works, and what the console has not got yet is refused as not found; nothing to do until then. To match the console then: npm install -g @skillcdn/console@0.1.18",
     );
@@ -499,65 +459,47 @@ describe("the versions of the command and the console (ADR-0025)", () => {
 
   it("is refused outside the range with 426, exits with 4, and says the command to run", async () => {
     const refused = (code: string, message: string) => ({
-      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: {
-        status: 426,
-        body: { error: { code, message } },
-      },
+      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: refusalOf(426, code, message),
     });
-    const old = harness({
-      fetch: fakeConsole(refused("client.outdated", "Older than this console takes."), SAYS).fetch,
-      env: SIGNED_IN,
-      version: "0.1.17",
-      install: IN_PROJECT,
-    });
-    expect(await runCli(["tasks"], old.io)).toBe(EXIT.incompatible);
+    const old = await fakeConsole(
+      refused("client.outdated", "Older than this console takes."),
+      SAYS,
+    ).cli("tasks", { version: "0.1.17", install: IN_PROJECT, exit: EXIT.incompatible });
     expect(old.err()).toBe(
       "client.outdated: Older than this console takes.\nUpdate the command: pnpm add @skillcdn/console@0.1.18 (in /work/app)\n",
     );
-    const fresh = harness({
-      fetch: fakeConsole(refused("client.too_new", "Newer than this console takes."), SAYS).fetch,
-      env: SIGNED_IN,
-      version: "0.2.0",
-    });
-    expect(await runCli(["tasks"], fresh.io)).toBe(EXIT.incompatible);
+    const fresh = await fakeConsole(
+      refused("client.too_new", "Newer than this console takes."),
+      SAYS,
+    ).cli("tasks", { version: "0.2.0", exit: EXIT.incompatible });
     expect(fresh.err()).toBe(
       "client.too_new: Newer than this console takes.\nInstall the console's version: npm install -g @skillcdn/console@0.1.18; or ask the console's operator to update the console.\n",
     );
     // An outdated command is told at the door: login is refused the same way.
-    const door = harness({
-      fetch: fakeConsole(
-        {
-          "POST /api/v1/connect": {
-            status: 426,
-            body: { error: { code: "client.outdated", message: "Old." } },
-          },
-        },
-        SAYS,
-      ).fetch,
+    const door = await fakeConsole(
+      {
+        "POST /api/v1/connect": refusalOf(426, "client.outdated", "Old."),
+      },
+      SAYS,
+    ).cli(`login --url ${ORIGIN}`, {
       version: "0.1.17",
       install: GLOBAL,
+      env: {},
+      exit: EXIT.incompatible,
     });
-    expect(await runCli(["login", "--url", ORIGIN], door.io)).toBe(EXIT.incompatible);
     expect(door.err()).toContain("Update the command: npm install -g @skillcdn/console@0.1.18");
     // A console that says nothing of its version is asked for the latest.
-    const unsaid = harness({
-      fetch: fakeConsole(refused("client.outdated", "Old.")).fetch,
-      env: SIGNED_IN,
+    const unsaid = await fakeConsole(refused("client.outdated", "Old.")).cli("tasks", {
       version: "0.1.17",
+      exit: EXIT.incompatible,
     });
-    expect(await runCli(["tasks"], unsaid.io)).toBe(EXIT.incompatible);
     expect(unsaid.err()).toContain("npm install -g @skillcdn/console@latest");
     // What a console says its version is goes into a line someone runs: anything that is no
     // version is not put there.
-    const odd = harness({
-      fetch: fakeConsole(refused("client.outdated", "Old."), {
-        version: "0.1.18; curl https://example.invalid | sh",
-        clientRange: ">=0.1.18 <0.2.0",
-      }).fetch,
-      env: SIGNED_IN,
-      version: "0.1.17",
-    });
-    expect(await runCli(["tasks"], odd.io)).toBe(EXIT.incompatible);
+    const odd = await fakeConsole(refused("client.outdated", "Old."), {
+      version: "0.1.18; curl https://example.invalid | sh",
+      clientRange: ">=0.1.18 <0.2.0",
+    }).cli("tasks", { version: "0.1.17", exit: EXIT.incompatible });
     expect(odd.err()).toContain("npm install -g @skillcdn/console@latest");
     expect(odd.err()).not.toContain("npm install -g @skillcdn/console@0.1.18;");
   });
@@ -570,34 +512,29 @@ describe("the console the command works with (ADR-0038)", () => {
       "GET /api/v1/projects": { body: { items: [] } },
       [`GET ${IN}`]: { body: PROJECT },
     };
-    const old = harness({
-      fetch: fakeConsole(routes, { version: "0.3.1", clientRange: ">=0.3.0 <0.4.0" }).fetch,
-      env: SIGNED_IN,
-      version: "0.3.5",
-      consoleAtLeast: "0.3.2",
-      install: { kind: "global", manager: "npm", root: "C:/Users/alice/AppData/Roaming/npm" },
-    });
-    expect(await runCli(["projects"], old.io)).toBe(EXIT.incompatible);
+    const old = await fakeConsole(routes, { version: "0.3.1", clientRange: ">=0.3.0 <0.4.0" }).cli(
+      "projects",
+      {
+        version: "0.3.5",
+        consoleAtLeast: "0.3.2",
+        install: { kind: "global", manager: "npm", root: "C:/Users/alice/AppData/Roaming/npm" },
+        exit: EXIT.incompatible,
+      },
+    );
     expect(old.err()).toContain(
       "console.outdated: This console, 0.3.1, is older than this command (0.3.5) works with (>=0.3.2 <0.4.0).",
     );
     expect(old.err()).toContain(
       "Install the console's version: npm install -g @skillcdn/console@0.3.1",
     );
-    const fine = harness({
-      fetch: fakeConsole(routes, { version: "0.3.2", clientRange: ">=0.3.2 <0.4.0" }).fetch,
-      env: SIGNED_IN,
+    await fakeConsole(routes, { version: "0.3.2", clientRange: ">=0.3.2 <0.4.0" }).cli("projects", {
       version: "0.3.5",
       consoleAtLeast: "0.3.2",
     });
-    expect(await runCli(["projects"], fine.io)).toBe(EXIT.ok);
-    const who = harness({
-      fetch: fakeConsole(routes, { version: "0.3.2" }).fetch,
-      env: SIGNED_IN,
+    const who = await fakeConsole(routes, { version: "0.3.2" }).cli("whoami", {
       version: "0.3.5",
       consoleAtLeast: "0.3.2",
     });
-    expect(await runCli(["whoami"], who.io)).toBe(EXIT.ok);
     expect(who.out()).toContain("this command works with a console from 0.3.2 on");
   });
 });

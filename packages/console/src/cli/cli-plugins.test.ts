@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXIT, runCli } from "./cli.js";
+import { EXIT } from "./cli.js";
 import {
   BOB,
   DECISION,
@@ -12,7 +12,17 @@ import {
   TASK,
   WHEN,
 } from "./testing/board.js";
-import { fakeConsole, harness, IN, MISSING, OPEN_RUNS, ORIGIN, SIGNED_IN } from "./testing/cli.js";
+import {
+  fakeConsole,
+  IN,
+  MISSING,
+  memoryFiles,
+  OPEN_RUNS,
+  pageOf,
+  peopleOf,
+  refusalOf,
+  UNBOUND,
+} from "./testing/cli.js";
 
 // The plugins: enabled, set, granted, used, and what they keep.
 
@@ -148,17 +158,15 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
   };
 
   it("lists the plugins one may use, one plugin with its commands, and one command in full", async () => {
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       "GET /api/v1/plugins": { body: { items: [PLUGIN], sql: false } },
       [`GET ${AT}`]: { body: DETAIL },
       "GET /api/v1/me": { body: ME },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugins"], h.io)).toBe(EXIT.ok);
+    const h = await cli("plugins");
     expect(h.out()).toContain("hello  Hello 0.1.0  enabled  roles: greeter");
     expect(h.out()).toContain("One plugin, with its commands: console plugin <key>.");
-    const one = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello"], one.io)).toBe(EXIT.ok);
+    const one = await cli("plugin hello");
     expect(one.out()).toContain("hello: Hello 0.1.0, enabled");
     expect(one.out()).toContain("For agents: Keeps greetings as records");
     expect(one.out()).toContain("Your roles in it: greeter.");
@@ -176,8 +184,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(one.out()).toContain("console plugin hello skills lists them");
     expect(one.out()).toContain('  greeting (text): "Hi"  Greeting');
     expect(one.out()).toContain("  token (secret): not set  Token");
-    const help = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "help", "greet"], help.io)).toBe(EXIT.ok);
+    const help = await cli("plugin hello help greet");
     expect(help.out()).toContain("console plugin hello greet <to> [--text <text>] [--loud]");
     expect(help.out()).toContain("A command. Greets someone");
     expect(help.out()).toContain("  <to>  text, up to 80 characters: who is greeted");
@@ -187,22 +194,18 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(help.out()).toContain("  [--loud]  true or false; the flag alone is true, optional");
     expect(help.out()).toContain("Roles: greeter");
     expect(help.out()).toContain("plugin.invalid_args: a word does not fit the definition");
-    const every = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "help"], every.io)).toBe(EXIT.ok);
+    const every = await cli("plugin hello help");
     expect(every.out()).toContain("console plugin hello latest [options]\n    [query] The latest");
-    const unknown = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "help", "nothing"], unknown.io)).toBe(EXIT.usage);
+    const unknown = await cli("plugin hello help nothing", { exit: EXIT.usage });
     expect(unknown.err()).toContain("Not a command or a query of hello you may run: nothing.");
     // A plugin's name in the language the person chose, where the manifest has it.
     const korean = fakeConsole({
       "GET /api/v1/plugins": { body: { items: [PLUGIN], sql: false } },
       "GET /api/v1/me": { body: { ...ME, language: "ko" } },
     });
-    const k = harness({ fetch: korean.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugins"], k.io)).toBe(EXIT.ok);
+    const k = await korean.cli("plugins");
     expect(k.out()).toContain("hello  헬로 0.1.0  enabled");
-    const nothing = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin"], nothing.io)).toBe(EXIT.usage);
+    const nothing = await cli("plugin", { exit: EXIT.usage });
     expect(nothing.err()).toContain("Say which plugin: console plugin <key>");
   });
 
@@ -244,13 +247,11 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       [`GET ${AT}`]: { body: { ...DETAIL, problems: [PROBLEM], jobs: JOBS } },
       "GET /api/v1/me": { body: ME },
     });
-    const listed = harness({ fetch: now.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugins"], listed.io)).toBe(EXIT.ok);
+    const listed = await now.cli("plugins");
     expect(listed.out()).toContain(
       `hello  Hello 0.1.0  enabled  roles: greeter  problems: ${PROBLEM}`,
     );
-    const one = harness({ fetch: now.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello"], one.io)).toBe(EXIT.ok);
+    const one = await now.cli("plugin hello");
     expect(one.out()).toContain(`problems: ${PROBLEM}`);
     expect(one.out()).toContain(
       [
@@ -266,8 +267,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     // or none: no empty block.
     for (const before of [DETAIL, { ...DETAIL, jobs: [] }]) {
       const old = fakeConsole({ [`GET ${AT}`]: { body: before }, "GET /api/v1/me": { body: ME } });
-      const was = harness({ fetch: old.fetch, env: SIGNED_IN });
-      expect(await runCli(["plugin", "hello"], was.io)).toBe(EXIT.ok);
+      const was = await old.cli("plugin hello");
       expect(was.out()).toContain("hello: Hello 0.1.0, enabled");
       expect(was.out()).not.toContain("Jobs");
       expect(was.out()).not.toContain("problems:");
@@ -310,20 +310,15 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       PERSON,
     );
     const ENABLED = event(29, "plugin.enabled", { key: "hello", capabilities: ["files"] }, PERSON);
-    const { fetch, calls } = fakeConsole({
-      [`GET ${AT}/events?limit=50&offset=0`]: {
-        body: { items: [FAILED, COMMAND, ENABLED], more: false },
-      },
+    const { calls, cli } = fakeConsole({
+      [`GET ${AT}/events?limit=50&offset=0`]: pageOf(FAILED, COMMAND, ENABLED),
       [`GET ${AT}/events?limit=1&offset=2&kind=plugin.failed`]: {
         body: { items: [FAILED], more: true },
       },
       "GET /api/v1/plugins/nothing/events?limit=50&offset=0": MISSING,
-      [`GET ${AT}/events?limit=50&offset=0&kind=plugin.upgraded`]: {
-        body: { items: [], more: false },
-      },
+      [`GET ${AT}/events?limit=50&offset=0&kind=plugin.upgraded`]: pageOf(),
     });
-    const all = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "events"], all.io)).toBe(EXIT.ok);
+    const all = await cli("plugin hello events");
     expect(all.out()).toBe(
       [
         `#31  ${WHEN}  plugin.failed  the console  the job match failed (plugin.failed)`,
@@ -332,29 +327,19 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         "",
       ].join("\n"),
     );
-    const failures = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["plugin", "hello", "events", "--kind", "plugin.failed", "--limit", "1", "--offset", "2"],
-        failures.io,
-      ),
-    ).toBe(EXIT.ok);
+    const failures = await cli("plugin hello events --kind plugin.failed --limit 1 --offset 2");
     expect(failures.out()).toBe(
       `#31  ${WHEN}  plugin.failed  the console  the job match failed (plugin.failed)\n... more: --offset 3\n`,
     );
     expect(calls.at(-1)?.key).toBe(`GET ${AT}/events?limit=1&offset=2&kind=plugin.failed`);
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "events", "--kind", "plugin.upgraded"], none.io)).toBe(
-      EXIT.ok,
-    );
+    const none = await cli("plugin hello events --kind plugin.upgraded");
     // Nothing answered is nothing the caller may read: whether the plugin has events that are
     // not theirs, the console does not say, and neither does the command.
     expect(none.out()).toBe("No plugin.upgraded event of hello that you may read.\n");
     const beyond = fakeConsole({
-      [`GET ${AT}/events?limit=50&offset=50`]: { body: { items: [], more: false } },
+      [`GET ${AT}/events?limit=50&offset=50`]: pageOf(),
     });
-    const far = harness({ fetch: beyond.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "events", "--offset", "50"], far.io)).toBe(EXIT.ok);
+    const far = await beyond.cli("plugin hello events --offset 50");
     expect(far.out()).toBe("No event of hello that you may read, that far back.\n");
     // What is not asked right is said before the console is asked.
     for (const words of [
@@ -364,33 +349,23 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       ["--offset", "-1"],
       ["plugin.failed"],
     ]) {
-      const bad = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["plugin", "hello", "events", ...words], bad.io), words.join(" ")).toBe(
-        EXIT.usage,
-      );
+      await cli(["plugin", "hello", "events", ...words], { exit: EXIT.usage });
     }
     // A plugin nobody may know of is the console's refusal, as for every read of it.
-    const unknown = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "nothing", "events"], unknown.io)).toBe(EXIT.failed);
+    await cli("plugin nothing events", { exit: EXIT.failed });
   });
 
   it("runs a command by the words as typed, which the console parses, and says when a decision waits", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`POST ${AT}/invoke`]: [
         { body: INVOKED },
         { body: { ...INVOKED, text: "Requested.", waiting: DECISION.id, project: "hello-board" } },
-        {
-          status: 400,
-          body: { error: { code: "plugin.invalid_args", message: "to is required" } },
-        },
+        refusalOf(400, "plugin.invalid_args", "to is required"),
         { body: { ...INVOKED, kind: "query", text: "", data: [{ to: "moon" }] } },
         { body: INVOKED },
       ],
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "greet", "world", "--text", "Hi there", "--loud"], h.io),
-    ).toBe(EXIT.ok);
+    const h = await cli('plugin hello greet world --text "Hi there" --loud');
     // The words go as typed, after the command's name; the project the directory works in goes with them.
     expect(calls[0]?.body).toEqual({
       argv: ["greet", "world", "--text", "Hi there", "--loud"],
@@ -398,10 +373,9 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     });
     expect(h.out()).toBe(`${INVOKED.text}\n`);
     // A command that raised a decision: its id on a line of its own, and exit 3.
-    const waiting = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "request", "--run", RUN.id], waiting.io)).toBe(
-      EXIT.waiting,
-    );
+    const waiting = await cli(`plugin hello request --run ${RUN.id}`, {
+      exit: EXIT.waiting,
+    });
     expect(calls[1]?.body).toEqual({ argv: ["request"], project: "web", run: RUN.id });
     expect(waiting.out()).toContain("Requested.");
     expect(waiting.out()).toContain(`decision id: ${DECISION.id}`);
@@ -409,17 +383,14 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       `The decision waits for a person in the project hello-board: console decision ${DECISION.id} --wait 100`,
     );
     // The console's refusal, in its form, and exit 1.
-    const refused = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "greet"], refused.io)).toBe(EXIT.failed);
+    const refused = await cli("plugin hello greet", { exit: EXIT.failed });
     expect(refused.err()).toContain("plugin.invalid_args: to is required");
     // A query prints its answer as JSON; = binds a value too.
-    const query = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "latest", "--limit=1"], query.io)).toBe(EXIT.ok);
+    const query = await cli("plugin hello latest --limit=1");
     expect(calls[3]?.body).toEqual({ argv: ["latest", "--limit=1"], project: "web" });
     expect(JSON.parse(query.out())).toEqual([{ to: "moon" }]);
     // --json prints the whole answer, and is the command's own wherever it stands among the words.
-    const asJson = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "greet", "world", "--json"], asJson.io)).toBe(EXIT.ok);
+    const asJson = await cli("plugin hello greet world --json");
     expect(calls[4]?.body).toEqual({ argv: ["greet", "world"], project: "web" });
     expect(JSON.parse(asJson.out())).toEqual(INVOKED);
   });
@@ -431,7 +402,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       type: "text/plain",
       bytes: 5,
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`POST ${AT}/files`]: { status: 201, body: HANDLE },
       [`POST ${AT}/invoke`]: [
         { body: INVOKED },
@@ -454,17 +425,12 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         },
       ],
     });
-    const h = harness({
-      fetch,
-      env: SIGNED_IN,
+    await cli("plugin hello attach --file notes.txt --note x", {
       readBytes: async (path) => {
         expect(path).toBe("notes.txt");
         return new TextEncoder().encode("hello");
       },
     });
-    expect(
-      await runCli(["plugin", "hello", "attach", "--file", "notes.txt", "--note", "x"], h.io),
-    ).toBe(EXIT.ok);
     expect(calls[0]?.key).toBe(`POST ${AT}/files`);
     expect(calls[0]?.init?.body).toBeInstanceOf(FormData);
     expect(calls[1]?.body).toEqual({
@@ -473,26 +439,15 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       project: "web",
     });
     // - reads the file from standard input.
-    const stdin = harness({ fetch, env: SIGNED_IN, readStdin: async () => "from stdin" });
-    expect(await runCli(["plugin", "hello", "attach", "-"], stdin.io)).toBe(EXIT.ok);
+    await cli("plugin hello attach -", { readStdin: async () => "from stdin" });
     expect(calls[3]?.body).toEqual({ argv: ["attach"], files: [HANDLE.handle], project: "web" });
-    const both = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "attach", "-", "--file", "x"], both.io)).toBe(
-      EXIT.usage,
-    );
+    await cli("plugin hello attach - --file x", { exit: EXIT.usage });
     // A query that answers a file: saved under its name, as console file saves one.
-    const written: { path: string; name: string; bytes: number }[] = [];
-    const saving = harness({
-      fetch,
-      env: SIGNED_IN,
-      writeBytes: async (path, bytes, name) => {
-        written.push({ path, name, bytes: bytes.byteLength });
-        return `/work/${path}`;
-      },
-    });
-    expect(await runCli(["plugin", "hello", "export"], saving.io)).toBe(EXIT.ok);
-    expect(written).toEqual([{ path: "report.csv", name: "report.csv", bytes: 3 }]);
-    expect(saving.out()).toBe("Saved report.csv (3 bytes, text/csv) at /work/report.csv\n");
+    const { written, writeBytes } = memoryFiles();
+    const saving = await cli("plugin hello export", { writeBytes });
+    expect(written).toMatchObject([{ path: "report.csv", name: "report.csv", keep: true }]);
+    expect(new TextDecoder().decode(written[0]?.bytes)).toBe("a,b");
+    expect(saving.out()).toBe("Saved report.csv (3 bytes, text/csv) at /work/app/report.csv\n");
   });
 
   it("reads a plugin's records, one record, and its versions", async () => {
@@ -501,7 +456,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       order: "-id",
       limit: "5",
     });
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       [`GET ${AT}/records/greetings?${where}`]: {
         body: { items: [RECORD, { ...RECORD, archivedAt: WHEN }], after: "next-cursor" },
       },
@@ -511,79 +466,38 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         body: { items: [{ version: 1, data: RECORD.data, at: WHEN, by: BOB.id }] },
       },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "plugin",
-          "hello",
-          "records",
-          "greetings",
-          "--where",
-          "to=world",
-          "--where",
-          "n=3",
-          "--where",
-          "done=true",
-          "--order",
-          "id:desc",
-          "--limit",
-          "5",
-        ],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    const h = await cli(
+      "plugin hello records greetings --where to=world --where n=3 --where done=true --order id:desc --limit 5",
+    );
     expect(h.out()).toContain(
       `${RECORD.id}  v1  ${WHEN}  {"to":"world","text":"Hi, world!","by":"bob"}`,
     );
     expect(h.out()).toContain(`${RECORD.id}  v1  ${WHEN}  archived  {"to"`);
     expect(h.out()).toContain("More: --after next-cursor");
     // Words, and the project's records: the project is the command's own flag.
-    const searched = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["plugin", "hello", "records", "greetings", "--search", "moon", "--project", "web"],
-        searched.io,
-      ),
-    ).toBe(EXIT.ok);
+    const searched = await cli("plugin hello records greetings --search moon --project web");
     expect(searched.out()).toBe("No records.\n");
     // A second bare word is a record's id here, so the words of a search are one word: typed
     // without quotes, the second read a record and the search was dropped without a line
     // (ADR-0179).
-    const bare = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["plugin", "hello", "records", "greetings", "--search", "full", "moon"],
-        bare.io,
-      ),
-    ).toBe(EXIT.usage);
+    const bare = await cli("plugin hello records greetings --search full moon", {
+      exit: EXIT.usage,
+    });
     expect(bare.err()).toContain(
       'A record is read by its id alone, and moon was read as one: --search goes with a collection, its words as one word in quotes: console plugin hello records greetings --search "<words>"',
     );
     expect(bare.out()).toBe("");
-    const one = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "records", "greetings", RECORD.id], one.io)).toBe(
-      EXIT.ok,
-    );
+    const one = await cli(`plugin hello records greetings ${RECORD.id}`);
     expect(one.out()).toContain(`id: ${RECORD.id}  collection: greetings  version: 1`);
     expect(one.out()).toContain(`owner: ${BOB.id}`);
     expect(one.out()).toContain('"to": "world"');
-    const versions = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["plugin", "hello", "records", "greetings", RECORD.id, "--versions"],
-        versions.io,
-      ),
-    ).toBe(EXIT.ok);
+    const versions = await cli(`plugin hello records greetings ${RECORD.id} --versions`);
     expect(versions.out()).toContain(`v1  ${WHEN}  by ${BOB.id}  {"to":"world"`);
-    const bad = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "records", "greetings", "--where", "nope"], bad.io),
-    ).toBe(EXIT.usage);
+    await cli("plugin hello records greetings --where nope", { exit: EXIT.usage });
   });
 
   it("reads a plugin's skills as a project's pack, and says where the plugins' skills are after the project's", async () => {
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       [`GET ${AT}/skills`]: {
         body: {
           ...LISTING,
@@ -614,16 +528,14 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       },
       [`GET ${IN}/skills`]: { body: LISTING },
     });
-    const h = harness({ fetch, env: SIGNED_IN, skillsDir: "/usr/lib/skills/" });
-    expect(await runCli(["plugin", "hello", "skills"], h.io)).toBe(EXIT.ok);
+    const h = await cli("plugin hello skills", { skillsDir: "/usr/lib/skills/" });
     expect(h.out()).toContain(
       "skills at /local/plugins/hello, read from the console's machine: ready",
     );
     expect(h.out()).toContain("review/SKILL.md: Reviews a change.");
     expect(h.out()).not.toContain("The console's own skills");
     expect(h.out()).not.toContain("The plugins of this console have skills");
-    const project = harness({ fetch, env: SIGNED_IN, skillsDir: "/usr/lib/skills/" });
-    expect(await runCli(["skills"], project.io)).toBe(EXIT.ok);
+    const project = await cli("skills", { skillsDir: "/usr/lib/skills/" });
     expect(project.out()).toContain(
       "The console's own skills, for working the board and keeping a desk: /usr/lib/skills/",
     );
@@ -638,42 +550,31 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       capabilities: ["board:read"],
       optionalCapabilities: ["jobs", "files"],
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${AT}`]: { body: { ...OPTIONAL, consent: ["board:read", "jobs"] } },
       "GET /api/v1/me": { body: ME },
       [`POST ${AT}/enable`]: { body: { ...OPTIONAL, board: null, projects: "all" } },
       [`PATCH ${AT}/consent`]: { body: { ...OPTIONAL, consent: ["board:read", "files"] } },
     });
     // Enabling names what it requires; what it can go without is said, and left off.
-    const enabling = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "enable", "--consent", "board:read"], enabling.io),
-    ).toBe(EXIT.ok);
+    const enabling = await cli("plugin hello enable --consent board:read");
     expect(enabling.out()).toContain("hello requires one capability:\n  board:read: opens ");
     expect(enabling.out()).toContain("It can go without these");
     expect(enabling.out()).toContain("  jobs: opens ");
     expect(calls.find((call) => call.key === `POST ${AT}/enable`)?.body).toMatchObject({
       consent: ["board:read"],
     });
-    const read = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "capabilities"], read.io)).toBe(EXIT.ok);
+    const read = await cli("plugin hello capabilities");
     expect(read.out()).toContain("required: board:read");
     expect(read.out()).toContain("optional, on: jobs");
     expect(read.out()).toContain("optional, off: files");
     // What it requires stays, whatever is named; `none` takes every optional one away.
-    const changed = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "capabilities", "--consent", "files"], changed.io),
-    ).toBe(EXIT.ok);
+    const changed = await cli("plugin hello capabilities --consent files");
     expect(calls.at(-1)?.body).toEqual({ consent: ["board:read", "files"] });
     expect(changed.out()).toContain("optional, on: files");
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "capabilities", "--consent", "none"], none.io)).toBe(
-      EXIT.ok,
-    );
+    await cli("plugin hello capabilities --consent none");
     expect(calls.at(-1)?.body).toEqual({ consent: ["board:read"] });
-    const stray = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "capabilities", "files"], stray.io)).toBe(EXIT.usage);
+    await cli("plugin hello capabilities files", { exit: EXIT.usage });
   });
 
   it("lists a secret kept per key by its keys, and sets and removes its value under one key (ADR-0111)", async () => {
@@ -689,37 +590,29 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         { key: "T0002", setAt: WHEN, expiresAt: null, source: "administrator" },
       ],
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${AT}`]: { body: { ...DETAIL, settings: [SETTING, TEAM] } },
       "GET /api/v1/me": { body: ME },
       [`PUT ${AT}/secrets/teamToken/keys/T0003`]: { status: 204 },
       [`DELETE ${AT}/secrets/teamToken/keys/T0001`]: { status: 204 },
     });
-    const shown = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "settings"], shown.io)).toBe(EXIT.ok);
+    const shown = await cli("plugin hello settings");
     expect(shown.out()).toContain("  teamToken (secret, per key): 2 of 50 keys  Bot token\n");
     expect(shown.out()).toMatch(/\n {4}T0001: set [^\n]* from slack\.com\n {4}T0002: set /);
-    const sealed = harness({ fetch, env: SIGNED_IN, readStdin: async () => "xoxb-s3cret\n" });
-    expect(
-      await runCli(["plugin", "hello", "secret", "teamToken", "--key", "T0003"], sealed.io),
-    ).toBe(EXIT.ok);
+    const sealed = await cli("plugin hello secret teamToken --key T0003", {
+      readStdin: async () => "xoxb-s3cret\n",
+    });
     expect(calls.at(-1)?.key).toBe(`PUT ${AT}/secrets/teamToken/keys/T0003`);
     expect(calls.at(-1)?.body).toEqual({ value: "xoxb-s3cret" });
     expect(sealed.out()).toContain("Set the secret teamToken under T0003 of hello");
     expect(sealed.out()).not.toContain("xoxb-s3cret");
-    const removed = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["plugin", "hello", "secret", "teamToken", "--key", "T0001", "--remove"],
-        removed.io,
-      ),
-    ).toBe(EXIT.ok);
+    const removed = await cli("plugin hello secret teamToken --key T0001 --remove");
     expect(calls.at(-1)?.key).toBe(`DELETE ${AT}/secrets/teamToken/keys/T0001`);
     expect(removed.out()).toContain("Removed the secret teamToken under T0001 of hello.");
   });
 
   it("enables with consent to every capability after saying what each opens, configures, seals a secret, grants and revokes", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${AT}`]: { body: { ...DETAIL, state: "installed", capabilities: ["files"] } },
       "GET /api/v1/me": { body: ME },
       [`POST ${AT}/enable`]: {
@@ -728,34 +621,17 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       [`PATCH ${AT}/settings`]: { body: DETAIL },
       [`PUT ${AT}/secrets/token`]: { status: 204 },
       [`DELETE ${AT}/secrets/token`]: { status: 204 },
-      "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
       [`POST ${AT}/grants`]: { status: 201, body: GRANT },
       [`DELETE ${AT}/grants/${GRANT.id}`]: { body: GRANT },
       [`POST ${AT}/disable`]: { body: { ...DETAIL, state: "disabled" } },
     });
     // Without consent to every capability: what each opens is said, and nothing is asked of the console.
-    const asked = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "enable"], asked.io)).toBe(EXIT.usage);
+    const asked = await cli("plugin hello enable", { exit: EXIT.usage });
     expect(asked.out()).toContain("hello requires one capability:\n  files: opens ");
     expect(asked.err()).toContain("--consent files. Not named: files.");
     expect(calls.some((call) => call.key === `POST ${AT}/enable`)).toBe(false);
-    const enabled = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "plugin",
-          "hello",
-          "enable",
-          "--consent",
-          "files",
-          "--board",
-          "new",
-          "--set",
-          "greeting=Hey",
-        ],
-        enabled.io,
-      ),
-    ).toBe(EXIT.ok);
+    const enabled = await cli("plugin hello enable --consent files --board new --set greeting=Hey");
     expect(calls.find((call) => call.key === `POST ${AT}/enable`)?.body).toEqual({
       consent: ["files"],
       board: { create: { key: "hello-board", name: "Hello board", description: "" } },
@@ -774,10 +650,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         body: { ...DETAIL, board: null, projects: "all", needsTimeZone: true },
       },
     });
-    const told = harness({ fetch: zoneless.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "enable", "--consent", "files"], told.io)).toBe(
-      EXIT.ok,
-    );
+    const told = await zoneless.cli("plugin hello enable --consent files");
     expect(told.out()).toContain(
       "The workspace has no time zone: the plugin's times of day run on UTC until an administrator sets one, with console workspace edit --time-zone <zone>.",
     );
@@ -797,10 +670,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         body: { ...DETAIL, board: { key: "hello-board", name: "Hello board" }, projects: "all" },
       },
     });
-    const made = harness({ fetch: marked.fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "enable", "--consent", "files", "--board", "new"], made.io),
-    ).toBe(EXIT.ok);
+    await marked.cli("plugin hello enable --consent files --board new");
     expect(marked.calls.find((call) => call.key === `POST ${AT}/enable`)?.body).toEqual({
       consent: ["files"],
       board: {
@@ -814,53 +684,31 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       },
       projects: "all",
     });
-    const chosen = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "plugin",
-          "hello",
-          "enable",
-          "--consent",
-          "files",
-          "--board",
-          "ops",
-          "--projects",
-          "web,ops",
-        ],
-        chosen.io,
-      ),
-    ).toBe(EXIT.ok);
+    await cli("plugin hello enable --consent files --board ops --projects web,ops");
     expect(calls.at(-1)?.body).toEqual({
       consent: ["files"],
       board: { project: "ops" },
       projects: ["web", "ops"],
     });
     // The settings: shown, changed as their types have it, a secret set from standard input alone.
-    const shown = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "settings"], shown.io)).toBe(EXIT.ok);
+    const shown = await cli("plugin hello settings");
     expect(shown.out()).toContain('Settings of hello:\n  greeting (text): "Hi"  Greeting');
-    const changed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "settings", "--set", "greeting="], changed.io)).toBe(
-      EXIT.ok,
-    );
+    await cli("plugin hello settings --set greeting=");
     expect(calls.at(-1)?.body).toEqual({ values: { greeting: null } });
-    const secretly = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "settings", "--set", "token=x"], secretly.io)).toBe(
-      EXIT.usage,
-    );
+    const secretly = await cli("plugin hello settings --set token=x", {
+      exit: EXIT.usage,
+    });
     expect(secretly.err()).toContain("token is a secret: console plugin hello secret token");
-    const sealed = harness({ fetch, env: SIGNED_IN, readStdin: async () => "s3cret\n" });
-    expect(await runCli(["plugin", "hello", "secret", "token"], sealed.io)).toBe(EXIT.ok);
+    const sealed = await cli("plugin hello secret token", {
+      readStdin: async () => "s3cret\n",
+    });
     expect(calls.at(-1)?.key).toBe(`PUT ${AT}/secrets/token`);
     expect(calls.at(-1)?.body).toEqual({ value: "s3cret" });
     expect(sealed.out()).not.toContain("s3cret");
     // At a terminal the value is typed unseen, after a prompt naming the secret; it reaches the
     // console and nothing the command prints.
     const prompts: string[] = [];
-    const typed = harness({
-      fetch,
-      env: SIGNED_IN,
+    const typed = await cli("plugin hello secret token", {
       readStdin: async () => {
         throw new Error("standard input is not read when the terminal is asked");
       },
@@ -869,54 +717,34 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         return "typ3d\n";
       },
     });
-    expect(await runCli(["plugin", "hello", "secret", "token"], typed.io)).toBe(EXIT.ok);
     expect(prompts).toEqual(["Secret token of hello (typed unseen; Enter ends it): "]);
     expect(calls.at(-1)?.body).toEqual({ value: "typ3d" });
     expect(typed.out() + typed.err()).not.toContain("typ3d");
-    const empty = harness({ fetch, env: SIGNED_IN, readStdin: async () => "" });
-    expect(await runCli(["plugin", "hello", "secret", "token"], empty.io)).toBe(EXIT.usage);
+    const empty = await cli("plugin hello secret token", {
+      readStdin: async () => "",
+      exit: EXIT.usage,
+    });
     expect(empty.err()).toContain("Type the value at the prompt, or redirect a file into it");
     expect(empty.err()).toContain("Never give it on the command line");
-    const removed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "secret", "token", "--remove"], removed.io)).toBe(
-      EXIT.ok,
-    );
+    await cli("plugin hello secret token --remove");
     expect(calls.at(-1)?.key).toBe(`DELETE ${AT}/secrets/token`);
     // Grants: to a person by login, to everyone; and taken back by id.
-    const granted = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "grant", "greeter", "--person", "bob"], granted.io),
-    ).toBe(EXIT.ok);
+    const granted = await cli("plugin hello grant greeter --person bob");
     expect(calls.at(-1)?.body).toEqual({ role: "greeter", person: BOB.id });
     expect(granted.out()).toContain(`Granted: ${GRANT.id}  greeter to person bob  since`);
-    const everyone = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "grant", "greeter", "--everyone"], everyone.io)).toBe(
-      EXIT.ok,
-    );
+    await cli("plugin hello grant greeter --everyone");
     expect(calls.at(-1)?.body).toEqual({ role: "greeter", everyone: true });
-    const members = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "grant", "greeter", "--project", "ops"], members.io),
-    ).toBe(EXIT.ok);
+    await cli("plugin hello grant greeter --project ops");
     expect(calls.at(-1)?.body).toEqual({ role: "greeter", project: "ops" });
-    const asPlugin = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "grant", "greeter", "--plugin", "messenger"], asPlugin.io),
-    ).toBe(EXIT.ok);
+    await cli("plugin hello grant greeter --plugin messenger");
     expect(calls.at(-1)?.body).toEqual({ role: "greeter", plugin: "messenger" });
-    const toTeam = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["plugin", "hello", "grant", "greeter", "--team", "platform"], toTeam.io),
-    ).toBe(EXIT.ok);
+    await cli("plugin hello grant greeter --team platform");
     expect(calls.at(-1)?.body).toEqual({ role: "greeter", team: "platform" });
-    const whom = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "grant", "greeter"], whom.io)).toBe(EXIT.usage);
-    const revoked = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "revoke", GRANT.id], revoked.io)).toBe(EXIT.ok);
+    await cli("plugin hello grant greeter", { exit: EXIT.usage });
+    const revoked = await cli(`plugin hello revoke ${GRANT.id}`);
     expect(calls.at(-1)?.key).toBe(`DELETE ${AT}/grants/${GRANT.id}`);
     expect(revoked.out()).toContain("Revoked: ");
-    const disabled = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "disable"], disabled.io)).toBe(EXIT.ok);
+    const disabled = await cli("plugin hello disable");
     expect(disabled.out()).toContain("Disabled hello:");
   });
 
@@ -940,32 +768,26 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
         },
       ],
     };
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       [`GET ${IN}/rules`]: { body: ruled },
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/runs`]: { status: 201, body: RUN },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules"], h.io)).toBe(EXIT.ok);
+    const h = await cli("rules");
     expect(h.out()).toContain(
       "## Plugins\n\n- hello (Hello): Keeps greetings as records; greet someone with greet. Start with console plugin hello.\n- leave (Leave): Leave requests and their approval. Start with console plugin leave.",
     );
-    const taken = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7"], taken.io)).toBe(EXIT.ok);
+    const taken = await cli("take 7");
     expect(taken.out()).toMatch(/Ask before pushing\.[\s\S]*## Plugins[\s\S]*Say how it goes/);
     // The workspace's rules alone, with every plugin the person may use; none named, nothing said.
     const bare = fakeConsole({
       "GET /api/v1/rules": { body: { ...RULES.workspace, plugins: [] } },
       "GET /api/v1/me": { body: ME },
     });
-    const w = harness({
-      fetch: bare.fetch,
-      env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" },
-    });
-    expect(await runCli(["rules"], w.io)).toBe(EXIT.ok);
+    const w = await bare.cli("rules", { env: UNBOUND });
     expect(w.out()).not.toContain("## Plugins");
   });
 });

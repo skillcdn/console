@@ -1,10 +1,18 @@
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
 import { describe, expect, it } from "vitest";
-import { type CliIo, EXIT, runCli } from "./cli.js";
+import { EXIT } from "./cli.js";
 import { lineWithout, readOnWithoutLine } from "./line.js";
 import { CONSOLE_WORDS } from "./pack.js";
 import { COMMIT, LISTING, ME, MOUNT, PERSON, PROJECT, WHEN } from "./testing/board.js";
-import { fakeConsole, harness, IN, ORIGIN, SIGNED_IN } from "./testing/cli.js";
+import {
+  cliAt,
+  fakeConsole,
+  IN,
+  memoryFiles,
+  peopleOf,
+  refusalOf,
+  UNBOUND,
+} from "./testing/cli.js";
 
 // The pack of a project through the console: its skills, its pages, its notes, and who keeps it.
 
@@ -46,9 +54,8 @@ describe("the console command", () => {
         },
       },
     };
-    const { fetch, calls } = fakeConsole({ [`GET ${IN}/skills`]: { body: described } });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--kinds"], h.io)).toBe(EXIT.ok);
+    const { calls, cli } = fakeConsole({ [`GET ${IN}/skills`]: { body: described } });
+    const h = await cli("skills --kinds");
     // The jobs each folder's description begins with, a folder as a read takes it; a skill
     // that no described folder holds by its own file, so that every skill is behind a line;
     // then what a job of one of them begins with, in the words of this pack's commands.
@@ -84,24 +91,19 @@ describe("the console command", () => {
     // Asked of a project named on the line, as a take in a desk says it, the search and the
     // load the kinds end with are asked of that project too: without it a desk reads the
     // organization's pack, which may be another.
-    const named = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--kinds", "--project", "web"], named.io)).toBe(EXIT.ok);
+    const named = await cli("skills --kinds --project web");
     expect(named.out()).toContain(
       `\nA job of one of these kinds begins with its skill. Find it by two or three nouns of the job, kept to the kind's folder: console skills --search "<words>" --path <the kind's folder> --limit 5 --project web\nLoad it by the path of its SKILL.md: console skill <its path> --project web\nA job of none of these kinds needs no search.\n`,
     );
     // A word of where the pack is read that no shell spelling serves: a sentence stands in
     // place of each line, the skillcdn command's own, which says what to give the command.
-    const unspelled = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--kinds", "--account", "it's $me"], unspelled.io)).toBe(
-      EXIT.ok,
-    );
+    const unspelled = await cli(["skills", "--kinds", "--account", "it's $me"]);
     expect(unspelled.out()).toContain(
       `kept to the kind's folder: ${lineWithout("console skills --search", "the words, the kind's folder after --path and where this pack is read, each")}\nLoad it by the path of its SKILL.md: ${lineWithout("console skill", "its path and where this pack is read, each")}\n`,
     );
     expect(unspelled.out()).not.toContain("--limit 5");
     // --json is the kinds as that command prints them as data.
-    const asJson = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--kinds", "--json"], asJson.io)).toBe(EXIT.ok);
+    const asJson = await cli("skills --kinds --json");
     expect(JSON.parse(asJson.out())).toEqual({
       kinds: [
         { path: "design/", jobs: "Decks and card news, each rendered and checked", skills: 1 },
@@ -113,8 +115,7 @@ describe("the console command", () => {
     });
     // A pack that describes no folder of skills is said by its skills, each by its own file.
     const flat = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING } });
-    const f = harness({ fetch: flat.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--kinds"], f.io)).toBe(EXIT.ok);
+    const f = await flat.cli("skills --kinds");
     expect(f.out()).toBe(
       `The pack has skills for these kinds of work (1 skill); read once, the kinds hold for the conversation:\nreview/SKILL.md: Reviews a change\nA job of one of these kinds begins with its skill. Find it by two or three nouns of the job, kept to the kind's folder: console skills --search "<words>" --path <the kind's folder> --limit 5\nLoad it by the path of its SKILL.md: console skill <its path>\nA job of none of these kinds needs no search.\n`,
     );
@@ -124,8 +125,7 @@ describe("the console command", () => {
         body: { ...LISTING, mount: { ...MOUNT, index: { status: "indexing" } } },
       },
     });
-    const i = harness({ fetch: indexing.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--kinds"], i.io)).toBe(EXIT.failed);
+    const i = await indexing.cli("skills --kinds", { exit: EXIT.failed });
     expect(i.out()).toBe("");
     expect(i.err()).toContain("index.indexing");
     // The kinds are of the pack whole: nothing narrows them, and a mistake is answered with
@@ -137,8 +137,7 @@ describe("the console command", () => {
       ["--rows"],
       ["--full"],
     ]) {
-      const wrong = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["skills", "--kinds", ...extra], wrong.io)).toBe(EXIT.usage);
+      const wrong = await cli(["skills", "--kinds", ...extra], { exit: EXIT.usage });
       expect(wrong.err()).toContain("--kinds goes alone: console skills --kinds");
       expect(wrong.out()).toBe("");
     }
@@ -148,20 +147,16 @@ describe("the console command", () => {
         body: { ...LISTING, status: "none", address: null, mount: null, items: [] },
       },
     });
-    const n = harness({ fetch: none.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--kinds"], n.io)).toBe(EXIT.failed);
+    const n = await none.cli("skills --kinds", { exit: EXIT.failed });
     expect(n.out()).toBe("");
     expect(n.err()).toContain("No skills address");
   });
 
   it("lists the pack as a client is told of it on connect, every skill with the documents counted, and where the console's own skills are", async () => {
-    const { fetch } = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING } });
-    const h = harness({
-      fetch,
-      env: SIGNED_IN,
+    const { cli } = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING } });
+    const h = await cli("skills", {
       skillsDir: "/usr/lib/node_modules/@skillcdn/console/skills/",
     });
-    expect(await runCli(["skills"], h.io)).toBe(EXIT.ok);
     const out = h.out();
     expect(out).toContain("skills at /gh/acme/skills, served by https://skillcdn.test: ready");
     // What a client is told on connect, with the reads named as the console's commands.
@@ -208,8 +203,7 @@ describe("the console command", () => {
     });
     // A pack that is not there to read ends the command as refused, as the skillcdn command
     // ends on one (ADR-0118): the words on standard error, and nothing printed as if it were the pack.
-    const n = harness({ fetch: none.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills"], n.io)).toBe(EXIT.failed);
+    const n = await none.cli("skills", { exit: EXIT.failed });
     expect(n.out()).toBe("");
     expect(n.err()).toBe(
       "No skills address: neither this project nor the console names one.\nThe plugins of this console have skills of their own: console plugins lists the plugins, console plugin <key> skills the skills of one.\n",
@@ -225,8 +219,7 @@ describe("the console command", () => {
         },
       },
     });
-    const d = harness({ fetch: down.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills"], d.io)).toBe(EXIT.failed);
+    const d = await down.cli("skills", { exit: EXIT.failed });
     expect(d.out()).toBe("");
     expect(d.err()).toContain(
       "skills at /gh/acme/skills, served by https://skillcdn.test: unavailable",
@@ -234,8 +227,7 @@ describe("the console command", () => {
     expect(d.err()).toContain("could not be reached");
     expect(d.err()).toContain("No answer.");
     // --json still prints what the console answered, which says the status, and ends the same.
-    const dj = harness({ fetch: down.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--json"], dj.io)).toBe(EXIT.failed);
+    const dj = await down.cli("skills --json", { exit: EXIT.failed });
     expect(JSON.parse(dj.out())).toMatchObject({ status: "unavailable" });
     // A pack read from the console's machine has no deployment and no page.
     const local = fakeConsole({
@@ -257,8 +249,7 @@ describe("the console command", () => {
         },
       },
     });
-    const l = harness({ fetch: local.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills"], l.io)).toBe(EXIT.ok);
+    const l = await local.cli("skills");
     expect(l.out()).toContain(
       "skills at /local/acme/skills, read from the console's machine: ready",
     );
@@ -350,7 +341,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
   });
 
   it("reads a skill whole, its rules first, page after page, rendered as a model is given it; and a file of the pack", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/one?path=review%2FSKILL.md`]: { body: PAGE_ONE },
       [`GET ${IN}/skills/one?path=review%2FSKILL.md&cursor=two`]: { body: PAGE_TWO },
@@ -361,8 +352,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         body: file("review/guide.md", "review.", 7, null, 14),
       },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "review/SKILL.md"], h.io)).toBe(EXIT.ok);
+    const h = await cli("skill review/SKILL.md");
     const out = h.out();
     expect(out).toContain(
       "Skill: review\nSource: acme/skills (commit 0123456)\nDescription: Reviews a change.",
@@ -388,16 +378,12 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // A file is read a page at a time, as the skillcdn command reads one (ADR-0118, ADR-0124):
     // a page a host shows whole unless --limit says otherwise, and where the next begins, which
     // --offset then reads.
-    const read = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "--file", "review/guide.md"], read.io)).toBe(EXIT.ok);
+    const read = await cli("skill --file review/guide.md");
     expect(read.out()).toContain("File: review/guide.md (characters 0 to 7 of 14)");
     expect(read.out()).toContain("More follows: call console skill --file with offset 7.");
     expect(read.out()).toContain("--- content ---\nHow to \n");
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/file?path=review%2Fguide.md&limit=24000`);
-    const rest = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "--file", "review/guide.md", "--offset", "7"], rest.io)).toBe(
-      EXIT.ok,
-    );
+    const rest = await cli("skill --file review/guide.md --offset 7");
     expect(rest.out()).toContain("File: review/guide.md (characters 7 to 14 of 14)");
     expect(rest.out()).toContain("--- content ---\nreview.");
     expect(rest.out()).not.toContain("More follows");
@@ -405,80 +391,66 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `GET ${IN}/skills/file?path=review%2Fguide.md&offset=7&limit=24000`,
     );
     // The URI console skills lists beside the path is taken too; one of another pack is not.
-    const byUri = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "skill://gh/acme/skills/review/SKILL.md"], byUri.io)).toBe(
-      EXIT.ok,
-    );
+    const byUri = await cli("skill skill://gh/acme/skills/review/SKILL.md");
     expect(byUri.out()).toContain("Read the diff.");
-    const elsewhere = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "skill://gh/other/pack/review/SKILL.md"], elsewhere.io)).toBe(
-      EXIT.usage,
-    );
+    const elsewhere = await cli("skill skill://gh/other/pack/review/SKILL.md", {
+      exit: EXIT.usage,
+    });
     expect(elsewhere.err()).toContain(
       "That URI is of another pack, /gh/other/pack; this project's pack is at /gh/acme/skills",
     );
-    const odd = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "skill://elsewhere/review/SKILL.md"], odd.io)).toBe(EXIT.usage);
+    const odd = await cli("skill skill://elsewhere/review/SKILL.md", { exit: EXIT.usage });
     expect(odd.err()).toContain("Not a skill's URI the console knows");
     // Described only: named and pointed at, nothing of its body.
-    const described = harness({
-      fetch: fakeConsole({
-        [`GET ${IN}/skills`]: { body: LISTING },
-        [`GET ${IN}/skills/one?path=review%2FSKILL.md`]: {
-          body: {
-            ...PAGE_ONE,
-            read: {
-              ...PAGE_ONE.read,
-              skill: {
-                ...SKILL,
-                complete: true,
-                nextCursor: null,
-                body: "",
-                serving: {
-                  license: { kind: "restrictive", name: "BUSL-1.1", source: null },
-                  full: false,
-                  sourceUrl: "https://github.com/acme/skills/blob/main/review/SKILL.md",
-                },
+    const described = await fakeConsole({
+      [`GET ${IN}/skills`]: { body: LISTING },
+      [`GET ${IN}/skills/one?path=review%2FSKILL.md`]: {
+        body: {
+          ...PAGE_ONE,
+          read: {
+            ...PAGE_ONE.read,
+            skill: {
+              ...SKILL,
+              complete: true,
+              nextCursor: null,
+              body: "",
+              serving: {
+                license: { kind: "restrictive", name: "BUSL-1.1", source: null },
+                full: false,
+                sourceUrl: "https://github.com/acme/skills/blob/main/review/SKILL.md",
               },
             },
           },
         },
-      }).fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["skill", "review/SKILL.md"], described.io)).toBe(EXIT.ok);
+      },
+    }).cli("skill review/SKILL.md");
     expect(described.out()).toContain("Described only");
     expect(described.out()).toContain("https://github.com/acme/skills/blob/main/review/SKILL.md");
     expect(described.out()).not.toContain("Supporting files");
     // The token the project holds no longer works: said in words, with what an owner does.
-    const refused = harness({
-      fetch: fakeConsole({
-        [`GET ${IN}/skills`]: { body: LISTING },
-        [`GET ${IN}/skills/one?path=review%2FSKILL.md`]: {
-          body: {
-            ...AT,
-            status: "token_invalid",
-            refusal: {
-              code: "auth.invalid_token",
-              message: "The token is no good here.",
-              sourceUrl: null,
-              directories: [],
-            },
-            read: null,
+    const refused = await fakeConsole({
+      [`GET ${IN}/skills`]: { body: LISTING },
+      [`GET ${IN}/skills/one?path=review%2FSKILL.md`]: {
+        body: {
+          ...AT,
+          status: "token_invalid",
+          refusal: {
+            code: "auth.invalid_token",
+            message: "The token is no good here.",
+            sourceUrl: null,
+            directories: [],
           },
+          read: null,
         },
-      }).fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["skill", "review/SKILL.md"], refused.io)).toBe(EXIT.failed);
+      },
+    }).cli("skill review/SKILL.md", { exit: EXIT.failed });
     expect(refused.out()).toBe("");
     expect(refused.err()).toContain(
       "skill at /gh/acme/skills, served by https://skillcdn.test: token_invalid",
     );
     expect(refused.err()).toContain("console project pack-token");
     expect(refused.err()).toContain("The token is no good here.");
-    const nothing = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill"], nothing.io)).toBe(EXIT.usage);
+    await cli("skill", { exit: EXIT.usage });
   });
 
   it("reads a file of the pack by --file alone, browses a folder a page at a time, and searches by words", async () => {
@@ -491,7 +463,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       manifestPath: null,
       language: null,
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/file?path=README.md&limit=24000`]: {
         body: file("README.md", "The pack.", 0, null, 9),
@@ -588,13 +560,11 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         },
       },
     });
-    const read = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "--file", "README.md"], read.io)).toBe(EXIT.ok);
+    const read = await cli("skill --file README.md");
     expect(read.out()).toContain("File: README.md (9 characters)");
     expect(read.out()).toContain("--- content ---\nThe pack.");
     // The folder whole, across its pages, as browse_repo lays it out, with the reads named as the commands.
-    const browsed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs"], browsed.io)).toBe(EXIT.ok);
+    const browsed = await cli("skills docs");
     const folder = browsed.out();
     expect(folder).toContain("Folder: docs\nSource: acme/skills (commit 0123456)");
     expect(folder).toContain("Documentation");
@@ -611,8 +581,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(folder).not.toContain("docs/roadmap.md");
     expect(folder.endsWith("\n\nNext page: console skills docs --cursor two\n")).toBe(true);
     expect(folder).not.toContain("nextCursor");
-    const next = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs", "--cursor", "two"], next.io)).toBe(EXIT.ok);
+    const next = await cli("skills docs --cursor two");
     expect(next.out()).toContain("- file: docs/roadmap.md (Roadmap)");
     expect(next.out()).not.toContain("Next page");
     expect(calls.map((call) => call.key).filter((key) => key.includes("browse"))).toEqual([
@@ -620,20 +589,15 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `GET ${IN}/skills/browse?path=docs&cursor=two`,
     ]);
     // A folder as a listing prints it, with its closing slash, is the same folder.
-    const slashed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs/"], slashed.io)).toBe(EXIT.ok);
+    await cli("skills docs/");
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/browse?path=docs`);
     // --limit says how long a page of a folder is, within what the pack takes.
-    const sized = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs", "--limit", "500"], sized.io)).toBe(EXIT.usage);
+    const sized = await cli("skills docs --limit 500", { exit: EXIT.usage });
     expect(sized.err()).toContain("--limit takes an integer between 1 and 200");
     // One page of a search, as the skillcdn command's find prints it (ADR-0179): each result
     // with what choosing needs, a skill's matching files on one line by their paths in its
     // folder, and the folder the search was kept to named in the first sentence.
-    const found = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["skills", "--search", "review", "--path", "docs", "--limit", "5"], found.io),
-    ).toBe(EXIT.ok);
+    const found = await cli("skills --search review --path docs --limit 5");
     const results = found.out();
     expect(results).toContain(
       '2 results for "review" under docs/ in acme/skills (commit 0123456):',
@@ -659,24 +623,9 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/find?query=review&path=docs&limit=5`);
     // Where the pack is read is said again in both lines, as it was said for this page; --full,
     // which prints everything the search keeps of a result, goes on to the next page too.
-    const elsewhere = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "skills",
-          "--search",
-          "review",
-          "--path",
-          "docs",
-          "--limit",
-          "5",
-          "--full",
-          "--project",
-          "web",
-        ],
-        elsewhere.io,
-      ),
-    ).toBe(EXIT.ok);
+    const elsewhere = await cli(
+      "skills --search review --path docs --limit 5 --full --project web",
+    );
     expect(elsewhere.out()).toContain(
       "\nLoad the one that fits, or go on without one where none does: console skill <its path> --project web\n",
     );
@@ -691,15 +640,11 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         ),
     ).toBe(true);
     // A folder is read without --search, and --path and --full go with it alone.
-    expect(await runCli(["skills", "--path", "docs"], harness({ fetch, env: SIGNED_IN }).io)).toBe(
-      EXIT.usage,
-    );
-    const fullAlone = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs", "--full"], fullAlone.io)).toBe(EXIT.usage);
+    await cli("skills --path docs", { exit: EXIT.usage });
+    const fullAlone = await cli("skills docs --full", { exit: EXIT.usage });
     expect(fullAlone.err()).toContain("--full goes with --search");
     // The JSON the console answered: the one page, as it came.
-    const json = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli("skills docs --json");
     const parsed = JSON.parse(json.out()) as {
       read: { entries: { path: string }[]; nextCursor: string | null };
     };
@@ -709,15 +654,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       "docs/architecture.md",
     ]);
     expect(parsed.read.nextCursor).toBe("two");
-    expect(await runCli(["skills", "--limit", "5"], harness({ fetch, env: SIGNED_IN }).io)).toBe(
-      EXIT.usage,
-    );
-    expect(
-      await runCli(
-        ["skills", "--search", "x", "--limit", "99"],
-        harness({ fetch, env: SIGNED_IN }).io,
-      ),
-    ).toBe(EXIT.usage);
+    await cli("skills --limit 5", { exit: EXIT.usage });
+    await cli("skills --search x --limit 99", { exit: EXIT.usage });
   });
 
   it("takes every bare word of a search as the query, as the skillcdn command's find does, and a folder with --path alone (ADR-0179)", async () => {
@@ -744,7 +682,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         },
       },
     });
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/find?query=card+news&limit=2`]: answered("card news", "more"),
       [`GET ${IN}/skills/find?query=card+news`]: answered("card news"),
@@ -752,8 +690,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       [`GET ${IN}/skills/find?query=review+docs`]: answered("review docs"),
     });
     const asks = async (...typed: string[]): Promise<{ out: string; key: string | undefined }> => {
-      const ran = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(typed, ran.io), typed.join(" ")).toBe(EXIT.ok);
+      const ran = await cli(typed);
       expect(ran.err(), typed.join(" ")).toBe("");
       return { out: ran.out(), key: calls.at(-1)?.key };
     };
@@ -776,8 +713,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       ["skills", "card", "--search", "news"],
       ["skills", "--search=card", "news"],
     ]) {
-      const ran = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(typed, ran.io), typed.join(" ")).toBe(EXIT.ok);
+      await cli(typed);
       expect(calls.at(-1)?.key, typed.join(" ")).toBe(`GET ${IN}/skills/find?query=card+news`);
     }
     // A folder keeps a search to it with --path, and a word after the words is a word of them:
@@ -794,13 +730,11 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `GET ${IN}/skills/find?query=review+docs`,
     );
     // Without --search a second bare word is not understood, and the answer says both forms.
-    const stray = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs", "guides"], stray.io)).toBe(EXIT.usage);
+    const stray = await cli("skills docs guides", { exit: EXIT.usage });
     expect(stray.err()).toContain(
       'Say one folder, or the words of a search after --search: console skills [<folder>], or console skills --search "<words>" [--path <folder>] [--full] [--limit <n>]',
     );
-    const blank = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--search", " "], blank.io)).toBe(EXIT.usage);
+    const blank = await cli('skills --search " "', { exit: EXIT.usage });
     expect(blank.err()).toContain('Say what to search for: console skills --search "<words>"');
     // How a result matches is judged where the search runs and comes with the answer
     // (SkillCDN 0.6.4): the command says it as that command does, and where no result matches
@@ -836,14 +770,12 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         words: 0,
       }),
     });
-    const close = harness({ fetch: matching.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--search", "review", "change"], close.io)).toBe(EXIT.ok);
+    const close = await matching.cli("skills --search review change");
     expect(close.out()).toContain(
       "1. skill: review (review/SKILL.md); a close match by words and meaning\n",
     );
     expect(close.out()).toContain("Load the one that fits");
-    const loose = harness({ fetch: matching.fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--search", "press", "release"], loose.io)).toBe(EXIT.ok);
+    const loose = await matching.cli("skills --search press release");
     expect(loose.out().startsWith('No close match for "press release" in acme/skills')).toBe(true);
     expect(loose.out()).not.toContain("Load the one that fits");
     // A plugin's pack is read by the same words.
@@ -851,10 +783,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       "GET /api/v1/plugins/hello/skills": { body: LISTING },
       "GET /api/v1/plugins/hello/skills/find?query=card+news": answered("card news"),
     });
-    const hello = harness({ fetch: plugged.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "skills", "--search", "card", "news"], hello.io)).toBe(
-      EXIT.ok,
-    );
+    await plugged.cli("plugin hello skills --search card news");
     expect(plugged.calls.at(-1)?.key).toBe("GET /api/v1/plugins/hello/skills/find?query=card+news");
   });
 
@@ -871,7 +800,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         nextCursor,
       },
     });
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/browse?path=docs%2Fguide.md`]: {
         body: outline([{ level: 1, text: "Guide", offset: 0, length: 120 }], "two"),
@@ -889,8 +818,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // A page of the outline, with the read that takes a section named as the command; a page
     // that ends before the outline does ends with the command that reads the next, as a
     // folder's does.
-    const outlined = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs/guide.md"], outlined.io)).toBe(EXIT.ok);
+    const outlined = await cli("skills docs/guide.md");
     const printed = outlined.out();
     expect(printed).toContain("File: docs/guide.md (390 characters; 1 heading)");
     expect(printed).toContain(
@@ -900,16 +828,14 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       true,
     );
     expect(printed).not.toContain("nextCursor");
-    const further = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs/guide.md", "--cursor", "two"], further.io)).toBe(EXIT.ok);
+    const further = await cli("skills docs/guide.md --cursor two");
     expect(further.out()).toContain("## Setup (offset 120, limit 270)");
     expect(further.out()).not.toContain("Next page");
     expect(calls.map((call) => call.key).filter((key) => key.includes("browse"))).toEqual([
       `GET ${IN}/skills/browse?path=docs%2Fguide.md`,
       `GET ${IN}/skills/browse?path=docs%2Fguide.md&cursor=two`,
     ]);
-    const json = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "docs/guide.md", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli("skills docs/guide.md --json");
     const parsed = JSON.parse(json.out()) as {
       read: {
         outline: { headings: { text: string }[] };
@@ -921,23 +847,14 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(parsed.read.entries).toEqual([]);
     expect(parsed.read.nextCursor).toBe("two");
     // One section as the outline named it: the page as asked, saying where the file continues.
-    const section = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["skill", "--file", "docs/guide.md", "--offset", "120", "--limit", "5"],
-        section.io,
-      ),
-    ).toBe(EXIT.ok);
+    const section = await cli("skill --file docs/guide.md --offset 120 --limit 5");
     expect(section.out()).toContain(
       "File: docs/guide.md (characters 120 to 125 of 390)\nSource: acme/skills (commit 0123456)\nThe file continues at offset 125.",
     );
     expect(section.out()).toContain("--- content ---\nSetup");
     expect(section.out()).not.toContain("More follows");
     // A limit that reaches the end of the file asks for nothing more.
-    const whole = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "--file", "docs/guide.md", "--limit", "400"], whole.io)).toBe(
-      EXIT.ok,
-    );
+    const whole = await cli("skill --file docs/guide.md --limit 400");
     expect(whole.out()).toContain("File: docs/guide.md (6 characters)");
     expect(whole.out()).not.toContain("continues");
     // The flags go with --file, within their bounds.
@@ -949,8 +866,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       ["skill", "--file", "docs/guide.md", "--offset", "x"],
       ["skill", "--file", "docs/guide.md", "--offset", "1.5"],
     ]) {
-      const h = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.usage);
+      await cli(args, { exit: EXIT.usage });
     }
   });
 
@@ -963,7 +879,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       refusal: { code, message, sourceUrl: null, directories: [] },
       read: null,
     });
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/one?path=review%2FSKILL.md`]: { body: PAGE_ONE },
       [`GET ${IN}/skills/one?path=review%2FSKILL.md&cursor=two`]: { body: PAGE_TWO },
@@ -1009,39 +925,33 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     });
     // A skill's folder is its skill: what a search prints beside the name is often cut there.
     for (const given of ["review", "review/", "review/SKILL.md"]) {
-      const h = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["skill", given], h.io), given).toBe(EXIT.ok);
+      const h = await cli(`skill "${given}"`);
       expect(h.out(), given).toContain("Read the diff.");
       expect(calls.at(-1)?.key, given).toBe(
         `GET ${IN}/skills/one?path=review%2FSKILL.md&cursor=two`,
       );
     }
     // The root's own skill is read by the dot, as the root is everywhere.
-    const root = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "."], root.io)).toBe(EXIT.failed);
+    await cli("skill .", { exit: EXIT.failed });
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills/one?path=SKILL.md`);
     // No skill at the path: refused in the skillcdn command's words (ADR-0118), with the path
     // that was read, the reads that find the exact one and the skills there are; nothing of a
     // token, since the pack has just answered its listing.
-    const missing = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "docs/guide.md"], missing.io)).toBe(EXIT.failed);
+    const missing = await cli("skill docs/guide.md", { exit: EXIT.failed });
     expect(missing.out()).toBe("");
     expect(missing.err()).toBe(
       'skill.not_found: No skill at "docs/guide.md/SKILL.md". Use console skills <folder> or console skills --search for its exact SKILL.md path. Available: review/SKILL.md.\n',
     );
     // No file at the path: the pack's own code and words, as that command prints them.
-    const noFile = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "--file", "review/nothing.md"], noFile.io)).toBe(EXIT.failed);
+    const noFile = await cli("skill --file review/nothing.md", { exit: EXIT.failed });
     expect(noFile.out()).toBe("");
     expect(noFile.err()).toBe("file.not_found: No file at that path in this pack.\n");
     // A pack that stops answering between the listing and the read is still the token's to mend.
-    const hidden = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "hidden"], hidden.io)).toBe(EXIT.failed);
+    const hidden = await cli("skill hidden", { exit: EXIT.failed });
     expect(hidden.err()).toContain("the project holds no pack token for it");
     expect(hidden.err()).toContain("Nothing is served here to the asker.");
     // --json prints what the console answered, which says the status, and ends as refused too.
-    const missingJson = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "docs/guide.md", "--json"], missingJson.io)).toBe(EXIT.failed);
+    const missingJson = await cli("skill docs/guide.md --json", { exit: EXIT.failed });
     expect(JSON.parse(missingJson.out())).toMatchObject({
       status: "not_found",
       refusal: { code: "skill.not_found" },
@@ -1050,19 +960,16 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // read, and a skill read as a file comes without its rules. A search says its next step
     // itself, once, the command that loads what it found (ADR-0179), and nothing of the
     // console's own stands beside it.
-    const found = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--search", "review"], found.io)).toBe(EXIT.ok);
+    const found = await cli("skills --search review");
     expect(found.out()).toContain("skill: review (review/SKILL.md)");
     expect(found.out()).toContain(
       "\nLoad the one that fits, or go on without one where none does: console skill <its path>\n",
     );
     expect(found.out()).not.toContain(LOAD);
-    const listed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills"], listed.io)).toBe(EXIT.ok);
+    const listed = await cli("skills");
     expect(listed.out()).toContain(`\n${LOAD}\nThe plugins of this console have skills`);
     // What a program takes carries no such line.
-    const json = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--search", "review", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli("skills --search review --json");
     expect(json.out()).not.toContain("A skill is loaded");
   });
 
@@ -1100,11 +1007,10 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         },
       },
     };
-    const { fetch, calls } = fakeConsole({ [`GET ${IN}/skills`]: { body: long } });
+    const { calls, cli } = fakeConsole({ [`GET ${IN}/skills`]: { body: long } });
     const bytes = (text: string): number => new TextEncoder().encode(text).length;
     const page = async (...more: string[]): Promise<string> => {
-      const ran = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["skills", ...more], ran.io), more.join(" ")).toBe(EXIT.ok);
+      const ran = await cli(["skills", ...more]);
       return ran.out();
     };
     const first = await page();
@@ -1149,25 +1055,21 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // One answer of the console for each command: the pages are cut from it here.
     expect(calls.every((call) => call.key === `GET ${IN}/skills`)).toBe(true);
     // The next page is asked as this one was.
-    const given = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--project", "web"], given.io)).toBe(EXIT.ok);
+    const given = await cli("skills --project web");
     expect(given.out()).toMatch(
       /\nThe listing goes on: console skills --cursor \S+ --project web\n$/,
     );
     // A cursor of another index, or one that is none, is refused in the pack's words.
     for (const wrong of ["12-ffffffffffff", "nonsense", "0-0123456789ab", "9999-0123456789ab"]) {
-      const refused = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["skills", "--cursor", wrong], refused.io), wrong).toBe(EXIT.failed);
+      const refused = await cli(`skills --cursor "${wrong}"`, { exit: EXIT.failed });
       expect(refused.out()).toBe("");
       expect(refused.err()).toContain("request.invalid: This continuation does not match");
     }
     // --json is the console's answer, whole, as before.
-    const json = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli("skills --json");
     expect((JSON.parse(json.out()) as typeof long).mount.index.documents).toHaveLength(300);
     // A length is still a folder's or a search's to take.
-    const limited = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--limit", "5"], limited.io)).toBe(EXIT.usage);
+    const limited = await cli("skills --limit 5", { exit: EXIT.usage });
     expect(limited.err()).toContain("--limit goes with a folder or with --search");
   });
 
@@ -1175,8 +1077,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     const ORG = "/api/v1/workspace/skills";
     const LINE =
       "The organization's pack, since no project is named here: --project <key>, or a directory bound with console use <key>, reads a project's own.\n";
-    const pair = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" };
-    const { fetch, calls } = fakeConsole({
+    const pair = UNBOUND;
+    const { calls, cli } = fakeConsole({
       [`GET ${ORG}`]: { body: LISTING },
       [`GET ${ORG}/one?path=review%2FSKILL.md`]: { body: PAGE_ONE },
       [`GET ${ORG}/one?path=review%2FSKILL.md&cursor=two`]: { body: PAGE_TWO },
@@ -1217,12 +1119,10 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       [`GET ${IN}/skills`]: { body: LISTING },
     });
     // The listing: the line first, then the pack as a project's is listed.
-    const listed = harness({
-      fetch,
+    const listed = await cli("skills", {
       env: pair,
       skillsDir: "/usr/lib/node_modules/@skillcdn/console/skills/",
     });
-    expect(await runCli(["skills"], listed.io)).toBe(EXIT.ok);
     expect(listed.out().startsWith(LINE)).toBe(true);
     expect(listed.out()).toContain(
       "skills at /gh/acme/skills, served by https://skillcdn.test: ready",
@@ -1231,23 +1131,18 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       "The console's own skills, for working the board and keeping a desk: /usr/lib/node_modules/@skillcdn/console/skills/",
     );
     // A skill whole, a file and a search, each under the line.
-    const loaded = harness({ fetch, env: pair });
-    expect(await runCli(["skill", "review/SKILL.md"], loaded.io)).toBe(EXIT.ok);
+    const loaded = await cli("skill review/SKILL.md", { env: pair });
     expect(loaded.out().startsWith(`${LINE}Skill: review\n`)).toBe(true);
     expect(loaded.out()).toContain("Read the diff.");
-    const read = harness({ fetch, env: pair });
-    expect(await runCli(["skill", "--file", "review/guide.md"], read.io)).toBe(EXIT.ok);
+    const read = await cli("skill --file review/guide.md", { env: pair });
     expect(read.out().startsWith(LINE)).toBe(true);
     expect(read.out()).toContain("--- content ---\nHow to review.");
-    const found = harness({ fetch, env: pair });
-    expect(await runCli(["skills", "--search", "review", "--limit", "5"], found.io)).toBe(EXIT.ok);
+    const found = await cli("skills --search review --limit 5", { env: pair });
     expect(found.out().startsWith(LINE)).toBe(true);
     // What a program takes carries no line: the tables as data, and --json.
-    const data = harness({ fetch, env: pair });
-    expect(await runCli(["skills", "--rows", "docs/codes.md"], data.io)).toBe(EXIT.ok);
+    const data = await cli("skills --rows docs/codes.md", { env: pair });
     expect(data.out()).toBe("path,heading,Code\r\ndocs/codes.md,Codes,A1\r\n");
-    const json = harness({ fetch, env: pair });
-    expect(await runCli(["skills", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli("skills --json", { env: pair });
     expect(JSON.parse(json.out())).toMatchObject({ address: "/gh/acme/skills", status: "ready" });
     // Every read went to the workspace's routes, and none to a project's.
     expect(calls.map((call) => call.key)).toEqual([
@@ -1264,8 +1159,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `GET ${ORG}`,
     ]);
     // A project named, by the flag here: its own pack, and no line.
-    const named = harness({ fetch, env: pair });
-    expect(await runCli(["skills", "--project", "web"], named.io)).toBe(EXIT.ok);
+    const named = await cli("skills --project web", { env: pair });
     expect(named.out()).not.toContain("The organization's pack");
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/skills`);
     // A pack that is not served, or whose token went stale, is the workspace's to mend, by an
@@ -1283,8 +1177,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
           },
         },
       }).fetch;
-    const hidden = harness({ fetch: refusal("not_found"), env: pair });
-    expect(await runCli(["skills"], hidden.io)).toBe(EXIT.failed);
+    const hidden = await cliAt(refusal("not_found"), "skills", { env: pair, exit: EXIT.failed });
     expect(hidden.out()).toBe("");
     // Whose pack it is comes first on a refusal too.
     expect(hidden.err().startsWith(LINE)).toBe(true);
@@ -1292,13 +1185,14 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       "the organization's pack is private and the workspace holds no SkillCDN token for it (console workspace pack-token --connect, for an administrator)",
     );
     expect(hidden.err()).not.toContain("console project pack-token");
-    const stale = harness({ fetch: refusal("token_invalid"), env: pair });
-    expect(await runCli(["skill", "review/SKILL.md"], stale.io)).toBe(EXIT.failed);
+    const stale = await cliAt(refusal("token_invalid"), "skill review/SKILL.md", {
+      env: pair,
+      exit: EXIT.failed,
+    });
     expect(stale.err()).toContain(
       "The SkillCDN token the workspace holds no longer works at the deployment: an administrator sets a new one (console workspace pack-token --connect).",
     );
-    const none = harness({ fetch: refusal("none"), env: pair });
-    expect(await runCli(["skills"], none.io)).toBe(EXIT.failed);
+    const none = await cliAt(refusal("none"), "skills", { env: pair, exit: EXIT.failed });
     expect(none.err()).toContain(
       "No skills address: the console names none for the organization's skills, and no project is named here.",
     );
@@ -1326,7 +1220,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       },
       read: null,
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}/skills/rows?path=docs%2Fannex&limit=5000`]: {
         body: rowsPage(
@@ -1402,15 +1296,10 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         },
       },
     });
-    const run = async (args: string[], overrides: Partial<CliIo> = {}) => {
-      const h = harness({ fetch, env: SIGNED_IN, ...overrides });
-      return { code: await runCli(args, h.io), out: h.out(), err: h.err() };
-    };
     // The tables under a folder as one CSV: every page the console answers, joined, a table
     // written in two files coming out under one header, a cell with a comma or a quote quoted.
-    const csv = await run(["skills", "--rows", "docs/annex"]);
-    expect(csv.code).toBe(EXIT.ok);
-    expect(csv.out).toBe(
+    const csv = await cli("skills --rows docs/annex");
+    expect(csv.out()).toBe(
       [
         "path,heading,Code,Meaning",
         "docs/annex/codes-1.md,Codes > A to B,A1,Starts",
@@ -1424,11 +1313,11 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `GET ${IN}/skills/rows?path=docs%2Fannex&cursor=two&limit=5000`,
     ]);
     // Under a heading; and as the console answered it, the pages joined.
-    const under = await run(["skills", "--rows", "docs/annex", "--heading", "C to D"]);
-    expect(under.out).toContain("docs/annex/codes-2.md,Codes > C to D,C1,Waits");
-    expect(under.out).not.toContain("codes-1.md");
-    const json = await run(["skills", "--rows", "docs/annex", "--json"]);
-    const parsed = JSON.parse(json.out) as {
+    const under = await cli('skills --rows docs/annex --heading "C to D"');
+    expect(under.out()).toContain("docs/annex/codes-2.md,Codes > C to D,C1,Waits");
+    expect(under.out()).not.toContain("codes-1.md");
+    const json = await cli("skills --rows docs/annex --json");
+    const parsed = JSON.parse(json.out()) as {
       status: string;
       read: { tables: { path: string }[]; rowCount: number; nextCursor: string | null };
     };
@@ -1440,22 +1329,16 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(parsed.read.rowCount).toBe(3);
     expect(parsed.read.nextCursor).toBeNull();
     // Written to a file instead, with how much it holds said.
-    const written: { path: string; text: string; name: string }[] = [];
-    const saved = await run(["skills", "--rows", "docs/annex", "--out", "codes.csv"], {
-      writeBytes: async (path, bytes, name) => {
-        written.push({ path, text: new TextDecoder().decode(bytes), name });
-        return `/work/${path}`;
-      },
-    });
-    expect(saved.code).toBe(EXIT.ok);
+    const { written, writeBytes } = memoryFiles("/work");
+    const saved = await cli("skills --rows docs/annex --out codes.csv", { writeBytes });
     // In the skillcdn command's words (ADR-0118).
-    expect(saved.out).toBe("Wrote 3 rows of 2 tables to /work/codes.csv.\n");
-    expect(written).toEqual([{ path: "codes.csv", text: csv.out, name: "rows.csv" }]);
+    expect(saved.out()).toBe("Wrote 3 rows of 2 tables to /work/codes.csv.\n");
+    expect(written).toMatchObject([{ path: "codes.csv", name: "rows.csv" }]);
+    expect(new TextDecoder().decode(written[0]?.bytes)).toBe(csv.out());
     // As an array of rows, each with its file, its section and its cells by column name, as
     // that command's --format json prints them.
-    const asJson = await run(["skills", "--rows", "docs/annex", "--format", "json"]);
-    expect(asJson.code).toBe(EXIT.ok);
-    expect(JSON.parse(asJson.out)).toEqual([
+    const asJson = await cli("skills --rows docs/annex --format json");
+    expect(JSON.parse(asJson.out())).toEqual([
       {
         path: "docs/annex/codes-1.md",
         heading: "Codes > A to B",
@@ -1472,61 +1355,57 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         cells: { Code: "C1", Meaning: "Waits" },
       },
     ]);
-    expect((await run(["skills", "--rows", "docs/annex", "--format", "xml"])).code).toBe(
-      EXIT.usage,
-    );
-    expect((await run(["skills", "--code", "--format", "json"])).code).toBe(EXIT.usage);
-    const unwritable = await run(["skills", "--rows", "docs/annex", "--out", "/nowhere/x.csv"]);
-    expect(unwritable.code).toBe(EXIT.failed);
-    expect(unwritable.err).toContain("The file could not be written at /nowhere/x.csv.");
+    await cli("skills --rows docs/annex --format xml", { exit: EXIT.usage });
+    await cli("skills --code --format json", { exit: EXIT.usage });
+    const unwritable = await cli("skills --rows docs/annex --out /nowhere/x.csv", {
+      exit: EXIT.failed,
+    });
+    expect(unwritable.err()).toContain("The file could not be written at /nowhere/x.csv.");
     // The code blocks of the whole pack, as written, each under a line that says where it stands.
-    const code = await run(["skills", "--code"]);
-    expect(code.code).toBe(EXIT.ok);
+    const code = await cli("skills --code");
     // Printed as the skillcdn command prints them: the line that names a block closed as it opens.
-    expect(code.out).toBe(
+    expect(code.out()).toBe(
       "--- docs/annex/codes-1.md > Codes > A to B (sh) ---\nmachine --start\n\n--- docs/notes.md ---\nas written\n\n",
     );
     // --grep keeps the blocks whose text matches, a regular expression run on this machine.
-    const kept = await run(["skills", "--code", "--grep", "^machine"]);
-    expect(kept.out).toBe("--- docs/annex/codes-1.md > Codes > A to B (sh) ---\nmachine --start\n");
-    const unkept = await run(["skills", "--code", "--grep", "("]);
-    expect(unkept.code).toBe(EXIT.usage);
-    expect(unkept.err).toContain("--grep takes a regular expression");
-    expect((await run(["skills", "--rows", "docs/annex", "--grep", "x"])).code).toBe(EXIT.usage);
+    const kept = await cli("skills --code --grep ^machine");
+    expect(kept.out()).toBe(
+      "--- docs/annex/codes-1.md > Codes > A to B (sh) ---\nmachine --start\n",
+    );
+    const unkept = await cli("skills --code --grep (", { exit: EXIT.usage });
+    expect(unkept.err()).toContain("--grep takes a regular expression");
+    await cli("skills --rows docs/annex --grep x", { exit: EXIT.usage });
     // No table is a CSV of its header alone, as the skillcdn command prints it, which a
     // program takes as it is; a line beside it, on standard error, says that there is none.
-    const empty = await run(["skills", "--rows", "docs/empty.md"]);
-    expect(empty.code).toBe(EXIT.ok);
-    expect(empty.out).toBe("path,heading\r\n");
-    expect(empty.err).toBe("No tables in docs/empty.md.\n");
+    const empty = await cli("skills --rows docs/empty.md");
+    expect(empty.out()).toBe("path,heading\r\n");
+    expect(empty.err()).toBe("No tables in docs/empty.md.\n");
     // What the pack refuses fails, on standard error, so that a file a program takes is never
     // a refusal; and so does a read that does not reach its end.
     for (const what of ["--rows", "--code"]) {
-      const missing = await run(["skills", what, "nothing"]);
-      expect(missing.code, what).toBe(EXIT.failed);
-      expect(missing.out).toBe("");
+      const missing = await cli(`skills "${what}" nothing`, { exit: EXIT.failed });
+      expect(missing.out()).toBe("");
       // The pack's own code and words, as the skillcdn command prints a refusal.
-      expect(missing.err).toBe(
+      expect(missing.err()).toBe(
         "file.not_found: No Markdown document at that path in this mount, and none under it.\n",
       );
     }
-    const endless = await run(["skills", "--rows", "endless"]);
-    expect(endless.code).toBe(EXIT.failed);
-    expect(endless.out).toBe("");
-    expect(endless.err).toContain(
+    const endless = await cli("skills --rows endless", { exit: EXIT.failed });
+    expect(endless.out()).toBe("");
+    expect(endless.err()).toContain(
       "invalid_response: The tables under endless are more than the command reads at once (64 pages): name a folder or a file under it.",
     );
     // A document's outline names the two reads as commands; --json keeps what the console said.
-    const outlined = await run(["skills", "docs/annex/codes-1.md"]);
-    expect(outlined.out).toContain(
+    const outlined = await cli("skills docs/annex/codes-1.md");
+    expect(outlined.out()).toContain(
       "Tables: 1 with 2 rows; as data: console skills --rows docs/annex/codes-1.md",
     );
-    expect(outlined.out).toContain(
+    expect(outlined.out()).toContain(
       "Code blocks: 1; as data: console skills --code docs/annex/codes-1.md",
     );
-    const outline = await run(["skills", "docs/annex/codes-1.md", "--json"]);
+    const outline = await cli("skills docs/annex/codes-1.md --json");
     expect(
-      (JSON.parse(outline.out) as { read: { outline: { data: unknown } } }).read.outline.data,
+      (JSON.parse(outline.out()) as { read: { outline: { data: unknown } } }).read.outline.data,
     ).toEqual({
       rows: `${IN}/skills/rows?path=docs%2Fannex%2Fcodes-1.md`,
       code: `${IN}/skills/code?path=docs%2Fannex%2Fcodes-1.md`,
@@ -1540,7 +1419,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       ["skills", "docs", "--out", "codes.csv"],
       ["skills", "--rows", "docs", "more"],
     ]) {
-      expect((await run(args)).code, args.join(" ")).toBe(EXIT.usage);
+      await cli(args, { exit: EXIT.usage });
     }
   });
 
@@ -1570,7 +1449,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       return { ...answer, read: { ...answer.read, skill: { ...answer.read.skill, pagesLeft } } };
     };
     const ONE = "/skills/one?path=review%2FSKILL.md";
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}${ONE}`]: { body: page("a", "two", 4) },
       [`GET ${IN}${ONE}&cursor=two`]: { body: page("b", "three", 3) },
@@ -1579,13 +1458,11 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       [`GET ${IN}${ONE}&cursor=five`]: { body: page("e", null, 0) },
     });
     const part = async (cursor?: string): Promise<string> => {
-      const ran = harness({ fetch, env: SIGNED_IN });
-      expect(
-        await runCli(
-          ["skill", "review", ...(cursor === undefined ? [] : ["--cursor", cursor])],
-          ran.io,
-        ),
-      ).toBe(EXIT.ok);
+      const ran = await cli([
+        "skill",
+        "review",
+        ...(cursor === undefined ? [] : ["--cursor", cursor]),
+      ]);
       return ran.out();
     };
     // The first part holds two pages: what follows it is what follows its second page, and
@@ -1615,14 +1492,13 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // is then not printed, and that the command once took for a part that goes on.
     const page = (letter: string, nextCursor: string | null) => longPage(letter, 6_000, nextCursor);
     const ONE = "/skills/one?path=review%2FSKILL.md";
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}${ONE}`]: { body: page("a", "two") },
       [`GET ${IN}${ONE}&cursor=two`]: { body: page("b", "three") },
       [`GET ${IN}${ONE}&cursor=three`]: { body: page("c", null) },
     });
-    const whole = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "review"], whole.io)).toBe(EXIT.ok);
+    const whole = await cli("skill review");
     const printed = whole.out();
     expect(printed).toContain("a".repeat(6_000));
     expect(printed).toContain("c".repeat(6_000));
@@ -1643,9 +1519,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       [`GET ${root}${ONE}&cursor=two`]: { body: page("b", "three") },
       [`GET ${root}${ONE}&cursor=three`]: { body: page("c", null) },
     });
-    const { fetch, calls } = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING }, ...table(IN) });
-    const first = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "review"], first.io)).toBe(EXIT.ok);
+    const { calls, cli } = fakeConsole({ [`GET ${IN}/skills`]: { body: LISTING }, ...table(IN) });
+    const first = await cli("skill review");
     const part = first.out();
     // The first part: as many pages as fit, said to be incomplete at its head, and the command
     // that reads the next as its last line, with the skill as it was named.
@@ -1665,8 +1540,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       `GET ${IN}${ONE}&cursor=three`,
     ]);
     // The next part, from the cursor: the rest, and nothing more to read.
-    const second = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "review", "--cursor", "three"], second.io)).toBe(EXIT.ok);
+    const second = await cli("skill review --cursor three");
     expect(second.out()).toContain("c".repeat(12_000));
     expect(second.out()).not.toContain("aaa");
     expect(second.out()).not.toContain("This part ends before");
@@ -1675,14 +1549,12 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // A part that is not the last ends with the command for the next, and names no note.
     expect(part).not.toContain("console skill note");
     // The next part is asked as this one was: the project, the console and the account as given.
-    const given = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "review/SKILL.md", "--project", "web"], given.io)).toBe(EXIT.ok);
+    const given = await cli("skill review/SKILL.md --project web");
     expect(
       endsWithNext(given.out(), "console skill review/SKILL.md --cursor three --project web"),
     ).toBe(true);
     // --json is the console's answer with the skill whole in it, as the skillcdn command's is.
-    const json = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "review", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli("skill review --json");
     const whole = JSON.parse(json.out()) as {
       status: string;
       read: { skill: { body: string; complete: boolean } };
@@ -1694,21 +1566,14 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(whole.read.skill.complete).toBe(true);
     expect(json.out()).not.toContain("console skill note");
     // The note is left as the skill was loaded: where the pack is read goes with its command.
-    const lastGiven = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["skill", "review/SKILL.md", "--cursor", "three", "--project", "web"],
-        lastGiven.io,
-      ),
-    ).toBe(EXIT.ok);
+    const lastGiven = await cli("skill review/SKILL.md --cursor three --project web");
     expect(lastGiven.out().endsWith(`${LAST_PART}${noteLine("review", " --project web")}`)).toBe(
       true,
     );
     // A cursor goes with a skill; a file reads on from an offset.
-    const mixed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "--file", "review/guide.md", "--cursor", "two"], mixed.io)).toBe(
-      EXIT.usage,
-    );
+    const mixed = await cli("skill --file review/guide.md --cursor two", {
+      exit: EXIT.usage,
+    });
     expect(mixed.err()).toContain("--cursor reads the next part of a skill");
     // The organization's pack: the part under its line, and the next asked the same way.
     const ORG = "/api/v1/workspace/skills";
@@ -1718,11 +1583,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       [`GET ${ORG}/one?path=review%2FSKILL.md&cursor=two`]: { body: page("b", "three") },
       [`GET ${ORG}/one?path=review%2FSKILL.md&cursor=three`]: { body: page("c", null) },
     });
-    const unbound = harness({
-      fetch: organization.fetch,
-      env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" },
-    });
-    expect(await runCli(["skill", "review"], unbound.io)).toBe(EXIT.ok);
+    const unbound = await organization.cli("skill review", { env: UNBOUND });
     expect(
       unbound.out().startsWith("The organization's pack, since no project is named here"),
     ).toBe(true);
@@ -1748,21 +1609,18 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         },
       },
     });
-    const ofPlugin = harness({ fetch: plugin.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "skill", "review"], ofPlugin.io)).toBe(EXIT.ok);
+    const ofPlugin = await plugin.cli("plugin hello skill review");
     expect(ofPlugin.out()).toContain("readable with console plugin hello skill --file");
     expect(endsWithNext(ofPlugin.out(), "console plugin hello skill review --cursor three")).toBe(
       true,
     );
-    const rest = harness({ fetch: plugin.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "skill", "review", "--cursor", "three"], rest.io)).toBe(
-      EXIT.ok,
-    );
+    const rest = await plugin.cli("plugin hello skill review --cursor three");
     expect(rest.out()).toContain("c".repeat(12_000));
     // A plugin's pack is its package's: nobody of the organization keeps it, and no note is named.
     expect(rest.out().endsWith(LAST_PART)).toBe(true);
-    const missing = harness({ fetch: plugin.fetch, env: SIGNED_IN });
-    expect(await runCli(["plugin", "hello", "skill", "nothing"], missing.io)).toBe(EXIT.failed);
+    const missing = await plugin.cli("plugin hello skill nothing", {
+      exit: EXIT.failed,
+    });
     expect(missing.err()).toBe(
       'skill.not_found: No skill at "nothing/SKILL.md". Use console plugin hello skills <folder> or console plugin hello skills --search for its exact SKILL.md path. Available: review/SKILL.md.\n',
     );
@@ -1792,7 +1650,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     });
     const one = (path: string) => `/skills/one?${new URLSearchParams({ path })}`;
     const PLUGIN = "/api/v1/plugins/hello";
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       [`GET ${IN}/skills`]: { body: LISTING },
       [`GET ${IN}${one("review/SKILL.md")}`]: { body: cut("review") },
       [`GET ${IN}${one("SKILL.md")}`]: { body: cut("") },
@@ -1802,8 +1660,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       [`GET ${PLUGIN}${one("review/SKILL.md")}`]: { body: cut("review") },
     });
     const folderLine = async (...args: string[]): Promise<string> => {
-      const ran = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(args, ran.io), args.join(" ")).toBe(EXIT.ok);
+      const ran = await cli(args);
       const line = /\n- \.\.\. \((.*) for all supporting files\)\n/.exec(ran.out());
       expect(line, ran.out()).not.toBeNull();
       // Never the call of a tool, which a reader of a command cannot run.
@@ -1838,14 +1695,13 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     const partOf = async (path: string, more: readonly string[] = []) => {
       const one = (cursor?: string) =>
         `GET ${IN}/skills/one?${new URLSearchParams(cursor === undefined ? { path } : { path, cursor })}`;
-      const { fetch } = fakeConsole({
+      const { cli } = fakeConsole({
         [`GET ${IN}/skills`]: { body: LISTING },
         [one()]: { body: page("a", "two") },
         [one("two")]: { body: page("b", "three") },
         [one("three")]: { body: page("c", null) },
       });
-      const run = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["skill", path, ...more], run.io), path).toBe(EXIT.ok);
+      const run = await cli(["skill", path, ...more]);
       // The command that reads the next part is the last line printed, alone on it.
       const out = run.out().trimEnd();
       return out.slice(out.lastIndexOf("\n") + 1);
@@ -1879,15 +1735,14 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       expiresAt: WHEN,
       intervalSeconds: 1,
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`POST ${IN}/pack-token/connect`]: { status: 201, body: started },
       [`POST ${IN}/pack-token/connect/claim`]: [
         { body: { status: "pending", ...started } },
         { body: { status: "connected", project: { ...PROJECT, packToken: { setAt: WHEN } } } },
       ],
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["project", "pack-token", "web", "--connect"], h.io)).toBe(EXIT.ok);
+    const h = await cli("project pack-token web --connect");
     expect(h.out()).toContain("the code ABCD-EFGH");
     expect(h.out()).toContain("https://skillcdn.test/connect/ABCD-EFGH");
     expect(h.out()).toContain("Connected.");
@@ -1895,42 +1750,34 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(calls.filter((call) => call.key === `POST ${IN}/pack-token/connect/claim`)).toHaveLength(
       2,
     );
-    const declined = harness({
-      fetch: fakeConsole({
-        [`POST ${IN}/pack-token/connect`]: { status: 201, body: started },
-        [`POST ${IN}/pack-token/connect/claim`]: { body: { status: "ended", reason: "declined" } },
-      }).fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["project", "pack-token", "web", "--connect"], declined.io)).toBe(
-      EXIT.failed,
-    );
+    const declined = await fakeConsole({
+      [`POST ${IN}/pack-token/connect`]: { status: 201, body: started },
+      [`POST ${IN}/pack-token/connect/claim`]: { body: { status: "ended", reason: "declined" } },
+    }).cli("project pack-token web --connect", { exit: EXIT.failed });
     expect(declined.err()).toContain("declined");
-    const both = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["project", "pack-token", "web", "--connect", "--stdin"], both.io)).toBe(
-      EXIT.usage,
-    );
+    await cli("project pack-token web --connect --stdin", { exit: EXIT.usage });
   });
 
   it("gives the project its pack token from standard input and never an argument, and takes it away", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`PUT ${IN}/pack-token`]: { body: { ...PROJECT, packToken: { setAt: WHEN } } },
       [`DELETE ${IN}/pack-token`]: { body: PROJECT },
     });
-    const h = harness({ fetch, env: SIGNED_IN, readStdin: async () => "scdn_repo_secret\n" });
-    expect(await runCli(["project", "pack-token", "web", "--stdin"], h.io)).toBe(EXIT.ok);
+    const h = await cli("project pack-token web --stdin", {
+      readStdin: async () => "scdn_repo_secret\n",
+    });
     expect(calls[0]?.key).toBe(`PUT ${IN}/pack-token`);
     expect(calls[0]?.body).toEqual({ token: "scdn_repo_secret" });
     expect(h.out()).toContain(`pack token: set ${WHEN}`);
     expect(h.out()).not.toContain("scdn_repo_secret");
-    const removed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["project", "pack-token", "web", "--remove"], removed.io)).toBe(EXIT.ok);
+    const removed = await cli("project pack-token web --remove");
     expect(calls.at(-1)?.key).toBe(`DELETE ${IN}/pack-token`);
     expect(removed.out()).toContain("pack token: none");
-    const neither = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["project", "pack-token", "web"], neither.io)).toBe(EXIT.usage);
-    const empty = harness({ fetch, env: SIGNED_IN, readStdin: async () => "\n" });
-    expect(await runCli(["project", "pack-token", "web", "--stdin"], empty.io)).toBe(EXIT.failed);
+    await cli("project pack-token web", { exit: EXIT.usage });
+    const empty = await cli("project pack-token web --stdin", {
+      readStdin: async () => "\n",
+      exit: EXIT.failed,
+    });
     expect(empty.err()).toContain("No token was given");
   });
 });
@@ -1975,7 +1822,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
   const SKILLS_DIR = "/usr/lib/node_modules/@skillcdn/console/skills/";
 
   it("leaves a note on a skill, by its folder, from the project the command works in", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "POST /api/v1/pack-notes": [
         ...Array.from({ length: 5 }, () => ({
           status: 201,
@@ -1986,18 +1833,9 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
         { status: 201, body: { note: NOTE, kept: true, keeper: null } },
       ],
     });
-    const left = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "skill",
-          "note",
-          "./review/SKILL.md",
-          "  Its second step names a flag the tool no longer has. ",
-        ],
-        left.io,
-      ),
-    ).toBe(EXIT.ok);
+    const left = await cli(
+      'skill note ./review/SKILL.md "  Its second step names a flag the tool no longer has. "',
+    );
     expect(calls[0]?.body).toEqual({
       path: "review",
       body: "Its second step names a flag the tool no longer has.",
@@ -2013,34 +1851,26 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       ["skill://gh/acme/skills/review/SKILL.md", "review"],
       ["docs/pack/jobs.md/", "docs/pack/jobs.md"],
     ] as const) {
-      const one = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["skill", "note", given, "It names no look-alike."], one.io)).toBe(
-        EXIT.ok,
-      );
+      await cli(`skill note "${given}" "It names no look-alike."`);
       expect(calls.at(-1)?.body).toMatchObject({ path: kept });
     }
     // A job no skill fit, read from standard input, where no project is named; and nobody keeps the skills.
-    const gap = harness({
-      fetch,
-      env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" },
+    const gap = await cli("skill note --none -", {
+      env: UNBOUND,
       readStdin: async () => `${GAP.body}\n`,
     });
-    expect(await runCli(["skill", "note", "--none", "-"], gap.io)).toBe(EXIT.ok);
     expect(calls.at(-1)?.body).toEqual({ body: GAP.body });
     expect(gap.out()).toContain(`Noted that no skill fit (note ${GAP.id}). Nobody keeps`);
     expect(gap.out()).toContain("where you report this work, say that a note waits");
     // Someone keeps the skills whom this member is not told: said as that, never as nobody.
-    const unnamed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "note", "review", "It names no look-alike."], unnamed.io)).toBe(
-      EXIT.ok,
-    );
+    const unnamed = await cli('skill note review "It names no look-alike."');
     expect(unnamed.out()).toBe(
       `Noted on review (note ${NOTE.id}), for the member who keeps the organization's skills.\n`,
     );
   });
 
   it("refuses a note that says nothing, too much, or names nothing, and sends none", async () => {
-    const { fetch, calls } = fakeConsole({});
+    const { calls, cli } = fakeConsole({});
     // Alone, the form was the load of a skill whose folder is called note: the sentence says how that is loaded.
     // A note is on a path of the pack: one that climbs out of it, or is no path, is refused
     // with what to say instead.
@@ -2050,17 +1880,14 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       "docs\\guide.md",
       "docs//guide.md",
     ]) {
-      const astray = harness({ fetch, env: SIGNED_IN });
-      expect(
-        await runCli(["skill", "note", given, "It names no look-alike."], astray.io),
-        given,
-      ).toBe(EXIT.usage);
+      const astray = await cli(`skill note "${given}" "It names no look-alike."`, {
+        exit: EXIT.usage,
+      });
       expect(astray.err(), given).toContain(
         `Not a path of the pack: ${given}. Say the skill's folder or the page's path from the pack's root, as console skills lists it`,
       );
     }
-    const alone = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "note"], alone.io)).toBe(EXIT.usage);
+    const alone = await cli("skill note", { exit: EXIT.usage });
     expect(alone.err()).toContain(
       "a skill in a folder called note is loaded by its file: console skill note/SKILL.md",
     );
@@ -2077,15 +1904,14 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       ["skill", "note", NOTE.id, "--done", " "],
       ["skill", "note", "--done", "fine"],
     ]) {
-      const refused = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      const refused = await cli(words, { exit: EXIT.usage });
       expect(refused.err(), words.join(" ")).toContain("console help skill note");
     }
     expect(calls).toEqual([]);
   });
 
   it("closes a note with what became of it, and says the console's refusal", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`POST /api/v1/pack-notes/${NOTE.id}/close`]: [
         {
           body: {
@@ -2096,25 +1922,12 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
             closedAt: WHEN,
           },
         },
-        {
-          status: 409,
-          body: { error: { code: "note.closed", message: "the note is closed already" } },
-        },
+        refusalOf(409, "note.closed", "the note is closed already"),
       ],
     });
-    const done = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "skill",
-          "note",
-          NOTE.id,
-          "--done",
-          "The step names the flag by how the tool lists it, version 1.3.",
-        ],
-        done.io,
-      ),
-    ).toBe(EXIT.ok);
+    const done = await cli(
+      `skill note ${NOTE.id} --done "The step names the flag by how the tool lists it, version 1.3."`,
+    );
     expect(calls[0]?.body).toEqual({
       state: "done",
       outcome: "The step names the flag by how the tool lists it, version 1.3.",
@@ -2122,16 +1935,15 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(done.out()).toBe(
       `Note ${NOTE.id} is done: The step names the flag by how the tool lists it, version 1.3.\n`,
     );
-    const again = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skill", "note", NOTE.id, "--drop", "Fits one run."], again.io)).toBe(
-      EXIT.failed,
-    );
+    const again = await cli(`skill note ${NOTE.id} --drop "Fits one run."`, {
+      exit: EXIT.failed,
+    });
     expect(calls[1]?.body).toEqual({ state: "dropped", outcome: "Fits one run." });
     expect(again.err()).toContain("note.closed");
   });
 
   it("lists everyone's notes to whoever keeps the skills, under each skill, with what a keeper reads next", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/pack-notes?state=open&limit=50&offset=0": {
         body: {
           items: [GAP, NOTE],
@@ -2175,8 +1987,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
         },
       },
     });
-    const kept = harness({ fetch, env: SIGNED_IN, skillsDir: SKILLS_DIR });
-    expect(await runCli(["skills", "--notes"], kept.io)).toBe(EXIT.ok);
+    const kept = await cli("skills --notes", { skillsDir: SKILLS_DIR });
     expect(kept.out()).toBe(
       [
         "Notes on the skills, everyone's: 2 open; kept by @mira.",
@@ -2193,23 +2004,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       ].join("\n"),
     );
     // Anyone else reads their own: with the closed ones, under a path, a page at a time.
-    const own = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "skills",
-          "--notes",
-          "review/SKILL.md",
-          "--all",
-          "--mine",
-          "--limit",
-          "2",
-          "--offset",
-          "4",
-        ],
-        own.io,
-      ),
-    ).toBe(EXIT.ok);
+    const own = await cli("skills --notes review/SKILL.md --all --mine --limit 2 --offset 4");
     expect(own.out()).toContain(
       "Notes on the skills, your own: 1 open; nobody keeps the organization's skills, so they wait for the administrators.",
     );
@@ -2218,13 +2013,11 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(own.out()).toContain("Take one back: console skill note <id> --drop");
     expect(own.out().endsWith("... more: --offset 6\n")).toBe(true);
     expect(own.out()).not.toContain("keeping-the-pack");
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--notes", "--mine"], none.io)).toBe(EXIT.ok);
+    const none = await cli("skills --notes --mine");
     expect(none.out()).toBe(
       "Notes on the skills, your own: 0 open; kept by @mira.\nNone is open here.\n",
     );
-    const narrowed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["skills", "--notes", "--offset", "7"], narrowed.io)).toBe(EXIT.ok);
+    const narrowed = await cli("skills --notes --offset 7");
     expect(narrowed.out()).toContain("Notes on the skills, your own: 1 open; kept by a member.\n");
     expect(narrowed.out()).toContain(`  ${NOTE.id}  2026-10-09  a member\n`);
     // It reads nothing of the pack, and takes no flag of a read.
@@ -2237,8 +2030,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       ["skills", "--all"],
       ["skills", "--offset", "3"],
     ]) {
-      const refused = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      const refused = await cli(words, { exit: EXIT.usage });
       expect(refused.err(), words.join(" ")).toMatch(/--notes|console help skills notes/);
     }
   });
@@ -2248,7 +2040,7 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       ...ME.workspace,
       skills: { ...ME.workspace.skills, keeperId: MIRA.id, roundAt: "03:00" },
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/me": [
         {
           body: {
@@ -2261,29 +2053,22 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
         },
         { body: ME },
       ],
-      "GET /api/v1/people": { body: { items: [PERSON, MIRA], listed: [], organization: null } },
-      "GET /api/v1/people?login=%40mira": {
-        body: { items: [MIRA], listed: [], organization: null },
-      },
+      "GET /api/v1/people": peopleOf(PERSON, MIRA),
+      "GET /api/v1/people?login=%40mira": peopleOf(MIRA),
       "PATCH /api/v1/workspace": [
         { body: kept },
         { body: { ...kept, skills: { ...kept.skills, roundAt: null } } },
         { body: { ...kept, skills: { ...kept.skills, keeperId: null } } },
       ],
     });
-    const nobody = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["workspace"], nobody.io)).toBe(EXIT.ok);
+    const nobody = await cli("workspace");
     expect(nobody.out()).toContain(
       "skills kept by: nobody  (the notes on the skills wait for the administrators: console skills --notes; console workspace pack-keeper <member> names a keeper)",
     );
     // A member who may not see the keeper is answered nothing of it, and the line is left out.
-    const before = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["workspace"], before.io)).toBe(EXIT.ok);
+    const before = await cli("workspace");
     expect(before.out()).not.toContain("skills kept by");
-    const named = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["workspace", "pack-keeper", "@mira", "--round", "03:00"], named.io)).toBe(
-      EXIT.ok,
-    );
+    const named = await cli("workspace pack-keeper @mira --round 03:00");
     expect(calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
       packKeeperId: MIRA.id,
       packRoundAt: "03:00",
@@ -2291,14 +2076,12 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
     expect(named.out()).toContain(
       "skills kept by: @mira  (the notes on the skills wait for them: console skills --notes; an agent account that keeps them is woken for its round at 03:00, while a note is open)",
     );
-    const noRound = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["workspace", "pack-keeper", "--round", "none"], noRound.io)).toBe(EXIT.ok);
+    const noRound = await cli("workspace pack-keeper --round none");
     expect(calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
       packRoundAt: null,
     });
     expect(noRound.out()).toContain("no round is kept");
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["workspace", "pack-keeper", "none"], none.io)).toBe(EXIT.ok);
+    await cli("workspace pack-keeper none");
     expect(calls.findLast((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
       packKeeperId: null,
     });
@@ -2308,13 +2091,12 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
       ["workspace", "pack-keeper", "--round", "3am"],
       ["workspace", "pack-keeper", "--round", "24:00"],
     ]) {
-      const refused = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      await cli(words, { exit: EXIT.usage });
     }
   });
 
   it("says that the keeper is out, and whom the notes wait for meanwhile", async () => {
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       "GET /api/v1/me": {
         body: {
           ...ME,
@@ -2324,16 +2106,9 @@ describe("the notes on the pack, and who keeps it (ADR-0178)", () => {
           },
         },
       },
-      "GET /api/v1/people": {
-        body: {
-          items: [PERSON, { ...MIRA, status: "deactivated" }],
-          listed: [],
-          organization: null,
-        },
-      },
+      "GET /api/v1/people": peopleOf(PERSON, { ...MIRA, status: "deactivated" }),
     });
-    const away = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["workspace"], away.io)).toBe(EXIT.ok);
+    const away = await cli("workspace");
     expect(away.out()).toContain(
       "skills kept by: @mira, who is out  (the notes on the skills wait for the administrators until they are back: console skills --notes; console workspace pack-keeper <member> names another)",
     );

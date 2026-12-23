@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CliIo, EXIT, runCli, savedName } from "./cli.js";
+import { type CliIo, EXIT, savedName } from "./cli.js";
 import {
   ANSWERED,
   BOB,
@@ -13,37 +13,39 @@ import {
   WHEN,
 } from "./testing/board.js";
 import {
+  cliAt,
   fakeConsole,
-  harness,
+  fileOf,
   IN,
   MISSING,
+  memoryFiles,
   memoryStore,
   OPEN_RUNS,
   ORIGIN,
   one,
+  pageOf,
+  refusalOf,
   SIGNED_IN,
+  UNBOUND,
 } from "./testing/cli.js";
 
 // A run on the board: taken, reported on, handed in, finished.
 
 describe("the console command", () => {
   it("takes the token from the environment over what was kept, and answers JSON on demand", async () => {
-    const { fetch, calls } = fakeConsole({
-      [`GET ${IN}/tasks?limit=50&offset=0`]: { body: { more: false, items: [TASK] } },
-      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: { body: { more: false, items: [TASK] } },
+    const { calls, cli } = fakeConsole({
+      [`GET ${IN}/tasks?limit=50&offset=0`]: pageOf(TASK),
+      [`GET ${IN}/tasks?limit=50&offset=0&brief=true`]: pageOf(TASK),
     });
-    const h = harness({
-      fetch,
+    const h = await cli("tasks --json", {
       env: SIGNED_IN,
       store: memoryStore(one("https://other.test", "cns_t_kept")).store,
     });
-    expect(await runCli(["tasks", "--json"], h.io)).toBe(EXIT.ok);
     expect(JSON.parse(h.out())).toEqual({ more: false, items: [TASK], total: 1 });
     // --json is the console's own answer, whole; the words ask for the listing in the brief form.
     expect(calls[0]?.key).toBe(`GET ${IN}/tasks?limit=50&offset=0`);
     expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer cns_t_secret");
-    const words = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["tasks"], words.io)).toBe(EXIT.ok);
+    const words = await cli("tasks");
     expect(words.out()).toBe("#7  ready  high  Fix the parser  (owner alice)\n");
   });
 
@@ -51,17 +53,17 @@ describe("the console command", () => {
     const TASK_PAGE = "page: https://console.test/projects/web/tasks/7";
     const IN_PROJECT = `page: https://console.test/projects/web/decisions/${DECISION.id}`;
     const ITS_OWN = `page: https://console.test/decisions/${DECISION.id}`;
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`PATCH ${IN}/tasks/${TASK.id}`]: { body: TASK },
-      [`GET ${IN}/decisions?task=${TASK.id}`]: { body: { more: false, items: [] } },
-      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: { body: { more: false, items: [] } },
+      [`GET ${IN}/decisions?task=${TASK.id}`]: pageOf(),
+      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: pageOf(),
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
       [`GET ${IN}/tasks/${TASK.id}/follow`]: { body: { on: true, usual: true, all: false } },
       [`POST ${IN}/runs`]: { status: 201, body: RUN },
       [`GET ${IN}/rules`]: { body: RULES },
       "GET /api/v1/me": { body: ME },
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: DECISION },
       [`GET ${IN}/decisions/${DECISION.id}`]: { body: DECISION },
       [`POST ${IN}/decisions/${DECISION.id}/answer`]: { body: ANSWERED },
@@ -81,40 +83,29 @@ describe("the console command", () => {
       },
     });
     // A task read, and a task changed: the address after its id, on a line of its own.
-    const read = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "7"], read.io)).toBe(EXIT.ok);
+    const read = await cli("task 7");
     expect(read.out()).toContain(`\nid: ${TASK.id}\n${TASK_PAGE}\n`);
-    const edited = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "edit", "7", "--priority", "high"], edited.io)).toBe(EXIT.ok);
+    const edited = await cli("task edit 7 --priority high");
     expect(edited.out()).toContain(`\n${TASK_PAGE}\n`);
     // A task taken says it once, in the task's own lines.
-    const taken = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7"], taken.io)).toBe(EXIT.ok);
+    const taken = await cli("take 7");
     expect(taken.out().split(TASK_PAGE)).toHaveLength(2);
     // A decision raised, read and answered in the project the command works in: the project's page.
-    const asked = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["ask", "Which?", "--option", "a", "--option", "b", "--wait", "0"], asked.io),
-    ).toBe(EXIT.waiting);
+    const asked = await cli("ask Which? --option a --option b --wait 0", {
+      exit: EXIT.waiting,
+    });
     expect(asked.out()).toContain(`\ndecision id: ${DECISION.id}\n${IN_PROJECT}\n`);
-    const one = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decision", DECISION.id], one.io)).toBe(EXIT.ok);
+    const one = await cli(`decision ${DECISION.id}`);
     expect(one.out()).toContain(`\n${IN_PROJECT}\n`);
-    const answered = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["answer", DECISION.id, "--option", "2"], answered.io)).toBe(EXIT.ok);
+    const answered = await cli(`answer ${DECISION.id} --option 2`);
     expect(answered.out()).toContain(`\n${IN_PROJECT}\n`);
     // A decision reached wherever it is (ADR-0068), with no project named: its own address,
     // which whoever it reaches may open, in that project or not.
-    const anywhere = harness({
-      fetch,
-      env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" },
-    });
-    expect(await runCli(["decision", DECISION.id], anywhere.io)).toBe(EXIT.ok);
+    const anywhere = await cli(`decision ${DECISION.id}`, { env: UNBOUND });
     expect(anywhere.out()).toContain(`\n${ITS_OWN}\n`);
     expect(anywhere.out()).not.toContain("/projects/");
     // --json is the console's own answer, as it was: no address is added to it.
-    const json = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decision", DECISION.id, "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli(`decision ${DECISION.id} --json`);
     expect(JSON.parse(json.out())).toEqual(DECISION);
     // Nothing was asked of the console for an address: no request names a page.
     expect(calls.some((call) => call.key.includes("/connect") || call.key.endsWith("/pages"))).toBe(
@@ -125,25 +116,23 @@ describe("the console command", () => {
   it("reads the runs of a listing in the brief form: counted, and without their reports", async () => {
     const { reports: _reports, ...withoutReports } = RUN;
     const brief = { ...withoutReports, reportCount: 5 };
-    const { fetch } = fakeConsole({
-      [`GET ${IN}/runs?limit=50&offset=0&brief=true`]: { body: { more: false, items: [brief] } },
+    const { cli } = fakeConsole({
+      [`GET ${IN}/runs?limit=50&offset=0&brief=true`]: pageOf(brief),
     });
-    const counted = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["runs"], counted.io)).toBe(EXIT.ok);
+    const counted = await cli("runs");
     expect(counted.out()).toContain("(5 reports, 0 artifacts, last heard ");
   });
 
   it("takes a task by its number, says which run began, and prints the rules that hold", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/runs`]: { status: 201, body: RUN },
       [`GET ${IN}/rules`]: { body: RULES },
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [COMMENT] } },
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7"], h.io)).toBe(EXIT.ok);
+    const h = await cli("take 7");
     expect(h.out()).toContain(
       `Run ${RUN.id} began on #7 Fix the parser, as "Claude Code" for alice`,
     );
@@ -202,11 +191,9 @@ describe("the console command", () => {
       `    file: screen.png (2048 bytes, image/png): console file ${COMMENT.files[0]?.id}`,
     );
     expect(calls[1]?.body).toEqual({ taskId: TASK.id });
-    const named = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7", "--agent", "Codex on the laptop"], named.io)).toBe(EXIT.ok);
+    await cli('take 7 --agent "Codex on the laptop"');
     expect(calls[8]?.body).toEqual({ taskId: TASK.id, agent: "Codex on the laptop" });
-    const asJson = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7", "--json"], asJson.io)).toBe(EXIT.ok);
+    const asJson = await cli("take 7 --json");
     // --json carries the rules whole, and their mark.
     const taken = JSON.parse(asJson.out()) as { rules: { mark: string } };
     expect(taken).toEqual({
@@ -219,8 +206,7 @@ describe("the console command", () => {
     expect(h.out()).toContain(`\nRules ${mark}: `);
     // A later take of the session says the mark it holds: the rules are left out, and a line
     // stands in their place. Everything else of the take is as it was.
-    const again = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7", "--rules", mark], again.io)).toBe(EXIT.ok);
+    const again = await cli(`take 7 --rules "${mark}"`);
     expect(again.out()).toContain(`Run ${RUN.id} began on #7 Fix the parser`);
     expect(again.out()).toContain("It fails on empty input.");
     // The line that answers the mark stands directly after the run's ids, before the task: a
@@ -237,8 +223,7 @@ describe("the console command", () => {
     expect(again.out()).toContain("\nFirst, the job's skill: console skill <path> for the one");
     // A mark that is not the rules' own, since they changed or it is of another project's:
     // the rules whole, under the mark they have now, and a line that says so first.
-    const stale = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7", "--rules", "0a1b2c3d"], stale.io)).toBe(EXIT.ok);
+    const stale = await cli("take 7 --rules 0a1b2c3d");
     // Said before the task, where a cut at the head leaves it; the rules themselves follow the
     // task, whole, as they do without a mark.
     expect(stale.out()).toContain(
@@ -255,13 +240,11 @@ describe("the console command", () => {
     expect(stale.out()).toContain("Ask before pushing.");
     expect(stale.out()).toContain("Read these.");
     // --json carries the rules either way: a program reads what it is given.
-    const heldJson = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7", "--rules", mark, "--json"], heldJson.io)).toBe(EXIT.ok);
+    const heldJson = await cli(`take 7 --rules "${mark}" --json`);
     expect(JSON.parse(heldJson.out())).toMatchObject({ rules: { ...RULES, mark } });
     // A take that named its project, as one in a desk does, names it in the two reads too:
     // without it a desk reads the organization's pack, which may be another than the project's.
-    const elsewhere = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7", "--project", "web"], elsewhere.io)).toBe(EXIT.ok);
+    const elsewhere = await cli("take 7 --project web");
     expect(elsewhere.out()).toContain(
       "\nFirst, the job's skill: console skill <path> --project web for the one the task names; else console skills --kinds --project web says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
     );
@@ -283,11 +266,10 @@ describe("the console command", () => {
         [`GET ${IN}/rules`]: { body: RULES },
         "GET /api/v1/me": { body: ME },
         [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
-        [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+        [OPEN_RUNS]: pageOf(RUN),
       });
     const own = busy([waiting], [waiting]);
-    const goesOn = harness({ fetch: own.fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7"], goesOn.io), goesOn.err()).toBe(EXIT.ok);
+    const goesOn = await own.cli("take 7");
     expect(own.calls.map((call) => call.key)).not.toContain(`POST ${IN}/runs`);
     expect(goesOn.out()).toMatch(
       new RegExp(
@@ -302,23 +284,20 @@ describe("the console command", () => {
     // it is, since when, and the whole line that takes the task all the same.
     const theirs = { ...RUN, person: BOB, agent: "Codex on the laptop" };
     const others = busy([theirs], []);
-    const refused = harness({ fetch: others.fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7", "--project", "web"], refused.io)).toBe(EXIT.failed);
+    const refused = await others.cli("take 7 --project web", { exit: EXIT.failed });
     expect(refused.out()).toBe("");
     expect(refused.err()).toContain(
       `run.open: a run this sign-in did not begin is open on #7, and a take would end it:\n  ${RUN.id}  running  Codex on the laptop for bob  task #7  (0 reports, 0 artifacts, last heard ${WHEN}), begun ${WHEN}\nAnother member's agent may still be at it, which the board cannot tell.\nTo end it and begin yours all the same: console take 7 --project web --over\n`,
     );
     expect(others.calls.map((call) => call.key)).not.toContain(`POST ${IN}/runs`);
     const ownAway = busy([{ ...RUN, agent: "Codex on the desk" }], []);
-    const mineElsewhere = harness({ fetch: ownAway.fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7"], mineElsewhere.io)).toBe(EXIT.failed);
+    const mineElsewhere = await ownAway.cli("take 7", { exit: EXIT.failed });
     expect(mineElsewhere.err()).toContain(
       `\nIt is yours, begun through another of your agents or before a new sign-in: go on with it by its id, --run ${RUN.id} on each command on it; console run ${RUN.id} reads it.\nTo end it and begin yours all the same: console take 7 --over\n`,
     );
     // --over takes the task as a take did before: the run open on it ends, and that is said.
     const overTaken = busy([theirs], []);
-    const over = harness({ fetch: overTaken.fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7", "--over"], over.io)).toBe(EXIT.ok);
+    const over = await overTaken.cli("take 7 --over");
     expect(over.out()).toContain("A run that was open on it is over now");
     expect(overTaken.calls.map((call) => call.key)).toContain(`POST ${IN}/runs`);
     expect(overTaken.calls.map((call) => call.key)).not.toContain(ON_TASK);
@@ -330,15 +309,13 @@ describe("the console command", () => {
       [`GET ${IN}/rules`]: { body: RULES },
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
-      [OPEN_RUNS]: {
-        body: {
-          more: false,
-          items: [RUN, { ...RUN, id: "0199c4d8-0000-7000-8000-000000000021", taskNumber: 9 }],
-        },
-      },
+      [OPEN_RUNS]: pageOf(RUN, {
+        ...RUN,
+        id: "0199c4d8-0000-7000-8000-000000000021",
+        taskNumber: 9,
+      }),
     });
-    const two = harness({ fetch: beside.fetch, env: SIGNED_IN });
-    expect(await runCli(["take", "7"], two.io)).toBe(EXIT.ok);
+    const two = await beside.cli("take 7");
     expect(two.out()).toContain(
       `Other runs of yours are open in this project (#9): say which run on report, hand-in, ask, finish and fail, --run ${RUN.id} for this one.`,
     );
@@ -355,25 +332,12 @@ describe("the console command", () => {
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks/${TASK.id}`]: { body: TASK },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
     };
-    const { fetch, calls } = fakeConsole(table);
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "task",
-          "new",
-          "Fix the parser",
-          "--body",
-          "It fails.",
-          "--category",
-          "engineering",
-          "--take",
-        ],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    const { calls, cli } = fakeConsole(table);
+    const h = await cli(
+      'task new "Fix the parser" --body "It fails." --category engineering --take',
+    );
     // The task first, as task new prints it, then the take, as take prints it.
     expect(
       h
@@ -405,17 +369,12 @@ describe("the console command", () => {
     });
     expect(calls[1]?.body).toEqual({ taskId: TASK.id });
     // The mark and the agent's name go to the take, as console take has them.
-    const ruled = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["rules", "--json"], ruled.io)).toBe(EXIT.ok);
+    const ruled = await cli("rules --json");
     const mark = (JSON.parse(ruled.out()) as { mark: string }).mark;
     const held = fakeConsole(table);
-    const again = harness({ fetch: held.fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["task", "new", "Fix the parser", "--take", "--rules", mark, "--agent", "Codex"],
-        again.io,
-      ),
-    ).toBe(EXIT.ok);
+    const again = await held.cli(
+      `task new "Fix the parser" --take --rules "${mark}" --agent Codex`,
+    );
     expect(again.out()).toContain(
       `\nrun id: ${RUN.id}  task id: ${TASK.id}  (task #7)\nRules ${mark}: left out, since they stand as this session read them. console rules prints them.\n`,
     );
@@ -423,18 +382,10 @@ describe("the console command", () => {
     expect(held.calls[1]?.body).toEqual({ taskId: TASK.id, agent: "Codex" });
     // A state said is the state written, where a run may begin on it.
     const idea = fakeConsole(table);
-    expect(
-      await runCli(
-        ["task", "new", "Fix the parser", "--state", "idea", "--take"],
-        harness({ fetch: idea.fetch, env: SIGNED_IN }).io,
-      ),
-    ).toBe(EXIT.ok);
+    await idea.cli('task new "Fix the parser" --state idea --take');
     expect(idea.calls[0]?.body).toEqual({ title: "Fix the parser", state: "idea" });
     // --json carries both: the task as it was written, and what a take answers.
-    const asJson = harness({ fetch: fakeConsole(table).fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "new", "Fix the parser", "--take", "--json"], asJson.io)).toBe(
-      EXIT.ok,
-    );
+    const asJson = await fakeConsole(table).cli('task new "Fix the parser" --take --json');
     expect(JSON.parse(asJson.out())).toEqual({
       written: READY,
       run: RUN,
@@ -445,11 +396,9 @@ describe("the console command", () => {
     // A task that cannot be taken is not written to be: refused before anything is sent.
     for (const state of ["done", "dropped"]) {
       const closed = fakeConsole(table);
-      const refused = harness({ fetch: closed.fetch, env: SIGNED_IN });
-      expect(
-        await runCli(["task", "new", "Fix the parser", "--state", state, "--take"], refused.io),
-        state,
-      ).toBe(EXIT.usage);
+      const refused = await closed.cli(`task new "Fix the parser" --state "${state}" --take`, {
+        exit: EXIT.usage,
+      });
       expect(refused.err()).toContain(`A task written as ${state} is not taken`);
       expect(closed.calls).toHaveLength(0);
     }
@@ -459,8 +408,9 @@ describe("the console command", () => {
       ["--agent", "Codex"],
     ]) {
       const alone = fakeConsole(table);
-      const lone = harness({ fetch: alone.fetch, env: SIGNED_IN });
-      expect(await runCli(["task", "new", "Fix the parser", ...args], lone.io)).toBe(EXIT.usage);
+      const lone = await alone.cli(["task", "new", "Fix the parser", ...args], {
+        exit: EXIT.usage,
+      });
       expect(lone.err()).toContain("--rules and --agent go with --take");
       expect(alone.calls).toHaveLength(0);
     }
@@ -468,48 +418,41 @@ describe("the console command", () => {
     // taken by it and not written a second time.
     const failing = fakeConsole({
       ...table,
-      [`POST ${IN}/runs`]: {
-        status: 500,
-        body: { error: { code: "internal", message: "Something failed." } },
-      },
+      [`POST ${IN}/runs`]: refusalOf(500, "internal", "Something failed."),
     });
-    const half = harness({ fetch: failing.fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "new", "Fix the parser", "--take"], half.io)).toBe(EXIT.failed);
+    const half = await failing.cli('task new "Fix the parser" --take', {
+      exit: EXIT.failed,
+    });
     expect(half.out()).toBe(`Task #7 written: Fix the parser\ntask id: ${TASK.id}\n`);
     expect(half.err()).toBe(
       "Task #7 is written and was not taken: it stands on the board as written. Take it with console take 7, and do not write it again. What the take ended on:\ninternal: Something failed.\n",
     );
     expect(failing.calls.filter((call) => call.key === `POST ${IN}/tasks`)).toHaveLength(1);
-    const halfJson = harness({ fetch: failing.fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "new", "Fix the parser", "--take", "--json"], halfJson.io)).toBe(
-      EXIT.failed,
-    );
+    const halfJson = await failing.cli('task new "Fix the parser" --take --json', {
+      exit: EXIT.failed,
+    });
     expect(JSON.parse(halfJson.out())).toEqual({ written: READY });
     expect(halfJson.err()).toContain("Task #7 is written and was not taken");
     // The run begun and the reading of what a take prints refused: the task is taken, and is
     // not to be taken again, which would end the run that has just begun.
     const unread = fakeConsole({
       ...table,
-      [`GET ${IN}/rules`]: {
-        status: 500,
-        body: { error: { code: "internal", message: "Something failed." } },
-      },
+      [`GET ${IN}/rules`]: refusalOf(500, "internal", "Something failed."),
     });
-    const begun = harness({ fetch: unread.fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "new", "Fix the parser", "--take"], begun.io)).toBe(EXIT.failed);
+    const begun = await unread.cli('task new "Fix the parser" --take', {
+      exit: EXIT.failed,
+    });
     expect(begun.out()).toBe(`Task #7 written: Fix the parser\ntask id: ${TASK.id}\n`);
     expect(begun.err()).toBe(
       `Task #7 is written and taken, run ${RUN.id}, and what a take prints of it was not read. Do not write it or take it again: console task 7 shows the task, console rules the rules. What the reading ended on:\ninternal: Something failed.\n`,
     );
-    const begunJson = harness({ fetch: unread.fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "new", "Fix the parser", "--take", "--json"], begunJson.io)).toBe(
-      EXIT.failed,
-    );
+    const begunJson = await unread.cli('task new "Fix the parser" --take --json', {
+      exit: EXIT.failed,
+    });
     expect(JSON.parse(begunJson.out())).toEqual({ written: READY, run: RUN });
     // Without --take, a task is written as before, and nothing is taken.
     const plain = fakeConsole(table);
-    const written = harness({ fetch: plain.fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "new", "Fix the parser"], written.io)).toBe(EXIT.ok);
+    const written = await plain.cli('task new "Fix the parser"');
     // The number first, then where the task stands as the console wrote it, with the address
     // of its page, for the person told of it; never the body, which the caller has just typed
     // (ADR-0218).
@@ -521,38 +464,30 @@ describe("the console command", () => {
   });
 
   it("reports on the one open run, and asks which when there are several or none", async () => {
-    const { fetch, calls } = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+    const { calls, cli } = fakeConsole({
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/runs/${RUN.id}/reports`]: {
         status: 201,
         body: { ...RUN, reports: [{ id: RUN.id, body: "# Found it", createdAt: WHEN }] },
       },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["report", "# Found it"], h.io)).toBe(EXIT.ok);
+    const h = await cli('report "# Found it"');
     expect(h.out()).toBe(`Reported on run ${RUN.id}: 1 report so far.\n`);
     expect(calls[1]?.body).toEqual({ body: "# Found it" });
 
     const several = fakeConsole({
-      [OPEN_RUNS]: {
-        body: { more: false, items: [RUN, { ...RUN, id: "0199c4d8-0000-7000-8000-000000000021" }] },
-      },
+      [OPEN_RUNS]: pageOf(RUN, { ...RUN, id: "0199c4d8-0000-7000-8000-000000000021" }),
     });
-    const s = harness({ fetch: several.fetch, env: SIGNED_IN });
-    expect(await runCli(["report", "which?"], s.io)).toBe(EXIT.failed);
+    const s = await several.cli("report which?", { exit: EXIT.failed });
     expect(s.err()).toContain("--run <id>");
     const none = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      [OPEN_RUNS]: pageOf(),
       "GET /api/v1/me": { body: ME },
-      [`GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`]: {
-        body: { more: false, items: [] },
-      },
+      [`GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`]: pageOf(),
     });
-    const n = harness({ fetch: none.fetch, env: SIGNED_IN });
-    expect(await runCli(["report", "to nobody"], n.io)).toBe(EXIT.failed);
+    const n = await none.cli('report "to nobody"', { exit: EXIT.failed });
     expect(n.err()).toContain("console take <number>");
-    const named = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["report", "named", "--run", RUN.id], named.io)).toBe(EXIT.ok);
+    await cli(`report named --run ${RUN.id}`);
     expect(calls.at(-1)?.key).toBe(`POST ${IN}/runs/${RUN.id}/reports`);
   });
 
@@ -568,9 +503,9 @@ describe("the console command", () => {
     };
     const second = { ...waiting, id: "0199c4d8-0000-7000-8000-000000000025", waitingFor: null };
     const one = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      [OPEN_RUNS]: pageOf(),
       "GET /api/v1/me": { body: ME },
-      [OTHERS]: { body: { more: false, items: [waiting] } },
+      [OTHERS]: pageOf(waiting),
     });
     // Every command on a run says the same: the run is there, and --run goes on with it.
     for (const args of [
@@ -580,8 +515,7 @@ describe("the console command", () => {
       ["finish"],
       ["fail"],
     ]) {
-      const h = harness({ fetch: one.fetch, env: SIGNED_IN });
-      expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.failed);
+      const h = await one.cli(args, { exit: EXIT.failed });
       expect(h.out()).toBe("");
       const err = h.err();
       expect(
@@ -606,12 +540,11 @@ describe("the console command", () => {
     }
     // Several: each is named, and one of them is chosen.
     const two = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      [OPEN_RUNS]: pageOf(),
       "GET /api/v1/me": { body: ME },
-      [OTHERS]: { body: { more: false, items: [waiting, second] } },
+      [OTHERS]: pageOf(waiting, second),
     });
-    const several = harness({ fetch: two.fetch, env: SIGNED_IN });
-    expect(await runCli(["report", "x"], several.io)).toBe(EXIT.failed);
+    const several = await two.cli("report x", { exit: EXIT.failed });
     expect(several.err()).toContain(
       "2 of yours begun through another agent, or before a new sign-in, are open:",
     );
@@ -620,41 +553,36 @@ describe("the console command", () => {
     expect(several.err()).toContain("Go on with one of them: add --run <id> to the command.");
     // None of the person's is open: the words of before, which do say to take a task.
     const nobodys = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      [OPEN_RUNS]: pageOf(),
       "GET /api/v1/me": { body: ME },
-      [OTHERS]: { body: { more: false, items: [] } },
+      [OTHERS]: pageOf(),
     });
-    const none = harness({ fetch: nobodys.fetch, env: SIGNED_IN });
-    expect(await runCli(["report", "x"], none.io)).toBe(EXIT.failed);
+    const none = await nobodys.cli("report x", { exit: EXIT.failed });
     expect(none.err()).toBe(
       "run.none: no run of yours is open in this project. Take a task first: console take <number>; or name a run: --run <id>\n",
     );
     // A console that does not answer the looking is no other refusal: the words of before.
     const mute = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      [OPEN_RUNS]: pageOf(),
       "GET /api/v1/me": MISSING,
     });
-    const m = harness({ fetch: mute.fetch, env: SIGNED_IN });
-    expect(await runCli(["report", "x"], m.io)).toBe(EXIT.failed);
+    const m = await mute.cli("report x", { exit: EXIT.failed });
     expect(m.err()).toContain("run.none: no run of yours is open in this project.");
   });
 
   it("lists with --mine the person's runs, whichever of their agents began them", async () => {
     const MINE = `GET ${IN}/runs?person=${PERSON.id}&limit=50&offset=0`;
-    const { fetch } = fakeConsole({
-      [`${MINE}&brief=true`]: { body: { more: false, items: [RUN] } },
-      [MINE]: { body: { more: false, items: [] } },
+    const { cli } = fakeConsole({
+      [`${MINE}&brief=true`]: pageOf(RUN),
+      [MINE]: pageOf(),
       "GET /api/v1/me": { body: ME },
-      [`GET ${IN}/runs?limit=50&offset=0&brief=true`]: { body: { more: false, items: [] } },
+      [`GET ${IN}/runs?limit=50&offset=0&brief=true`]: pageOf(),
     });
-    const listed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["runs", "--mine"], listed.io)).toBe(EXIT.ok);
+    const listed = await cli("runs --mine");
     expect(listed.out()).toMatch(new RegExp(`^${RUN.id}  running  Claude Code for alice.*\\n$`));
-    const json = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["runs", "--mine", "--json"], json.io)).toBe(EXIT.ok);
+    const json = await cli("runs --mine --json");
     expect(JSON.parse(json.out())).toEqual({ more: false, items: [] });
-    const all = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["runs"], all.io)).toBe(EXIT.ok);
+    const all = await cli("runs");
     expect(all.out()).toBe("No runs.\n");
   });
 
@@ -677,31 +605,24 @@ describe("the console command", () => {
         },
       ],
     };
-    const { fetch, calls } = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+    const { calls, cli } = fakeConsole({
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/runs/${RUN.id}/artifacts`]: { status: 201, body: RUN },
       [`POST ${IN}/runs/${RUN.id}/files`]: { status: 201, body: handedIn },
       [`GET ${IN}/runs/${RUN.id}`]: { body: handedIn },
     });
     const bytes = new TextEncoder().encode("# Notes\n\n");
-    const io = () =>
-      harness({
-        fetch,
-        env: SIGNED_IN,
-        readBytes: async (path) => {
-          if (path !== "out/notes.md") {
-            throw new Error("no such file");
-          }
-          return bytes;
-        },
-      });
-    const link = io();
-    expect(await runCli(["hand-in", "https://github.com/acme/app/pull/3"], link.io)).toBe(EXIT.ok);
+    const io: Partial<CliIo> = {
+      readBytes: async (path) => {
+        if (path !== "out/notes.md") {
+          throw new Error("no such file");
+        }
+        return bytes;
+      },
+    };
+    await cli("hand-in https://github.com/acme/app/pull/3", io);
     expect(calls[1]?.body).toEqual({ url: "https://github.com/acme/app/pull/3" });
-    const file = io();
-    expect(await runCli(["hand-in", "out/notes.md", "--label", "the report"], file.io)).toBe(
-      EXIT.ok,
-    );
+    const file = await cli('hand-in out/notes.md --label "the report"', io);
     expect(file.out()).toBe(
       `Handed in the file notes.md (${bytes.byteLength} bytes) on run ${RUN.id}: 1 artifact so far.\n`,
     );
@@ -712,11 +633,9 @@ describe("the console command", () => {
     expect((part as File).name).toBe("notes.md");
     expect((part as File).type).toBe("text/markdown");
     expect((form as FormData).get("label")).toBe("the report");
-    const missing = io();
-    expect(await runCli(["hand-in", "out/missing.bin"], missing.io)).toBe(EXIT.failed);
+    const missing = await cli("hand-in out/missing.bin", { ...io, exit: EXIT.failed });
     expect(missing.err()).toContain("No file could be read at out/missing.bin");
-    const shown = io();
-    expect(await runCli(["run", RUN.id], shown.io)).toBe(EXIT.ok);
+    const shown = await cli(`run ${RUN.id}`, io);
     expect(shown.out()).toContain(
       `the report: notes.md (10 bytes, text/markdown; read at ${ORIGIN}${IN}/files/0199c4d8-0000-7000-8000-000000000022; console file 0199c4d8-0000-7000-8000-000000000022)`,
     );
@@ -724,25 +643,21 @@ describe("the console command", () => {
 
   it("says something in the discussion on a task, with files put in as the parts of one form", async () => {
     const written = { ...COMMENT, author: PERSON, agent: null, body: "Done; see the two shots." };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/tasks/${TASK.id}/comments`]: { status: 201, body: written },
     });
     const bytes = new Uint8Array([137, 80, 78, 71]);
-    const io = () =>
-      harness({
-        fetch,
-        env: SIGNED_IN,
-        readBytes: async (path) => {
-          if (!path.startsWith("shots/")) {
-            throw new Error("no such file");
-          }
-          return bytes;
-        },
-        readFile: async () => "From the file.\n",
-      });
-    const plain = io();
-    expect(await runCli(["comment", "7", "The parser is fine."], plain.io)).toBe(EXIT.ok);
+    const io: Partial<CliIo> = {
+      readBytes: async (path) => {
+        if (!path.startsWith("shots/")) {
+          throw new Error("no such file");
+        }
+        return bytes;
+      },
+      readFile: async () => "From the file.\n",
+    };
+    const plain = await cli('comment 7 "The parser is fine."', io);
     // Without files, the comment goes as JSON.
     expect(calls[1]?.key).toBe(`POST ${IN}/tasks/${TASK.id}/comments`);
     expect(calls[1]?.body).toEqual({ body: "The parser is fine." });
@@ -753,161 +668,89 @@ describe("the console command", () => {
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/tasks/${TASK.id}/comments`]: { status: 201, body: { ...written, files: [] } },
     });
-    const wordsOnly = harness({ fetch: bare.fetch, env: SIGNED_IN });
-    expect(await runCli(["comment", "7", "The parser is fine."], wordsOnly.io)).toBe(EXIT.ok);
+    const wordsOnly = await bare.cli('comment 7 "The parser is fine."');
     expect(wordsOnly.out()).toBe("Commented on #7 Fix the parser.\n");
     // --json is the console's own answer, as before.
-    const asJson = harness({ fetch: bare.fetch, env: SIGNED_IN });
-    expect(await runCli(["comment", "7", "The parser is fine.", "--json"], asJson.io)).toBe(
-      EXIT.ok,
-    );
+    const asJson = await bare.cli('comment 7 "The parser is fine." --json');
     expect(JSON.parse(asJson.out())).toEqual({ ...written, files: [] });
-    const pictured = io();
-    expect(
-      await runCli(
-        [
-          "comment",
-          "7",
-          "Done; see the two shots.",
-          "--attach",
-          "shots/a.png",
-          "--attach",
-          "shots/b.webp",
-        ],
-        pictured.io,
-      ),
-    ).toBe(EXIT.ok);
+    await cli(
+      'comment 7 "Done; see the two shots." --attach shots/a.png --attach shots/b.webp',
+      io,
+    );
     const form = calls[3]?.init?.body;
     expect(form).toBeInstanceOf(FormData);
     expect((form as FormData).get("body")).toBe("Done; see the two shots.");
     const parts = (form as FormData).getAll("file");
     expect(parts.map((part) => (part as File).name)).toEqual(["a.png", "b.webp"]);
     expect(parts.map((part) => (part as File).type)).toEqual(["image/png", "image/webp"]);
-    const fromFile = io();
-    expect(await runCli(["comment", "7", "--file", "notes.md"], fromFile.io)).toBe(EXIT.ok);
+    await cli("comment 7 --file notes.md", io);
     expect(calls[5]?.body).toEqual({ body: "From the file.\n" });
-    const nothing = io();
-    expect(await runCli(["comment", "7"], nothing.io)).toBe(EXIT.usage);
+    const nothing = await cli("comment 7", { ...io, exit: EXIT.usage });
     expect(nothing.err()).toContain("Say something, or attach a file.");
-    const missing = io();
-    expect(await runCli(["comment", "7", "--attach", "elsewhere/x.png"], missing.io)).toBe(
-      EXIT.failed,
-    );
+    const missing = await cli("comment 7 --attach elsewhere/x.png", { ...io, exit: EXIT.failed });
     expect(missing.err()).toContain("No file could be read at elsewhere/x.png");
   });
 
   it("reads a file of the project by its id and writes it on this machine, where it says", async () => {
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10]);
     const fileId = COMMENT.files[0]?.id ?? "";
-    const fetch: CliIo["fetch"] = async (url) => {
-      if (url !== `${ORIGIN}${IN}/files/${fileId}`) {
-        return new Response(JSON.stringify({ error: { code: "file.not_found", message: "no" } }), {
-          status: 404,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      return new Response(bytes, {
-        status: 200,
-        headers: {
-          "content-type": "image/png",
-          "content-disposition": `inline; filename="screen.png"; filename*=UTF-8''screen.png`,
-        },
-      });
-    };
-    const written: { path: string; name: string; size: number }[] = [];
-    const io = () =>
-      harness({
-        fetch,
-        env: SIGNED_IN,
-        writeBytes: async (path, data, name) => {
-          written.push({ path, name, size: data.byteLength });
-          return `/work/app/${path === "." ? name : path}`;
-        },
-      });
-    const here = io();
-    expect(await runCli(["file", fileId], here.io)).toBe(EXIT.ok);
-    expect(written).toEqual([{ path: "screen.png", name: "screen.png", size: 6 }]);
+    const { cli } = fakeConsole({
+      [`GET ${IN}/files/${fileId}`]: fileOf(
+        bytes,
+        "image/png",
+        `inline; filename="screen.png"; filename*=UTF-8''screen.png`,
+      ),
+      [`GET ${IN}/files/${TASK.id}`]: refusalOf(404, "file.not_found", "The file was not found."),
+    });
+    const { written, writeBytes } = memoryFiles();
+    const here = await cli(`file ${fileId}`, { writeBytes });
+    expect(written).toEqual([{ path: "screen.png", name: "screen.png", bytes, keep: true }]);
     expect(here.out()).toBe("Saved screen.png (6 bytes, image/png) at /work/app/screen.png\n");
-    const there = io();
-    expect(await runCli(["file", fileId, "--out", "shots/seen.png"], there.io)).toBe(EXIT.ok);
-    expect(written[1]).toEqual({ path: "shots/seen.png", name: "screen.png", size: 6 });
-    const nowhere = io();
-    expect(await runCli(["file", "0199c4d8-0000-7000-8000-000000000099"], nowhere.io)).toBe(
-      EXIT.failed,
-    );
+    await cli(`file ${fileId} --out shots/seen.png`, { writeBytes });
+    expect(written[1]).toMatchObject({ path: "shots/seen.png", name: "screen.png", bytes });
+    const nowhere = await cli(`file ${TASK.id}`, { exit: EXIT.failed });
     expect(nowhere.err()).toContain("file.not_found");
+    expect(written).toHaveLength(2);
   });
 
   it("reads a picture's preview in place of its file, and says where the file itself came instead (ADR-0287)", async () => {
     const fileId = COMMENT.files[0]?.id ?? "";
-    const asked: string[] = [];
-    const fetch: CliIo["fetch"] = async (url) => {
-      asked.push(url);
-      const drawn = url.endsWith("?preview=1024");
-      return new Response(new Uint8Array(drawn ? [255, 216, 255] : [71, 73, 70, 56]), {
-        status: 200,
-        headers: drawn
-          ? {
-              "content-type": "image/jpeg",
-              "content-disposition": `inline; filename="screen.jpg"`,
-              "x-preview": "1024",
-            }
-          : {
-              "content-type": "image/gif",
-              "content-disposition": `inline; filename="screen.gif"`,
-              "x-preview": "none",
-              "x-preview-reason": "unsupported",
-            },
-      });
-    };
-    const written: string[] = [];
-    const io = () =>
-      harness({
-        fetch,
-        env: SIGNED_IN,
-        writeBytes: async (path, _data, name) => {
-          written.push(name);
-          return `/work/app/${path}`;
-        },
-      });
-    const drawn = io();
-    expect(await runCli(["file", fileId, "--preview", "1024"], drawn.io)).toBe(EXIT.ok);
-    expect(asked.at(-1)).toBe(`${ORIGIN}${IN}/files/${fileId}?preview=1024`);
-    expect(written.at(-1)).toBe("screen.jpg");
+    const { calls, cli } = fakeConsole({
+      [`GET ${IN}/files/${fileId}?preview=1024`]: fileOf(
+        new Uint8Array([255, 216, 255]),
+        "image/jpeg",
+        `inline; filename="screen.jpg"`,
+        { "x-preview": "1024" },
+      ),
+      [`GET /api/v1/decisions/${DECISION.id}/files/${fileId}?preview=512`]: fileOf(
+        new Uint8Array([71, 73, 70, 56]),
+        "image/gif",
+        `inline; filename="screen.gif"`,
+        { "x-preview": "none", "x-preview-reason": "unsupported" },
+      ),
+    });
+    const { written, writeBytes } = memoryFiles();
+    const drawn = await cli(`file ${fileId} --preview 1024`, { writeBytes });
+    expect(written.at(-1)?.name).toBe("screen.jpg");
     expect(drawn.out()).toBe(
       "Saved screen.jpg (3 bytes, image/jpeg) at /work/app/screen.jpg: its preview, 1024 pixels on the longer side\n",
     );
-    const itself = io();
-    expect(
-      await runCli(
-        ["file", fileId, "--decision", DECISION.id, "--preview", "512", "--json"],
-        itself.io,
-      ),
-    ).toBe(EXIT.ok);
-    expect(asked.at(-1)).toContain(`/decisions/${DECISION.id}/files/${fileId}?preview=512`);
+    const itself = await cli(`file ${fileId} --decision ${DECISION.id} --preview 512 --json`, {
+      writeBytes,
+    });
     expect(JSON.parse(itself.out())).toMatchObject({
       name: "screen.gif",
       preview: "none",
       reason: "unsupported",
     });
-    const wrong = io();
-    expect(await runCli(["file", fileId, "--preview", "700"], wrong.io)).toBe(EXIT.usage);
+    const wrong = await cli(`file ${fileId} --preview 700`, { exit: EXIT.usage });
     expect(wrong.err()).toContain("--preview: one of 512, 1024, 1600, 2048");
+    expect(calls).toHaveLength(2);
   });
 
   it("saves a file under the last segment of the name it was given, never where the name points", async () => {
     const fileId = COMMENT.files[0]?.id ?? "";
-    const named =
-      (name: string): CliIo["fetch"] =>
-      async () =>
-        new Response(new Uint8Array([1, 2, 3]), {
-          status: 200,
-          headers: {
-            "content-type": "application/octet-stream",
-            "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
-          },
-        });
-    const written: { path: string; name: string; keep: boolean | undefined }[] = [];
+    const { written, writeBytes } = memoryFiles();
     for (const [name, saved] of [
       ["../../.bashrc", ".bashrc"],
       [String.raw`..\..\AppData\evil.cmd`, "evil.cmd"],
@@ -916,16 +759,15 @@ describe("the console command", () => {
       ["..", "file"],
       ["NUL.txt", "_NUL.txt"],
     ] as const) {
-      const here = harness({
-        fetch: named(name),
-        env: SIGNED_IN,
-        writeBytes: async (path, _data, given, options) => {
-          written.push({ path, name: given, keep: options?.keep });
-          return `/work/app/${path}`;
-        },
+      const { cli } = fakeConsole({
+        [`GET ${IN}/files/${fileId}`]: fileOf(
+          new Uint8Array([1, 2, 3]),
+          "application/octet-stream",
+          `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        ),
       });
-      expect(await runCli(["file", fileId], here.io), name).toBe(EXIT.ok);
-      expect(written.at(-1), name).toEqual({ path: saved, name: saved, keep: true });
+      await cli(`file ${fileId}`, { writeBytes });
+      expect(written.at(-1), name).toMatchObject({ path: saved, name: saved, keep: true });
     }
     expect(savedName("report, final.pdf")).toBe("report, final.pdf");
     expect(savedName("tab\there.txt")).toBe("tab_here.txt");
@@ -933,38 +775,34 @@ describe("the console command", () => {
   });
 
   it("reads a body from a file or from standard input", async () => {
-    const { fetch, calls } = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+    const { calls, cli } = fakeConsole({
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/runs/${RUN.id}/reports`]: { status: 201, body: RUN },
     });
-    const file = harness({ fetch, env: SIGNED_IN, readFile: async (path) => `from ${path}` });
-    expect(await runCli(["report", "--file", "notes.md"], file.io)).toBe(EXIT.ok);
+    await cli("report --file notes.md", { readFile: async (path) => `from ${path}` });
     expect(calls[1]?.body).toEqual({ body: "from notes.md" });
-    const piped = harness({ fetch, env: SIGNED_IN, readStdin: async () => "from stdin\n" });
-    expect(await runCli(["report", "-"], piped.io)).toBe(EXIT.ok);
+    await cli("report -", { readStdin: async () => "from stdin\n" });
     expect(calls[3]?.body).toEqual({ body: "from stdin\n" });
-    const nothing = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["report"], nothing.io)).toBe(EXIT.usage);
+    await cli("report", { exit: EXIT.usage });
   });
 
   it("ends a run as finished, failed or abandoned", async () => {
     const END = `POST ${IN}/runs/${RUN.id}/end`;
     const READ = `GET ${IN}/tasks/${TASK.id}`;
-    const { fetch, calls } = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+    const { calls, cli } = fakeConsole({
+      [OPEN_RUNS]: pageOf(RUN),
       [END]: { body: { ...RUN, status: "finished", summary: "Done." } },
       [READ]: { body: { ...TASK, state: "in_review", reviewer: COMMENT.author } },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["finish", "--summary", "Done."], h.io)).toBe(EXIT.ok);
+    const h = await cli("finish --summary Done.");
     // The task as read once the run is over, not what the command supposed of it.
     expect(h.out()).toBe(
       `Run ${RUN.id} finished; task #${TASK.number} is in_review now, and waits for bob's verdict.\n`,
     );
     expect(calls[1]?.body).toEqual({ status: "finished", summary: "Done." });
-    expect(await runCli(["fail"], harness({ fetch, env: SIGNED_IN }).io)).toBe(EXIT.ok);
+    await cli("fail");
     expect(calls[4]?.body).toEqual({ status: "failed" });
-    expect(await runCli(["abandon", RUN.id], harness({ fetch, env: SIGNED_IN }).io)).toBe(EXIT.ok);
+    await cli(`abandon ${RUN.id}`);
     // The run named is not looked for; the task is read once the run is over, however it ended.
     expect(calls.map((call) => call.key)).toEqual([
       OPEN_RUNS,
@@ -985,13 +823,12 @@ describe("the console command", () => {
     /** A console that ends the run, and leaves its task in a state of its own choosing. */
     const leaving = (status: "failed" | "abandoned", state: string) =>
       fakeConsole({
-        [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+        [OPEN_RUNS]: pageOf(RUN),
         [END]: { body: { ...RUN, status, endedAt: WHEN } },
         [READ]: { body: { ...TASK, state, reviewer: COMMENT.author } },
       });
     const said = async (args: string[], console_: ReturnType<typeof fakeConsole>) => {
-      const h = harness({ fetch: console_.fetch, env: SIGNED_IN });
-      expect(await runCli(args, h.io), h.err()).toBe(EXIT.ok);
+      const h = await cliAt(console_.fetch, args);
       return h.out();
     };
     // A console leaves the task at work where a person moved it meanwhile or another run is
@@ -1040,15 +877,11 @@ describe("the console command", () => {
       [["abandon"], "abandoned"],
     ] as const) {
       const unread = fakeConsole({
-        [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+        [OPEN_RUNS]: pageOf(RUN),
         [END]: { body: { ...RUN, status, endedAt: WHEN } },
-        [READ]: {
-          status: 500,
-          body: { error: { code: "internal", message: "Something failed." } },
-        },
+        [READ]: refusalOf(500, "internal", "Something failed."),
       });
-      const h = harness({ fetch: unread.fetch, env: SIGNED_IN });
-      expect(await runCli([...args], h.io)).toBe(EXIT.failed);
+      const h = await unread.cli([...args], { exit: EXIT.failed });
       expect(h.out()).toBe("");
       expect(h.err()).toBe(
         `Run ${RUN.id} ${status}, and where that left task #7 was not read. The run is over: do not end it again. console task 7 shows the task. What the reading ended on:\ninternal: Something failed.\n`,

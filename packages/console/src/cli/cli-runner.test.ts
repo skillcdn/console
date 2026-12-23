@@ -6,7 +6,7 @@ import { linesOf } from "../runner/lines.js";
 import { type CliIo, EXIT, keepRunning, runCli } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
-import { fakeConsole, harness, MISSING, NO_LISTENS, SIGNED_IN } from "./testing/cli.js";
+import { fakeConsole, harness, MISSING, NO_LISTENS, refusalOf, SIGNED_IN } from "./testing/cli.js";
 
 // The runner of an account, as the command starts it, and the browser it relays.
 
@@ -153,7 +153,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("is an agent account's own, on the command signed in as the account, and nothing else's", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/me": [
         { body: ME },
         { body: { ...MIRA, session: null, agent: "a helper" } },
@@ -162,16 +162,13 @@ describe("the runner on the command line (ADR-0085)", () => {
     });
     // A person's agent, a token an agent account made, and nobody.
     for (const word of ["an agent account's own", "an agent account's own", "does not know"]) {
-      const refused = harness({ fetch, env: SIGNED_IN, runner: host() });
-      expect(await runCli(["runner"], refused.io)).toBe(EXIT.failed);
+      const refused = await cli("runner", { runner: host(), exit: EXIT.failed });
       expect(refused.err()).toContain(word);
     }
     expect(calls.every((call) => call.key === "GET /api/v1/me")).toBe(true);
-    const nowhere = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["runner"], nowhere.io)).toBe(EXIT.failed);
+    const nowhere = await cli("runner", { exit: EXIT.failed });
     expect(nowhere.err()).toContain("cannot be started here");
-    const worded = harness({ fetch, env: SIGNED_IN, runner: host() });
-    expect(await runCli(["runner", "now"], worded.io)).toBe(EXIT.usage);
+    await cli("runner now", { runner: host(), exit: EXIT.usage });
   });
 
   /** Lines a test pushes and one reader reads, until they are closed. */
@@ -600,7 +597,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("passes on the first line its product writes at once, which comes while the browser's home is made ready", async () => {
-    const { fetch } = fakeConsole({});
+    const { cli } = fakeConsole({});
     const program = browser("accounts.example.com");
     // Standard input as the command reads it, which the product writes to as it starts it.
     const input = new PassThrough();
@@ -621,9 +618,7 @@ describe("the runner on the command line (ADR-0085)", () => {
       link: () => wait(20),
       relink: () => wait(20),
     };
-    const run = harness({
-      env: SIGNED_IN,
-      fetch,
+    const run = await cli("runner browser", {
       runner: host({
         spawn: program.spawn,
         platform: "darwin",
@@ -634,7 +629,6 @@ describe("the runner on the command line (ADR-0085)", () => {
       lines: () => linesOf(input),
       sleep: () => wait(20),
     });
-    expect(await runCli(["runner", "browser"], run.io)).toBe(EXIT.ok);
     expect(written).toBe(true);
     // The product named no working folders: the program is told that some are named, which
     // the relay answers for (ADR-0296), and nothing else of the line is another.
@@ -661,10 +655,11 @@ describe("the runner on the command line (ADR-0085)", () => {
       "GET /api/v1/agents/me/secrets/site.password": {
         body: { ...kept, value, host: "accounts.example.com" },
       },
-      "GET /api/v1/agents/me/secrets/missing": {
-        status: 404,
-        body: { error: { code: "secret.not_found", message: "No such secret." } },
-      },
+      "GET /api/v1/agents/me/secrets/missing": refusalOf(
+        404,
+        "secret.not_found",
+        "No such secret.",
+      ),
     });
     const elsewhere = browser("accounts.example.com.sign-in.example");
     const refused = await relayed({ fetch }, elsewhere, [
@@ -766,7 +761,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("says what installs the browser's program where it is not there to start, on standard error alone", async () => {
-    const { fetch } = fakeConsole({});
+    const { fetch, cli } = fakeConsole({});
     const missing = browser("accounts.example.com", { code: 1, error: "spawn ENOENT" });
     const failed = await relayed({ fetch }, missing, [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
@@ -776,13 +771,12 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(failed.run.err()).toContain("chrome-devtools-mcp ended before the browser was let go");
     expect(failed.run.err()).toContain("npm install -g chrome-devtools-mcp");
     // Where the command has no machine or no input to read, it says so and starts nothing.
-    const nowhere = harness({ fetch, env: SIGNED_IN, runner: host() });
-    expect(await runCli(["runner", "browser"], nowhere.io)).toBe(EXIT.failed);
+    const nowhere = await cli("runner browser", { runner: host(), exit: EXIT.failed });
     expect(nowhere.err()).toContain("cannot be started here");
   });
 
   it("uses nothing of a runner.json that does not read, and names no module it does not have", async () => {
-    const { fetch, calls } = fakeConsole({ "GET /api/v1/me": { body: MIRA } });
+    const { calls, cli } = fakeConsole({ "GET /api/v1/me": { body: MIRA } });
     for (const [written, word] of [
       ["{", "runner.json is not readable JSON. Nothing of it is used"],
       [
@@ -792,17 +786,15 @@ describe("the runner on the command line (ADR-0085)", () => {
       [JSON.stringify({ driver: "another" }), "names the driver another"],
       [JSON.stringify({ wake: ["console", "pager"] }), "names the wake source pager"],
     ] as const) {
-      const refused = harness({
-        fetch,
-        env: SIGNED_IN,
+      const refused = await cli("runner", {
         runner: host({
           readText: async (path) => {
             expect(path).toBe("runner.json");
             return written;
           },
         }),
+        exit: EXIT.failed,
       });
-      expect(await runCli(["runner"], refused.io), written).toBe(EXIT.failed);
       expect(refused.err(), written).toContain(word);
     }
     // Nothing was said to the console but who is asking.
@@ -810,7 +802,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("says it is there with what this machine is, and stops when it is told to", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/me": {
         body: { ...MIRA, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } },
       },
@@ -828,9 +820,7 @@ describe("the runner on the command line (ADR-0085)", () => {
       },
     });
     const read: string[] = [];
-    const run = harness({
-      fetch,
-      env: SIGNED_IN,
+    const run = await cli("runner", {
       hostname: "mac-mini",
       version: "0.5.0",
       runner: host({
@@ -843,7 +833,6 @@ describe("the runner on the command line (ADR-0085)", () => {
         keepAwake: async () => ({ by: "caffeinate" }),
       }),
     });
-    expect(await runCli(["runner"], run.io)).toBe(EXIT.ok);
     expect(run.out()).toContain(
       "The runner of @mira at Acme (https://console.test) starts in /home/mira/desk.",
     );
@@ -873,7 +862,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("reads what each wake source kept under the runner before, from a file of its own, whatever that file holds (ADR-0166)", async () => {
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       "GET /api/v1/me": { body: MIRA },
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
       "GET /api/v1/agents/me/listens": NO_LISTENS,
@@ -914,9 +903,7 @@ describe("the runner on the command line (ADR-0085)", () => {
       ],
     ] as const) {
       const read: string[] = [];
-      const run = harness({
-        fetch,
-        env: SIGNED_IN,
+      const run = await cli("runner", {
         version: "0.5.0",
         runner: host({
           readText: async (path) => {
@@ -933,7 +920,6 @@ describe("the runner on the command line (ADR-0085)", () => {
           untilStopped: async () => undefined,
         }),
       });
-      expect(await runCli(["runner"], run.io), kept).toBe(EXIT.ok);
       expect(run.out(), kept).toContain("the runner is there:");
       expect(run.out(), kept).toContain("the runner stopped");
       // Each source has a file of its own beside the runner's state, named for the source.
@@ -948,7 +934,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("runs the jobs the desk names with what the machine runs a command with, and reads what the runner before kept of them (ADR-0295)", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/me": { body: MIRA },
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
       "GET /api/v1/agents/me/listens": NO_LISTENS,
@@ -996,11 +982,8 @@ describe("the runner on the command line (ADR-0085)", () => {
     ] as const) {
       calls.length = 0;
       const read: string[] = [];
-      const run = harness({
-        fetch,
-        env: SIGNED_IN,
+      const run = await cli("runner", {
         version: "0.5.0",
-        // A day after the run that was kept: the job is due, and the runner is stopped first.
         now: () => ran + 86_400_000,
         runner: host({
           readText: async (path) => {
@@ -1023,7 +1006,6 @@ describe("the runner on the command line (ADR-0085)", () => {
           untilStopped: async () => undefined,
         }),
       });
-      expect(await runCli(["runner"], run.io), kept).toBe(EXIT.ok);
       expect(run.out(), kept).toContain(
         "the runner runs the jobs of runner.json by itself: probe every 5 min",
       );
@@ -1035,9 +1017,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     }
     // A machine with nothing to run a command with runs none, and says nothing of them.
     calls.length = 0;
-    const unable = harness({
-      fetch,
-      env: SIGNED_IN,
+    const unable = await cli("runner", {
       version: "0.5.0",
       runner: host({
         readText: async (path) =>
@@ -1045,7 +1025,6 @@ describe("the runner on the command line (ADR-0085)", () => {
         untilStopped: async () => undefined,
       }),
     });
-    expect(await runCli(["runner"], unable.io)).toBe(EXIT.ok);
     expect(unable.out()).not.toContain("the jobs of runner.json");
     expect(
       calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body,

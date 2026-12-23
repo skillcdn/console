@@ -2,47 +2,33 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type CliIo, EXIT, runCli } from "./cli.js";
-import type { Listen, ServeHandler } from "./serve.js";
+import { type CliIo, EXIT } from "./cli.js";
+import type { ServeHandler } from "./serve.js";
 import type { SetupMachine } from "./setup-machine.js";
 import { ME, PERSON, TASK } from "./testing/board.js";
 import {
+  cliAt,
   fakeConsole,
-  harness,
+  heldServe,
   IN,
   memoryDirectory,
   memoryStore,
   ORIGIN,
   one,
-  SIGNED_IN,
+  pageOf,
 } from "./testing/cli.js";
 
 // A person's desk, the check of a desk's records, and a console served from a checkout.
 
 describe("the console command", () => {
   it("serves a console of one's own: the API carried with the token, from the page's origin only", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/me": { body: ME },
-      [`GET ${IN}/tasks`]: { body: { more: false, items: [TASK] } },
+      [`GET ${IN}/tasks`]: pageOf(TASK),
     });
-    let close: () => void = () => undefined;
-    let ready: (handler: ServeHandler) => void = () => undefined;
-    const handler = new Promise<ServeHandler>((resolve) => {
-      ready = resolve;
-    });
-    const listen: Listen = async (handlerFor, port) => {
-      ready(handlerFor(port));
-      return {
-        url: `http://127.0.0.1:${port}/`,
-        closed: new Promise<void>((done) => {
-          close = done;
-        }),
-        close: async () => close(),
-      };
-    };
-    const h = harness({ fetch, env: SIGNED_IN, listen });
-    const running = runCli(["serve", "--port", "4100"], h.io);
-    const serve = await handler;
+    const there = heldServe();
+    const running = cli("serve --port 4100", { listen: there.listen });
+    const serve = await there.handler;
     const at = `http://127.0.0.1:4100${IN}/tasks`;
     const tasks = await serve(
       new Request(at, {
@@ -61,40 +47,20 @@ describe("the console command", () => {
       (await serve(new Request(at, { headers: { "sec-fetch-site": "cross-site" } }))).status,
     ).toBe(403);
     expect((await serve(new Request("http://127.0.0.1:4100/"))).status).toBe(404);
-    close();
-    expect(await running).toBe(EXIT.ok);
+    there.stop();
+    const h = await running;
     expect(h.out()).toContain("http://127.0.0.1:4100/api/");
     expect(h.out()).toContain("as alice");
     expect(h.out()).not.toContain("cns_t_");
     // Where the command cannot listen, it says so instead of serving.
-    const nowhere = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["serve"], nowhere.io)).toBe(EXIT.failed);
+    const nowhere = await cli("serve", { exit: EXIT.failed });
     expect(nowhere.err()).toContain("not possible here");
-    expect(await runCli(["serve", "--port", "x"], nowhere.io)).toBe(EXIT.usage);
+    await cli("serve --port x", { exit: EXIT.usage });
   });
 
   it("serves the records of a desk beside the API with --records, a directory that is not there yet as one that holds nothing, and none from what is no directory (ADR-0117, ADR-0122)", async () => {
-    const { fetch } = fakeConsole({ "GET /api/v1/me": { body: ME } });
+    const { cli } = fakeConsole({ "GET /api/v1/me": { body: ME } });
     const desk = mkdtempSync(join(tmpdir(), "console-cli-records-"));
-    /** A serve that is run and held: its handler once it listens, and the way to stop it. */
-    const held = () => {
-      let close: () => void = () => undefined;
-      let ready: (handler: ServeHandler) => void = () => undefined;
-      const handler = new Promise<ServeHandler>((resolve) => {
-        ready = resolve;
-      });
-      const listen: Listen = async (handlerFor, port) => {
-        ready(handlerFor(port));
-        return {
-          url: `http://127.0.0.1:${port}/`,
-          closed: new Promise<void>((done) => {
-            close = done;
-          }),
-          close: async () => close(),
-        };
-      };
-      return { handler, listen, stop: () => close() };
-    };
     const ask = (serve: ServeHandler): Promise<Response> =>
       serve(
         new Request("http://127.0.0.1:4100/records/index.json", {
@@ -103,15 +69,13 @@ describe("the console command", () => {
       );
     try {
       writeFileSync(join(desk, "index.json"), '{"collections":[]}');
-      const there = held();
-      const h = harness({ fetch, env: SIGNED_IN, listen: there.listen });
-      const running = runCli(["serve", "--port", "4100", "--records", desk], h.io);
+      const there = heldServe();
+      const running = cli(`serve --port 4100 --records "${desk}"`, { listen: there.listen });
       const index = await ask(await there.handler);
       expect(index.status).toBe(200);
       expect(await index.json()).toEqual({ collections: [] });
       there.stop();
-      expect(await running).toBe(EXIT.ok);
-      expect(h.out()).toContain(
+      expect((await running).out()).toContain(
         `The records in ${desk} are at http://127.0.0.1:4100/records/, read as they are when they are asked for. Stop with Ctrl+C.`,
       );
 
@@ -120,9 +84,8 @@ describe("the console command", () => {
       // until the directory is there, the line says so, and what comes to be kept is served
       // with no restart.
       const later = join(desk, "records");
-      const yet = held();
-      const waiting = harness({ fetch, env: SIGNED_IN, listen: yet.listen });
-      const served = runCli(["serve", "--port", "4100", "--records", later], waiting.io);
+      const yet = heldServe();
+      const served = cli(`serve --port 4100 --records "${later}"`, { listen: yet.listen });
       const serve = await yet.handler;
       const none = await ask(serve);
       expect(none.status).toBe(404);
@@ -133,7 +96,7 @@ describe("the console command", () => {
       expect(first.status).toBe(200);
       expect(await first.json()).toEqual({ collections: [{ key: "first" }] });
       yet.stop();
-      expect(await served).toBe(EXIT.ok);
+      const waiting = await served;
       expect(waiting.out()).toContain(
         `Nothing is kept in ${later} yet: what comes to be kept there is at http://127.0.0.1:4100/records/ from then on, with no restart. Stop with Ctrl+C.`,
       );
@@ -141,17 +104,13 @@ describe("the console command", () => {
 
       // What is there and is no directory is said before anything listens.
       let listened = false;
-      const file = harness({
-        fetch,
-        env: SIGNED_IN,
+      const file = await cli(["serve", "--records", join(desk, "index.json")], {
         listen: async (...args) => {
           listened = true;
-          return held().listen(...args);
+          return heldServe().listen(...args);
         },
+        exit: EXIT.failed,
       });
-      expect(await runCli(["serve", "--records", join(desk, "index.json")], file.io)).toBe(
-        EXIT.failed,
-      );
       expect(file.err()).toContain("No records to serve:");
       expect(file.err()).toContain("is there and is not a directory");
       expect(file.err()).toContain("console serve <dir> --records <desk>/records");
@@ -228,10 +187,9 @@ describe("a person's desk on the command line (ADR-0115)", () => {
   const signedIn = () => memoryStore(one(ORIGIN, "cns_a_token", "alice@acme.example")).store;
 
   it("writes the desk's files into desk here, as an agent account's is called, asks the console who it is and nothing else, and ends with the sentence for the agent", async () => {
-    const { fetch, calls } = consoleFor(ALICE);
+    const { calls, cli } = consoleFor(ALICE);
     const at = fakeFiles("/work");
-    const run = harness({ fetch, store: signedIn(), machine: at.machine, skillsDir: SKILLS });
-    expect(await runCli(["desk"], run.io)).toBe(EXIT.ok);
+    const run = await cli("desk", { store: signedIn(), machine: at.machine, skillsDir: SKILLS });
     expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
     expect(at.written).toEqual(FILES.map((name) => ({ path: `/work/desk/${name}`, mode: 0o644 })));
     // What it writes is the package's template for the person the command is signed in as.
@@ -256,64 +214,50 @@ describe("a person's desk on the command line (ADR-0115)", () => {
     // A person the provider gave no name is called by their login, and the folder by what
     // stands before an @.
     const plain = fakeFiles("/work");
-    const unnamed = harness({
-      fetch: consoleFor(ME).fetch,
-      store: signedIn(),
-      machine: plain.machine,
-    });
-    expect(await runCli(["desk"], unnamed.io)).toBe(EXIT.ok);
+    await consoleFor(ME).cli("desk", { store: signedIn(), machine: plain.machine });
     expect(plain.files.get("/work/desk/AGENTS.md")).toContain("I am alice (`alice`)");
     // The desk says which language to write to them in, from what the console knows: the
     // person's own, else the workspace's, and nothing where neither is known.
     expect(plain.files.get("/work/desk/AGENTS.md")).not.toContain("Write to me in");
     const korean = fakeFiles("/work");
-    const own = harness({
-      fetch: consoleFor({ ...ALICE, language: "ko" }).fetch,
+    await consoleFor({ ...ALICE, language: "ko" }).cli("desk", {
       store: signedIn(),
       machine: korean.machine,
     });
-    expect(await runCli(["desk"], own.io)).toBe(EXIT.ok);
     expect(korean.files.get("/work/desk/AGENTS.md")).toContain("Write to me in Korean.");
     const japanese = fakeFiles("/work");
-    const fromWorkspace = harness({
-      fetch: consoleFor({ ...ALICE, workspace: { ...ME.workspace, language: "ja" } }).fetch,
+    await consoleFor({ ...ALICE, workspace: { ...ME.workspace, language: "ja" } }).cli("desk", {
       store: signedIn(),
       machine: japanese.machine,
     });
-    expect(await runCli(["desk"], fromWorkspace.io)).toBe(EXIT.ok);
     expect(japanese.files.get("/work/desk/AGENTS.md")).toContain("Write to me in Japanese.");
   });
 
   it("writes into the directory named, this one as a full stop, and takes at most one", async () => {
     const here = fakeFiles("/work/mine");
-    const dot = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const dot = await consoleFor(ALICE).cli("desk .", {
       store: signedIn(),
       machine: here.machine,
     });
-    expect(await runCli(["desk", "."], dot.io)).toBe(EXIT.ok);
     expect(here.written.map((file) => file.path)).toEqual(
       FILES.map((name) => `/work/mine/${name}`),
     );
     expect(dot.out()).toContain("A new desk is written at /work/mine (");
 
     const there = fakeFiles("/work");
-    const named = harness({
-      fetch: consoleFor(ALICE).fetch,
+    await consoleFor(ALICE).cli("desk /srv/desks/alice", {
       store: signedIn(),
       machine: there.machine,
     });
-    expect(await runCli(["desk", "/srv/desks/alice"], named.io)).toBe(EXIT.ok);
     expect(there.written.map((file) => file.path)).toEqual(
       FILES.map((name) => `/srv/desks/alice/${name}`),
     );
 
-    const two = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const two = await consoleFor(ALICE).cli("desk one two", {
       store: signedIn(),
       machine: there.machine,
+      exit: EXIT.usage,
     });
-    expect(await runCli(["desk", "one", "two"], two.io)).toBe(EXIT.usage);
     expect(two.err()).toContain("Say at most one directory: console desk [<directory>] [--web]");
   });
 
@@ -322,12 +266,7 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       "/work/desk/AGENTS.md": "# My own words\n",
       "/work/desk/notes/today.md": "mine\n",
     });
-    const run = harness({
-      fetch: consoleFor(ALICE).fetch,
-      store: signedIn(),
-      machine: half.machine,
-    });
-    expect(await runCli(["desk"], run.io)).toBe(EXIT.ok);
+    const run = await consoleFor(ALICE).cli("desk", { store: signedIn(), machine: half.machine });
     expect(half.files.get("/work/desk/AGENTS.md")).toBe("# My own words\n");
     expect(half.written.map((file) => file.path)).toEqual(
       ["README.md", "CLAUDE.md", ".gitignore"].map((name) => `/work/desk/${name}`),
@@ -336,13 +275,11 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       "The desk at /work/desk gains README.md, CLAUDE.md, .gitignore; AGENTS.md was there and is left as it is.",
     );
     // A second run finds everything there, changes nothing, and still says what comes next.
-    const again = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const before = half.written.length;
+    const again = await cliAt(consoleFor(ALICE).fetch, "desk", {
       store: signedIn(),
       machine: half.machine,
     });
-    const before = half.written.length;
-    expect(await runCli(["desk"], again.io)).toBe(EXIT.ok);
     expect(half.written).toHaveLength(before);
     expect(again.out()).toBe(
       [
@@ -357,14 +294,12 @@ describe("a person's desk on the command line (ADR-0115)", () => {
     // The shell asked for in a desk that is there: its member is shaping the desk already, so
     // nothing is next. A fresh run was sent back to the repository's setup in the middle of
     // building its page by the two lines printed again.
-    const pages = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const pages = await consoleFor(ALICE).cli("desk desk --web", {
       store: signedIn(),
       machine: half.machine,
       version: "0.5.1",
       deskWebTemplate: async () => SHELL,
     });
-    expect(await runCli(["desk", "desk", "--web"], pages.io)).toBe(EXIT.ok);
     expect(pages.out()).toContain("The shell of its pages is written in /work/desk/web");
     expect(pages.out()).not.toContain("Next, in that folder");
     expect(pages.out()).not.toContain("Set this desk up as a repository");
@@ -378,8 +313,11 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       session: { kind: "command", name: "console as mira on mac-mini" },
     };
     const at = fakeFiles("/home/mira");
-    const run = harness({ fetch: consoleFor(mira).fetch, store: signedIn(), machine: at.machine });
-    expect(await runCli(["desk"], run.io)).toBe(EXIT.failed);
+    const run = await consoleFor(mira).cli("desk", {
+      store: signedIn(),
+      machine: at.machine,
+      exit: EXIT.failed,
+    });
     expect(run.err()).toContain(
       "@mira (acme-mira, member) is an agent account: its desk is settled by console agent setup, on its own machine, and nothing is written here. In that desk, console agent setup --refresh derives it again, and console desk . --web writes the shell of its pages.",
     );
@@ -393,15 +331,13 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       "/home/mira/desk/runner.json": "{}\n",
     };
     const desk = fakeFiles("/home/mira/desk", KEPT);
-    const web = harness({
-      fetch: consoleFor(mira).fetch,
+    const web = await consoleFor(mira).cli("desk . --web", {
       store: signedIn(),
       machine: desk.machine,
       version: "0.5.1",
       deskWebTemplate: async () => SHELL,
       skillsDir: SKILLS,
     });
-    expect(await runCli(["desk", ".", "--web"], web.io)).toBe(EXIT.ok);
     expect(desk.written.map((file) => file.path)).toEqual(
       ["README.md", "package.json", "index.html", "src/main.tsx"].map(
         (name) => `/home/mira/desk/web/${name}`,
@@ -416,14 +352,12 @@ describe("a person's desk on the command line (ADR-0115)", () => {
     expect(web.out()).toBe(
       "The shell of its pages is written in /home/mira/desk/web (README.md, package.json, index.html, src/main.tsx), on @skillcdn/console 0.5.1: one empty page of your own until you say what you want to see, served from this machine by console serve once it is built; its README.md says how.\n",
     );
-    const json = harness({
-      fetch: consoleFor(mira).fetch,
+    const json = await consoleFor(mira).cli("desk . --web --json", {
       store: signedIn(),
       machine: fakeFiles("/home/mira/desk", KEPT).machine,
       version: "0.5.1",
       deskWebTemplate: async () => SHELL,
     });
-    expect(await runCli(["desk", ".", "--web", "--json"], json.io)).toBe(EXIT.ok);
     expect(JSON.parse(json.out())).toEqual({
       directory: "/home/mira/desk",
       written: [],
@@ -440,14 +374,12 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       ...KEPT,
       "/home/mira/desk/web/package.json": "{}\n",
     });
-    const again = harness({
-      fetch: consoleFor(mira).fetch,
+    const again = await consoleFor(mira).cli("desk . --web", {
       store: signedIn(),
       machine: held.machine,
       version: "0.5.1",
       deskWebTemplate: async () => SHELL,
     });
-    expect(await runCli(["desk", ".", "--web"], again.io)).toBe(EXIT.ok);
     expect(held.written).toEqual([]);
     expect(again.out()).toBe(
       "/home/mira/desk/web holds something already, and is left as it is.\n",
@@ -460,14 +392,13 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       ["desk", "/srv/elsewhere", "--web"],
     ]) {
       const none = fakeFiles("/home/mira/desk", KEPT);
-      const refused = harness({
-        fetch: consoleFor(mira).fetch,
+      const refused = await consoleFor(mira).cli(line, {
         store: signedIn(),
         machine: none.machine,
         version: "0.5.1",
         deskWebTemplate: async () => SHELL,
+        exit: EXIT.failed,
       });
-      expect(await runCli(line, refused.io)).toBe(EXIT.failed);
       expect(refused.err()).toContain(
         "holds no AGENTS.md, so it is no desk, and nothing is written. An agent account's desk is settled by console agent setup; in it: console desk . --web",
       );
@@ -475,13 +406,12 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       expect(refused.out()).toBe("");
     }
     // A package with no shell says so, and nothing of a desk that would be written without it.
-    const bare = harness({
-      fetch: consoleFor(mira).fetch,
+    const bare = await consoleFor(mira).cli("desk . --web", {
       store: signedIn(),
       machine: fakeFiles("/home/mira/desk", KEPT).machine,
       version: "0.5.1",
+      exit: EXIT.failed,
     });
-    expect(await runCli(["desk", ".", "--web"], bare.io)).toBe(EXIT.failed);
     expect(bare.err()).toContain(
       "carries no shell of a desk's pages (template/desk-web): nothing is written.",
     );
@@ -490,39 +420,34 @@ describe("a person's desk on the command line (ADR-0115)", () => {
 
   it("makes no desk inside a directory that works in a project, which the desk would work in too", async () => {
     const at = fakeFiles("/work/app");
-    const bound = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const bound = await consoleFor(ALICE).cli("desk", {
       store: signedIn(),
       machine: at.machine,
       directory: memoryDirectory({ project: "web" }).store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(["desk"], bound.io)).toBe(EXIT.failed);
     expect(bound.err()).toContain(
       "This directory works in the project web (.skillcdn-console.json here or in a directory above), and a desk made inside it would work there too.",
     );
     expect(at.written).toEqual([]);
     // A directory named in full is elsewhere, and is the person's to choose.
-    const elsewhere = harness({
-      fetch: consoleFor(ALICE).fetch,
+    await consoleFor(ALICE).cli("desk /home/alice/desk", {
       store: signedIn(),
       machine: at.machine,
       directory: memoryDirectory({ project: "web" }).store,
     });
-    expect(await runCli(["desk", "/home/alice/desk"], elsewhere.io)).toBe(EXIT.ok);
     expect(at.written).toHaveLength(FILES.length);
   });
 
   it("writes the shell of the desk's pages into web/ with --web, the version and the title filled in", async () => {
     const at = fakeFiles("/work");
-    const run = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const run = await consoleFor(ALICE).cli("desk --web", {
       store: signedIn(),
       machine: at.machine,
       version: "0.5.1",
       deskWebTemplate: async () => SHELL,
       skillsDir: SKILLS,
     });
-    expect(await runCli(["desk", "--web"], run.io)).toBe(EXIT.ok);
     const title = `Alice Kim${String.fromCodePoint(0x2019)}s desk`;
     expect(at.files.get("/work/desk/web/package.json")).toBe(
       '{ "dependencies": { "@skillcdn/console": "0.5.1" } }\n',
@@ -542,29 +467,25 @@ describe("a person's desk on the command line (ADR-0115)", () => {
 
     // A web/ that holds something is the person's: left as it is, and the sentence still asks for the pages.
     const held = fakeFiles("/work", { "/work/desk/web/package.json": "{}\n" });
-    const kept = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const kept = await consoleFor(ALICE).cli("desk --web", {
       store: signedIn(),
       machine: held.machine,
       version: "0.5.1",
       deskWebTemplate: async () => SHELL,
     });
-    expect(await runCli(["desk", "--web"], kept.io)).toBe(EXIT.ok);
     expect(held.files.get("/work/desk/web/package.json")).toBe("{}\n");
     expect(held.written.some((file) => file.path.includes("/web/"))).toBe(false);
     expect(kept.out()).toContain("/work/desk/web holds something already, and is left as it is.");
     expect(kept.out()).toContain("and bring its pages up");
 
     // --json says what was written and the sentence, for a script.
-    const json = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const json = await consoleFor(ALICE).cli("desk --web --json", {
       store: signedIn(),
       machine: fakeFiles("/work").machine,
       version: "0.5.1",
       deskWebTemplate: async () => SHELL,
       skillsDir: SKILLS,
     });
-    expect(await runCli(["desk", "--web", "--json"], json.io)).toBe(EXIT.ok);
     expect(JSON.parse(json.out())).toEqual({
       directory: "/work/desk",
       written: FILES,
@@ -585,13 +506,12 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       { version: "0.5.1", deskWebTemplate: async () => new Map<string, string>() },
     ]) {
       const at = fakeFiles("/work");
-      const run = harness({
-        fetch: consoleFor(ALICE).fetch,
+      const run = await consoleFor(ALICE).cli("desk --web", {
         store: signedIn(),
         machine: at.machine,
         ...io,
+        exit: EXIT.failed,
       });
-      expect(await runCli(["desk", "--web"], run.io)).toBe(EXIT.failed);
       expect(run.err()).toContain(
         "This command's package carries no shell of a desk's pages (template/desk-web): nothing is written. Without --web, the desk alone is written.",
       );
@@ -599,19 +519,17 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       expect(run.out()).toBe("");
     }
     const at = fakeFiles("/work");
-    const unversioned = harness({
-      fetch: consoleFor(ALICE).fetch,
+    const unversioned = await consoleFor(ALICE).cli("desk --web", {
       store: signedIn(),
       machine: at.machine,
       deskWebTemplate: async () => SHELL,
+      exit: EXIT.failed,
     });
-    expect(await runCli(["desk", "--web"], unversioned.io)).toBe(EXIT.failed);
     expect(unversioned.err()).toContain("This command does not know its version");
     expect(at.written).toEqual([]);
     // A path of the template that would leave web/ is written nowhere.
     const sly = fakeFiles("/work");
-    const guarded = harness({
-      fetch: consoleFor(ALICE).fetch,
+    await consoleFor(ALICE).cli("desk --web", {
       store: signedIn(),
       machine: sly.machine,
       version: "0.5.1",
@@ -621,7 +539,6 @@ describe("a person's desk on the command line (ADR-0115)", () => {
           ["index.html", "ok\n"],
         ]),
     });
-    expect(await runCli(["desk", "--web"], guarded.io)).toBe(EXIT.ok);
     expect(sly.files.get("/work/desk/AGENTS.md")).toContain("# AGENTS.md");
     expect([...sly.files.keys()].filter((path) => path.includes("/web/"))).toEqual([
       "/work/desk/web/index.html",
@@ -629,9 +546,8 @@ describe("a person's desk on the command line (ADR-0115)", () => {
   });
 
   it("says itself in full in its own help, and stays off the map, as what a person runs for themselves does", async () => {
-    const { fetch } = fakeConsole({});
-    const own = harness({ fetch });
-    expect(await runCli(["help", "desk"], own.io)).toBe(EXIT.ok);
+    const { cli } = fakeConsole({});
+    const own = await cli("help desk", { env: {} });
     expect(own.out()).toContain("console desk [<directory>] [--web]");
     expect(own.out()).toContain("A desk is bound to no project");
     expect(own.out()).toContain(
@@ -647,21 +563,18 @@ describe("a person's desk on the command line (ADR-0115)", () => {
     expect(own.out()).toContain(
       "How a desk is shaped to what its member asks to keep and to see is the skill keeping-a-desk, shipped with this command (in the skills folder of the package @skillcdn/console, which this build has none of beside it).\n",
     );
-    const placed = harness({
-      fetch,
+    const placed = await cli("help desk", {
       skillsDir: "C:\\npm\\node_modules\\@skillcdn\\console\\skills\\",
+      env: {},
     });
-    expect(await runCli(["help", "desk"], placed.io)).toBe(EXIT.ok);
     expect(placed.out()).toContain(
       "is the skill keeping-a-desk, shipped with this command: C:\\npm\\node_modules\\@skillcdn\\console\\skills\\keeping-a-desk\\SKILL.md\n",
     );
     // No other command's help names a skill of its own.
-    const other = harness({ fetch, skillsDir: SKILLS });
-    expect(await runCli(["help", "serve"], other.io)).toBe(EXIT.ok);
+    const other = await cli("help serve", { skillsDir: SKILLS, env: {} });
     expect(other.out()).not.toContain("shipped with this command");
     // The table names what a machine runs for itself in one row, last.
-    const map = harness({ fetch });
-    expect(await runCli([], map.io)).toBe(EXIT.ok);
+    const map = await cli("", { env: {} });
     expect(map.out()).toContain("\nA machine's own\n  serve  desk  runner  ");
   });
 });
@@ -718,8 +631,7 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
 
   it("says that records read right, with how much each collection keeps, and asks nothing of a console", async () => {
     const at = recordsOf(RECORDS);
-    const run = harness({ fetch: silent, recordsAt: at.recordsAt });
-    expect(await runCli(["desk", "check"], run.io)).toBe(EXIT.ok);
+    const run = await cliAt(silent, "desk check", { recordsAt: at.recordsAt, env: {} });
     expect(at.asked).toEqual(["."]);
     expect(run.out()).toBe(
       [
@@ -731,29 +643,32 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
     expect(run.err()).toBe("");
     // Another desk is named, and at most one.
     const there = recordsOf(RECORDS);
-    const named = harness({ fetch: silent, recordsAt: there.recordsAt });
-    expect(await runCli(["desk", "check", "/srv/desks/alice"], named.io)).toBe(EXIT.ok);
+    const named = await cliAt(silent, "desk check /srv/desks/alice", {
+      recordsAt: there.recordsAt,
+      env: {},
+    });
     expect(there.asked).toEqual(["/srv/desks/alice"]);
     expect(named.out()).toContain("The records in /srv/desks/alice read right");
-    const two = harness({ fetch: silent, recordsAt: there.recordsAt });
-    expect(await runCli(["desk", "check", "one", "two"], two.io)).toBe(EXIT.usage);
+    const two = await cliAt(silent, "desk check one two", {
+      recordsAt: there.recordsAt,
+      env: {},
+      exit: EXIT.usage,
+    });
     expect(two.err()).toContain("Say at most one directory: console desk check [<directory>]");
   });
 
   it("says that there are no records yet where the desk has no index, and that is no failure", async () => {
-    const run = harness({
-      fetch: silent,
+    const run = await cliAt(silent, "desk check", {
       recordsAt: recordsOf({ "README.md": "# The records of this desk\n" }).recordsAt,
+      env: {},
     });
-    expect(await runCli(["desk", "check"], run.io)).toBe(EXIT.ok);
     expect(run.out()).toBe(
       "No collection is kept in /work/desk: records/index.json is not there. What else is under records/ is the desk's own shape, and not this check's to read. Where a collection is wanted, the skill keeping-a-desk says how one is kept (collections.md).\n",
     );
   });
 
   it("says each problem with its file and ends in 1, with what still reads", async () => {
-    const run = harness({
-      fetch: silent,
+    const run = await cliAt(silent, "desk check", {
       recordsAt: recordsOf({
         ...RECORDS,
         "ad-creatives/items.json": [
@@ -761,8 +676,9 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
         ],
         "ad-creatives/uses.json": "[ not json",
       }).recordsAt,
+      env: {},
+      exit: EXIT.failed,
     });
-    expect(await runCli(["desk", "check"], run.io)).toBe(EXIT.failed);
     expect(run.out()).toBe(
       [
         "records/ad-creatives/items.json: [0].madeOn is a day, written as 2026-11-15",
@@ -774,14 +690,14 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
       "2 problems in the records of /work/desk. Mend the files and run this again.",
     );
     // One file wrong, and the collection that still reads is said with it.
-    const partly = harness({
-      fetch: silent,
+    const partly = await cliAt(silent, "desk check", {
       recordsAt: recordsOf({
         ...RECORDS,
         "ad-creatives/uses.json": [{ item: "c-404", on: "2026-11-06", where: "Feed" }],
       }).recordsAt,
+      env: {},
+      exit: EXIT.failed,
     });
-    expect(await runCli(["desk", "check"], partly.io)).toBe(EXIT.failed);
     expect(partly.out()).toBe(
       [
         "records/ad-creatives/uses.json: [0] names the item c-404, which is not there",
@@ -794,13 +710,12 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
   });
 
   it("notes a file that git LFS has not fetched here, which is nothing wrong with the record", async () => {
-    const run = harness({
-      fetch: silent,
+    const run = await cliAt(silent, "desk check", {
       recordsAt: recordsOf({ ...RECORDS, "ad-creatives/files/c-001.mp4": 133 }, [
         "ad-creatives/files/c-001.mp4",
       ]).recordsAt,
+      env: {},
     });
-    expect(await runCli(["desk", "check"], run.io)).toBe(EXIT.ok);
     expect(run.out()).toBe(
       [
         "note: records/ad-creatives/items.json: [0] (c-001) file files/c-001.mp4 is a git LFS pointer, not fetched on this machine: git lfs pull fetches it",
@@ -812,15 +727,14 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
   });
 
   it("notes a use dated before its item was made, and ends in 0: only the member knows which day is wrong", async () => {
-    const run = harness({
-      fetch: silent,
+    const run = await cliAt(silent, "desk check", {
       recordsAt: recordsOf({
         ...RECORDS,
         "ad-creatives/uses.json": [{ item: "c-001", on: "2026-11-02", where: "The teaser" }],
         "ad-creatives/metrics.json": [{ item: "c-001", on: "2026-11-01", values: { clicks: 3 } }],
       }).recordsAt,
+      env: {},
     });
-    expect(await runCli(["desk", "check"], run.io)).toBe(EXIT.ok);
     expect(run.out()).toBe(
       [
         "note: records/ad-creatives/uses.json: [0] is dated 2026-11-02, before its item c-001 was made (2026-11-03)",
@@ -834,8 +748,10 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
   });
 
   it("answers what it found as JSON with --json, and still ends in 1 where there is a problem", async () => {
-    const run = harness({ fetch: silent, recordsAt: recordsOf(RECORDS).recordsAt });
-    expect(await runCli(["desk", "check", "--json"], run.io)).toBe(EXIT.ok);
+    const run = await cliAt(silent, "desk check --json", {
+      recordsAt: recordsOf(RECORDS).recordsAt,
+      env: {},
+    });
     expect(JSON.parse(run.out())).toEqual({
       directory: "/work/desk",
       found: true,
@@ -843,18 +759,17 @@ describe("the check of a desk's records on the command line (ADR-0117)", () => {
       notes: [],
       collections: [{ key: "ad-creatives", items: 1, uses: 1, metricRows: 1 }],
     });
-    const wrong = harness({
-      fetch: silent,
+    const wrong = await cliAt(silent, "desk check --json", {
       recordsAt: recordsOf({ ...RECORDS, "index.json": "nothing" }).recordsAt,
+      env: {},
+      exit: EXIT.failed,
     });
-    expect(await runCli(["desk", "check", "--json"], wrong.io)).toBe(EXIT.failed);
     expect(JSON.parse(wrong.out())).toMatchObject({
       found: true,
       problems: [{ file: "records/index.json", problem: "is not JSON" }],
     });
     // Where the command has no files to read, it says so.
-    const nowhere = harness({ fetch: silent });
-    expect(await runCli(["desk", "check"], nowhere.io)).toBe(EXIT.failed);
+    const nowhere = await cliAt(silent, "desk check", { env: {}, exit: EXIT.failed });
     expect(nowhere.err()).toContain("A desk's records cannot be read from here.");
   });
 });

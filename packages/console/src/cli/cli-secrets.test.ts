@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
-import { EXIT, runCli } from "./cli.js";
+import { EXIT } from "./cli.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
-import { accounts, fakeConsole, harness, MISSING, SIGNED_IN } from "./testing/cli.js";
+import { accounts, cliAt, fakeConsole, MISSING, refusalOf } from "./testing/cli.js";
 
 // An account's secrets: kept, read, offered, put on the clipboard, and never printed where they are not asked for.
 
@@ -17,61 +17,49 @@ describe("configuring, as the person", () => {
       expiresOn: "2027-11-10",
       host: null,
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/me": { body: ME },
       "GET /api/v1/agents/me/secrets": [{ body: { items: [kept] } }, { body: { items: [] } }],
       "GET /api/v1/agents/me/secrets/git.token": { body: { ...kept, value: "the-value" } },
       "PUT /api/v1/agents/me/secrets/git.token": { body: kept },
       "DELETE /api/v1/agents/me/secrets/git.token": { status: 204 },
     });
-    const names = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secrets"], names.io)).toBe(EXIT.ok);
+    const names = await cli("secrets");
     expect(names.out()).toBe(`git.token  (set ${WHEN}, ends on 2027-11-10)\n`);
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secrets"], none.io)).toBe(EXIT.ok);
+    const none = await cli("secrets");
     expect(none.out()).toContain("No secret is kept yet");
     // The value and nothing else, for whatever reads it next.
-    const read = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "git.token"], read.io)).toBe(EXIT.ok);
+    const read = await cli("secret git.token");
     expect(read.out()).toBe("the-value\n");
     // Set from what is typed unseen, never from an argument; the value is not said back.
-    const set = harness({
-      fetch,
-      env: SIGNED_IN,
+    const set = await cli("secret git.token --set --expires 2027-11-10", {
       readStdin: async () => "typed-unseen\n",
     });
-    expect(await runCli(["secret", "git.token", "--set", "--expires", "2027-11-10"], set.io)).toBe(
-      EXIT.ok,
-    );
     expect(calls.at(-1)?.body).toEqual({ value: "typed-unseen", expiresOn: "2027-11-10" });
     expect(set.out()).toBe(`Kept: git.token  (set ${WHEN}, ends on 2027-11-10)\n`);
     expect(set.out()).not.toContain("typed-unseen");
     // Or from a file, whole, without the newline that ends it.
-    const filed = harness({
-      fetch,
-      env: SIGNED_IN,
+    await cli("secret git.token --set --file token.txt", {
       readFile: async (path) => {
         expect(path).toBe("token.txt");
         return "from-a-file\n";
       },
     });
-    expect(await runCli(["secret", "git.token", "--set", "--file", "token.txt"], filed.io)).toBe(
-      EXIT.ok,
-    );
     expect(calls.at(-1)?.body).toEqual({ value: "from-a-file" });
-    const empty = harness({ fetch, env: SIGNED_IN, readStdin: async () => "\n" });
-    expect(await runCli(["secret", "git.token", "--set"], empty.io)).toBe(EXIT.failed);
+    const empty = await cli("secret git.token --set", {
+      readStdin: async () => "\n",
+      exit: EXIT.failed,
+    });
     expect(empty.err()).toContain("No value was given");
-    const removed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "git.token", "--remove"], removed.io)).toBe(EXIT.ok);
+    const removed = await cli("secret git.token --remove");
     expect(removed.out()).toBe("The secret git.token is removed.\n");
-    expect(await runCli(["secret"], harness({ fetch, env: SIGNED_IN }).io)).toBe(EXIT.usage);
+    await cli("secret", { exit: EXIT.usage });
   });
 
   it("reads no secret for a word that goes with --set: --expires and --file without it are refused before the console is asked", async () => {
     const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const value = ["never", "printed", "for", "a", "day"].join("-");
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
       "DELETE /api/v1/agents/me/secrets/site.password": { status: 204 },
       "PUT /api/v1/agents/me/secrets/site.password/host": {
@@ -89,8 +77,7 @@ describe("configuring, as the person", () => {
       ["secret", "site.password", "--remove", "--file", "value.txt"],
       ["secret", "site.password", "--host", "accounts.example.com", "--expires", "2027-03-01"],
     ]) {
-      const refused = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      const refused = await cli(words, { exit: EXIT.usage });
       expect(refused.out(), words.join(" ")).toBe("");
       expect(refused.err(), words.join(" ")).toContain("--expires and --file go with --set");
       expect(refused.err(), words.join(" ")).not.toContain(value);
@@ -125,7 +112,7 @@ describe("configuring, as the person", () => {
   it("puts a secret on the system's clipboard and has it taken off again, and keeps what the clipboard holds, never printing either (ADR-0207)", async () => {
     const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const value = ["copied", "not", "printed"].join("-");
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.password": { body: { ...kept, value } },
       "GET /api/v1/agents/me/secrets/site.held": {
         body: { ...kept, name: "site.held", value, host: "accounts.example.com" },
@@ -133,25 +120,27 @@ describe("configuring, as the person", () => {
       "PUT /api/v1/agents/me/secrets/site.token": { body: { ...kept, name: "site.token" } },
     });
     const copying = board();
-    const copied = harness({ fetch, env: SIGNED_IN, clipboard: copying.clipboard });
-    expect(await runCli(["secret", "site.password", "--copy"], copied.io)).toBe(EXIT.ok);
+    const copied = await cli("secret site.password --copy", {
+      clipboard: copying.clipboard,
+    });
     expect(copying.held()).toBe(value);
     expect(copying.done).toEqual(["copy", "later 30 of what it holds"]);
     expect(copied.out()).toBe(
       "The secret site.password is on the clipboard, and is taken off in 30 seconds: paste it into its field now.\n",
     );
-    const asJson = harness({ fetch, env: SIGNED_IN, clipboard: board().clipboard });
-    expect(await runCli(["secret", "site.password", "--copy", "--json"], asJson.io)).toBe(EXIT.ok);
+    const asJson = await cli("secret site.password --copy --json", {
+      clipboard: board().clipboard,
+    });
     expect(JSON.parse(asJson.out())).toEqual({ copied: "site.password", seconds: 30 });
     // No relay asks the page for its host here: the host the secret belongs to is said with it,
     // for the agent to read the page's address against.
-    const held = harness({ fetch, env: SIGNED_IN, clipboard: board().clipboard });
-    expect(await runCli(["secret", "site.held", "--copy"], held.io)).toBe(EXIT.ok);
+    const held = await cli("secret site.held --copy", { clipboard: board().clipboard });
     expect(held.out()).toBe(
       "The secret site.held is on the clipboard, and is taken off in 30 seconds: paste it into its field now, in a page of accounts.example.com, where it belongs, and in no other.\n",
     );
-    const heldJson = harness({ fetch, env: SIGNED_IN, clipboard: board().clipboard });
-    expect(await runCli(["secret", "site.held", "--copy", "--json"], heldJson.io)).toBe(EXIT.ok);
+    const heldJson = await cli("secret site.held --copy --json", {
+      clipboard: board().clipboard,
+    });
     expect(JSON.parse(heldJson.out())).toEqual({
       copied: "site.held",
       seconds: 30,
@@ -163,10 +152,9 @@ describe("configuring, as the person", () => {
 
     // What the clipboard holds is kept, the line break at its end dropped, and the clipboard emptied.
     const pasting = board(`${value}\r\n`);
-    const pasted = harness({ fetch, env: SIGNED_IN, clipboard: pasting.clipboard });
-    expect(await runCli(["secret", "site.token", "--set", "--from-clipboard"], pasted.io)).toBe(
-      EXIT.ok,
-    );
+    const pasted = await cli("secret site.token --set --from-clipboard", {
+      clipboard: pasting.clipboard,
+    });
     expect(calls.at(-1)).toMatchObject({
       key: "PUT /api/v1/agents/me/secrets/site.token",
       body: { value },
@@ -177,30 +165,29 @@ describe("configuring, as the person", () => {
     expect(`${pasted.out()}${pasted.err()}`).not.toContain(value);
     // What the console refuses leaves nothing on the clipboard either.
     const refusing = board(value);
-    const refused = harness({
-      fetch: fakeConsole({
-        "PUT /api/v1/agents/me/secrets/site.token": {
-          status: 409,
-          body: { error: { code: "secret.too_many", message: "As many as one may." } },
-        },
+    const refused = await cliAt(
+      fakeConsole({
+        "PUT /api/v1/agents/me/secrets/site.token": refusalOf(
+          409,
+          "secret.too_many",
+          "As many as one may.",
+        ),
       }).fetch,
-      env: SIGNED_IN,
-      clipboard: { ...refusing.clipboard, clear: async () => Promise.reject(new Error("x")) },
-    });
-    expect(await runCli(["secret", "site.token", "--set", "--from-clipboard"], refused.io)).toBe(
-      EXIT.failed,
+      "secret site.token --set --from-clipboard",
+      {
+        clipboard: { ...refusing.clipboard, clear: async () => Promise.reject(new Error("x")) },
+        exit: EXIT.failed,
+      },
     );
     expect(refused.err()).toContain("secret.too_many");
     expect(refused.err()).toContain("The clipboard could not be emptied");
     const emptied = board(value);
-    const refusedAgain = harness({
-      fetch: fakeConsole({ "PUT /api/v1/agents/me/secrets/site.token": MISSING }).fetch,
-      env: SIGNED_IN,
+    const refusedAgain = await fakeConsole({
+      "PUT /api/v1/agents/me/secrets/site.token": MISSING,
+    }).cli("secret site.token --set --from-clipboard", {
       clipboard: emptied.clipboard,
+      exit: EXIT.failed,
     });
-    expect(
-      await runCli(["secret", "site.token", "--set", "--from-clipboard"], refusedAgain.io),
-    ).toBe(EXIT.failed);
     expect(emptied.done).toEqual(["read", "clear"]);
     expect(emptied.held()).toBe("");
     expect(`${refusedAgain.out()}${refusedAgain.err()}`).not.toContain(value);
@@ -208,28 +195,25 @@ describe("configuring, as the person", () => {
     // An empty clipboard keeps nothing, a system with no clipboard says so, and what the
     // system's programs could not do is said in their sentence.
     const before = calls.length;
-    const empty = harness({ fetch, env: SIGNED_IN, clipboard: board("\n").clipboard });
-    expect(await runCli(["secret", "site.token", "--set", "--from-clipboard"], empty.io)).toBe(
-      EXIT.failed,
-    );
+    const empty = await cli("secret site.token --set --from-clipboard", {
+      clipboard: board("\n").clipboard,
+      exit: EXIT.failed,
+    });
     expect(empty.err()).toContain("The clipboard holds no text");
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "site.token", "--set", "--from-clipboard"], none.io)).toBe(
-      EXIT.failed,
-    );
+    const none = await cli("secret site.token --set --from-clipboard", {
+      exit: EXIT.failed,
+    });
     expect(none.err()).toContain("knows no way to this system's clipboard");
     expect(calls.length).toBe(before);
-    const broken = harness({
-      fetch,
-      env: SIGNED_IN,
+    const broken = await cli("secret site.password --copy", {
       clipboard: {
         ...board().clipboard,
         copy: async () => {
           throw new ClipboardError("No program for the clipboard is on this machine.");
         },
       },
+      exit: EXIT.failed,
     });
-    expect(await runCli(["secret", "site.password", "--copy"], broken.io)).toBe(EXIT.failed);
     expect(broken.err()).toBe("No program for the clipboard is on this machine.\n");
     expect(broken.err()).not.toContain(value);
 
@@ -241,8 +225,7 @@ describe("configuring, as the person", () => {
       ["secret", "site.password", "--from-clipboard"],
       ["secret", "site.password", "--set", "--from-clipboard", "--file", "x"],
     ]) {
-      const refused = harness({ fetch, env: SIGNED_IN, clipboard: board().clipboard });
-      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      await cli(words, { clipboard: board().clipboard, exit: EXIT.usage });
     }
     expect(calls.length).toBe(before + 1);
   });
@@ -252,7 +235,7 @@ describe("configuring, as the person", () => {
     const key = ["JBSW", "Y3DP", "EHPK", "3PXP"].join("");
     const address = `otpauth://totp/Example:bolt?secret=${key}&digits=8&period=60&algorithm=SHA256`;
     const password = ["no", "key", "at", "all", "!"].join(" ");
-    const { fetch } = fakeConsole({
+    const { cli } = fakeConsole({
       "GET /api/v1/agents/me/secrets/site.totp": {
         body: { ...kept, value: key, host: "accounts.example.com" },
       },
@@ -279,28 +262,20 @@ describe("configuring, as the person", () => {
     // The code of the moment is what the clipboard holds, with the host it is pasted at.
     const plenty = 1_700_000_010_000;
     const copying = board();
-    const copied = harness({
-      fetch,
-      env: SIGNED_IN,
+    const copied = await cli("secret site.totp --copy --code", {
       clipboard: copying.clipboard,
       now: () => plenty,
     });
-    expect(await runCli(["secret", "site.totp", "--copy", "--code"], copied.io)).toBe(EXIT.ok);
     expect(copying.held()).toBe(codeOf(key, plenty));
     expect(copying.held()).toMatch(/^\d{6}$/);
     expect(copying.done).toEqual(["copy", "later 30 of what it holds"]);
     expect(copied.out()).toBe(
       "The one-time code of site.totp is on the clipboard, and is taken off in 30 seconds: paste it into its field now, in a page of accounts.example.com, where it belongs, and in no other.\n",
     );
-    const asJson = harness({
-      fetch,
-      env: SIGNED_IN,
+    const asJson = await cli("secret site.totp --copy --code --json", {
       clipboard: board().clipboard,
       now: () => plenty,
     });
-    expect(await runCli(["secret", "site.totp", "--copy", "--code", "--json"], asJson.io)).toBe(
-      EXIT.ok,
-    );
     expect(JSON.parse(asJson.out())).toEqual({
       copied: "site.totp",
       code: true,
@@ -311,9 +286,7 @@ describe("configuring, as the person", () => {
     let clock = 1_700_000_010_000 + 16_000;
     const slept: number[] = [];
     const late = board();
-    const waited = harness({
-      fetch,
-      env: SIGNED_IN,
+    const waited = await cli("secret site.totp --copy --code", {
       clipboard: late.clipboard,
       now: () => clock,
       sleep: async (ms) => {
@@ -321,22 +294,16 @@ describe("configuring, as the person", () => {
         clock += ms;
       },
     });
-    expect(await runCli(["secret", "site.totp", "--copy", "--code"], waited.io)).toBe(EXIT.ok);
     expect(slept).toEqual([14_050]);
     expect(late.held()).toBe(codeOf(key, clock));
     expect(late.held()).not.toBe(codeOf(key, clock - 14_050));
     // A key kept as an authenticator's address is read with what the address says of its codes,
     // and is copied as its code alone: without --code nothing is copied.
     const long = board();
-    const addressed = harness({
-      fetch,
-      env: SIGNED_IN,
+    const addressed = await cli("secret site.address --copy --code", {
       clipboard: long.clipboard,
       now: () => plenty,
     });
-    expect(await runCli(["secret", "site.address", "--copy", "--code"], addressed.io)).toBe(
-      EXIT.ok,
-    );
     expect(long.held()).toBe(codeOf(address, plenty));
     expect(long.held()).toMatch(/^\d{8}$/);
     expect(addressed.out()).toBe(
@@ -349,9 +316,7 @@ describe("configuring, as the person", () => {
     ] as const) {
       let at = 1_700_000_010_000 - left;
       const naps: number[] = [];
-      const quick = harness({
-        fetch,
-        env: SIGNED_IN,
+      await cli("secret site.quick --copy --code", {
         clipboard: board().clipboard,
         now: () => at,
         sleep: async (ms) => {
@@ -359,12 +324,13 @@ describe("configuring, as the person", () => {
           at += ms;
         },
       });
-      expect(await runCli(["secret", "site.quick", "--copy", "--code"], quick.io)).toBe(EXIT.ok);
       expect(naps, String(left)).toEqual(waits);
     }
     const bare = board();
-    const keyOnly = harness({ fetch, env: SIGNED_IN, clipboard: bare.clipboard });
-    expect(await runCli(["secret", "site.address", "--copy"], keyOnly.io)).toBe(EXIT.failed);
+    const keyOnly = await cli("secret site.address --copy", {
+      clipboard: bare.clipboard,
+      exit: EXIT.failed,
+    });
     expect(keyOnly.err()).toBe(
       "The secret site.address is an authenticator's address, and its key goes into no page: console secret site.address --copy --code copies its one-time code. Nothing was copied.\n",
     );
@@ -372,10 +338,10 @@ describe("configuring, as the person", () => {
     // What reads as no key has no code: a password, and a key that counts where it does not tell the time.
     for (const name of ["site.password", "site.counter"]) {
       const none = board();
-      const refused = harness({ fetch, env: SIGNED_IN, clipboard: none.clipboard });
-      expect(await runCli(["secret", name, "--copy", "--code"], refused.io), name).toBe(
-        EXIT.failed,
-      );
+      const refused = await cli(`secret "${name}" --copy --code`, {
+        clipboard: none.clipboard,
+        exit: EXIT.failed,
+      });
       expect(refused.err(), name).toContain("does not read as an authenticator key");
       expect(none.done, name).toEqual([]);
     }
@@ -393,14 +359,13 @@ describe("configuring, as the person", () => {
       ["secret", "site.totp", "--host", "a.example", "--code"],
       ["secret", "site.totp", "--remove", "--code"],
     ]) {
-      const refused = harness({ fetch, env: SIGNED_IN, clipboard: board().clipboard });
-      expect(await runCli(words, refused.io), words.join(" ")).toBe(EXIT.usage);
+      await cli(words, { clipboard: board().clipboard, exit: EXIT.usage });
     }
   });
 
   it("says the host a secret belongs to, and lists each secret with its host (ADR-0208)", async () => {
     const kept = { name: "site.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/agents/me/secrets": {
         body: {
           items: [
@@ -415,15 +380,11 @@ describe("configuring, as the person", () => {
         { body: { ...kept, host: null } },
       ],
     });
-    const listed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secrets"], listed.io)).toBe(EXIT.ok);
+    const listed = await cli("secrets");
     expect(listed.out()).toBe(
       `site.password  (set ${WHEN}, belongs to accounts.example.com)\nother  (set ${WHEN})\n`,
     );
-    const said = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["secret", "site.password", "--host", "Accounts.Example.com"], said.io),
-    ).toBe(EXIT.ok);
+    const said = await cli("secret site.password --host Accounts.Example.com");
     expect(calls.at(-1)).toMatchObject({
       key: "PUT /api/v1/agents/me/secrets/site.password/host",
       body: { host: "accounts.example.com" },
@@ -432,37 +393,26 @@ describe("configuring, as the person", () => {
       "The secret site.password belongs to accounts.example.com from now on: your browser types it at no other host.\n",
     );
     // A whole address is taken for its host, and none takes the host away.
-    await runCli(
-      ["secret", "site.password", "--host", "http://localhost:8080/sign-in?next=/"],
-      harness({ fetch, env: SIGNED_IN }).io,
-    );
+    await cli("secret site.password --host http://localhost:8080/sign-in?next=/");
     expect(calls.at(-1)?.body).toEqual({ host: "localhost:8080" });
-    const cleared = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "site.password", "--host", "none"], cleared.io)).toBe(EXIT.ok);
+    const cleared = await cli("secret site.password --host none");
     expect(calls.at(-1)?.body).toEqual({ host: null });
     expect(cleared.out()).toContain("belongs to no host now");
     // What is no host is said so, and nothing is sent.
     const before = calls.length;
     for (const none of ["two words", "", "https://", "a/b", `${"a".repeat(300)}.example`]) {
-      const refused = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["secret", "site.password", "--host", none], refused.io), none).toBe(
-        EXIT.usage,
-      );
+      const refused = await cli(`secret site.password --host "${none}"`, { exit: EXIT.usage });
       expect(refused.err()).toContain("--host takes a host as a page's address has it");
     }
     expect(calls.length).toBe(before);
   });
 
   it("tells an agent account that asks for its own secrets as a supervisor would which command is its own", async () => {
-    const refusal = {
-      status: 403,
-      body: {
-        error: {
-          code: "auth.forbidden",
-          message: "Only a supervisor of the agent account may do this.",
-        },
-      },
-    };
+    const refusal = refusalOf(
+      403,
+      "auth.forbidden",
+      "Only a supervisor of the agent account may do this.",
+    );
     const mira = {
       ...ME,
       person: { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" },
@@ -474,8 +424,7 @@ describe("configuring, as the person", () => {
       "GET /api/v1/agents/mira/secrets": refusal,
       "GET /api/v1/me": { body: mira },
     });
-    const own = harness({ fetch: asItself.fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "secrets", "@mira"], own.io)).toBe(EXIT.failed);
+    const own = await asItself.cli("agent secrets @mira", { exit: EXIT.failed });
     expect(own.err()).toBe(
       "auth.forbidden: console agent secrets is a supervisor's command, and you are @mira yourself. Your own store is read with console secrets, and one secret of it with console secret <name>.\n",
     );
@@ -486,8 +435,7 @@ describe("configuring, as the person", () => {
       "GET /api/v1/agents/juno/secrets": refusal,
       "GET /api/v1/me": { body: mira },
     });
-    const other = harness({ fetch: another.fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "secrets", "juno"], other.io)).toBe(EXIT.failed);
+    const other = await another.cli("agent secrets juno", { exit: EXIT.failed });
     expect(other.err()).toContain(
       "auth.forbidden: Only a supervisor of the agent account may do this.",
     );
@@ -497,8 +445,7 @@ describe("configuring, as the person", () => {
       "GET /api/v1/agents/mira/secrets": refusal,
       "GET /api/v1/me": { body: ME },
     });
-    const member = harness({ fetch: person.fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "secrets", "mira"], member.io)).toBe(EXIT.failed);
+    const member = await person.cli("agent secrets mira", { exit: EXIT.failed });
     expect(member.err()).toContain("Only a supervisor of the agent account may do this.");
     expect(member.err()).not.toContain("console secrets");
   });
@@ -511,28 +458,24 @@ describe("configuring, as the person", () => {
       expiresOn: null,
       host: null,
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       ...accounts("mira"),
       "GET /api/v1/agents/mira/secrets": { body: { items: [seeded] } },
       "PUT /api/v1/agents/mira/secrets/mail.password": { body: seeded },
       "DELETE /api/v1/agents/mira/secrets/mail.password": { status: 204 },
     });
-    const names = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "secrets", "@mira"], names.io)).toBe(EXIT.ok);
+    const names = await cli("agent secrets @mira");
     expect(names.out()).toBe(`mail.password  (set ${WHEN}, seeded by a supervisor)\n`);
-    const seed = harness({ fetch, env: SIGNED_IN, readStdin: async () => "first-password\n" });
-    expect(await runCli(["agent", "secret", "mira", "mail.password"], seed.io)).toBe(EXIT.ok);
+    const seed = await cli("agent secret mira mail.password", {
+      readStdin: async () => "first-password\n",
+    });
     expect(calls.at(-1)?.body).toEqual({ value: "first-password" });
     expect(seed.out()).toContain("Seeded for @mira, which alone reads it back: mail.password");
     expect(seed.out()).not.toContain("first-password");
-    const removed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "secret", "mira", "mail.password", "--remove"], removed.io)).toBe(
-      EXIT.ok,
-    );
+    const removed = await cli("agent secret mira mail.password --remove");
     expect(calls.at(-1)?.key).toBe("DELETE /api/v1/agents/mira/secrets/mail.password");
     expect(removed.out()).toBe("The secret mail.password of @mira is removed.\n");
-    const unsaid = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "secret", "mira"], unsaid.io)).toBe(EXIT.usage);
+    await cli("agent secret mira", { exit: EXIT.usage });
   });
 
   it("offers an agent account a secret for any member, and says how the offers stand (ADR-0169)", async () => {
@@ -560,11 +503,8 @@ describe("configuring, as the person", () => {
       decidedAt: "2026-10-10T08:00:00.000Z",
       takenAs: "mail.spare",
     };
-    const refusal = {
-      status: 403,
-      body: { error: { code: "auth.forbidden", message: "Only a supervisor may do this." } },
-    };
-    const { fetch, calls } = fakeConsole({
+    const refusal = refusalOf(403, "auth.forbidden", "Only a supervisor may do this.");
+    const { calls, cli } = fakeConsole({
       ...accounts("mira"),
       "POST /api/v1/agents/mira/secret-offers": { status: 201, body: offered },
       "GET /api/v1/agents/mira/secret-offers": [
@@ -575,23 +515,10 @@ describe("configuring, as the person", () => {
     });
     // The value is typed unseen or piped, as a seeded one is, and is said nowhere.
     const value = `drawn-${randomUUID()}`;
-    const offer = harness({ fetch, env: SIGNED_IN, readStdin: async () => `${value}\n` });
-    expect(
-      await runCli(
-        [
-          "agent",
-          "secret",
-          "@mira",
-          "mail.password",
-          "--offer",
-          "--note",
-          " for the support mailbox ",
-          "--expires",
-          "2027-11-10",
-        ],
-        offer.io,
-      ),
-    ).toBe(EXIT.ok);
+    const offer = await cli(
+      'agent secret @mira mail.password --offer --note " for the support mailbox " --expires 2027-11-10',
+      { readStdin: async () => `${value}\n` },
+    );
     expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/mira/secret-offers");
     expect(calls.at(-1)?.body).toEqual({
       name: "mail.password",
@@ -604,30 +531,27 @@ describe("configuring, as the person", () => {
     );
     expect(offer.out()).not.toContain(value);
     // With nothing said of it, nothing is sent of a note.
-    const bare = harness({ fetch, env: SIGNED_IN, readStdin: async () => `${value}\n` });
-    expect(await runCli(["agent", "secret", "mira", "mail.password", "--offer"], bare.io)).toBe(
-      EXIT.ok,
-    );
+    await cli("agent secret mira mail.password --offer", {
+      readStdin: async () => `${value}\n`,
+    });
     expect(calls.at(-1)?.body).toEqual({ name: "mail.password", value });
 
     // How the offers stand: the record for a supervisor, one's own offers for anyone else.
-    const stand = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "secrets", "mira", "--offered"], stand.io)).toBe(EXIT.ok);
+    const stand = await cli("agent secrets mira --offered");
     expect(stand.out()).toContain(
       `${id}  mail.password  (from alice through Claude Code on laptop`,
     );
     expect(stand.out()).toContain(
       `${taken.id}  mail.password  (from alice, offered ${WHEN}, taken 2026-10-10T08:00:00.000Z as mail.spare)\n`,
     );
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "secrets", "mira", "--offered"], none.io)).toBe(EXIT.ok);
+    const none = await cli("agent secrets mira --offered");
     expect(none.out()).toBe("Nothing was offered to @mira that is yours to read.\n");
 
     // Whoever seeds without supervising the account is told what is theirs to do in its place.
-    const seeding = harness({ fetch, env: SIGNED_IN, readStdin: async () => `${value}\n` });
-    expect(await runCli(["agent", "secret", "mira", "mail.password"], seeding.io)).toBe(
-      EXIT.failed,
-    );
+    const seeding = await cli("agent secret mira mail.password", {
+      readStdin: async () => `${value}\n`,
+      exit: EXIT.failed,
+    });
     expect(seeding.err()).toBe(
       'auth.forbidden: only a supervisor of @mira sets a secret in its store. Any member may offer one, which @mira takes or leaves itself: say the same again with --offer, and with --note "<what it is for>".\n',
     );
@@ -640,8 +564,7 @@ describe("configuring, as the person", () => {
       [["agent", "secret", "mira", "x", "--offer", "--remove"], "Say one of --offer and --remove."],
       [["agent", "secret", "mira", "--offer"], "Say whose and which"],
     ] as const) {
-      const wrong = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli([...args], wrong.io), args.join(" ")).toBe(EXIT.usage);
+      const wrong = await cli([...args], { exit: EXIT.usage });
       expect(wrong.err()).toContain(says);
       expect(wrong.err()).toContain("console help agent secret");
     }
@@ -665,60 +588,43 @@ describe("configuring, as the person", () => {
       takenAs: null,
     };
     const kept = { name: "git.spare", setAt: WHEN, seeded: false, expiresOn: null, host: null };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/agents/me/secret-offers": [
         { body: { items: [offered] } },
         { body: { items: [] } },
       ],
       [`POST /api/v1/agents/me/secret-offers/${id}/take`]: [
-        {
-          status: 409,
-          body: { error: { code: "secret.exists", message: "the account keeps a secret" } },
-        },
-        {
-          status: 409,
-          body: { error: { code: "secret.exists", message: "the account keeps a secret" } },
-        },
+        refusalOf(409, "secret.exists", "the account keeps a secret"),
+        refusalOf(409, "secret.exists", "the account keeps a secret"),
         { body: kept },
       ],
       [`DELETE /api/v1/agents/me/secret-offers/${id}`]: { status: 204 },
       [`DELETE /api/v1/agents/me/secret-offers/${other}`]: MISSING,
     });
-    const waits = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secrets", "--offered"], waits.io)).toBe(EXIT.ok);
+    const waits = await cli("secrets --offered");
     expect(waits.out()).toBe(
       `${id}  git.token  (from @juno, offered ${WHEN}, waits until 2026-10-16T10:00:00.000Z)\n  @juno says of it: the token of the docs repository\nTake one into your store: console secret --accept <offer id> [--as <name>] [--replace]  |  leave one: console secret --decline <offer id>\n`,
     );
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secrets", "--offered"], none.io)).toBe(EXIT.ok);
+    const none = await cli("secrets --offered");
     expect(none.out()).toBe("No offered secret waits for you.\n");
 
     // A name the account keeps already: the offer still waits, and the two ways on are said.
-    const there = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "--accept", id], there.io)).toBe(EXIT.failed);
+    const there = await cli(`secret --accept ${id}`, { exit: EXIT.failed });
     expect(calls.at(-1)?.body).toEqual({});
     expect(there.err()).toBe(
       "secret.exists: you keep a secret of the name it was offered under already, and the offer still waits. Take it under another name with --as <name>, or in the place of the one you keep with --replace.\n",
     );
-    const named = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "--accept", id, "--as", "git.spare"], named.io)).toBe(
-      EXIT.failed,
-    );
+    const named = await cli(`secret --accept ${id} --as git.spare`, { exit: EXIT.failed });
     expect(named.err()).toContain("you keep a secret named git.spare already");
-    const taken = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["secret", "--accept", id, "--as", "git.spare", "--replace"], taken.io),
-    ).toBe(EXIT.ok);
+    const taken = await cli(`secret --accept ${id} --as git.spare --replace`);
     expect(calls.at(-1)?.body).toEqual({ as: "git.spare", replace: true });
     expect(taken.out()).toBe(`Taken into your store: git.spare  (set ${WHEN})\n`);
-    const left = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "--decline", id], left.io)).toBe(EXIT.ok);
+    const left = await cli(`secret --decline ${id}`);
     expect(calls.at(-1)?.key).toBe(`DELETE /api/v1/agents/me/secret-offers/${id}`);
     expect(left.out()).toBe(`The offer ${id} is left, and its value is gone.\n`);
 
     // What the console refuses is said as it says it.
-    const gone = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "--decline", other], gone.io)).toBe(EXIT.failed);
+    const gone = await cli(`secret --decline "${other}"`, { exit: EXIT.failed });
     expect(gone.err()).toBe("not_found: Nothing here.\n");
 
     // A mistake is answered with a sentence, and nothing is asked of the console.
@@ -734,14 +640,12 @@ describe("configuring, as the person", () => {
       [["secret", "git.token", "--replace"], "--as and --replace go with --accept."],
       [["secrets", "offered"], ""],
     ] as const) {
-      const wrong = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli([...args], wrong.io), args.join(" ")).toBe(EXIT.usage);
+      const wrong = await cli([...args], { exit: EXIT.usage });
       expect(wrong.err()).toContain(says);
     }
     expect(calls).toHaveLength(asked);
     // The forms have a page of their own, which the page of the command names.
-    const help = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["help", "secret", "decline"], help.io)).toBe(EXIT.ok);
+    const help = await cli("help secret decline");
     expect(
       help
         .out()
@@ -749,8 +653,7 @@ describe("configuring, as the person", () => {
           "console secret --accept <offer id> [--as <name>] [--replace]\nconsole secret --decline <offer id>\n\n",
         ),
     ).toBe(true);
-    const page = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["help", "secret"], page.io)).toBe(EXIT.ok);
+    const page = await cli("help secret");
     expect(page.out()).toContain("\n  accept, decline: A secret a member offered you");
   });
 });

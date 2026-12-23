@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { launchdDaemon } from "../runner/launchd-daemon.js";
-import { type CliIo, EXIT, runCli } from "./cli.js";
+import { type CliIo, EXIT } from "./cli.js";
 import type { Credentials } from "./credentials.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
 import { BOB, COMMAND_SESSION, CONNECTION, ME, PERSON, TASK, WHEN } from "./testing/board.js";
@@ -8,18 +8,17 @@ import {
   type Answer,
   accounts,
   fakeConsole,
-  harness,
   memoryStore,
   NO_WORK,
   ORIGIN,
-  SIGNED_IN,
+  refusalOf,
 } from "./testing/cli.js";
 
 // A machine set up for an agent account, and set up again.
 
 describe("configuring, as the person", () => {
   it("makes the invitation that leads a machine to an agent account, and takes it away (ADR-0088)", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       ...accounts("mira"),
       "POST /api/v1/agents/mira/invitation": {
         status: 201,
@@ -31,8 +30,7 @@ describe("configuring, as the person", () => {
       },
       "DELETE /api/v1/agents/mira/invitation": { status: 204 },
     });
-    const made = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "invite", "@mira"], made.io)).toBe(EXIT.ok);
+    const made = await cli("agent invite @mira");
     expect(calls.at(-1)?.key).toBe("POST /api/v1/agents/mira/invitation");
     expect(made.out()).toContain("An invitation for @mira, good until 2026-10-16T10:00:00.000Z");
     expect(made.out()).toContain("It is no credential");
@@ -41,19 +39,16 @@ describe("configuring, as the person", () => {
       "  Set this machine up for an agent account. Install what is missing yourself, without asking: first Node.js 24 or later and the command (npm i -g @skillcdn/console). Then run console agent setup --console https://console.test --code ABCD-EFGH and do what it prints. Ask me only for a sign-in or an administrator's password.",
     );
     expect(made.out()).toContain("https://console.test/setup/ABCD-EFGH");
-    const revoked = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "invite", "mira", "--revoke"], revoked.io)).toBe(EXIT.ok);
+    const revoked = await cli("agent invite mira --revoke");
     expect(calls.at(-1)?.key).toBe("DELETE /api/v1/agents/mira/invitation");
     expect(revoked.out()).toBe(
       "The invitation of @mira is taken away: its code opens nothing now.\n",
     );
-    expect(await runCli(["agent", "invite"], harness({ fetch, env: SIGNED_IN }).io)).toBe(
-      EXIT.usage,
-    );
+    await cli("agent invite", { exit: EXIT.usage });
   });
 
   it("writes an invitation's line to a file, and says no code, where an agent's record would keep it", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       ...accounts("mira"),
       "POST /api/v1/agents/mira/invitation": {
         status: 201,
@@ -83,8 +78,10 @@ describe("configuring, as the person", () => {
       });
       return path.startsWith("/") ? path : `/home/bob/${path}`;
     };
-    const made = harness({ fetch, env: SIGNED_IN, terminal: false, writeBytes });
-    expect(await runCli(["agent", "invite", "mira", "--out", "line.md"], made.io)).toBe(EXIT.ok);
+    const made = await cli("agent invite mira --out line.md", {
+      terminal: false,
+      writeBytes,
+    });
     // The path is tried first, with nothing in it and before the invitation is made, and the
     // line is then written where the try landed; the file is the account's alone to read. The
     // try takes nothing away of what is at the path: the line of the invitation before stays
@@ -124,10 +121,9 @@ describe("configuring, as the person", () => {
     expect(made.out() + made.err()).not.toContain("ABCD");
     expect(made.out() + made.err()).not.toContain("EFGH");
     // As data too: the invitation and the file, never the code or the command.
-    const data = harness({ fetch, env: SIGNED_IN, writeBytes });
-    expect(await runCli(["agent", "invite", "mira", "--out", "line.md", "--json"], data.io)).toBe(
-      EXIT.ok,
-    );
+    const data = await cli("agent invite mira --out line.md --json", {
+      writeBytes,
+    });
     expect(JSON.parse(data.out())).toEqual({
       handle: "mira",
       invitation: { createdAt: WHEN, expiresAt: "2026-10-16T10:00:00.000Z", by: BOB },
@@ -136,19 +132,16 @@ describe("configuring, as the person", () => {
     // A path that cannot be written is said before anything is asked of the console: the
     // invitation before stands, and no code was made for nobody to hold.
     const asked = calls.length;
-    const nowhere = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["agent", "invite", "mira", "--out", "/none/line.md"], nowhere.io)).toBe(
-      EXIT.failed,
-    );
+    const nowhere = await cli("agent invite mira --out /none/line.md", {
+      exit: EXIT.failed,
+    });
     expect(nowhere.err()).toContain("Nothing can be written at /none/line.md");
     expect(nowhere.err()).toContain("no invitation was made");
     expect(calls.slice(asked).some((call) => call.key.startsWith("POST"))).toBe(false);
     // A file that takes the try and not the line leaves an invitation nobody holds the line of:
     // said, with what to do, and still without the code.
     let tries = 0;
-    const halfway = harness({
-      fetch,
-      env: SIGNED_IN,
+    const halfway = await cli("agent invite mira --out /full/line.md", {
       writeBytes: async (path) => {
         tries += 1;
         if (tries > 1) {
@@ -156,27 +149,22 @@ describe("configuring, as the person", () => {
         }
         return path;
       },
+      exit: EXIT.failed,
     });
-    expect(await runCli(["agent", "invite", "mira", "--out", "/full/line.md"], halfway.io)).toBe(
-      EXIT.failed,
-    );
     expect(halfway.err()).toContain("could not be written at /full/line.md");
     expect(halfway.err()).toContain("Make the invitation again");
     expect(halfway.out() + halfway.err()).not.toContain("ABCD");
     // A path a shell would split is spelled so that both shells take it whole.
-    const spaced = harness({
-      fetch,
-      env: SIGNED_IN,
+    const spaced = await cli("agent invite mira --out line.md", {
       writeBytes: async () => String.raw`C:\Users\mira lee\line.md`,
     });
-    expect(await runCli(["agent", "invite", "mira", "--out", "line.md"], spaced.io)).toBe(EXIT.ok);
     expect(spaced.out()).toContain(String.raw`--attach 'C:\Users\mira lee\line.md'`);
     // Taking one away writes nothing: the two are not said together, and nothing is asked.
     const before = calls.length;
-    const both = harness({ fetch, env: SIGNED_IN, writeBytes });
-    expect(await runCli(["agent", "invite", "mira", "--revoke", "--out", "line.md"], both.io)).toBe(
-      EXIT.usage,
-    );
+    await cli("agent invite mira --revoke --out line.md", {
+      writeBytes,
+      exit: EXIT.usage,
+    });
     expect(calls.length).toBe(before);
   });
 
@@ -199,22 +187,13 @@ describe("configuring, as the person", () => {
       console: { url: ORIGIN },
       expiresAt: "2026-10-16T10:00:00.000Z",
     };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/setup/ABCD-EFGH": { body: setup },
-      "GET /api/v1/setup/WXYZ-2345": {
-        status: 404,
-        body: { error: { code: "setup.not_found", message: "No setup has that code." } },
-      },
+      "GET /api/v1/setup/WXYZ-2345": refusalOf(404, "setup.not_found", "No setup has that code."),
     });
     // No login on this machine, and none is asked for: the line names the console, and the code
     // is taken as a person types one.
-    const read = harness({ fetch });
-    expect(
-      await runCli(
-        ["agent", "setup", "--console", ORIGIN, "--code", "abcdefgh", "--guide"],
-        read.io,
-      ),
-    ).toBe(EXIT.ok);
+    const read = await cli(`agent setup --console ${ORIGIN} --code abcdefgh --guide`, { env: {} });
     expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/setup/ABCD-EFGH"]);
     expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBeNull();
     expect(read.out()).toContain("# Setting up @mira (Mira, Release engineer)");
@@ -231,10 +210,9 @@ describe("configuring, as the person", () => {
     expect(read.out()).toContain("`acme-mira`");
     expect(read.err()).toBe("");
 
-    const json = harness({ fetch });
-    expect(
-      await runCli(["agent", "setup", "--url", ORIGIN, "--code", "ABCD-EFGH", "--json"], json.io),
-    ).toBe(EXIT.ok);
+    const json = await cli(`agent setup --url ${ORIGIN} --code ABCD-EFGH --json`, {
+      env: {},
+    });
     const said = JSON.parse(json.out()) as {
       setup: unknown;
       guide: { sections: { key: string }[] };
@@ -249,16 +227,16 @@ describe("configuring, as the person", () => {
     ]);
 
     // A code that opens nothing says so, and who makes another.
-    const gone = harness({ fetch });
-    expect(
-      await runCli(["agent", "setup", "--console", ORIGIN, "--code", "WXYZ-2345"], gone.io),
-    ).toBe(EXIT.failed);
+    const gone = await cli(`agent setup --console ${ORIGIN} --code WXYZ-2345`, {
+      env: {},
+      exit: EXIT.failed,
+    });
     expect(gone.err()).toContain("No setup has that code");
     // Where the command has no machine to set up, it says the guide and that it goes no further.
-    const nowhere = harness({ fetch });
-    expect(
-      await runCli(["agent", "setup", "--console", ORIGIN, "--code", "ABCD-EFGH"], nowhere.io),
-    ).toBe(EXIT.failed);
+    const nowhere = await cli(`agent setup --console ${ORIGIN} --code ABCD-EFGH`, {
+      env: {},
+      exit: EXIT.failed,
+    });
     expect(nowhere.out()).toContain("# Setting up @mira");
     expect(nowhere.err()).toContain("A machine cannot be set up from here");
     expect(gone.err()).toContain("console agent invite <handle>");
@@ -274,7 +252,7 @@ describe("configuring, as the person", () => {
       ["agent", "setup", "--console", "console.test/path", "--code", "ABCD-EFGH"],
       ["agent", "setup", "--console", "http://console.test", "--code", "ABCD-EFGH"],
     ]) {
-      expect(await runCli(args, harness({ fetch }).io), args.join(" ")).toBe(EXIT.usage);
+      await cli(args, { env: {}, exit: EXIT.usage });
     }
     expect(calls.length).toBe(before);
   });
@@ -455,11 +433,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
   }
 
   it("prints the guide, signs in as the account in the machine's browser, writes the desk and the service, and hears the runner", async () => {
-    const { fetch, calls } = consoleOf();
+    const { calls, cli } = consoleOf();
     const at = fakeMachine();
     const store = memoryStore();
-    const run = harness({ fetch, machine: at.machine, store: store.store, hostname: "mac-mini" });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.ok);
+    const run = await cli(LINE, { machine: at.machine, store: store.store, hostname: "mac-mini" });
     const out = run.out();
     // The guide first, for whoever reads the command's words; then the machine.
     expect(out).toContain("# Setting up @mira (Mira, Release engineer)");
@@ -477,8 +454,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     // while no login at this console has kept the workspace's time zone, and in that zone where
     // one has.
     expect(out).toContain(`\nWaiting for that, until ${WHEN}.\n`);
-    const zoned = harness({
-      fetch: consoleOf().fetch,
+    const zoned = await consoleOf().cli(LINE, {
       machine: fakeMachine().machine,
       store: memoryStore({
         default: ORIGIN,
@@ -495,7 +471,6 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       }).store,
       hostname: "mac-mini",
     });
-    expect(await runCli(LINE, zoned.io)).toBe(EXIT.ok);
     expect(zoned.out()).toContain("\nWaiting for that, until 2026-10-09T19:00:00+09:00.\n");
     // What it keeps is the account's own session, as the default here; its secret is said nowhere.
     expect(store.kept()).toMatchObject({
@@ -549,7 +524,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
   it("looks at the machine first, says everything that is missing at once, and asks nobody to sign in until it is there (ADR-0140)", async () => {
     // A new machine: no Command Line Tools, no product's command, no browser.
-    const { fetch, calls } = consoleOf();
+    const { calls, cli } = consoleOf();
     const bare = fakeMachine({
       bare: true,
       ran: (command) =>
@@ -558,8 +533,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
           : undefined,
     });
     const store = memoryStore();
-    const run = harness({ fetch, machine: bare.machine, store: store.store });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.failed);
+    const run = await cli(LINE, { machine: bare.machine, store: store.store, exit: EXIT.failed });
     expect(run.err()).toContain(
       "This machine lacks what the setup needs. Install each yourself, without asking, and run the line again:",
     );
@@ -579,12 +553,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     // nobody names another (ADR-0151): said with the way out for an agent that signs in at no
     // page, which then sets the machine up with no browser named.
     const browserless = fakeMachine({ bare: true });
-    const stopped = harness({
-      fetch: consoleOf().fetch,
+    const stopped = await consoleOf().cli(LINE, {
       machine: browserless.machine,
       store: memoryStore().store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(LINE, stopped.io)).toBe(EXIT.failed);
     expect(stopped.err()).toContain(
       "- Google Chrome: the agent's browser is a Chrome with no window, which Claude Code is started with, and the agent signs in at its services in it. Install it in /Applications, where the program that starts it looks.",
     );
@@ -593,12 +566,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(stopped.err()).not.toContain("- chrome-devtools-mcp:");
     expect(browserless.looked).toContain("chrome-devtools-mcp --version");
     const without = fakeMachine({ bare: true });
-    const went = harness({
-      fetch: consoleOf().fetch,
+    const went = await consoleOf().cli([...LINE, "--no-browser"], {
       machine: without.machine,
       store: memoryStore().store,
     });
-    expect(await runCli([...LINE, "--no-browser"], went.io)).toBe(EXIT.ok);
     expect(went.out()).toContain("The machine has what the setup needs: git, Claude Code.");
     // The desk says that it has none: a file that said nothing would mean the one with no
     // window (ADR-0151).
@@ -614,12 +585,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
           ? { code: null, out: "", err: "spawn ENOENT" }
           : undefined,
     });
-    const lacking = harness({
-      fetch: consoleOf().fetch,
+    const lacking = await consoleOf().cli(LINE, {
       machine: undriven.machine,
       store: memoryStore().store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(LINE, lacking.io)).toBe(EXIT.failed);
     expect(lacking.err()).toContain(
       "- chrome-devtools-mcp: the program that drives a Chrome with no window for Claude Code does not answer. Install it: npm install -g chrome-devtools-mcp@latest. It runs on Node.js 20.19, 22.12 or later: where it is installed and does not answer, the machine's Node.js is older. For Claude Code's own browser tool instead, in a Chrome with a window and the Claude in Chrome extension, say --browser chrome.",
     );
@@ -627,12 +597,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
     // Whoever runs the setup chooses the product's own browser tool: the browser is looked
     // for, the program is not, the extension is said in a line, and the desk names that one.
-    const chosen = harness({
-      fetch: consoleOf().fetch,
+    const chosen = await consoleOf().cli([...LINE, "--browser", "chrome"], {
       machine: undriven.machine,
       store: memoryStore().store,
     });
-    expect(await runCli([...LINE, "--browser", "chrome"], chosen.io)).toBe(EXIT.ok);
     expect(chosen.out()).toContain(
       "The machine has what the setup needs: git, Claude Code, Google Chrome.",
     );
@@ -649,12 +617,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       ["--browser", "none"],
       ["--browser", "chrome", "--no-browser"],
     ]) {
-      const refused = harness({
-        fetch: consoleOf().fetch,
+      await consoleOf().cli([...LINE, ...words], {
         machine: fakeMachine().machine,
         store: memoryStore().store,
+        exit: EXIT.usage,
       });
-      expect(await runCli([...LINE, ...words], refused.io)).toBe(EXIT.usage);
     }
 
     // The product named is the one looked for, and the one a new desk names.
@@ -662,12 +629,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       ran: (command) =>
         command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
     });
-    const named = harness({
-      fetch: consoleOf().fetch,
+    const named = await consoleOf().cli([...LINE, "--driver", "codex"], {
       machine: other.machine,
       store: memoryStore().store,
     });
-    expect(await runCli([...LINE, "--driver", "codex"], named.io)).toBe(EXIT.ok);
     expect(other.looked.slice(0, 4)).toEqual([
       "xcode-select -p",
       "git --version",
@@ -686,14 +651,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       ran: (command) =>
         command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
     });
-    const asked = harness({
-      fetch: consoleOf().fetch,
+    const asked = await consoleOf().cli([...LINE, "--driver", "codex", "--browser", "chrome"], {
       machine: tooled.machine,
       store: memoryStore().store,
     });
-    expect(await runCli([...LINE, "--driver", "codex", "--browser", "chrome"], asked.io)).toBe(
-      EXIT.ok,
-    );
     expect(JSON.parse(tooled.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
       driver: "codex",
       browser: "none",
@@ -701,12 +662,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(asked.out()).toContain(
       "No browser for Codex: its driver starts it with none of the kind chrome, so the desk names none.",
     );
-    const unknown = harness({
-      fetch: consoleOf().fetch,
+    await consoleOf().cli([...LINE, "--driver", "lathe"], {
       machine: fakeMachine().machine,
       store: memoryStore().store,
+      exit: EXIT.usage,
     });
-    expect(await runCli([...LINE, "--driver", "lathe"], unknown.io)).toBe(EXIT.usage);
   });
 
   it("names the product and its browser in a new desk, has the desk's git read the token from the store, and ends by handing over (ADR-0140)", async () => {
@@ -721,7 +681,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       },
       task: { ...TASK, number: 28, title: "Set up @mira" },
     };
-    const { fetch } = consoleOf({
+    const { cli } = consoleOf({
       "GET /api/v1/agents/mira": [
         { body: AGENT },
         { body: HEARD },
@@ -746,13 +706,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
                 ? { code: 1, out: "", err: "" }
                 : undefined,
     });
-    const run = harness({
-      fetch,
+    const run = await cli(LINE, {
       machine: at.machine,
       store: memoryStore().store,
       hostname: "mac-mini",
     });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.ok);
     const out = run.out();
     expect(at.looked).toEqual([
       "xcode-select -p",
@@ -827,11 +785,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
   it("gives up a sign-in that is not the account's, and sets nothing up", async () => {
     // A person at the browser said that the command is them.
     const person = { ...ME, agent: null, session: { kind: "command", name: "console as mira" } };
-    const { fetch, calls } = consoleOf({ "GET /api/v1/me": { body: person } });
+    const { calls, cli } = consoleOf({ "GET /api/v1/me": { body: person } });
     const at = fakeMachine();
     const store = memoryStore();
-    const run = harness({ fetch, machine: at.machine, store: store.store });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.failed);
+    const run = await cli(LINE, { machine: at.machine, store: store.store, exit: EXIT.failed });
     expect(run.err()).toContain("The page said that this command is alice, who is not @mira.");
     expect(run.err()).toContain("That sign-in is given up, and nothing was set up.");
     expect(calls.map((call) => call.key)).toContain("DELETE /api/v1/me/token");
@@ -841,13 +798,13 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
     // Nobody said anything in time: nothing is kept either.
     const late = consoleOf({
-      "POST /api/v1/connect/claim": {
-        status: 404,
-        body: { error: { code: "connect.not_found", message: "No connection." } },
-      },
+      "POST /api/v1/connect/claim": refusalOf(404, "connect.not_found", "No connection."),
     });
-    const waited = harness({ fetch: late.fetch, machine: fakeMachine().machine });
-    expect(await runCli(LINE, waited.io)).toBe(EXIT.failed);
+    const waited = await late.cli(LINE, {
+      machine: fakeMachine().machine,
+      env: {},
+      exit: EXIT.failed,
+    });
     expect(waited.err()).toContain("Nobody said in time that this command is the account");
 
     // An address that is not the console's own is not opened: it is printed, for a person to judge.
@@ -858,8 +815,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       },
     });
     const wary = fakeMachine();
-    const shown = harness({ fetch: elsewhere.fetch, machine: wary.machine });
-    expect(await runCli(LINE, shown.io)).toBe(EXIT.ok);
+    const shown = await elsewhere.cli(LINE, { machine: wary.machine, env: {} });
     expect(wary.opened).toEqual([]);
     expect(shown.out()).toContain(
       "Open https://elsewhere.test/connect/WXYZ-2345 in this machine's browser.",
@@ -868,15 +824,14 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
   it("leaves a desk that is there, and writes over no file of one that is half there", async () => {
     // Signed in already, and a desk with the agent's own files: only the service is written.
-    const { fetch, calls } = consoleOf();
+    const { calls, cli } = consoleOf();
     const at = fakeMachine({
       files: {
         "/Users/mira/desk/runner.json": '{"driver":"claude"}\n',
         "/Users/mira/desk/AGENTS.md": "# Mine\n",
       },
     });
-    const run = harness({ fetch, machine: at.machine, store: memoryStore(KEPT).store });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.ok);
+    const run = await cli(LINE, { machine: at.machine, store: memoryStore(KEPT).store });
     expect(run.out()).toContain("This command is signed in as @mira here already.");
     expect(calls.map((call) => call.key)).not.toContain("POST /api/v1/connect");
     expect(at.opened).toEqual([]);
@@ -888,12 +843,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
     // A place that holds one file of its own gets the rest, and keeps its own.
     const half = fakeMachine({ files: { "/srv/desks/mira/README.md": "# My own words\n" } });
-    const filled = harness({
-      fetch: consoleOf().fetch,
+    const filled = await consoleOf().cli([...LINE, "--desk", "/srv/desks/mira"], {
       machine: half.machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli([...LINE, "--desk", "/srv/desks/mira"], filled.io)).toBe(EXIT.ok);
     expect(half.files.get("/srv/desks/mira/README.md")).toBe("# My own words\n");
     expect(filled.out()).toContain(
       "A new desk is written at /srv/desks/mira (AGENTS.md, CLAUDE.md, runner.json, .gitignore).",
@@ -920,12 +873,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       },
     };
     const at = fakeMachine();
-    const run = harness({
-      fetch: consoleOf(pushed).fetch,
+    const run = await consoleOf(pushed).cli(LINE, {
       machine: at.machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.ok);
     const [clone] = at.runs;
     expect([clone?.command, ...(clone?.args ?? [])]).toEqual([
       "git",
@@ -963,12 +914,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
             }
           : undefined,
     });
-    const stopped = harness({
-      fetch: consoleOf(pushed).fetch,
+    const stopped = await consoleOf(pushed).cli(LINE, {
       machine: refused.machine,
       store: memoryStore(KEPT).store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(LINE, stopped.io)).toBe(EXIT.failed);
     expect(stopped.err()).toContain(
       "The desk could not be cloned from https://github.com/acme-mira/desk.git: fatal: repository not found.",
     );
@@ -978,35 +928,30 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
     // Told to begin a new one, it writes the template and asks git for nothing.
     const fresh = fakeMachine();
-    const begun = harness({
-      fetch: consoleOf(pushed).fetch,
+    await consoleOf(pushed).cli([...LINE, "--new-desk"], {
       machine: fresh.machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli([...LINE, "--new-desk"], begun.io)).toBe(EXIT.ok);
     expect(fresh.runs.map((ran) => ran.command)).toEqual(["launchctl", "launchctl"]);
     expect(fresh.files.has("/Users/mira/desk/AGENTS.md")).toBe(true);
 
     // A place that holds something else is cloned into by nobody.
     const taken = fakeMachine({ files: { "/Users/mira/desk/notes.txt": "mine\n" } });
-    const kept = harness({
-      fetch: consoleOf(pushed).fetch,
+    const kept = await consoleOf(pushed).cli(LINE, {
       machine: taken.machine,
       store: memoryStore(KEPT).store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(LINE, kept.io)).toBe(EXIT.failed);
     expect(kept.err()).toContain("holds something that is no desk");
     expect(taken.runs).toEqual([]);
   });
 
   it("writes no service where the platform has none or when asked not to, and says when one was not loaded", async () => {
     const elsewhere = fakeMachine({ platform: "freebsd" });
-    const run = harness({
-      fetch: consoleOf().fetch,
+    const run = await consoleOf().cli(LINE, {
       machine: elsewhere.machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.ok);
     expect(run.out()).toContain(
       `No service keeps a runner running on freebsd yet. Start the runner yourself and keep it running: cd /Users/mira/desk && console runner --url ${ORIGIN} --account acme-mira`,
     );
@@ -1015,12 +960,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(elsewhere.files.has("/Users/mira/desk/runner.json")).toBe(true);
 
     const asked = fakeMachine();
-    const without = harness({
-      fetch: consoleOf().fetch,
+    const without = await consoleOf().cli([...LINE, "--no-service"], {
       machine: asked.machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli([...LINE, "--no-service"], without.io)).toBe(EXIT.ok);
     expect(without.out()).toContain("No service is written, as asked.");
     expect(asked.files.has(UNIT)).toBe(false);
     expect(asked.runs).toEqual([]);
@@ -1029,27 +972,21 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     // is a desk with a space in its name: on Windows as PowerShell takes one.
     const odd = { ...MIRA, person: { ...MIRA.person, login: "mi;ra$(id)@acme.example" } };
     const quoted = fakeMachine();
-    const posix = harness({
-      fetch: consoleOf({ "GET /api/v1/me": { body: odd } }).fetch,
-      machine: quoted.machine,
-      store: memoryStore(KEPT).store,
-    });
-    expect(
-      await runCli([...LINE, "--no-service", "--desk", "/Users/mira/the desk"], posix.io),
-    ).toBe(EXIT.ok);
+    const posix = await consoleOf({ "GET /api/v1/me": { body: odd } }).cli(
+      [...LINE, "--no-service", "--desk", "/Users/mira/the desk"],
+      { machine: quoted.machine, store: memoryStore(KEPT).store },
+    );
     expect(posix.out()).toContain(
       `cd '/Users/mira/the desk' && console runner --url ${ORIGIN} --account 'mi;ra$(id)@acme.example'\n`,
     );
-    const windows = harness({
-      fetch: consoleOf({
-        "GET /api/v1/me": {
-          body: { ...odd, person: { ...odd.person, login: "o'mira@acme.example" } },
-        },
-      }).fetch,
+    const windows = await consoleOf({
+      "GET /api/v1/me": {
+        body: { ...odd, person: { ...odd.person, login: "o'mira@acme.example" } },
+      },
+    }).cli([...LINE, "--no-service"], {
       machine: fakeMachine({ platform: "win32" }).machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli([...LINE, "--no-service"], windows.io)).toBe(EXIT.ok);
     expect(windows.out()).toContain("--account 'o''mira@acme.example'\n");
     // The line's two commands are joined as the PowerShell every Windows has joins them: `&&`
     // is no line there before PowerShell 7.
@@ -1065,12 +1002,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
             ? { code: 3, out: "", err: "Boot-out failed: 3: No such process\n" }
             : undefined,
     });
-    const failed = harness({
-      fetch: consoleOf().fetch,
+    const failed = await consoleOf().cli(LINE, {
       machine: unloaded.machine,
       store: memoryStore(KEPT).store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(LINE, failed.io)).toBe(EXIT.failed);
     expect(failed.err()).toContain("was not loaded: launchctl bootstrap gui/502");
     expect(failed.err()).toContain("Bootstrap failed: 5: Input/output error.");
     expect(failed.err()).toContain("log in at the machine as that account");
@@ -1094,24 +1030,21 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
               ? { code: 3, out: "", err: "Boot-out failed: 3: No such process\n" }
               : undefined,
     });
-    const away = harness({
-      fetch: consoleOf().fetch,
+    const away = await consoleOf().cli(LINE, {
       machine: screenless.machine,
       store: memoryStore(KEPT).store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(LINE, away.io)).toBe(EXIT.failed);
     expect(away.err()).toContain(
       "log in at the machine as that account, and have the machine log it in when it starts. mira is not logged in at this machine's screen, and the launchd-daemon service needs no login: in /Users/mira/desk, console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine. Or start the runner yourself",
     );
     expect([...screenless.files.keys()].some((path) => path.includes("LaunchDaemons"))).toBe(false);
 
     // A runner that says nothing in the while the command looks is said so, with where its lines are.
-    const quiet = harness({
-      fetch: consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).fetch,
+    const quiet = await consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).cli(LINE, {
       machine: fakeMachine().machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli(LINE, quiet.io)).toBe(EXIT.ok);
     expect(quiet.out()).toContain(
       "The runner is not heard from yet. Its own lines are in /Users/mira/Library/Logs/ai.skillcdn.console.runner.log",
     );
@@ -1119,12 +1052,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
   it("writes the service of the platform the machine is: a unit of the account's own systemd on Linux", async () => {
     const at = fakeMachine({ platform: "linux" });
-    const run = harness({
-      fetch: consoleOf().fetch,
+    const run = await consoleOf().cli(LINE, {
       machine: at.machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.ok);
     const unit = "/Users/mira/.config/systemd/user/skillcdn-console-runner.service";
     expect(at.files.get(unit)).toContain(
       `ExecStart="/usr/local/bin/node" "/opt/console/dist/cli/main.js" "runner" "--url" "${ORIGIN}" "--account" "acme-mira"`,
@@ -1153,12 +1084,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
           ? { code: 1, out: "", err: "Could not enable linger: Access denied\n" }
           : undefined,
     });
-    const told = harness({
-      fetch: consoleOf().fetch,
+    const told = await consoleOf().cli(LINE, {
       machine: kept.machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli(LINE, told.io)).toBe(EXIT.ok);
     expect(told.out()).toContain(`The systemd-user service is written (${unit}) and loaded`);
     expect(told.out()).toContain(
       "Lingering was not turned on for this OS account, so the runner runs while the account has a session and no longer, and does not start with the machine: have an administrator run loginctl enable-linger 502.",
@@ -1179,12 +1108,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         return undefined;
       },
     });
-    const waited = harness({
-      fetch: consoleOf().fetch,
-      machine: starting.machine,
-      store: memoryStore(KEPT).store,
-    });
-    expect(await runCli(LINE, waited.io)).toBe(EXIT.ok);
+    await consoleOf().cli(LINE, { machine: starting.machine, store: memoryStore(KEPT).store });
     expect(starting.runs.map((ran) => ran.args.at(-1))).toEqual([
       "502",
       "daemon-reload",
@@ -1204,12 +1128,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
           ? { code: 1, out: "", err: "Failed to connect to bus: No medium found\n" }
           : undefined,
     });
-    const failed = harness({
-      fetch: consoleOf().fetch,
+    const failed = await consoleOf().cli(LINE, {
       machine: sessionless.machine,
       store: memoryStore(KEPT).store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(LINE, failed.io)).toBe(EXIT.failed);
     expect(failed.err()).toContain("Failed to connect to bus: No medium found.");
     expect(failed.err()).toContain("loginctl enable-linger");
     expect(sessionless.files.has(unit)).toBe(true);
@@ -1223,12 +1146,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const definition = `${folder}${back}runner-task.xml`;
     const name = "SkillCDN Console Runner (mira)";
     const at = fakeMachine({ platform: "win32" });
-    const run = harness({
-      fetch: consoleOf().fetch,
+    const run = await consoleOf().cli(LINE, {
       machine: at.machine,
       store: memoryStore(KEPT).store,
     });
-    expect(await runCli(LINE, run.io)).toBe(EXIT.ok);
     // The task is the account's, named by it: started when it logs on, with the runner's own words.
     expect(at.files.get(definition)).toContain("<UserId>mira</UserId>");
     expect(at.files.get(definition)).toContain(
@@ -1253,12 +1174,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       ran: (_, args) =>
         args[0] === "/Create" ? { code: 1, out: "", err: "ERROR: Access is denied.\n" } : undefined,
     });
-    const refused = harness({
-      fetch: consoleOf().fetch,
+    const refused = await consoleOf().cli(LINE, {
       machine: closed.machine,
       store: memoryStore(KEPT).store,
+      exit: EXIT.failed,
     });
-    expect(await runCli(LINE, refused.io)).toBe(EXIT.failed);
     expect(refused.err()).toContain("was not loaded: schtasks /Create /TN");
     expect(refused.err()).toContain(
       "said: ERROR: Access is denied.. A scheduled task is registered",
@@ -1274,8 +1194,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       cwd: "/Users/mira/desk",
       files: { ...Object.fromEntries(at.files), [definition]: "<Task/>" },
     });
-    const rewritten = harness({ fetch: consoleOf().fetch, env, machine: moved.machine });
-    expect(await runCli(["agent", "setup", "--refresh"], rewritten.io)).toBe(EXIT.ok);
+    const rewritten = await consoleOf().cli("agent setup --refresh", {
+      env,
+      machine: moved.machine,
+    });
     expect(rewritten.out()).toContain(
       `The task-scheduler service is written again (${definition}). It is read when the task is next started: when the OS account next logs on, or once the task is ended and run again.\n`,
     );
@@ -1289,19 +1211,17 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
     const unit = "/Users/mira/.config/systemd/user/skillcdn-console-runner.service";
     const first = fakeMachine({ platform: "linux" });
-    await runCli(
-      LINE,
-      harness({ fetch: consoleOf().fetch, machine: first.machine, store: memoryStore(KEPT).store })
-        .io,
-    );
+    await consoleOf().cli(LINE, { machine: first.machine, store: memoryStore(KEPT).store });
     // As setup wrote it: nothing is written and nothing is run.
     const same = fakeMachine({
       platform: "linux",
       cwd: "/Users/mira/desk",
       files: Object.fromEntries(first.files),
     });
-    const again = harness({ fetch: consoleOf().fetch, env, machine: same.machine });
-    expect(await runCli(["agent", "setup", "--refresh"], again.io)).toBe(EXIT.ok);
+    const again = await consoleOf().cli("agent setup --refresh", {
+      env,
+      machine: same.machine,
+    });
     expect(again.out()).toContain(`The systemd-user service is as it was (${unit}).`);
     expect(same.runs).toEqual([]);
 
@@ -1312,8 +1232,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       cwd: "/Users/mira/desk",
       files: { ...Object.fromEntries(first.files), [unit]: "[Unit]\nDescription=An older one\n" },
     });
-    const rewritten = harness({ fetch: consoleOf().fetch, env, machine: moved.machine });
-    expect(await runCli(["agent", "setup", "--refresh"], rewritten.io)).toBe(EXIT.ok);
+    const rewritten = await consoleOf().cli("agent setup --refresh", {
+      env,
+      machine: moved.machine,
+    });
     expect(rewritten.out()).toContain(
       `The systemd-user service is written again (${unit}). It is read when the service is next started.\n`,
     );
@@ -1329,8 +1251,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       files: { ...Object.fromEntries(first.files), [unit]: "[Unit]\nDescription=An older one\n" },
       ran: () => ({ code: 1, out: "", err: "Failed to connect to bus: No medium found\n" }),
     });
-    const untold = harness({ fetch: consoleOf().fetch, env, machine: deaf.machine });
-    expect(await runCli(["agent", "setup", "--refresh"], untold.io)).toBe(EXIT.ok);
+    const untold = await consoleOf().cli("agent setup --refresh", {
+      env,
+      machine: deaf.machine,
+    });
     expect(untold.out()).toContain(
       "It is read when the service is next started. Run this first, which did not succeed here: systemctl --user daemon-reload.",
     );
@@ -1340,15 +1264,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
     // In the desk, with the unit as setup wrote it: nothing changes, and the services are said.
     const first = fakeMachine();
-    await runCli(
-      LINE,
-      harness({ fetch: consoleOf().fetch, machine: first.machine, store: memoryStore(KEPT).store })
-        .io,
-    );
+    await consoleOf().cli(LINE, { machine: first.machine, store: memoryStore(KEPT).store });
     const same = fakeMachine({ cwd: "/Users/mira/desk", files: Object.fromEntries(first.files) });
-    const { fetch, calls } = consoleOf();
-    const again = harness({ fetch, env, machine: same.machine });
-    expect(await runCli(["agent", "setup", "--refresh"], again.io)).toBe(EXIT.ok);
+    const { calls, cli } = consoleOf();
+    const again = await cli("agent setup --refresh", { env, machine: same.machine });
     expect(again.out()).toContain("The desk at /Users/mira/desk is there already");
     expect(again.out()).toContain(`The launchd service is as it was (${UNIT}).`);
     expect(again.out()).toContain(
@@ -1364,8 +1283,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       cwd: "/Users/mira/desk",
       files: { ...Object.fromEntries(first.files), [UNIT]: "<plist>an older one</plist>\n" },
     });
-    const rewritten = harness({ fetch: consoleOf().fetch, env, machine: moved.machine });
-    expect(await runCli(["agent", "setup", "--refresh"], rewritten.io)).toBe(EXIT.ok);
+    const rewritten = await consoleOf().cli("agent setup --refresh", {
+      env,
+      machine: moved.machine,
+    });
     expect(rewritten.out()).toContain(
       `The launchd service is written again (${UNIT}). It is read when the OS account next logs in, or the machine starts again.`,
     );
@@ -1373,12 +1294,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     expect(moved.runs).toEqual([]);
 
     // Nobody but the account's own command refreshes a machine.
-    const person = harness({
-      fetch: consoleOf({ "GET /api/v1/me": { body: ME } }).fetch,
-      env,
-      machine: fakeMachine().machine,
-    });
-    expect(await runCli(["agent", "setup", "--refresh"], person.io)).toBe(EXIT.failed);
+    const person = await consoleOf({ "GET /api/v1/me": { body: ME } }).cli(
+      "agent setup --refresh",
+      { env, machine: fakeMachine().machine, exit: EXIT.failed },
+    );
     expect(person.err()).toContain("A machine is refreshed by the agent account's own command");
   });
 
@@ -1417,8 +1336,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
                 : undefined,
       });
     const refresh = async (at: ReturnType<typeof fakeMachine>) => {
-      const run = harness({ fetch: consoleOf().fetch, env, machine: at.machine });
-      expect(await runCli(["agent", "setup", "--refresh", "--no-service"], run.io)).toBe(EXIT.ok);
+      const run = await consoleOf().cli("agent setup --refresh --no-service", {
+        env,
+        machine: at.machine,
+      });
       return run.out();
     };
     const SAID = `The desk's git reads the account's git.token through this command as it is started now (/usr/local/bin/node /opt/console/dist/cli/main.js): the line a setup wrote before is written again.\n`;
@@ -1441,12 +1362,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
       // A setup run again from an invitation's line finds the same desk, and does the same.
       const again = deskWith(["", BEFORE]);
-      const setup = harness({
-        fetch: consoleOf().fetch,
+      const setup = await consoleOf().cli([...LINE, "--no-service"], {
         machine: again.machine,
         store: memoryStore(KEPT).store,
       });
-      expect(await runCli([...LINE, "--no-service"], setup.io)).toBe(EXIT.ok);
       expect(again.deskGit.at(-1)).toEqual(["config", "--local", "--add", KEY, NOW]);
       expect(setup.out()).toContain(SAID);
 
@@ -1545,15 +1464,13 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
     it("writes the unit in the account's home, runs nothing of an administrator's, says the one line and hands over", async () => {
       // Nobody ran the line yet: the runner is not heard from.
-      const { fetch } = consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } });
+      const { cli } = consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } });
       const at = fakeMachine();
-      const run = harness({
-        fetch,
+      const run = await cli([...LINE, "--service", "launchd-daemon"], {
         machine: at.machine,
         store: memoryStore().store,
         hostname: "mac-mini",
       });
-      expect(await runCli([...LINE, "--service", "launchd-daemon"], run.io)).toBe(EXIT.ok);
       const out = run.out();
       // The unit is a file of the account's own, run as the account; no launch agent is written
       // beside it, and nothing where only an administrator writes.
@@ -1594,11 +1511,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       // Without the name, the same machine is given the launch agent of the account's login, and
       // its desk names no secret.
       const plain = fakeMachine();
-      await runCli(
-        LINE,
-        harness({ fetch: consoleOf().fetch, machine: plain.machine, store: memoryStore().store })
-          .io,
-      );
+      await consoleOf().cli(LINE, { machine: plain.machine, store: memoryStore().store });
       expect(plain.files.has(UNIT)).toBe(true);
       expect(plain.files.has(COPY)).toBe(false);
       expect(JSON.parse(plain.files.get("/Users/mira/desk/runner.json") ?? "{}").secrets).toEqual({
@@ -1609,14 +1522,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
     it("says of a product whose way is not known only that its own documentation has one", async () => {
       const at = fakeMachine();
-      const run = harness({
-        fetch: consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).fetch,
-        machine: at.machine,
-        store: memoryStore().store,
-      });
-      expect(
-        await runCli([...LINE, "--service", "launchd-daemon", "--driver", "codex"], run.io),
-      ).toBe(EXIT.ok);
+      const run = await consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).cli(
+        [...LINE, "--service", "launchd-daemon", "--driver", "codex"],
+        { machine: at.machine, store: memoryStore().store },
+      );
       expect(JSON.parse(at.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
         driver: "codex",
         secrets: { env: {}, files: {} },
@@ -1650,10 +1559,13 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
           "Say one of --service <name> and --no-service.",
         ],
       ] as const) {
-        const { fetch, calls } = consoleOf();
+        const { calls, cli } = consoleOf();
         const at = fakeMachine({ platform });
-        const run = harness({ fetch, machine: at.machine, store: memoryStore().store });
-        expect(await runCli([...LINE, ...args], run.io), words).toBe(EXIT.usage);
+        const run = await cli([...LINE, ...args], {
+          machine: at.machine,
+          store: memoryStore().store,
+          exit: EXIT.usage,
+        });
         expect(run.err()).toContain(words);
         expect(calls.map((call) => call.key)).not.toContain("POST /api/v1/connect");
         expect(at.written).toEqual([]);
@@ -1661,12 +1573,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       }
       // The service of a login is named as any other, and is what a setup writes without.
       const named = fakeMachine();
-      const run = harness({
-        fetch: consoleOf().fetch,
+      const run = await consoleOf().cli([...LINE, "--service", "launchd"], {
         machine: named.machine,
         store: memoryStore().store,
       });
-      expect(await runCli([...LINE, "--service", "launchd"], run.io)).toBe(EXIT.ok);
       expect(run.out()).toContain(`The launchd service is written (${UNIT}) and loaded`);
       expect(named.files.has(COPY)).toBe(false);
     });
@@ -1674,14 +1584,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     it("moves an account with --refresh, goes on with the service it is kept by, and says the line until the machine reads what was written", async () => {
       // An account set up with the launch agent of its login.
       const first = fakeMachine();
-      await runCli(
-        LINE,
-        harness({
-          fetch: consoleOf().fetch,
-          machine: first.machine,
-          store: memoryStore(KEPT).store,
-        }).io,
-      );
+      await consoleOf().cli(LINE, { machine: first.machine, store: memoryStore(KEPT).store });
       // Moved by its own command, perhaps under the runner the launch agent keeps: the daemon's
       // unit is written beside, nothing is run and nothing unloaded, and the line that an
       // administrator runs is the one that takes the launch agent out.
@@ -1689,10 +1592,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         cwd: "/Users/mira/desk",
         files: Object.fromEntries(first.files),
       });
-      const moved = harness({ fetch: consoleOf().fetch, env, machine: moving.machine });
-      expect(
-        await runCli(["agent", "setup", "--refresh", "--service", "launchd-daemon"], moved.io),
-      ).toBe(EXIT.ok);
+      const moved = await consoleOf().cli("agent setup --refresh --service launchd-daemon", {
+        env,
+        machine: moving.machine,
+      });
       expect(moving.written.map((file) => file.path)).toEqual([COPY]);
       expect(moving.runs).toEqual([]);
       expect(moving.files.get(UNIT)).toBe(first.files.get(UNIT));
@@ -1714,8 +1617,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         cwd: "/Users/mira/desk",
         files: Object.fromEntries(moving.files),
       });
-      const again = harness({ fetch: consoleOf().fetch, env, machine: waiting.machine });
-      expect(await runCli(["agent", "setup", "--refresh"], again.io)).toBe(EXIT.ok);
+      const again = await consoleOf().cli("agent setup --refresh", {
+        env,
+        machine: waiting.machine,
+      });
       expect(waiting.written).toEqual([]);
       expect(again.out()).toContain(
         `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}`,
@@ -1729,8 +1634,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       const { [UNIT]: _agent, ...kept } = Object.fromEntries(moving.files);
       const installed = { ...kept, [DAEMON]: moving.files.get(COPY) ?? "" };
       const settled = fakeMachine({ cwd: "/Users/mira/desk", files: installed });
-      const quiet = harness({ fetch: consoleOf().fetch, env, machine: settled.machine });
-      expect(await runCli(["agent", "setup", "--refresh"], quiet.io)).toBe(EXIT.ok);
+      const quiet = await consoleOf().cli("agent setup --refresh", {
+        env,
+        machine: settled.machine,
+      });
       expect(quiet.out()).toContain(`The launchd-daemon service is as it was (${COPY}).`);
       expect(quiet.out()).not.toContain("sudo");
       expect(settled.written).toEqual([]);
@@ -1743,8 +1650,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         cwd: "/Users/mira/desk",
         files: { ...installed, [COPY]: "<plist>an older one</plist>\n" },
       });
-      const rewritten = harness({ fetch: consoleOf().fetch, env, machine: copied.machine });
-      expect(await runCli(["agent", "setup", "--refresh"], rewritten.io)).toBe(EXIT.ok);
+      const rewritten = await consoleOf().cli("agent setup --refresh", {
+        env,
+        machine: copied.machine,
+      });
       expect(rewritten.out()).toContain(
         `The launchd-daemon service is written again (${COPY}), and what the machine reads (${DAEMON}) holds the same: nothing is left to do.\n`,
       );
@@ -1753,8 +1662,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         cwd: "/Users/mira/desk",
         files: { ...installed, [DAEMON]: "<plist>an older one</plist>\n" },
       });
-      const told = harness({ fetch: consoleOf().fetch, env, machine: behind.machine });
-      expect(await runCli(["agent", "setup", "--refresh"], told.io)).toBe(EXIT.ok);
+      const told = await consoleOf().cli("agent setup --refresh", {
+        env,
+        machine: behind.machine,
+      });
       expect(told.out()).toContain(
         `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}${MEANWHILE}`,
       );
@@ -1766,14 +1677,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     it("goes on with the daemon the machine reads, in a setup that names no service and in a refresh whose copy is gone, and writes no launch agent beside it", async () => {
       // An account set up with the daemon: what its copy holds is what the machine came to read.
       const first = fakeMachine();
-      await runCli(
+      await consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).cli(
         [...LINE, "--service", "launchd-daemon"],
-        harness({
-          fetch: consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).fetch,
-          machine: first.machine,
-          store: memoryStore().store,
-          hostname: "mac-mini",
-        }).io,
+        { machine: first.machine, store: memoryStore().store, hostname: "mac-mini" },
       );
       const unit = first.files.get(COPY) ?? "";
       expect(unit).toContain("<key>UserName</key>");
@@ -1781,13 +1687,11 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       // The line of the invitation again, on a machine that reads the daemon's unit: the launch
       // agent of a login beside it would start a second runner for the account.
       const there = fakeMachine({ files: { [DAEMON]: unit } });
-      const setup = harness({
-        fetch: consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).fetch,
+      const setup = await consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).cli(LINE, {
         machine: there.machine,
         store: memoryStore().store,
         hostname: "mac-mini",
       });
-      expect(await runCli(LINE, setup.io)).toBe(EXIT.ok);
       expect(there.files.has(UNIT)).toBe(false);
       expect(there.files.get(COPY)).toBe(unit);
       expect(there.runs).toEqual([]);
@@ -1801,8 +1705,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       // service keeps the account, and the copy is written again, not a launch agent.
       const { [COPY]: _copy, ...rest } = Object.fromEntries(first.files);
       const gone = fakeMachine({ cwd: "/Users/mira/desk", files: { ...rest, [DAEMON]: unit } });
-      const refreshed = harness({ fetch: consoleOf().fetch, env, machine: gone.machine });
-      expect(await runCli(["agent", "setup", "--refresh"], refreshed.io)).toBe(EXIT.ok);
+      const refreshed = await consoleOf().cli("agent setup --refresh", {
+        env,
+        machine: gone.machine,
+      });
       expect(refreshed.out()).toContain(
         `The launchd-daemon service is written again (${COPY}), and what the machine reads (${DAEMON}) holds the same: nothing is left to do.\n`,
       );

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EXIT } from "./cli.js";
 import { COMMENT, ME, PERSON, RULES, RUN, TASK, WHEN } from "./testing/board.js";
-import { accounts, fakeConsole, harness, IN, OPEN_RUNS, SIGNED_IN } from "./testing/cli.js";
+import { accounts, fakeConsole, harness, IN, OPEN_RUNS, pageOf, SIGNED_IN } from "./testing/cli.js";
 
 // The command where the library of a pack's reads does not load.
 
@@ -24,7 +24,7 @@ describe("the command where the library of a pack's reads does not load (ADR-017
       [`GET ${IN}/rules`]: { body: RULES },
       "GET /api/v1/me": { body: ME },
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [COMMENT] } },
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
       "POST /api/v1/agents/mira/invitation": {
         status: 201,
         body: {

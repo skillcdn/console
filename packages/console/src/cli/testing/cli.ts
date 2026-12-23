@@ -1,9 +1,10 @@
-import { onTestFinished } from "vitest";
+import { expect, onTestFinished } from "vitest";
 import { idOf } from "../../testing/fixtures.js";
-import type { CliIo } from "../cli.js";
+import { type CliIo, EXIT, runCli } from "../cli.js";
 import type { CredentialStore, Credentials } from "../credentials.js";
 import type { DirectorySettings, DirectoryStore } from "../directory.js";
 import type { NoticeStore, VersionNotice } from "../notices.js";
+import type { Listen, ServeHandler } from "../serve.js";
 import type { Unsent, UnsentPlace, UnsentStore } from "../unsent.js";
 import { PERSON, WHEN } from "./board.js";
 
@@ -17,12 +18,17 @@ export const SIGNED_IN = {
   CONSOLE_TOKEN: "cns_t_secret",
   CONSOLE_PROJECT: "web",
 };
+/** Signed in, and in no project: neither the directory nor the environment names one. */
+export const UNBOUND = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" };
 export const IN = "/api/v1/projects/web";
 export const OPEN_RUNS = `GET ${IN}/runs?open=true&mine=true&brief=true`;
 
 export interface Answer {
   readonly status?: number;
   readonly body?: unknown;
+  /** A file in place of a body, and what its headers say of it. */
+  readonly file?: Uint8Array;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /** What a console says of itself on every answer (ADR-0025); the fake says nothing unless told. */
@@ -66,19 +72,81 @@ export function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says
         { status: 404, headers },
       );
     }
+    if (answer.file !== undefined) {
+      return new Response(new Uint8Array(answer.file), { headers: { ...answer.headers } });
+    }
     return new Response(answer.body === undefined ? null : JSON.stringify(counted(answer.body)), {
       status: answer.status ?? 200,
       headers,
     });
   };
-  return { fetch, calls };
+  return {
+    fetch,
+    calls,
+    /** Runs the command against this console, as `cliAt` does. */
+    cli: (args: string | readonly string[], over?: Ran) => cliAt(fetch, args, over),
+  };
 }
 
+/** What a run of the command is given beside its words, and the code it is held to end with. */
+type Ran = Partial<CliIo> & { readonly exit?: number };
+
+/**
+ * The words of a line as a shell hands them over: what stands between double quotes is one. A
+ * word that holds a quote itself is no word of a line, and is given in a list.
+ */
+function wordsOf(line: string): string[] {
+  if (line.split('"').length % 2 === 0) {
+    throw new Error(`a quote in the line is not closed: ${line}`);
+  }
+  return [...line.matchAll(/"([^"]*)"(?=\s|$)|[^\s"]+/g)].map(([word, quoted]) => quoted ?? word);
+}
+
+/**
+ * Runs the command once against a console, signed in and in the project `web` unless the test
+ * says who is, and holds the code it ends with: 0 unless `exit` says another. A run that ends
+ * otherwise fails the test with the words that were typed and what was printed.
+ */
+export async function cliAt(
+  fetch: CliIo["fetch"],
+  args: string | readonly string[],
+  { exit = EXIT.ok, ...over }: Ran = {},
+) {
+  const typed = typeof args === "string" ? wordsOf(args) : args;
+  const signedIn = over.env === undefined && over.store === undefined ? { env: SIGNED_IN } : {};
+  const { io, out, err } = harness({ ...signedIn, ...over, fetch });
+  const ended = await runCli(typed, io);
+  expect(ended, `console ${typed.join(" ")}\n${err()}${out()}`).toBe(exit);
+  return { out, err };
+}
+
+/** A refusal as the console answers one. */
+export const refusalOf = (status: number, code: string, message: string) => ({
+  status,
+  body: { error: { code, message } },
+});
+
+/** A file as the console sends one, its name in the header a download has it in. */
+export const fileOf = (
+  file: Uint8Array,
+  contentType: string,
+  disposition: string,
+  headers?: Readonly<Record<string, string>>,
+) => ({
+  file,
+  headers: { "content-type": contentType, "content-disposition": disposition, ...headers },
+});
+
+/** The one page of a listing that ends there. */
+export const pageOf = (...items: unknown[]) => ({ body: { more: false, items } });
+
+/** Whom a login or a handle finds. */
+export const peopleOf = (...items: unknown[]) => ({
+  body: { items, listed: [], organization: null },
+});
+
 /** What the console answers of what it does not have: for what a test asks for in vain. */
-export const MISSING: Answer = {
-  status: 404,
-  body: { error: { code: "not_found", message: "Nothing here." } },
-};
+export const MISSING = refusalOf(404, "not_found", "Nothing here.");
 
 /** What an account that listens nowhere, that took no turn, and whose plate is empty is answered. */
 export const NO_LISTENS: Answer = { body: { items: [], revision: 0 } };
@@ -228,4 +296,35 @@ export function harness(overrides: Partial<CliIo> & { readonly fetch: CliIo["fet
     ...overrides,
   };
   return { io, out: () => out.join(""), err: () => err.join("") };
+}
+
+/** Where the command writes files: what was written, and where each is said to be. */
+export function memoryFiles(at = "/work/app") {
+  const written: { path: string; name: string; bytes: Uint8Array; keep: boolean | undefined }[] =
+    [];
+  const writeBytes: CliIo["writeBytes"] = async (path, bytes, name, options) => {
+    written.push({ path, name, bytes, keep: options?.keep });
+    return `${at}/${path}`;
+  };
+  return { written, writeBytes };
+}
+
+/** A `serve` that is run and held: its handler once it listens, and the way to stop it. */
+export function heldServe() {
+  let close: () => void = () => undefined;
+  let ready: (handler: ServeHandler) => void = () => undefined;
+  const handler = new Promise<ServeHandler>((resolve) => {
+    ready = resolve;
+  });
+  const listen: Listen = async (handlerFor, port) => {
+    ready(handlerFor(port));
+    return {
+      url: `http://127.0.0.1:${port}/`,
+      closed: new Promise<void>((done) => {
+        close = done;
+      }),
+      close: async () => close(),
+    };
+  };
+  return { handler, listen, stop: () => close() };
 }

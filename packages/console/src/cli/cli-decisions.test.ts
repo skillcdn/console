@@ -1,42 +1,42 @@
 import { describe, expect, it } from "vitest";
 import { MAX_OPTION_LABEL_LENGTH, MAX_QUESTION_LENGTH } from "../limits.js";
-import { type CliIo, EXIT, runCli } from "./cli.js";
+import { type CliIo, EXIT } from "./cli.js";
 import type { Credentials } from "./credentials.js";
 import { ANSWERED, BOB, DECISION, ME, PERSON, RUN, TASK, WHEN } from "./testing/board.js";
 import {
   fakeConsole,
-  harness,
+  fileOf,
   IN,
   MISSING,
+  memoryFiles,
   memoryStore,
   OPEN_RUNS,
   ORIGIN,
   one,
-  SIGNED_IN,
+  pageOf,
+  peopleOf,
+  refusalOf,
+  UNBOUND,
 } from "./testing/cli.js";
 
 // Decisions: asked, waited for, answered and followed up.
 
 describe("the console command", () => {
   it("says a question longer than one may be, and where the rest goes, before the console is asked", async () => {
-    const { fetch, calls } = fakeConsole({});
+    const { calls, cli } = fakeConsole({});
     const long = "x".repeat(MAX_QUESTION_LENGTH + 1);
-    const asked = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["ask", long, "--option", "Done", "--option", "Not now"], asked.io)).toBe(
-      EXIT.usage,
-    );
+    const asked = await cli(`ask "${long}" --option Done --option "Not now"`, {
+      exit: EXIT.usage,
+    });
     expect(asked.err()).toContain(
       `The question is ${MAX_QUESTION_LENGTH + 1} characters, and one is at most ${MAX_QUESTION_LENGTH}`,
     );
     expect(asked.err()).toContain("--body");
     // And an option's label, by its own bound.
-    const label = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["ask", "Which?", "--option", "y".repeat(MAX_OPTION_LABEL_LENGTH + 1), "--option", "b"],
-        label.io,
-      ),
-    ).toBe(EXIT.usage);
+    const label = await cli(
+      ["ask", "Which?", "--option", "y".repeat(MAX_OPTION_LABEL_LENGTH + 1), "--option", "b"],
+      { exit: EXIT.usage },
+    );
     expect(label.err()).toContain(`at most ${MAX_OPTION_LABEL_LENGTH}`);
     expect(calls).toEqual([]);
   });
@@ -45,15 +45,14 @@ describe("the console command", () => {
     // The decision as the console answers it to an account that raised it: raised by the account.
     const mira = { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" };
     const raised = { ...DECISION, raisedBy: mira };
-    const { fetch, calls } = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+    const { calls, cli } = fakeConsole({
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: raised },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: { body: raised },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["ask", "Which?", "--option", "a", "--option", "b"], h.io)).toBe(
-      EXIT.waiting,
-    );
+    const h = await cli("ask Which? --option a --option b", {
+      exit: EXIT.waiting,
+    });
     // Raised, and nothing asked of the console after: nobody waits sixty seconds where nobody sits.
     expect(calls.map((call) => call.key)).toEqual([OPEN_RUNS, `POST ${IN}/decisions`]);
     expect(h.out()).toContain(`Decision ${DECISION.id} raised on run ${RUN.id}`);
@@ -64,39 +63,29 @@ describe("the console command", () => {
     expect(h.out()).not.toContain("Keep waiting with");
     expect(h.out()).not.toContain("--wait 100");
     // With --json the decision alone, as raised.
-    const asJson = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["ask", "Which?", "--option", "a", "--option", "b", "--json"], asJson.io),
-    ).toBe(EXIT.waiting);
+    const asJson = await cli("ask Which? --option a --option b --json", {
+      exit: EXIT.waiting,
+    });
     expect(JSON.parse(asJson.out()).id).toBe(DECISION.id);
     // Asked to wait, it waits as anyone does, and says how to wait on.
     const waited = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: raised },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: [
         { body: raised },
         { body: { ...ANSWERED, raisedBy: mira } },
       ],
     });
-    const patient = harness({ fetch: waited.fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["ask", "Which?", "--option", "a", "--option", "b", "--wait", "100"],
-        patient.io,
-      ),
-    ).toBe(EXIT.ok);
+    const patient = await waited.cli("ask Which? --option a --option b --wait 100");
     expect(patient.out()).toContain("Answered: 2) Change it, by bob");
     expect(waited.calls.some((call) => call.key.includes("?wait="))).toBe(true);
     // A person's agent waits as before: somebody attends it.
     const person = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: DECISION },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: [{ body: DECISION }, { body: ANSWERED }],
     });
-    const attended = harness({ fetch: person.fetch, env: SIGNED_IN });
-    expect(await runCli(["ask", "Which?", "--option", "a", "--option", "b"], attended.io)).toBe(
-      EXIT.ok,
-    );
+    await person.cli("ask Which? --option a --option b");
     expect(person.calls.some((call) => call.key.includes("?wait="))).toBe(true);
   });
 
@@ -104,7 +93,7 @@ describe("the console command", () => {
     const mira = { ...PERSON, login: "acme-mira", name: "Mira", kind: "agent", handle: "mira" };
     const raised = { ...DECISION, raisedBy: mira };
     const table = {
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: raised },
       // However many seconds of the wait are left when the console is asked, it has no answer.
       ...Object.fromEntries(
@@ -118,37 +107,30 @@ describe("the console command", () => {
     // A wait of five seconds, on a clock that passes them: the console is asked once and has no answer.
     let clock = 0;
     const waited = fakeConsole(table);
-    const h = harness({
-      fetch: waited.fetch,
-      env: SIGNED_IN,
+    const h = await waited.cli("ask Which? --option a --option b --wait 5", {
       now: () => {
         clock += 1000;
         return clock;
       },
+      exit: EXIT.waiting,
     });
-    expect(
-      await runCli(["ask", "Which?", "--option", "a", "--option", "b", "--wait", "5"], h.io),
-    ).toBe(EXIT.waiting);
     expect(waited.calls.some((call) => call.key.includes("?wait="))).toBe(true);
     expect(h.out()).toContain(words);
     expect(h.out()).not.toContain("Keep waiting with");
     expect(h.out()).not.toContain("--wait 100");
     // Asked not to wait at all, it says the same.
-    const none = harness({ fetch: fakeConsole(table).fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["ask", "Which?", "--option", "a", "--option", "b", "--wait", "0"], none.io),
-    ).toBe(EXIT.waiting);
+    const none = await fakeConsole(table).cli("ask Which? --option a --option b --wait 0", {
+      exit: EXIT.waiting,
+    });
     expect(none.out()).toContain(words);
     expect(none.out()).not.toContain("Keep waiting with");
     // A person's agent whose wait runs out is told how to wait on, as before.
-    const person = harness({
-      fetch: fakeConsole({ ...table, [`POST ${IN}/decisions`]: { status: 201, body: DECISION } })
-        .fetch,
-      env: SIGNED_IN,
+    const person = await fakeConsole({
+      ...table,
+      [`POST ${IN}/decisions`]: { status: 201, body: DECISION },
+    }).cli("ask Which? --option a --option b --wait 0", {
+      exit: EXIT.waiting,
     });
-    expect(
-      await runCli(["ask", "Which?", "--option", "a", "--option", "b", "--wait", "0"], person.io),
-    ).toBe(EXIT.waiting);
     expect(person.out()).toContain(`console decision ${DECISION.id} --wait 100`);
     expect(person.out()).not.toContain("The answer wakes you");
   });
@@ -181,53 +163,49 @@ describe("the console command", () => {
         },
       ],
     };
-    const account = harness({
-      fetch: fakeConsole(waits).fetch,
+    const account = await fakeConsole(waits).cli(`decision ${DECISION.id} --wait 5`, {
       store: memoryStore(itself).store,
       env: { CONSOLE_PROJECT: "web" },
       now: passing(),
+      exit: EXIT.waiting,
     });
-    expect(await runCli(["decision", DECISION.id, "--wait", "5"], account.io)).toBe(EXIT.waiting);
     expect(account.out()).toBe(
       `Decision ${DECISION.id} still waits for a person. The answer wakes you: go on with other work meanwhile, and with its run when it comes (--run ${RUN.id}). The run stays open while the decision waits.\n`,
     );
     // A decision raised about a task with no run (ADR-0255) names no run that waits.
-    const about = harness({
-      fetch: fakeConsole({
-        [`GET ${IN}/decisions/${DECISION.id}`]: { body: { ...raised, run: null } },
-        [`GET ${IN}/decisions/${DECISION.id}?wait=5`]: { body: { ...raised, run: null } },
-      }).fetch,
+    const about = await fakeConsole({
+      [`GET ${IN}/decisions/${DECISION.id}`]: { body: { ...raised, run: null } },
+      [`GET ${IN}/decisions/${DECISION.id}?wait=5`]: { body: { ...raised, run: null } },
+    }).cli(`decision ${DECISION.id} --wait 5`, {
       store: memoryStore(itself).store,
       env: { CONSOLE_PROJECT: "web" },
       now: passing(),
+      exit: EXIT.waiting,
     });
-    expect(await runCli(["decision", DECISION.id, "--wait", "5"], about.io)).toBe(EXIT.waiting);
     expect(about.out()).toBe(
       `Decision ${DECISION.id} still waits for a person. The answer wakes you: go on with other work meanwhile.\n`,
     );
     // A person's agent that waits for the same decision is told how to wait on: the decision
     // says an account raised it, and not who asks.
-    const agent = harness({
-      fetch: fakeConsole(waits).fetch,
+    const agent = await fakeConsole(waits).cli(`decision ${DECISION.id} --wait 5`, {
       store: memoryStore(one(ORIGIN, "cns_t_secret")).store,
       env: { CONSOLE_PROJECT: "web" },
       now: passing(),
+      exit: EXIT.waiting,
     });
-    expect(await runCli(["decision", DECISION.id, "--wait", "5"], agent.io)).toBe(EXIT.waiting);
     expect(agent.out()).toContain(`Keep waiting with: console decision ${DECISION.id} --wait 100`);
     expect(agent.out()).not.toContain("The answer wakes you");
     // An account that waits for a decision another raised is not woken by its answer, and is
     // not told it will be.
-    const other = harness({
-      fetch: fakeConsole({
-        [`GET ${IN}/decisions/${DECISION.id}`]: { body: DECISION },
-        [`GET ${IN}/decisions/${DECISION.id}?wait=5`]: { body: DECISION },
-      }).fetch,
+    const other = await fakeConsole({
+      [`GET ${IN}/decisions/${DECISION.id}`]: { body: DECISION },
+      [`GET ${IN}/decisions/${DECISION.id}?wait=5`]: { body: DECISION },
+    }).cli(`decision ${DECISION.id} --wait 5`, {
       store: memoryStore(itself).store,
       env: { CONSOLE_PROJECT: "web" },
       now: passing(),
+      exit: EXIT.waiting,
     });
-    expect(await runCli(["decision", DECISION.id, "--wait", "5"], other.io)).toBe(EXIT.waiting);
     expect(other.out()).toContain("Keep waiting with");
   });
 
@@ -242,16 +220,15 @@ describe("the console command", () => {
     const about = { ...DECISION, run: null, decider: bob, deciders: [bob] };
     const table = {
       [`GET ${IN}/tasks/7`]: { body: up },
-      "GET /api/v1/people?login=bob": { body: { items: [bob], listed: [], organization: null } },
+      "GET /api/v1/people?login=bob": peopleOf(bob),
       [`POST ${IN}/decisions`]: { status: 201, body: about },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: {
         body: { ...ANSWERED, run: null, decider: bob, deciders: [bob] },
       },
     };
     const ask = ["ask", "Which?", "--option", "a", "--option", "b", "--to", "bob", "--task", "7"];
-    const { fetch, calls } = fakeConsole(table);
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(ask, h.io)).toBe(EXIT.ok);
+    const { calls, cli } = fakeConsole(table);
+    const h = await cli(ask);
     // No run is looked for: the task is read for its id, and the decision is about it alone.
     expect(calls.map((call) => call.key)).toEqual([
       `GET ${IN}/tasks/7`,
@@ -280,8 +257,7 @@ describe("the console command", () => {
       ...table,
       [`POST ${IN}/decisions`]: { status: 201, body: { ...about, raisedBy: mira } },
     });
-    const account = harness({ fetch: asked.fetch, env: SIGNED_IN });
-    expect(await runCli(ask, account.io)).toBe(EXIT.waiting);
+    const account = await asked.cli(ask, { exit: EXIT.waiting });
     expect(asked.calls.some((call) => call.key.includes("?wait="))).toBe(false);
     expect(account.out()).toContain(
       "The answer wakes you: go on with other work meanwhile, and with the verdict on #7 when it comes. The task stays in review while the decision waits.\n",
@@ -293,8 +269,7 @@ describe("the console command", () => {
       [`GET ${IN}/tasks/7`]: { body: { ...up, reviewer: bob } },
       [`POST ${IN}/decisions`]: { status: 201, body: { ...about, raisedBy: mira } },
     });
-    const beside = harness({ fetch: others.fetch, env: SIGNED_IN });
-    expect(await runCli(ask, beside.io)).toBe(EXIT.waiting);
+    const beside = await others.cli(ask, { exit: EXIT.waiting });
     expect(beside.out()).toContain(
       "The answer wakes you: go on with other work meanwhile, and with #7 when it comes.\n",
     );
@@ -305,8 +280,7 @@ describe("the console command", () => {
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/decisions`]: { status: 201, body: { ...about, raisedBy: mira } },
     });
-    const early = harness({ fetch: ready.fetch, env: SIGNED_IN });
-    expect(await runCli(ask, early.io)).toBe(EXIT.waiting);
+    const early = await ready.cli(ask, { exit: EXIT.waiting });
     expect(early.out()).toContain(
       "The answer wakes you: go on with other work meanwhile, and with #7 when it comes.\n",
     );
@@ -316,54 +290,42 @@ describe("the console command", () => {
       ...table,
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: { body: about },
     });
-    const attended = harness({ fetch: still.fetch, env: SIGNED_IN });
-    expect(await runCli([...ask, "--wait", "0"], attended.io)).toBe(EXIT.waiting);
+    const attended = await still.cli([...ask, "--wait", "0"], { exit: EXIT.waiting });
     expect(attended.out()).toContain(
       `Decision ${DECISION.id} still waits for a person. Keep waiting with: console decision ${DECISION.id} --wait 100, as often as needed.`,
     );
     expect(attended.out()).not.toContain("the run waits");
     // A run and a task are two ways to ask, and one is said: nothing is sent.
     const both = fakeConsole(table);
-    const twice = harness({ fetch: both.fetch, env: SIGNED_IN });
-    expect(await runCli([...ask, "--run", RUN.id], twice.io)).toBe(EXIT.usage);
+    const twice = await both.cli([...ask, "--run", RUN.id], { exit: EXIT.usage });
     expect(twice.err()).toContain("--run asks from a run of yours, which then waits");
     expect(both.calls).toEqual([]);
   });
 
   it("says, where a question is asked with no open run, how one is asked about a task", async () => {
     const none = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      [OPEN_RUNS]: pageOf(),
       "GET /api/v1/me": { body: ME },
-      [`GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`]: {
-        body: { more: false, items: [] },
-      },
+      [`GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`]: pageOf(),
     });
-    const h = harness({ fetch: none.fetch, env: SIGNED_IN });
-    expect(await runCli(["ask", "Which?", "--option", "a", "--option", "b"], h.io)).toBe(
-      EXIT.failed,
-    );
+    const h = await none.cli("ask Which? --option a --option b", {
+      exit: EXIT.failed,
+    });
     expect(h.err()).toBe(
       "run.none: no run of yours is open in this project. Take a task first: console take <number>; or name a run: --run <id>; or ask about a task you hold no run on, one that is up for your verdict say: --task <number|id>\n",
     );
     // Another command on a run is told nothing of it.
-    const report = harness({ fetch: none.fetch, env: SIGNED_IN });
-    expect(await runCli(["report", "x"], report.io)).toBe(EXIT.failed);
+    const report = await none.cli("report x", { exit: EXIT.failed });
     expect(report.err()).not.toContain("--task");
   });
 
   it("asks, waits for the answer, and says when the decision still waits", async () => {
-    const { fetch, calls } = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+    const { calls, cli } = fakeConsole({
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: DECISION },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: [{ body: DECISION }, { body: ANSWERED }],
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["ask", "Keep the old behaviour?", "--option", "Keep it", "--option", "Change it"],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    const h = await cli('ask "Keep the old behaviour?" --option "Keep it" --option "Change it"');
     expect(calls[1]?.body).toEqual({
       question: "Keep the old behaviour?",
       options: [{ label: "Keep it" }, { label: "Change it" }],
@@ -375,33 +337,27 @@ describe("the console command", () => {
     expect(h.out()).toContain("Note: Carefully.");
 
     const unanswered = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: DECISION },
     });
-    const u = harness({ fetch: unanswered.fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["ask", "Which?", "--option", "a", "--option", "b", "--wait", "0"], u.io),
-    ).toBe(EXIT.waiting);
+    const u = await unanswered.cli("ask Which? --option a --option b --wait 0", {
+      exit: EXIT.waiting,
+    });
     expect(u.out()).toContain(`console decision ${DECISION.id} --wait 100`);
     expect(unanswered.calls.map((call) => call.key)).toEqual([OPEN_RUNS, `POST ${IN}/decisions`]);
 
     // On --json the decision is printed as soon as it is raised, so a wait cut short loses no id.
-    const asJson = harness({ fetch: unanswered.fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["ask", "Which?", "--option", "a", "--option", "b", "--wait", "0", "--json"],
-        asJson.io,
-      ),
-    ).toBe(EXIT.waiting);
+    const asJson = await unanswered.cli("ask Which? --option a --option b --wait 0 --json", {
+      exit: EXIT.waiting,
+    });
     expect(JSON.parse(asJson.out()).id).toBe(DECISION.id);
 
-    const few = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["ask", "Alone?", "--option", "a"], few.io)).toBe(EXIT.usage);
+    await cli("ask Alone? --option a", { exit: EXIT.usage });
 
     // Addressed to another person of the project (ADR-0042): the login is looked up, the id sent.
     const addressed = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
-      "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
+      [OPEN_RUNS]: pageOf(RUN),
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
       [`POST ${IN}/decisions`]: {
         status: 201,
         body: { ...DECISION, decider: BOB, deciders: [BOB] },
@@ -410,10 +366,7 @@ describe("the console command", () => {
         body: { ...ANSWERED, decider: BOB, deciders: [BOB] },
       },
     });
-    const a = harness({ fetch: addressed.fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["ask", "Which?", "--option", "a", "--option", "b", "--to", "bob"], a.io),
-    ).toBe(EXIT.ok);
+    const a = await addressed.cli("ask Which? --option a --option b --to bob");
     expect(addressed.calls.find((call) => call.key === `POST ${IN}/decisions`)?.body).toEqual({
       question: "Which?",
       options: [{ label: "a" }, { label: "b" }],
@@ -429,11 +382,9 @@ describe("the console command", () => {
       name: "Carol",
     };
     const several = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
-      "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
-      "GET /api/v1/people?login=carol": {
-        body: { items: [CAROL], listed: [], organization: null },
-      },
+      [OPEN_RUNS]: pageOf(RUN),
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
+      "GET /api/v1/people?login=carol": peopleOf(CAROL),
       [`POST ${IN}/decisions`]: {
         status: 201,
         body: { ...DECISION, decider: BOB, deciders: [BOB, CAROL] },
@@ -442,26 +393,7 @@ describe("the console command", () => {
         body: { ...ANSWERED, decider: BOB, deciders: [BOB, CAROL] },
       },
     });
-    const both = harness({ fetch: several.fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        [
-          "ask",
-          "Which?",
-          "--option",
-          "a",
-          "--option",
-          "b",
-          "--to",
-          "bob",
-          "--to",
-          "carol",
-          "--to",
-          "bob",
-        ],
-        both.io,
-      ),
-    ).toBe(EXIT.ok);
+    const both = await several.cli("ask Which? --option a --option b --to bob --to carol --to bob");
     expect(several.calls.find((call) => call.key === `POST ${IN}/decisions`)?.body).toEqual({
       question: "Which?",
       options: [{ label: "a" }, { label: "b" }],
@@ -469,10 +401,9 @@ describe("the console command", () => {
       deciderIds: [BOB.id, CAROL.id],
     });
     expect(both.out()).toContain("the run waits for bob, carol.");
-    const nobody = harness({ fetch: addressed.fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["ask", "Which?", "--option", "a", "--option", "b", "--to", "none"], nobody.io),
-    ).toBe(EXIT.usage);
+    await addressed.cli("ask Which? --option a --option b --to none", {
+      exit: EXIT.usage,
+    });
   });
 
   it("puts files on a decision with --attach, the decision and its files as one form (ADR-0055)", async () => {
@@ -481,40 +412,23 @@ describe("the console command", () => {
       id: "0199c4d8-0000-7000-8000-000000000031",
       file: { name: "a.png", size: 4, contentType: "image/png", sha256: "x" },
     };
-    const { fetch, calls } = fakeConsole({
-      [OPEN_RUNS]: { body: { more: false, items: [RUN] } },
+    const { calls, cli } = fakeConsole({
+      [OPEN_RUNS]: pageOf(RUN),
       [`POST ${IN}/decisions`]: { status: 201, body: { ...DECISION, files: [file] } },
       [`GET ${IN}/decisions/${DECISION.id}`]: { body: { ...DECISION, files: [file] } },
     });
-    const io = () =>
-      harness({
-        fetch,
-        env: SIGNED_IN,
-        readBytes: async (path) => {
-          if (!path.startsWith("shots/")) {
-            throw new Error("no such file");
-          }
-          return bytes;
-        },
-      });
-    const h = io();
-    expect(
-      await runCli(
-        [
-          "ask",
-          "Which look?",
-          "--option",
-          "a",
-          "--option",
-          "b",
-          "--attach",
-          "shots/a.png",
-          "--wait",
-          "0",
-        ],
-        h.io,
-      ),
-    ).toBe(EXIT.waiting);
+    const io: Partial<CliIo> = {
+      readBytes: async (path) => {
+        if (!path.startsWith("shots/")) {
+          throw new Error("no such file");
+        }
+        return bytes;
+      },
+    };
+    const h = await cli('ask "Which look?" --option a --option b --attach shots/a.png --wait 0', {
+      ...io,
+      exit: EXIT.waiting,
+    });
     const form = calls[1]?.init?.body;
     expect(form).toBeInstanceOf(FormData);
     expect(JSON.parse((form as FormData).get("decision") as string)).toEqual({
@@ -527,16 +441,12 @@ describe("the console command", () => {
     expect(parts.map((part) => (part as File).type)).toEqual(["image/png"]);
     expect(h.out()).toContain(`Decision ${DECISION.id} raised on run ${RUN.id}, with 1 file;`);
     // The decision read back names each file with the command that reads it.
-    const read = io();
-    expect(await runCli(["decision", DECISION.id], read.io)).toBe(EXIT.ok);
+    const read = await cli(`decision ${DECISION.id}`, io);
     expect(read.out()).toContain(`file: a.png (4 bytes, image/png): console file ${file.id}`);
-    const missing = io();
-    expect(
-      await runCli(
-        ["ask", "Which?", "--option", "a", "--option", "b", "--attach", "elsewhere/x.png"],
-        missing.io,
-      ),
-    ).toBe(EXIT.failed);
+    const missing = await cli("ask Which? --option a --option b --attach elsewhere/x.png", {
+      ...io,
+      exit: EXIT.failed,
+    });
     expect(missing.err()).toContain("No file could be read at elsewhere/x.png");
   });
 
@@ -549,26 +459,21 @@ describe("the console command", () => {
       glyph: null,
       icon: null,
     };
-    const { fetch, calls } = fakeConsole({
-      "GET /api/v1/decisions?limit=50&offset=0": {
-        body: {
-          items: [{ project: web, decision: { ...DECISION, decider: BOB, deciders: [BOB] } }],
-          more: false,
-        },
-      },
-      "GET /api/v1/decisions?open=true&limit=50&offset=0": { body: { items: [], more: false } },
-      "GET /api/v1/decisions?raised=true&limit=50&offset=0": { body: { items: [], more: false } },
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/decisions?limit=50&offset=0": pageOf({
+        project: web,
+        decision: { ...DECISION, decider: BOB, deciders: [BOB] },
+      }),
+      "GET /api/v1/decisions?open=true&limit=50&offset=0": pageOf(),
+      "GET /api/v1/decisions?raised=true&limit=50&offset=0": pageOf(),
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decisions", "--mine"], h.io)).toBe(EXIT.ok);
+    const h = await cli("decisions --mine");
     expect(h.out()).toContain(`web  ${DECISION.id}  waiting  ${DECISION.question}`);
     // Whom it is for, and when it was asked: since when it waits.
     expect(h.out()).toContain(`for ${BOB.login}, at ${WHEN})`);
-    const open = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decisions", "--mine", "--open"], open.io)).toBe(EXIT.ok);
+    const open = await cli("decisions --mine --open");
     expect(open.out()).toContain("No decisions of yours.");
-    const raised = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decisions", "--raised"], raised.io)).toBe(EXIT.ok);
+    const raised = await cli("decisions --raised");
     expect(raised.out()).toContain("No decisions you asked of others.");
     expect(
       calls.some((call) => call.key === "GET /api/v1/decisions?raised=true&limit=50&offset=0"),
@@ -581,16 +486,10 @@ describe("the console command", () => {
   });
 
   it("writes a person's answer on a decision in their name, an option or an answer of their own (ADR-0042)", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`POST ${IN}/decisions/${DECISION.id}/answer`]: { status: 200, body: ANSWERED },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["answer", DECISION.id, "--option", "2", "--note", "Said in chat on the 26th."],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    const h = await cli(`answer ${DECISION.id} --option 2 --note "Said in chat on the 26th."`);
     expect(calls[0]?.body).toEqual({ option: "2", note: "Said in chat on the 26th." });
     // Where the decision stands now: its head and its answer, never the note or the options,
     // which the caller has just typed or read (ADR-0218).
@@ -598,37 +497,31 @@ describe("the console command", () => {
     expect(h.out()).toContain("Answered: 2) Change it, by bob");
     expect(h.out()).not.toContain("Carefully.");
     expect(h.out()).not.toContain("options:");
-    const own = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["answer", DECISION.id, "--own", "Neither: wait a week"], own.io)).toBe(
-      EXIT.ok,
-    );
+    await cli(`answer ${DECISION.id} --own "Neither: wait a week"`);
     expect(calls[1]?.body).toEqual({ own: "Neither: wait a week" });
     // One of the two, not both and not neither.
-    const neither = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["answer", DECISION.id], neither.io)).toBe(EXIT.usage);
-    const both = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["answer", DECISION.id, "--option", "1", "--own", "x"], both.io)).toBe(
-      EXIT.usage,
-    );
+    await cli(`answer ${DECISION.id}`, { exit: EXIT.usage });
+    await cli(`answer ${DECISION.id} --option 1 --own x`, { exit: EXIT.usage });
   });
 
   it("waits for a decision for as long as it is told, a request at a time", async () => {
     let clock = 0;
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/decisions/${DECISION.id}`]: { body: DECISION },
       [`GET ${IN}/decisions/${DECISION.id}?wait=50`]: { body: DECISION },
       [`GET ${IN}/decisions/${DECISION.id}?wait=40`]: { body: DECISION },
     });
     // Every look at the clock is forty seconds later than the last.
-    const h = harness({ fetch, env: SIGNED_IN, now: () => (clock += 40_000) });
-    expect(await runCli(["decision", DECISION.id, "--wait", "120"], h.io)).toBe(EXIT.waiting);
+    await cli(`decision ${DECISION.id} --wait 120`, {
+      now: () => (clock += 40_000),
+      exit: EXIT.waiting,
+    });
     expect(calls.map((call) => call.key)).toEqual([
       `GET ${IN}/decisions/${DECISION.id}`,
       `GET ${IN}/decisions/${DECISION.id}?wait=50`,
       `GET ${IN}/decisions/${DECISION.id}?wait=40`,
     ]);
-    const shown = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decision", DECISION.id], shown.io)).toBe(EXIT.ok);
+    const shown = await cli(`decision ${DECISION.id}`);
     expect(shown.out()).toContain(`waits for ${PERSON.login}.`);
   });
 
@@ -639,53 +532,51 @@ describe("the console command", () => {
       ...DECISION,
       answer: { option: "1", note: null, by: PERSON, at: "2026-11-08T09:00:00.000Z", agent: null },
     };
-    const { fetch, calls } = fakeConsole({
-      [`GET ${IN}/decisions/${DECISION.id}`]: {
-        status: 404,
-        body: { error: { code: "decision.not_found", message: "The decision was not found." } },
-      },
+    const { calls, cli } = fakeConsole({
+      [`GET ${IN}/decisions/${DECISION.id}`]: refusalOf(
+        404,
+        "decision.not_found",
+        "The decision was not found.",
+      ),
       [`GET /api/v1/decisions/${DECISION.id}`]: { body: reached },
       [`GET /api/v1/decisions/${DECISION.id}?wait=50`]: {
         body: { ...reached, decision: answered },
       },
-      [`POST ${IN}/decisions/${DECISION.id}/answer`]: {
-        status: 404,
-        body: { error: { code: "decision.not_found", message: "The decision was not found." } },
-      },
+      [`POST ${IN}/decisions/${DECISION.id}/answer`]: refusalOf(
+        404,
+        "decision.not_found",
+        "The decision was not found.",
+      ),
       [`POST /api/v1/decisions/${DECISION.id}/answer`]: { body: answered },
     });
     // Not in this project: the console is asked for the decision wherever it is.
-    const read = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decision", DECISION.id], read.io)).toBe(EXIT.ok);
+    const read = await cli(`decision ${DECISION.id}`);
     expect(read.out()).toContain(DECISION.question);
     expect(calls.map((call) => call.key)).toEqual([
       `GET ${IN}/decisions/${DECISION.id}`,
       `GET /api/v1/decisions/${DECISION.id}`,
     ]);
     // Waiting goes the same way, and an answer is written where the decision is.
-    const waited = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decision", DECISION.id, "--wait", "60"], waited.io)).toBe(EXIT.ok);
+    const waited = await cli(`decision ${DECISION.id} --wait 60`);
     expect(waited.out()).toContain("Answered: 1)");
-    const written = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["answer", DECISION.id, "--option", "1"], written.io)).toBe(EXIT.ok);
+    await cli(`answer ${DECISION.id} --option 1`);
     expect(calls.at(-1)?.key).toBe(`POST /api/v1/decisions/${DECISION.id}/answer`);
     // With no project bound at all, the decision is reached wherever it is, straight away.
-    const unbound = harness({ fetch, env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" } });
     const before = calls.length;
-    expect(await runCli(["decision", DECISION.id], unbound.io)).toBe(EXIT.ok);
+    await cli(`decision ${DECISION.id}`, { env: UNBOUND });
     expect(calls.slice(before).map((call) => call.key)).toEqual([
       `GET /api/v1/decisions/${DECISION.id}`,
     ]);
     // A decision that is nobody's: not found.
     const none = fakeConsole({
-      [`GET ${IN}/decisions/${DECISION.id}`]: {
-        status: 404,
-        body: { error: { code: "decision.not_found", message: "The decision was not found." } },
-      },
+      [`GET ${IN}/decisions/${DECISION.id}`]: refusalOf(
+        404,
+        "decision.not_found",
+        "The decision was not found.",
+      ),
       [`GET /api/v1/decisions/${DECISION.id}`]: MISSING,
     });
-    const gone = harness({ fetch: none.fetch, env: SIGNED_IN });
-    expect(await runCli(["decision", DECISION.id], gone.io)).toBe(EXIT.failed);
+    const gone = await none.cli(`decision ${DECISION.id}`, { exit: EXIT.failed });
     expect(gone.err()).toContain("decision.not_found");
   });
 
@@ -697,80 +588,54 @@ describe("the console command", () => {
     };
     const decision = { ...DECISION, files: [attached] };
     const bytes = new Uint8Array([37, 80, 68]);
-    const asked: string[] = [];
-    const json = (status: number, body: unknown) =>
-      new Response(JSON.stringify(body), {
-        status,
-        headers: { "content-type": "application/json" },
-      });
-    const fetch: CliIo["fetch"] = async (url) => {
-      asked.push(url.replace(ORIGIN, ""));
-      if (url === `${ORIGIN}${IN}/decisions/${DECISION.id}`) {
-        return json(404, {
-          error: { code: "decision.not_found", message: "The decision was not found." },
-        });
-      }
-      if (url === `${ORIGIN}/api/v1/decisions/${DECISION.id}`) {
-        return json(200, { project: elsewhere, decision, mayAnswer: true });
-      }
-      if (url === `${ORIGIN}/api/v1/decisions/${DECISION.id}/files/${attached.id}`) {
-        return new Response(bytes, {
-          status: 200,
-          headers: {
-            "content-type": "application/pdf",
-            "content-disposition": `attachment; filename="plan.pdf"`,
-          },
-        });
-      }
-      return json(404, { error: { code: "file.not_found", message: "The file was not found." } });
-    };
-    const written: { path: string; name: string; size: number }[] = [];
-    const io = () =>
-      harness({
-        fetch,
-        env: SIGNED_IN,
-        writeBytes: async (path, data, name) => {
-          written.push({ path, name, size: data.byteLength });
-          return `/work/app/${path === "." ? name : path}`;
-        },
-      });
+    const { calls, cli } = fakeConsole({
+      [`GET ${IN}/decisions/${DECISION.id}`]: refusalOf(
+        404,
+        "decision.not_found",
+        "The decision was not found.",
+      ),
+      [`GET /api/v1/decisions/${DECISION.id}`]: {
+        body: { project: elsewhere, decision, mayAnswer: true },
+      },
+      [`GET /api/v1/decisions/${DECISION.id}/files/${attached.id}`]: fileOf(
+        bytes,
+        "application/pdf",
+        `attachment; filename="plan.pdf"`,
+      ),
+      [`GET /api/v1/decisions/${DECISION.id}/files/${TASK.id}`]: refusalOf(
+        404,
+        "file.not_found",
+        "The file was not found.",
+      ),
+    });
+    const { written, writeBytes } = memoryFiles();
     // Reached at its own address, it names each file with the command that reads it there.
-    const read = io();
-    expect(await runCli(["decision", DECISION.id], read.io)).toBe(EXIT.ok);
+    const read = await cli(`decision ${DECISION.id}`);
     expect(read.out()).toContain(
       `file: plan.pdf (3 bytes, application/pdf): console file ${attached.id} --decision ${DECISION.id}`,
     );
     // Which reads it by the decision, and nothing of the project.
-    const saved = io();
-    asked.length = 0;
-    expect(await runCli(["file", attached.id, "--decision", DECISION.id], saved.io)).toBe(EXIT.ok);
-    expect(asked).toEqual([`/api/v1/decisions/${DECISION.id}/files/${attached.id}`]);
-    expect(written).toEqual([{ path: "plan.pdf", name: "plan.pdf", size: 3 }]);
+    calls.length = 0;
+    const saved = await cli(`file ${attached.id} --decision ${DECISION.id}`, { writeBytes });
+    expect(calls.map((call) => call.key)).toEqual([
+      `GET /api/v1/decisions/${DECISION.id}/files/${attached.id}`,
+    ]);
+    expect(written).toEqual([{ path: "plan.pdf", name: "plan.pdf", bytes, keep: true }]);
     expect(saved.out()).toBe("Saved plan.pdf (3 bytes, application/pdf) at /work/app/plan.pdf\n");
     // A file that is not the decision's is not found, as one out of reach is.
-    const other = io();
-    expect(
-      await runCli(
-        ["file", "0199c4d8-0000-7000-8000-000000000099", "--decision", DECISION.id],
-        other.io,
-      ),
-    ).toBe(EXIT.failed);
+    const other = await cli(`file ${TASK.id} --decision ${DECISION.id}`, { exit: EXIT.failed });
     expect(other.err()).toContain("file.not_found");
   });
 
   it("writes what followed a decision, and reads the record", async () => {
     const grown = { ...ANSWERED, outcome: "We changed it; see [the change](changes/parser)." };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`PATCH ${IN}/decisions/${DECISION.id}`]: { body: grown },
       [`GET ${IN}/decisions/${DECISION.id}`]: { body: grown },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["decision", DECISION.id, "--outcome", "We changed it; see [the change](changes/parser)."],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    let h = await cli(
+      `decision ${DECISION.id} --outcome "We changed it; see [the change](changes/parser)."`,
+    );
     expect(calls[0]?.body).toEqual({ outcome: "We changed it; see [the change](changes/parser)." });
     // That it is written, and where the decision stands: never the words just typed (ADR-0218).
     expect(h.out()).toBe(
@@ -784,7 +649,7 @@ describe("the console command", () => {
       ].join("\n"),
     );
     // The record read whole has it.
-    expect(await runCli(["decision", DECISION.id], h.io)).toBe(EXIT.ok);
+    h = await cli(`decision ${DECISION.id}`);
     expect(h.out()).toContain(
       "what followed:\n    We changed it; see [the change](changes/parser).",
     );
@@ -792,26 +657,21 @@ describe("the console command", () => {
 
   it("addresses a waiting decision anew with --to, each person once, and refuses to do two things at once", async () => {
     const passed = { ...DECISION, decider: BOB, deciders: [BOB, PERSON] };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/me": { body: ME },
-      "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
       [`PUT ${IN}/decisions/${DECISION.id}/deciders`]: { body: passed },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["decision", DECISION.id, "--to", "bob", "--to", "me", "--to", "bob"], h.io),
-    ).toBe(EXIT.ok);
+    const h = await cli(`decision ${DECISION.id} --to bob --to me --to bob`);
     const sent = calls.find((call) => call.key.startsWith("PUT "));
     expect(sent?.body).toEqual({ deciderIds: [BOB.id, PERSON.id] });
     expect(h.out()).toContain(`for ${BOB.login}, ${PERSON.login}`);
 
-    const both = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["decision", DECISION.id, "--to", "bob", "--outcome", "Done."], both.io),
-    ).toBe(EXIT.usage);
+    const both = await cli(`decision ${DECISION.id} --to bob --outcome Done.`, {
+      exit: EXIT.usage,
+    });
     expect(both.err()).toContain("one thing at a time");
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decision", DECISION.id, "--to", "none"], none.io)).toBe(EXIT.usage);
+    await cli(`decision ${DECISION.id} --to none`, { exit: EXIT.usage });
   });
 
   it("writes what followed, and whom a decision is for, in the decision's own project where the directory names none", async () => {
@@ -820,9 +680,9 @@ describe("the console command", () => {
     const HR = "/api/v1/projects/hr";
     const grown = { ...ANSWERED, outcome: "Done as answered." };
     const passed = { ...DECISION, decider: BOB, deciders: [BOB] };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       "GET /api/v1/me": { body: ME },
-      "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
+      "GET /api/v1/people?login=bob": peopleOf(BOB),
       [`GET /api/v1/decisions/${DECISION.id}`]: {
         body: {
           project: { key: "hr", name: "HR", color: null, symbol: null, glyph: null, icon: null },
@@ -834,11 +694,10 @@ describe("the console command", () => {
       [`PUT ${HR}/decisions/${DECISION.id}/deciders`]: { body: passed },
       [`PATCH ${IN}/decisions/${DECISION.id}`]: { body: grown },
     });
-    const pair = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" };
-    const written = harness({ fetch, env: pair });
-    expect(
-      await runCli(["decision", DECISION.id, "--outcome", "Done as answered."], written.io),
-    ).toBe(EXIT.ok);
+    const pair = UNBOUND;
+    const written = await cli(`decision ${DECISION.id} --outcome "Done as answered."`, {
+      env: pair,
+    });
     expect(written.out()).toContain("what followed: written");
     expect(written.out()).not.toContain("Done as answered.");
     expect(calls.map((call) => call.key)).toEqual([
@@ -846,27 +705,20 @@ describe("the console command", () => {
       `PATCH ${HR}/decisions/${DECISION.id}`,
     ]);
     expect(calls.at(-1)?.body).toEqual({ outcome: "Done as answered." });
-    const addressed = harness({ fetch, env: pair });
-    expect(await runCli(["decision", DECISION.id, "--to", "bob"], addressed.io)).toBe(EXIT.ok);
+    const addressed = await cli(`decision ${DECISION.id} --to bob`, { env: pair });
     expect(addressed.out()).toContain("for bob");
     expect(calls.at(-1)?.key).toBe(`PUT ${HR}/decisions/${DECISION.id}/deciders`);
     expect(calls.at(-1)?.body).toEqual({ deciderIds: [BOB.id] });
     // With a project named, nothing changes: the write goes there, and nothing is looked up.
     const before = calls.length;
-    const named = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["decision", DECISION.id, "--outcome", "Done as answered."], named.io),
-    ).toBe(EXIT.ok);
+    await cli(`decision ${DECISION.id} --outcome "Done as answered."`);
     expect(calls.slice(before).map((call) => call.key)).toEqual([
       `PATCH ${IN}/decisions/${DECISION.id}`,
     ]);
     // A decision out of reach is said as that, never as a project to name.
-    const nowhere = harness({
-      fetch: fakeConsole({ [`GET /api/v1/decisions/${DECISION.id}`]: MISSING }).fetch,
-      env: pair,
-    });
-    expect(await runCli(["decision", DECISION.id, "--outcome", "Done."], nowhere.io)).toBe(
-      EXIT.failed,
+    const nowhere = await fakeConsole({ [`GET /api/v1/decisions/${DECISION.id}`]: MISSING }).cli(
+      `decision ${DECISION.id} --outcome Done.`,
+      { env: pair, exit: EXIT.failed },
     );
     expect(nowhere.err()).toContain("decision.not_found");
     expect(nowhere.err()).not.toContain("Say which project");
@@ -878,9 +730,8 @@ describe("the console command", () => {
       options: [...DECISION.options, { id: "3", label: "Keep it, but warn", own: true }],
       answer: { option: "3", note: null, by: { ...PERSON, login: "bob" }, at: WHEN, agent: null },
     };
-    const { fetch } = fakeConsole({ [`GET ${IN}/decisions/${DECISION.id}`]: { body: own } });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["decision", DECISION.id], h.io)).toBe(EXIT.ok);
+    const { cli } = fakeConsole({ [`GET ${IN}/decisions/${DECISION.id}`]: { body: own } });
+    const h = await cli(`decision ${DECISION.id}`);
     expect(h.out()).toContain("  3) Keep it, but warn  (the person's own answer, not one given)");
     expect(h.out()).toContain("Answered: 3) Keep it, but warn, their own answer, by bob");
   });

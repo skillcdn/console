@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EXIT, runCli } from "./cli.js";
+import { EXIT } from "./cli.js";
 import { BOB, DECISION, PERSON, PROJECT, TASK, WHEN } from "./testing/board.js";
-import { fakeConsole, harness, IN, ORIGIN, SIGNED_IN } from "./testing/cli.js";
+import { fakeConsole, IN, pageOf, refusalOf, UNBOUND } from "./testing/cli.js";
 
 // What the board told a member, and which of it reaches them.
 
@@ -120,7 +120,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   const SETTINGS_AT = "/api/v1/notifications/settings";
 
   it("lists what one was told, newest first, each with why and what happened as the feed says it", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [ALL]: { body: { items: [COMMENTED, MOVED, UNHEARD, ASKED], more: false, unread: 3 } },
       "GET /api/v1/notifications?unread=true&limit=2&offset=4": {
         body: { items: [COMMENTED], more: true, unread: 7 },
@@ -135,8 +135,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         body: { items: [], more: false, unread: 0 },
       },
     });
-    const listed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["notifications"], listed.io)).toBe(EXIT.ok);
+    const listed = await cli("notifications");
     expect(listed.out()).toBe(
       [
         // Who did it, as which agent, and the feed's own sentence.
@@ -154,32 +153,23 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     // The member's own, across the projects: nothing of a project is asked for.
     expect(calls.map((call) => call.key)).toEqual([ALL]);
     // Those not read yet, a page of them, and how the next is asked for.
-    const paged = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["notifications", "--unread", "--limit", "2", "--offset", "4"], paged.io),
-    ).toBe(EXIT.ok);
+    const paged = await cli("notifications --unread --limit 2 --offset 4");
     expect(paged.out()).toMatch(
       /\n7 unread\. Mark read: console notifications --read <id> \[<id>\.\.\.\], or --read-all\.\n\.\.\. more: --offset 6\n$/,
     );
     // Nothing to list is one plain line, and none unread is said so.
-    const none = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["notifications", "--unread"], none.io)).toBe(EXIT.ok);
+    const none = await cli("notifications --unread");
     expect(none.out()).toBe("No unread notifications.\n");
-    const all = harness({
-      fetch: fakeConsole({ [ALL]: { body: { items: [], more: false, unread: 0 } } }).fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["notifications"], all.io)).toBe(EXIT.ok);
+    const all = await fakeConsole({ [ALL]: { body: { items: [], more: false, unread: 0 } } }).cli(
+      "notifications",
+    );
     expect(all.out()).toBe("No notifications.\n");
-    const read = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["notifications", "--offset", "50"], read.io)).toBe(EXIT.ok);
+    const read = await cli("notifications --offset 50");
     expect(read.out()).toMatch(/\nNone unread\.\n$/);
-    const past = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["notifications", "--offset", "100"], past.io)).toBe(EXIT.ok);
+    const past = await cli("notifications --offset 100");
     expect(past.out()).toBe("No notifications that far back.\n");
     // --json is the console's own answer.
-    const asJson = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["notifications", "--json"], asJson.io)).toBe(EXIT.ok);
+    const asJson = await cli("notifications --json");
     expect(JSON.parse(asJson.out())).toEqual({
       items: [COMMENTED, MOVED, UNHEARD, ASKED],
       more: false,
@@ -193,38 +183,32 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       ...COMMENTED,
       event: happened({ data: { number: 7, title: TASK.title, excerpt: "One.\n\nTwo.\tThree." } }),
     };
-    const h = harness({
-      fetch: fakeConsole({ [ALL]: { body: { items: [broken], more: false, unread: 1 } } }).fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["notifications"], h.io)).toBe(EXIT.ok);
+    const h = await fakeConsole({
+      [ALL]: { body: { items: [broken], more: false, unread: 1 } },
+    }).cli("notifications");
     expect(h.out().split("\n")).toHaveLength(3);
     expect(h.out()).toContain("commented on #7 Fix the parser: One. Two. Three.\n");
   });
 
   it("marks the notifications named read, or every one, and says how many are still unread", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [READ]: [
         { body: { read: 2, unread: 3, at: "2026-11-24T03:00:00.000Z" } },
         { body: { read: 3, unread: 0, at: "2026-11-24T03:00:05.000Z" } },
       ],
     });
-    const some = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["notifications", "--read", COMMENTED.id, UNHEARD.id, COMMENTED.id], some.io),
-    ).toBe(EXIT.ok);
+    const some = await cli(`notifications --read ${COMMENTED.id} ${UNHEARD.id} ${COMMENTED.id}`);
     // Each id once, as given.
     expect(calls.at(-1)?.key).toBe(READ);
     expect(calls.at(-1)?.body).toEqual({ ids: [COMMENTED.id, UNHEARD.id] });
     expect(some.out()).toBe("Marked 2 read; 3 still unread.\n");
-    const all = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["notifications", "--read-all"], all.io)).toBe(EXIT.ok);
+    const all = await cli("notifications --read-all");
     expect(calls.at(-1)?.body).toEqual({ all: true });
     expect(all.out()).toBe("Marked 3 read; 0 still unread.\n");
   });
 
   it("refuses a reading without an id, a listing's flags beside a reading, and a word it does not take", async () => {
-    const { fetch, calls } = fakeConsole({});
+    const { calls, cli } = fakeConsole({});
     for (const [args, says] of [
       [["notifications", "--read"], "Say which, by the ids the listing prints"],
       [["notifications", "--read", COMMENTED.id, "--read-all"], "Say one: --read <id>"],
@@ -238,8 +222,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       [["notifications", "--offset", "-1"], "offset"],
       [["notifications", "--since", "today"], "--since"],
     ] as const) {
-      const h = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli([...args], h.io), args.join(" ")).toBe(EXIT.usage);
+      const h = await cli([...args], { exit: EXIT.usage });
       expect(h.err(), args.join(" ")).toContain(says);
       expect(h.out()).toBe("");
     }
@@ -248,7 +231,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   });
 
   it("says what one is told of: each kind, the projects turned off and one's own agents, and names no plugin", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${SETTINGS_AT}`]: {
         // A kind a newer console has is read, and said by its name alone.
         body: {
@@ -258,8 +241,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         },
       },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["notify"], h.io)).toBe(EXIT.ok);
+    const h = await cli("notify");
     expect(h.out()).toBe(
       [
         "assigned  off  a task was given to you, as its owner or to work on",
@@ -282,10 +264,9 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   });
 
   it("takes no plugin's setting: what a plugin sends on is the plugin's own", async () => {
-    const { fetch, calls } = fakeConsole({});
-    const h = harness({ fetch, env: SIGNED_IN });
+    const { calls, cli } = fakeConsole({});
     // A flag that named a plugin is none of the command's, and nothing is asked of the console.
-    expect(await runCli(["notify", "--via", "messenger", "--off", "ready"], h.io)).toBe(EXIT.usage);
+    await cli("notify --via messenger --off ready", { exit: EXIT.usage });
     expect(calls).toHaveLength(0);
   });
 
@@ -296,14 +277,8 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       projectsOff: [],
       ownAgents: true,
     };
-    const { fetch, calls } = fakeConsole({ [`PUT ${SETTINGS_AT}`]: { body: now } });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["notify", "--on", "commented", "--on", "decision", "--off", "ready", "--own-agents", "on"],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    const { calls, cli } = fakeConsole({ [`PUT ${SETTINGS_AT}`]: { body: now } });
+    const h = await cli("notify --on commented --on decision --off ready --own-agents on");
     // Only what the flags say, the other kinds staying as they are; nothing is read first.
     expect(calls.map((call) => call.key)).toEqual([`PUT ${SETTINGS_AT}`]);
     expect(calls[0]?.body).toEqual({
@@ -320,42 +295,31 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
 
   it("turns a project off or on again by sending the whole list, read as it stands", async () => {
     const now = { ...SETTINGS, projectsOff: [{ key: "web", name: "The web app" }] };
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${SETTINGS_AT}`]: { body: SETTINGS },
       [`PUT ${SETTINGS_AT}`]: [
         { body: now },
-        {
-          status: 404,
-          body: { error: { code: "project.not_found", message: "The project was not found." } },
-        },
+        refusalOf(404, "project.not_found", "The project was not found."),
       ],
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(
-        ["notify", "--project-off", "web", "--project-on", "ops", "--off", "agent"],
-        h.io,
-      ),
-    ).toBe(EXIT.ok);
+    const h = await cli("notify --project-off web --project-on ops --off agent");
     expect(calls.map((call) => call.key)).toEqual([`GET ${SETTINGS_AT}`, `PUT ${SETTINGS_AT}`]);
     // Those that were, less the one turned on again, and the one turned off now.
     expect(calls[1]?.body).toEqual({ kinds: { agent: false }, projectsOff: ["web"] });
     expect(h.out()).toContain("projects off: web (The web app)\n");
     // One that is off already is sent once; a key the console does not know is its to refuse.
-    const again = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["notify", "--project-off", "ops", "--project-off", "nowhere"], again.io),
-    ).toBe(EXIT.failed);
+    const again = await cli("notify --project-off ops --project-off nowhere", {
+      exit: EXIT.failed,
+    });
     expect(calls.at(-1)?.body).toEqual({ projectsOff: ["ops", "nowhere"] });
     expect(again.err()).toContain("project.not_found: The project was not found.");
   });
 
   it("puts everything back with --reset, alone", async () => {
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`PUT ${SETTINGS_AT}`]: { body: { ...SETTINGS, kinds: SETTINGS.defaults, projectsOff: [] } },
     });
-    const h = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["notify", "--reset"], h.io)).toBe(EXIT.ok);
+    const h = await cli("notify --reset");
     expect(calls.map((call) => call.key)).toEqual([`PUT ${SETTINGS_AT}`]);
     expect(calls[0]?.body).toEqual({ reset: true });
     expect(h.out()).toContain("ready  off  a task you work on is ready to begin\n");
@@ -363,7 +327,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   });
 
   it("refuses a kind that is none, before any request, and what says two things at once", async () => {
-    const { fetch, calls } = fakeConsole({});
+    const { calls, cli } = fakeConsole({});
     const KINDS =
       "One of assigned, ready, review, moved, changed, commented, archived, decision, answered, agent";
     for (const [args, says] of [
@@ -381,8 +345,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       [["notify", "ready"], "ready"],
       [["notify", "--on"], "--on"],
     ] as const) {
-      const h = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli([...args], h.io), args.join(" ")).toBe(EXIT.usage);
+      const h = await cli([...args], { exit: EXIT.usage });
       expect(h.err(), args.join(" ")).toContain(says);
     }
     expect(calls).toHaveLength(0);
@@ -390,7 +353,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
 
   it("turns a task's notifications on with follow and off with mute, saying what holds now", async () => {
     const FOLLOW = `PUT ${IN}/tasks/${TASK.id}/follow`;
-    const { fetch, calls } = fakeConsole({
+    const { calls, cli } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`GET /api/v1/projects/ops/tasks/${TASK.id}`]: { body: TASK },
       [FOLLOW]: [
@@ -405,86 +368,68 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         body: { on: true, usual: false, all: true },
       },
     });
-    const followed = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "follow", "7"], followed.io)).toBe(EXIT.ok);
+    const followed = await cli("task follow 7");
     // The task is read for what it is called, then the choice is kept by its id.
     expect(calls.map((call) => call.key)).toEqual([`GET ${IN}/tasks/7`, FOLLOW]);
     expect(calls.at(-1)?.body).toEqual({ on: true });
     expect(followed.out()).toBe(
       "Notifications of #7 Fix the parser are on: you are told of everything that happens on it. Turn them off: console task mute 7\n",
     );
-    const back = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "mute", "7"], back.io)).toBe(EXIT.ok);
+    const back = await cli("task mute 7");
     expect(calls.at(-1)?.body).toEqual({ on: false });
     expect(back.out()).toBe(
       "Notifications of #7 Fix the parser are off, as your settings have it. Turn them on: console task follow 7\n",
     );
-    const muted = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "mute", "7"], muted.io)).toBe(EXIT.ok);
+    const muted = await cli("task mute 7");
     expect(muted.out()).toBe(
       "Notifications of #7 Fix the parser are off: you are told of nothing of it. Turn them on: console task follow 7\n",
     );
-    const again = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "follow", "7"], again.io)).toBe(EXIT.ok);
+    const again = await cli("task follow 7");
     expect(again.out()).toBe(
       "Notifications of #7 Fix the parser are on, as your settings have it: you are told of it by the kinds you have on (console notify). Turn them off: console task mute 7\n",
     );
     // By its id, in the project the flag names; --json is the console's own answer.
-    const elsewhere = harness({ fetch, env: SIGNED_IN });
-    expect(
-      await runCli(["task", "follow", TASK.id, "--project", "ops", "--json"], elsewhere.io),
-    ).toBe(EXIT.ok);
+    const elsewhere = await cli(`task follow ${TASK.id} --project ops --json`);
     expect(calls.at(-1)?.key).toBe(`PUT /api/v1/projects/ops/tasks/${TASK.id}/follow`);
     expect(JSON.parse(elsewhere.out())).toEqual({ on: true, usual: false, all: true });
   });
 
   it("asks which task to follow or to mute, and says a task that is not there as the console does", async () => {
-    const { fetch, calls } = fakeConsole({
-      [`GET ${IN}/tasks/99`]: {
-        status: 404,
-        body: { error: { code: "task.not_found", message: "The task was not found." } },
-      },
+    const { calls, cli } = fakeConsole({
+      [`GET ${IN}/tasks/99`]: refusalOf(404, "task.not_found", "The task was not found."),
     });
     for (const word of ["follow", "mute"]) {
       for (const args of [
         ["task", word],
         ["task", word, "7", "8"],
       ]) {
-        const h = harness({ fetch, env: SIGNED_IN });
-        expect(await runCli(args, h.io), args.join(" ")).toBe(EXIT.usage);
+        const h = await cli(args, { exit: EXIT.usage });
         expect(h.err()).toBe(
           `Say which task: console task ${word} <number|id>\nIts forms and flags: console help task ${word}\n`,
         );
       }
       // The word with no task before it is no command, and the answer names the form.
-      const bare = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli([word, "7"], bare.io)).toBe(EXIT.usage);
+      const bare = await cli(`"${word}" 7`, { exit: EXIT.usage });
       expect(bare.err()).toBe(
         `Not a command: ${word}. It is a form: task ${word}. console help lists the commands.\n`,
       );
       // Turning one back is the other word: there is no flag for it.
-      const flagged = harness({ fetch, env: SIGNED_IN });
-      expect(await runCli(["task", word, "7", "--off"], flagged.io)).toBe(EXIT.usage);
+      await cli(`task "${word}" 7 --off`, { exit: EXIT.usage });
     }
     expect(calls).toHaveLength(0);
-    const missing = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["task", "mute", "99"], missing.io)).toBe(EXIT.failed);
+    const missing = await cli("task mute 99", { exit: EXIT.failed });
     expect(missing.err()).toContain("task.not_found: The task was not found.");
     // In a directory that names no project, the command says so, and asks nothing.
-    const nowhere = harness({
-      fetch,
-      env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" },
-    });
-    expect(await runCli(["task", "follow", "7"], nowhere.io)).toBe(EXIT.failed);
+    const nowhere = await cli("task follow 7", { env: UNBOUND, exit: EXIT.failed });
     expect(nowhere.err()).toContain("Say which project: --project <key>");
   });
 
   it("says on a task whether its notifications are on, and by whose doing", async () => {
     const routes = {
       [`GET ${IN}/tasks/7`]: { body: TASK },
-      [`GET ${IN}/decisions?task=${TASK.id}`]: { body: { more: false, items: [] } },
-      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: { body: { more: false, items: [] } },
-      [`GET ${IN}/runs?task=${TASK.id}`]: { body: { more: false, items: [] } },
+      [`GET ${IN}/decisions?task=${TASK.id}`]: pageOf(),
+      [`GET ${IN}/runs?task=${TASK.id}&brief=true`]: pageOf(),
+      [`GET ${IN}/runs?task=${TASK.id}`]: pageOf(),
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
     };
     const AT = `GET ${IN}/tasks/${TASK.id}/follow`;
@@ -505,47 +450,32 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       [{ on: true, usual: true, all: false }, "notifications: on, as your settings have it"],
       [{ on: false, usual: false, all: false }, "notifications: off, as your settings have it"],
     ] as const) {
-      const h = harness({
-        fetch: fakeConsole({ ...routes, [AT]: { body: follow } }).fetch,
-        env: SIGNED_IN,
-      });
-      expect(await runCli(["task", "7"], h.io)).toBe(EXIT.ok);
+      const h = await fakeConsole({ ...routes, [AT]: { body: follow } }).cli("task 7");
       expect(h.out()).toContain(`\n${line}\n`);
     }
     // --json carries it beside the task.
-    const asJson = harness({
-      fetch: fakeConsole({ ...routes, [AT]: { body: { on: false, usual: true, all: false } } })
-        .fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["task", "7", "--json"], asJson.io)).toBe(EXIT.ok);
+    const asJson = await fakeConsole({
+      ...routes,
+      [AT]: { body: { on: false, usual: true, all: false } },
+    }).cli("task 7 --json");
     expect(JSON.parse(asJson.out())).toMatchObject({
       task: { number: 7 },
       follow: { on: false, usual: true, all: false },
     });
     // Anything else the console refuses the read with ends the command, as its other reads do.
-    const refused = harness({
-      fetch: fakeConsole({
-        ...routes,
-        [AT]: {
-          status: 403,
-          body: { error: { code: "auth.forbidden", message: "Not yours to read." } },
-        },
-      }).fetch,
-      env: SIGNED_IN,
-    });
-    expect(await runCli(["task", "7"], refused.io)).toBe(EXIT.failed);
+    const refused = await fakeConsole({
+      ...routes,
+      [AT]: refusalOf(403, "auth.forbidden", "Not yours to read."),
+    }).cli("task 7", { exit: EXIT.failed });
     expect(refused.err()).toContain("auth.forbidden: Not yours to read.");
   });
 
   it("says each command in its own help, with the kinds and what is refused", async () => {
-    const { fetch } = fakeConsole({});
-    const notifications = harness({ fetch });
-    expect(await runCli(["help", "notifications"], notifications.io)).toBe(EXIT.ok);
+    const { cli } = fakeConsole({});
+    const notifications = await cli("help notifications", { env: {} });
     expect(notifications.out()).toContain("notifications --read <id> [<id>...]");
     expect(notifications.out()).toContain("limit: 1 to 200");
-    const notify = harness({ fetch });
-    expect(await runCli(["notify", "--help"], notify.io)).toBe(EXIT.ok);
+    const notify = await cli("notify --help", { env: {} });
     expect(notify.out()).toContain(
       "kind: one of assigned, ready, review, moved, changed, commented, archived, decision, answered, agent",
     );
@@ -555,12 +485,10 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     expect(notify.out()).toContain("is chosen at that plugin");
     for (const word of ["follow", "mute"]) {
       // One page for the two, opened by either word after its command, and by neither alone.
-      const one = harness({ fetch });
-      expect(await runCli(["help", "task", word], one.io)).toBe(EXIT.ok);
+      const one = await cli(`help task "${word}"`, { env: {} });
       expect(one.out()).toContain(`console task ${word} <number|id>
 `);
-      const bare = harness({ fetch });
-      expect(await runCli(["help", word], bare.io)).toBe(EXIT.usage);
+      const bare = await cli(`help "${word}"`, { env: {}, exit: EXIT.usage });
       expect(bare.out()).toBe("");
       expect(bare.err()).toBe(
         `Not a command: ${word}. It is a form: task ${word}. console help lists the commands.\n`,
