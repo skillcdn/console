@@ -1339,6 +1339,14 @@ describe("an agent account's runner (ADR-0085)", () => {
       detail: "usage_limit",
       until: later,
     });
+    // So is one that its runner no longer brings back, cut at its work once too often as it
+    // tried again (ADR-0321): whoever was told of the limit was told that it comes back.
+    for (const again of [1, 1]) {
+      await heartbeat({ state: "failed", reason: "cut_again" });
+      const cut = await stateChanges();
+      expect(cut).toHaveLength(before + 1 + again);
+      expect(cut.at(-1)?.data).toMatchObject({ state: "failed", detail: "cut_again" });
+    }
     // A moment is data: an instant, or nothing.
     for (const moment of ["3am", 1795458600, "2026-11-20"]) {
       const refused = await send(bearer(command), "PUT", RUNNER, beat({ until: moment }));

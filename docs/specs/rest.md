@@ -1130,6 +1130,7 @@ a row of the directory with `kind: "agent"`, under the rules a person is under, 
   The event names the window the console had by the heartbeat that told the limit; the command and the pages read the same rule when they are asked, from what is kept then.
   Its actor is the account itself, whose runner said so; the supervisor whose `stop` stopped it; or nobody, where the console noted an account it has not heard from.
   It is told where the state changes, and where a usage limit comes or its moment moves while the account stands as `failed` all along, `was` then being `failed` too: an account that had failed for another reason, or was refused at the reset by a longer window, is said with the moment that holds now.
+  So is work cut once too often (`cut_again`) while the account stood as `failed` for something else.
 - **`agent.sign_in_ending`**, an event of the workspace's feed ([ADR-0261](../adr/runner.md)): an agent account's sign-in to its product ends within three days, as its runner said with its heartbeat.
   Its actor is the account; its data: `login`, `handle`, `until` (when the sign-in ends) and `detail` (by whose word: `product`, the product's own, or `secret`, the day of the secret it signs in with).
   Recorded once for an end, one less than a day from it being the same, and once a day at the most for an account.

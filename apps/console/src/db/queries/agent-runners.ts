@@ -459,14 +459,17 @@ export async function recordHeartbeat(
     // A usage limit is told as it comes and as its moment moves, where the state itself stays
     // (ADR-0150): an account that stood as failed for another reason, or was refused again at
     // the reset with a later moment, the week's after the short window's say, would otherwise
-    // leave whoever tells people with the moment of before.
-    const limitMoved =
+    // leave whoever tells people with the moment of before. So is work that was cut once too
+    // often (ADR-0321) by an account that stood so: whoever was told that its runner brings it
+    // back by itself is told that it no longer does.
+    const toldAnew =
       !changed &&
       state === "failed" &&
-      reason === "usage_limit" &&
-      (before.reason !== "usage_limit" ||
-        (until?.getTime() ?? null) !== (before.stateUntil?.getTime() ?? null));
-    const tell = changed || limitMoved;
+      ((reason === "cut_again" && before.reason !== "cut_again") ||
+        (reason === "usage_limit" &&
+          (before.reason !== "usage_limit" ||
+            (until?.getTime() ?? null) !== (before.stateUntil?.getTime() ?? null))));
+    const tell = changed || toldAnew;
     // When the reason was said, under a state that stays: the runner's own word for it, held
     // between the moment the state began and now, since its clock is another machine's. While a
     // supervisor's stop stands the reason is the console's: dated now where it is another than
