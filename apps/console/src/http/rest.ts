@@ -283,7 +283,6 @@ import {
   listTasks,
   listTasksByIds,
   listTasksOf,
-  listTasksUncounted,
   restoreTask,
   TaskError,
   type TaskRecord,
@@ -496,6 +495,8 @@ const page = {
   limit: z.coerce.number().int().min(1).max(LIST_LIMIT).default(LIST_LIMIT),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 };
+/** `true` for the number of the project's last event that what is listed is no older than (ADR-0317). */
+const through = z.enum(["true", "false"]).optional();
 const tasksQuery = z.object({
   state: z.enum(TASK_STATES).optional(),
   open: z.enum(["true", "false"]).optional(),
@@ -508,14 +509,15 @@ const tasksQuery = z.object({
   q: z.string().trim().min(1).max(MAX_SEARCH_LENGTH).optional(),
   /** `true` for the tasks without their bodies, for what lists them and shows none. */
   brief: z.enum(["true", "false"]).optional(),
-  /** The tasks numbered before this one, and `through=true` for the number of the last event they are no older than: how the board is read whole. */
+  /** The tasks numbered before this one: the pages after the first, for whoever reads the board whole. */
   before: z.coerce.number().int().min(1).optional(),
-  through: z.enum(["true", "false"]).optional(),
+  through,
   ...page,
 });
 const decisionsQuery = z.object({
   open: z.enum(["true", "false"]).optional(),
   task: z.string().regex(UUID).optional(),
+  through,
   ...page,
 });
 const projectsQuery = z.object({
@@ -536,6 +538,7 @@ const goalsQuery = z.object({
   open: z.enum(["true", "false"]).optional(),
   category: z.string().max(MAX_CATEGORY_KEY_LENGTH).regex(CATEGORY_KEY).optional(),
   q: z.string().trim().min(1).max(MAX_SEARCH_LENGTH).optional(),
+  through,
   ...page,
 });
 const decisionQuery = z.object({
@@ -3111,6 +3114,25 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   // The board of the project.
 
+  /**
+   * The number of the project's last event that a listing is no older than, where it was asked
+   * for (ADR-0317), and nothing where it was not. Taken before the listing is read: what
+   * happens meanwhile is read once more, and nothing is passed over.
+   */
+  const currentTo = async (
+    c: Context<AppEnv>,
+    scope: Scope,
+    asked: { readonly through?: "true" | "false" | undefined },
+  ): Promise<{ readonly through?: number } | Response> => {
+    if (asked.through !== "true") {
+      return {};
+    }
+    const end = await settledEnd(database, "console");
+    return end === undefined
+      ? feedUnsettled(c)
+      : { through: await latestEventOf(database, scope, end) };
+  };
+
   app.get(`${PROJECT}/tasks`, async (c) => {
     const query = tasksQuery.safeParse(c.req.query());
     if (!query.success) {
@@ -3120,36 +3142,25 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (found instanceof Response) {
       return found;
     }
-    // The number is taken before the tasks are read (ADR-0317): what happens meanwhile is read
-    // once more, and nothing is passed over.
-    let through: number | undefined;
-    if (query.data.through === "true") {
-      const end = await settledEnd(database, "console");
-      if (end === undefined) {
-        return feedUnsettled(c);
-      }
-      through = await latestEventOf(database, found.scope, end);
+    const current = await currentTo(c, found.scope, query.data);
+    if (current instanceof Response) {
+      return current;
     }
-    const whole = through !== undefined || query.data.before !== undefined;
-    const { items, ...rest } = await (whole ? listTasksUncounted : listTasks)(
-      database,
-      found.scope,
-      {
-        state: query.data.state,
-        open: query.data.open === undefined ? undefined : query.data.open === "true",
-        category: query.data.category,
-        goalId: query.data.goal,
-        workerId: query.data.worker,
-        unassigned: query.data.unassigned === "true",
-        dueBy: query.data.dueBy,
-        query: query.data.q,
-        archived: query.data.archived === "true",
-        before: query.data.before,
-        limit: query.data.limit,
-        offset: query.data.offset,
-      },
-    );
-    const said = { ...rest, ...(through === undefined ? {} : { through }) };
+    const { items, more, total } = await listTasks(database, found.scope, {
+      state: query.data.state,
+      open: query.data.open === undefined ? undefined : query.data.open === "true",
+      category: query.data.category,
+      goalId: query.data.goal,
+      workerId: query.data.worker,
+      unassigned: query.data.unassigned === "true",
+      dueBy: query.data.dueBy,
+      query: query.data.q,
+      archived: query.data.archived === "true",
+      before: query.data.before,
+      limit: query.data.limit,
+      offset: query.data.offset,
+    });
+    const said = { more, total, ...current };
     // The brief form: without the bodies, which a listing does not show and which weigh more
     // than everything else of a page together.
     if (query.data.brief === "true") {
@@ -3472,6 +3483,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (found instanceof Response) {
       return found;
     }
+    const current = await currentTo(c, found.scope, query.data);
+    if (current instanceof Response) {
+      return current;
+    }
     const page = await listDecisions(database, found.scope, {
       open: query.data.open === undefined ? undefined : query.data.open === "true",
       taskId: query.data.task,
@@ -3482,6 +3497,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       items: page.items.map(restDecision),
       more: page.more,
       total: page.total,
+      ...current,
     };
     return c.json(body);
   });
@@ -3962,6 +3978,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (found instanceof Response) {
       return found;
     }
+    const current = await currentTo(c, found.scope, query.data);
+    if (current instanceof Response) {
+      return current;
+    }
     const page = await listGoals(database, found.scope, {
       state: query.data.state,
       open: query.data.open === undefined ? undefined : query.data.open === "true",
@@ -3970,7 +3990,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       limit: query.data.limit,
       offset: query.data.offset,
     });
-    const body: RestGoals = { items: page.items.map(restGoal), more: page.more, total: page.total };
+    const body: RestGoals = {
+      items: page.items.map(restGoal),
+      more: page.more,
+      total: page.total,
+      ...current,
+    };
     return c.json(body);
   });
 
@@ -5206,77 +5231,5 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       ...(page.total === undefined ? {} : { total: page.total }),
     };
     return c.json(body);
-  });
-
-  // The feed as it happens: one event per message, numbered, so that a browser that reconnects
-  // says where it was (`Last-Event-ID`) and misses nothing. Heartbeats are comments.
-  app.get(`${PROJECT}/events/stream`, async (c) => {
-    const query = eventsQuery.safeParse({ after: c.req.query("after") ?? "0" });
-    if (!query.success) {
-      return invalid(c, firstProblem(query));
-    }
-    const found = await reading(c);
-    if (found instanceof Response) {
-      return found;
-    }
-    const lastSeen = Number(c.req.header("last-event-id"));
-    const after =
-      Number.isInteger(lastSeen) && lastSeen >= 0
-        ? Math.max(lastSeen, query.data.after)
-        : query.data.after;
-    // A stream is bounded per person and per process: a browser with a tab too many, or a
-    // script that opens streams and never closes them, is told to close one or try again later.
-    const refused = tooManyStreams(c, feed, quotas, found.person.id);
-    if (refused !== undefined) {
-      return refused;
-    }
-    await workspace();
-    const subscription = feed.subscribe(after, found.scope, found.person.id);
-    // Read while the handler runs: asked of the request after it, the path names no project.
-    const key = c.req.param("key");
-    /**
-     * Whether the subscriber may still read the project: asked again before every delivery
-     * and every heartbeat, since a stream outlives the request that opened it, and a person
-     * taken off the project, deactivated, or whose token went would otherwise keep reading it
-     * for as long as they kept the connection. Nothing is answered on refusal: the stream ends,
-     * and whoever still may read reconnects, as a browser does on its own.
-     */
-    const stillReads = async (): Promise<boolean> => {
-      try {
-        const again = await reading(c, key);
-        return !(again instanceof Response) && again.project.id === found.project.id;
-      } catch {
-        return false;
-      }
-    };
-    // A proxy that buffers would hold the events back; this header asks it not to.
-    c.header("x-accel-buffering", "no");
-    return streamSSE(
-      c,
-      async (stream) => {
-        stream.onAbort(() => subscription.end());
-        for await (const message of subscription) {
-          if (!(await stillReads())) {
-            subscription.end();
-            break;
-          }
-          if (message.kind === "heartbeat") {
-            await stream.write(": ping\n\n");
-            continue;
-          }
-          for (const event of message.items) {
-            await stream.writeSSE({
-              id: String(event.id),
-              event: event.kind,
-              data: JSON.stringify(restEvent(event)),
-            });
-          }
-        }
-      },
-      async (error) => {
-        subscription.end();
-        logger.warn({ err: error, requestId: c.get("requestId") }, "the feed stream failed");
-      },
-    );
   });
 }

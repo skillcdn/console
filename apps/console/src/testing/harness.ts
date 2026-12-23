@@ -58,7 +58,7 @@ export interface Harness {
   readonly origin: string;
   /** Access-log lines and everything else the server logged, as parsed JSON. */
   readonly logs: Record<string, unknown>[];
-  /** The subscribers of the feed, for a test to close or count. */
+  /** Whoever listens for what changes, for a test to close or count. */
   readonly feed: LiveFeed;
   /** The database the console runs on, for the little a test can make nowhere else. */
   readonly database: TestDatabase["database"];

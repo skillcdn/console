@@ -198,7 +198,6 @@ describe("who may ask", () => {
       `${IN}/runs`,
       `${IN}/events`,
       `${IN}/skills`,
-      `${IN}/events/stream`,
       REST_ROUTES.changes,
     ]) {
       const response = await h.request(path);

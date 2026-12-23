@@ -7,8 +7,6 @@ import {
   type DocumentFilter,
   type FileUpload,
   LIST_LIMIT,
-  type ProjectClient,
-  projectPath,
   type RestAgent,
   type RestAgentInput,
   type RestAgentProposals,
@@ -90,31 +88,23 @@ import {
 } from "./api.js";
 import { followChanges } from "./changes-stream.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
-import { followFeed, whileFeedSettles } from "./feed-stream.js";
+import { whileFeedSettles } from "./feed-settles.js";
 import { createKeeper, type Keeper, type Kept, type KeptOptions } from "./kept.js";
+import { BOARDS_OWN, keepProject, type ProjectKept } from "./project-data.js";
 
 // What the console shows, and how it stays current. Everything a page shows of the console is
 // kept by one keeper under one rule (`kept.ts`, ADR-0304): read again after every write this
-// window made, whichever page or action sent it, when the window comes back into view, and with a
-// beat while it is in view, one read at a time, a failed one tried again. So are who is signed in
-// with what waits for them, the workspace's lists (the projects, the people, the teams, the
-// categories, the plugins, the agent accounts, the person's tokens) and a page's own lists. The
-// project the page is on is loaded whole in what it has in hand, its tasks, the decisions that
-// wait and its goals, with its feed as it stands, the newest page, and from then on the project's
-// stream says when something changed: on every event those lists are read again, which is the
-// boring way to be right. What grows with every day the project lives, its runs, its record of
-// decisions, what happened to a task, is read by the page that shows it, a page at a time.
+// window made, whichever page or action sent it, when the one stream the window holds names it
+// (ADR-0316), when the window comes back into view, and with a beat while it is in view, one read
+// at a time, a failed one tried again. So are who is signed in with what waits for them, the
+// workspace's lists (the projects, the people, the teams, the categories, the plugins, the agent
+// accounts, the person's tokens), the project the page is on (`project-data.ts`) and a page's own
+// lists.
 
-/** How many events the feed keeps on the page. */
-const FEED_KEEP = 200;
 /** How many pages of a task's own events are read for its thread, which is read from the beginning. */
 const FEED_MAX_PAGES = 20;
-/**
- * How long after something happened on a task or a decision the mark on the bell is
- * asked for again: the console makes a member's notifications a few seconds after the event,
- * as its worker reads the feed (ADR-0157).
- */
-const TOLD_DELAY_MS = 7000;
+/** How many pages of the decisions about one task are read by its page. */
+const DECISIONS_MAX_PAGES = 20;
 
 /** The lists of the workspace the console keeps (ADR-0304), by what a page says it shows. */
 export type KeptList =
@@ -420,7 +410,7 @@ export interface ConsoleData {
    * see, which the console answers as none (`saysGone`), from one that could not be read.
    */
   readonly projectFailure?: unknown;
-  /** Whether the project's stream of events is connected. */
+  /** Whether the window hears of what changes as it changes: the stream it holds is there. */
   readonly live: boolean;
   readonly tasks: readonly RestTask[];
   /** The decisions of the project that wait for their answer: the answered are read a page at a time, `decisionRecord`. */
@@ -440,101 +430,9 @@ export interface ConsoleData {
   reload(): void;
 }
 
-/**
- * The feed of a project as it stands: its newest page, oldest first, from which the stream
- * goes on. Read in one request, where reading it from the beginning was a round trip per
- * hundred events, each waited for before the board was shown.
- */
-async function readFeed(
-  client: ConsoleClient,
-  key: string,
-  signal: AbortSignal,
-): Promise<RestEvent[]> {
-  // Asked again where the console cannot say yet where the feed stands: never begun from nothing.
-  const result = await whileFeedSettles(
-    () => client.project(key).events(0, { latest: true }, signal),
-    { signal },
-  );
-  return result.items.slice(-FEED_KEEP);
-}
-
-/** How many pages of the current tasks are read before the board is shown as it stands. */
-const TASKS_MAX_PAGES = 20;
-
-/**
- * The current tasks of a project, whole: page after page while the server says there is more,
- * so that a board past one page loses nothing without a word; the tasks put away are not among
- * them (ADR-0029).
- */
-async function readTasks(
-  scope: ProjectClient,
-  signal: AbortSignal | undefined,
-): Promise<{ readonly items: RestTask[] }> {
-  const items: RestTask[] = [];
-  for (let page = 0; page < TASKS_MAX_PAGES; page += 1) {
-    const result = await scope.tasks(
-      { archived: false, limit: LIST_LIMIT, offset: page * LIST_LIMIT },
-      signal,
-    );
-    items.push(...result.items);
-    if (!result.more) {
-      break;
-    }
-  }
-  return { items };
-}
-
-/** How many pages of the roadmap are read before it is shown as it stands. */
-const GOALS_MAX_PAGES = 20;
-
-/**
- * The goals of a project, whole: page after page while the server says there is more, since
- * the roadmap, the calendar and the filters draw them all.
- */
-async function readGoals(
-  scope: ProjectClient,
-  signal: AbortSignal | undefined,
-): Promise<{ readonly items: RestGoal[] }> {
-  const items: RestGoal[] = [];
-  for (let page = 0; page < GOALS_MAX_PAGES; page += 1) {
-    const result = await scope.goals({ limit: LIST_LIMIT, offset: page * LIST_LIMIT }, signal);
-    items.push(...result.items);
-    if (!result.more) {
-      break;
-    }
-  }
-  return { items };
-}
-
 /** The words of a search as the API takes them: none for a blank. */
 const searchWordsOf = (query: string): { readonly q?: string } =>
   query.trim() === "" ? {} : { q: query.trim() };
-
-/** How many pages of the decisions that wait are read before the page is shown as it stands. */
-const DECISIONS_MAX_PAGES = 20;
-
-/**
- * The decisions of a project that wait for their answer, whole: page after page while the server
- * says there is more. The answered, the record, grow with every decision ever made: the page of
- * the record reads them a page at a time, and a task's page those about it.
- */
-async function readDecisions(
-  scope: ProjectClient,
-  signal: AbortSignal | undefined,
-): Promise<{ readonly items: RestDecision[] }> {
-  const items: RestDecision[] = [];
-  for (let page = 0; page < DECISIONS_MAX_PAGES; page += 1) {
-    const result = await scope.decisions(
-      { open: true, limit: LIST_LIMIT, offset: page * LIST_LIMIT },
-      signal,
-    );
-    items.push(...result.items);
-    if (!result.more) {
-      break;
-    }
-  }
-  return { items };
-}
 
 const wordsOf = (failure: unknown, fallback: string): string =>
   failure instanceof ApiError ? failure.message : fallback;
@@ -554,34 +452,6 @@ export function withCategory(
   );
 }
 
-/** What a project's page has in hand, read in one breath: the project, its lists and the plugins bound to it. */
-async function readProject(scope: ProjectClient, signal: AbortSignal) {
-  // The runs are read by the page of their task, with its discussion: the project's are
-  // never read at once, since every run ever made is among them, with its reports.
-  const [project, tasks, decisions, goals, members, plugins] = await Promise.all([
-    scope.get(signal),
-    readTasks(scope, signal),
-    readDecisions(scope, signal),
-    readGoals(scope, signal),
-    scope.members(signal),
-    // The plugins bound to the project come with its rules; the page stands without them where
-    // the rules could not be read.
-    scope
-      .rules(signal)
-      .then((rules) => rules.plugins)
-      .catch((): readonly RestRulesPlugin[] => []),
-  ]);
-  return {
-    project,
-    tasks: tasks.items,
-    decisions: decisions.items,
-    goals: goals.items,
-    members: members.items,
-    plugins,
-  };
-}
-
-const BOARDS_OWN = /^\/api\/v1\/projects\/[^/]+\/(?:tasks|decisions|runs|goals|docs|files)(?:\/|$)/;
 const PERSONS_OWN = /^\/api\/v1\/(?:me|notifications)(?:\/|$)/;
 const SAID_TO_AN_AGENT = /^\/api\/v1\/agents\/[^/]+\/signals$/;
 const PLUGINS_DOING = /^\/api\/v1\/plugins\/[^/]+\/(?:commands|invoke|files)(?:\/|$)/;
@@ -640,8 +510,6 @@ export interface WorkspaceKept {
   readonly lists: Readonly<Record<KeptList, Kept>>;
   /** Reads the lists again, now: all but the person's tokens, which are asked for by themselves. */
   again(): Promise<void>;
-  /** Told that the lists changed, by a project's stream. */
-  changed(): void;
   /** Lets everything be: nobody is signed in, or the console is left. */
   rest(): void;
 }
@@ -792,11 +660,6 @@ export function keepWorkspace(
     again: async () => {
       await Promise.all(withMe.map((one) => one.again()));
     },
-    changed: () => {
-      for (const one of withMe) {
-        one.changed();
-      }
-    },
     rest,
   };
 }
@@ -835,9 +698,6 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   /** The answer that nobody is signed in any more, while the pages of the session that ended stay. */
   const [ended, setEnded] = useState<RestMe | undefined>(undefined);
   const endedAs = useRef<RestMe | undefined>(undefined);
-  /** Ends the stream of the project the page is on, where it follows one. */
-  const endStream = useRef<(() => void) | undefined>(undefined);
-  const lastEvent = useRef(0);
   const signedIn = me?.person !== null && me !== undefined;
 
   const reload = useCallback(() => setGeneration((current) => current + 1), []);
@@ -867,10 +727,9 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         ended: (answer) => {
           // The pages stay as they are, a form with what was typed into it among them: the
           // sign-in page in their place would take it with them. Nothing is read behind
-          // them, by the keeper or by the project's stream, and a page says where to go.
+          // them, and a page says where to go.
           endedAs.current = answer;
           setEnded(answer);
-          endStream.current?.();
         },
         another: (answer) => {
           // Nothing of the person before stays on the page: the pages go, as they do while
@@ -916,12 +775,10 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     [keeper, client, reload],
   );
 
-  /** The lists of the project the page is on, as they are kept; none where it is on no project. */
-  const projectKept = useRef<Kept | undefined>(undefined);
-  /** Reads the project's lists again, now. */
-  const refreshProject = useCallback(async () => {
-    await projectKept.current?.again();
-  }, []);
+  /** The project the page is on, as it is kept; none where it is on no project. */
+  const onProject = useRef<ProjectKept | undefined>(undefined);
+  /** Whether the window hears of everything it is told by name, for a project opened from now on. */
+  const hearing = useRef(false);
 
   // Who is signed in, then the workspace: the projects, the people, the person's tokens.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the trigger
@@ -988,150 +845,100 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     return followChanges({
       url: (away) => client.changesUrl(away),
       onNames: (names, all) => keeper.told(names, all),
-      onLive: (hears, untold) => keeper.live(hears, untold),
+      onLive: (hears, untold) => {
+        keeper.live(hears, untold);
+        hearing.current = hears && !untold.includes("people");
+        onProject.current?.live(hearing.current);
+        setLive(hears);
+      },
     });
   }, [client, keeper, listener]);
 
-  // The project the page is on: its lists, its feed as it stands, the newest page, and its stream from
-  // where the feed ends. Another project, or none, starts over.
+  // The project the page is on, kept for as long as the page is on it. Another project, or none,
+  // starts over.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the trigger
   useEffect(() => {
-    setProject(undefined);
-    setProjectLoaded(false);
+    const nothing = (): void => {
+      setProject(undefined);
+      setProjectLoaded(false);
+      setTasks([]);
+      setDecisions([]);
+      setGoals([]);
+      setEvents([]);
+      setMembers([]);
+      setSkills(undefined);
+      setProjectPlugins([]);
+    };
+    const say = (failure: unknown): void => {
+      setProjectFailure(failure);
+      setProjectError(wordsOf(failure, "The project could not be loaded."));
+    };
+    nothing();
     setProjectError(undefined);
     setProjectFailure(undefined);
-    setTasks([]);
-    setDecisions([]);
-    setGoals([]);
-    setEvents([]);
-    setMembers([]);
-    setSkills(undefined);
-    setProjectPlugins([]);
-    setLive(false);
     if (projectKey === undefined || !signedIn) {
       return;
     }
     const controller = new AbortController();
     const { signal } = controller;
-    let unfollow: (() => void) | undefined;
-    let toldTimer: ReturnType<typeof setTimeout> | undefined;
-    // A session that ended leaves the page as it is and follows nothing more.
-    let unfollowed = false;
-    const endThis = (): void => {
-      unfollowed = true;
-      clearTimeout(toldTimer);
-      unfollow?.();
-      unfollow = undefined;
-      setLive(false);
-    };
-    endStream.current = endThis;
-    const scope = client.project(projectKey);
-    const under = projectPath(projectKey);
-    // Kept as everything is, but by its stream where the beat keeps the rest: read again on
-    // every event and after every write of this window under the project, never by the clock.
-    const lists = keeper.keep({
-      read: (reading: AbortSignal) => readProject(scope, reading),
-      take: (read) => {
-        setProject(read.project);
-        setTasks(read.tasks);
-        setDecisions(read.decisions);
-        setGoals(read.goals);
-        setMembers(read.members);
-        setProjectPlugins(read.plugins);
-      },
-      again: "asked",
-      after: (write) => write.path === under || write.path.startsWith(`${under}/`),
-    });
-    projectKept.current = lists;
-    const run = async () => {
+    /** The skills are someone else's to serve: asked for on their own, so that the board stands without them. */
+    const readSkills = async (): Promise<void> => {
+      let answer: RestSkills;
       try {
-        const [, feed] = await Promise.all([lists.again(), readFeed(client, projectKey, signal)]);
-        if (signal.aborted) {
-          return;
-        }
-        setEvents(feed);
-        lastEvent.current = feed.at(-1)?.id ?? 0;
-        setProjectLoaded(true);
-      } catch (failure) {
-        // The page says so and offers to load it again, feed and stream with it: nothing is
-        // tried behind it meanwhile.
-        lists.rest();
-        if (!signal.aborted) {
-          setProjectFailure(failure);
-          setProjectError(wordsOf(failure, "The project could not be loaded."));
-        }
-        return;
+        answer = await client.project(projectKey).skills(signal);
+      } catch {
+        // No answer at all is said on the page as the deployment being out of reach, rather
+        // than waited for.
+        answer = {
+          address: null,
+          source: "",
+          page: null,
+          status: "unavailable",
+          refusal: null,
+          items: [],
+          mount: null,
+        };
       }
-      // The skills are someone else's to serve: asked for on their own, so that the board
-      // stands without them.
-      scope
-        .skills(signal)
-        .then((answer) => {
-          if (!signal.aborted) {
-            setSkills(answer);
-          }
-        })
-        .catch(() => {
-          // No answer at all is said on the page as the deployment being out of reach,
-          // rather than waited for.
-          if (!signal.aborted) {
-            setSkills({
-              address: null,
-              source: "",
-              page: null,
-              status: "unavailable",
-              refusal: null,
-              items: [],
-              mount: null,
-            });
-          }
-        });
-      // The stream begins after the feed read, and is opened again from the last event that
-      // arrived when the browser gives it up, while the console restarts say (`feed-stream.ts`).
-      if (signal.aborted || unfollowed) {
-        return;
+      if (!signal.aborted) {
+        setSkills(answer);
       }
-      unfollow = followFeed({
-        url: (after) => scope.eventStreamUrl(after),
-        after: lastEvent.current,
-        onLive: setLive,
-        onEvent: (event) => {
-          lastEvent.current = event.id;
-          setEvents((current) => [...current, event].slice(-FEED_KEEP));
-          // Events that arrive together are read after once: the keeper gathers them.
-          lists.changed();
-          if (event.kind.startsWith("project.")) {
-            kept.changed();
-          }
-          // A decision raised or answered here may be one of the person's own: the count
-          // beside My decisions follows it.
-          if (event.kind.startsWith("decision.")) {
-            kept.me.changed();
-          }
-          // What happened may be told to the person: the mark on the bell follows,
-          // once the console has had the time to make the notification.
-          if (event.kind.startsWith("task.") || event.kind.startsWith("decision.")) {
-            clearTimeout(toldTimer);
-            toldTimer = setTimeout(() => kept.me.changed(), TOLD_DELAY_MS);
-          }
-        },
-      });
     };
-    void run();
+    let stood = false;
+    const held = keepProject(keeper, client, projectKey, {
+      project: setProject,
+      members: setMembers,
+      plugins: setProjectPlugins,
+      tasks: setTasks,
+      events: setEvents,
+      decisions: setDecisions,
+      goals: setGoals,
+      loaded: () => {
+        // At once or at a later try of the keeper's: what was said of a read that failed is
+        // said no more.
+        stood = true;
+        setProjectLoaded(true);
+        setProjectError(undefined);
+        setProjectFailure(undefined);
+        void readSkills();
+      },
+      gone: (failure) => {
+        nothing();
+        say(failure);
+      },
+    });
+    held.live(hearing.current);
+    onProject.current = held;
+    held.again().catch((failure: unknown) => {
+      if (!signal.aborted && !stood) {
+        say(failure);
+      }
+    });
     return () => {
       controller.abort();
-      clearTimeout(toldTimer);
-      unfollow?.();
-      if (endStream.current === endThis) {
-        endStream.current = undefined;
-      }
-      lists.stop();
-      if (projectKept.current === lists) {
-        projectKept.current = undefined;
-      }
-      setLive(false);
+      held.stop();
+      onProject.current = undefined;
     };
-  }, [client, projectKey, signedIn, generation, keeper, kept]);
+  }, [client, projectKey, signedIn, generation, keeper]);
 
   const actions = useMemo<ConsoleActions>(() => {
     /** The project the page is on, for an action that needs one. */
@@ -1154,6 +961,13 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       }
     };
     const refreshWorkspace = kept.again;
+    /**
+     * A piece of the project read again after a write whose answer does not say what the page
+     * shows of it. Where that fails the write stands all the same, and the keeper tries again.
+     */
+    const readAgain = async (piece: "about" | "board"): Promise<void> => {
+      await onProject.current?.[piece].again().catch(() => undefined);
+    };
     return {
       keep: (options) => keeper.keep(options),
       shows: (list) => kept.lists[list].shown(),
@@ -1168,43 +982,43 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       },
       async updateProject(patch) {
         const changed = await scope().update(patch);
-        setProject(changed);
+        onProject.current?.wrote.project(changed);
         await refreshWorkspace();
         return changed;
       },
       async archiveProject() {
         const changed = await scope().archive();
-        setProject(changed);
+        onProject.current?.wrote.project(changed);
         await refreshWorkspace();
         return changed;
       },
       async restoreProject() {
         const changed = await scope().restore();
-        setProject(changed);
+        onProject.current?.wrote.project(changed);
         await refreshWorkspace();
         return changed;
       },
       archivedProjects: async (signal) => (await client.archivedProjects(signal)).items,
       async setProjectIcon(input) {
         const changed = await scope().setIcon(input);
-        setProject(changed);
+        onProject.current?.wrote.project(changed);
         await refreshWorkspace();
         return changed;
       },
       async removeProjectIcon() {
         const changed = await scope().removeIcon();
-        setProject(changed);
+        onProject.current?.wrote.project(changed);
         await refreshWorkspace();
         return changed;
       },
       async setPackToken(token) {
         const changed = await scope().setPackToken({ token });
-        setProject(changed);
+        onProject.current?.wrote.project(changed);
         return changed;
       },
       async removePackToken() {
         const changed = await scope().removePackToken();
-        setProject(changed);
+        onProject.current?.wrote.project(changed);
         return changed;
       },
       connectPackToken: () => scope().connectPackToken(),
@@ -1212,40 +1026,38 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       async claimPackTokenConnection(signal) {
         const state = await scope().claimPackTokenConnection(signal);
         if (state.status === "connected") {
-          setProject(state.project);
+          onProject.current?.wrote.project(state.project);
         }
         return state;
       },
       cancelPackTokenConnection: () => scope().cancelPackTokenConnection(),
       async addMember(input) {
         const member = await scope().addMember(input);
-        await refreshProject();
+        await readAgain("about");
         return member;
       },
       async updateMember(personId, patch) {
         const member = await scope().updateMember(personId, patch);
-        await refreshProject();
+        await readAgain("about");
         return member;
       },
       async removeMember(personId) {
         await scope().removeMember(personId);
-        await refreshProject();
+        await readAgain("about");
       },
       async createTask(input) {
         const task = await scope().createTask(input);
-        await refreshProject();
+        onProject.current?.wrote.task(task);
         return task;
       },
       async updateTask(id, patch) {
         const task = await scope().updateTask(id, patch);
-        setTasks((current) => current.map((candidate) => (candidate.id === id ? task : candidate)));
+        onProject.current?.wrote.task(task);
         return task;
       },
       async giveVerdict(id, input) {
         const given = await scope().giveVerdict(id, input);
-        setTasks((current) =>
-          current.map((candidate) => (candidate.id === id ? given.task : candidate)),
-        );
+        onProject.current?.wrote.task(given.task);
         return given;
       },
       fetchTask: (ref, signal) => scope().task(ref, signal),
@@ -1258,17 +1070,17 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       updateNotificationSettings: (input) => client.updateNotificationSettings(input),
       async archiveTask(id) {
         const task = await scope().archiveTask(id);
-        setTasks((current) => current.filter((candidate) => candidate.id !== id));
+        onProject.current?.wrote.task(task);
         return task;
       },
       async restoreTask(id) {
         const task = await scope().restoreTask(id);
-        setTasks((current) => [task, ...current.filter((candidate) => candidate.id !== id)]);
+        onProject.current?.wrote.task(task);
         return task;
       },
       async archiveGoalTasks(goalId) {
         const { archived } = await scope().archiveTasksOfGoal(goalId);
-        await refreshProject();
+        await readAgain("board");
         return archived;
       },
       archivedTasks: (page, signal) => scope().tasks({ archived: true, ...page }, signal),
@@ -1280,28 +1092,24 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       // answered or handed on as it follows every write: no action names it.
       async raiseDecision(input, files) {
         const decision = await scope().raiseDecision(input, files);
-        await refreshProject();
+        onProject.current?.wrote.decision(decision);
         return decision;
       },
       answerDecisionIn: (projectKey, id, input) =>
         client.project(projectKey).answerDecision(id, input),
       async answerDecision(id, input) {
         const decision = await scope().answerDecision(id, input);
-        await refreshProject();
+        onProject.current?.wrote.decision(decision);
         return decision;
       },
       async updateDecision(id, patch) {
         const decision = await scope().updateDecision(id, patch);
-        setDecisions((current) =>
-          current.map((candidate) => (candidate.id === id ? decision : candidate)),
-        );
+        onProject.current?.wrote.decision(decision);
         return decision;
       },
       async addressDecision(id, deciderIds) {
         const decision = await scope().addressDecision(id, deciderIds);
-        setDecisions((current) =>
-          current.map((candidate) => (candidate.id === id ? decision : candidate)),
-        );
+        onProject.current?.wrote.decision(decision);
         return decision;
       },
       addressDecisionIn: (projectKey, id, deciderIds) =>
@@ -1310,12 +1118,12 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         (await client.project(projectKey).members(signal)).items.map((member) => member.person),
       async createGoal(input) {
         const goal = await scope().createGoal(input);
-        await refreshProject();
+        onProject.current?.wrote.goal(goal);
         return goal;
       },
       async updateGoal(id, patch) {
         const goal = await scope().updateGoal(id, patch);
-        setGoals((current) => current.map((candidate) => (candidate.id === id ? goal : candidate)));
+        onProject.current?.wrote.goal(goal);
         return goal;
       },
       work: (signal) => client.work(signal),
@@ -1430,7 +1238,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       refreshPlugins: () => kept.lists.plugins.again(),
       async abandonRun(id) {
         const run = await scope().endRun(id, { status: "abandoned" });
-        await refreshProject();
+        await readAgain("board");
         return run;
       },
       async taskHistory(taskId, before, signal) {
@@ -1536,7 +1344,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         reload();
       },
     };
-  }, [client, projectKey, keeper, kept, refreshProject, reload]);
+  }, [client, projectKey, keeper, kept, reload]);
 
   return {
     me,

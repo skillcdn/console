@@ -9,7 +9,6 @@ import {
   projectsSeenBy,
 } from "../db/queries/changes.js";
 import { settledEnd } from "../db/queries/event-order.js";
-import { type EventRecord, type EventScope, listEventsAfter } from "../db/queries/events.js";
 import type { PersonRecord } from "../db/queries/people.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
@@ -17,17 +16,12 @@ import type { Clock } from "../ports/clock.js";
 import type { Credential } from "./auth.js";
 import { nudgeOf, type Word, wordsOf } from "./changes.js";
 
-// The feed as it happens: every subscriber holds a cursor, the number of the last event it was
-// sent, and is woken to ask for what is after it whenever any process changes the board
-// (`recordEvent`'s nudge, delivered through the listener), on a timer in case a nudge was
-// missed, and for a heartbeat that keeps the connection known to be alive. What it is given ends
-// at the feed's settled end (ADR-0125, `listEventsAfter`): an event committed while one numbered
-// before it is still under way is sent once that one has ended, so that the cursor never passes
-// an event that is still to come.
-
-export type FeedMessage =
-  | { readonly kind: "events"; readonly items: readonly EventRecord[] }
-  | { readonly kind: "heartbeat" };
+// What changed, as it changes, to whoever listens in this process: the windows, each told the
+// names of what its person may see (ADR-0316), and whoever waits for a decision's answer. Any
+// process that changes the board nudges them all (`recordEvent`, delivered through the listener),
+// and one look at the feed is taken for everybody, a moment later, and with every beat in case a
+// nudge was missed. It ends at the feed's settled end (ADR-0125): an event committed while one
+// numbered before it is still under way is told once that one has ended.
 
 export interface LiveFeedOptions {
   readonly database: Database;
@@ -48,129 +42,14 @@ export interface LiveFeedOptions {
   readonly gatherMs: number;
   /** How long after a look the next is taken at the soonest, however many nudges come. */
   readonly restMs: number;
-  /** How many events one wake-up sends at most before the next; the rest follow at once. */
-  readonly pageLimit: number;
-  /** How long a subscriber waits in silence before a heartbeat. */
+  /** How long a stream goes in silence before it says that it is there. */
   readonly heartbeatMs: number;
-  /** How long a subscriber goes without asking, nudge or no nudge. */
+  /** How long whoever waits for something new of an agent account goes without looking, nudge or no nudge. */
   readonly pollMs: number;
 }
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-/** One subscriber: a cursor, the scope of the feed it reads, whose stream it is, and the way to wake it. */
-export class Subscription implements AsyncIterable<FeedMessage> {
-  #cursor: number;
-  #wake: (() => void) | undefined;
-  #pending = false;
-  #ended = false;
-  readonly #scope: EventScope;
-  readonly #options: LiveFeedOptions;
-  readonly #onEnd: () => void;
-  readonly #owner: string | undefined;
-
-  constructor(
-    after: number,
-    scope: EventScope,
-    options: LiveFeedOptions,
-    onEnd: () => void,
-    owner?: string,
-  ) {
-    this.#cursor = after;
-    this.#scope = scope;
-    this.#options = options;
-    this.#onEnd = onEnd;
-    this.#owner = owner;
-  }
-
-  /** The number of the last event sent. */
-  get cursor(): number {
-    return this.#cursor;
-  }
-
-  /** The person whose stream this is, for one a person opened; nothing for the console's own waiting. */
-  get owner(): string | undefined {
-    return this.#owner;
-  }
-
-  /** Asks the subscriber to look again. A wake-up that arrives while it looks is not lost. */
-  wake(): void {
-    this.#pending = true;
-    this.#wake?.();
-  }
-
-  /** Ends the subscription: the iterator finishes after what it is doing. */
-  end(): void {
-    if (!this.#ended) {
-      this.#ended = true;
-      this.#onEnd();
-      this.#wake?.();
-    }
-  }
-
-  async *[Symbol.asyncIterator](): AsyncGenerator<FeedMessage, void, undefined> {
-    const { database, pageLimit, heartbeatMs, pollMs } = this.#options;
-    let lastAsked = Date.now();
-    let lastSent = Date.now();
-    this.#pending = true;
-    try {
-      while (!this.#ended) {
-        if (this.#pending) {
-          this.#pending = false;
-          lastAsked = Date.now();
-          let more = true;
-          while (more && !this.#ended) {
-            const page = await listEventsAfter(database, this.#scope, this.#cursor, pageLimit);
-            more = page.more;
-            if (page.items.length > 0) {
-              this.#cursor = page.items[page.items.length - 1]?.id ?? this.#cursor;
-              lastSent = Date.now();
-              yield { kind: "events", items: page.items };
-            }
-          }
-          continue;
-        }
-        const now = Date.now();
-        const untilPoll = Math.max(0, lastAsked + pollMs - now);
-        const untilHeartbeat = Math.max(0, lastSent + heartbeatMs - now);
-        const waited = await this.#waitFor(Math.min(untilPoll, untilHeartbeat));
-        if (this.#ended) {
-          break;
-        }
-        if (waited === "timeout") {
-          if (Date.now() >= lastAsked + pollMs) {
-            this.#pending = true;
-          } else {
-            lastSent = Date.now();
-            yield { kind: "heartbeat" };
-          }
-        }
-      }
-    } finally {
-      this.end();
-    }
-  }
-
-  /** Resolves on a wake-up, or after `milliseconds` of none. */
-  #waitFor(milliseconds: number): Promise<"woken" | "timeout"> {
-    if (this.#pending || this.#ended) {
-      return Promise.resolve("woken");
-    }
-    return new Promise((resolve) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      this.#wake = () => {
-        clearTimeout(timer);
-        this.#wake = undefined;
-        resolve("woken");
-      };
-      timer = setTimeout(() => {
-        this.#wake = undefined;
-        resolve("timeout");
-      }, milliseconds);
-    });
-  }
 }
 
 /**
@@ -365,14 +244,13 @@ interface Nudged {
 const wordKey = (word: Word): string => JSON.stringify([word.name, word.to]);
 
 /**
- * The subscribers of this process. `nudge` wakes them all; `close` ends them all, which is how
- * shutdown lets the listener go: a stream that never ends would hold the server open.
+ * Whoever listens in this process. `nudge` has them told what changed; `close` ends them all,
+ * which is how shutdown lets the listener go: a stream that never ends would hold the server open.
  */
 export class LiveFeed {
-  /** Whoever waits for something new of one agent account, woken apart from the board's readers. */
+  /** Whoever waits for something new of one agent account, woken apart from the windows. */
   readonly agents: AgentWakes;
   readonly #options: LiveFeedOptions;
-  readonly #subscriptions = new Set<Subscription>();
   /** How many streams each person holds, for the bound on them; a person with none is not here. */
   readonly #streams = new Map<string, number>();
   /** The windows' streams of names, and whoever waits for an answer, by the decision: what the shared look is taken for. */
@@ -395,11 +273,7 @@ export class LiveFeed {
     this.agents = new AgentWakes(Math.min(options.heartbeatMs, options.pollMs));
   }
 
-  get size(): number {
-    return this.#subscriptions.size;
-  }
-
-  /** How many streams people hold in this process: the subscriptions with an owner, and the agent accounts' streams. */
+  /** How many streams people hold in this process: their windows', an agent account's signals and the watches of its transcript. */
   get streams(): number {
     let total = 0;
     for (const held of this.#streams.values()) {
@@ -414,9 +288,8 @@ export class LiveFeed {
   }
 
   /**
-   * Counts a stream of `owner` that is no subscription of the feed, an agent account's signals
-   * or a watch of its transcript, among the streams they hold, and answers the way to let it go:
-   * called when the stream ends, and once is enough.
+   * Counts a stream of `owner` among those they hold, and answers the way to let it go: called
+   * when the stream ends, and once is enough.
    */
   hold(owner: string): () => void {
     this.#streams.set(owner, (this.#streams.get(owner) ?? 0) + 1);
@@ -447,9 +320,6 @@ export class LiveFeed {
   nudge(payload = ""): void {
     const words = nudgeOf(payload);
     if (words.length === 0) {
-      for (const subscription of this.#subscriptions) {
-        subscription.wake();
-      }
       this.#nudged.board = true;
     } else {
       // No event says it again: kept for a moment, for a window that opens its stream after.
@@ -760,34 +630,7 @@ export class LiveFeed {
     return heard;
   }
 
-  /**
-   * A subscription to one scope of the feed from event number `after` on, counted as a stream
-   * of `owner` when a person opened it; ended at once when the feed is closed.
-   */
-  subscribe(after: number, scope: EventScope, owner?: string): Subscription {
-    const subscription = new Subscription(
-      after,
-      scope,
-      this.#options,
-      () => {
-        if (this.#subscriptions.delete(subscription) && owner !== undefined) {
-          this.#release(owner);
-        }
-      },
-      owner,
-    );
-    if (this.#closed) {
-      subscription.end();
-    } else {
-      this.#subscriptions.add(subscription);
-      if (owner !== undefined) {
-        this.#streams.set(owner, (this.#streams.get(owner) ?? 0) + 1);
-      }
-    }
-    return subscription;
-  }
-
-  /** Ends every subscription and refuses new ones. */
+  /** Ends every stream and every wait, and lets nobody listen from then on. */
   close(): void {
     this.#closed = true;
     this.agents.close();
@@ -800,14 +643,11 @@ export class LiveFeed {
       }
     }
     this.#rest();
-    for (const subscription of [...this.#subscriptions]) {
-      subscription.end();
-    }
   }
 
-  /** For tests: a moment of no subscriber busy, so that a close can be waited for. */
+  /** For tests: a moment of nobody listening, so that a close can be waited for. */
   async idle(): Promise<void> {
-    while (this.#subscriptions.size > 0 || this.#windows.size > 0) {
+    while (this.#windows.size > 0) {
       await sleep(10);
     }
   }

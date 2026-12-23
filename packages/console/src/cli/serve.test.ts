@@ -54,7 +54,7 @@ function fakeConsole() {
         headers: { "content-type": "application/json", "cache-control": "no-store" },
       });
     }
-    if (path.endsWith("/events/stream")) {
+    if (path === "/api/v1/changes") {
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -161,9 +161,7 @@ describe("console serve", () => {
     expect(calls[0]?.headers.get("content-type")).toBe("application/json");
     expect(calls[0]?.init?.method).toBe("POST");
 
-    const stream = await handler(
-      new Request(`${AT}/api/v1/projects/web/events/stream?after=0`, { headers: fromPage }),
-    );
+    const stream = await handler(new Request(`${AT}/api/v1/changes?away=0`, { headers: fromPage }));
     expect(stream.headers.get("content-type")).toBe("text/event-stream");
     expect(stream.headers.get("content-encoding")).toBeNull();
     expect(await stream.text()).toBe("event: hello\n\ndata: 1\n\n");

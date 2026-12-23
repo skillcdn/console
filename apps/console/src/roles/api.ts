@@ -1,12 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import process from "node:process";
-import {
-  type ClientPolicy,
-  EVENTS_PAGE_LIMIT,
-  MAX_FILE_BYTES,
-  MAX_TOKENS_PER_PERSON,
-} from "@skillcdn/console/api";
+import { type ClientPolicy, MAX_FILE_BYTES, MAX_TOKENS_PER_PERSON } from "@skillcdn/console/api";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import type { Hono } from "hono";
 import { createContainerCredentials } from "../adapters/container-credentials.js";
@@ -81,9 +76,9 @@ const ARCHIVE_INTERVAL_MS = 60 * 60_000;
 const RUN_CLOSE_INTERVAL_MS = 15 * 60_000;
 /** How often the organization is read, when this process does the worker's work. */
 export const ORGANIZATION_SYNC_INTERVAL_MS = 10 * 60_000;
-/** How long a feed subscriber waits in silence before a heartbeat: under what proxies allow idle. */
+/** How long a stream goes in silence before it says that it is there: under what proxies allow idle. */
 const FEED_HEARTBEAT_MS = 25_000;
-/** How long a subscriber goes without asking, nudge or no nudge: a missed nudge costs this much. */
+/** How long whoever waits for something of an agent account goes without looking, nudge or no nudge: a missed nudge costs this much. */
 const FEED_POLL_MS = 15_000;
 /**
  * How long the nudges of the board are gathered before it is looked at for the windows' streams
@@ -345,7 +340,6 @@ export function createApi(
     readersOf: (plugin, members) => plugins.readersOf(plugin, members),
     clock,
     logger,
-    pageLimit: EVENTS_PAGE_LIMIT,
     gatherMs: config.feed?.gatherMs ?? FEED_GATHER_MS,
     restMs: config.feed?.restMs ?? FEED_REST_MS,
     heartbeatMs: config.feed?.heartbeatMs ?? FEED_HEARTBEAT_MS,

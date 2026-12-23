@@ -42,7 +42,7 @@ export interface AppDependencies {
   readonly auth: AppAuth | undefined;
   /** How who is in is read, where a directory is named for it (ADR-0242). Left out, none is offered. */
   readonly readings?: MemberReadings | undefined;
-  /** The subscribers of the feed in this process. */
+  /** Whoever listens in this process for what changes. */
   readonly feed: LiveFeed;
   /** How much of the board a workspace, a project, a task or a person holds at once. */
   readonly quotas: Quotas;

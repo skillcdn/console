@@ -55,9 +55,11 @@ export interface KeptOptions<T> {
   /**
    * Reads it; the signal ends a read nobody waits for any more. A failure that carries the
    * `status` 401, 403 or 404, as the client's `ApiError` does, is the console's refusal for
-   * good: nobody is signed in, it is not the asker's to see, or it is not there.
+   * good: nobody is signed in, it is not the asker's to see, or it is not there. `said` are
+   * those of `on` it was told of since the last read that was taken, all of them where anything
+   * may have changed: for a piece that reads another part of itself after each.
    */
-  readonly read: (signal: AbortSignal) => Promise<T>;
+  readonly read: (signal: AbortSignal, said: ReadonlySet<string>) => Promise<T>;
   /** Takes an answer: never one older than what it took before, never one of before a write. */
   readonly take: (answer: T) => void;
   /**
@@ -136,6 +138,8 @@ interface Waiter {
 
 interface Reading {
   readonly controller: AbortController;
+  /** What it was told of before this read began: told anew to the next where this one is not taken. */
+  readonly said: ReadonlySet<string>;
   /** How many beats it has been under way. */
   beats: number;
 }
@@ -151,6 +155,8 @@ interface Entry {
   owed: boolean;
   /** Whether it is read when what came together has settled. */
   settling: boolean;
+  /** The names it was told of since its last read began. */
+  said: ReadonlySet<string>;
   /** Who waits for the read under way, and who for the one after it. */
   waiting: Waiter[];
   next: Waiter[];
@@ -171,6 +177,10 @@ interface Entry {
   shown: number;
   stopped: boolean;
 }
+
+const NONE: ReadonlySet<string> = new Set();
+const both = (some: Iterable<string>, more: Iterable<string>): ReadonlySet<string> =>
+  new Set([...some, ...more]);
 
 /** Whether two names are of one thing, where one that ends in its colon is any of its kind. */
 const sameName = (one: string, other: string): boolean =>
@@ -255,13 +265,14 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.settling = false;
     entry.beats = 0;
     entry.readAt = now();
-    const reading: Reading = { controller: new AbortController(), beats: 0 };
+    const reading: Reading = { controller: new AbortController(), said: entry.said, beats: 0 };
     entry.reading = reading;
+    entry.said = NONE;
     entry.waiting = entry.next;
     entry.next = [];
     let answer: Promise<unknown>;
     try {
-      answer = entry.options.read(reading.controller.signal);
+      answer = entry.options.read(reading.controller.signal, reading.said);
     } catch (failure) {
       answer = Promise.reject(failure);
     }
@@ -285,6 +296,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     const waiters = entry.waiting;
     entry.waiting = [];
     if ("failure" in outcome) {
+      entry.said = both(reading.said, entry.said);
       for (const waiter of waiters) {
         waiter.reject(outcome.failure);
       }
@@ -476,6 +488,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
   const giveUp = (entry: Entry, reading: Reading): void => {
     reading.controller.abort();
     entry.reading = undefined;
+    entry.said = both(reading.said, entry.said);
     entry.next = [...entry.waiting, ...entry.next];
     entry.waiting = [];
     entry.wanted = undefined;
@@ -523,6 +536,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     entry.paced?.();
     entry.paced = undefined;
     entry.kept = false;
+    entry.said = NONE;
     entry.wanted = undefined;
     entry.owed = false;
     entry.settling = false;
@@ -545,6 +559,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         kept: false,
         reading: undefined,
         wanted: undefined,
+        said: NONE,
         owed: false,
         settling: false,
         waiting: [],
@@ -602,8 +617,13 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
     },
     told(names, all) {
       for (const entry of [...entries]) {
-        const on = entry.options.on;
-        if (on?.some((one) => all === true || names.some((name) => sameName(one, name)))) {
+        const said = entry.options.on?.filter(
+          (one) => all === true || names.some((name) => sameName(one, name)),
+        );
+        if (said !== undefined && said.length > 0) {
+          if (entry.kept) {
+            entry.said = both(entry.said, said);
+          }
           mark(entry, false);
         }
       }

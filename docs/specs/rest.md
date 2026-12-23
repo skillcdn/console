@@ -671,7 +671,7 @@ A project may be left without an owner listed; the administrators own it then.
 The tasks put away ([ADR-0029](../adr/board.md)) are left out; `archived=true` answers them alone, newest first: the archive and the board are two listings, never one.
 A reader that keeps the whole board ([ADR-0317](../adr/pages.md)) asks for its first page with `through=true`, which adds `through`, the number of the project's last event the tasks are no older than, and for each page after it with `before=<number>`, the tasks numbered before the last one read:
 a task put away between two pages then moves no other past the reader, as it does with `offset`.
-Neither page is counted (`total` is left out), and `through=true` is `feed.unsettled` (`503`) as a read of the feed is.
+`through=true` is `feed.unsettled` (`503`) as a read of the feed is.
 From there it goes on with `GET .../events?after=<through>&tasks=true` ([below](#get-apiv1projectskeyeventsafterlimittaskrundecisiondocumentgoal)).
 A task carries its `number` (the one people say out loud, numbered per project), `title`, `body` (Markdown, to be shown as text or rendered to elements, never as HTML), `state`, `priority`, `owner` (one person, whoever wrote it), `agent` (the agent the task was written through, or `null` when a person wrote it themselves, the owner may have changed since;
 [ADR-0056](../adr/board.md)), `workers` (the people at work on it, in the order they came to it, `[]` while nobody is;
@@ -757,7 +757,7 @@ A patch of `state` moves a task out of review as before, without words.
 ### `GET /api/v1/projects/<key>/decisions?open=&task=&limit=&offset=`
 
 `{ "items": [decision, ...], "more": boolean, "total": number }`: the project's, the ones that wait first, newest first within each, a page at a time as the tasks are (`limit`, `offset`, `more`), with `total`, how many the listing holds over all its pages, for a page that turns the record a page at a time and says which it shows;
-`open=true` keeps only those that wait, `open=false` only those answered, the record, and `task=<id>` only those about one task.
+`open=true` keeps only those that wait, `open=false` only those answered, the record, `task=<id>` only those about one task, and `through=true` adds `through`, as it does to the tasks.
 A decision carries its `question`, `body` (Markdown: the context it rests on), `options` (each an `id` and a `label`, and the `key` the raiser gave it, if any, for a program to read the answer by;
 the last carries `own: true` when it is the person's own answer, written instead of choosing, and the options given carry no `own`), `taskId` and `taskNumber` (or `null`), `raisedBy`, `decider` (whom it is for, [ADR-0042](../adr/decisions-and-notifications.md): the raiser, unless another person of the project was named;
 the first of them where several were) and `deciders` (everyone it is addressed to, in the order named, [ADR-0057](../adr/decisions-and-notifications.md):
@@ -815,7 +815,7 @@ The roadmap ([ADR-0019](../adr/board.md), [ADR-0026](../adr/board.md)).
 `GET`, for whoever may see the project, answers `{ "items": [goal, ...], "more": boolean, "total": number }`: a page of the roadmap, the active goals first, then the planned, the reached and the dropped, the sooner due first within each and the older first among those with no day;
 `limit` (1 to `LIST_LIMIT`, the default) and `offset` say which page, `more` whether there is one after it and `total` how many the filter keeps, as the tasks' does;
 `?category=<key>` keeps those sorted into a category, `?state=<state>` those in one state, `?open=true` the planned and the active and `?open=false` the reached and the dropped, and `?q=<words>` those whose title holds every word,
-whatever the case, which is how a picker or a command finds a goal ([ADR-0037](../adr/board.md)).
+whatever the case, which is how a picker or a command finds a goal ([ADR-0037](../adr/board.md)); `?through=true` adds `through`, as it does to the tasks.
 A goal carries its `title`, `body` (Markdown:
 what reaching it means), `state` (`planned`, `active`, `done`, `dropped`), `category` (its `key`, `name` and `color` as the workspace keeps it, or `null`), its plan, `startsOn` (the day the work towards it is meant to begin, or `null`) and `dueOn` (the day it is meant to be reached by, or `null`), `createdBy` and `agent` (the agent the goal was set through,
 or `null` when a person set it themselves; [ADR-0056](../adr/board.md)), `taskCounts` (the tasks that work towards it, counted by state: `idea`, `ready`, `in_progress`, `in_review`, `done`, `dropped`; read from the board as it stands, never written down), `createdAt` and `updatedAt`.
@@ -1047,7 +1047,7 @@ With it, `before=<n>` keeps the newest of those before event number `n`: the pag
 The workspace's own feed takes `latest` the same way.
 `task=<id>`, `run=<id>`, `decision=<id>`, `document=<id>` or `goal=<id>` keeps the events about one of them: how a page shows everything that happened to a task, a run, a decision, a document or a goal.
 Read so with `latest=true`, the page also answers `total`, how many of them there are up to where the page ends, it and the earlier ones:
-what a page that reads them a page at a time says is left ([ADR-0275](../adr/pages.md); read as optional, for a console from before it); the feed read whole is not counted.
+what a page that reads them a page at a time says is left ([ADR-0275](../adr/pages.md)); the feed read whole is not counted.
 With `after`, `tasks=true` adds `tasks`: the tasks these events are about, each once and as it is now, those put away among them (`archivedAt`), read after the events and so never older than they are ([ADR-0317](../adr/pages.md)).
 `tasks` is left out where `more` is true, and where `after` is a number no event was given, as over a database put back from a copy: whoever keeps the board reads it whole then.
 What an event about no task changes in one is read whole too: a category renamed or taken away, a member's name, who may judge a task of a project they left.

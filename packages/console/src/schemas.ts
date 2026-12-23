@@ -2494,22 +2494,19 @@ export type RestArchiveTasksInput = z.infer<typeof restArchiveTasksInputSchema>;
 export const restArchivedTasksSchema = z.object({ archived: count });
 export type RestArchivedTasks = z.infer<typeof restArchivedTasksSchema>;
 
+/**
+ * Where it is asked for: the number of the project's last event that what is listed is no older
+ * than, from which a reader that keeps it goes on (`GET .../events?after=&tasks=true`, ADR-0317).
+ */
+const through = z.optional(count);
+
 /** `GET /api/v1/projects/<key>/tasks`: a page of the board, newest first, whether there is more after it, and how many. */
 export const restTasksSchema = z.object({
   items: z.array(restTaskSchema),
   more: z.boolean(),
-  /**
-   * How many the listing holds, every page of it: what a page that grows it by a press says is
-   * left (ADR-0275). Read as optional, for a console from before it, and left out where the
-   * board is read whole (`through`, `before`), which counts it by reading it.
-   */
-  total: z.optional(count),
-  /**
-   * Where it is asked for: the number of the project's last event these tasks are no older
-   * than, from which a reader that keeps them goes on (`GET .../events?after=&tasks=true`,
-   * ADR-0317).
-   */
-  through: z.optional(count),
+  /** How many the listing holds, every page of it: what a page that grows it by a press says is left (ADR-0275). */
+  total: count,
+  through,
 });
 export type RestTasks = z.infer<typeof restTasksSchema>;
 
@@ -2591,6 +2588,7 @@ export const restGoalsSchema = z.object({
   more: z.boolean(),
   /** How many the listing holds, every page of it: what a page that grows it by a press says is left (ADR-0275). */
   total: count,
+  through,
 });
 export type RestGoals = z.infer<typeof restGoalsSchema>;
 
@@ -2774,6 +2772,7 @@ export const restDecisionsSchema = z.object({
   more: z.boolean(),
   /** How many decisions the listing holds, every page of it: what a page that turns the record says it is a page of. */
   total: count,
+  through,
 });
 export type RestDecisions = z.infer<typeof restDecisionsSchema>;
 

@@ -225,7 +225,8 @@ export function PluginFrame(props: PluginFrameProps) {
   /** Whether the frame listens for the plugin's own events, as it said with `subscribe`. */
   const [hearing, setHearing] = useState(false);
   const ready = useRef(false);
-  const seenEvents = useRef(0);
+  /** The number of the last event the frame was told of or was opened after. */
+  const lastEvent = useRef(0);
   const path = props.path ?? "";
   const scoped = useMemo(() => client.plugin(plugin.key), [client, plugin.key]);
   const src = useMemo(
@@ -401,8 +402,9 @@ export function PluginFrame(props: PluginFrameProps) {
     if (events === undefined) {
       return;
     }
-    const fresh = events.slice(seenEvents.current);
-    seenEvents.current = events.length;
+    // By their numbers and not by how many there are: the page keeps the newest alone.
+    const fresh = events.filter((event) => event.id > lastEvent.current);
+    lastEvent.current = events.at(-1)?.id ?? lastEvent.current;
     if (!ready.current) {
       return;
     }

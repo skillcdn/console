@@ -400,8 +400,14 @@ export interface Page {
   readonly offset?: number | undefined;
 }
 
+/** For a reader that keeps a list of a project (ADR-0317). */
+export interface Through {
+  /** True to be told the number of the project's last event that what is listed is no older than. */
+  readonly through?: boolean | undefined;
+}
+
 /** What the roadmap is narrowed by: the goals in one state, the open ones, those sorted into one category (ADR-0026), or those whose title has some words; and which page of it. */
-export interface GoalFilter extends Page {
+export interface GoalFilter extends Page, Through {
   readonly state?: GoalState | undefined;
   /** True for the goals planned or active; false for the reached and the dropped. */
   readonly open?: boolean | undefined;
@@ -412,7 +418,7 @@ export interface GoalFilter extends Page {
 }
 
 /** What the board is narrowed to: one state, the open ones, a category, a goal, a worker, what is due by a day, or words of the title; and which page of it. */
-export interface TaskFilter extends Page {
+export interface TaskFilter extends Page, Through {
   readonly state?: TaskState | undefined;
   /** True for the tasks not done or dropped; false for the rest. */
   readonly open?: boolean | undefined;
@@ -432,8 +438,6 @@ export interface TaskFilter extends Page {
   readonly archived?: boolean | undefined;
   /** The tasks numbered before this one: the page after one that ended with it, however the board changed between the two (ADR-0317). */
   readonly before?: number | undefined;
-  /** True to be told the number of the project's last event the tasks are no older than. */
-  readonly through?: boolean | undefined;
 }
 
 /** What the runs of a project are narrowed to: those on one task, open or over, the asker's own, or one person's; and which page of them. */
@@ -528,7 +532,7 @@ export interface ProjectClient {
   archiveTasksOfGoal(goalId: string): Promise<RestArchivedTasks>;
   /** The decisions, or only those that wait (`open: true`) or the answered (`open: false`), or only those about one task; a page of them, with how many over all its pages. */
   decisions(
-    filter?: { readonly open?: boolean; readonly task?: string } & Page,
+    filter?: { readonly open?: boolean; readonly task?: string } & Page & Through,
     signal?: AbortSignal,
   ): Promise<RestDecisions>;
   decision(id: string, signal?: AbortSignal): Promise<RestDecision>;
@@ -578,8 +582,6 @@ export interface ProjectClient {
   endRun(runId: string, input: RestRunEndInput): Promise<RestRun>;
   /** What happened in the project after event number `after`; `0` for the beginning. Narrowed by `filter`. */
   events(after: number, filter?: EventFilter, signal?: AbortSignal): Promise<RestEvents>;
-  /** Where an `EventSource` subscribes to what happens in the project after event number `after`. */
-  eventStreamUrl(after: number): string;
   /** The project's skills, as SkillCDN serves them at its address, or the organization's. */
   skills(signal?: AbortSignal): Promise<RestSkills>;
   /** One skill of the pack, a page of it (`load_skill`), read by the console with the pack token the project holds (ADR-0028). */
@@ -1600,6 +1602,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
           withQuery(at("decisions"), {
             open: flag(filter.open),
             task: filter.task,
+            through: flag(filter.through),
             limit: number(filter.limit),
             offset: number(filter.offset),
           }),
@@ -1693,7 +1696,6 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
           restEventsSchema,
           signal,
         ),
-      eventStreamUrl: (after) => withQuery(`${at("events")}/stream`, { after: String(after) }),
       ...packAt(at("skills")),
       setPackToken: (input) =>
         request("PUT", `${base}${at()}/pack-token`, input, restProjectSchema),
@@ -1775,6 +1777,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
             open: flag(filter.open),
             category: filter.category,
             q: filter.q,
+            through: flag(filter.through),
             limit: number(filter.limit),
             offset: number(filter.offset),
           }),

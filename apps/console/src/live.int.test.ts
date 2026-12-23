@@ -531,9 +531,7 @@ describe("a project read by its number (ADR-0317)", () => {
     const discussed = await make("To be discussed");
     const gone = await make("To be put away");
     await make("Left as it is");
-    const { items, through, total } = await tasksOf("through=true");
-    // Read whole, the board is not counted as well.
-    expect(total).toBeUndefined();
+    const { items, through } = await tasksOf("through=true");
     expect(items.map((task) => task.title)).toContain("Left as it is");
     const none = await eventsAfter(through ?? 0);
     expect(none).toEqual({ items: [], more: false, tasks: [] });
@@ -559,6 +557,16 @@ describe("a project read by its number (ADR-0317)", () => {
     expect(await read(`${WEB}/events?after=${through}`)).not.toHaveProperty("tasks");
   });
 
+  it("says of the decisions and the goals too which event they are no older than, where it is asked", async () => {
+    await done(send(alice, "POST", `${WEB}/goals`, { title: "The last thing that happened" }));
+    const { through } = await tasksOf("through=true");
+    expect(through).toBeGreaterThan(0);
+    for (const list of ["decisions?open=true", "goals?limit=1"]) {
+      expect(await read(`${WEB}/${list}&through=true`)).toMatchObject({ through });
+      expect(await read(`${WEB}/${list}`)).not.toHaveProperty("through");
+    }
+  });
+
   it("answers no tasks where the board is to be read whole: a page behind, or after a number never given", async () => {
     expect(await eventsAfter(0, "&limit=2")).not.toHaveProperty("tasks");
     expect(await eventsAfter(1_000_000_000)).toEqual({ items: [], more: false });
@@ -570,7 +578,6 @@ describe("a project read by its number (ADR-0317)", () => {
     const [newest] = first.items;
     await done(send(alice, "POST", `${WEB}/tasks/${newest?.id}/archive`));
     const second = await tasksOf(`before=${first.items.at(-1)?.number}`);
-    expect(second.total).toBeUndefined();
     expect([...first.items, ...second.items].map((task) => task.number)).toEqual(
       all.map((task) => task.number),
     );

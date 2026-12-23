@@ -64,6 +64,7 @@ export {
   type ProjectClient,
   type RunFilter,
   type TaskFilter,
+  type Through,
 } from "./client.js";
 export {
   CLIENT_POLICY,
