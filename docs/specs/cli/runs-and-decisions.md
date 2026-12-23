@@ -49,7 +49,7 @@ Some commands need more than their row:
   with `--preview <size>`, one of 512, 1024, 1600 and 2048, a picture's preview the console drew in the file's place, saved under the file's name with the preview's ending, and `: its preview, <size> pixels on the longer side` after what was saved, or the file itself where none is drawn, with `: the file itself, no preview drawn (<reason>)`;
   `preview` and `reason` with `--json`; another size is a mistake of usage.
 - `ask "<question>" --option "<label>" ... [--body <markdown>|--file <path>] [--attach <path>]... [--to <member|me>]... [--wait <seconds>] [--run <id>|--task <number|id>]`:
-  the decision is raised with `runId`, or for `--task`, after `GET .../tasks/<ref>`, with `taskId` and no run, and, for `--to`, `deciderId`, and `deciderIds` beside it where `--to` was given more than once ([ADR-0057](../../adr/decisions-and-notifications.md)).
+  the decision is raised with `runId`, or for `--task`, after `GET .../tasks/<ref>`, with `taskId` and no run, and, for `--to`, once or several times, `deciderIds` ([ADR-0057](../../adr/decisions-and-notifications.md)).
   `POST .../decisions`, with `--attach`, as one form with the part `decision` and a part `file` per file, its media type by extension ([ADR-0055](../../adr/decisions-and-notifications.md)).
   It is for the person the agent works for unless `--to` names another of the project ([ADR-0042](../../adr/decisions-and-notifications.md)), or several, any of whom may answer, the first answer ending it.
   With `--task` the decision is about a task the asker holds no run on, as whoever judges a task that is up for review asks ([ADR-0255](../../adr/runs-and-reviews.md)):

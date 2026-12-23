@@ -15,10 +15,18 @@ interface Driver {
   probe(): Promise<{ version: string | undefined; models: string[]; efforts: string[] }>;
   /** Starts the product: resuming the conversation before where `resume` is given, with a model and an effort where they are. */
   start(options: StartOptions): DriverSession;
-  /** `holdsTaken`: whether a message the driver said was taken stands in the product's conversation whatever became of the turn; left out, the runner says it whole again after a usage limit. */
-  readonly can: { readonly steer: boolean; readonly images: boolean; readonly resume: boolean; readonly set: boolean; readonly holdsTaken?: boolean };
+  /**
+   * `imageFiles`: whether the product takes a picture by its path in the desk, where others take its bytes. `holdsTaken`: whether a message the driver said was taken
+   * stands in the product's conversation whatever became of the turn; left out, the runner says it whole again after a usage limit.
+   */
+  readonly can: { readonly steer: boolean; readonly images: boolean; readonly imageFiles?: boolean; readonly resume: boolean; readonly set: boolean; readonly holdsTaken?: boolean };
   /** The product's permission modes, the one for a run nobody attends, and the one that allows the least. */
   readonly permissions: { readonly modes: readonly string[]; readonly unattended: string; readonly least: string };
+  /**
+   * The product's sign-in as the runner watches it; left out where nothing is known of it: the variable it reads a token from, the name such a token has in the account's
+   * store, whether the product renews it by itself, the longest-lived one it offers, in a sentence, and what asks the product when its sign-in ends.
+   */
+  readonly signIn?: { readonly variable?: string; readonly secret?: string; readonly renews?: boolean; readonly longest?: string; ends?(env: Record<string, string>): Promise<{ endsAt: string } | undefined> };
 }
 
 interface DriverSession {
@@ -33,7 +41,8 @@ interface DriverSession {
 }
 ```
 
-A `DriverEvent` is a transcript event before its number (`kind`, `text`, `data`, attachments), or one of the driver's own words to the runner: `taken`, once for every message it was sent, when the product reads it, said back by the product, started in a turn or prompted with; `turn_completed`, with the turn's tokens where the product counts them (`tokens`:
+A `DriverEvent` is a transcript event before its number (`kind`, `text`, `data`, attachments), or one of the driver's own words to the runner: `running`, as the product opened the session and again where one of them changed, with the `model`, the `effort` and the `version` it says it runs with, each `null` where it does not say;
+`taken`, once for every message it was sent, when the product reads it, said back by the product, started in a turn or prompted with; `turn_completed`, with the turn's tokens where the product counts them (`tokens`:
 `read`, the tokens the turn's requests of the session's own read, summed, each request reading its conversation whole; `cached`, how many of those were read from the product's cache, and `written`, what the requests wrote, each where the product says it;
 and `context`, the conversation as the last of them read it), which the runner writes on the `status` the turn ends with as the facts `read`, `cached`, `written` and `context` ([ADR-0233](../../adr/transcript-and-usage.md),
 [ADR-0265](../../adr/transcript-and-usage.md)), said by the `claude` and `codex` drivers;

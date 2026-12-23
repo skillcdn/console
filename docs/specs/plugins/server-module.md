@@ -88,6 +88,6 @@ A plugin refuses in its own words by throwing `PluginError(code, message)`, whic
 - `plugins:<key>` lets a plugin call `ctx.plugins.get(key).api.<name>(input)`; the callee checks `input` with its schema and runs with the caller passed through: a person as themselves, so that the callee's roles decide again;
   the console's own call (a job, a hook, a webhook) as the calling plugin, `{ kind: "plugin", plugin, roles, for: null }`, with the roles granted to it in the callee and no more ([ADR-0072](../../adr/plugin-permissions.md));
   and `.for(personId)`, with `people:act`, as the plugin for that person, an active person of the workspace (`plugin.not_found` otherwise), `for` the person and the roles those the plugin and the person both hold, in the person's language.
-  A callee that is disabled is `plugin.disabled` to the caller; a callee may refuse `kind: "plugin"` where its rules need a person.
+  A callee that is disabled is `plugin.disabled` to the caller, and one that waits for consent to its new version `plugin.needs_consent`; a callee may refuse `kind: "plugin"` where its rules need a person.
   A plugin calls no api of its own: its code runs directly, and through `ctx.plugins` it would be called as another plugin, for anyone with `people:act`; a manifest that asks `plugins:<its key>` is refused, and so is the call.
 - `events:plugins` is the loose coupling: a plugin emits, another listens; a payload is the emitter's to define and document.

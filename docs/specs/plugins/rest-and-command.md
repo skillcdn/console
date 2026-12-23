@@ -51,9 +51,8 @@ Some routes need more than their row:
   A token reads as its person.
   What the caller may not read takes no place in a page and is not counted in `more`, with no word that it is there.
   Of one kind where `kind` names one, `plugin.failed` for what went wrong in it, a word that is no kind of event refused (`invalid`).
-- `GET .../plugin-events?after=&limit=`: both within the stream's settled end ([ADR-0125](../../adr/live-pages.md)), so that a frame that comes back with a number has passed over nothing, and `behind: true` where the plugin emitted more than this process can tell yet, which a frame asks for again;
-  `503` with `feed.unsettled` and `retry-after: 1` from a process that has not seen the stream settle while an event is being written, where `newest` would be the stream's beginning: a frame asks again at its next tick.
-  `503` with `feed.unsettled` and `retry-after: 1` from a process that has not seen the stream settle while an event is being written, where `newest` would be the stream's beginning: a frame asks again at its next tick.
+- `GET .../plugin-events?after=&limit=`: both within the stream's settled end ([ADR-0125](../../adr/live-pages.md)), so that whoever comes back with a number has passed over nothing, and `behind: true` where the plugin emitted more than this process can tell yet, which is asked for again;
+  `503` with `feed.unsettled` and `retry-after: 1` from a process that has not seen the stream settle while an event is being written, where `newest` would be the stream's beginning: the console's page, which reads them for every frame of the plugin, asks again a few seconds later.
 - `GET .../skills`, `.../skills/one?path=&cursor=`, `.../skills/file?path=&offset=&limit=`, `.../skills/browse?path=&cursor=&limit=`, `.../skills/find?query=&path=&cursor=&limit=`, `.../skills/rows?path=&heading=&cursor=&limit=`, `.../skills/code?path=&heading=&cursor=&limit=`:
   answered as a project's reads are, the tables and the code blocks of its documents as data among them ([ADR-0100](../../adr/pack.md)); `status: none` for a plugin that ships none.
 - `ANY .../x/<name>[/<rest>]`: a `webhook` endpoint is run as the console with every role and held to 600 requests a minute per plugin (`plugin.rate_limited`).

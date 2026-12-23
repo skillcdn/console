@@ -42,7 +42,7 @@ Sending, the record and the stream are built on the console's side.
 
 `GET /api/v1/agents/me/signals/stream?after=<number>` is the runner's: a stream of server-sent events, each `signal` with a signal as its data and its number as its id, from the number after `after` on, in order; a comment every fifteen seconds keeps the connection known to be alive.
 For the account on its command's session, and ended when that session is.
-It is one of the streams the account holds: one more than a member may hold at once (`MAX_STREAMS_PER_PERSON`) is `feed.too_many` (`429`, with `retry-after`), as a stream of the board's feed is.
+It is one of the streams the account holds: one more than a member may hold at once (`MAX_STREAMS_PER_PERSON`) is `feed.too_many` (`429`, with `retry-after`), as the stream of what changed (`GET /api/v1/changes`) is.
 The runner connects again from the last number it delivered, in `after` or as `Last-Event-ID`, so that nothing is lost and nothing is counted as delivered twice;
 a signal it raised itself, from a wake source on the machine, it reports with `POST /api/v1/agents/me/signals` (`wake` alone, from the `messenger`, with its `key`), and receives back in order like any other ([Wake sources](wake-sources.md)).
 

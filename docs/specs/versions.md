@@ -38,7 +38,7 @@ The changelog is the changesets of each release, and three marks are read in it:
 `Agent accounts:` begins what an agent account set up before the version does itself for it ([ADR-0187](../adr/runner.md));
 and `Why:` begins what explains it, said after what is to be done ([ADR-0205](../adr/runner.md)).
 `.changeset/README.md` says how each is written.
-The package carries its changelog, and an account's runner hands the account what its update asks after the update, as [runner.md](runner/a-sessions-life.md) says:
+The package carries its changelog, and an account's runner hands the account what its update asks after the update, as [runner/updates.md](runner/updates.md) says:
 whatever moved its command, by itself, by its agent or by a person, the runner on the new version reads the changelog from the version it kept, and hands every `Agent accounts:` item of every version after that one, whole, with the next message, or in a file under the desk's `work/` that the message names where it comes to more than a message carries.
 It keeps the version once the product took the message, so an update made before the account was told of the one before is said once, from the version it kept ([ADR-0221](../adr/runner.md)).
 
@@ -52,7 +52,7 @@ It keeps the version once the product took the message, so an update made before
   [ADR-0204](../adr/runner.md)), and, where the console refuses the runner, in the session that is open; once a version, with why the runner could not and the line that installs it.
 - **The product is the agent's to keep current**: its runner tells it after every update of the command and once a week ([ADR-0206](../adr/runner.md)).
 
-[runner.md](runner/a-sessions-life.md) says each of these as the runner does it.
+[runner/updates.md](runner/updates.md) says each of these as the runner does it.
 
 ## A deployment
 
@@ -85,7 +85,7 @@ What the move itself passes through is kept for one line more, with a comment wh
 
 - **A runner or a command of the line before** is refused with `426` before what it sent is read, so nothing of a request or an answer is kept for it.
   A runner reads the version to install off the refusal, installs it and starts again on what the line before wrote to its machine: the credentials, its state, the desk's `runner.json`, and what it had not sent.
-  Each of those files is read as that line wrote it; the credentials file, which nothing rewrites until something new is kept, in its first shape too ([cli.md](cli.md)).
+  Each of those files is read as that line wrote it; the credentials file, which nothing rewrites until something new is kept, in its first shape too ([cli/signing-in.md](cli/signing-in.md)).
 - **A page left open in a browser** names no version and is not refused: it goes on with the script it was loaded with until someone loads it again.
   So an answer keeps every field that page's schemas ask for (`size` of a plugin's widget), and a request takes what it sends (`deciderId` of a decision asked).
 - **What the database holds** of a version before, an event, a transcript's line, a task's title, is read as it was written for as long as it is kept, whatever the floors.

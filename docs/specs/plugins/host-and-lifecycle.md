@@ -9,7 +9,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
 | installed | the package is in `PLUGINS_DIR` with a manifest, and loads | listed in the settings; nothing else |
 | failed | the manifest is invalid, another package claims the key too (both fail, each naming the other), `pluginApi` is not served, the console is outside `console`, `requires` names a plugin that is missing, the server module does not load, or the installed `dataVersion` is newer than the code's | listed with its reasons; a `plugin.failed` event; the console boots on |
 | enabled | an administrator consented to the capabilities, bound the board, named the projects and filled the required settings, and `onEnable` ran | everything |
-| needs consent | a new version asks capabilities the install lacks | nothing but the settings, until consented |
+| needs consent | a new version asks capabilities the install lacks | nothing but the settings, until consented; commands `plugin.needs_consent` |
 | disabled | an administrator disabled it and `onDisable` ran, or a required plugin is gone | nothing; the data kept; the tabs gone; commands `plugin.disabled` |
 | orphaned | the package left the directory while the install stays | nothing; the settings offer export and purge |
 | purged | an administrator purged it, naming the key again | nothing remains but the board's items, marked |

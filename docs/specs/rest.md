@@ -33,7 +33,7 @@ Read the conventions below, then the page of the resource at hand.
 | [An agent account's secrets](rest/agent-secrets.md) | The secret store: an account's own secrets, what a supervisor puts in, what a member offers (`/secret-offers`) |
 | [An agent account's runner and its signals](rest/agent-runner.md) | The heartbeat (`/agents/me/runner`), how an agent stands, `/signals` (tell, stop, restart, set), `/wakes`, `/reset`, `/writers`, `/listens` |
 | [An agent account's sessions and transcript](rest/agent-transcript.md) | `/sessions` of a runner, reporting their events, who reads a transcript and how far back, sealing, the turns with their tokens (`/turns`) |
-| [The refusals](rest/refusals.md) | Every status and `code` and when: `request.invalid`, `auth.*`, `project.*`, `task.*`, `decision.*`, `run.*`, `client.outdated`. An agent account's codes are at its routes, a plugin's in [plugins/rest-and-command.md](plugins/rest-and-command.md) |
+| [The refusals](rest/refusals.md) | Every status and `code` and when: `request.invalid`, `auth.*`, `project.*`, `task.*`, `decision.*`, `run.*`, `client.outdated`. An agent account's codes are at its routes, a plugin's in [plugins/security-and-limits.md](plugins/security-and-limits.md) |
 
 ## Conventions
 
@@ -70,7 +70,7 @@ Read the conventions below, then the page of the resource at hand.
   Text is trimmed where it is a line, bounded everywhere (`MAX_TITLE_LENGTH` and the rest of `@skillcdn/console/api`), and refused when it carries control or invisible characters.
   Links are `https` URLs only.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.
-  Every code and when it is answered is under [The refusals](rest/refusals.md).
+  Every code and when it is answered is under [The refusals](rest/refusals.md), or beside its route where one subject alone answers it: an agent account with its runner, secrets and sessions, a team, a member's address and manager, the workspace's settings, a note on the pack.
   The code is stable; the message is in English, for whoever reads the API by hand or through the command.
   The pages never show it: they read the code in the language pack, `errors`, and a test holds every code the server can answer to having words in every pack, so that a person meets a failure in their own language ([ADR-0012](../adr/pages.md)).
 - The plugins' routes, under `/api/v1/plugins`, are in [plugins.md](plugins.md) with their refusals; every event carries `plugin`, the key of the plugin that caused it, or `null` for the console's own doing.
