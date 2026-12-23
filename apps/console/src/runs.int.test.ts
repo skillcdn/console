@@ -681,40 +681,21 @@ describe("a run open on a task", () => {
 });
 
 describe("a run that ends without finishing (ADR-0114)", () => {
-  it("puts the task up for review when it failed, and back as the take found it when it was given up", async () => {
+  it("is answered as it ended, its task up for review when it failed", async () => {
     const task = await writeTask(bob, { title: "Port the importer", state: "ready" });
-    const end = (id: string, body: unknown) =>
-      send(bearer(aliceToken), "POST", `${IN}/runs/${id}/end`, body);
-    // The agent could not do it: the task goes up for review, for a person to look at why.
-    const failed = await startRun(aliceToken, task.id);
-    const ended = await end(failed.id, { status: "failed", summary: "The importer is gone." });
-    expect(ended.status).toBe(200);
-    expect(restRunSchema.parse(await ended.json())).toMatchObject({
-      status: "failed",
-      summary: "The importer is gone.",
-    });
-    expect(await readTask(task.id)).toMatchObject({ state: "in_review", openRuns: 0 });
-    // Taken again from the review and left: up for review again, as the take found it.
-    const left = await startRun(aliceToken, task.id);
-    expect((await readTask(task.id)).state).toBe("in_progress");
-    expect((await end(left.id, { status: "abandoned" })).status).toBe(200);
-    expect(await readTask(task.id)).toMatchObject({ state: "in_review", openRuns: 0 });
-    // The task's history says who moved it each time: the agent, by the name of its run.
-    const history = await readAs(
-      restEventsSchema,
+    const { id } = await startRun(aliceToken, task.id);
+    const summary = "The importer is gone.";
+    const how = { status: "failed", summary };
+    const ended = await sendAs(
+      restRunSchema,
       bearer(aliceToken),
-      `${IN}/events?task=${task.id}`,
+      "POST",
+      `${IN}/runs/${id}/end`,
+      how,
     );
-    expect(
-      history.items
-        .filter((event) => event.kind === "task.moved")
-        .map((event) => [event.data.from, event.data.to, event.agent]),
-    ).toEqual([
-      ["ready", "in_progress", "Claude Code on the laptop"],
-      ["in_progress", "in_review", "Claude Code on the laptop"],
-      ["in_review", "in_progress", "Claude Code on the laptop"],
-      ["in_progress", "in_review", "Claude Code on the laptop"],
-    ]);
+    expect(ended).toMatchObject(how);
+    // Where each end leaves a task, and what its history says of it, is held in db.int.test.ts.
+    expect(await readTask(task.id)).toMatchObject({ state: "in_review", openRuns: 0 });
   });
 });
 

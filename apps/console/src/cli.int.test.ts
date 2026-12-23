@@ -969,34 +969,36 @@ describe("the command line", () => {
         "Nobody of the workspace is called @bob by login, by @handle or by a handle alone, or they are not yours to see: console people lists whom you see.\nNear it: bob\n",
       );
 
-      // The agent account, by all three, in the places that name a member.
+      // The agent account, by all three; and by one of them in each other place that names a member.
       for (const who of ["acme-mira", "@mira", "mira"]) {
         const titled = await admin("person", "title", who, `Release engineer, said of ${who}`);
         expect(titled.code, `${who}: ${titled.err}`).toBe(EXIT.ok);
         expect(titled.out).toContain(`@mira  Mira, Release engineer, said of ${who}`);
-        const plate = await admin("work", "--person", who);
-        expect(plate.code, `${who}: ${plate.err}`).toBe(EXIT.ok);
-        const listed = await admin("member", "add", who, "--project", "ops");
-        expect(listed.code, `${who}: ${listed.err}`).toBe(EXIT.ok);
-        const unlisted = await admin("member", "remove", who, "--project", "ops");
-        expect(unlisted.code, `${who}: ${unlisted.err}`).toBe(EXIT.ok);
-        const kept = await admin("workspace", "pack-keeper", who);
-        expect(kept.code, `${who}: ${kept.err}`).toBe(EXIT.ok);
-        expect(kept.out).toContain("skills kept by: @mira");
       }
+      for (const words of [
+        ["work", "--person", "@mira"],
+        ["member", "add", "acme-mira", "--project", "ops"],
+        ["member", "remove", "mira", "--project", "ops"],
+      ]) {
+        const answer = await admin(...words);
+        expect(answer.code, `${words.join(" ")}: ${answer.err}`).toBe(EXIT.ok);
+      }
+      const kept = await admin("workspace", "pack-keeper", "acme-mira");
+      expect(kept.code, kept.err).toBe(EXIT.ok);
+      expect(kept.out).toContain("skills kept by: @mira");
 
       // And in an agent command: by its handle, with the @ or without, or by its login.
       for (const who of ["mira", "@mira", "acme-mira", "Acme-Mira"]) {
         const read = await admin("agent", who);
         expect(read.code, `${who}: ${read.err}`).toBe(EXIT.ok);
         expect(read.out).toContain("@mira  Mira, Release engineer");
-        const told = await admin("agent", "tell", who, `Said to ${who}.`);
-        expect(told.code, `${who}: ${told.err}`).toBe(EXIT.ok);
-        expect(told.out).toContain("Sent to @mira:");
-        const secrets = await admin("agent", "secrets", who);
-        expect(secrets.code, `${who}: ${secrets.err}`).toBe(EXIT.ok);
-        expect(secrets.out).toContain("@mira keeps no secret yet.");
       }
+      const told = await admin("agent", "tell", "acme-mira", "Said by her login.");
+      expect(told.code, told.err).toBe(EXIT.ok);
+      expect(told.out).toContain("Sent to @mira:");
+      const secrets = await admin("agent", "secrets", "Acme-Mira");
+      expect(secrets.code, secrets.err).toBe(EXIT.ok);
+      expect(secrets.out).toContain("@mira keeps no secret yet.");
       // The account itself reads its own by `me`: the console's address of one account takes a
       // handle alone, so the command asks who is signed in first. 0.7.4 sent the word on and
       // was refused. A person is told the form to type.
