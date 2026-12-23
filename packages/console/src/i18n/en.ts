@@ -1182,6 +1182,7 @@ export const en = {
       crumb: "Records",
       items: (count: number) => (count === 1 ? "1 item" : `${count} items`),
       lastMade: "last made",
+      noPreview: "The preview could not be shown.",
       noSuchCollection: {
         title: "No such collection",
         body: "The records hold no collection of this name.",

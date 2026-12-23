@@ -162,7 +162,7 @@ describe("the collections of a desk", () => {
     expect(html).toContain(">Used 2<");
     // A status no item has is not counted aloud.
     expect(html).not.toContain("Not used");
-    expect(html).toContain("3 items");
+    expect(html).toContain("3 items · last made ");
     expect(html).toContain("1 item<");
     expect(html).toContain('dateTime="2026-11-09"');
     expect(drawn(<DeskCollections collections={[]} collectionHref={() => "/"} />)).toContain(
@@ -267,6 +267,19 @@ describe("one collection", () => {
       '<img class="sc-desk-card-picture" src="/records/ad-creatives/files/hook-1.png" alt=""',
     );
     expect(html.match(/<img /g)).toHaveLength(1);
+    // A drawing is shown whole, where a photograph fills the shape.
+    const drawing = { ...hook1, preview: "files/hook-1.svg" };
+    expect(
+      drawn(
+        <DeskCollectionView
+          collectionKey="ad-creatives"
+          collection={ads}
+          items={[drawing]}
+          onStatus={nothing}
+          itemHref={itemHref}
+        />,
+      ),
+    ).toContain('<img class="sc-desk-card-picture sc-desk-card-drawing" src=');
     // What was written is text.
     expect(html).toContain("The &lt;b&gt;first&lt;/b&gt; hook");
     expect(html).toContain(">Used<");

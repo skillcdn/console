@@ -18,7 +18,7 @@ import type { RecordsCollection, RecordsItem, RecordsMetricRow, RecordsUse } fro
 import { BarList, Chart, FigureTable, Stat, Stats } from "./charts.js";
 import { weekStartLabel } from "./desk.js";
 import { ShowMore, usePaged } from "./paged.js";
-import { Badge, Button, Callout, Day, EmptyState } from "./ui.js";
+import { Badge, Button, Callout, cx, Day, EmptyState } from "./ui.js";
 
 // The records' views of a desk's pages (ADR-0117): the collections a desk keeps, one collection
 // with its items, one item with its files, where it was used and how it did, and a collection's
@@ -201,12 +201,13 @@ export function DeskCollections(props: DeskCollectionsProps) {
             <StatusCounts counts={collection.statuses} />
             <span className="sc-muted">
               {collection.itemsRead === false ? words.itemsUnread : words.items(collection.items)}
+              {collection.lastMadeOn !== undefined && (
+                <>
+                  {" · "}
+                  {words.lastMade} <Day day={collection.lastMadeOn} />
+                </>
+              )}
             </span>
-            {collection.lastMadeOn !== undefined && (
-              <span className="sc-muted">
-                {words.lastMade} <Day day={collection.lastMadeOn} />
-              </span>
-            )}
           </span>
         </li>
       ))}
@@ -243,14 +244,17 @@ function FieldWords(props: { readonly value: FieldValue }): ReactNode {
   return value.kind === "number" ? amount(value.value, tag) : value.text;
 }
 
-/** A preview, where the file is there: taken out of the page again where it will not load. */
+/** A preview, where the file is there; where it will not load, that it could not be shown. */
 function Preview(props: {
   readonly src: string;
   readonly alt: string;
   readonly className: string;
 }) {
+  const words = useWords().desk.records;
   const [failed, setFailed] = useState(false);
-  return failed ? null : (
+  return failed ? (
+    <span className="sc-muted">{words.noPreview}</span>
+  ) : (
     <img
       className={props.className}
       src={props.src}
@@ -336,7 +340,16 @@ export function DeskCollectionView(props: DeskCollectionViewProps) {
             const fields = fieldsOf(collection, item);
             return (
               <li key={item.id} className="sc-panel sc-desk-card">
-                {src !== undefined && <Preview className="sc-desk-card-picture" src={src} alt="" />}
+                {src !== undefined && (
+                  <Preview
+                    className={cx(
+                      "sc-desk-card-picture",
+                      /\.svg$/i.test(src) && "sc-desk-card-drawing",
+                    )}
+                    src={src}
+                    alt=""
+                  />
+                )}
                 <a className="sc-task-row-title" href={props.itemHref(item.id)}>
                   {item.title}
                 </a>

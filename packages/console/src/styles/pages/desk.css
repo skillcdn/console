@@ -93,6 +93,11 @@
   object-fit: cover;
 }
 
+/* A drawing has words and lines up to its edges: it is shown whole in the same shape. */
+.sc-desk-card-drawing {
+  object-fit: contain;
+}
+
 /* One item: its head over its two columns. */
 .sc-desk-item {
   display: grid;

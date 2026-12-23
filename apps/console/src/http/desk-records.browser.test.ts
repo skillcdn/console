@@ -45,7 +45,7 @@ function freePort(): Promise<number> {
   });
 }
 
-/** What the desk keeps under `records/`: one collection of one item with one file, invented. */
+/** What the desk keeps under `records/`: one collection of one item with one file and a preview that is no picture, invented. */
 const RECORDS: Readonly<Record<string, string>> = {
   "index.json": JSON.stringify({ collections: [{ key: "posts", title: "Posts" }] }),
   "posts/collection.json": JSON.stringify({ title: "Posts" }),
@@ -54,10 +54,12 @@ const RECORDS: Readonly<Record<string, string>> = {
       id: "first-post",
       title: "The first post",
       madeOn: "2026-11-02",
+      preview: "files/cover.svg",
       files: [{ label: "Draft", path: "files/draft.txt" }],
     },
   ]),
   "posts/files/draft.txt": "The words of the first post.",
+  "posts/files/cover.svg": "<svg",
 };
 
 let console_: BrowserConsole;
@@ -206,6 +208,9 @@ describe("a desk's records that could not be read", () => {
     await page.locator(".sc-main a:text-is('Posts')").click();
     await page.waitForSelector(".sc-main a:text-is('The first post')");
     expect(await mainOf(page)).not.toContain("could not be read");
+    // A preview that is no picture is said to be one that could not be shown, in its place.
+    await page.waitForSelector(".sc-desk-card >> text=The preview could not be shown.");
+    expect(await page.locator(".sc-desk-card img").count()).toBe(0);
 
     // An item's file whose check failed: said not to have been read, and asked for no longer.
     back = await failing(page, "**/records/posts/files/**", "lost");

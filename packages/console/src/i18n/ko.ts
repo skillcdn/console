@@ -1070,6 +1070,7 @@ export const ko: Messages = {
       crumb: "기록",
       items: (count) => `항목 ${count}개`,
       lastMade: "마지막 제작",
+      noPreview: "미리보기를 표시할 수 없습니다.",
       noSuchCollection: {
         title: "그런 컬렉션이 없습니다",
         body: "기록에 이 이름의 컬렉션이 없습니다.",
