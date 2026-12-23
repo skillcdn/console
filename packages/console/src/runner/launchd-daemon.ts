@@ -31,9 +31,9 @@ const say = (text: string): string => `echo ${word(text)}`;
  * How long the line waits before each try to load the unit, in seconds. The system takes a
  * unit out by ending its process, and until that process is gone it refuses the unit that
  * comes in its place (`Bootstrap failed: 5: Input/output error`). A process that does not end
- * when it is asked to is ended after the unit's `exit timeout`, which `launchctl print` says:
- * five seconds on the Mac where it was read (2026-12-22), where such a process was gone by the
- * second try. The third is for a machine that takes longer.
+ * when it is asked to is killed after the unit's `exit timeout`, which `launchctl print` says:
+ * twenty seconds, and five for a unit written before 0.8.0. So a runner whose agent is at rest
+ * is gone by the first try, one at work by the second, and any by the third.
  */
 const LOAD_WAITS = [3, 7, 15] as const;
 

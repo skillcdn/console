@@ -158,6 +158,8 @@ describe("the launchd-daemon service (ADR-0189)", () => {
     // are let through; then the runner has five seconds, half of what passes before the system
     // starts one again that ended.
     expect(line.split(LOAD)).toHaveLength(4);
+    // The last try comes once the runner before is gone for certain, 20 seconds after it was
+    // asked to end.
     expect(line.match(/sleep \d+/g)).toEqual(["sleep 3", "sleep 7", "sleep 15", "sleep 5"]);
     expect(line.split(`${LOAD} 2>/dev/null`)).toHaveLength(3);
   });
@@ -209,6 +211,7 @@ describe("the launchd-daemon service (ADR-0189)", () => {
     );
     expect(unit).toContain("  <key>RunAtLoad</key>\n  <true/>");
     expect(unit).toContain("  <key>KeepAlive</key>\n  <true/>");
+    expect(unit).toContain("  <key>ExitTimeOut</key>\n  <integer>20</integer>");
     expect(unit).toContain(
       "  <key>StandardOutPath</key>\n  <string>/Users/mira/Library/Logs/ai.skillcdn.console.runner.log</string>",
     );

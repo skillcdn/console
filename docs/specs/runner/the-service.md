@@ -77,6 +77,7 @@ Held by tests against a clock of their own, and not seen on a machine that slept
 
 `launchd`, for macOS, plans a launch agent of the agent's own OS account: the unit `~/Library/LaunchAgents/ai.skillcdn.console.runner.plist`, which starts the runner in the desk when the account logs in (`RunAtLoad`) and again whenever it ends (`KeepAlive`), with the `PATH` setup ran with, so that the product is found where it was, and its lines in `~/Library/Logs/ai.skillcdn.console.runner.log`;
 then `launchctl bootout gui/<uid>/ai.skillcdn.console.runner`, which fails where none was loaded, and `launchctl bootstrap gui/<uid> <unit>`.
+The unit gives the runner twenty seconds to end once it is asked to (`ExitTimeOut`).
 Nothing of it needs an administrator's rights, and so the runner runs while the account is logged in at the machine: that the account is logged in when the machine starts is for whoever prepares it.
 The unit holds no secret: the runner signs in with what the command keeps.
 What a path or a login holds is written as text of the unit.
@@ -101,7 +102,8 @@ The account moves it itself (`sudo -u <OS account> mv -f`): root moves nothing i
 Then `sudo launchctl bootout system/<label>`, since a unit is read when it is loaded, and `sudo launchctl bootstrap system` of the unit.
 The three that take something out fail where nothing was there, and say nothing.
 The system takes a unit out by ending its process, and refuses the unit that comes in its place until that process is gone (`Bootstrap failed: 5: Input/output error`).
-A process that does not end when it is asked to is ended after the unit's `exit timeout`, which `launchctl print` says: 5 seconds on the Mac where it was read (2026-12-22).
+A process that does not end when it is asked to is killed after the unit's `exit timeout`, which `launchctl print` says: the 20 seconds the unit gives it, and the system's own 5 for a unit written before 0.8.0.
+A runner whose agent is at work takes more than those 5, since it ends its product first and then closes the session at the console: 5.6 seconds on a Mac (2026-12-23), where the system had killed it before and the next runner found the session open.
 So the unit is tried three times, the waits before a try 3, 7 and 15 seconds, and only the last try says why it failed.
 Then the line says what the system has of the service, one of three things, and only the last with a status of 0:
 

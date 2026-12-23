@@ -10,6 +10,14 @@ import type { KeeperLook, Service, ServiceInput } from "./types.js";
 /** What the unit is called: one runner for an OS account, which is one agent's. */
 export const LAUNCHD_LABEL = "ai.skillcdn.console.runner";
 
+/**
+ * How long the system waits for a runner it asked to end before it kills it, in seconds. It is
+ * five where a unit says nothing, and a runner whose agent is at work needs more: its product is
+ * given five to end by itself and two after it was asked to, and the session is closed at the
+ * console after that. Killed before, it left its session open for the next runner to find.
+ */
+const EXIT_SECONDS = 20;
+
 /** A text inside the unit's XML. */
 const escaped = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -66,6 +74,8 @@ export function launchdUnit(
     "  <true/>",
     "  <key>KeepAlive</key>",
     "  <true/>",
+    "  <key>ExitTimeOut</key>",
+    `  <integer>${EXIT_SECONDS}</integer>`,
     "  <key>StandardOutPath</key>",
     string(log, "  "),
     "  <key>StandardErrorPath</key>",

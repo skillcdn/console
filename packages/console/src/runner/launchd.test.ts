@@ -79,6 +79,9 @@ describe("the launchd service", () => {
     );
     expect(unit).toContain("  <key>RunAtLoad</key>\n  <true/>");
     expect(unit).toContain("  <key>KeepAlive</key>\n  <true/>");
+    // Asked to end in a turn, a runner ends its product first: the system's own five seconds
+    // are over by then, and it would be killed with the session left open.
+    expect(unit).toContain("  <key>ExitTimeOut</key>\n  <integer>20</integer>");
     expect(unit).toContain(
       "  <key>StandardOutPath</key>\n  <string>/Users/mira/Library/Logs/runner.log</string>",
     );

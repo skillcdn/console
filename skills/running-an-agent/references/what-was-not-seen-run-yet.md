@@ -69,7 +69,8 @@ Seen there that day in a home made for the trial: after `console agent setup --r
 Not seen: the line with the words it ends with now, a real runner loaded again by it, its end where no try loads the unit, a Node.js that a version manager put there, a disk that waits to be unlocked, a runner run in a login for a step that needs a window, and the way back to the launch agent.
 
 **What keeps a runner** ([ADR-0292](/docs/adr/runner-service.md)) was seen said by runners under `launchd-daemon`, and a setup there that opens no page and prints the address where nobody is logged in at the screen.
-Not seen: a runner under a launch agent, under systemd or under the task scheduler saying which keeps it, the line and the page's row of a runner that a login keeps, `console agent me` as an account of a live console reads itself with it from 0.8.0 on, and a setup on a Mac whose screen is the account's own.
+A runner under a launch agent was seen to say so too, with a second one, typed beside it in a terminal and in the agent's own shell, that ended at once.
+Not seen: a runner under systemd or under the task scheduler saying which keeps it, the line and the page's row of a runner that a login keeps, `console agent me` as an account of a live console reads itself with it from 0.8.0 on, and a setup on a Mac whose screen is the account's own.
 
 **What a runner measures of its machine** ([ADR-0293](/docs/adr/runner-service.md), [ADR-0298](/docs/adr/runner-service.md)) was seen on a Mac and on Windows, on a Mac beside what the system's own tools say and in the command's lines and the account's page, with the jobs a runner runs by itself.
 Not seen: a look on Linux, a meter in its warning or its danger tone from a runner's own figures, a job that fails under a runner, and an agent told of a process that passed a day.
@@ -77,8 +78,9 @@ Not seen: a look on Linux, a meter in its warning or its danger tone from a runn
 **A turn that was cut** ([ADR-0321](/docs/adr/agent-sessions.md)) was seen gone on with on Windows (2026-12-23), by Claude Code 2.1.333 after its runner was ended with it in the middle of a turn, and after a command of its own ended the runner:
 it looked at what was done, went on from there and ran that command no second time.
 Seen on a Mac that day, by Claude Code 2.1.356 under a runner started by hand: its process killed in a turn, a command of it that went on without it, a stop sent meanwhile, and four cuts in a row.
+Under a launch agent there: the runner started again in a turn, by which the product ended its command, and the runner killed with its product, by which the command went on, since the system's launcher ends nothing a runner left.
 With a stand-in for the product: a runner told to end, and on Linux what becomes of a command, which goes on where the product is killed, and ends with a runner that systemd keeps and not with one started by hand.
-Not seen: a machine that restarted in a turn, sub-agents at work at the cut, any of it with an agent on Linux or under a Mac's service, and any of it with Codex or an agent over the protocol.
+Not seen: a machine that restarted in a turn, sub-agents at work at the cut, any of it with an agent on Linux or under `launchd-daemon`, and any of it with Codex or an agent over the protocol.
 
 ## An update
 
