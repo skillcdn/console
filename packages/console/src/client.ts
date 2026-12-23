@@ -1048,6 +1048,11 @@ export interface ConsoleClient {
     signal?: AbortSignal,
   ): Promise<RestTranscriptEvents>;
   /**
+   * Whether a page may open the streams of this client with an `EventSource`, which carries no
+   * header: `false` where the client speaks with a token, whose pages are kept by the beat.
+   */
+  readonly streams?: boolean | undefined;
+  /**
    * Where the names of what changed are told as it changes (ADR-0316), for an `EventSource`;
    * with how many seconds ago its reader last heard of anything, whatever changed since is
    * named first.
@@ -2314,6 +2319,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         restTranscriptEventsSchema,
         signal,
       ),
+    streams: token === undefined,
     changesUrl: (away) =>
       withQuery(REST_ROUTES.changes, { away: away === undefined ? undefined : String(away) }),
     transcriptStreamUrl: (handle, sessionId, after) =>

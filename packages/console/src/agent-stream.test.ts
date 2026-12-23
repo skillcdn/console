@@ -19,7 +19,7 @@ interface Page {
   readonly more: boolean;
 }
 
-function setup(pages: (after: number) => Page | Promise<Page>, open = true) {
+function setup(pages: (after: number) => Page | Promise<Page>, open = true, streams?: boolean) {
   const { opened, EventSource } = fakeStreams();
   const asked: number[] = [];
   const events: RestTranscriptEvent[] = [];
@@ -34,6 +34,7 @@ function setup(pages: (after: number) => Page | Promise<Page>, open = true) {
       },
       transcriptStreamUrl: (handle, session, after) =>
         `/stream/${handle}/${session}?after=${after}`,
+      streams,
     },
     handle: "mira",
     session: SESSION,
@@ -71,6 +72,21 @@ describe("followSession", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("reads on now and then in place of a stream where the client speaks with a token, which no stream carries", async () => {
+    let last = 1;
+    const followed = setup(
+      (after) => ({ items: after < last ? [event(last)] : [], more: false }),
+      true,
+      false,
+    );
+    await settle();
+    last = 2;
+    await vi.advanceTimersByTimeAsync(STREAM_RETRY_MS);
+    expect(followed.events.map((one) => one.n)).toEqual([1, 2]);
+    expect(followed.opened).toHaveLength(0);
+    followed.stop();
   });
 
   it("reads what is there page after page, then follows the stream from the last event read", async () => {

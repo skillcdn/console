@@ -869,7 +869,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   // one stream the window holds (ADR-0316), whose say the keeper reads after.
   const listener = ended === undefined ? me?.person?.id : undefined;
   useEffect(() => {
-    if (listener === undefined) {
+    if (listener === undefined || client.streams === false) {
       return;
     }
     return followChanges({

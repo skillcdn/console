@@ -56,6 +56,7 @@ The beat is five minutes for what is named, in case a name was lost on its way, 
 The stream is let go of half a minute after the window went out of view and opened as it comes back, with how long the window heard nothing, so that what changed meanwhile is named first and nothing else is read.
 One that was refused at first says so too, from when the window began to listen, and one that is dead as the machine wakes is opened anew at once.
 Whatever ended it, the page opens it again itself, after a few seconds and further apart, each window by a chance of its own, so that a console that restarts is not asked by all of them at one moment; one that says nothing for a minute is taken for dead.
+A client that speaks with a token opens no stream (`streams`), since an `EventSource` carries no header, and its pages are read with the beat of half a minute.
 A claim a page repeats every few seconds while a person approves elsewhere, a pack token's connection, is such a write once it waits no more, and none while it answers that it still waits: the pages are read after it once, when the token is kept.
 Named are who is signed in, with the number beside My decisions and the bell's mark, a person's decisions and work, the workspace's lists, an agent account's page and a plugin's events for its frames.
 When an agent's runner was last heard from is named by nobody and read with every beat; the record of My decisions, which only grows, and what is kept of an agent account, its secrets and its turns, every five minutes where nothing names them.

@@ -39,7 +39,7 @@ export interface StreamSource {
 const CLOSED = 2;
 
 export interface FollowSessionOptions {
-  readonly client: Pick<ConsoleClient, "transcript" | "transcriptStreamUrl">;
+  readonly client: Pick<ConsoleClient, "transcript" | "transcriptStreamUrl" | "streams">;
   readonly handle: string;
   /** The session's id. */
   readonly session: string;
@@ -157,6 +157,11 @@ export function followSession(options: FollowSessionOptions): () => void {
             url: string,
           ) => StreamSource));
     if (!options.open() || Source === undefined) {
+      return;
+    }
+    if (client.streams === false) {
+      // A stream would be refused: what arrives is read a while later in place of it.
+      again();
       return;
     }
     const stream = new Source(client.transcriptStreamUrl(handle, session, last));
