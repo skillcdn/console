@@ -1,4 +1,7 @@
 import type {
+  RestAgentRunner,
+  RestAgentSession,
+  RestAgentState,
   RestCategory,
   RestComment,
   RestDecision,
@@ -10,6 +13,7 @@ import type {
   RestRun,
   RestRunBrief,
   RestTask,
+  RestTranscriptEvent,
 } from "../schemas.js";
 
 // What a test needs of a board, invented and whole: each is what the console answers, held to its
@@ -248,5 +252,73 @@ export const aDocument = (over: Partial<RestDocument> = {}): RestDocument => ({
   links: [],
   backlinks: [],
   files: [],
+  ...over,
+});
+
+/** When a runner was last heard from, and when what is recorded of its sessions was. */
+export const HEARD = "2026-11-10T14:02:11.000Z";
+
+/** How an agent account stands: as what, and why. */
+export const aStanding = (state: RestAgentState["state"], reason: string): RestAgentState => ({
+  state,
+  reason,
+  since: HEARD,
+  reasonAt: null,
+  heardAt: HEARD,
+  until: null,
+});
+
+/** What the runner of an account said of itself. */
+export const aRunner = (over: Partial<RestAgentRunner> = {}): RestAgentRunner => ({
+  delivered: 8,
+  latest: 10,
+  session: null,
+  machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
+  runner: "0.5.0",
+  product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: false },
+  offers: {
+    models: ["opus", "sonnet"],
+    efforts: ["low", "high"],
+    steer: true,
+    images: true,
+    resume: true,
+  },
+  running: { model: "opus", effort: null },
+  settings: { model: "sonnet", effort: null },
+  ...over,
+});
+
+/** A session of an account's, still going on. */
+export const aSession = (over: Partial<RestAgentSession> = {}): RestAgentSession => ({
+  id: idOf("a1"),
+  month: "2026-11",
+  startedAt: HEARD,
+  endedAt: null,
+  ended: null,
+  product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: false },
+  model: "opus",
+  effort: null,
+  resumed: false,
+  machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
+  events: 12,
+  lastEventAt: HEARD,
+  away: false,
+  older: null,
+  ...over,
+});
+
+/** The event of a session with that number: something the agent said, unless a test says what else. */
+export const aTranscriptEvent = (
+  n: number,
+  over: Partial<RestTranscriptEvent> = {},
+): RestTranscriptEvent => ({
+  n,
+  kind: "assistant",
+  at: HEARD,
+  text: `Event ${n}.`,
+  whole: null,
+  data: {},
+  files: [],
+  sealed: null,
   ...over,
 });

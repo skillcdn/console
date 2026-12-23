@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  restAgentRunnerSchema,
+  restAgentSessionSchema,
+  restAgentStateSchema,
   restCategorySchema,
   restCommentSchema,
   restDecisionSchema,
@@ -11,6 +14,7 @@ import {
   restRunBriefSchema,
   restRunSchema,
   restTaskSchema,
+  restTranscriptEventSchema,
 } from "../schemas.js";
 import { neverClient, neverProject } from "./fakes.js";
 import {
@@ -24,7 +28,11 @@ import {
   aProject,
   aRun,
   aRunBrief,
+  aRunner,
+  aSession,
+  aStanding,
   aTask,
+  aTranscriptEvent,
   BOB,
   CAROL,
   ENGINEERING,
@@ -49,6 +57,10 @@ describe("what the tests are given of a board", () => {
     ["a project", restProjectSchema, aProject()],
     ["a comment", restCommentSchema, aComment()],
     ["a page", restDocumentSchema, aDocument()],
+    ["how an account stands", restAgentStateSchema, aStanding("running", "started")],
+    ["what a runner says of itself", restAgentRunnerSchema, aRunner()],
+    ["a session", restAgentSessionSchema, aSession()],
+    ["an event of a session", restTranscriptEventSchema, aTranscriptEvent(1)],
   ])("is %s as the console answers one, with nothing beside it", (_, schema, made) => {
     expect(schema.parse(made)).toEqual(made);
   });

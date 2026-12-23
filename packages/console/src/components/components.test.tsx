@@ -1,22 +1,17 @@
 import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AgentsNeedingYou, agentViewOf } from "../agent-page.js";
 import type {
   RestAgent,
-  RestCategory,
-  RestComment,
   RestConnectRequest,
   RestDecision,
   RestDocument,
   RestEvent,
-  RestGoal,
   RestMember,
   RestPackNote,
   RestPerson,
   RestPlugin,
   RestProject,
-  RestRun,
   RestSignal,
   RestTask,
   RestToken,
@@ -26,6 +21,31 @@ import { en, type Messages } from "../i18n/en.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
 import { MAX_PACK_NOTE_OUTCOME_LENGTH } from "../limits.js";
 import { setupGuideOf } from "../setup-guide.js";
+import { count, drawn, drawnIn, nothing, taskHref } from "../testing/drawing.js";
+import {
+  ALICE,
+  aComment,
+  aDecision,
+  aDocument,
+  aGoal,
+  agentAccount,
+  anEvent,
+  aProject,
+  aProjectRef,
+  aRun,
+  aRunner,
+  aSession,
+  aStanding,
+  aTask,
+  aTranscriptEvent,
+  BOB,
+  CAROL,
+  ENGINEERING,
+  HEARD,
+  idOf,
+  person,
+  TODAY,
+} from "../testing/fixtures.js";
 import { AGENT_STATE_REASONS } from "../vocabulary.js";
 import {
   AgentChoice,
@@ -178,123 +198,6 @@ import {
   WorkspaceSkillsForm,
 } from "./workspace.js";
 
-const alice: RestPerson = {
-  id: "0199c4d8-0000-7000-8000-000000000001",
-  login: "alice",
-  name: "Alice Example",
-  avatar: "https://avatars.example/alice.png",
-  role: "admin",
-  status: "active",
-  source: "listed",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-};
-const bob: RestPerson = {
-  id: "0199c4d8-0000-7000-8000-000000000002",
-  login: "bob",
-  name: null,
-  avatar: null,
-  role: "member",
-  status: "active",
-  source: "listed",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-};
-
-const task = (overrides: Partial<RestTask> = {}): RestTask => ({
-  id: "0199c4d8-0000-7000-8000-000000000010",
-  number: 7,
-  title: "Ship the release <b>now</b>",
-  body: "",
-  state: "ready",
-  priority: "high",
-  owner: alice,
-  workers: [bob],
-  parentId: null,
-  category: null,
-  goalId: null,
-  startsOn: null,
-  dueOn: null,
-  startedAt: null,
-  doneAt: null,
-  plugin: null,
-  agent: null,
-  reviewer: null,
-  lastRunEndedAt: null,
-  archivedAt: null,
-  links: [],
-  openDecisions: 1,
-  openRuns: 0,
-  createdAt: "2026-10-09T10:00:00.000Z",
-  updatedAt: "2026-10-09T11:00:00.000Z",
-  ...overrides,
-});
-
-const engineering: RestCategory = {
-  key: "engineering",
-  name: "Engineering",
-  color: "blue",
-  createdAt: "2026-10-09T10:00:00.000Z",
-  updatedAt: "2026-10-09T10:00:00.000Z",
-};
-
-const goal = (overrides: Partial<RestGoal> = {}): RestGoal => ({
-  id: "0199c4d8-0000-7000-8000-000000000030",
-  title: "Ship v1 <b>now</b>",
-  body: "",
-  state: "active",
-  category: null,
-  startsOn: null,
-  dueOn: "2026-11-15",
-  createdBy: alice,
-  taskCounts: { idea: 1, ready: 0, in_progress: 1, in_review: 0, done: 2, dropped: 1 },
-  agent: null,
-  createdAt: "2026-10-09T10:00:00.000Z",
-  updatedAt: "2026-10-09T10:00:00.000Z",
-  ...overrides,
-});
-
-/** The day the tests count from: a Sunday in October 2026. */
-const TODAY = "2026-10-11";
-
-const decision = (overrides: Partial<RestDecision> = {}): RestDecision => ({
-  id: "0199c4d8-0000-7000-8000-000000000020",
-  question: "Which one?",
-  body: "",
-  options: [
-    { id: "1", label: "The first" },
-    { id: "2", label: "The second" },
-  ],
-  taskId: "0199c4d8-0000-7000-8000-000000000010",
-  taskNumber: 1,
-  raisedBy: alice,
-  decider: alice,
-  run: null,
-  answer: null,
-  outcome: null,
-  deciders: [overrides.decider ?? alice],
-  plugin: null,
-  outcomeBy: null,
-  outcomeAgent: null,
-  outcomeAt: null,
-  files: [],
-  createdAt: "2026-10-09T10:00:00.000Z",
-  updatedAt: "2026-10-09T10:00:00.000Z",
-  ...overrides,
-});
-
-const href = (item: RestTask) => `/projects/web/tasks/${item.number}`;
-
 const NOWHERE = { address: null, country: null, region: null, city: null };
 /** What a console knows nothing of, of a browser's session: what a test says of one stands beside it. */
 const UNKNOWN_BROWSER = {
@@ -317,24 +220,21 @@ const EMPTY_PLATE = { tasks: [], closed: [], reviews: [], reviewing: [] };
 
 describe("the language", () => {
   it("is the one above a component, and English where there is none", () => {
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <Board tasks={[task()]} taskHref={href} onOpen={() => undefined} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <Board tasks={[aTask({ openDecisions: 1 })]} taskHref={taskHref} onOpen={nothing} />,
     );
     expect(korean).toContain('aria-label="아이디어"');
     expect(korean).toContain("결정 1건");
     expect(korean).not.toContain("Idea");
-    const english = renderToStaticMarkup(
-      <Board tasks={[task()]} taskHref={href} onOpen={() => undefined} />,
-    );
+    const english = drawn(<Board tasks={[aTask()]} taskHref={taskHref} onOpen={nothing} />);
     expect(english).toContain('aria-label="Idea"');
     expect(
       describeEvent(
         {
           id: 1,
           kind: "task.moved",
-          actor: bob,
+          actor: BOB,
           agent: null,
           projectId: null,
           taskId: null,
@@ -355,14 +255,11 @@ describe("the language", () => {
 
 describe("the board", () => {
   it("has a column per state, with each task in its own, as text and never as HTML", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Board
-        tasks={[
-          task(),
-          task({ id: "0199c4d8-0000-7000-8000-000000000011", number: 8, state: "done" }),
-        ]}
-        taskHref={href}
-        onOpen={() => undefined}
+        tasks={[aTask({ openDecisions: 1 }), aTask({ id: idOf(11), number: 8, state: "done" })]}
+        taskHref={taskHref}
+        onOpen={nothing}
       />,
     );
     expect(html).toContain('aria-label="Idea"');
@@ -381,23 +278,21 @@ describe("the board", () => {
 
   it("folds the columns of finished work until they are opened, and folds none when told", () => {
     const tasks = [
-      task(),
-      task({
-        id: "0199c4d8-0000-7000-8000-000000000011",
+      aTask(),
+      aTask({
+        id: idOf(11),
         number: 8,
         title: "Shipped",
         state: "done",
       }),
-      task({
-        id: "0199c4d8-0000-7000-8000-000000000014",
+      aTask({
+        id: idOf(14),
         number: 9,
         title: "Let go",
         state: "dropped",
       }),
     ];
-    const html = renderToStaticMarkup(
-      <Board tasks={tasks} taskHref={href} onOpen={() => undefined} />,
-    );
+    const html = drawn(<Board tasks={tasks} taskHref={taskHref} onOpen={nothing} />);
     // Done and Dropped are strips: their name, their count and the way to open them, no cards.
     expect(html).toContain('class="sc-column sc-column-done sc-column-folded"');
     expect(html).toContain('class="sc-column sc-column-dropped sc-column-folded"');
@@ -408,9 +303,7 @@ describe("the board", () => {
     // The work at hand is not foldable, and keeps its cards.
     expect(html).toContain('class="sc-column sc-column-ready"');
     expect(html).toContain("#7");
-    const open = renderToStaticMarkup(
-      <Board tasks={tasks} taskHref={href} onOpen={() => undefined} folded={[]} />,
-    );
+    const open = drawn(<Board tasks={tasks} taskHref={taskHref} onOpen={nothing} folded={[]} />);
     expect(open).not.toContain("sc-column-folded");
     expect(open).not.toContain("sc-column-toggle");
     expect(open).toContain("Shipped");
@@ -420,40 +313,44 @@ describe("the board", () => {
 
 describe("one task", () => {
   it("shows what it is, who it is on, its decisions and its parts", () => {
-    const parent = task({ id: "0199c4d8-0000-7000-8000-000000000012", number: 1, title: "Launch" });
-    const child = task({
-      id: "0199c4d8-0000-7000-8000-000000000013",
+    const parent = aTask({
+      id: idOf(12),
+      number: 1,
+      title: "Launch",
+    });
+    const child = aTask({
+      id: idOf(13),
       number: 9,
       title: "Draft it",
       parentId: parent.id,
     });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <TaskView
-        task={task({
+        task={aTask({
           parentId: parent.id,
           body: "# Plan\n\nSee <https://example.com>.",
           links: [{ url: "https://github.com/acme/app/pull/1", label: "PR" }],
         })}
-        people={[alice, bob]}
+        people={[ALICE, BOB]}
         tasks={[
           parent,
           child,
-          task({
-            id: "0199c4d8-0000-7000-8000-000000000014",
+          aTask({
+            id: idOf(14),
             number: 10,
             title: "A part",
-            parentId: "0199c4d8-0000-7000-8000-000000000010",
+            parentId: idOf(10),
           }),
         ]}
-        decisions={[decision()]}
+        decisions={[aDecision()]}
         history={[
           {
             id: 3,
             kind: "task.moved",
-            actor: bob,
+            actor: BOB,
             agent: "Claude Code",
             projectId: null,
-            taskId: "0199c4d8-0000-7000-8000-000000000010",
+            taskId: idOf(10),
             decisionId: null,
             runId: null,
             documentId: null,
@@ -464,11 +361,11 @@ describe("one task", () => {
             createdAt: "2026-10-09T10:00:00.000Z",
           },
         ]}
-        taskHref={href}
-        onChange={() => undefined}
-        onMove={() => undefined}
-        onRaiseDecision={() => undefined}
-        onAnswer={() => undefined}
+        taskHref={taskHref}
+        onChange={nothing}
+        onMove={nothing}
+        onRaiseDecision={nothing}
+        onAnswer={nothing}
       />,
     );
     expect(html).toContain("Part of");
@@ -490,20 +387,20 @@ describe("one task", () => {
 
   it("opens the form the page says, each at an address of its own", () => {
     const render = (form: "edit" | "ask" | undefined) =>
-      renderToStaticMarkup(
+      drawn(
         <TaskView
-          task={task()}
-          people={[alice, bob]}
-          tasks={[task()]}
+          task={aTask()}
+          people={[ALICE, BOB]}
+          tasks={[aTask()]}
           decisions={[]}
-          taskHref={href}
+          taskHref={taskHref}
           form={form}
           formHref={(wanted) => `/projects/web/tasks/7?${wanted}`}
-          onCancel={() => undefined}
-          onChange={() => undefined}
-          onMove={() => undefined}
-          onRaiseDecision={() => undefined}
-          onAnswer={() => undefined}
+          onCancel={nothing}
+          onChange={nothing}
+          onMove={nothing}
+          onRaiseDecision={nothing}
+          onAnswer={nothing}
         />,
       );
     const plain = render(undefined);
@@ -529,24 +426,24 @@ describe("one task", () => {
 
 describe("decisions", () => {
   it("show the files put on a decision, pictures in place and the rest as links, and take files on the form (ADR-0055)", () => {
-    const withFiles = decision({
+    const withFiles = aDecision({
       body: "The first: ![the first](first.png)",
       files: [
         {
-          id: "0199c4d8-0000-7000-8000-000000000041",
+          id: idOf(41),
           file: { name: "first.png", size: 12, contentType: "image/png", sha256: "a" },
         },
         {
-          id: "0199c4d8-0000-7000-8000-000000000042",
+          id: idOf(42),
           file: { name: "second.png", size: 12, contentType: "image/png", sha256: "b" },
         },
         {
-          id: "0199c4d8-0000-7000-8000-000000000043",
+          id: idOf(43),
           file: { name: "notes.txt", size: 2, contentType: "text/plain", sha256: "c" },
         },
       ],
     });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DecisionCard decision={withFiles} fileHref={(id) => `/projects/web/files/${id}`} />,
     );
     // The picture the context names is shown where the text puts it, once; the second picture
@@ -561,45 +458,34 @@ describe("decisions", () => {
     expect(html).toContain("notes.txt");
     expect(html).not.toContain('target="_blank"');
     // Without a way to read them, the files are named and not linked; a decision without files shows no files section.
-    const unlinked = renderToStaticMarkup(
-      <DecisionCard decision={decision({ files: withFiles.files })} />,
-    );
+    const unlinked = drawn(<DecisionCard decision={aDecision({ files: withFiles.files })} />);
     expect(unlinked).not.toContain("sc-picture-thumb");
     expect(unlinked).not.toContain("/files/");
     expect(unlinked).toContain("<span>notes.txt</span>");
-    expect(renderToStaticMarkup(<DecisionCard decision={decision()} />)).not.toContain(
-      "sc-decision-files",
-    );
+    expect(drawn(<DecisionCard decision={aDecision()} />)).not.toContain("sc-decision-files");
     // The form takes files, chosen or pasted.
-    const form = renderToStaticMarkup(<DecisionForm onSubmit={() => undefined} />);
+    const form = drawn(<DecisionForm onSubmit={nothing} />);
     expect(form).toContain("Add files");
     expect(form).toContain('type="file"');
   });
 
   it("say whom a decision is for, take whom to address one to, and list a person's own (ADR-0042)", () => {
-    const forBob = decision({ decider: bob });
-    const card = renderToStaticMarkup(<DecisionCard decision={forBob} />);
+    const forBob = aDecision({ decider: BOB });
+    const card = drawn(<DecisionCard decision={forBob} />);
     expect(card).toContain("sc-decision-arrow");
     expect(card).toContain("asked by Alice Example, for bob");
     expect(card).toContain("Waiting for bob.");
-    const ownCard = renderToStaticMarkup(<DecisionCard decision={decision()} />);
+    const ownCard = drawn(<DecisionCard decision={aDecision()} />);
     expect(ownCard).not.toContain("sc-decision-arrow");
     expect(ownCard).toContain("Waiting for Alice Example.");
     // Several people (ADR-0057): each shown, each waited for.
-    const carol: RestPerson = {
-      ...bob,
-      id: "0199c4d8-0000-7000-8000-000000000003",
-      login: "carol",
-    };
-    const forBoth = renderToStaticMarkup(
-      <DecisionCard decision={decision({ decider: bob, deciders: [bob, carol] })} />,
+    const forBoth = drawn(
+      <DecisionCard decision={aDecision({ decider: BOB, deciders: [BOB, CAROL] })} />,
     );
     expect(forBoth).toContain("asked by Alice Example, for bob, carol");
     expect(forBoth).toContain("Waiting for bob, carol.");
     expect(forBoth.match(/sc-person-login/g)?.length).toBeGreaterThanOrEqual(3);
-    const form = renderToStaticMarkup(
-      <DecisionForm deciders={[alice, bob]} me={alice} onSubmit={() => undefined} />,
-    );
+    const form = drawn(<DecisionForm deciders={[ALICE, BOB]} me={ALICE} onSubmit={nothing} />);
     expect(form).toContain("Who decides");
     expect(form).toContain("(you)");
     expect(form).toContain("Add a person");
@@ -608,46 +494,42 @@ describe("decisions", () => {
     expect(form).toMatch(
       /Files[\s\S]*<h2 class="sc-section-title">The answer<\/h2>[\s\S]*Who decides[\s\S]*Options/,
     );
-    const untitled = renderToStaticMarkup(<DecisionForm onSubmit={() => undefined} />);
+    const untitled = drawn(<DecisionForm onSubmit={nothing} />);
     expect(untitled).not.toContain("sc-section-title");
     expect(untitled.indexOf("Files")).toBeLessThan(untitled.indexOf("Options"));
-    expect(renderToStaticMarkup(<DecisionForm onSubmit={() => undefined} />)).not.toContain(
-      "Who decides",
-    );
+    expect(drawn(<DecisionForm onSubmit={nothing} />)).not.toContain("Who decides");
     // Addressed anew (ADR-0096): the way stands beside the answer while the decision waits, and
     // beside the word that it waits where it is not answered here; never on a record, never on
     // a plugin's decision, never where the page gives none.
-    const addressing = { people: [alice, bob, carol], me: alice, onAddress: () => undefined };
-    const waiting = decision({ decider: bob, deciders: [bob] });
-    const offered = renderToStaticMarkup(
-      <DecisionCard decision={waiting} onAnswer={() => undefined} addressing={addressing} />,
+    const addressing = { people: [ALICE, BOB, CAROL], me: ALICE, onAddress: nothing };
+    const waiting = aDecision({ decider: BOB, deciders: [BOB] });
+    const offered = drawn(
+      <DecisionCard decision={waiting} onAnswer={nothing} addressing={addressing} />,
     );
     expect(offered).toContain("Change who decides");
     expect(offered).toContain(">Answer<");
+    expect(drawn(<DecisionCard decision={waiting} addressing={addressing} />)).toContain(
+      "Change who decides",
+    );
+    expect(drawn(<DecisionCard decision={waiting} onAnswer={nothing} />)).not.toContain(
+      "Change who decides",
+    );
     expect(
-      renderToStaticMarkup(<DecisionCard decision={waiting} addressing={addressing} />),
-    ).toContain("Change who decides");
-    expect(
-      renderToStaticMarkup(<DecisionCard decision={waiting} onAnswer={() => undefined} />),
+      drawn(<DecisionCard decision={aDecision({ plugin: "leave" })} addressing={addressing} />),
     ).not.toContain("Change who decides");
-    expect(
-      renderToStaticMarkup(
-        <DecisionCard decision={decision({ plugin: "leave" })} addressing={addressing} />,
-      ),
-    ).not.toContain("Change who decides");
-    const record = decision({
-      answer: { option: "1", note: null, by: alice, at: "2026-10-20T09:00:00.000Z", agent: null },
+    const record = aDecision({
+      answer: { option: "1", note: null, by: ALICE, at: "2026-10-20T09:00:00.000Z", agent: null },
     });
-    expect(
-      renderToStaticMarkup(<DecisionCard decision={record} addressing={addressing} />),
-    ).not.toContain("Change who decides");
+    expect(drawn(<DecisionCard decision={record} addressing={addressing} />)).not.toContain(
+      "Change who decides",
+    );
     // The form opens on those it is for, with nothing to save until someone is changed.
-    const opened = renderToStaticMarkup(
+    const opened = drawn(
       <DecisionAddressForm
-        decision={decision({ decider: bob, deciders: [bob, carol] })}
+        decision={aDecision({ decider: BOB, deciders: [BOB, CAROL] })}
         addressing={addressing}
         busy={false}
-        onDone={() => undefined}
+        onDone={nothing}
       />,
     );
     expect(opened).toContain("Who decides");
@@ -655,27 +537,20 @@ describe("decisions", () => {
     expect(opened).toContain("Remove: carol");
     expect(opened).toContain("Whoever you name finds it among their decisions");
     expect(opened).toContain('<button disabled="" type="submit"');
-    const web = {
-      key: "web",
-      name: "The web app",
-      color: null,
-      symbol: null,
-      glyph: null,
-      icon: null,
-    };
-    const mine = renderToStaticMarkup(
+    const web = aProjectRef();
+    const mine = drawn(
       <MyDecisions
         addressed={{
-          items: [{ project: web, decision: decision() }],
+          items: [{ project: web, decision: aDecision() }],
           more: true,
           rest: 45,
-          onMore: () => undefined,
+          onMore: nothing,
         }}
         raised={{
           items: [
             {
               project: web,
-              decision: decision({ id: "0199c4d8-0000-7000-8000-000000000023", decider: bob }),
+              decision: aDecision({ id: idOf(23), decider: BOB }),
             },
           ],
         }}
@@ -683,12 +558,12 @@ describe("decisions", () => {
           items: [
             {
               project: web,
-              decision: decision({
-                id: "0199c4d8-0000-7000-8000-000000000022",
+              decision: aDecision({
+                id: idOf(22),
                 answer: {
                   option: "2",
                   note: null,
-                  by: bob,
+                  by: BOB,
                   at: "2026-10-10T10:00:00.000Z",
                   agent: null,
                 },
@@ -697,7 +572,7 @@ describe("decisions", () => {
           ],
         }}
         decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
-        onAnswer={() => undefined}
+        onAnswer={nothing}
       />,
     );
     expect(mine).toContain("Waiting for you");
@@ -716,7 +591,7 @@ describe("decisions", () => {
     // One arrow per decision asked of someone else; none where the asker answers.
     expect(mine.match(/sc-decision-arrow/g)?.length).toBe(1);
     expect(mine).toContain("asked by Alice Example, for bob");
-    const nothing = renderToStaticMarkup(
+    const empty = drawn(
       <MyDecisions
         addressed={{ items: [] }}
         raised={{ items: [] }}
@@ -724,18 +599,18 @@ describe("decisions", () => {
         decisionHref={(key, id) => `/projects/${key}/decisions/${id}`}
       />,
     );
-    expect(nothing).toContain("Nothing waits for your answer.");
-    expect(nothing).toContain("You have asked nothing of others.");
-    expect(nothing).toContain("Nothing answered yet.");
+    expect(empty).toContain("Nothing waits for your answer.");
+    expect(empty).toContain("You have asked nothing of others.");
+    expect(empty).toContain("Nothing answered yet.");
     // As the page holds a page: where how many are left is not known, the press still reads on,
     // as "Show more"; where none are left, there is none.
     const page = (rest: number | undefined) =>
-      renderToStaticMarkup(
+      drawn(
         <MyDecisions
           addressed={decisionsPageOf({
-            items: [{ project: web, decision: decision() }],
+            items: [{ project: web, decision: aDecision() }],
             rest,
-            onMore: () => undefined,
+            onMore: nothing,
           })}
           raised={{ items: [] }}
           record={{ items: [] }}
@@ -748,28 +623,21 @@ describe("decisions", () => {
   });
 
   it("count a person's decisions by part and read on in the part that has more: what waits, what was asked of others, and the record (ADR-0291)", () => {
-    const web = {
-      key: "web",
-      name: "The web app",
-      color: null,
-      symbol: null,
-      glyph: null,
-      icon: null,
-    };
+    const web = aProjectRef();
     const id = (n: number) => `0199c4d8-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`;
     const waits = (n: number, fields: Partial<RestDecision> = {}) => ({
       project: web,
-      decision: decision({ id: id(n), question: `Waiting ${n}?`, ...fields }),
+      decision: aDecision({ id: id(n), question: `Waiting ${n}?`, ...fields }),
     });
     const answered = (n: number, day: number) => ({
       project: web,
-      decision: decision({
+      decision: aDecision({
         id: id(n),
         question: `Answered ${n}?`,
         answer: {
           option: "1",
           note: null,
-          by: bob,
+          by: BOB,
           at: `2026-10-${String(day).padStart(2, "0")}T10:00:00.000Z`,
           agent: null,
         },
@@ -785,13 +653,13 @@ describe("decisions", () => {
       read("answered", [answered(11, 3), answered(12, 9)], 55),
       read("answered of others", [answered(13, 6)], 6),
     ]);
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <MyDecisions
         addressed={decisionsPageOf(read("waiting", [waits(1), waits(2)], 0))}
         raised={decisionsPageOf(read("asked", [], 0))}
         record={record}
         decisionHref={(key, at) => `/projects/${key}/decisions/${at}`}
-        onAnswer={() => undefined}
+        onAnswer={nothing}
       />,
     );
     const [waitingPart = "", askedPart = "", recordPart = ""] = html
@@ -819,10 +687,10 @@ describe("decisions", () => {
     recordPageOf([read("answered", [], 3), read("answered of others", [], 0)]).onMore?.();
     expect(pressed).toEqual(["answered"]);
     // Where more wait than are shown, the way to them is under them and counts them alone.
-    const more = renderToStaticMarkup(
+    const more = drawn(
       <MyDecisions
         addressed={decisionsPageOf(read("waiting", [waits(1)], 3))}
-        raised={decisionsPageOf(read("asked", [waits(3, { decider: bob })], 21))}
+        raised={decisionsPageOf(read("asked", [waits(3, { decider: BOB })], 21))}
         record={recordPageOf([read("answered", [], 0), read("answered of others", [], 0)])}
         decisionHref={(key, at) => `/projects/${key}/decisions/${at}`}
       />,
@@ -838,7 +706,7 @@ describe("decisions", () => {
     expect(more[2]).toContain("Nothing answered yet.");
     expect(more[2]).not.toContain("Show");
     // The record grows where it stands: every row read is shown, with no pages to turn.
-    const long = renderToStaticMarkup(
+    const long = drawn(
       <MyDecisions
         addressed={{ items: [] }}
         raised={{ items: [] }}
@@ -872,9 +740,9 @@ describe("decisions", () => {
       glyph: null,
       icon: null,
     };
-    const picture = "0199c4d8-0000-7000-8000-000000000041";
-    const notes = "0199c4d8-0000-7000-8000-000000000043";
-    const withFiles = decision({
+    const picture = idOf(41);
+    const notes = idOf(43);
+    const withFiles = aDecision({
       body: "The first: ![the first](first.png)",
       files: [
         {
@@ -886,13 +754,13 @@ describe("decisions", () => {
     });
     const at = (fileId: string) => `/api/v1/decisions/${withFiles.id}/files/${fileId}`;
     // The person's decisions, as the page shows them: read at the decision's address, never the project's.
-    const mine = renderToStaticMarkup(
+    const mine = drawn(
       <MyDecisions
         addressed={{ items: [{ project: vault, decision: withFiles }] }}
         raised={{ items: [] }}
         record={{ items: [] }}
         decisionHref={(_key, id) => `/decisions/${id}`}
-        onAnswer={() => undefined}
+        onAnswer={nothing}
       />,
     );
     expect(mine).toContain(`src="${at(picture)}?preview=1024"`);
@@ -900,7 +768,7 @@ describe("decisions", () => {
     expect(mine).not.toContain("/projects/vault/files/");
     // A console that reads them elsewhere is given the project, the file and the decision.
     const asked: string[] = [];
-    renderToStaticMarkup(
+    drawn(
       <MyDecisions
         addressed={{ items: [{ project: vault, decision: withFiles }] }}
         raised={{ items: [] }}
@@ -915,10 +783,10 @@ describe("decisions", () => {
     expect(asked).toContain(`vault ${notes} ${withFiles.id}`);
     // The decision reached by its id, on its own page: the same address, its project named, and
     // the way to answer only where the person may.
-    const reached = renderToStaticMarkup(
+    const reached = drawn(
       <ReachedDecision
         reached={{ project: vault, decision: withFiles, mayAnswer: true }}
-        onAnswer={() => undefined}
+        onAnswer={nothing}
       />,
     );
     expect(reached).toContain(`src="${at(picture)}?preview=1024"`);
@@ -926,10 +794,10 @@ describe("decisions", () => {
     expect(reached).not.toContain("/projects/vault/files/");
     expect(reached).toContain("in The vault");
     expect(reached).toContain('role="radiogroup"');
-    const readOnly = renderToStaticMarkup(
+    const readOnly = drawn(
       <ReachedDecision
         reached={{ project: vault, decision: withFiles, mayAnswer: false }}
-        onAnswer={() => undefined}
+        onAnswer={nothing}
       />,
     );
     expect(readOnly).not.toContain('role="radiogroup"');
@@ -937,30 +805,30 @@ describe("decisions", () => {
   });
 
   it("name the agent an answer and what followed came through, and the one a goal or a task was written through (ADR-0056)", () => {
-    const through = decision({
-      id: "0199c4d8-0000-7000-8000-000000000022",
+    const through = aDecision({
+      id: idOf(22),
       answer: {
         option: "1",
         note: null,
-        by: bob,
+        by: BOB,
         at: "2026-10-09T12:00:00.000Z",
         agent: "Claude Code on the laptop",
       },
       outcome: "We did.",
-      outcomeBy: alice,
+      outcomeBy: ALICE,
       outcomeAgent: "Codex on the desk",
       outcomeAt: "2026-10-10T09:00:00.000Z",
     });
-    const card = renderToStaticMarkup(<DecisionCard decision={through} />);
+    const card = drawn(<DecisionCard decision={through} />);
     expect(card).toContain("answered through Claude Code");
     expect(card).toContain("wrote what followed through Codex");
     // Done by the person themselves, the record names them alone.
-    const themselves = renderToStaticMarkup(
+    const themselves = drawn(
       <DecisionCard
-        decision={decision({
-          answer: { option: "1", note: null, by: bob, at: "2026-10-09T12:00:00.000Z", agent: null },
+        decision={aDecision({
+          answer: { option: "1", note: null, by: BOB, at: "2026-10-09T12:00:00.000Z", agent: null },
           outcome: "We did.",
-          outcomeBy: alice,
+          outcomeBy: ALICE,
           outcomeAgent: null,
           outcomeAt: "2026-10-10T09:00:00.000Z",
         })}
@@ -970,7 +838,7 @@ describe("decisions", () => {
     expect(themselves).toContain("wrote what followed");
     expect(themselves).not.toContain("through");
     // What followed a decision of before the board kept who wrote it.
-    const unsigned = renderToStaticMarkup(
+    const unsigned = drawn(
       <DecisionCard
         decision={{ ...through, outcomeBy: null, outcomeAgent: null, outcomeAt: null }}
       />,
@@ -978,37 +846,37 @@ describe("decisions", () => {
     expect(unsigned).toContain("We did.");
     expect(unsigned).not.toContain("wrote what followed");
     // The record's rows say it too.
-    const rows = renderToStaticMarkup(
+    const rows = drawn(
       <DecisionList
         decisions={[through]}
         tasks={new Map()}
-        taskHref={href}
+        taskHref={taskHref}
         decisionHref={(item) => `/projects/web/decisions/${item.id}`}
       />,
     );
     expect(rows).toContain("answered through Claude Code");
-    const goalHtml = renderToStaticMarkup(
+    const goalHtml = drawn(
       <GoalView
-        goal={goal({ agent: "Claude Code on the laptop" })}
+        goal={aGoal({ agent: "Claude Code on the laptop" })}
         tasks={[]}
-        taskHref={href}
+        taskHref={taskHref}
         today={TODAY}
       />,
     );
     expect(goalHtml).toContain("through Claude Code");
     const taskView = (agent: string | null) =>
-      renderToStaticMarkup(
+      drawn(
         <TaskView
-          task={task({ agent })}
-          people={[alice, bob]}
+          task={aTask({ agent })}
+          people={[ALICE, BOB]}
           tasks={[]}
           decisions={[]}
           history={[]}
-          taskHref={href}
-          onChange={() => undefined}
-          onMove={() => undefined}
-          onRaiseDecision={() => undefined}
-          onAnswer={() => undefined}
+          taskHref={taskHref}
+          onChange={nothing}
+          onMove={nothing}
+          onRaiseDecision={nothing}
+          onAnswer={nothing}
         />,
       );
     expect(taskView("Codex on the desk")).toContain("<dt>Written through</dt>");
@@ -1017,22 +885,22 @@ describe("decisions", () => {
   });
 
   it("names who judges a task on its page where a reviewer is named, after its owner (ADR-0215)", () => {
-    const taskView = (reviewer: typeof bob | null) =>
-      renderToStaticMarkup(
+    const taskView = (reviewer: typeof BOB | null) =>
+      drawn(
         <TaskView
-          task={task({ reviewer })}
-          people={[alice, bob]}
+          task={aTask({ reviewer })}
+          people={[ALICE, BOB]}
           tasks={[]}
           decisions={[]}
           history={[]}
-          taskHref={href}
-          onChange={() => undefined}
-          onMove={() => undefined}
-          onRaiseDecision={() => undefined}
-          onAnswer={() => undefined}
+          taskHref={taskHref}
+          onChange={nothing}
+          onMove={nothing}
+          onRaiseDecision={nothing}
+          onAnswer={nothing}
         />,
       );
-    const named = taskView(bob);
+    const named = taskView(BOB);
     expect(named).toContain("<dt>Reviewer</dt>");
     expect(named.indexOf("<dt>Owner</dt>")).toBeLessThan(named.indexOf("<dt>Reviewer</dt>"));
     expect(named.indexOf("<dt>Reviewer</dt>")).toBeLessThan(named.indexOf("<dt>Workers</dt>"));
@@ -1044,25 +912,25 @@ describe("decisions", () => {
   });
 
   it("list the waiting ones as cards with their options and a line of one's own, and the answered ones as the record, a row each", () => {
-    const answered = decision({
-      id: "0199c4d8-0000-7000-8000-000000000021",
+    const answered = aDecision({
+      id: idOf(21),
       question: "Name?",
-      run: { id: "0199c4d8-0000-7000-8000-000000000040", agent: "Claude Code" },
+      run: { id: idOf(40), agent: "Claude Code" },
       answer: {
         option: "2",
         note: "Shorter.",
-        by: bob,
+        by: BOB,
         at: "2026-10-09T12:00:00.000Z",
         agent: null,
       },
     });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DecisionList
-        decisions={[decision(), answered]}
-        tasks={new Map([[task().id, task()]])}
-        taskHref={href}
+        decisions={[aDecision(), answered]}
+        tasks={new Map([[aTask().id, aTask()]])}
+        taskHref={taskHref}
         decisionHref={(item) => `/projects/web/decisions/${item.id}`}
-        onAnswer={() => undefined}
+        onAnswer={nothing}
       />,
     );
     expect(html).toContain('aria-label="Waiting"');
@@ -1080,72 +948,68 @@ describe("decisions", () => {
     expect(html).toContain("asked through Claude Code");
     expect(html).toContain("bob");
     expect(html).toContain("#7");
-    const log = renderToStaticMarkup(<DecisionLog decisions={[answered]} />);
+    const log = drawn(<DecisionLog decisions={[answered]} />);
     expect(log).toContain("Name?");
     expect(log).not.toContain("<a ");
   });
 
   it("mark an answer of the person's own, and turn the record by pages", () => {
-    const own = decision({
+    const own = aDecision({
       options: [
         { id: "1", label: "The first" },
         { id: "2", label: "The second" },
         { id: "3", label: "Neither: both", own: true },
       ],
-      answer: { option: "3", note: null, by: bob, at: "2026-10-09T12:00:00.000Z", agent: null },
+      answer: { option: "3", note: null, by: BOB, at: "2026-10-09T12:00:00.000Z", agent: null },
     });
-    const card = renderToStaticMarkup(<DecisionCard decision={own} />);
+    const card = drawn(<DecisionCard decision={own} />);
     expect(card).toContain("Neither: both");
     expect(card).toContain("their own answer");
-    expect(renderToStaticMarkup(<DecisionLog decisions={[own]} />)).toContain("their own answer");
+    expect(drawn(<DecisionLog decisions={[own]} />)).toContain("their own answer");
     // Twenty-one rows are two pages: the page named is shown, and the steps lead to the others.
     const many = Array.from({ length: 21 }, (_, index) =>
-      decision({
+      aDecision({
         id: `0199c4d8-0000-7000-8000-0000000001${String(index).padStart(2, "0")}`,
         question: `Question ${index}?`,
         answer: own.answer,
       }),
     );
     const pageHref = (page: number) => `/projects/web/decisions?page=${page}`;
-    const first = renderToStaticMarkup(<DecisionLog decisions={many} pageHref={pageHref} />);
+    const first = drawn(<DecisionLog decisions={many} pageHref={pageHref} />);
     expect(first).toContain("Question 0?");
     expect(first).not.toContain("Question 20?");
     expect(first).toContain("1-20 of 21");
     expect(first).toContain('href="/projects/web/decisions?page=2"');
     expect(first).toContain('aria-disabled="true"');
-    const second = renderToStaticMarkup(
-      <DecisionLog decisions={many} page={2} pageHref={pageHref} />,
-    );
+    const second = drawn(<DecisionLog decisions={many} page={2} pageHref={pageHref} />);
     expect(second).toContain("Question 20?");
     expect(second).not.toContain("Question 0?");
     expect(second).toContain("21-21 of 21");
     expect(second).toContain('href="/projects/web/decisions?page=1"');
     // A page past the end is the last; one page needs no steps.
-    expect(
-      renderToStaticMarkup(<DecisionLog decisions={many} page={9} pageHref={pageHref} />),
-    ).toContain("Question 20?");
-    expect(
-      renderToStaticMarkup(<DecisionLog decisions={[own]} pageHref={pageHref} />),
-    ).not.toContain("sc-pager");
+    expect(drawn(<DecisionLog decisions={many} page={9} pageHref={pageHref} />)).toContain(
+      "Question 20?",
+    );
+    expect(drawn(<DecisionLog decisions={[own]} pageHref={pageHref} />)).not.toContain("sc-pager");
   });
 
   it("read as a record: the context, the rationale, and what followed, with the way to write it", () => {
-    const answered = decision({
+    const answered = aDecision({
       body: "It rests on [the plan](plan).",
       answer: {
         option: "2",
         note: "Because of [the numbers](numbers).",
-        by: bob,
+        by: BOB,
         agent: null,
         at: "2026-10-09T12:00:00.000Z",
       },
       outcome: "We shipped it; see [what came of it](outcomes/ship).",
     });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DecisionCard
         decision={answered}
         docHref={(path) => `/projects/web/docs/${path}`}
-        onUpdate={() => undefined}
+        onUpdate={nothing}
       />,
     );
     expect(html).toContain(`id="${answered.id}"`);
@@ -1155,38 +1019,18 @@ describe("decisions", () => {
     expect(html).toContain("What followed");
     expect(html).toContain('href="/projects/web/docs/outcomes/ship"');
     expect(html).toContain("Change it");
-    const bare = renderToStaticMarkup(
-      <DecisionCard decision={decision({ answer: answered.answer })} />,
-    );
+    const bare = drawn(<DecisionCard decision={aDecision({ answer: answered.answer })} />);
     expect(bare).not.toContain("What followed");
-    const writable = renderToStaticMarkup(
-      <DecisionCard decision={decision({ answer: answered.answer })} onUpdate={() => undefined} />,
+    const writable = drawn(
+      <DecisionCard decision={aDecision({ answer: answered.answer })} onUpdate={nothing} />,
     );
     expect(writable).toContain("Write what followed");
   });
 });
 
 describe("the feed", () => {
-  const event = (overrides: Partial<RestEvent>): RestEvent => ({
-    id: 1,
-    kind: "task.created",
-    actor: alice,
-    agent: null,
-    documentId: null,
-    via: null,
-    goalId: null,
-    projectId: null,
-    taskId: null,
-    decisionId: null,
-    runId: null,
-    plugin: null,
-    data: {},
-    createdAt: "2026-10-09T10:00:00.000Z",
-    ...overrides,
-  });
-
   it("says what happened to a page, and to a decision's record", () => {
-    const written = event({
+    const written = anEvent({
       kind: "document.written",
       data: { path: "guides/onboarding", title: "Onboarding", version: 2 },
     });
@@ -1194,19 +1038,19 @@ describe("the feed", () => {
     // A decision passed on (ADR-0096) names the question and everyone it is for now.
     expect(
       describeEvent(
-        event({
+        anEvent({
           kind: "decision.addressed",
           data: { question: "Which one?", deciders: ["bob", "carol"] },
         }),
       ),
     ).toBe('passed the decision "Which one?" to bob, carol');
-    expect(describeEvent(event({ kind: "document.archived", data: { path: "plan" } }))).toBe(
+    expect(describeEvent(anEvent({ kind: "document.archived", data: { path: "plan" } }))).toBe(
       "archived the page plan",
     );
     // A project archived and restored (ADR-0193) is told as that, in each language, and as a
     // field changed only by a reader's words that do not know the event says which.
     const archiving = (archived: boolean) =>
-      event({
+      anEvent({
         kind: "project.updated",
         data: { key: "old", name: "Old work", fields: ["archived"], archived },
       });
@@ -1220,12 +1064,12 @@ describe("the feed", () => {
     );
     expect(
       describeEvent(
-        event({ kind: "project.updated", data: { name: "Old work", fields: ["archived"] } }),
+        anEvent({ kind: "project.updated", data: { name: "Old work", fields: ["archived"] } }),
       ),
     ).toBe("changed whether it is archived of the project Old work");
     expect(
       describeEvent(
-        event({
+        anEvent({
           kind: "document.file_attached",
           data: { path: "plan", title: "The plan", label: "the report" },
         }),
@@ -1233,24 +1077,27 @@ describe("the feed", () => {
     ).toBe("attached the report to the page The plan");
     expect(
       describeEvent(
-        event({ kind: "decision.updated", data: { question: "Which one?", fields: ["outcome"] } }),
+        anEvent({
+          kind: "decision.updated",
+          data: { question: "Which one?", fields: ["outcome"] },
+        }),
       ),
     ).toBe('wrote what followed of the decision "Which one?"');
   });
 
   it("says what changed of a member, and how an agent account stands (ADR-0084, ADR-0085)", () => {
-    const titled = event({ kind: "person.updated", data: { login: "bob", fields: ["title"] } });
+    const titled = anEvent({ kind: "person.updated", data: { login: "bob", fields: ["title"] } });
     expect(describeEvent(titled)).toBe("changed the title of bob");
     // A member's title is not a task's: the Korean pack words the two apart.
     expect(describeEvent(titled, KOREAN.messages)).toBe("bob의 직함을 바꿨습니다");
-    const mira = { ...alice, login: "mira@acme.example", kind: "agent" as const, handle: "mira" };
+    const mira = { ...ALICE, login: "mira@acme.example", kind: "agent" as const, handle: "mira" };
     const state = (
       data: RestEvent["data"],
       actor: RestEvent["actor"] = mira,
       words: Messages = en,
     ) =>
       describeEvent(
-        event({
+        anEvent({
           kind: "agent.state_changed",
           actor,
           data: { login: mira.login, handle: "mira", ...data },
@@ -1274,7 +1121,7 @@ describe("the feed", () => {
       until: string | null = "2026-12-27T09:28:00.000Z",
     ) =>
       describeEvent(
-        event({
+        anEvent({
           kind: "agent.sign_in_ending",
           actor,
           data: {
@@ -1333,11 +1180,11 @@ describe("the feed", () => {
   });
 
   it("says what happened in a sentence, per kind", () => {
-    expect(describeEvent(event({ kind: "person.joined" }))).toBe("joined the board");
-    expect(describeEvent(event({ data: { number: 7, title: "Ship" } }))).toBe("wrote #7 Ship");
+    expect(describeEvent(anEvent({ kind: "person.joined" }))).toBe("joined the board");
+    expect(describeEvent(anEvent({ data: { number: 7, title: "Ship" } }))).toBe("wrote #7 Ship");
     expect(
       describeEvent(
-        event({
+        anEvent({
           kind: "task.moved",
           data: { number: 7, title: "Ship", from: "idea", to: "in_progress" },
         }),
@@ -1345,26 +1192,26 @@ describe("the feed", () => {
     ).toBe("moved #7 Ship from Idea to In progress");
     expect(
       describeEvent(
-        event({ kind: "task.updated", data: { number: 7, fields: ["title", "workers"] } }),
+        anEvent({ kind: "task.updated", data: { number: 7, fields: ["title", "workers"] } }),
       ),
     ).toBe("changed the title, the workers of #7");
-    expect(describeEvent(event({ kind: "decision.raised", data: { question: "Which?" } }))).toBe(
+    expect(describeEvent(anEvent({ kind: "decision.raised", data: { question: "Which?" } }))).toBe(
       "asked: Which?",
     );
     expect(
       describeEvent(
-        event({ kind: "decision.answered", data: { question: "Which?", option: "The second" } }),
+        anEvent({ kind: "decision.answered", data: { question: "Which?", option: "The second" } }),
       ),
     ).toBe('answered "Which?": The second');
   });
 
   it("shows the newest first, with the actor and the agent they acted through, and the console for what it did itself", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <EventFeed
         events={[
-          event({ id: 1, data: { number: 1, title: "First" } }),
-          event({ id: 2, actor: null, kind: "person.joined" }),
-          event({
+          anEvent({ id: 1, data: { number: 1, title: "First" } }),
+          anEvent({ id: 2, actor: null, kind: "person.joined" }),
+          anEvent({
             id: 3,
             agent: "Claude Code <on> the laptop",
             data: { number: 2, title: "Second" },
@@ -1380,20 +1227,20 @@ describe("the feed", () => {
   });
 
   it("heads the events by the day they fell on, each row with its hour", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <EventFeed
         events={[
-          event({
+          anEvent({
             id: 1,
             createdAt: "2026-10-09T10:00:00.000Z",
             data: { number: 1, title: "First" },
           }),
-          event({
+          anEvent({
             id: 2,
             createdAt: "2026-10-09T11:30:00.000Z",
             data: { number: 2, title: "Second" },
           }),
-          event({
+          anEvent({
             id: 3,
             createdAt: "2026-10-12T09:00:00.000Z",
             data: { number: 3, title: "Third" },
@@ -1418,36 +1265,44 @@ describe("the feed", () => {
 
   it("says what happened to a project, and who was added to it as what", () => {
     const project = { key: "web", name: "The web app" };
-    expect(describeEvent(event({ kind: "project.created", data: project }))).toBe(
+    expect(describeEvent(anEvent({ kind: "project.created", data: project }))).toBe(
       "made the project The web app",
     );
     expect(
       describeEvent(
-        event({ kind: "project.updated", data: { ...project, fields: ["name", "skillsAddress"] } }),
+        anEvent({
+          kind: "project.updated",
+          data: { ...project, fields: ["name", "skillsAddress"] },
+        }),
       ),
     ).toBe("changed the name, the skills address of the project The web app");
     expect(
       describeEvent(
-        event({ kind: "project.member_added", data: { ...project, login: "bob", role: "owner" } }),
+        anEvent({
+          kind: "project.member_added",
+          data: { ...project, login: "bob", role: "owner" },
+        }),
       ),
     ).toBe("added bob to The web app as an owner");
     expect(
       describeEvent(
-        event({
+        anEvent({
           kind: "project.member_changed",
           data: { ...project, login: "bob", role: "member" },
         }),
       ),
     ).toBe("made bob a member of The web app");
     expect(
-      describeEvent(event({ kind: "project.member_removed", data: { ...project, login: "bob" } })),
+      describeEvent(
+        anEvent({ kind: "project.member_removed", data: { ...project, login: "bob" } }),
+      ),
     ).toBe("removed bob from The web app");
   });
 });
 
 describe("Markdown", () => {
   it("renders elements, never HTML, and links only to the web", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Markdown
         source={
           "# Title\n\n<script>alert(1)</script>\n\n[safe](https://example.com) [bad](javascript:alert(1)) ![pic](http://insecure/x.png) ![ok](https://img.example/x.png)\n\n- [ ] a task"
@@ -1464,7 +1319,7 @@ describe("Markdown", () => {
     expect(html).not.toContain('src="https://img.example/x.png"');
     expect(html).toContain('src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fx.png"');
     expect(html.toLowerCase()).toContain('referrerpolicy="no-referrer"');
-    const provided = renderToStaticMarkup(
+    const provided = drawn(
       <RemotePicturesContext.Provider value={(url) => `/pictures/${encodeURIComponent(url)}`}>
         <Markdown source="![ok](https://img.example/x.png)" />
       </RemotePicturesContext.Provider>,
@@ -1474,18 +1329,18 @@ describe("Markdown", () => {
 
   it("leads a link to a page's path to the page, when it knows where, and leaves it text otherwise", () => {
     const source = "See [onboarding](guides/onboarding#setup) and [nothing](Guides/x).";
-    const linked = renderToStaticMarkup(
+    const linked = drawn(
       <Markdown source={source} docHref={(path) => `/projects/web/docs/${path}`} />,
     );
     expect(linked).toContain('<a href="/projects/web/docs/guides/onboarding#setup">onboarding</a>');
     expect(linked).toContain("<span>nothing</span>");
-    const unlinked = renderToStaticMarkup(<Markdown source={source} />);
+    const unlinked = drawn(<Markdown source={source} />);
     expect(unlinked).toContain("<span>onboarding</span>");
   });
 
   it("shows a picture named by a file's name where the text puts it, when told where the file is", () => {
     const source = "Before ![the board](board.png) and ![elsewhere](other.png).";
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Markdown
         source={source}
         fileSrc={(name) => (name === "board.png" ? "/api/v1/projects/web/files/f1" : undefined)}
@@ -1497,78 +1352,73 @@ describe("Markdown", () => {
 });
 
 describe("documents", () => {
-  const document = (overrides: Partial<RestDocument> = {}): RestDocument => ({
-    id: "0199c4d8-0000-7000-8000-000000000060",
-    path: "guides/onboarding",
-    title: "Onboarding <new>",
-    version: 3,
-    updatedBy: bob,
-    plugin: null,
-    agent: "Claude Code",
-    archivedAt: null,
-    createdAt: "2026-10-10T10:00:00.000Z",
-    updatedAt: "2026-10-10T11:00:00.000Z",
-    body: "# Welcome\n\nRead [the plan](plan) first.",
-    createdBy: alice,
-    links: [
-      { path: "plan", title: "The plan" },
-      { path: "guides/setup", title: null },
-    ],
-    backlinks: [
-      {
-        kind: "document",
-        id: "0199c4d8-0000-7000-8000-000000000061",
-        path: "plan",
-        number: null,
-        title: "The plan",
-      },
-      {
-        kind: "task",
-        id: "0199c4d8-0000-7000-8000-000000000010",
-        path: null,
-        number: 7,
-        title: "Ship",
-      },
-      {
-        kind: "decision",
-        id: "0199c4d8-0000-7000-8000-000000000020",
-        path: null,
-        number: null,
-        title: "Which one?",
-      },
-    ],
-    files: [
-      {
-        id: "0199c4d8-0000-7000-8000-000000000070",
-        label: "the report",
-        file: { name: "report.pdf", size: 2048, contentType: "application/pdf", sha256: "ab" },
-        addedBy: alice,
-        agent: null,
-        createdAt: "2026-10-10T11:00:00.000Z",
-      },
-    ],
-    ...overrides,
-  });
+  const document = (overrides: Partial<RestDocument> = {}) =>
+    aDocument({
+      title: "Onboarding <new>",
+      version: 3,
+      updatedBy: BOB,
+      agent: "Claude Code",
+      updatedAt: "2026-10-10T11:00:00.000Z",
+      body: "# Welcome\n\nRead [the plan](plan) first.",
+      links: [
+        { path: "plan", title: "The plan" },
+        { path: "guides/setup", title: null },
+      ],
+      backlinks: [
+        {
+          kind: "document",
+          id: idOf(61),
+          path: "plan",
+          number: null,
+          title: "The plan",
+        },
+        {
+          kind: "task",
+          id: idOf(10),
+          path: null,
+          number: 7,
+          title: "Ship",
+        },
+        {
+          kind: "decision",
+          id: idOf(20),
+          path: null,
+          number: null,
+          title: "Which one?",
+        },
+      ],
+      files: [
+        {
+          id: idOf(70),
+          label: "the report",
+          file: { name: "report.pdf", size: 2048, contentType: "application/pdf", sha256: "ab" },
+          addedBy: ALICE,
+          agent: null,
+          createdAt: "2026-10-10T11:00:00.000Z",
+        },
+      ],
+      ...overrides,
+    });
   const docHref = (path: string) => `/projects/web/docs/${path}`;
   const folderHref = (folder: string) =>
     folder === "" ? "/projects/web/docs" : `/projects/web/docs/${folder}`;
 
   it("show a page with its links both ways, its files and its versions, as text and never as HTML", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DocumentView
         document={document()}
         versions={[
           {
             number: 3,
             title: "Onboarding <new>",
-            author: bob,
+            author: BOB,
             agent: "Claude Code",
             createdAt: "2026-10-10T11:00:00.000Z",
           },
           {
             number: 2,
             title: "Onboarding",
-            author: alice,
+            author: ALICE,
             agent: null,
             createdAt: "2026-10-10T10:30:00.000Z",
           },
@@ -1579,7 +1429,7 @@ describe("documents", () => {
         taskHref={(backlink) => `/projects/web/tasks/${backlink.number}`}
         decisionHref={(id) => `/projects/web/decisions/${id}`}
         editHref="/projects/web/docs/guides/onboarding?edit"
-        onArchive={() => undefined}
+        onArchive={nothing}
         versionHref={(number) =>
           number === undefined
             ? "/projects/web/docs/guides/onboarding"
@@ -1605,14 +1455,14 @@ describe("documents", () => {
     expect(html).toContain("Archive");
     expect(html).toContain(">Docs</a>");
     expect(html).toContain('<aside class="sc-task-aside" aria-label="About this page">');
-    const archived = renderToStaticMarkup(
+    const archived = drawn(
       <DocumentView
         document={document({ archivedAt: "2026-10-10T12:00:00.000Z" })}
         docHref={docHref}
         folderHref={folderHref}
         fileHref={() => "#"}
         editHref="/projects/web/docs/guides/onboarding?edit"
-        onRestore={() => undefined}
+        onRestore={nothing}
       />,
     );
     expect(archived).toContain("Archived");
@@ -1622,7 +1472,7 @@ describe("documents", () => {
 
   it("say a read of the versions that failed in their place, and of an earlier version over the latest", () => {
     const view = (more: Partial<Parameters<typeof DocumentView>[0]>): string =>
-      renderToStaticMarkup(
+      drawn(
         <DocumentView
           document={document()}
           docHref={docHref}
@@ -1634,7 +1484,7 @@ describe("documents", () => {
     const second = {
       number: 2,
       title: "Onboarding",
-      author: alice,
+      author: ALICE,
       agent: null,
       createdAt: "2026-10-10T10:30:00.000Z",
     };
@@ -1669,33 +1519,32 @@ describe("documents", () => {
     });
     expect(shown).toContain("<h1>Before</h1>");
     expect(shown).not.toContain("sc-callout");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <DocumentView
-          document={document()}
-          docHref={docHref}
-          folderHref={folderHref}
-          fileHref={() => "#"}
-          versionsUnread
-          unread={{ number: 9, gone: true }}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <DocumentView
+        document={document()}
+        docHref={docHref}
+        folderHref={folderHref}
+        fileHref={() => "#"}
+        versionsUnread
+        unread={{ number: 9, gone: true }}
+      />,
     );
     expect(korean).toContain("버전 목록을 불러오지 못했습니다.");
     expect(korean).toContain("이 페이지에는 v9 버전이 없습니다. 최신 버전을 표시합니다.");
   });
 
   it("show a picture attached to the page where the body names it, as the text has it", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <DocumentView
         document={document({
           body: "# Welcome\n\n![the board](board.png) and ![elsewhere](other.png) and ![far](https://img.example/x.png)",
           files: [
             {
-              id: "0199c4d8-0000-7000-8000-000000000071",
+              id: idOf(71),
               label: null,
               file: { name: "board.png", size: 4096, contentType: "image/png", sha256: "cd" },
-              addedBy: alice,
+              addedBy: ALICE,
               agent: null,
               createdAt: "2026-10-10T11:00:00.000Z",
             },
@@ -1716,7 +1565,7 @@ describe("documents", () => {
   });
 
   it("list a folder's folders and pages, and ask for a path, a title and a body when writing", () => {
-    const folder = renderToStaticMarkup(
+    const folder = drawn(
       <FolderView
         listing={{
           folder: "guides",
@@ -1731,19 +1580,15 @@ describe("documents", () => {
     expect(folder).toContain("setup/");
     expect(folder).toContain('href="/projects/web/docs/guides/onboarding"');
     expect(folder).toContain("Archived");
-    const empty = renderToStaticMarkup(
-      <DocumentList items={[]} docHref={docHref} empty={<p>Nothing</p>} />,
-    );
+    const empty = drawn(<DocumentList items={[]} docHref={docHref} empty={<p>Nothing</p>} />);
     expect(empty).toContain("Nothing");
-    const fresh = renderToStaticMarkup(<DocumentForm folder="guides" onSubmit={() => undefined} />);
+    const fresh = drawn(<DocumentForm folder="guides" onSubmit={nothing} />);
     expect(fresh).toContain('value="guides/"');
     expect(fresh).toContain("Write the page");
     // A picture pasted or chosen goes with the page.
     expect(fresh).toContain("Add pictures");
     expect(fresh).toContain('accept="image/*"');
-    const again = renderToStaticMarkup(
-      <DocumentForm document={document()} onSubmit={() => undefined} />,
-    );
+    const again = drawn(<DocumentForm document={document()} onSubmit={nothing} />);
     expect(again).toMatch(/<input[^>]*disabled[^>]*value="guides\/onboarding"/);
     expect(again).toContain("Write a new version");
   });
@@ -1760,8 +1605,8 @@ describe("the shell and signing in", () => {
         { href: "/plugins/call/room", label: "Call", current: false },
       ],
     };
-    const html = renderToStaticMarkup(
-      <Shell title="Acme" nav={[group]} menu={[group]} person={alice} onNavigate={() => undefined}>
+    const html = drawn(
+      <Shell title="Acme" nav={[group]} menu={[group]} person={ALICE} onNavigate={nothing}>
         <p>content</p>
       </Shell>,
     );
@@ -1780,15 +1625,15 @@ describe("the shell and signing in", () => {
 
   it("stops a long name of a tab short, its title saying it whole", () => {
     const long = "Customer relationships and the sales pipeline";
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Shell
         title="Acme"
         nav={[
           { href: "/work", label: "My work", current: true },
           { href: "/plugins/crm/home", label: long, current: false },
         ]}
-        person={alice}
-        onNavigate={() => undefined}
+        person={ALICE}
+        onNavigate={nothing}
       >
         <p>content</p>
       </Shell>,
@@ -1799,15 +1644,15 @@ describe("the shell and signing in", () => {
     expect(html).not.toContain('title="My work"');
     // Hangul runs about twice as wide: a name of fifteen syllables may stop short, and has one.
     const korean = "인사와 급여와 근태를 한곳에서 관리";
-    const wide = renderToStaticMarkup(
+    const wide = drawn(
       <Shell
         title="Acme"
         nav={[
           { href: "/plugins/hr/home", label: korean, current: false },
           { href: "/plugins/leave/home", label: "휴가", current: false },
         ]}
-        person={alice}
-        onNavigate={() => undefined}
+        person={ALICE}
+        onNavigate={nothing}
       >
         <p>content</p>
       </Shell>,
@@ -1817,7 +1662,7 @@ describe("the shell and signing in", () => {
   });
 
   it("names the board, the pages and the person", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Shell
         title="Acme"
         project={{ name: "The web app", href: "/projects/web" }}
@@ -1830,24 +1675,24 @@ describe("the shell and signing in", () => {
           { tag: "en", label: "English", current: true },
           { tag: "ko", label: "한국어", current: false },
         ]}
-        onLanguage={() => undefined}
-        person={alice}
+        onLanguage={nothing}
+        person={ALICE}
         live={true}
-        onNavigate={() => undefined}
-        onSignOut={() => undefined}
+        onNavigate={nothing}
+        onSignOut={nothing}
       >
         <p>content</p>
       </Shell>,
     );
     expect(html).toContain("Acme");
     expect(html).not.toContain("sc-brand-symbol");
-    const branded = renderToStaticMarkup(
+    const branded = drawn(
       <Shell
         title="Acme"
         brand={{ symbol: "/brand/symbol.svg" }}
         nav={[]}
         person={undefined}
-        onNavigate={() => undefined}
+        onNavigate={nothing}
       >
         <p>content</p>
       </Shell>,
@@ -1868,7 +1713,7 @@ describe("the shell and signing in", () => {
   });
 
   it("offers the way to each provider, and says why the last try did not complete", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <SignIn
         title="Acme"
         providers={[
@@ -1894,7 +1739,7 @@ describe("the shell and signing in", () => {
     expect(html).not.toContain("aria-busy");
     expect(html).toContain("not a member");
     // A way with neither names the listings.
-    const plain = renderToStaticMarkup(
+    const plain = drawn(
       <SignIn
         title="Acme"
         providers={[
@@ -1904,7 +1749,7 @@ describe("the shell and signing in", () => {
       />,
     );
     expect(plain).toContain("For the people an administrator added.");
-    const marked = renderToStaticMarkup(
+    const marked = drawn(
       <SignIn
         title="Acme"
         brand={{ wordmark: "/brand/wordmark.svg" }}
@@ -1913,7 +1758,7 @@ describe("the shell and signing in", () => {
       />,
     );
     expect(marked).toContain('class="sc-sign-in-wordmark" src="/brand/wordmark.svg"');
-    const nobody = renderToStaticMarkup(<SignIn title="Acme" providers={[]} returnTo="/" />);
+    const nobody = drawn(<SignIn title="Acme" providers={[]} returnTo="/" />);
     expect(nobody).not.toContain("/auth/gh/login");
     expect(nobody).toContain("Nobody can sign in here yet");
   });
@@ -1921,7 +1766,7 @@ describe("the shell and signing in", () => {
 
 describe("tokens", () => {
   const token: RestToken = {
-    id: "0199c4d8-0000-7000-8000-000000000030",
+    id: idOf(30),
     name: "Claude Code <on> the laptop",
     createdAt: "2026-10-09T10:00:00.000Z",
     expiresAt: "2027-01-07T10:00:00.000Z",
@@ -1930,27 +1775,27 @@ describe("tokens", () => {
   };
 
   it("lists what a person holds, as text, with the way to remove each when there is one", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <TokenList
         tokens={[
           token,
           {
             ...token,
-            id: "0199c4d8-0000-7000-8000-000000000031",
+            id: idOf(31),
             name: "ci",
             lastUsedAt: "2026-10-09T12:00:00.000Z",
             client: "0.1.18",
           },
           {
             ...token,
-            id: "0199c4d8-0000-7000-8000-000000000032",
+            id: idOf(32),
             name: "forever",
             expiresAt: null,
             client: "0.0.9",
           },
         ]}
         consoleVersion="0.1.18"
-        onRevoke={() => undefined}
+        onRevoke={nothing}
       />,
     );
     expect(html).toContain("Claude Code &lt;on&gt; the laptop");
@@ -1965,14 +1810,14 @@ describe("tokens", () => {
     expect(html).toContain("must be updated");
     expect(html.split("must be updated")).toHaveLength(2);
     expect(html.match(/>Disconnect</g)).toHaveLength(3);
-    const readOnly = renderToStaticMarkup(<TokenList tokens={[token]} />);
+    const readOnly = drawn(<TokenList tokens={[token]} />);
     expect(readOnly).not.toContain("Disconnect");
-    expect(renderToStaticMarkup(<TokenList tokens={[]} empty={<p>none</p>} />)).toBe("<p>none</p>");
+    expect(drawn(<TokenList tokens={[]} empty={<p>none</p>} />)).toBe("<p>none</p>");
   });
 
   it("lists the browsers a person is signed in on, this one marked, with the way to end the others (board #309)", () => {
     const session = {
-      id: "0199c4d8-0000-7000-8000-000000000041",
+      id: idOf(41),
       current: true,
       createdAt: "2026-10-01T09:00:00.000Z",
       lastSeenAt: "2026-10-09T12:00:00.000Z",
@@ -1984,18 +1829,18 @@ describe("tokens", () => {
     };
     const other = {
       ...session,
-      id: "0199c4d8-0000-7000-8000-000000000042",
+      id: idOf(42),
       current: false,
       browser: "Safari",
       platform: null,
       address: null,
     };
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <SessionList
         sessions={[session, other]}
         idleDays={30}
-        onEnd={() => undefined}
-        onEndOthers={() => undefined}
+        onEnd={nothing}
+        onEndOthers={nothing}
       />,
     );
     expect(html).toContain("Chrome on Windows");
@@ -2007,17 +1852,15 @@ describe("tokens", () => {
     // The current one is not ended from here; the other is, and all the others at once.
     expect(html.match(/>Sign out</g)).toHaveLength(1);
     expect(html).toContain("Sign out of all other sessions");
-    const alone = renderToStaticMarkup(
-      <SessionList sessions={[session]} onEnd={() => undefined} onEndOthers={() => undefined} />,
-    );
+    const alone = drawn(<SessionList sessions={[session]} onEnd={nothing} onEndOthers={nothing} />);
     expect(alone.match(/>Sign out</g)).toBeNull();
     expect(alone).not.toContain("Sign out of all other sessions");
     // A phone is drawn as one, and a browser the server could not name is said to be unknown.
-    const phone = renderToStaticMarkup(
+    const phone = drawn(
       <SessionList
         sessions={[
           { ...other, browser: "Safari", platform: "iOS" },
-          { ...other, id: "0199c4d8-0000-7000-8000-000000000043", browser: null },
+          { ...other, id: idOf(43), browser: null },
         ]}
       />,
     );
@@ -2025,7 +1868,7 @@ describe("tokens", () => {
     expect(phone).toContain("Unknown browser");
     // A command signed in as the account itself (ADR-0084) is one of its sessions, by what it
     // called itself, and ended as any other.
-    const command = renderToStaticMarkup(
+    const command = drawn(
       <SessionList
         sessions={[
           session,
@@ -2037,7 +1880,7 @@ describe("tokens", () => {
             name: "console on <a> mac-mini",
           },
         ]}
-        onEnd={() => undefined}
+        onEnd={nothing}
       />,
     );
     expect(command).toContain("The console command: console on &lt;a&gt; mac-mini");
@@ -2048,7 +1891,7 @@ describe("tokens", () => {
   it("says a session's browser version and device, where it was seen and where it signed in from (ADR-0241)", () => {
     const seoul = { address: "203.0.113.5", country: "KR", region: "Seoul", city: "Seoul" };
     const session = {
-      id: "0199c4d8-0000-7000-8000-000000000044",
+      id: idOf(44),
       current: false,
       createdAt: "2026-10-01T09:00:00.000Z",
       lastSeenAt: "2026-10-09T12:00:00.000Z",
@@ -2067,7 +1910,7 @@ describe("tokens", () => {
         city: "<b>Busan</b>",
       },
     };
-    const html = renderToStaticMarkup(<SessionList sessions={[session]} />);
+    const html = drawn(<SessionList sessions={[session]} />);
     expect(html).toContain("Chrome 142 on Android");
     // A tablet is held in a hand, drawn as a phone is.
     expect(html).toContain('<rect x="5.5" y="3" width="9" height="14" rx="2">');
@@ -2078,11 +1921,9 @@ describe("tokens", () => {
     );
     expect(html).not.toContain("<b>");
     // Signed in where it was last seen, or before the console kept where, it says nothing more.
-    const same = renderToStaticMarkup(
-      <SessionList sessions={[{ ...session, signedInFrom: seoul }]} />,
-    );
+    const same = drawn(<SessionList sessions={[{ ...session, signedInFrom: seoul }]} />);
     expect(same).not.toContain("Signed in from");
-    const before = renderToStaticMarkup(
+    const before = drawn(
       <SessionList
         sessions={[
           {
@@ -2095,11 +1936,7 @@ describe("tokens", () => {
     );
     expect(before).not.toContain("Signed in from");
     expect(before).not.toContain('<rect x="5.5" y="3" width="9" height="14" rx="2">');
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <SessionList sessions={[session]} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <SessionList sessions={[session]} />);
     expect(korean).toContain("<span>대한민국 Seoul</span>");
     expect(korean).toContain(
       "로그인한 곳: 대한민국 Busan &lt;b&gt;Busan&lt;/b&gt; · IP 198.51.100.4",
@@ -2108,7 +1945,7 @@ describe("tokens", () => {
 
   it("says the system's version and the device's model where the browser stated them, of a living session and of a past one (ADR-0290)", () => {
     const session = {
-      id: "0199c4d8-0000-7000-8000-000000000061",
+      id: idOf(61),
       current: false,
       createdAt: "2026-10-01T09:00:00.000Z",
       lastSeenAt: "2026-10-09T12:00:00.000Z",
@@ -2123,7 +1960,7 @@ describe("tokens", () => {
       address: null,
     };
     const ended = {
-      id: "0199c4d8-0000-7000-8000-000000000062",
+      id: idOf(62),
       kind: "browser" as const,
       name: null,
       createdAt: "2026-09-01T09:00:00.000Z",
@@ -2140,21 +1977,19 @@ describe("tokens", () => {
       signedInFrom: NOWHERE,
       seenFrom: NOWHERE,
     };
-    const html = renderToStaticMarkup(
-      <SessionList sessions={[session]} past={[ended]} historyDays={90} />,
-    );
+    const html = drawn(<SessionList sessions={[session]} past={[ended]} historyDays={90} />);
     // What the browser said is text on the page and never markup.
     expect(html).toContain("<span>Chrome 120 on Android 14 · Acme &lt;b&gt;A1&lt;/b&gt;</span>");
     expect(html).not.toContain("<b>");
     expect(html).toContain("<span>Safari 17 on iOS 17.5</span>");
     // A version alone names no system, and a model with nothing else known is still said.
-    const bare = renderToStaticMarkup(
+    const bare = drawn(
       <SessionList
         sessions={[
           { ...session, platform: null, model: null },
           {
             ...session,
-            id: "0199c4d8-0000-7000-8000-000000000063",
+            id: idOf(63),
             browser: null,
             platform: null,
             platformVersion: null,
@@ -2165,11 +2000,7 @@ describe("tokens", () => {
     );
     expect(bare).toContain("<span>Chrome 120</span>");
     expect(bare).toContain("<span>Unknown browser · Acme A1</span>");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <SessionList sessions={[{ ...session, model: "Acme A1" }]} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <SessionList sessions={[{ ...session, model: "Acme A1" }]} />);
     expect(korean).toContain("<span>Chrome 120 · Android 14 · Acme A1</span>");
   });
 
@@ -2177,7 +2008,7 @@ describe("tokens", () => {
     const seoul = { address: "203.0.113.5", country: "KR", region: "Seoul", city: "Seoul" };
     const living = {
       ...UNKNOWN_BROWSER,
-      id: "0199c4d8-0000-7000-8000-000000000045",
+      id: idOf(45),
       current: true,
       createdAt: "2026-12-01T09:00:00.000Z",
       lastSeenAt: "2026-12-14T02:00:00.000Z",
@@ -2193,7 +2024,7 @@ describe("tokens", () => {
     };
     const ended = {
       ...UNKNOWN_BROWSER,
-      id: "0199c4d8-0000-7000-8000-000000000046",
+      id: idOf(46),
       createdAt: "2026-12-02T09:00:00.000Z",
       lastSeenAt: "2026-12-05T10:00:00.000Z",
       endedAt: "2026-12-05T10:30:00.000Z",
@@ -2208,10 +2039,10 @@ describe("tokens", () => {
     };
     const past = [
       ended,
-      { ...ended, id: "0199c4d8-0000-7000-8000-000000000047", endedBy: "ended" as const },
+      { ...ended, id: idOf(47), endedBy: "ended" as const },
       {
         ...ended,
-        id: "0199c4d8-0000-7000-8000-000000000048",
+        id: idOf(48),
         endedBy: "supervisor" as const,
         kind: "command" as const,
         name: "console on <a> mac-mini",
@@ -2224,7 +2055,7 @@ describe("tokens", () => {
       },
       {
         ...ended,
-        id: "0199c4d8-0000-7000-8000-000000000049",
+        id: idOf(49),
         endedBy: "expired" as const,
         browser: null,
         browserVersion: null,
@@ -2235,7 +2066,7 @@ describe("tokens", () => {
         signedInWith: null,
       },
     ];
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <SessionList sessions={[living]} idleDays={30} past={past} historyDays={90} />,
     );
     // A living session says through what it signed in, right after when.
@@ -2275,13 +2106,13 @@ describe("tokens", () => {
       /Expired unused<\/span><\/p><p class="sc-session-meta"><span>Signed in <time[^>]*>[^<]+<\/time><\/span><span>&lt;b&gt;Busan&lt;\/b&gt;, Busan, South Korea<\/span><span>IP 198\.51\.100\.4<\/span><span>Ended /,
     );
     // Nothing is ended from a past sign-in, and none is the current one.
-    const ending = renderToStaticMarkup(
+    const ending = drawn(
       <SessionList
         sessions={[living]}
         past={past}
         historyDays={90}
-        onEnd={() => undefined}
-        onEndOthers={() => undefined}
+        onEnd={nothing}
+        onEndOthers={nothing}
       />,
     );
     expect(ending).not.toContain(">Sign out<");
@@ -2292,31 +2123,26 @@ describe("tokens", () => {
       ...ended,
       id: `0199c4d8-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`,
     }));
-    const tens = renderToStaticMarkup(
-      <SessionList sessions={[living]} past={many} historyDays={90} />,
-    );
+    const tens = drawn(<SessionList sessions={[living]} past={many} historyDays={90} />);
     const ten = tens.slice(tens.indexOf('aria-label="Past sign-ins"'));
     expect(ten.match(/class="sc-divider sc-session"/g)).toHaveLength(10);
     expect(ten).toContain("Show 2 more of 2");
     // None ended yet: the section says so. A console that keeps none, and a page that names no
     // days, has no such section.
-    const none = renderToStaticMarkup(
-      <SessionList sessions={[living]} past={[]} historyDays={90} />,
-    );
+    const none = drawn(<SessionList sessions={[living]} past={[]} historyDays={90} />);
     expect(none).toContain('<p class="sc-muted">No session has ended yet.</p>');
     // A console that keeps them for one day says a day, not "1 days".
-    expect(
-      renderToStaticMarkup(<SessionList sessions={[living]} past={[]} historyDays={1} />),
-    ).toContain('<p class="sc-settings-hint">The sessions that ended in the last day.</p>');
+    expect(drawn(<SessionList sessions={[living]} past={[]} historyDays={1} />)).toContain(
+      '<p class="sc-settings-hint">The sessions that ended in the last day.</p>',
+    );
     for (const kept of [0, undefined]) {
       expect(
-        renderToStaticMarkup(<SessionList sessions={[living]} past={past} historyDays={kept} />),
+        drawn(<SessionList sessions={[living]} past={past} historyDays={kept} />),
       ).not.toContain("Past sign-ins");
     }
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <SessionList sessions={[living]} past={past} historyDays={90} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <SessionList sessions={[living]} past={past} historyDays={90} />,
     );
     expect(korean).toContain("지난 로그인");
     expect(korean).toContain("최근 90일 동안 끝난 세션입니다.");
@@ -2333,26 +2159,24 @@ describe("tokens", () => {
   });
 
   it("asks for a name and a span, and shows a new token's secret this once", () => {
-    const form = renderToStaticMarkup(<TokenForm onSubmit={() => undefined} />);
+    const form = drawn(<TokenForm onSubmit={nothing} />);
     expect(form).toContain("Name");
     expect(form).toContain("90 days");
     expect(form).toContain("Does not expire");
     expect(form).toContain("Make the token");
     // Where the organization requires an expiry, the form offers no more than it allows.
-    const bounded = renderToStaticMarkup(<TokenForm daysAtMost={45} onSubmit={() => undefined} />);
+    const bounded = drawn(<TokenForm daysAtMost={45} onSubmit={nothing} />);
     expect(bounded).toContain("30 days");
     expect(bounded).toContain("45 days");
     expect(bounded).not.toContain("90 days");
     expect(bounded).not.toContain("Does not expire");
-    const made = renderToStaticMarkup(
-      <NewToken token={token} secret="cns_t_example-secret" onDone={() => undefined} />,
-    );
+    const made = drawn(<NewToken token={token} secret="cns_t_example-secret" onDone={nothing} />);
     expect(made).toContain('<code class="sc-secret-value">cns_t_example-secret</code>');
     expect(made).toContain("shown this once");
     expect(made).toContain("Copy");
     expect(made).toContain("good until");
-    const forever = renderToStaticMarkup(
-      <NewToken token={{ ...token, expiresAt: null }} secret="cns_t_x" onDone={() => undefined} />,
+    const forever = drawn(
+      <NewToken token={{ ...token, expiresAt: null }} secret="cns_t_x" onDone={nothing} />,
     );
     expect(forever).toContain("It does not expire");
   });
@@ -2368,23 +2192,17 @@ describe("the agent accounts (ADR-0084)", () => {
     accent: 0,
     vein: 7,
   };
-  const mira: RestPerson = {
-    ...bob,
-    id: "0199c4d8-0000-7000-8000-000000000009",
+  const mira = agentAccount({
     login: "mira@acme.example",
-    name: "Mira",
-    kind: "agent",
-    handle: "mira",
     title: "Release engineer",
-    managerId: alice.id,
     avatarParts: parts,
     invited: true,
-  };
+  });
 
   it("lists each with who it is, how it stands, what it is doing now and whom it reports to", () => {
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <AgentAccountList
-        agents={[{ person: mira, manager: alice, supervised: false, ...UNHEARD }]}
+        agents={[{ person: mira, manager: ALICE, supervised: false, ...UNHEARD }]}
       />,
     );
     expect(seen).toContain("Mira");
@@ -2398,20 +2216,20 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(seen).toMatch(/<dt>Manager<\/dt><dd><span class="sc-person"[^>]*>.*?Alice Example/);
     // Whoever looks is not told that they are the manager of what reports to them.
     expect(
-      renderToStaticMarkup(
+      drawn(
         <AgentAccountList
-          agents={[{ person: mira, manager: alice, supervised: true, ...UNHEARD }]}
-          me={alice}
+          agents={[{ person: mira, manager: ALICE, supervised: true, ...UNHEARD }]}
+          me={ALICE}
         />,
       ),
     ).not.toContain("<dt>Manager</dt>");
     // How it stands, why and since when, and what it runs, where its runner has said.
-    const running = renderToStaticMarkup(
+    const running = drawn(
       <AgentAccountList
         agents={[
           {
             person: { ...mira, invited: undefined },
-            manager: alice,
+            manager: ALICE,
             supervised: true,
             state: {
               state: "stopped",
@@ -2448,7 +2266,7 @@ describe("the agent accounts (ADR-0084)", () => {
     // keeps its own under it. In Korean the state's word follows its moment.
     const later = {
       person: { ...mira, invited: undefined },
-      manager: alice,
+      manager: ALICE,
       supervised: true,
       runner: null,
       state: {
@@ -2460,22 +2278,16 @@ describe("the agent accounts (ADR-0084)", () => {
         until: null,
       },
     };
-    const reset = renderToStaticMarkup(<AgentAccountList agents={[later]} />);
+    const reset = drawn(<AgentAccountList agents={[later]} />);
     expect(reset).toMatch(
       /<span>it began a new conversation<span class="sc-muted"> \(<time class="sc-time" dateTime="2026-11-10T14:12:00\.000Z"[^>]*>[^<]+<\/time>\)<\/span><\/span><span class="sc-muted">running since <time class="sc-time" dateTime="2026-11-08T08:41:00\.000Z"/,
     );
-    expect(
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>
-          <AgentAccountList agents={[later]} />
-        </LanguageContext.Provider>,
-      ),
-    ).toMatch(
+    expect(drawnIn(KOREAN, <AgentAccountList agents={[later]} />)).toMatch(
       /새 대화를 시작했습니다<span class="sc-muted"> \(<time[^>]*dateTime="2026-11-10T14:12:00\.000Z"[^>]*>[^<]+<\/time>\)<\/span><\/span><span class="sc-muted"><time[^>]*dateTime="2026-11-08T08:41:00\.000Z"[^>]*>[^<]+<\/time>부터 실행 중/,
     );
     // A reason that came with its state, within the minute, is of the state's moment: one
     // moment is shown, the state's.
-    const together = renderToStaticMarkup(
+    const together = drawn(
       <AgentAccountList
         agents={[
           {
@@ -2523,17 +2335,13 @@ describe("the agent accounts (ADR-0084)", () => {
         },
       ],
     };
-    const inWindow = renderToStaticMarkup(
+    const inWindow = drawn(
       <AgentAccountList agents={[limited]} now={Date.parse("2026-11-10T15:00:00.000Z")} />,
     );
     expect(inWindow).toContain("<span>its product&#x27;s usage limit is reached (5 hours)</span>");
     expect(inWindow).toContain('title="its product&#x27;s usage limit is reached (5 hours)"');
     expect(
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>
-          <AgentStateBadge state={limited.state} usage={limited.usage} full />
-        </LanguageContext.Provider>,
-      ),
+      drawnIn(KOREAN, <AgentStateBadge state={limited.state} usage={limited.usage} full />),
     ).toContain(" · 제품의 사용량 한도에 닿았습니다 (5시간)");
     expect(running).toContain("<dt>Runs</dt><dd>Claude Code 2.1.321 · opus</dd>");
     expect(running).toContain('<a class="sc-agent-card-link" href="/agents/mira">Mira</a>');
@@ -2542,13 +2350,13 @@ describe("the agent accounts (ADR-0084)", () => {
     );
     // The list offers nothing to do: an account's picture is saved on its own page (ADR-0084).
     expect(seen).not.toContain("<button");
-    const supervised = renderToStaticMarkup(
+    const supervised = drawn(
       <AgentAccountList
         agents={[
           { person: { ...mira, invited: undefined }, manager: null, supervised: true, ...UNHEARD },
           {
-            person: { ...mira, id: bob.id, handle: "dex", status: "deactivated" },
-            manager: alice,
+            person: { ...mira, id: BOB.id, handle: "dex", status: "deactivated" },
+            manager: ALICE,
             supervised: true,
             ...UNHEARD,
           },
@@ -2561,41 +2369,39 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(supervised).toContain(">Not set up<");
     expect(supervised).toContain("No runner has been heard from yet");
     expect(supervised).not.toContain(">Invited<");
-    expect(renderToStaticMarkup(<AgentAccountList agents={[]} empty={<p>none</p>} />)).toBe(
-      "<p>none</p>",
-    );
+    expect(drawn(<AgentAccountList agents={[]} empty={<p>none</p>} />)).toBe("<p>none</p>");
   });
 
   it("groups the accounts as the agents' page lists them: the ones managed, and the others for an administrator", () => {
     const ines: RestPerson = {
       ...mira,
-      id: "0199c4d8-0000-7000-8000-00000000000a",
+      id: idOf("a"),
       handle: "ines",
     };
-    const people = [alice, bob, mira, { ...ines, managerId: bob.id }];
+    const people = [ALICE, BOB, mira, { ...ines, managerId: BOB.id }];
     const accounts = [
-      { person: mira, manager: alice, supervised: true, ...UNHEARD },
-      { person: { ...ines, managerId: bob.id }, manager: bob, supervised: true, ...UNHEARD },
+      { person: mira, manager: ALICE, supervised: true, ...UNHEARD },
+      { person: { ...ines, managerId: BOB.id }, manager: BOB, supervised: true, ...UNHEARD },
     ];
     // An administrator supervises every account: which they manage is the reporting line's to say.
-    const administrator = agentAccountGroups(accounts, { ...alice, role: "admin" }, people);
+    const administrator = agentAccountGroups(accounts, { ...ALICE, role: "admin" }, people);
     expect(administrator.managed.map((one) => one.person.handle)).toEqual(["mira"]);
     expect(administrator.others.map((one) => one.person.handle)).toEqual(["ines"]);
     // An account whose manager reports to them is theirs too.
     const above = agentAccountGroups(
       accounts,
-      { ...alice, role: "admin" },
-      people.map((one) => (one.id === bob.id ? { ...one, managerId: alice.id } : one)),
+      { ...ALICE, role: "admin" },
+      people.map((one) => (one.id === BOB.id ? { ...one, managerId: ALICE.id } : one)),
     );
     expect(above.managed.map((one) => one.person.handle)).toEqual(["mira", "ines"]);
     expect(above.others).toEqual([]);
     // Anyone else is listed what the console said is theirs, and nothing of the rest.
     const member = agentAccountGroups(
       [
-        { person: mira, manager: alice, supervised: false, ...UNHEARD },
-        { person: ines, manager: bob, supervised: true, ...UNHEARD },
+        { person: mira, manager: ALICE, supervised: false, ...UNHEARD },
+        { person: ines, manager: BOB, supervised: true, ...UNHEARD },
       ],
-      { ...bob, role: "member" },
+      { ...BOB, role: "member" },
       people,
     );
     expect(member.managed.map((one) => one.person.handle)).toEqual(["ines"]);
@@ -2604,15 +2410,13 @@ describe("the agent accounts (ADR-0084)", () => {
   });
 
   it("offers an account's picture as a file, with its face and what the file is for", () => {
-    const seen = renderToStaticMarkup(<AgentPictureSave person={mira} />);
+    const seen = drawn(<AgentPictureSave person={mira} />);
     expect(seen).toContain(
       '<img class="sc-avatar-drawn sc-avatar sc-avatar-lg" src="data:image/png;base64,',
     );
     expect(seen).toContain(">Download its profile picture (PNG)<");
     expect(seen).toContain("A PNG of 1024 pixels a side");
-    expect(renderToStaticMarkup(<AgentPictureSave person={{ ...mira, avatarParts: null }} />)).toBe(
-      "",
-    );
+    expect(drawn(<AgentPictureSave person={{ ...mira, avatarParts: null }} />)).toBe("");
   });
 
   it("shows an account's work to whoever sees it, and the rest of its page to its supervisors alone", () => {
@@ -2652,20 +2456,11 @@ describe("the agent accounts (ADR-0084)", () => {
   });
 
   it("finds the member a login would make the agent account, whom the form asks about first (ADR-0104)", () => {
-    const flora: RestPerson = {
-      ...bob,
-      id: `${bob.id.slice(0, -1)}9`,
-      login: "Flora@acme.example",
-    };
-    const agent: RestPerson = {
-      ...bob,
-      id: `${bob.id.slice(0, -1)}8`,
-      login: "acme-mira",
-      kind: "agent",
-    };
-    const people = [alice, bob, flora, agent];
+    const flora = person({ id: `${BOB.id.slice(0, -1)}9`, login: "Flora@acme.example" });
+    const agent = agentAccount({ id: `${BOB.id.slice(0, -1)}8`, managerId: null, name: null });
+    const people = [ALICE, BOB, flora, agent];
     // As the hosts compare logins, without regard to case, and at the provider the login is of.
-    expect(memberSignedInAs(people, "gh", " BOB ")).toBe(bob);
+    expect(memberSignedInAs(people, "gh", " BOB ")).toBe(BOB);
     expect(memberSignedInAs(people, "google", "flora@acme.example")).toBe(flora);
     expect(memberSignedInAs(people, "google", "bob")).toBeUndefined();
     // Nobody for a login nobody has, for one that is an agent account's already, and for an
@@ -2678,21 +2473,21 @@ describe("the agent accounts (ADR-0084)", () => {
   });
 
   it("is added from a form in three parts: who it is, the account it signs in with, whom it reports to", () => {
-    const form = renderToStaticMarkup(
+    const form = drawn(
       <AgentAccountForm
         proposals={[
           { seed: "s-1", name: "Mira", handle: "mira", avatarParts: parts },
           { seed: "s-2", name: "Juno", handle: "juno", avatarParts: { ...parts, palette: 1 } },
         ]}
-        onRoll={() => undefined}
+        onRoll={nothing}
         providers={[
           { key: "google", label: "Google", admits: { organization: null, domains: [] } },
           { key: "gh", label: "GitHub", admits: { organization: null, domains: [] } },
         ]}
-        people={[alice, bob]}
-        me={alice}
-        onSubmit={() => undefined}
-        onCancel={() => undefined}
+        people={[ALICE, BOB]}
+        me={ALICE}
+        onSubmit={nothing}
+        onCancel={nothing}
       />,
     );
     expect(form).toContain("Choose a persona");
@@ -2737,7 +2532,7 @@ describe("the agent accounts (ADR-0084)", () => {
 
   it("says what stands between an account just added and one at work, each step done as the console sees it", () => {
     const steps = (props: Partial<Parameters<typeof AgentStartSteps>[0]>) =>
-      renderToStaticMarkup(
+      drawn(
         <AgentStartSteps
           login="mira@acme.example"
           provider="Google"
@@ -2814,7 +2609,7 @@ describe("the agent accounts (ADR-0084)", () => {
       { key: "google" as const, label: "Google", admits: { organization: null, domains: [] } },
     ];
     const render = (services: object) =>
-      renderToStaticMarkup(
+      drawn(
         <AgentAccountForm
           proposals={[]}
           providers={providers}
@@ -2827,9 +2622,9 @@ describe("the agent accounts (ADR-0084)", () => {
             domain: "acme.example",
             services,
           }}
-          people={[alice]}
-          me={alice}
-          onSubmit={() => undefined}
+          people={[ALICE]}
+          me={ALICE}
+          onSubmit={nothing}
         />,
       );
     expect(render({ identity: { kind: "google-workspace" } })).toContain(
@@ -2846,24 +2641,18 @@ describe("the agent accounts (ADR-0084)", () => {
 
   it("says that the personas are on their way, and that they could not be read, where there is none to choose", () => {
     const form = (props: { readonly failed?: boolean; readonly lang?: "ko" }) => {
-      const drawn = (
+      const page = (
         <AgentAccountForm
           proposals={[]}
           proposalsFailed={props.failed}
-          onRoll={() => undefined}
+          onRoll={nothing}
           providers={[]}
-          people={[alice]}
-          me={alice}
-          onSubmit={() => undefined}
+          people={[ALICE]}
+          me={ALICE}
+          onSubmit={nothing}
         />
       );
-      return renderToStaticMarkup(
-        props.lang === "ko" ? (
-          <LanguageContext.Provider value={KOREAN}>{drawn}</LanguageContext.Provider>
-        ) : (
-          drawn
-        ),
-      );
+      return props.lang === "ko" ? drawnIn(KOREAN, page) : drawn(page);
     };
     // While they are asked for, the form says so, where it stood empty without a word.
     const asking = form({});
@@ -2888,17 +2677,15 @@ describe("a moment told short", () => {
 
   it("gives the hour alone on the day it is read against, and the day with it on another", () => {
     // Read against its own day, whatever the zone of the machine: the hour and nothing else.
-    const same = renderToStaticMarkup(<Time iso={AT} precision="clock" against={AT} />);
+    const same = drawn(<Time iso={AT} precision="clock" against={AT} />);
     expect(same).toMatch(
       /^<time class="sc-time" dateTime="2026-11-10T14:02:11\.000Z" title="[^"]+">\d{1,2}:\d{2}\s[AP]M<\/time>$/,
     );
     // Read against a day three days on, it says which day it was.
-    const other = renderToStaticMarkup(
-      <Time iso={AT} precision="clock" against="2026-11-13T14:02:11.000Z" />,
-    );
+    const other = drawn(<Time iso={AT} precision="clock" against="2026-11-13T14:02:11.000Z" />);
     expect(other).toMatch(/>Nov (9|10|11), \d{1,2}:\d{2}\s[AP]M<\/time>$/);
     // Against nothing it is read against now, which this moment's day is not.
-    expect(renderToStaticMarkup(<Time iso="2001-02-03T12:00:00.000Z" precision="clock" />)).toMatch(
+    expect(drawn(<Time iso="2001-02-03T12:00:00.000Z" precision="clock" />)).toMatch(
       />Feb \d, \d{1,2}:\d{2}\s[AP]M</,
     );
     // The whole moment stays in the title, for whoever rests the pointer on it.
@@ -2906,103 +2693,38 @@ describe("a moment told short", () => {
   });
 
   it("says a moment that is none as it came", () => {
-    expect(renderToStaticMarkup(<Time iso="soon" precision="clock" />)).toBe(
-      '<time class="sc-time">soon</time>',
-    );
+    expect(drawn(<Time iso="soon" precision="clock" />)).toBe('<time class="sc-time">soon</time>');
   });
 });
 
 describe("an agent account's page (ADR-0085, ADR-0086)", () => {
-  const WHEN = "2026-11-10T14:02:11.000Z";
   /** Someone who manages nobody here. */
-  const CAROL = "0199c4d8-0000-7000-8000-00000000000c";
-  const mira: RestPerson = {
-    ...bob,
-    id: "0199c4d8-0000-7000-8000-000000000009",
-    login: "acme-mira",
-    name: "Mira",
-    kind: "agent",
-    handle: "mira",
-    title: null,
-    managerId: alice.id,
-  };
-  const standing = (
-    state: "running" | "stopped" | "refused" | "failed" | "unheard",
-    reason: string,
-  ) => ({
-    state,
-    reason,
-    since: WHEN,
-    reasonAt: null,
-    heardAt: WHEN,
-    until: null,
-  });
-  const runner = {
-    delivered: 8,
-    latest: 10,
-    session: null,
-    machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
-    runner: "0.5.0",
-    product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: false },
-    offers: {
-      models: ["opus", "sonnet"],
-      efforts: ["low", "high"],
-      steer: true,
-      images: true,
-      resume: true,
-    },
-    running: { model: "opus", effort: null },
-    settings: { model: "sonnet", effort: null },
-  };
-  const event = (n: number, over: object = {}) => ({
-    n,
-    kind: "assistant" as const,
-    at: WHEN,
-    text: `Event ${n}.`,
-    whole: null,
-    data: {},
-    files: [],
-    sealed: null,
-    ...over,
-  });
-  const session = (over: object = {}) => ({
-    id: "0199c4d8-0000-7000-8000-0000000000a1",
-    month: "2026-11",
-    startedAt: WHEN,
-    endedAt: null,
-    ended: null,
-    product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: false },
-    model: "opus",
-    effort: null,
-    resumed: false,
-    machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
-    events: 12,
-    lastEventAt: WHEN,
-    away: false,
-    older: null,
-    ...over,
-  });
+  const STRANGER = idOf("c");
+  const WHEN = HEARD;
+  const mira = agentAccount();
+  const standing = aStanding;
+  const runner = aRunner();
+  const event = aTranscriptEvent;
+  const session = aSession;
 
   it("says how an agent stands in a word, and why and since when where there is room", () => {
-    expect(renderToStaticMarkup(<AgentStateBadge state={null} />)).toBe("");
-    expect(renderToStaticMarkup(<AgentStateBadge state={null} full />)).toContain(
+    expect(drawn(<AgentStateBadge state={null} />)).toBe("");
+    expect(drawn(<AgentStateBadge state={null} full />)).toContain(
       "No runner has been heard from yet",
     );
     // Where there is room, it says so in a badge, as an account that stands somehow does.
-    expect(renderToStaticMarkup(<AgentStateBadge state={null} full />)).toContain(">Not set up<");
-    const brief = renderToStaticMarkup(<AgentStateBadge state={standing("running", "started")} />);
+    expect(drawn(<AgentStateBadge state={null} full />)).toContain(">Not set up<");
+    const brief = drawn(<AgentStateBadge state={standing("running", "started")} />);
     expect(brief).toContain("sc-badge-success");
     expect(brief).toContain(">Running<");
     expect(brief).not.toContain("since");
     // An account at work carries the dot of what is at work this moment, where it is said in a
     // word and where there is room alike; no other state does.
     expect(brief).toContain("sc-badge-live");
-    expect(
-      renderToStaticMarkup(<AgentStateBadge state={standing("running", "started")} full />),
-    ).toContain("sc-badge-live");
-    const full = renderToStaticMarkup(
-      <AgentStateBadge state={standing("refused", "model_refused")} full />,
+    expect(drawn(<AgentStateBadge state={standing("running", "started")} full />)).toContain(
+      "sc-badge-live",
     );
+    const full = drawn(<AgentStateBadge state={standing("refused", "model_refused")} full />);
     expect(full).toContain("sc-badge-warning");
     expect(full).toContain(">Refused<");
     // Since when stands right after the badge, whose state it is the moment of; then why.
@@ -3011,7 +2733,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     // A reason said later under the state that stayed carries its own moment, and the state
     // keeps since when it stands: neither is shown as the other's.
-    const later = renderToStaticMarkup(
+    const later = drawn(
       <AgentStateBadge
         state={{
           ...standing("running", "completed"),
@@ -3026,20 +2748,18 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     // One the console keeps no moment for, a row of before, is shown with none.
     expect(
-      renderToStaticMarkup(
-        <AgentStateBadge state={{ ...standing("running", "reset"), reasonAt: null }} full />,
-      ),
+      drawn(<AgentStateBadge state={{ ...standing("running", "reset"), reasonAt: null }} full />),
     ).toContain(" · it began a new conversation · runner last heard from");
     // A reason the page has no words for is said as it came, as text.
-    expect(
-      renderToStaticMarkup(<AgentStateBadge state={standing("failed", "<b>new</b>")} full />),
-    ).toContain("&lt;b&gt;new&lt;/b&gt;");
+    expect(drawn(<AgentStateBadge state={standing("failed", "<b>new</b>")} full />)).toContain(
+      "&lt;b&gt;new&lt;/b&gt;",
+    );
     for (const [state, word, tone] of [
       ["stopped", "Stopped", "neutral"],
       ["failed", "Failed", "danger"],
       ["unheard", "Not heard from", "warning"],
     ] as const) {
-      const seen = renderToStaticMarkup(<AgentStateBadge state={standing(state, "stop")} />);
+      const seen = drawn(<AgentStateBadge state={standing(state, "stop")} />);
       expect(seen).toContain(`>${word}<`);
       expect(seen).toContain(`sc-badge-${tone}`);
       expect(seen).not.toContain("sc-badge-live");
@@ -3061,12 +2781,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       { name: "<b>bold</b>", used: 0.01, resetsAt: null, at },
     ];
     const card = (agent: Partial<RestAgent>): string =>
-      renderToStaticMarkup(
+      drawn(
         <AgentAccountList
           agents={[
             {
               person: mira,
-              manager: alice,
+              manager: ALICE,
               supervised: false,
               state: standing("running", "resumed"),
               runner: null,
@@ -3151,7 +2871,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // Whoever supervises nothing reads it too: it says whom work can be given to now.
     expect(card({ usage, runner: null })).toContain(figure("42%"));
     // On the account's page, with when the product said so; and in Korean.
-    const full = renderToStaticMarkup(<AgentUsage usage={usage.slice(0, 2)} said />);
+    const full = drawn(<AgentUsage usage={usage.slice(0, 2)} said />);
     expect(full).toContain(
       `<span class="sc-progress-words">as of <time class="sc-time" dateTime="${at}"`,
     );
@@ -3159,7 +2879,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // The console keeps a window until its reset: where one was said days before another,
     // each says its own moment, so that the old one does not read as said just now.
     const old = "2026-11-21T02:58:00.000Z";
-    const apart = renderToStaticMarkup(
+    const apart = drawn(
       <AgentUsage
         usage={[
           { name: "5-hour", used: 0.42, resetsAt: "2026-11-24T05:00:00.000Z", at },
@@ -3174,18 +2894,13 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(apart).toContain(`dateTime="${old}"`);
     expect(apart).toContain(`dateTime="${at}"`);
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <AgentUsage usage={usage.slice(0, 2)} said />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <AgentUsage usage={usage.slice(0, 2)} said />);
     expect(korean).toContain(label("5시간"));
     expect(korean).toContain(label("주간"));
     expect(
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>
-          <AgentUsage usage={[{ name: "weekly fable", used: 0.26, resetsAt: null, at }]} />
-        </LanguageContext.Provider>,
+      drawnIn(
+        KOREAN,
+        <AgentUsage usage={[{ name: "weekly fable", used: 0.26, resetsAt: null, at }]} />,
       ),
     ).toContain(label("주간 (Fable)"));
     expect(korean).toContain(figure("42%"));
@@ -3195,12 +2910,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("leads from the list of accounts to an account's page, with how it stands beside its name", () => {
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <AgentAccountList
         agents={[
           {
             person: mira,
-            manager: alice,
+            manager: ALICE,
             supervised: true,
             state: standing("stopped", "stop"),
             runner: null,
@@ -3272,14 +2987,14 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     ]);
     // A sealed event is a note where it stood, whatever it was.
     expect(
-      talkOf([event(1, { kind: "tool_call", sealed: { by: alice, at: WHEN, reason: "x" } })]),
+      talkOf([event(1, { kind: "tool_call", sealed: { by: ALICE, at: WHEN, reason: "x" } })]),
     ).toMatchObject([{ type: "note" }]);
     expect(talkOf([])).toEqual([]);
   });
 
   it("reads what a sub-agent did under the call that started it, and labels what names a call the session does not hold", () => {
     const whose = { parent: "toolu_a1", subagent: "Explore" };
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <TranscriptView
         agent={mira}
         events={[
@@ -3377,26 +3092,25 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(subagentOf(event(1, { data: { parent: "p", subagent: 7 } }))).toBe("");
     expect(subagentOf(undefined)).toBeUndefined();
     // In Korean too.
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <TranscriptView
-          events={[
-            event(1, { text: "보는 중.", data: whose }),
-            event(2, {
-              kind: "tool_call",
-              text: "{}",
-              data: { tool: "Agent", id: "a", starts: "Explore: 경로 찾기" },
-            }),
-            event(3, {
-              kind: "tool_call",
-              text: "ls",
-              data: { tool: "Bash", id: "b", parent: "a" },
-            }),
-            event(4, { kind: "tool_result", text: "ok", data: { id: "a", error: true } }),
-          ]}
-          fileHref={(id) => id}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <TranscriptView
+        events={[
+          event(1, { text: "보는 중.", data: whose }),
+          event(2, {
+            kind: "tool_call",
+            text: "{}",
+            data: { tool: "Agent", id: "a", starts: "Explore: 경로 찾기" },
+          }),
+          event(3, {
+            kind: "tool_call",
+            text: "ls",
+            data: { tool: "Bash", id: "b", parent: "a" },
+          }),
+          event(4, { kind: "tool_result", text: "ok", data: { id: "a", error: true } }),
+        ]}
+        fileHref={(id) => id}
+      />,
     );
     expect(korean).toContain(">서브 에이전트: Explore<");
     expect(korean).toContain(
@@ -3408,7 +3122,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("reads the events of sub-agents that ran side by side each under its own call, a runner of before by what its events name", () => {
     const at = (seconds: number) => new Date(Date.parse(WHEN) + seconds * 1000).toISOString();
-    const of = (parent: string, subagent?: string) =>
+    const of = (parent: string, subagent?: string): Record<string, string> =>
       subagent === undefined ? { parent } : { parent, subagent };
     const events = [
       event(1, { kind: "person", text: "Go.", at: at(0), data: { signal: 1 } }),
@@ -3657,7 +3371,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(row([...later, over(12, 51, "failed")])?.state).toBe("failed");
     expect(row([...later, over(12, 51, "stopped")])?.state).toBe("ended");
     // Its word that it ended stands inside its row, and whose it is and how are not said twice.
-    const note = renderToStaticMarkup(<TranscriptView events={done} fileHref={(id) => id} live />);
+    const note = drawn(<TranscriptView events={done} fileHref={(id) => id} live />);
     expect(note).toContain(
       `<span class="sc-name sc-talk-agent-name" title="${of.subagent}">${of.subagent}</span><span class="sc-badge sc-badge-neutral">Done</span>`,
     );
@@ -3739,7 +3453,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
           kind: "status",
           at: at(51),
           data: { ...of, over: "completed" },
-          sealed: { by: alice, at: WHEN, reason: "x" },
+          sealed: { by: ALICE, at: WHEN, reason: "x" },
         }),
       ])?.state,
     ).toBe("running");
@@ -3815,18 +3529,18 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("shows a session as a conversation, and nothing an agent's product printed as HTML", () => {
     const picture = {
-      id: "0199c4d8-0000-7000-8000-0000000000f1",
+      id: idOf("f1"),
       name: "screen.png",
       size: 2048,
       contentType: "image/png",
     };
     const sheet = {
-      id: "0199c4d8-0000-7000-8000-0000000000f2",
+      id: idOf("f2"),
       name: "export.csv",
       size: 55,
       contentType: "text/csv",
     };
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <TranscriptView
         agent={mira}
         events={[
@@ -3857,7 +3571,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
             data: { id: "t1", error: true },
           }),
           event(5, { kind: "tool_result", text: "", files: [picture] }),
-          event(6, { text: "", sealed: { by: alice, at: WHEN, reason: "A token in it." } }),
+          event(6, { text: "", sealed: { by: ALICE, at: WHEN, reason: "A token in it." } }),
           event(7, { kind: "thinking", text: "First thought.\nSecond line." }),
           event(8, { kind: "status", text: "The product started.", data: { model: "opus" } }),
         ]}
@@ -3924,7 +3638,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain('<span class="sc-talk-fact">model opus</span>');
     expect(seen.match(/<li class="sc-talk-item/g)).toHaveLength(7);
     // A call still under way says so; one that was refused says that, and is no failure of a tool.
-    const waits = renderToStaticMarkup(
+    const waits = drawn(
       <TranscriptView
         events={[
           event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
@@ -3940,7 +3654,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(waits).toContain(">running<");
     expect(waits).toMatch(/<span class="sc-badge sc-badge-warning">Refused<\/span>/);
     // Where the page has not read the account's record, the other files are named, with no link.
-    const named = renderToStaticMarkup(
+    const named = drawn(
       <TranscriptView
         events={[
           event(1, { kind: "person", text: "See.", data: { signal: 4, files: "a.csv, b.pdf" } }),
@@ -3950,12 +3664,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(named).toContain("Files: a.csv, b.pdf");
     expect(named).not.toContain("download=");
-    expect(
-      renderToStaticMarkup(<TranscriptView events={[]} fileHref={() => ""} empty={<p>none</p>} />),
-    ).toBe("<p>none</p>");
+    expect(drawn(<TranscriptView events={[]} fileHref={() => ""} empty={<p>none</p>} />)).toBe(
+      "<p>none</p>",
+    );
     // What stands at the foot is there with no event too: words that wait for a first session.
     expect(
-      renderToStaticMarkup(
+      drawn(
         <TranscriptView
           events={[]}
           fileHref={() => ""}
@@ -3988,11 +3702,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         data: { tool: "edit", id: "q", answer: "postponed" },
       }),
     ];
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <TranscriptView events={events} fileHref={(id) => id} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <TranscriptView events={events} fileHref={(id) => id} />);
     // A fact is called by the page's word for it, an answer is said in the page's language, and
     // a signal's kind is the word the conversation has for it.
     expect(korean).toContain('<span class="sc-talk-fact">출처 board</span>');
@@ -4007,7 +3717,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(korean).toContain('<span class="sc-talk-fact">origin the feed</span>');
     expect(korean).toContain('<span class="sc-talk-fact">constructor x</span>');
     expect(korean).toContain("권한 · postponed");
-    const english = renderToStaticMarkup(<TranscriptView events={events} fileHref={(id) => id} />);
+    const english = drawn(<TranscriptView events={events} fileHref={(id) => id} />);
     expect(english).toContain('<span class="sc-talk-fact">from board</span>');
     expect(english).toContain('<span class="sc-talk-fact">about task.assigned</span>');
     expect(english).toContain("Permission · denied");
@@ -4018,7 +3728,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("says where a turn ended and how long it took, who stopped one with no words, and what was never read", () => {
     const at = (seconds: number) => new Date(Date.parse(WHEN) + seconds * 1000).toISOString();
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <TranscriptView
         events={[
           event(1, { kind: "person", text: "Count them.", at: at(0), data: { signal: 1 } }),
@@ -4064,25 +3774,24 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       '<p class="sc-talk-note-line sc-talk-unread">The session ended before the agent read this.</p>',
     );
     expect(seen.match(/sc-talk-unread/g)).toHaveLength(1);
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <TranscriptView
-          events={[
-            event(1, { kind: "person", text: "세어 주세요.", at: at(0), data: { signal: 1 } }),
-            event(2, {
-              kind: "status",
-              text: "The turn completed.",
-              at: at(45),
-              data: { turn: "completed" },
-            }),
-          ]}
-          fileHref={(id) => id}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <TranscriptView
+        events={[
+          event(1, { kind: "person", text: "세어 주세요.", at: at(0), data: { signal: 1 } }),
+          event(2, {
+            kind: "status",
+            text: "The turn completed.",
+            at: at(45),
+            data: { turn: "completed" },
+          }),
+        ]}
+        fileHref={(id) => id}
+      />,
     );
     expect(korean).toContain("45초 만에 마침");
     // How a session ended is said by the note's words, and not again as a fact beside them.
-    const over = renderToStaticMarkup(
+    const over = drawn(
       <TranscriptView
         events={[
           event(1, {
@@ -4102,8 +3811,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const hands: TalkHands = {
       fileHref: (id) => id,
       signalFileHref: undefined,
-      readWhole: () => undefined,
-      openPicture: () => undefined,
+      readWhole: nothing,
+      openPicture: nothing,
     };
     const files = [{ id: "f1", name: "notes.txt", size: 12, contentType: "text/plain" }];
     const linesOf = (
@@ -4200,8 +3909,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const hands: TalkHands = {
       fileHref: (id) => id,
       signalFileHref: undefined,
-      readWhole: () => undefined,
-      openPicture: () => undefined,
+      readWhole: nothing,
+      openPicture: nothing,
     };
     const linesOf = (
       events: Parameters<typeof talkOf>[0],
@@ -4319,7 +4028,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       "",
       '<img src="https://img.example/raw.png" onerror="alert(1)"> [x](javascript:alert(1))',
     ].join("\n");
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <TranscriptView
         agent={mira}
         events={[
@@ -4423,7 +4132,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const word = (waits: boolean): RestSignal => ({
       number: 3,
       kind: "tell",
-      by: alice,
+      by: ALICE,
       agent: null,
       plugin: null,
       source: "person",
@@ -4474,7 +4183,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const signal = (number: number, over: Partial<RestSignal> = {}): RestSignal => ({
       number,
       kind: "tell",
-      by: alice,
+      by: ALICE,
       agent: null,
       plugin: null,
       source: "person",
@@ -4486,7 +4195,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       ...over,
     });
     const SHEET = {
-      id: "0199c4d8-0000-7000-8000-0000000000f2",
+      id: idOf("f2"),
       name: "a.csv",
       size: 3,
       contentType: "text/csv",
@@ -4507,7 +4216,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(waitingOf([signal(8, { text: "", attachments: [SHEET] })], 0)).toHaveLength(1);
     // So do the words of a reset, a supervisor's or the account's own (ADR-0154), which a new
     // conversation begins with; a reset with none, and a restart, are no message that waits.
-    const own = { ...alice, id: "0199c4d8-0000-7000-8000-0000000000a9", name: "Mira" };
+    const own = { ...ALICE, id: idOf("a9"), name: "Mira" };
     const anew = signal(11, { kind: "reset", by: own, text: "The release is out." });
     expect(
       waitingOf(
@@ -4561,7 +4270,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     });
     expect(ownResetWaiting([...all, second], own.id, began)?.number).toBe(16);
     // Another account's is no reset of this one.
-    expect(ownResetWaiting(all, alice.id, began)).toBeUndefined();
+    expect(ownResetWaiting(all, ALICE.id, began)).toBeUndefined();
     // A pane is followed while whoever reads is at its end, give or take a line.
     expect(followsEnd({ scrollHeight: 2000, scrollTop: 1400, clientHeight: 600 })).toBe(true);
     expect(
@@ -4587,12 +4296,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
     // At the conversation's foot: each as it will stand, with when it is read under the last,
     // and the way to have it read now while a turn is under way.
-    const waiting = renderToStaticMarkup(
+    const waiting = drawn(
       <ol>
         <TalkWaiting
           signals={[signal(3), signal(6, { attachments: [SHEET] })]}
           why="turn"
-          onInterrupt={() => undefined}
+          onInterrupt={nothing}
         />
       </ol>,
     );
@@ -4611,28 +4320,28 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       // Words that wait for an agent at rest (ADR-0214): no turn is begun for them.
       ["next", "Read with whatever wakes the agent next."],
     ] as const) {
-      const still = renderToStaticMarkup(
+      const still = drawn(
         <ol>
-          <TalkWaiting signals={[signal(3)]} why={why} onInterrupt={() => undefined} />
+          <TalkWaiting signals={[signal(3)]} why={why} onInterrupt={nothing} />
         </ol>,
       );
       expect(still).toContain(says);
       expect(still).not.toContain(">Interrupt<");
     }
     expect(
-      renderToStaticMarkup(
+      drawn(
         <ol>
           <TalkWaiting signals={[signal(3)]} why="call" />
         </ol>,
       ),
     ).not.toContain(">Interrupt<");
-    expect(renderToStaticMarkup(<TalkWaiting signals={[]} why="call" />)).toBe("");
+    expect(drawn(<TalkWaiting signals={[]} why="call" />)).toBe("");
     // The account's own reset waits for the turn under way to end: it stands as what a
     // supervisor said does, named as a reset beside who sent it, with when the new
     // conversation begins and the way to have it begin now.
-    const begins = renderToStaticMarkup(
+    const begins = drawn(
       <ol>
-        <TalkWaiting signals={[signal(3), anew]} why="turn" onInterrupt={() => undefined} />
+        <TalkWaiting signals={[signal(3), anew]} why="turn" onInterrupt={nothing} />
       </ol>,
     );
     expect(begins).toContain('<pre class="sc-talk-text">The release is out.</pre>');
@@ -4644,29 +4353,27 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(begins.match(/Delivered when the turn under way ends\./g)).toHaveLength(1);
     expect(begins).not.toContain("Delivered after the tool call under way.");
     expect(begins).toContain(">Interrupt<");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <ol>
-          <TalkWaiting signals={[signal(3)]} why="call" onInterrupt={() => undefined} />
-        </ol>
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <ol>
+        <TalkWaiting signals={[signal(3)]} why="call" onInterrupt={nothing} />
+      </ol>,
     );
     expect(korean).toContain(KOREAN.messages.agents.page.live.waiting.call);
     expect(korean).toContain(">끼어들기<");
-    const koreanAnew = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <ol>
-          <TalkWaiting signals={[anew]} why="turn" />
-        </ol>
-      </LanguageContext.Provider>,
+    const koreanAnew = drawnIn(
+      KOREAN,
+      <ol>
+        <TalkWaiting signals={[anew]} why="turn" />
+      </ol>,
     );
     expect(koreanAnew).toContain("지금 턴이 끝나면 전달됩니다.");
     expect(koreanAnew).toContain(">새 대화<");
   });
 
   it("shows that the agent is at work, and the conversation in a pane with the box at its foot", () => {
-    expect(renderToStaticMarkup(<TalkWorking working={undefined} />)).toBe("");
-    const thinking = renderToStaticMarkup(
+    expect(drawn(<TalkWorking working={undefined} />)).toBe("");
+    const thinking = drawn(
       <ol>
         <TalkWorking working={{ at: "thinking" }} agent={mira} />
       </ol>,
@@ -4675,14 +4382,14 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(thinking).toContain('<span class="sc-talk-dots" aria-hidden="true">');
     expect(thinking).toContain(">Thinking<");
     expect(
-      renderToStaticMarkup(
+      drawn(
         <ol>
           <TalkWorking working={{ at: "tool", tool: "Bash" }} />
         </ol>,
       ),
     ).toContain(">Running Bash<");
     expect(
-      renderToStaticMarkup(
+      drawn(
         <ol>
           <TalkWorking working={{ at: "tool", tool: undefined }} />
         </ol>,
@@ -4700,7 +4407,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       at: { at: "tool" as const, tool: "Bash" },
       ...over,
     });
-    const agents = renderToStaticMarkup(
+    const agents = drawn(
       <ol>
         <TalkWorking
           working={{ at: "tool", tool: "Agent" }}
@@ -4727,7 +4434,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(agents).toContain("&lt;b&gt;Plan&lt;/b&gt;");
     expect(agents).toMatch(/>Working · 0 tool calls · /);
     expect(
-      renderToStaticMarkup(
+      drawn(
         <ol>
           <TalkWorking working={{ at: "tool", tool: "Agent" }} agents={[at("One", 1)]} />
         </ol>,
@@ -4735,16 +4442,16 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     ).toContain("<span>1 sub-agent at work</span>");
     // With none at work the row is as it was; and with no turn under way and none there is no row.
     expect(
-      renderToStaticMarkup(
+      drawn(
         <ol>
           <TalkWorking working={{ at: "thinking" }} agents={[]} />
         </ol>,
       ),
     ).toContain('<li class="sc-talk-item sc-talk-working sc-note" role="status">');
-    expect(renderToStaticMarkup(<TalkWorking working={undefined} agents={[]} />)).toBe("");
+    expect(drawn(<TalkWorking working={undefined} agents={[]} />)).toBe("");
     // Sub-agents that go on in the background are at work past the turn that started them:
     // the row stands for them alone.
-    const past = renderToStaticMarkup(
+    const past = drawn(
       <ol>
         <TalkWorking working={undefined} agent={mira} agents={[at("One", 1)]} />
       </ol>,
@@ -4754,16 +4461,15 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(past).toContain("<span>1 sub-agent at work</span>");
     expect(past).toMatch(/sc-talk-agent-name">One<\/span>[^/]*>Running Bash · 4 tool calls · /);
-    const koreanAgents = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <ol>
-          <TalkWorking working={{ at: "working" }} agents={[at("One", 1), at("Two", 2)]} />
-        </ol>
-      </LanguageContext.Provider>,
+    const koreanAgents = drawnIn(
+      KOREAN,
+      <ol>
+        <TalkWorking working={{ at: "working" }} agents={[at("One", 1), at("Two", 2)]} />
+      </ol>,
     );
     expect(koreanAgents).toContain("<span>서브 에이전트 2개 작업 중</span>");
     expect(koreanAgents).toMatch(/>Bash 실행 중 · 도구 호출 4회 · /);
-    const pane = renderToStaticMarkup(
+    const pane = drawn(
       <ChatPane label="What the agent is doing" composer={<form>box</form>}>
         <p>conversation</p>
       </ChatPane>,
@@ -4815,8 +4521,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("keeps a text read whole to the session it was read in", () => {
-    const first = "0199c4d8-0000-7000-8000-0000000000a1";
-    const second = "0199c4d8-0000-7000-8000-0000000000a2";
+    const first = idOf("a1");
+    const second = idOf("a2");
     // Every session numbers its events from one: event 12 of the session after a restart is
     // another event than event 12 of the one before, and never shows that one's text.
     const read = withWhole(NO_WHOLE, first, 12, "The whole result of session one.");
@@ -4875,9 +4581,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("offers what a supervisor says to it: words and files in one box, a tell, and nothing that stops a turn or changes how it stands", () => {
-    const running = renderToStaticMarkup(
-      <SignalComposer state="running" onSend={() => undefined} />,
-    );
+    const running = drawn(<SignalComposer state="running" onSend={nothing} />);
     expect(running).toContain(">Tell<");
     // The way to have what was told read now stands beside it in the conversation, not here.
     expect(running).not.toContain(">Interrupt<");
@@ -4895,8 +4599,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // How the keys work is not said: the box works as the box of a chat does.
     expect(running).not.toContain("Enter tells");
     expect(running).not.toContain("sc-field-hint");
-    const stopped = renderToStaticMarkup(
-      <SignalComposer state="stopped" note="It could not be sent." onSend={() => undefined} />,
+    const stopped = drawn(
+      <SignalComposer state="stopped" note="It could not be sent." onSend={nothing} />,
     );
     expect(stopped).toContain(
       'placeholder="It is stopped: what you say is read once it is started again"',
@@ -4906,7 +4610,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("offers what changes how an agent stands, apart from what is said to it, with what each does", () => {
     const of = (state: "running" | "stopped" | "refused" | undefined) =>
-      renderToStaticMarkup(<AgentControls state={state} onSend={() => undefined} />);
+      drawn(<AgentControls state={state} onSend={nothing} />);
     const running = of("running");
     expect(running).toContain(">Stop</button>");
     expect(running).not.toContain(">Restart</button>");
@@ -4926,15 +4630,13 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(refused).toContain(">Stop</button>");
     // What was sent last is said under the ways, where it was sent from.
     expect(
-      renderToStaticMarkup(
-        <AgentControls state="running" note="Sent as #4: stop." onSend={() => undefined} />,
-      ),
+      drawn(<AgentControls state="running" note="Sent as #4: stop." onSend={nothing} />),
     ).toContain('<p class="sc-field-hint" role="status">Sent as #4: stop.</p>');
   });
 
   it("offers a supervisor the way to wake an agent, with the words the wake takes (ADR-0184)", () => {
     const of = (state: "running" | "stopped" | "refused" | "unheard" | undefined) =>
-      renderToStaticMarkup(<AgentControls state={state} onSend={() => undefined} />);
+      drawn(<AgentControls state={state} onSend={nothing} />);
     // The first of the ways, as the others are pressed, with what it does said under them.
     const running = of("running");
     expect(running).toContain(
@@ -4952,41 +4654,37 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const stopped = of("stopped");
     expect(stopped).not.toContain(">Wake<");
     expect(stopped).toContain(">Restart</button>");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <AgentControls state="running" onSend={() => undefined} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <AgentControls state="running" onSend={nothing} />);
     expect(korean).toContain(">깨우기</button>");
     expect(korean).toContain("<b>깨우기</b> 할 일이 있다고 알립니다.");
   });
 
   it("offers the model and the effort its product offers, and says what the open session runs with", () => {
-    expect(renderToStaticMarkup(<AgentChoice runner={null} onSet={() => undefined} />)).toContain(
+    expect(drawn(<AgentChoice runner={null} onSet={nothing} />)).toContain(
       "offered nothing to choose from yet",
     );
-    const seen = renderToStaticMarkup(<AgentChoice runner={runner} onSet={() => undefined} />);
+    const seen = drawn(<AgentChoice runner={runner} onSet={nothing} />);
     expect(seen).toContain('<option value="">the product&#x27;s own</option>');
     expect(seen).toContain('<option value="sonnet" selected="">sonnet</option>');
     expect(seen).toContain('<option value="high">high</option>');
     expect(seen).toContain("The open session runs with model opus, effort the product&#x27;s own.");
     // What is chosen stays choosable when the product offers it no more.
-    const gone = renderToStaticMarkup(
+    const gone = drawn(
       <AgentChoice
         runner={{ ...runner, settings: { model: "an-older-model", effort: null } }}
-        onSet={() => undefined}
+        onSet={nothing}
       />,
     );
     expect(gone).toContain('<option value="an-older-model" selected="">an-older-model</option>');
   });
 
   it("lists its sessions with how each ended and what it holds, and what its runner said of itself", () => {
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <AgentSessionList
         sessions={[
           session(),
           session({
-            id: "0199c4d8-0000-7000-8000-0000000000a2",
+            id: idOf("a2"),
             ended: "taken_over",
             endedAt: WHEN,
             events: 1,
@@ -5010,7 +4708,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain(
       '<span class="sc-badge sc-badge-success sc-badge-kind-state">open</span>',
     );
-    const facts = renderToStaticMarkup(<AgentRunnerFacts runner={runner} />);
+    const facts = drawn(<AgentRunnerFacts runner={runner} />);
     expect(facts).toContain("<dt>Machine</dt><dd>mac-mini · Darwin 24.1.0</dd>");
     expect(facts).toContain("<dt>OS account</dt><dd>mira</dd>");
     // The product and its version, and no standing label for a version the driver was not
@@ -5028,11 +4726,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       { by: "systemd-user", login: null },
       { by: null, login: null },
     ]) {
-      expect(renderToStaticMarkup(<AgentRunnerFacts runner={{ ...runner, kept }} />)).not.toContain(
-        "Kept by",
-      );
+      expect(drawn(<AgentRunnerFacts runner={{ ...runner, kept }} />)).not.toContain("Kept by");
     }
-    const inLogin = renderToStaticMarkup(
+    const inLogin = drawn(
       <AgentRunnerFacts runner={{ ...runner, kept: { by: "launchd", login: true } }} />,
     );
     expect(inLogin).toContain(
@@ -5041,19 +4737,15 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(inLogin).toContain("console agent setup --refresh --service launchd-daemon");
     // A service of a console's own is said by its name, as it came.
     expect(
-      renderToStaticMarkup(
-        <AgentRunnerFacts runner={{ ...runner, kept: { by: "own-keeper", login: true } }} />,
-      ),
+      drawn(<AgentRunnerFacts runner={{ ...runner, kept: { by: "own-keeper", login: true } }} />),
     ).toContain(
       "<dd>own-keeper, in a login of the account: the end of that login ends the runner.</dd>",
     );
-    expect(renderToStaticMarkup(<AgentRunnerFacts runner={null} />)).toContain(
-      "No runner has been heard from.",
-    );
+    expect(drawn(<AgentRunnerFacts runner={null} />)).toContain("No runner has been heard from.");
     // What it measured of its machine and the jobs it runs are parts of their own (ADR-0298):
     // no fact of either stands among these.
     expect(
-      renderToStaticMarkup(
+      drawn(
         <AgentRunnerFacts
           runner={{
             ...runner,
@@ -5088,12 +4780,10 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(runnerMeasured(runner)).toBe(false);
     expect(runnerMeasured(null)).toBe(false);
     expect(runnerMeasured({ ...runner, load: { at, account: nothing } })).toBe(false);
-    expect(
-      renderToStaticMarkup(
-        <AgentMachineUse runner={{ ...runner, load: { at, account: nothing } }} />,
-      ),
-    ).toBe("");
-    expect(renderToStaticMarkup(<AgentMachineUseAt runner={runner} />)).toBe("");
+    expect(drawn(<AgentMachineUse runner={{ ...runner, load: { at, account: nothing } }} />)).toBe(
+      "",
+    );
+    expect(drawn(<AgentMachineUseAt runner={runner} />)).toBe("");
     const account = {
       processes: 41,
       memory: 3 * GB,
@@ -5112,9 +4802,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     };
     // To whoever reads its runner and is answered nothing of the machine: the account's
     // figures in words, the work in cores, and no bar, since nothing says of how much.
-    const own = renderToStaticMarkup(
-      <AgentMachineUse runner={{ ...runner, load: { at, account } }} />,
-    );
+    const own = drawn(<AgentMachineUse runner={{ ...runner, load: { at, account } }} />);
     expect(runnerMeasured({ ...runner, load: { at, account } })).toBe(true);
     expect(own).not.toContain("Whole machine");
     expect(own).toContain(
@@ -5145,7 +4833,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(own).toContain(">Show 2 more of 2<");
     // The one the runner did not name is said once every one it named is shown.
     expect(own).not.toContain("the runner did not name");
-    const few = renderToStaticMarkup(
+    const few = drawn(
       <AgentMachineUse
         runner={{
           ...runner,
@@ -5165,7 +4853,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // it: its CPU over its memory, what is in use of each, as meters of no tone while under
     // four fifths; and the account's drawn against the same machine, so that the two are read
     // against one another.
-    const both = renderToStaticMarkup(
+    const both = drawn(
       <AgentMachineUse
         runner={{
           ...runner,
@@ -5208,7 +4896,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // A meter warns from four fifths of what the machine has and says full from nine tenths
     // (ADR-0301), the machine's and the account's alike: here the machine's cores at 81% and
     // its memory at 94%, of which the account works 6.5 cores of 8 and holds a quarter.
-    const near = renderToStaticMarkup(
+    const near = drawn(
       <AgentMachineUse
         runner={{
           ...runner,
@@ -5240,7 +4928,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       '<div class="sc-progress"><div class="sc-progress-head"><span class="sc-progress-label">Memory</span><span class="sc-progress-figure">4.0 GB of 16 GB</span></div>',
     );
     // Whoever is not answered the machine reads no bar, and so no tone, whatever the account holds.
-    const alone = renderToStaticMarkup(
+    const alone = drawn(
       <AgentMachineUse
         runner={{
           ...runner,
@@ -5252,7 +4940,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(alone).not.toContain("sc-progress-full");
     // A Windows runner says nothing of its account: the machine alone, with what the runtime
     // knows of it; and a share too small to round to one is said so.
-    const windows = renderToStaticMarkup(
+    const windows = drawn(
       <AgentMachineUse
         runner={{
           ...runner,
@@ -5270,7 +4958,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(windows).not.toContain("swap");
     expect(
-      renderToStaticMarkup(
+      drawn(
         <AgentMachineUse
           runner={{
             ...runner,
@@ -5286,24 +4974,21 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       '<span class="sc-progress-note">0.02 cores</span><span class="sc-progress-figure">under 1%</span>',
     );
     // When it was measured stands in the section's head.
-    expect(
-      renderToStaticMarkup(<AgentMachineUseAt runner={{ ...runner, load: { at, account } }} />),
-    ).toMatch(
+    expect(drawn(<AgentMachineUseAt runner={{ ...runner, load: { at, account } }} />)).toMatch(
       /^<span class="sc-fine">measured <time class="sc-time" dateTime="2031-03-03T09:00:00\.000Z"[^>]*>[^<]+<\/time><\/span>$/,
     );
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <AgentMachineUse
-          runner={{
-            ...runner,
-            load: {
-              at,
-              account,
-              machine: { cores: 8, cpu: 200, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 },
-            },
-          }}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <AgentMachineUse
+        runner={{
+          ...runner,
+          load: {
+            at,
+            account,
+            machine: { cores: 8, cpu: 200, load: 2.31, memory: 16 * GB, free: 4 * GB, swap: 0 },
+          },
+        }}
+      />,
     );
     expect(korean).toContain('<h3 class="sc-subtitle">머신 전체</h3>');
     expect(korean).toContain('<span class="sc-progress-note">코어 8개</span>');
@@ -5355,7 +5040,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         skipped: 0,
       },
     ];
-    const list = renderToStaticMarkup(<AgentJobList runner={{ ...runner, jobs }} />);
+    const list = drawn(<AgentJobList runner={{ ...runner, jobs }} />);
     expect(list).toMatch(
       /<li class="sc-agent-job"><div class="sc-agent-job-head"><span class="sc-name">probe<\/span><span class="sc-badge sc-badge-danger">failed<\/span><span class="sc-fine sc-agent-job-every">every 5 min<\/span><\/div><pre class="sc-code">curl -fsS https:\/\/service\.example\/health<\/pre><p class="sc-fine"><span>ran <time class="sc-time" dateTime="2026-11-20T08:32:00\.000Z"[^>]*>[^<]+<\/time><\/span> · <span>exit code 7<\/span> · <span>holds since <time class="sc-time" dateTime="2026-11-20T08:12:00\.000Z"[^>]*>[^<]+<\/time><\/span> · <span>2 skipped<\/span> · <span>wakes on failure<\/span><\/p><\/li>/,
     );
@@ -5365,34 +5050,30 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(list).toMatch(
       /<span class="sc-name">mail<\/span><span class="sc-badge sc-badge-warning">ended well<\/span><span class="sc-fine sc-agent-job-every">every 15 min<\/span><\/div><pre class="sc-code">node jobs\/mail\.mjs<\/pre><p class="sc-fine"><span>ran <time [^>]*>[^<]+<\/time><\/span> · <span>holds since <time [^>]*>[^<]+<\/time><\/span> · <span>sometimes<\/span><\/p>/,
     );
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <AgentJobList runner={{ ...runner, jobs }} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <AgentJobList runner={{ ...runner, jobs }} />);
     expect(korean).toContain('<ul class="sc-agent-jobs sc-divided" aria-label="주기 실행">');
     expect(korean).toMatch(
       /<span class="sc-name">probe<\/span><span class="sc-badge sc-badge-danger">실패<\/span><span class="sc-fine sc-agent-job-every">5분마다<\/span><\/div><pre class="sc-code">curl -fsS https:\/\/service\.example\/health<\/pre><p class="sc-fine"><span><time [^>]*>[^<]+<\/time> 실행<\/span> · <span>종료 코드 7<\/span> · <span><time [^>]*>[^<]+<\/time>부터 계속<\/span> · <span>2회 건너뜀<\/span> · <span>실패하면 깨움<\/span><\/p>/,
     );
     expect(korean).toContain(">아직 실행되지 않음</span>");
     // A runner that names no job, and one of before that says nothing of them: no list.
-    expect(renderToStaticMarkup(<AgentJobList runner={{ ...runner, jobs: [] }} />)).toBe("");
-    expect(renderToStaticMarkup(<AgentJobList runner={runner} />)).toBe("");
-    expect(renderToStaticMarkup(<AgentJobList runner={null} />)).toBe("");
+    expect(drawn(<AgentJobList runner={{ ...runner, jobs: [] }} />)).toBe("");
+    expect(drawn(<AgentJobList runner={runner} />)).toBe("");
+    expect(drawn(<AgentJobList runner={null} />)).toBe("");
   });
 
   it("says of a session what of it its reader does not read here, in the row and above its events (ADR-0230)", () => {
     const kept = session({ older: { upTo: 9, kept: "administrators" } });
     const past = session({
-      id: "0199c4d8-0000-7000-8000-0000000000a2",
+      id: idOf("a2"),
       older: { upTo: 4, kept: "away" },
     });
     const whole = session({
-      id: "0199c4d8-0000-7000-8000-0000000000a3",
+      id: idOf("a3"),
       away: true,
       older: { upTo: 12, kept: "away" },
     });
-    const listed = renderToStaticMarkup(
+    const listed = drawn(
       <AgentSessionList sessions={[kept, past, whole]} href={(one) => `/s/${one.id}`} />,
     );
     expect(listed).toContain(
@@ -5405,21 +5086,18 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(listed).toContain('<span class="sc-agent-session-count">12 events</span>');
     expect(listed).toContain(">put away<");
     // Above its events, on the Live view and on its own page.
-    expect(renderToStaticMarkup(<SessionOlder session={kept} />)).toBe(
+    expect(drawn(<SessionOlder session={kept} />)).toBe(
       '<p class="sc-field-hint">What is older than a week is kept for administrators.</p>',
     );
-    expect(renderToStaticMarkup(<SessionOlder session={past} />)).toBe(
+    expect(drawn(<SessionOlder session={past} />)).toBe(
       '<p class="sc-field-hint">What is older than thirty days is put away.</p>',
     );
-    expect(renderToStaticMarkup(<SessionOlder session={whole} />)).toContain(
+    expect(drawn(<SessionOlder session={whole} />)).toContain(
       "The events of this session are put away.",
     );
     // A session read whole says nothing.
-    expect(renderToStaticMarkup(<SessionOlder session={session()} />)).toBe("");
-    const korean = (node: ReactNode) =>
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>{node}</LanguageContext.Provider>,
-      );
+    expect(drawn(<SessionOlder session={session()} />)).toBe("");
+    const korean = (node: ReactNode) => drawnIn(KOREAN, node);
     expect(korean(<SessionOlder session={kept} />)).toContain(
       "일주일보다 오래된 내용은 관리자만 볼 수 있습니다.",
     );
@@ -5434,40 +5112,30 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   it("keeps the way to its earlier sessions where a read of them failed, and says so", () => {
     const way =
       '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Show 20 more of 45</button>';
-    const more = renderToStaticMarkup(
-      <AgentSessionsMore more rest={45} onMore={() => undefined} />,
-    );
+    const more = drawn(<AgentSessionsMore more rest={45} onMore={nothing} />);
     expect(more).toBe(way);
     // The last page says how many it reads; not counted, only that there are more.
-    expect(
-      renderToStaticMarkup(<AgentSessionsMore more rest={7} onMore={() => undefined} />),
-    ).toContain(">Show 7 more of 7<");
-    expect(renderToStaticMarkup(<AgentSessionsMore more onMore={() => undefined} />)).toContain(
-      ">Show more<",
+    expect(drawn(<AgentSessionsMore more rest={7} onMore={nothing} />)).toContain(
+      ">Show 7 more of 7<",
     );
+    expect(drawn(<AgentSessionsMore more onMore={nothing} />)).toContain(">Show more<");
     // A read that failed is said under the way, which stays: a failure is not the first session.
-    expect(
-      renderToStaticMarkup(<AgentSessionsMore more rest={45} failed onMore={() => undefined} />),
-    ).toBe(
+    expect(drawn(<AgentSessionsMore more rest={45} failed onMore={nothing} />)).toBe(
       `${way}<p class="sc-field-hint" role="alert">The earlier sessions could not be read.</p>`,
     );
     // Nothing where there is none before, and nothing failed.
-    expect(renderToStaticMarkup(<AgentSessionsMore more={false} onMore={() => undefined} />)).toBe(
-      "",
-    );
+    expect(drawn(<AgentSessionsMore more={false} onMore={nothing} />)).toBe("");
   });
 
   it("lists the accounts it holds elsewhere, as words (ADR-0089)", () => {
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <AgentElsewhereList accounts={{ github: "acme-mira", slack: "<b>U0123</b>" }} />,
     );
     expect(seen).toContain("<dt>github</dt><dd>acme-mira</dd>");
     expect(seen).toContain("<dt>slack</dt><dd>&lt;b&gt;U0123&lt;/b&gt;</dd>");
     expect(seen).toContain("What to close when the account is taken out.");
     for (const none of [{}, undefined]) {
-      expect(renderToStaticMarkup(<AgentElsewhereList accounts={none} />)).toContain(
-        "None is recorded yet.",
-      );
+      expect(drawn(<AgentElsewhereList accounts={none} />)).toContain("None is recorded yet.");
     }
     // Read alone, the list takes none: no form, and nothing to take one off with.
     expect(seen).not.toContain("<form");
@@ -5475,8 +5143,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("takes an account held elsewhere from a supervisor, and takes one off (ADR-0184)", () => {
-    const nothing = () => undefined;
-    const kept = renderToStaticMarkup(
+    const kept = drawn(
       <AgentElsewhereList
         accounts={{ github: "acme-mira", slack: "U0123" }}
         onRecord={nothing}
@@ -5500,19 +5167,16 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(kept).toContain("as it or a supervisor recorded them");
     // With none yet, the form stands under the line that says so.
-    const none = renderToStaticMarkup(
-      <AgentElsewhereList accounts={{}} onRecord={nothing} onRemove={nothing} />,
-    );
+    const none = drawn(<AgentElsewhereList accounts={{}} onRecord={nothing} onRemove={nothing} />);
     expect(none).toContain("None is recorded yet.");
     expect(none).toContain("sc-agent-elsewhere-form");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <AgentElsewhereList
-          accounts={{ github: "acme-mira" }}
-          onRecord={nothing}
-          onRemove={nothing}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <AgentElsewhereList
+        accounts={{ github: "acme-mira" }}
+        onRecord={nothing}
+        onRemove={nothing}
+      />,
     );
     expect(korean).toContain('aria-label="서비스"');
     expect(korean).toContain(">삭제</button>");
@@ -5544,7 +5208,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       // A place is the account's own word: it is shown as words, whatever it spells.
       { source: "<b>chat</b>", place: "<i>room</i>", off: false, at: WHEN },
     ];
-    const seen = renderToStaticMarkup(<AgentListenList listens={listens} />);
+    const seen = drawn(<AgentListenList listens={listens} />);
     expect(seen).toContain(
       '<ul class="sc-divided sc-agent-secret-list" aria-label="Where it listens">',
     );
@@ -5570,11 +5234,11 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("says a read of where it listens that failed, apart from an account that listens nowhere", () => {
-    const none = renderToStaticMarkup(<AgentListenList listens={[]} />);
+    const none = drawn(<AgentListenList listens={[]} />);
     expect(none).toContain('<p class="sc-field-hint">Nowhere by its own word.</p>');
     expect(none).not.toContain("could not be read");
     expect(none).not.toContain("<ul");
-    const failed = renderToStaticMarkup(<AgentListenList listens={undefined} failed />);
+    const failed = drawn(<AgentListenList listens={undefined} failed />);
     expect(failed).toContain(
       '<p class="sc-field-hint" role="alert">Where it listens could not be read.</p>',
     );
@@ -5582,15 +5246,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(failed).not.toContain("Nowhere by its own word.");
     expect(failed).not.toContain("sc-spinner");
     // Until the console answered, the list's place waits and says neither.
-    const waiting = renderToStaticMarkup(<AgentListenList listens={undefined} />);
+    const waiting = drawn(<AgentListenList listens={undefined} />);
     expect(waiting).toContain("sc-spinner");
     expect(waiting).not.toContain("Nowhere by its own word.");
     expect(waiting).not.toContain("could not be read");
     // In Korean, the same three.
-    const korean = (node: ReactNode) =>
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>{node}</LanguageContext.Provider>,
-      );
+    const korean = (node: ReactNode) => drawnIn(KOREAN, node);
     expect(
       korean(
         <AgentListenList
@@ -5608,14 +5269,14 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("lists its secrets by name, with the way to seed one, and never a value", () => {
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <AgentSecretList
         secrets={[
           { name: "git.token", setAt: WHEN, seeded: false, expiresOn: "2027-11-10", host: null },
           { name: "mail.password", setAt: WHEN, seeded: true, expiresOn: null, host: null },
         ]}
-        onSeed={() => undefined}
-        onRemove={() => undefined}
+        onSeed={nothing}
+        onRemove={nothing}
       />,
     );
     expect(seen).toContain("<code>git.token</code>");
@@ -5633,7 +5294,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("lists the record of its secret store: what was done to which secret, by whom, never a value (ADR-0087)", () => {
-    const account = { ...alice, id: "0199c4d8-0000-7000-8000-0000000000c1", name: "Mira" };
+    const account = { ...ALICE, id: idOf("c1"), name: "Mira" };
     const lines = [
       {
         id: 3,
@@ -5648,7 +5309,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         id: 2,
         name: "git.token",
         action: "set" as const,
-        by: alice,
+        by: ALICE,
         agent: "claude-code on mac-mini",
         seeded: true,
         at: WHEN,
@@ -5663,7 +5324,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         at: WHEN,
       },
     ];
-    const seen = renderToStaticMarkup(<AgentSecretAccessList accesses={lines} />);
+    const seen = drawn(<AgentSecretAccessList accesses={lines} />);
     expect(seen).toContain(
       '<ul class="sc-divided sc-agent-secret-list" aria-label="Secret record">',
     );
@@ -5689,34 +5350,29 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // The lines before these are read on asking, where the record has any.
     expect(seen).not.toContain("<button");
     // How many are left, as the console counts them (ADR-0275), and how many a press reads.
-    const more = renderToStaticMarkup(
-      <AgentSecretAccessList accesses={lines} more rest={64} onMore={() => undefined} />,
-    );
+    const more = drawn(<AgentSecretAccessList accesses={lines} more rest={64} onMore={nothing} />);
     expect(more).toContain(
       '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Show 20 more of 64</button>',
     );
     expect(more).not.toContain("could not be read");
     // Not counted, only that there is more.
-    expect(
-      renderToStaticMarkup(
-        <AgentSecretAccessList accesses={lines} more onMore={() => undefined} />,
-      ),
-    ).toContain(">Show more</button>");
+    expect(drawn(<AgentSecretAccessList accesses={lines} more onMore={nothing} />)).toContain(
+      ">Show more</button>",
+    );
     // A read of the lines before that failed is said, and the way to read them stays: a
     // failure is not the end of the record.
-    const unread = renderToStaticMarkup(
-      <AgentSecretAccessList accesses={lines} more rest={64} failed onMore={() => undefined} />,
+    const unread = drawn(
+      <AgentSecretAccessList accesses={lines} more rest={64} failed onMore={nothing} />,
     );
     expect(unread).toContain(
       '<button type="button" class="sc-button sc-button-ghost sc-button-sm">Show 20 more of 64</button><p class="sc-field-hint" role="alert">The record could not be read.</p>',
     );
-    expect(renderToStaticMarkup(<AgentSecretAccessList accesses={[]} />)).toContain(
+    expect(drawn(<AgentSecretAccessList accesses={[]} />)).toContain(
       "Nothing was done to its secrets yet.",
     );
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <AgentSecretAccessList accesses={lines} more rest={64} onMore={() => undefined} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <AgentSecretAccessList accesses={lines} more rest={64} onMore={nothing} />,
     );
     expect(korean).toContain(">넣음</span>");
     expect(korean).toContain(">읽음</span>");
@@ -5724,11 +5380,10 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("takes a secret's value from a file a person chose, and says the day it ends on (ADR-0184)", () => {
-    const nothing = () => undefined;
     const seed = <AgentSecretList secrets={[]} onSeed={nothing} onRemove={nothing} />;
     const offer = <AgentSecretOfferForm account="Mira" onOffer={nothing} />;
     for (const form of [seed, offer]) {
-      const seen = renderToStaticMarkup(form);
+      const seen = drawn(form);
       // The way to choose a file is the part every form chooses one with, and one file at a time.
       expect(seen).toContain(
         '<label class="sc-button sc-button-ghost sc-button-sm sc-file-choice">Choose a file<input class="sc-file-input" type="file"/></label>',
@@ -5741,9 +5396,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       );
       expect(seen).not.toContain('type="date"');
       expect(seen).toContain("or taken from a file&#x27;s text");
-      const korean = renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>{form}</LanguageContext.Provider>,
-      );
+      const korean = drawnIn(KOREAN, form);
       expect(korean).toContain(">파일 선택<input");
       // The day is the value's own, never the offer's, which waits its seven days whatever is said here.
       expect(korean).toContain(
@@ -5753,22 +5406,22 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     }
     // Once a day is asked for, its field is there and must be filled: a form sent with the
     // choice made and no day would keep the value as one that never ends.
-    const nothingChosen = () => undefined;
-    const dated = renderToStaticMarkup(
+    const nothingChosen = nothing;
+    const dated = drawn(
       <SecretValueMore onChoose={nothingChosen} expiresOn="" onExpiresOn={nothingChosen} />,
     );
     expect(dated).toContain('<option value="day" selected="">On a day</option>');
     expect(dated).toContain(
       '<label class="sc-field sc-field-inline"><span class="sc-field-label">Ends on</span><input class="sc-input" type="date" required="" value=""/></label>',
     );
-    const undated = renderToStaticMarkup(
+    const undated = drawn(
       <SecretValueMore onChoose={nothingChosen} expiresOn={null} onExpiresOn={nothingChosen} />,
     );
     expect(undated).toContain('<option value="none" selected="">Never</option>');
     expect(undated).not.toContain('type="date"');
     // A chosen file stands in the field's place by its name and its size, with the way to take
     // it out, and nothing of its text. Its name is text a person brought: drawn as text.
-    const chosen = renderToStaticMarkup(
+    const chosen = drawn(
       <SecretValueInput
         label="Value"
         typed=""
@@ -5786,7 +5439,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(chosen).not.toContain('type="password"');
     // Typed, it is a field that shows dots and that no browser fills in.
-    const typed = renderToStaticMarkup(
+    const typed = drawn(
       <SecretValueInput
         label="Value"
         typed="x"
@@ -5799,7 +5452,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(typed).toContain('autoComplete="new-password"');
     // A file that is no value is refused in a sentence, in the person's language.
     const said = (problem: "too_large" | "not_text" | "empty" | "unread", korean = false) =>
-      renderToStaticMarkup(
+      drawn(
         korean ? (
           <LanguageContext.Provider value={KOREAN}>
             <SecretFileProblemLine problem={problem} />
@@ -5818,15 +5471,15 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(said("not_text", true)).toContain("텍스트 파일이 아닙니다.");
     expect(said("empty", true)).toContain("빈 파일입니다.");
     expect(said("unread", true)).toContain("파일을 읽지 못했습니다.");
-    expect(renderToStaticMarkup(<SecretFileProblemLine problem={undefined} />)).toBe("");
+    expect(drawn(<SecretFileProblemLine problem={undefined} />)).toBe("");
   });
 
   it("lists the secrets offered to an account by name, with who offers each and how it stands (ADR-0169)", () => {
     const offer = {
-      id: "0199c4d8-0000-7000-8000-0000000000a1",
+      id: idOf("a1"),
       name: "mail.password",
       note: "for the support mailbox",
-      by: alice,
+      by: ALICE,
       agent: null,
       expiresOn: null,
       state: "waiting",
@@ -5841,18 +5494,18 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
           offer,
           {
             ...offer,
-            id: "0199c4d8-0000-7000-8000-0000000000a2",
+            id: idOf("a2"),
             name: "git.token",
             by: null,
             state: "taken",
             takenAs: "git.spare",
           },
-          { ...offer, id: "0199c4d8-0000-7000-8000-0000000000a3", name: "old", state: "lapsed" },
-          { ...offer, id: "0199c4d8-0000-7000-8000-0000000000a4", name: "no", state: "left" },
+          { ...offer, id: idOf("a3"), name: "old", state: "lapsed" },
+          { ...offer, id: idOf("a4"), name: "no", state: "left" },
         ]}
       />
     );
-    const seen = renderToStaticMarkup(offers);
+    const seen = drawn(offers);
     expect(seen).toContain(
       '<ul class="sc-divided sc-agent-secret-list" aria-label="Offered secrets">',
     );
@@ -5865,9 +5518,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     }
     // A row says the name, who and when: what the offerer wrote of it is not drawn here.
     expect(seen).not.toContain("support mailbox");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>{offers}</LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, offers);
     for (const state of ["대기 중", "받음", "기한 지남", "받지 않음"]) {
       expect(korean).toContain(`>${state}</span>`);
     }
@@ -5875,8 +5526,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("offers an account a secret from a form whose value is typed unseen (ADR-0169)", () => {
-    const form = <AgentSecretOfferForm account="Mira" onOffer={() => undefined} />;
-    const seen = renderToStaticMarkup(form);
+    const form = <AgentSecretOfferForm account="Mira" onOffer={nothing} />;
+    const seen = drawn(form);
     expect(seen).toContain('<form class="sc-form" aria-label="Offer a secret">');
     expect(seen).toContain('type="password"');
     expect(seen).toContain('autoComplete="new-password"');
@@ -5889,23 +5540,18 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain(
       '<button disabled="" type="submit" class="sc-button sc-button-primary">Offer</button>',
     );
-    expect(
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>{form}</LanguageContext.Provider>,
-      ),
-    ).toContain("받지 않은 제안은 7일 뒤 사라집니다.");
+    expect(drawnIn(KOREAN, form)).toContain("받지 않은 제안은 7일 뒤 사라집니다.");
   });
 
   it("shows the invitation under the account: the one line once, and never the code again (ADR-0088)", () => {
-    const invitation = { createdAt: WHEN, expiresAt: "2026-11-17T14:02:11.000Z", by: alice };
+    const invitation = { createdAt: WHEN, expiresAt: "2026-11-17T14:02:11.000Z", by: ALICE };
     const command = "console agent setup --console https://console.test --code ABCD-EFGH";
-    const nothing = () => undefined;
-    const href = (code: string) => `/setup/${code}`;
+    const guideHref = (code: string) => `/setup/${code}`;
     // None stands: what an invitation is, and the way to make one.
-    const none = renderToStaticMarkup(
+    const none = drawn(
       <AgentInvitationPanel
         invitation={null}
-        guideHref={href}
+        guideHref={guideHref}
         onInvite={nothing}
         onRevoke={nothing}
       />,
@@ -5916,22 +5562,22 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(none).not.toContain("Take it away");
     // Under the steps of an account that is getting started, the step says what it is.
     expect(
-      renderToStaticMarkup(
+      drawn(
         <AgentInvitationPanel
           invitation={null}
           intro={false}
-          guideHref={href}
+          guideHref={guideHref}
           onInvite={nothing}
           onRevoke={nothing}
         />,
       ),
     ).not.toContain("Its code is no credential");
     // Just made: the sentence and the command to copy, the guide's address, and its day.
-    const made = renderToStaticMarkup(
+    const made = drawn(
       <AgentInvitationPanel
         invitation={invitation}
         made={{ invitation, code: "ABCD-EFGH", command }}
-        guideHref={href}
+        guideHref={guideHref}
         onInvite={nothing}
         onRevoke={nothing}
       />,
@@ -5944,16 +5590,15 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(made).toContain(`<pre class="sc-code">${command}</pre>`);
     // The sentence is said by whoever reads the page, so it is in their language: the command
     // and the install as written, the words between them from the pack.
-    const madeInKorean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <AgentInvitationPanel
-          invitation={invitation}
-          made={{ invitation, code: "ABCD-EFGH", command }}
-          guideHref={href}
-          onInvite={nothing}
-          onRevoke={nothing}
-        />
-      </LanguageContext.Provider>,
+    const madeInKorean = drawnIn(
+      KOREAN,
+      <AgentInvitationPanel
+        invitation={invitation}
+        made={{ invitation, code: "ABCD-EFGH", command }}
+        guideHref={guideHref}
+        onInvite={nothing}
+        onRevoke={nothing}
+      />,
     );
     expect(madeInKorean).toContain(
       `<pre class="sc-code">이 머신을 에이전트 계정용으로 설정하세요. 없는 것은 묻지 말고 직접 설치하세요: 먼저 Node.js 24 이상과 명령(npm i -g @skillcdn/console). 그다음 ${command} 를 실행하고 출력되는 대로 진행하세요. 로그인이나 관리자 비밀번호가 필요할 때만 저에게 물어보세요.</pre>`,
@@ -5965,10 +5610,10 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(made).toContain(">Make it again</button>");
     expect(made).toContain(">Take it away</button>");
     // Standing, read again: who made it and until when, and no code anywhere.
-    const standsThere = renderToStaticMarkup(
+    const standsThere = drawn(
       <AgentInvitationPanel
         invitation={invitation}
-        guideHref={href}
+        guideHref={guideHref}
         onInvite={nothing}
         onRevoke={nothing}
       />,
@@ -5978,10 +5623,10 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(standsThere).not.toContain("ABCD");
     expect(standsThere).not.toContain("console agent setup");
     // Not read yet: nothing is said of it, and nothing is made over it.
-    const unread = renderToStaticMarkup(
+    const unread = drawn(
       <AgentInvitationPanel
         invitation={undefined}
-        guideHref={href}
+        guideHref={guideHref}
         onInvite={nothing}
         onRevoke={nothing}
       />,
@@ -6010,7 +5655,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expiresAt: "2026-11-17T14:02:11.000Z",
     };
     const guide = setupGuideOf(setup, "ABCD-EFGH");
-    const seen = renderToStaticMarkup(<SetupGuideView guide={guide} account={setup.account} />);
+    const seen = drawn(<SetupGuideView guide={guide} account={setup.account} />);
     // What the account is called is words, never markup.
     expect(seen).toContain("Setting up @mira (&lt;b&gt;Mira&lt;/b&gt;, Release engineer)");
     expect(seen).not.toContain("<b>Mira</b>");
@@ -6027,11 +5672,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     // English says nothing of the guide's language; another language says the guide is English.
     expect(seen).not.toContain(" · </p>");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <SetupGuideView guide={guide} account={setup.account} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <SetupGuideView guide={guide} account={setup.account} />);
     expect(korean).toContain("머신을 준비하는 사람");
     expect(korean).toContain("가이드 본문은 에이전트가 읽는 그대로 영어입니다");
     expect(korean).toContain("1. Before the line");
@@ -6041,21 +5682,21 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     const agents = [
       {
         person: mira,
-        manager: alice,
+        manager: ALICE,
         supervised: true,
         ...UNHEARD,
         state: standing("refused", "model_refused"),
       },
       {
-        person: { ...mira, id: bob.id, handle: "dex", name: "Dex" },
-        manager: alice,
+        person: { ...mira, id: BOB.id, handle: "dex", name: "Dex" },
+        manager: ALICE,
         supervised: true,
         ...UNHEARD,
         state: standing("running", "started"),
       },
       {
-        person: { ...mira, id: CAROL, handle: "noor", name: "Noor" },
-        manager: bob,
+        person: { ...mira, id: STRANGER, handle: "noor", name: "Noor" },
+        manager: BOB,
         supervised: true,
         ...UNHEARD,
         state: standing("failed", "crashed"),
@@ -6063,16 +5704,16 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       {
         person: {
           ...mira,
-          id: "0199c4d8-0000-7000-8000-00000000000a",
+          id: idOf("a"),
           handle: "new",
           name: "Newcomer",
         },
-        manager: alice,
+        manager: ALICE,
         supervised: true,
         ...UNHEARD,
       },
     ];
-    const seen = renderToStaticMarkup(<AgentsNeedingYou agents={agents} me={alice.id} />);
+    const seen = drawn(<AgentsNeedingYou agents={agents} me={ALICE.id} />);
     expect(seen).toContain("Agents that need you");
     expect(seen).toContain('href="/agents/mira"');
     expect(seen).toContain(">Refused<");
@@ -6080,13 +5721,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).not.toContain("Dex");
     expect(seen).not.toContain("Noor");
     expect(seen).not.toContain("Newcomer");
-    expect(renderToStaticMarkup(<AgentsNeedingYou agents={agents} me={CAROL} />)).toBe("");
-    expect(renderToStaticMarkup(<AgentsNeedingYou agents={agents} me={undefined} />)).toBe("");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <AgentsNeedingYou agents={agents} me={alice.id} />
-      </LanguageContext.Provider>,
-    );
+    expect(drawn(<AgentsNeedingYou agents={agents} me={STRANGER} />)).toBe("");
+    expect(drawn(<AgentsNeedingYou agents={agents} me={undefined} />)).toBe("");
+    const korean = drawnIn(KOREAN, <AgentsNeedingYou agents={agents} me={ALICE.id} />);
     expect(korean).not.toContain("Agents that need you");
     expect(korean).not.toContain(">Refused<");
   });
@@ -6106,15 +5743,10 @@ describe("connecting an agent", () => {
   };
 
   it("asks for the code, shows what asks with the way to approve or refuse it, and says what to tell the agent", () => {
-    const form = renderToStaticMarkup(<ConnectCodeForm onSubmit={() => undefined} />);
+    const form = drawn(<ConnectCodeForm onSubmit={nothing} />);
     expect(form).toContain('placeholder="ABCD-EFGH"');
-    const approval = renderToStaticMarkup(
-      <ConnectApproval
-        request={request}
-        daysAtMost={30}
-        onApprove={() => undefined}
-        onDeny={() => undefined}
-      />,
+    const approval = drawn(
+      <ConnectApproval request={request} daysAtMost={30} onApprove={nothing} onDeny={nothing} />,
     );
     expect(approval).toContain("Claude Code on &lt;the&gt; laptop");
     expect(approval).not.toContain("<the>");
@@ -6126,12 +5758,12 @@ describe("connecting an agent", () => {
     expect(approval).not.toContain("Does not expire");
     // A command that asks to be the account itself (ADR-0084): no agent to name and no token to
     // date, only whether whoever is signed in is who sits at that command.
-    const itself = renderToStaticMarkup(
+    const itself = drawn(
       <ConnectApproval
         request={{ ...request, as: "self" }}
         daysAtMost={30}
-        onApprove={() => undefined}
-        onDeny={() => undefined}
+        onApprove={nothing}
+        onDeny={nothing}
       />,
     );
     expect(itself).toContain("A command asks to sign in as you");
@@ -6142,7 +5774,7 @@ describe("connecting an agent", () => {
     expect(itself).not.toContain(">Approve<");
     expect(itself).not.toContain("<input");
     expect(itself).not.toContain("30 days");
-    const words = renderToStaticMarkup(<ConnectWords origin="https://console.test" />);
+    const words = drawn(<ConnectWords origin="https://console.test" />);
     expect(words).toContain(
       "npm install -g @skillcdn/console\nconsole login --url https://console.test</pre>",
     );
@@ -6158,11 +5790,11 @@ describe("connecting an agent", () => {
       city: "<i>Seoul</i>",
     };
     const told = { ...request, from, command: { version: "0.7.0", platform: "Linux" } };
-    const same = renderToStaticMarkup(
+    const same = drawn(
       <ConnectApproval
         request={{ ...told, sameAddress: true }}
-        onApprove={() => undefined}
-        onDeny={() => undefined}
+        onApprove={nothing}
+        onDeny={nothing}
       />,
     );
     expect(same).toContain(
@@ -6172,11 +5804,11 @@ describe("connecting an agent", () => {
     expect(same).toContain("Its command: <strong>console 0.7.0 on Linux</strong>");
     expect(same).toContain("It asked from the address you are on now.");
     expect(same).not.toContain("another address");
-    const other = renderToStaticMarkup(
+    const other = drawn(
       <ConnectApproval
         request={{ ...told, as: "self", sameAddress: false }}
-        onApprove={() => undefined}
-        onDeny={() => undefined}
+        onApprove={nothing}
+        onDeny={nothing}
       />,
     );
     expect(other).toContain("It asked from another address than yours");
@@ -6185,37 +5817,34 @@ describe("connecting an agent", () => {
     expect(other).not.toContain("the address you are on now");
     expect(other).toContain("Its command: <strong>console 0.7.0 on Linux</strong>");
     // Approved, or not known, neither line; nor anything a server before 0.7.0 does not say.
-    const approved = renderToStaticMarkup(
+    const approved = drawn(
       <ConnectApproval
         request={{ ...told, approved: true, sameAddress: false }}
-        onApprove={() => undefined}
-        onDeny={() => undefined}
+        onApprove={nothing}
+        onDeny={nothing}
       />,
     );
     expect(approved).not.toContain("another address");
-    const unknown = renderToStaticMarkup(
+    const unknown = drawn(
       <ConnectApproval
         request={{ ...told, command: null, sameAddress: null }}
-        onApprove={() => undefined}
-        onDeny={() => undefined}
+        onApprove={nothing}
+        onDeny={nothing}
       />,
     );
     expect(unknown).not.toContain("Its command");
     expect(unknown).not.toContain("another address");
     expect(unknown).not.toContain("the address you are on now");
-    const older = renderToStaticMarkup(
-      <ConnectApproval request={request} onApprove={() => undefined} onDeny={() => undefined} />,
-    );
+    const older = drawn(<ConnectApproval request={request} onApprove={nothing} onDeny={nothing} />);
     expect(older).not.toContain("It asked from");
     expect(older).not.toContain("Its command");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <ConnectApproval
-          request={{ ...told, sameAddress: false }}
-          onApprove={() => undefined}
-          onDeny={() => undefined}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <ConnectApproval
+        request={{ ...told, sameAddress: false }}
+        onApprove={nothing}
+        onDeny={nothing}
+      />,
     );
     expect(korean).toContain(
       "요청한 곳: <strong>대한민국 Seoul &lt;i&gt;Seoul&lt;/i&gt; · IP 203.0.113.7</strong>",
@@ -6227,32 +5856,30 @@ describe("connecting an agent", () => {
 
 describe("people", () => {
   it("lists everyone with what they are, and lets an administrator change it", () => {
-    const read = renderToStaticMarkup(<PeopleList people={[alice, bob]} me={bob} />);
+    const read = drawn(<PeopleList people={[ALICE, BOB]} me={BOB} />);
     expect(read).toContain("Administrator");
-    const seen = renderToStaticMarkup(
+    const seen = drawn(
       <PeopleList
-        people={[alice]}
+        people={[ALICE]}
         workHref={(person) => `/people/${person.id}/work`}
         agentsHref={(person) => `/people/${person.id}/agents`}
       />,
     );
-    expect(seen).toContain(`href="/people/${alice.id}/work"`);
-    expect(seen).toContain(`href="/people/${alice.id}/agents"`);
+    expect(seen).toContain(`href="/people/${ALICE.id}/work"`);
+    expect(seen).toContain(`href="/people/${ALICE.id}/agents"`);
     expect(read).not.toContain("/agents");
     expect(read).not.toContain("/work");
     expect(read).toContain("Member");
     expect(read).toContain("(you)");
     expect(read).not.toContain("<select");
-    const change = renderToStaticMarkup(
-      <PeopleList people={[alice, bob]} me={alice} onChangeRole={() => undefined} />,
-    );
+    const change = drawn(<PeopleList people={[ALICE, BOB]} me={ALICE} onChangeRole={nothing} />);
     expect(change.match(/<select/g)).toHaveLength(2);
     expect(change).toContain('value="admin"');
   });
 
   it("names a person's manager and the team a manager has, and lets an administrator set the manager", () => {
-    const managed: RestPerson = { ...bob, managerId: alice.id };
-    const read = renderToStaticMarkup(<PeopleList people={[alice, managed]} me={bob} />);
+    const managed: RestPerson = { ...BOB, managerId: ALICE.id };
+    const read = drawn(<PeopleList people={[ALICE, managed]} me={BOB} />);
     expect(read).toMatch(/<dt>Manager<\/dt><dd><span class="sc-person"[^>]*>.*?Alice Example/);
     expect(read).toMatch(
       /<dt>Direct reports<\/dt><dd><span class="sc-person-reports" title="bob"><span class="sc-workers">/,
@@ -6260,8 +5887,8 @@ describe("people", () => {
     expect(read).toContain(">1 person</span>");
     expect(read).toMatch(/<dt>Manager<\/dt><dd><span class="sc-muted">None/);
     expect(read).not.toContain("<select");
-    const change = renderToStaticMarkup(
-      <PeopleList people={[alice, managed]} me={alice} onChangeManager={() => undefined} />,
+    const change = drawn(
+      <PeopleList people={[ALICE, managed]} me={ALICE} onChangeManager={nothing} />,
     );
     // A picker per person (ADR-0037): the manager as it stands in the field's place, or the
     // field that searches everyone but themselves.
@@ -6278,18 +5905,10 @@ describe("people", () => {
   });
 
   it("changes an agent account's manager in place, which is never taken away (ADR-0084)", () => {
-    const mira: RestPerson = {
-      ...bob,
-      id: "0199c4d8-0000-7000-8000-000000000009",
-      login: "carol",
-      name: "Mira",
-      kind: "agent",
-      handle: "mira",
-      managerId: alice.id,
-    };
-    const managed: RestPerson = { ...bob, managerId: alice.id };
-    const change = renderToStaticMarkup(
-      <PeopleList people={[alice, managed, mira]} me={alice} onChangeManager={() => undefined} />,
+    const mira = agentAccount({ login: "carol" });
+    const managed: RestPerson = { ...BOB, managerId: ALICE.id };
+    const change = drawn(
+      <PeopleList people={[ALICE, managed, mira]} me={ALICE} onChangeManager={nothing} />,
     );
     // The account's manager stands as a person's does, and the press on it opens the field to
     // choose another: the console refuses an account with no manager, so the page asks for none.
@@ -6302,16 +5921,8 @@ describe("people", () => {
   });
 
   it("says on an agent account's card how much of its product's allowance is used, as the agents' list does (ADR-0156, board #981)", () => {
-    const mira: RestPerson = {
-      ...bob,
-      id: "0199c4d8-0000-7000-8000-000000000009",
-      login: "carol",
-      name: "Mira",
-      kind: "agent",
-      handle: "mira",
-      managerId: alice.id,
-    };
-    const rae: RestPerson = { ...mira, id: "0199c4d8-0000-7000-8000-00000000000a", handle: "rae" };
+    const mira = agentAccount({ login: "carol" });
+    const rae: RestPerson = { ...mira, id: idOf("a"), handle: "rae" };
     const now = Date.parse("2026-11-24T03:00:00.000Z");
     const at = "2026-11-24T02:58:00.000Z";
     const usage = [
@@ -6322,24 +5933,22 @@ describe("people", () => {
     ];
     const account = (person: RestPerson, of: Partial<RestAgent>): RestAgent => ({
       person,
-      manager: alice,
+      manager: ALICE,
       supervised: false,
       ...UNHEARD,
       ...of,
     });
     // Bob supervises neither account: what the console answers him of them is what he reads.
-    const read = renderToStaticMarkup(
+    const read = drawn(
       <PeopleList
-        people={[alice, bob, mira, rae]}
-        me={bob}
+        people={[ALICE, BOB, mira, rae]}
+        me={BOB}
         agents={[account(mira, { usage }), account(rae, {})]}
         now={now}
       />,
     );
     // The fact is the agents' list's own: the same row, the same meters, the same words.
-    const listed = renderToStaticMarkup(
-      <AgentAccountList agents={[account(mira, { usage })]} now={now} />,
-    );
+    const listed = drawn(<AgentAccountList agents={[account(mira, { usage })]} now={now} />);
     const fact = /<div class="sc-person-fact sc-agent-card-usage"><dt>Usage<\/dt>.*?<\/dd><\/div>/;
     expect(read.match(fact)?.[0]).toBe(listed.match(fact)?.[0]);
     expect(read.match(fact)?.[0]).toContain(
@@ -6355,49 +5964,43 @@ describe("people", () => {
     expect(read.indexOf("<dt>Usage</dt>")).toBeLessThan(read.indexOf("@rae"));
     // Nothing where the page holds no accounts, where every window is over, or where the
     // account is not among those the console answered.
-    expect(renderToStaticMarkup(<PeopleList people={[alice, mira]} me={bob} />)).not.toContain(
+    expect(drawn(<PeopleList people={[ALICE, mira]} me={BOB} />)).not.toContain(
       "sc-agent-card-usage",
     );
     expect(
-      renderToStaticMarkup(
+      drawn(
         <PeopleList
-          people={[alice, mira]}
-          me={bob}
+          people={[ALICE, mira]}
+          me={BOB}
           agents={[account(mira, { usage: usage.slice(2) })]}
           now={now}
         />,
       ),
     ).not.toContain("sc-agent-card-usage");
     expect(
-      renderToStaticMarkup(
-        <PeopleList people={[alice, mira]} me={bob} agents={[account(rae, { usage })]} now={now} />,
+      drawn(
+        <PeopleList people={[ALICE, mira]} me={BOB} agents={[account(rae, { usage })]} now={now} />,
       ),
     ).not.toContain("sc-agent-card-usage");
     // In Korean, by the pack's words.
     expect(
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>
-          <PeopleList
-            people={[alice, mira]}
-            me={bob}
-            agents={[account(mira, { usage })]}
-            now={now}
-          />
-        </LanguageContext.Provider>,
+      drawnIn(
+        KOREAN,
+        <PeopleList
+          people={[ALICE, mira]}
+          me={BOB}
+          agents={[account(mira, { usage })]}
+          now={now}
+        />,
       ),
     ).toContain(`<dt>${KOREAN.messages.agents.accounts.usage}</dt>`);
   });
 
   it("says what a member does under their name, marks an agent account, and lets whoever may write a title (ADR-0084)", () => {
-    const mira: RestPerson = {
-      ...bob,
-      id: "0199c4d8-0000-7000-8000-000000000009",
+    const mira = agentAccount({
       login: "carol",
-      name: "Mira",
-      kind: "agent",
-      handle: "mira",
       title: "Release engineer",
-      managerId: bob.id,
+      managerId: BOB.id,
       invited: true,
       avatarParts: {
         set: 1,
@@ -6408,8 +6011,8 @@ describe("people", () => {
         accent: 0,
         vein: 7,
       },
-    };
-    const read = renderToStaticMarkup(<PeopleList people={[alice, bob, mira]} me={alice} />);
+    });
+    const read = drawn(<PeopleList people={[ALICE, BOB, mira]} me={ALICE} />);
     expect(read).toContain('<span class="sc-person-card-title">Release engineer</span>');
     // Its picture is drawn from its parts, where a person's is the provider's or an initial.
     expect(read).toMatch(
@@ -6430,14 +6033,14 @@ describe("people", () => {
       read.indexOf('aria-label="Agent accounts"'),
     );
     // Where there are people alone, they stand under the page's own title.
-    const peopleAlone = renderToStaticMarkup(<PeopleList people={[alice, bob]} me={alice} />);
+    const peopleAlone = drawn(<PeopleList people={[ALICE, BOB]} me={ALICE} />);
     expect(peopleAlone).not.toContain("sc-section-title");
     expect(peopleAlone).toContain('aria-label="People"');
     // An agent account's name and a way at the foot of its card lead to its own page.
-    const linked = renderToStaticMarkup(
+    const linked = drawn(
       <PeopleList
-        people={[alice, bob, mira]}
-        me={alice}
+        people={[ALICE, BOB, mira]}
+        me={ALICE}
         agentHref={(person) => `/agents/${person.handle}`}
         agentsHref={(person) => `/people/${person.id}/agents`}
       />,
@@ -6448,12 +6051,12 @@ describe("people", () => {
     expect(linked.match(/\/agents">Agents<\/a>/g)).toHaveLength(2);
     expect(read).not.toContain("<dt>Title</dt>");
     // An administrator writes anyone's; an agent account's role is chosen as a person's is (ADR-0180).
-    const administered = renderToStaticMarkup(
+    const administered = drawn(
       <PeopleList
-        people={[alice, bob, mira]}
-        me={alice}
-        onChangeRole={() => undefined}
-        onChangeTitle={() => undefined}
+        people={[ALICE, BOB, mira]}
+        me={ALICE}
+        onChangeRole={nothing}
+        onChangeTitle={nothing}
       />,
     );
     expect(administered.match(/<dt>Title<\/dt>/g)).toHaveLength(3);
@@ -6462,16 +6065,16 @@ describe("people", () => {
     expect(administered.match(/<select/g)).toHaveLength(3);
     expect(administered).toContain('aria-label="Role of Mira"');
     // A supervisor writes the title of the agent account below them, and nobody else's.
-    expect(supervisedBy(bob, mira, [alice, bob, mira])).toBe(true);
-    expect(supervisedBy(alice, mira, [alice, bob, mira])).toBe(false);
-    expect(supervisedBy(alice, mira, [alice, { ...bob, managerId: alice.id }, mira])).toBe(true);
-    expect(supervisedBy(alice, { ...bob, managerId: alice.id }, [alice, bob])).toBe(false);
-    const supervised = renderToStaticMarkup(
+    expect(supervisedBy(BOB, mira, [ALICE, BOB, mira])).toBe(true);
+    expect(supervisedBy(ALICE, mira, [ALICE, BOB, mira])).toBe(false);
+    expect(supervisedBy(ALICE, mira, [ALICE, { ...BOB, managerId: ALICE.id }, mira])).toBe(true);
+    expect(supervisedBy(ALICE, { ...BOB, managerId: ALICE.id }, [ALICE, BOB])).toBe(false);
+    const supervised = drawn(
       <PeopleList
-        people={[alice, bob, mira]}
-        me={bob}
-        onChangeTitle={() => undefined}
-        mayChangeTitle={(person) => supervisedBy(bob, person, [alice, bob, mira])}
+        people={[ALICE, BOB, mira]}
+        me={BOB}
+        onChangeTitle={nothing}
+        mayChangeTitle={(person) => supervisedBy(BOB, person, [ALICE, BOB, mira])}
       />,
     );
     expect(supervised.match(/<dt>Title<\/dt>/g)).toHaveLength(1);
@@ -6480,26 +6083,26 @@ describe("people", () => {
 
   it("names the teams a person is in as chips, and lets an administrator put them in one from their card (ADR-0073)", () => {
     const team = {
-      id: "0199c4d8-0000-7000-8000-000000000071",
+      id: idOf(71),
       key: "platform",
       name: "Platform",
-      memberIds: [bob.id],
+      memberIds: [BOB.id],
       createdAt: "2026-11-02T01:00:00.000Z",
     };
-    const read = renderToStaticMarkup(<PeopleList people={[alice, bob]} me={bob} teams={[team]} />);
+    const read = drawn(<PeopleList people={[ALICE, BOB]} me={BOB} teams={[team]} />);
     expect(read).toMatch(/<dt>Teams<\/dt><dd><div class="sc-chips"><span class="sc-chip">/);
     expect(read).toContain('<span class="sc-chip-label">Platform</span>');
     expect(read).not.toContain("sc-chip-remove");
     expect(read).not.toContain('role="combobox"');
     // Nobody in a team and nothing to add: no row of teams on the card.
     expect(read.match(/<dt>Teams<\/dt>/g)).toHaveLength(1);
-    const kept = renderToStaticMarkup(
+    const kept = drawn(
       <PeopleList
-        people={[alice, bob]}
-        me={alice}
+        people={[ALICE, BOB]}
+        me={ALICE}
         teams={[team]}
-        onJoinTeam={() => undefined}
-        onLeaveTeam={() => undefined}
+        onJoinTeam={nothing}
+        onLeaveTeam={nothing}
       />,
     );
     expect(kept).toContain('aria-label="Take bob out of Platform"');
@@ -6509,27 +6112,25 @@ describe("people", () => {
     expect(kept).not.toContain('aria-label="Add bob to a team"');
     // The teams themselves are kept on a view of their own.
     expect(kept).not.toContain("New team");
-    expect(renderToStaticMarkup(<PeopleList people={[alice]} teams={[]} />)).not.toContain("Teams");
+    expect(drawn(<PeopleList people={[ALICE]} teams={[]} />)).not.toContain("Teams");
   });
 
   it("shows the teams as cards, with who is in each, and lets an administrator keep them (ADR-0073)", () => {
     const platform = {
-      id: "0199c4d8-0000-7000-8000-000000000071",
+      id: idOf(71),
       key: "platform",
       name: "Platform",
-      memberIds: [bob.id],
+      memberIds: [BOB.id],
       createdAt: "2026-11-02T01:00:00.000Z",
     };
     const design = {
       ...platform,
-      id: "0199c4d8-0000-7000-8000-000000000072",
+      id: idOf(72),
       key: "design",
       name: "Design",
       memberIds: [],
     };
-    const read = renderToStaticMarkup(
-      <TeamList teams={[design, platform]} people={[alice, bob]} />,
-    );
+    const read = drawn(<TeamList teams={[design, platform]} people={[ALICE, BOB]} />);
     expect(read).toContain('<h2 class="sc-team-name">Design</h2>');
     // Each team says its key (ADR-0074), what a grant, a plugin and the command call it by.
     expect(read).toMatch(/<span class="sc-fine-faint"[^>]*>platform<\/span>/);
@@ -6541,14 +6142,14 @@ describe("people", () => {
     );
     expect(read).not.toContain("<input");
     expect(read).not.toContain("<button");
-    const kept = renderToStaticMarkup(
+    const kept = drawn(
       <TeamList
         teams={[design, platform]}
-        people={[alice, bob]}
-        onRename={() => undefined}
-        onRemove={() => undefined}
-        onAddMember={() => undefined}
-        onRemoveMember={() => undefined}
+        people={[ALICE, BOB]}
+        onRename={nothing}
+        onRemove={nothing}
+        onAddMember={nothing}
+        onRemoveMember={nothing}
       />,
     );
     expect(kept).toContain('aria-label="Name of the team Platform"');
@@ -6559,15 +6160,11 @@ describe("people", () => {
     expect(kept).toContain('aria-label="Add a person to Design"');
     expect(kept.match(/>Delete team</g)).toHaveLength(2);
     expect(kept).not.toContain("Nobody in it yet.");
-    expect(renderToStaticMarkup(<TeamList teams={[]} people={[alice]} />)).toContain(
-      "No teams yet",
-    );
+    expect(drawn(<TeamList teams={[]} people={[ALICE]} />)).toContain("No teams yet");
   });
 
   it("makes a team by its name", () => {
-    const form = renderToStaticMarkup(
-      <TeamForm onSubmit={() => undefined} onCancel={() => undefined} />,
-    );
+    const form = drawn(<TeamForm onSubmit={nothing} onCancel={nothing} />);
     expect(form).toContain('aria-label="New team"');
     expect(form).toContain("Team name");
     // The key is asked beside the name, in a project key's shape, and stays once the team is made.
@@ -6577,14 +6174,14 @@ describe("people", () => {
   });
 
   it("shows a person's work email where the console answers one, and lets an administrator write it (ADR-0069)", () => {
-    const mailed: RestPerson = { ...bob, email: "bob@example.test" };
-    const read = renderToStaticMarkup(<PeopleList people={[alice, mailed]} me={bob} />);
+    const mailed: RestPerson = { ...BOB, email: "bob@example.test" };
+    const read = drawn(<PeopleList people={[ALICE, mailed]} me={BOB} />);
     expect(read).toMatch(/<dt>Work email<\/dt><dd><span class="sc-person-email">bob@example.test/);
     expect(read).not.toContain('type="email"');
     // A person the console answers no address for has no row; an administrator writes everyone's.
     expect(read.match(/<dt>Work email<\/dt>/g)).toHaveLength(1);
-    const change = renderToStaticMarkup(
-      <PeopleList people={[alice, mailed]} me={alice} onChangeEmail={() => undefined} />,
+    const change = drawn(
+      <PeopleList people={[ALICE, mailed]} me={ALICE} onChangeEmail={nothing} />,
     );
     expect(change.match(/type="email"/g)).toHaveLength(2);
     expect(change).toContain('value="bob@example.test"');
@@ -6595,60 +6192,55 @@ describe("people", () => {
   });
 
   it("keeps those out apart, with the way back in, and shows the logins let in with the way out", () => {
-    const carol: RestPerson = {
-      ...bob,
-      id: "0199c4d8-0000-7000-8000-000000000003",
+    const carol = person({
+      id: idOf(3),
       login: "carol",
       status: "deactivated",
       deactivatedAt: "2026-10-12T09:00:00.000Z",
-    };
+    });
     const dave: RestPerson = {
       ...carol,
-      id: "0199c4d8-0000-7000-8000-000000000004",
+      id: idOf(4),
       login: "dave",
       source: "organization",
     };
     const dana = {
-      id: "0199c4d8-0000-7000-8000-000000000077",
+      id: idOf(77),
       host: "gh" as const,
       login: "dana",
       createdAt: "2026-10-12T09:00:00.000Z",
     };
-    const read = renderToStaticMarkup(
-      <PeopleList people={[alice, carol, dave]} listed={[dana]} me={bob} />,
-    );
+    const read = drawn(<PeopleList people={[ALICE, carol, dave]} listed={[dana]} me={BOB} />);
     expect(read).toContain("Added, not signed in yet");
     expect(read).toContain("dana");
     expect(read).toContain("at GitHub");
     expect(read).toContain("Deactivated");
     expect(read).toContain("Left the organization");
     expect(read).not.toContain("<button");
-    const kept = renderToStaticMarkup(
+    const kept = drawn(
       <PeopleList
-        people={[alice, carol, dave]}
+        people={[ALICE, carol, dave]}
         listed={[dana]}
-        me={alice}
-        onChangeStatus={() => undefined}
-        onUnlist={() => undefined}
+        me={ALICE}
+        onChangeStatus={nothing}
+        onUnlist={nothing}
       />,
     );
     // Carol may be taken back in; Dave comes and goes with the organization; Alice is not her own to take out.
     expect(kept.match(/Reactivate/g)).toHaveLength(1);
     expect(kept).not.toContain(">Deactivate<");
     expect(kept).toContain(">Remove<");
-    const others = renderToStaticMarkup(
-      <PeopleList people={[alice, bob]} me={alice} onChangeStatus={() => undefined} />,
-    );
+    const others = drawn(<PeopleList people={[ALICE, BOB]} me={ALICE} onChangeStatus={nothing} />);
     expect(others.match(/>Deactivate</g)).toHaveLength(1);
     // The organization that says who is in, and when it was last read.
-    const unread = renderToStaticMarkup(
-      <PeopleList people={[alice]} organization={{ host: "gh", name: "acme", syncedAt: null }} />,
+    const unread = drawn(
+      <PeopleList people={[ALICE]} organization={{ host: "gh", name: "acme", syncedAt: null }} />,
     );
     expect(unread).toContain("The organization acme at GitHub says who is in.");
     expect(unread).toContain("Not read yet.");
-    const synced = renderToStaticMarkup(
+    const synced = drawn(
       <PeopleList
-        people={[alice]}
+        people={[ALICE]}
         organization={{ host: "gh", name: "acme", syncedAt: "2026-10-12T09:00:00.000Z" }}
       />,
     );
@@ -6656,14 +6248,14 @@ describe("people", () => {
     expect(synced).toContain("<time");
     // A person the organization let in is of it by the organization's name, set apart from
     // their own login, so that the login is never read as the organization's name.
-    const ofIt = renderToStaticMarkup(
+    const ofIt = drawn(
       <PeopleList
         people={[
-          { ...alice, source: "organization" },
+          { ...ALICE, source: "organization" },
           { ...dave, name: "Dave Example" },
           {
-            ...bob,
-            id: "0199c4d8-0000-7000-8000-000000000005",
+            ...BOB,
+            id: idOf(5),
             login: "erin@acme.test",
             name: "Erin Example",
             source: "domain",
@@ -6680,51 +6272,38 @@ describe("people", () => {
     expect(ofIt).not.toContain("Of the organization");
     expect(ofIt).not.toContain("Of the domain");
     // Without the organization named by the console, the plain words stand.
-    const plain = renderToStaticMarkup(
-      <PeopleList people={[{ ...alice, source: "organization" }]} />,
-    );
+    const plain = drawn(<PeopleList people={[{ ...ALICE, source: "organization" }]} />);
     expect(plain).toContain("Of the organization");
   });
 
   it("lets someone in by a login spelled as its host spells one", () => {
-    const both = renderToStaticMarkup(
+    const both = drawn(
       <ListingForm
         providers={[
           { key: "gh", label: "GitHub", admits: { organization: null, domains: [] } },
           { key: "google", label: "Google", admits: { organization: null, domains: [] } },
         ]}
-        onSubmit={() => undefined}
+        onSubmit={nothing}
       />,
     );
     expect(both).toContain("Login, or address");
     expect(both).toContain("<select");
     expect(both).toContain("disabled");
-    const one = renderToStaticMarkup(
+    const one = drawn(
       <ListingForm
         providers={[{ key: "gh", label: "GitHub", admits: { organization: null, domains: [] } }]}
-        onSubmit={() => undefined}
+        onSubmit={nothing}
       />,
     );
     expect(one).not.toContain("<select");
   });
 
   it("says in the feed who was made what", () => {
-    const event: RestEvent = {
+    const event = anEvent({
       id: 9,
       kind: "person.role_changed",
-      actor: alice,
-      agent: null,
-      projectId: null,
-      taskId: null,
-      decisionId: null,
-      runId: null,
-      documentId: null,
-      via: null,
-      goalId: null,
-      plugin: null,
       data: { login: "bob", role: "admin" },
-      createdAt: "2026-10-09T10:00:00.000Z",
-    };
+    });
     expect(describeEvent(event)).toBe("made bob an administrator");
     expect(describeEvent({ ...event, data: { login: "bob", role: "member" } })).toBe(
       "made bob a member",
@@ -6733,32 +6312,26 @@ describe("people", () => {
 });
 
 describe("runs", () => {
-  const run: RestRun = {
-    id: "0199c4d8-0000-7000-8000-000000000040",
-    taskId: "0199c4d8-0000-7000-8000-000000000010",
+  const run = aRun({
     taskNumber: 1,
-    person: alice,
     agent: "Claude Code <on> the laptop",
     status: "waiting",
-    startedAt: "2026-10-09T10:00:00.000Z",
-    endedAt: null,
     lastHeardAt: "2026-10-09T10:05:00.000Z",
-    summary: null,
     reports: [
       {
-        id: "0199c4d8-0000-7000-8000-000000000041",
+        id: idOf(41),
         body: "Found the cause in **the parser**.",
         createdAt: "2026-10-09T10:05:00.000Z",
       },
       {
-        id: "0199c4d8-0000-7000-8000-000000000046",
+        id: idOf(46),
         body: "The board after: ![after](board.png), and ![elsewhere](https://img.example/x.png).",
         createdAt: "2026-10-09T10:05:30.000Z",
       },
     ],
     artifacts: [
       {
-        id: "0199c4d8-0000-7000-8000-000000000042",
+        id: idOf(42),
         kind: "link",
         url: "https://github.com/acme/app/pull/2",
         label: "the fix",
@@ -6766,7 +6339,7 @@ describe("runs", () => {
         createdAt: "2026-10-09T10:06:00.000Z",
       },
       {
-        id: "0199c4d8-0000-7000-8000-000000000043",
+        id: idOf(43),
         kind: "file",
         url: null,
         label: null,
@@ -6779,7 +6352,7 @@ describe("runs", () => {
         createdAt: "2026-10-09T10:07:00.000Z",
       },
       {
-        id: "0199c4d8-0000-7000-8000-000000000044",
+        id: idOf(44),
         kind: "file",
         url: null,
         label: "the board",
@@ -6792,17 +6365,16 @@ describe("runs", () => {
         createdAt: "2026-10-09T10:08:00.000Z",
       },
     ],
-    waitingFor: "0199c4d8-0000-7000-8000-000000000020",
-    sessionId: null,
-  };
+    waitingFor: idOf(20),
+  });
 
   it("shows an agent at work, what it reported and handed in, and what it waits for", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <RunList
         runs={[run]}
         decisionHref={(id) => `/projects/web/decisions#${id}`}
         fileHref={(artifact) => `/api/v1/projects/web/files/${artifact.id}`}
-        onAbandon={() => undefined}
+        onAbandon={nothing}
       />,
     );
     expect(html).toContain("Claude Code &lt;on&gt; the laptop");
@@ -6827,7 +6399,7 @@ describe("runs", () => {
     );
     expect(html).toContain('src="/api/v1/pictures?src=https%3A%2F%2Fimg.example%2Fx.png"');
     expect(html).toContain("Mark abandoned");
-    const over = renderToStaticMarkup(
+    const over = drawn(
       <RunList
         runs={[
           {
@@ -6839,15 +6411,15 @@ describe("runs", () => {
             sessionId: null,
           },
         ]}
-        onAbandon={() => undefined}
+        onAbandon={nothing}
       />,
     );
     expect(over).toContain("Finished");
     expect(over).toContain("Done.");
     expect(over).not.toContain("Mark abandoned");
-    expect(renderToStaticMarkup(<RunList runs={[]} empty={<p>none</p>} />)).toBe("<p>none</p>");
+    expect(drawn(<RunList runs={[]} empty={<p>none</p>} />)).toBe("<p>none</p>");
     // Without the way to read a file, it is named and not linked.
-    const unlinked = renderToStaticMarkup(<RunList runs={[run]} />);
+    const unlinked = drawn(<RunList runs={[run]} />);
     expect(unlinked).not.toContain("/files/");
     expect(unlinked).toContain("report &lt;final&gt;.md");
     expect(unlinked).not.toContain("sc-picture-thumb");
@@ -6856,22 +6428,14 @@ describe("runs", () => {
   });
 
   it("says in the feed what an agent did; the agent itself is the line's own", () => {
-    const event: RestEvent = {
+    const event = anEvent({
       id: 10,
       kind: "run.started",
-      actor: alice,
       agent: "Claude Code",
-      projectId: null,
       taskId: run.taskId,
-      decisionId: null,
       runId: run.id,
-      documentId: null,
-      via: null,
-      goalId: null,
-      plugin: null,
       data: { number: 7, title: "Ship", agent: "Claude Code" },
-      createdAt: "2026-10-09T10:00:00.000Z",
-    };
+    });
     expect(describeEvent(event)).toBe("started on #7 Ship");
     expect(
       describeEvent({
@@ -6893,53 +6457,42 @@ describe("runs", () => {
         data: { question: "Which?", agent: "Claude Code" },
       }),
     ).toBe("asked: Which?");
-    const html = renderToStaticMarkup(<EventFeed events={[event]} />);
+    const html = drawn(<EventFeed events={[event]} />);
     expect(html).toContain("as Claude Code");
     expect(html).toContain("started on #7 Ship");
   });
 
   it("says nothing on a card of an agent at work, since the board cannot know", () => {
-    const html = renderToStaticMarkup(
-      <Board tasks={[task({ openRuns: 1 })]} taskHref={href} onOpen={() => undefined} />,
+    const html = drawn(
+      <Board tasks={[aTask({ openRuns: 1 })]} taskHref={taskHref} onOpen={nothing} />,
     );
     expect(html).not.toContain("agent");
   });
 });
 
 describe("projects", () => {
-  const project = (overrides: Partial<RestProject> = {}): RestProject => ({
-    id: "0199c4d8-0000-7000-8000-000000000050",
-    packToken: null,
-    glyph: null,
-    archivedAt: null,
-    key: "web",
-    name: "The web <app>",
-    description: "What we ship.",
-    visibility: "private",
-    skillsAddress: "/gh/acme/skills",
-    color: null,
-    symbol: null,
-    icon: null,
-    role: "owner",
-    openDecisions: 2,
-    openRuns: 1,
-    createdAt: "2026-10-09T10:00:00.000Z",
-    updatedAt: "2026-10-09T10:00:00.000Z",
-    ...overrides,
-  });
+  const project = (overrides: Partial<RestProject> = {}) =>
+    aProject({
+      name: "The web <app>",
+      description: "What we ship.",
+      skillsAddress: "/gh/acme/skills",
+      openDecisions: 2,
+      openRuns: 1,
+      ...overrides,
+    });
 
   /** The front page with the projects given, kept as an icon and a card by the layout given. */
   const home = (projects: readonly RestProject[], props?: Partial<HomeGridProps>) =>
-    renderToStaticMarkup(
+    drawn(
       <HomeGrid
         projects={projects}
         plugins={[]}
         home={null}
         editing={false}
         onSave={() => Promise.resolve()}
-        onDone={() => undefined}
+        onDone={nothing}
         projectHref={(item) => `/projects/${item.key}`}
-        onOpen={() => undefined}
+        onOpen={nothing}
         nameOf={(name) => name.en ?? ""}
         renderWidget={() => null}
         {...props}
@@ -6948,7 +6501,7 @@ describe("projects", () => {
 
   it("stands each project as an icon that opens it, what waits on its corner, as text", () => {
     const ops = project({
-      id: "0199c4d8-0000-7000-8000-000000000051",
+      id: idOf(51),
       key: "ops",
       name: "Ops",
       role: "member",
@@ -6962,9 +6515,9 @@ describe("projects", () => {
     // The page nobody arranged is drawn on the grid, and its grid is not hidden as an empty
     // page's is: only a page with nothing on it shows what stands for none.
     expect(html).toMatch(/<ul class="sc-home-grid"[^>]*data-columns="\d+"(?![^>]*hidden)[^>]*>/);
-    const nothing = home([], { empty: <p>Nothing here</p> });
-    expect(nothing).toContain("Nothing here");
-    expect(nothing).toMatch(/<ul class="sc-home-grid"[^>]*hidden/);
+    const bare = home([], { empty: <p>Nothing here</p> });
+    expect(bare).toContain("Nothing here");
+    expect(bare).toMatch(/<ul class="sc-home-grid"[^>]*hidden/);
     expect(html).not.toContain("Nothing here");
     expect(html).toContain("The web &lt;app&gt;");
     expect(html).not.toContain("<app>");
@@ -6993,13 +6546,13 @@ describe("projects", () => {
     expect(card).toContain("Private");
     // What is not private says so, in so many words: a project is never open by accident.
     expect(card).toContain("Open to everyone");
-    const marked = renderToStaticMarkup(
+    const marked = drawn(
       <ProjectMark project={project({ color: "teal", symbol: "W2" })} size="lg" />,
     );
     expect(marked).toContain("sc-mark-lg sc-category-teal");
     expect(marked).toContain(">W2</span>");
-    const chosen = renderToStaticMarkup(<ProjectMark project={project()} />);
-    expect(chosen).toBe(renderToStaticMarkup(<ProjectMark project={project()} />));
+    const chosen = drawn(<ProjectMark project={project()} />);
+    expect(chosen).toBe(drawn(<ProjectMark project={project()} />));
     expect(chosen).not.toContain("sc-category-gray");
     expect(home([], { empty: <p>none</p> })).toContain("<p>none</p>");
   });
@@ -7110,19 +6663,19 @@ describe("projects", () => {
       // As the console orders them: the sooner due first, the one due on no day after.
       inProgress: {
         items: [
-          row("0199c4d8-0000-7000-8000-0000000000a2", "Work due <today>", "in_progress", now),
-          row("0199c4d8-0000-7000-8000-0000000000a1", "Undated work", "in_progress", null),
+          row(idOf("a2"), "Work due <today>", "in_progress", now),
+          row(idOf("a1"), "Undated work", "in_progress", null),
         ],
         total: 5,
       },
       inReview: {
-        items: [row("0199c4d8-0000-7000-8000-0000000000a3", "Read the copy", "in_review", null)],
+        items: [row(idOf("a3"), "Read the copy", "in_review", null)],
         total: 1,
       },
       goals: {
         items: [
           {
-            id: "0199c4d8-0000-7000-8000-0000000000b1",
+            id: idOf("b1"),
             title: "Launch",
             state: "active",
             dueOn: null,
@@ -7254,26 +6807,24 @@ describe("projects", () => {
         },
       ],
     } as unknown as RestPlugin;
-    const drawn = (plugin: RestPlugin) =>
+    const homeWith = (plugin: RestPlugin) =>
       home([], {
         plugins: [plugin],
         renderWidget: (tile, size) => <i>{`frame of ${tile.widget.key} at ${size}`}</i>,
       });
     // Alone on a page nobody arranged, it stands at the size it starts at, and is told it: no
     // larger one is chosen to fill the row (ADR-0147).
-    expect(drawn(hello)).toContain("frame of latest at small");
-    expect(drawn(hello)).toContain(">Latest</h2>");
-    expect(drawn({ ...hello, state: "disabled" })).not.toContain("frame of");
+    expect(homeWith(hello)).toContain("frame of latest at small");
+    expect(homeWith(hello)).toContain(">Latest</h2>");
+    expect(homeWith({ ...hello, state: "disabled" })).not.toContain("frame of");
   });
 
   it("asks for a key and a name when making one, and keeps the key when changing one", () => {
-    const making = renderToStaticMarkup(<ProjectForm onSubmit={() => undefined} />);
+    const making = drawn(<ProjectForm onSubmit={nothing} />);
     expect(making).toContain("Make the project");
     expect(making).toContain("Key");
     expect(making).not.toMatch(/<input[^>]*maxLength="40"[^>]*disabled/);
-    const changing = renderToStaticMarkup(
-      <ProjectForm project={project()} onSubmit={() => undefined} />,
-    );
+    const changing = drawn(<ProjectForm project={project()} onSubmit={nothing} />);
     expect(changing).toContain(">Save<");
     expect(changing).toContain('value="web"');
     expect(changing).toMatch(/<input[^>]*maxLength="40"[^>]*disabled/);
@@ -7291,39 +6842,37 @@ describe("projects", () => {
 
   it("lists those in a project, and lets an owner add, change and remove them", () => {
     const members: RestMember[] = [
-      { person: alice, role: "owner", addedAt: "2026-10-09T10:00:00.000Z", listed: true },
+      { person: ALICE, role: "owner", addedAt: "2026-10-09T10:00:00.000Z", listed: true },
     ];
-    const read = renderToStaticMarkup(
-      <MemberList members={members} people={[alice, bob]} me={alice} />,
-    );
+    const read = drawn(<MemberList members={members} people={[ALICE, BOB]} me={ALICE} />);
     expect(read).toContain("Owner");
     expect(read).toContain("(you)");
     expect(read).not.toContain("<select");
     expect(read).not.toContain("Remove");
-    const change = renderToStaticMarkup(
+    const change = drawn(
       <MemberList
         members={members}
-        people={[alice, bob]}
-        onAdd={() => undefined}
-        onChangeRole={() => undefined}
-        onRemove={() => undefined}
+        people={[ALICE, BOB]}
+        onAdd={nothing}
+        onChangeRole={nothing}
+        onRemove={nothing}
         workHref={(member) => `/people/${member.person.id}/work`}
       />,
     );
     expect(change).toContain('aria-label="Add a member"');
-    expect(change).toContain(`href="/people/${alice.id}/work"`);
+    expect(change).toContain(`href="/people/${ALICE.id}/work"`);
     expect(read).not.toContain("/work");
     // Whom to add is searched for among those not listed yet (ADR-0037).
     expect(change).toContain('placeholder="Choose someone"');
     expect(change).toContain('aria-label="Person"');
     expect(change).toContain("Remove");
-    const full = renderToStaticMarkup(
-      <MemberList members={members} people={[alice]} onAdd={() => undefined} empty={<p>none</p>} />,
+    const full = drawn(
+      <MemberList members={members} people={[ALICE]} onAdd={nothing} empty={<p>none</p>} />,
     );
     expect(full).not.toContain('aria-label="Add a member"');
-    expect(
-      renderToStaticMarkup(<MemberList members={[]} people={[]} empty={<p>none</p>} />),
-    ).toContain("<p>none</p>");
+    expect(drawn(<MemberList members={[]} people={[]} empty={<p>none</p>} />)).toContain(
+      "<p>none</p>",
+    );
   });
 });
 
@@ -7348,7 +6897,7 @@ describe("skills", () => {
   };
 
   it("list what SkillCDN serves at the address, as text, with where each is read and loaded", () => {
-    const html = renderToStaticMarkup(<SkillList skills={served} />);
+    const html = drawn(<SkillList skills={served} />);
     expect(html).toContain('href="https://skillcdn.test/gh/acme/skills"');
     expect(html).toContain('href="https://skillcdn.test/gh/acme/skills?skill=review%2FSKILL.md"');
     expect(html).toContain("Reviews a &lt;change&gt;.");
@@ -7357,8 +6906,8 @@ describe("skills", () => {
   });
 
   it("say when there is no address, when the deployment is still indexing, and while loading", () => {
-    expect(renderToStaticMarkup(<SkillList skills={undefined} />)).toContain("Loading the skills");
-    const none = renderToStaticMarkup(
+    expect(drawn(<SkillList skills={undefined} />)).toContain("Loading the skills");
+    const none = drawn(
       <SkillList
         skills={{
           address: null,
@@ -7372,15 +6921,13 @@ describe("skills", () => {
       />,
     );
     expect(none).toContain("No skills address yet");
-    const indexing = renderToStaticMarkup(
-      <SkillList skills={{ ...served, status: "indexing", items: [] }} />,
-    );
+    const indexing = drawn(<SkillList skills={{ ...served, status: "indexing", items: [] }} />);
     expect(indexing).toContain("still indexing");
     expect(indexing).toContain("/gh/acme/skills");
   });
 
   it("say when the pack is read from a directory on the console's machine, and link nothing then (ADR-0031)", () => {
-    const local = renderToStaticMarkup(
+    const local = drawn(
       <SkillList
         skills={{
           ...served,
@@ -7395,7 +6942,7 @@ describe("skills", () => {
     expect(local).toContain("/local/acme/skills");
     expect(local).toContain("skill://local/acme/skills/review/SKILL.md");
     expect(local).not.toContain("href=");
-    const missing = renderToStaticMarkup(
+    const missing = drawn(
       <SkillList
         skills={{
           ...served,
@@ -7413,12 +6960,12 @@ describe("skills", () => {
 
 describe("the notes on the skills (ADR-0178)", () => {
   const note = (overrides: Partial<RestPackNote> = {}): RestPackNote => ({
-    id: "0199c4d8-0000-7000-8000-000000000090",
+    id: idOf(90),
     pack: null,
     path: "skills/working-the-board",
     body: "The skill never says to report <b>first</b>.\nA run handed in with no report.",
     state: "open",
-    by: bob,
+    by: BOB,
     agent: "Claude Code on a laptop",
     project: "web",
     at: "2026-11-30T09:00:00.000Z",
@@ -7429,20 +6976,20 @@ describe("the notes on the skills (ADR-0178)", () => {
     ...overrides,
   });
   const done = note({
-    id: "0199c4d8-0000-7000-8000-000000000091",
+    id: idOf(91),
     path: null,
     agent: null,
     project: null,
     pack: "/gh/acme/skills",
     state: "done",
     outcome: "Proposed as a skill of its own.",
-    closedBy: alice,
+    closedBy: ALICE,
     closedAgent: "Codex on a server",
     closedAt: "2026-12-01T09:00:00.000Z",
   });
 
   it("show what a note is on, who left it through which agent, and what it says as text", () => {
-    const html = renderToStaticMarkup(<SkillNoteList notes={[note(), done]} />);
+    const html = drawn(<SkillNoteList notes={[note(), done]} />);
     expect(html).toContain('<code class="sc-name">skills/working-the-board</code>');
     expect(html).toContain(">Open</span>");
     expect(html).toContain("bob");
@@ -7464,9 +7011,7 @@ describe("the notes on the skills (ADR-0178)", () => {
   });
 
   it("offer the way to close an open note, with what became of it, and none on a closed one (ADR-0184)", () => {
-    const html = renderToStaticMarkup(
-      <SkillNoteList notes={[note(), done]} keeps onClose={() => undefined} />,
-    );
+    const html = drawn(<SkillNoteList notes={[note(), done]} keeps onClose={nothing} />);
     expect(html.split("<form").length - 1).toBe(1);
     expect(html).toContain('aria-label="Close the note"');
     expect(html).toContain("What became of it");
@@ -7476,14 +7021,13 @@ describe("the notes on the skills (ADR-0178)", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*type="button"[^>]*>Drop<\/button>/);
     // Neither is the form's own act: a press of Enter in the field closes nothing.
     expect(html).not.toContain('type="submit"');
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <SkillNoteList
-          notes={[note(), note({ ...done, state: "dropped" })]}
-          keeps
-          onClose={() => undefined}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <SkillNoteList
+        notes={[note(), note({ ...done, state: "dropped" })]}
+        keeps
+        onClose={nothing}
+      />,
     );
     expect(korean).toContain("어떻게 되었는지");
     expect(korean).toContain(">완료</button>");
@@ -7498,9 +7042,7 @@ describe("the notes on the skills (ADR-0178)", () => {
   it("offer whoever does not keep the skills one way to end a note of theirs, which takes it back", () => {
     // The console closes an author's own note as dropped whatever end they name: Done is not
     // theirs to say, and is offered only to whoever keeps the skills.
-    const own = renderToStaticMarkup(
-      <SkillNoteList notes={[note(), done]} keeps={false} onClose={() => undefined} />,
-    );
+    const own = drawn(<SkillNoteList notes={[note(), done]} keeps={false} onClose={nothing} />);
     expect(own.split("<form").length - 1).toBe(1);
     expect(own.split("<button").length - 1).toBe(1);
     expect(own).toMatch(/<button[^>]*disabled=""[^>]*type="button"[^>]*>Take back<\/button>/);
@@ -7508,43 +7050,38 @@ describe("the notes on the skills (ADR-0178)", () => {
     expect(own).not.toContain(">Drop</button>");
     expect(own).not.toContain('type="submit"');
     // Whether the reader keeps them is the page's to say: left unsaid, they are taken not to.
-    expect(
-      renderToStaticMarkup(<SkillNoteList notes={[note(), done]} onClose={() => undefined} />),
-    ).toBe(own);
-    const kept = renderToStaticMarkup(
-      <SkillNoteList notes={[note(), done]} keeps onClose={() => undefined} />,
-    );
+    expect(drawn(<SkillNoteList notes={[note(), done]} onClose={nothing} />)).toBe(own);
+    const kept = drawn(<SkillNoteList notes={[note(), done]} keeps onClose={nothing} />);
     expect(kept).toContain(">Done</button>");
     expect(kept).toContain(">Drop</button>");
     expect(kept).not.toContain("Take back");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <SkillNoteList notes={[note()]} keeps={false} onClose={() => undefined} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <SkillNoteList notes={[note()]} keeps={false} onClose={nothing} />,
     );
     expect(korean).toContain(">철회</button>");
     expect(korean).not.toContain(">완료</button>");
   });
 
   it("say who keeps the skills: the member, that one does, or that nobody does", () => {
-    const named = renderToStaticMarkup(<SkillKeeperLine kept={true} keeper={alice} />);
+    const named = drawn(<SkillKeeperLine kept={true} keeper={ALICE} />);
     expect(named).toContain("The skills are kept by");
     expect(named).toContain("Alice Example");
     // A keeper the reader may not see is said to be, and not named (ADR-0035).
-    const unseen = renderToStaticMarkup(<SkillKeeperLine kept={true} keeper={null} />);
+    const unseen = drawn(<SkillKeeperLine kept={true} keeper={null} />);
     expect(unseen).toBe("A member keeps the skills.");
-    const nobody = renderToStaticMarkup(<SkillKeeperLine kept={false} keeper={null} />);
+    const nobody = drawn(<SkillKeeperLine kept={false} keeper={null} />);
     expect(nobody).toBe("Nobody keeps the skills: the administrators read the notes.");
   });
 
   it("take who keeps the skills and the hour of the round from an administrator (ADR-0184)", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <WorkspaceSkillsForm
         keeper={undefined}
         roundAt="03:00"
-        people={[alice, bob]}
-        onSubmit={() => undefined}
-        onCancel={() => undefined}
+        people={[ALICE, BOB]}
+        onSubmit={nothing}
+        onCancel={nothing}
       />,
     );
     expect(html).toContain('aria-label="Who keeps the skills"');
@@ -7557,28 +7094,22 @@ describe("the notes on the skills (ADR-0178)", () => {
     // Nothing changed yet: nothing to save.
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save<\/button>/);
     expect(html).toContain("Cancel");
-    const kept = renderToStaticMarkup(
-      <WorkspaceSkillsForm
-        keeper={bob}
-        roundAt={null}
-        people={[alice, bob]}
-        onSubmit={() => undefined}
-      />,
+    const kept = drawn(
+      <WorkspaceSkillsForm keeper={BOB} roundAt={null} people={[ALICE, BOB]} onSubmit={nothing} />,
     );
     // The keeper is shown as chosen, with the way to take them off; no round is an empty hour.
     expect(kept).toContain("sc-picker-chosen");
     expect(kept).toContain("bob");
     expect(kept).toMatch(/<input[^>]*type="time"[^>]*value=""/);
     expect(kept).not.toContain("Cancel");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <WorkspaceSkillsForm
-          keeper={undefined}
-          roundAt="03:00"
-          people={[alice, bob]}
-          onSubmit={() => undefined}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <WorkspaceSkillsForm
+        keeper={undefined}
+        roundAt="03:00"
+        people={[ALICE, BOB]}
+        onSubmit={nothing}
+      />,
     );
     // Whoever keeps the skills is named apart from an administrator, who reads where nobody keeps.
     expect(korean).toContain("스킬 담당자");
@@ -7590,35 +7121,24 @@ describe("the notes on the skills (ADR-0178)", () => {
 
 describe("the schedule on the board", () => {
   it("says on a card what is due and whose agent is at work, and nothing it need not", () => {
-    const run: RestRun = {
-      id: "0199c4d8-0000-7000-8000-000000000040",
-      taskId: task().id,
-      taskNumber: 7,
-      person: alice,
-      agent: "Claude Code",
-      status: "running",
+    const run = aRun({
+      taskId: aTask().id,
       startedAt: "2026-10-11T09:00:00.000Z",
-      endedAt: null,
       lastHeardAt: "2026-10-11T09:00:00.000Z",
-      summary: null,
-      reports: [],
-      artifacts: [],
-      waitingFor: null,
-      sessionId: null,
-    };
-    const html = renderToStaticMarkup(
+    });
+    const html = drawn(
       <Board
         tasks={[
-          task({
-            category: engineering,
+          aTask({
+            category: ENGINEERING,
             dueOn: "2026-10-09",
             openRuns: 1,
             links: [{ url: "https://example.com", label: null }],
           }),
         ]}
         today={TODAY}
-        taskHref={href}
-        onOpen={() => undefined}
+        taskHref={taskHref}
+        onOpen={nothing}
       />,
     );
     expect(html).toContain("sc-badge-category sc-category-blue");
@@ -7629,12 +7149,12 @@ describe("the schedule on the board", () => {
     expect(html).not.toContain("1 link");
     // Due today, tomorrow, within the week, and later: each said as a person reads it.
     const words = (dueOn: string, state: RestTask["state"] = "ready") =>
-      renderToStaticMarkup(
+      drawn(
         <Board
-          tasks={[task({ dueOn, state, openDecisions: 0 })]}
+          tasks={[aTask({ dueOn, state })]}
           today={TODAY}
-          taskHref={href}
-          onOpen={() => undefined}
+          taskHref={taskHref}
+          onOpen={nothing}
           folded={[]}
         />,
       );
@@ -7647,28 +7167,28 @@ describe("the schedule on the board", () => {
   });
 
   it("reads a column soonest due first, and narrows the board by category, goal, person and one's own", () => {
-    const a = task({ id: "0199c4d8-0000-7000-8000-000000000011", number: 1, dueOn: null });
-    const b = task({ id: "0199c4d8-0000-7000-8000-000000000012", number: 2, dueOn: "2026-10-20" });
-    const c = task({ id: "0199c4d8-0000-7000-8000-000000000013", number: 3, dueOn: "2026-10-12" });
-    const d = task({ id: "0199c4d8-0000-7000-8000-000000000014", number: 4, dueOn: null });
+    const a = aTask({ id: idOf(11), number: 1, dueOn: null });
+    const b = aTask({ id: idOf(12), number: 2, dueOn: "2026-10-20" });
+    const c = aTask({ id: idOf(13), number: 3, dueOn: "2026-10-12" });
+    const d = aTask({ id: idOf(14), number: 4, dueOn: null });
     expect([a, b, c, d].sort(byDue).map((item) => item.number)).toEqual([3, 2, 4, 1]);
-    const mine = task({
-      id: "0199c4d8-0000-7000-8000-000000000015",
+    const mine = aTask({
+      id: idOf(15),
       number: 5,
-      workers: [alice, bob],
-      category: engineering,
-      goalId: goal().id,
+      workers: [ALICE, BOB],
+      category: ENGINEERING,
+      goalId: aGoal().id,
     });
     const all = [a, mine];
     expect(filterTasks(all, {}).length).toBe(2);
     expect(filterTasks(all, { category: "engineering" })).toEqual([mine]);
     expect(filterTasks(all, { category: "" })).toEqual([a]);
-    expect(filterTasks(all, { goal: goal().id })).toEqual([mine]);
+    expect(filterTasks(all, { goal: aGoal().id })).toEqual([mine]);
     expect(filterTasks(all, { goal: "" })).toEqual([a]);
-    expect(filterTasks(all, { person: alice.id })).toEqual([mine]);
+    expect(filterTasks(all, { person: ALICE.id })).toEqual([mine]);
     // A task is kept for any of its workers.
-    expect(filterTasks(all, { person: bob.id })).toEqual([a, mine]);
-    expect(filterTasks(all, { mine: true }, alice)).toEqual([mine]);
+    expect(filterTasks(all, { person: BOB.id })).toEqual([a, mine]);
+    expect(filterTasks(all, { mine: true }, ALICE)).toEqual([mine]);
     expect(filterTasks(all, { mine: true })).toEqual([]);
     // Words, as they are typed: every one of them in the title, the number, a person or the
     // category, whatever the case; a worker's login and an owner's name count.
@@ -7677,19 +7197,16 @@ describe("the schedule on the board", () => {
     expect(filterTasks(all, { words: " ship  #1 " })).toEqual([a]);
     expect(filterTasks(all, { words: "engineering bob" })).toEqual([mine]);
     expect(filterTasks(all, { words: "nobody" })).toEqual([]);
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <BoardFilters
         filter={{ category: "engineering" }}
-        categories={[engineering]}
-        goals={[
-          goal(),
-          goal({ id: "0199c4d8-0000-7000-8000-000000000031", state: "dropped", title: "Gone" }),
-        ]}
-        people={[alice, bob]}
-        me={alice}
+        categories={[ENGINEERING]}
+        goals={[aGoal(), aGoal({ id: idOf(31), state: "dropped", title: "Gone" })]}
+        people={[ALICE, BOB]}
+        me={ALICE}
         shown={1}
         total={2}
-        onChange={() => undefined}
+        onChange={nothing}
       />,
     );
     expect(html).toContain('aria-label="Narrow the board"');
@@ -7701,16 +7218,16 @@ describe("the schedule on the board", () => {
     expect(html).toContain('placeholder="Any goal"');
     expect(html).toContain('placeholder="Everyone"');
     expect(html).not.toContain("Ship v1");
-    const narrowed = renderToStaticMarkup(
+    const narrowed = drawn(
       <BoardFilters
-        filter={{ goal: goal().id, mine: true }}
-        categories={[engineering]}
-        goals={[goal()]}
-        people={[alice, bob]}
-        me={alice}
+        filter={{ goal: aGoal().id, mine: true }}
+        categories={[ENGINEERING]}
+        goals={[aGoal()]}
+        people={[ALICE, BOB]}
+        me={ALICE}
         shown={1}
         total={2}
-        onChange={() => undefined}
+        onChange={nothing}
       />,
     );
     expect(narrowed).toContain("Ship v1");
@@ -7719,10 +7236,10 @@ describe("the schedule on the board", () => {
   });
 
   it("lists tasks as rows with the project named when asked, and says the plan on a task's page", () => {
-    const rows = renderToStaticMarkup(
+    const rows = drawn(
       <TaskList
-        tasks={[task({ category: engineering, dueOn: "2026-10-09", openRuns: 1 })]}
-        taskHref={href}
+        tasks={[aTask({ category: ENGINEERING, dueOn: "2026-10-09", openRuns: 1 })]}
+        taskHref={taskHref}
         today={TODAY}
         showState
         projectOf={() => "The web app"}
@@ -7734,20 +7251,20 @@ describe("the schedule on the board", () => {
     expect(rows).not.toContain("agent at work");
     // A long list shows a page at a time, and says how many more there are.
     const many = Array.from({ length: 60 }, (_, index) =>
-      task({
+      aTask({
         id: `0199c4d8-0000-7000-8000-0000000001${String(index).padStart(2, "0")}`,
         number: index + 100,
       }),
     );
-    const paged = renderToStaticMarkup(<TaskList tasks={many} taskHref={href} />);
+    const paged = drawn(<TaskList tasks={many} taskHref={taskHref} />);
     expect(paged).toContain("#149");
     expect(paged).not.toContain("#150");
     expect(paged).toContain("Show 10 more of 10");
-    const view = renderToStaticMarkup(
+    const view = drawn(
       <TaskView
-        task={task({
-          category: engineering,
-          goalId: goal().id,
+        task={aTask({
+          category: ENGINEERING,
+          goalId: aGoal().id,
           startsOn: "2026-10-20",
           dueOn: "2026-10-24",
           startedAt: "2026-10-21T09:00:00.000Z",
@@ -7758,35 +7275,35 @@ describe("the schedule on the board", () => {
           lastRunEndedAt: null,
           archivedAt: null,
         })}
-        people={[alice, bob]}
-        tasks={[task()]}
+        people={[ALICE, BOB]}
+        tasks={[aTask()]}
         decisions={[]}
-        goals={[goal()]}
+        goals={[aGoal()]}
         goalHref={(id) => `/projects/web/roadmap/${id}`}
-        taskHref={href}
+        taskHref={taskHref}
         today={TODAY}
-        onChange={() => undefined}
-        onMove={() => undefined}
-        onRaiseDecision={() => undefined}
-        onAnswer={() => undefined}
+        onChange={nothing}
+        onMove={nothing}
+        onRaiseDecision={nothing}
+        onAnswer={nothing}
       />,
     );
     expect(view).toContain("Oct 20 to Oct 24");
-    expect(view).toContain(`href="/projects/web/roadmap/${goal().id}"`);
+    expect(view).toContain(`href="/projects/web/roadmap/${aGoal().id}"`);
     expect(view).toContain("Ship v1");
     expect(view).toContain("Started");
     expect(view).not.toContain("<dt>Done</dt>");
-    const bare = renderToStaticMarkup(
+    const bare = drawn(
       <TaskView
-        task={task()}
-        people={[alice, bob]}
-        tasks={[task()]}
+        task={aTask()}
+        people={[ALICE, BOB]}
+        tasks={[aTask()]}
         decisions={[]}
-        taskHref={href}
-        onChange={() => undefined}
-        onMove={() => undefined}
-        onRaiseDecision={() => undefined}
-        onAnswer={() => undefined}
+        taskHref={taskHref}
+        onChange={nothing}
+        onMove={nothing}
+        onRaiseDecision={nothing}
+        onAnswer={nothing}
       />,
     );
     expect(bare).not.toContain("<dt>Plan</dt>");
@@ -7796,7 +7313,7 @@ describe("the schedule on the board", () => {
 
 describe("a badge's kind", () => {
   it("is in its class, so that the stylesheet shapes a state, a priority and a due day apart", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <>
         <StateBadge state="in_progress" />
         <PriorityBadge priority="high" />
@@ -7806,31 +7323,29 @@ describe("a badge's kind", () => {
     expect(html).toContain('class="sc-badge sc-badge-accent sc-badge-kind-state"');
     expect(html).toContain('class="sc-badge sc-badge-point sc-badge-kind-priority"');
     expect(html).toContain('class="sc-badge sc-badge-point sc-badge-kind-due sc-badge-due-today"');
-    const tomorrow = renderToStaticMarkup(
-      <DueBadge dueOn="2026-10-12" state="ready" today={TODAY} />,
-    );
+    const tomorrow = drawn(<DueBadge dueOn="2026-10-12" state="ready" today={TODAY} />);
     expect(tomorrow).toContain('class="sc-badge sc-badge-point sc-badge-kind-due"');
   });
 });
 
 describe("the calendar", () => {
   it("lists a day's tasks once its number is pressed: those on the day and those lying across it, the open ones first", () => {
-    const across = task({
-      id: "0199c4d8-0000-7000-8000-000000000021",
+    const across = aTask({
+      id: idOf(21),
       number: 2,
       title: "Across",
       startsOn: "2026-10-12",
       dueOn: "2026-10-16",
     });
-    const onIt = task({
-      id: "0199c4d8-0000-7000-8000-000000000022",
+    const onIt = aTask({
+      id: idOf(22),
       number: 5,
       title: "On it",
       dueOn: "2026-10-14",
       state: "done",
     });
-    const elsewhere = task({
-      id: "0199c4d8-0000-7000-8000-000000000023",
+    const elsewhere = aTask({
+      id: idOf(23),
       number: 7,
       title: "Elsewhere",
       dueOn: "2026-10-15",
@@ -7839,12 +7354,12 @@ describe("the calendar", () => {
       2, 5,
     ]);
     expect(tasksOn("2026-10-11", [elsewhere, onIt, across])).toEqual([]);
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Calendar
         tasks={[across, onIt, elsewhere]}
         month="2026-10"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={() => "#"}
       />,
     );
@@ -7857,20 +7372,20 @@ describe("the calendar", () => {
   });
 
   it("lays the month out with each task on its day, late ones marked, and the neighbours' days greyed", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Calendar
         tasks={[
-          task({ dueOn: "2026-10-09", title: "Late one" }),
-          task({
-            id: "0199c4d8-0000-7000-8000-000000000011",
+          aTask({ dueOn: "2026-10-09", title: "Late one" }),
+          aTask({
+            id: idOf(11),
             number: 8,
             title: "Planned one",
             startsOn: "2026-10-20",
             dueOn: "2026-10-24",
-            category: engineering,
+            category: ENGINEERING,
           }),
-          task({
-            id: "0199c4d8-0000-7000-8000-000000000012",
+          aTask({
+            id: idOf(12),
             number: 9,
             title: "Done one",
             dueOn: "2026-10-05",
@@ -7879,7 +7394,7 @@ describe("the calendar", () => {
         ]}
         month="2026-10"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={(month) => `/projects/web/calendar?month=${month}`}
       />,
     );
@@ -7896,12 +7411,12 @@ describe("the calendar", () => {
     expect(html).not.toContain('title="#');
     expect(html).not.toContain("sc-task-tip");
     expect(html).not.toContain("Nothing is due this month");
-    const empty = renderToStaticMarkup(
+    const empty = drawn(
       <Calendar
         tasks={[]}
         month="2026-12"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={(month) => month}
       />,
     );
@@ -7910,11 +7425,11 @@ describe("the calendar", () => {
 
   it("says who has what, with the late and the soon due counted, and nobody's last", () => {
     const tasks = [
-      task({ workers: [bob], dueOn: "2026-10-09", state: "in_progress" }),
-      task({ id: "0199c4d8-0000-7000-8000-000000000011", workers: [bob], dueOn: "2026-10-15" }),
-      task({ id: "0199c4d8-0000-7000-8000-000000000012", workers: [], dueOn: null }),
-      task({ id: "0199c4d8-0000-7000-8000-000000000013", workers: [alice], state: "done" }),
-      task({ id: "0199c4d8-0000-7000-8000-000000000014", workers: [alice], dueOn: "2026-10-30" }),
+      aTask({ workers: [BOB], dueOn: "2026-10-09", state: "in_progress" }),
+      aTask({ id: idOf(11), workers: [BOB], dueOn: "2026-10-15" }),
+      aTask({ id: idOf(12), workers: [], dueOn: null }),
+      aTask({ id: idOf(13), workers: [ALICE], state: "done" }),
+      aTask({ id: idOf(14), workers: [ALICE], dueOn: "2026-10-30" }),
     ];
     // The week from Sunday the 11th: Thursday the 15th is this week's.
     const rows = workloadOf(tasks, TODAY, 7);
@@ -7924,7 +7439,7 @@ describe("the calendar", () => {
     // The week from Monday: Sunday the 11th ends it, and the 15th is next week's (ADR-0039).
     expect(workloadOf(tasks, TODAY, 1)[1]).toMatchObject({ dueThisWeek: 0 });
     expect(rows[2]).toMatchObject({ open: 1 });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Workload
         tasks={tasks}
         today={TODAY}
@@ -7934,19 +7449,16 @@ describe("the calendar", () => {
     expect(html).toContain('aria-label="Who has what"');
     expect(html).toContain("sc-workload-late");
     expect(html).toContain("Nobody&#x27;s yet");
-    expect(html).toContain(`href="/board?person=${bob.id}"`);
-    expect(renderToStaticMarkup(<Workload tasks={[]} today={TODAY} />)).toBe("");
+    expect(html).toContain(`href="/board?person=${BOB.id}"`);
+    expect(drawn(<Workload tasks={[]} today={TODAY} />)).toBe("");
   });
 });
 
 describe("the roadmap", () => {
   it("lists the goals with how far each is, as text and never as HTML", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <GoalList
-        goals={[
-          goal(),
-          goal({ id: "0199c4d8-0000-7000-8000-000000000031", state: "done", title: "Reached" }),
-        ]}
+        goals={[aGoal(), aGoal({ id: idOf(31), state: "done", title: "Reached" })]}
         goalHref={(item) => `/projects/web/roadmap/${item.id}`}
         today={TODAY}
       />,
@@ -7960,25 +7472,29 @@ describe("the roadmap", () => {
     expect(html).toContain("Reached");
     expect(html).toContain("Due Nov 15");
     expect(html).toContain("sc-goal-done");
-    expect(
-      renderToStaticMarkup(<GoalList goals={[]} goalHref={() => "#"} empty={<p>none</p>} />),
-    ).toBe("<p>none</p>");
+    expect(drawn(<GoalList goals={[]} goalHref={() => "#"} empty={<p>none</p>} />)).toBe(
+      "<p>none</p>",
+    );
   });
 
   it("shows one goal with its tasks by state, the way to change it, and the form to set one", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <GoalView
-        goal={goal({ body: "See [the plan](plan)." })}
+        goal={aGoal({ body: "See [the plan](plan)." })}
         tasks={[
-          task({ goalId: goal().id, state: "done", title: "Defined" }),
-          task({ id: "0199c4d8-0000-7000-8000-000000000011", goalId: goal().id, title: "Pending" }),
-          task({ id: "0199c4d8-0000-7000-8000-000000000012", title: "Elsewhere" }),
+          aTask({ goalId: aGoal().id, state: "done", title: "Defined" }),
+          aTask({
+            id: idOf(11),
+            goalId: aGoal().id,
+            title: "Pending",
+          }),
+          aTask({ id: idOf(12), title: "Elsewhere" }),
         ]}
-        taskHref={href}
+        taskHref={taskHref}
         docHref={(path) => `/projects/web/docs/${path}`}
         today={TODAY}
         editHref="/projects/web/roadmap/x?edit"
-        onMove={() => undefined}
+        onMove={nothing}
       />,
     );
     expect(html).toContain('href="/projects/web/docs/plan"');
@@ -7988,13 +7504,13 @@ describe("the roadmap", () => {
     expect(html).toContain('href="/projects/web/roadmap/x?edit"');
     expect(html).toContain("<select");
     expect(html).toContain("Set by");
-    const readOnly = renderToStaticMarkup(
-      <GoalView goal={goal({ dueOn: null })} tasks={[]} taskHref={href} today={TODAY} />,
+    const readOnly = drawn(
+      <GoalView goal={aGoal({ dueOn: null })} tasks={[]} taskHref={taskHref} today={TODAY} />,
     );
     expect(readOnly).not.toContain("<select");
     expect(readOnly).toContain("No target day");
     expect(readOnly).toContain("No task works towards it yet.");
-    const form = renderToStaticMarkup(<GoalForm onSubmit={() => undefined} />);
+    const form = drawn(<GoalForm onSubmit={nothing} />);
     expect(form).toContain('type="date"');
     expect(form).toContain("Set the goal");
     expect(form).toContain("Planned");
@@ -8002,7 +7518,7 @@ describe("the roadmap", () => {
     expect(form).toMatch(
       /What reaching it means[\s\S]*<h2 class="sc-section-title">Status<\/h2>[\s\S]*State[\s\S]*<h2 class="sc-section-title">Dates<\/h2>[\s\S]*Start day/,
     );
-    const edit = renderToStaticMarkup(<GoalForm goal={goal()} onSubmit={() => undefined} />);
+    const edit = drawn(<GoalForm goal={aGoal()} onSubmit={nothing} />);
     expect(edit).toContain('value="2026-11-15"');
     expect(edit).toContain("Save");
   });
@@ -8010,16 +7526,16 @@ describe("the roadmap", () => {
 
 describe("the categories", () => {
   it("list each in its colour, and give an administrator the ways to rename, recolour, add and remove", () => {
-    const readOnly = renderToStaticMarkup(<CategoryList categories={[engineering]} />);
+    const readOnly = drawn(<CategoryList categories={[ENGINEERING]} />);
     expect(readOnly).toContain("Engineering");
     expect(readOnly).toContain("sc-category-blue");
     expect(readOnly).not.toContain("<form");
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <CategoryList
-        categories={[engineering]}
-        onAdd={() => undefined}
-        onChange={() => undefined}
-        onRemove={() => undefined}
+        categories={[ENGINEERING]}
+        onAdd={nothing}
+        onChange={nothing}
+        onRemove={nothing}
       />,
     );
     expect(html).toContain('aria-label="Add a category"');
@@ -8044,7 +7560,7 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: task({ dueOn: "2026-10-09", title: "Late" }),
+          task: aTask({ dueOn: "2026-10-09", title: "Late" }),
         },
         {
           project: {
@@ -8055,8 +7571,8 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: task({
-            id: "0199c4d8-0000-7000-8000-000000000011",
+          task: aTask({
+            id: idOf(11),
             dueOn: "2026-10-14",
             title: "Soon",
           }),
@@ -8070,8 +7586,8 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: task({
-            id: "0199c4d8-0000-7000-8000-000000000012",
+          task: aTask({
+            id: idOf(12),
             dueOn: "2026-11-30",
             title: "Far",
           }),
@@ -8085,7 +7601,11 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: task({ id: "0199c4d8-0000-7000-8000-000000000013", dueOn: null, title: "Someday" }),
+          task: aTask({
+            id: idOf(13),
+            dueOn: null,
+            title: "Someday",
+          }),
         },
         {
           project: {
@@ -8096,8 +7616,8 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: task({
-            id: "0199c4d8-0000-7000-8000-000000000014",
+          task: aTask({
+            id: idOf(14),
             number: 9,
             dueOn: TODAY,
             title: "On the day",
@@ -8114,8 +7634,8 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: task({
-            id: "0199c4d8-0000-7000-8000-000000000015",
+          task: aTask({
+            id: idOf(15),
             number: 10,
             dueOn: TODAY,
             title: "Done today",
@@ -8133,11 +7653,11 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          decision: decision(),
+          decision: aDecision(),
         },
       ],
     };
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <WorkList
         work={work}
         today={TODAY}
@@ -8152,7 +7672,7 @@ describe("a person's work", () => {
     expect(html).toContain("The docs");
     expect(html).toContain("sc-mark-sm sc-category-green");
     expect(html).toContain('href="/projects/docs/tasks/7"');
-    expect(html).toContain(`href="/projects/web/decisions/${decision().id}"`);
+    expect(html).toContain(`href="/projects/web/decisions/${aDecision().id}"`);
     expect(html).toContain("Which one?");
     // The week at the top: today's, with the project's mark before the task on its day.
     const first = weekOf(TODAY, firstDayOfWeek(deviceLanguage("en")))[0] ?? "";
@@ -8169,7 +7689,7 @@ describe("a person's work", () => {
     );
     expect(html.split("Done today").length - 1).toBe(1);
     expect(html).toContain('href="/projects/docs/tasks/10"');
-    const quiet = renderToStaticMarkup(
+    const quiet = drawn(
       <WorkList
         work={{ ...EMPTY_PLATE, decisions: [] }}
         today={TODAY}
@@ -8182,7 +7702,7 @@ describe("a person's work", () => {
     expect(quiet).toContain("Nothing is planned this week.");
     expect(quiet).not.toContain('aria-label="Overdue"');
     // Nothing open, but something closed this week: the week shows it, and the lists stay away.
-    const onlyClosed = renderToStaticMarkup(
+    const onlyClosed = drawn(
       <WorkList
         work={{ ...EMPTY_PLATE, closed: work.closed, decisions: [] }}
         today={TODAY}
@@ -8195,7 +7715,7 @@ describe("a person's work", () => {
     expect(onlyClosed).not.toContain("Nothing is planned this week.");
     expect(onlyClosed).not.toContain('aria-label="Due this week"');
     // Another person's plate carries no decisions, and says nothing of them.
-    const theirs = renderToStaticMarkup(
+    const theirs = drawn(
       <WorkList
         work={{ ...EMPTY_PLATE, tasks: work.tasks }}
         today={TODAY}
@@ -8212,23 +7732,23 @@ describe("a person's work", () => {
 
   it("shows one week on its own, the weeks around a step away, in the person's language", () => {
     const first = weekOf("2026-10-14", firstDayOfWeek(deviceLanguage("en")))[0] ?? "";
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Week
         tasks={[
-          task({ dueOn: "2026-10-14", title: "On the day" }),
-          task({
-            id: "0199c4d8-0000-7000-8000-000000000011",
+          aTask({ dueOn: "2026-10-14", title: "On the day" }),
+          aTask({
+            id: idOf(11),
             number: 8,
             title: "Across",
             startsOn: "2026-10-13",
             dueOn: "2026-10-16",
-            category: engineering,
+            category: ENGINEERING,
           }),
-          task({ id: "0199c4d8-0000-7000-8000-000000000012", number: 9, title: "Someday" }),
+          aTask({ id: idOf(12), number: 9, title: "Someday" }),
         ]}
         day="2026-10-14"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         weekHref={(day) => `/work?week=${day}`}
         markOf={(item) => <span className="sc-mark">{item.number}</span>}
       />,
@@ -8249,10 +7769,9 @@ describe("a person's work", () => {
     expect(html).not.toContain("sc-avatar");
     expect(html).not.toContain("Someday");
     expect(html).not.toContain("Nothing is planned");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <Week tasks={[]} today={TODAY} taskHref={href} weekHref={(day) => day} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <Week tasks={[]} today={TODAY} taskHref={taskHref} weekHref={(day) => day} />,
     );
     expect(korean).toContain("이 주에 잡힌 작업이 없습니다.");
     expect(korean).toContain("sc-calendar-cell-today");
@@ -8266,32 +7785,32 @@ describe("a task planned across days", () => {
       day: `2026-10-${String(11 + index).padStart(2, "0")}`,
       inMonth: true,
     }));
-    const a = task({
-      id: "0199c4d8-0000-7000-8000-000000000011",
+    const a = aTask({
+      id: idOf(11),
       number: 1,
       startsOn: "2026-10-09",
       dueOn: "2026-10-13",
     });
-    const b = task({
-      id: "0199c4d8-0000-7000-8000-000000000012",
+    const b = aTask({
+      id: idOf(12),
       number: 2,
       startsOn: "2026-10-12",
       dueOn: "2026-10-20",
     });
-    const c = task({
-      id: "0199c4d8-0000-7000-8000-000000000013",
+    const c = aTask({
+      id: idOf(13),
       number: 3,
       startsOn: "2026-10-15",
       dueOn: "2026-10-16",
     });
-    const single = task({
-      id: "0199c4d8-0000-7000-8000-000000000014",
+    const single = aTask({
+      id: idOf(14),
       number: 4,
       startsOn: "2026-10-12",
       dueOn: "2026-10-12",
     });
-    const outside = task({
-      id: "0199c4d8-0000-7000-8000-000000000015",
+    const outside = aTask({
+      id: idOf(15),
       number: 5,
       startsOn: "2026-10-20",
       dueOn: "2026-10-22",
@@ -8311,13 +7830,13 @@ describe("a task planned across days", () => {
       [2, 1, 6, 1, true, false],
       [3, 4, 5, 0, true, true],
     ]);
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Calendar
         tasks={[
           b,
           single,
-          task({
-            id: "0199c4d8-0000-7000-8000-000000000016",
+          aTask({
+            id: idOf(16),
             number: 6,
             startsOn: "2026-10-14",
             dueOn: null,
@@ -8326,8 +7845,8 @@ describe("a task planned across days", () => {
         ]}
         month="2026-10"
         today={TODAY}
-        categories={[engineering]}
-        taskHref={href}
+        categories={[ENGINEERING]}
+        taskHref={taskHref}
         monthHref={(month) => month}
       />,
     );
@@ -8351,12 +7870,12 @@ describe("a task planned across days", () => {
     expect(html).toContain(
       '<span class="sc-avatar sc-avatar-initial sc-avatar-xs" aria-hidden="true">B</span>',
     );
-    const nobody = renderToStaticMarkup(
+    const nobody = drawn(
       <Calendar
-        tasks={[task({ dueOn: "2026-10-14", workers: [] })]}
+        tasks={[aTask({ dueOn: "2026-10-14", workers: [] })]}
         month="2026-10"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={(month) => month}
       />,
     );
@@ -8378,16 +7897,16 @@ describe("a task planned across days", () => {
       side: "above",
       shift: 0,
     });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <TaskTip
-        task={task({
-          category: engineering,
-          goalId: goal().id,
+        task={aTask({
+          category: ENGINEERING,
+          goalId: aGoal().id,
           startsOn: "2026-10-20",
           dueOn: "2026-10-24",
           startedAt: "2026-10-20T09:00:00.000Z",
         })}
-        goals={[goal()]}
+        goals={[aGoal()]}
         place={{ side: "above", shift: -40 }}
       />,
     );
@@ -8413,9 +7932,9 @@ describe("a task planned across days", () => {
     expect(html).toContain("<dt>Written</dt>");
     expect(html).toContain("<dt>Changed</dt>");
     // Across projects the goals are unknown and the row is left out; what is not set is no row.
-    const bare = renderToStaticMarkup(
+    const bare = drawn(
       <TaskTip
-        task={task({ workers: [], goalId: goal().id })}
+        task={aTask({ workers: [], goalId: aGoal().id })}
         place={{ side: "below", shift: 0 }}
       />,
     );
@@ -8430,24 +7949,17 @@ describe("a task with no day of its plan (ADR-0159)", () => {
   /** A moment of a day by this machine's clock, as the board keeps one. */
   const at = (day: string, hour = 10): string =>
     new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).toISOString();
-  const web = {
-    key: "web",
-    name: "The web app",
-    color: null,
-    symbol: null,
-    glyph: null,
-    icon: null,
-  };
+  const web = aProjectRef();
   const n = (tasks: readonly RestTask[]) => tasks.map((one) => one.number);
 
   it("lies where it was worked, by the moments the board keeps, and a planned one on its plan", () => {
     const on = (day: string) => ({ from: day, to: day });
     // Written and taken at once: on the day it was started.
-    expect(daysOf(task({ state: "in_progress", startedAt: at(TODAY) }), TODAY)).toEqual(on(TODAY));
+    expect(daysOf(aTask({ state: "in_progress", startedAt: at(TODAY) }), TODAY)).toEqual(on(TODAY));
     // Still at work days later: from that day through today, whatever run of it ended.
     for (const lastRunEndedAt of [null, at("2026-10-09")]) {
       expect(
-        daysOf(task({ state: "in_progress", startedAt: at("2026-10-08"), lastRunEndedAt }), TODAY),
+        daysOf(aTask({ state: "in_progress", startedAt: at("2026-10-08"), lastRunEndedAt }), TODAY),
       ).toEqual({ from: "2026-10-08", to: TODAY });
     }
     // Its work ended with its last run, whatever became of it since: it waits for its review,
@@ -8455,7 +7967,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     for (const state of ["idea", "ready", "in_review", "done", "dropped"] as const) {
       expect(
         daysOf(
-          task({
+          aTask({
             state,
             startedAt: at("2026-10-05"),
             lastRunEndedAt: at("2026-10-06"),
@@ -8468,7 +7980,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     // A run left open by hand ended after the task was done: the work ended as it was done.
     expect(
       daysOf(
-        task({
+        aTask({
           state: "done",
           startedAt: at("2026-10-05"),
           doneAt: at("2026-10-07"),
@@ -8479,34 +7991,39 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     ).toEqual({ from: "2026-10-05", to: "2026-10-07" });
     // Worked with no run, a card moved by hand: done, through the day it was done.
     expect(
-      daysOf(task({ state: "done", startedAt: at("2026-10-05"), doneAt: at("2026-10-07") }), TODAY),
+      daysOf(
+        aTask({ state: "done", startedAt: at("2026-10-05"), doneAt: at("2026-10-07") }),
+        TODAY,
+      ),
     ).toEqual({ from: "2026-10-05", to: "2026-10-07" });
     // The day is this machine's: the first and the last hour of a day are that day.
     expect(
       daysOf(
-        task({ state: "done", startedAt: at("2026-10-07", 0), doneAt: at("2026-10-07", 23) }),
+        aTask({ state: "done", startedAt: at("2026-10-07", 0), doneAt: at("2026-10-07", 23) }),
         TODAY,
       ),
     ).toEqual(on("2026-10-07"));
     // With no run that ended, given back, dropped or waiting for its review, nobody is at it:
     // the day it was started, alone.
     for (const state of ["idea", "ready", "in_review", "dropped"] as const) {
-      expect(daysOf(task({ state, startedAt: at("2026-10-08") }), TODAY)).toEqual(on("2026-10-08"));
+      expect(daysOf(aTask({ state, startedAt: at("2026-10-08") }), TODAY)).toEqual(
+        on("2026-10-08"),
+      );
     }
     // Neither planned nor started, it lies nowhere, as before.
-    expect(daysOf(task(), TODAY)).toBeUndefined();
-    expect(daysOf(task({ state: "dropped" }), TODAY)).toBeUndefined();
+    expect(daysOf(aTask(), TODAY)).toBeUndefined();
+    expect(daysOf(aTask({ state: "dropped" }), TODAY)).toBeUndefined();
     // Done before the board kept when it was started: the day it was done.
-    expect(daysOf(task({ state: "done", doneAt: at("2026-10-07") }), TODAY)).toEqual(
+    expect(daysOf(aTask({ state: "done", doneAt: at("2026-10-07") }), TODAY)).toEqual(
       on("2026-10-07"),
     );
     // A reader whose clock is behind the board's sees it on their today, never on days turned round.
-    expect(daysOf(task({ state: "in_progress", startedAt: at("2026-10-12") }), TODAY)).toEqual(
+    expect(daysOf(aTask({ state: "in_progress", startedAt: at("2026-10-12") }), TODAY)).toEqual(
       on(TODAY),
     );
     // What is no moment places nothing.
     for (const startedAt of ["", "yesterday", "2026-13-45T99:00:00Z"]) {
-      expect(daysOf(task({ state: "in_progress", startedAt }), TODAY)).toBeUndefined();
+      expect(daysOf(aTask({ state: "in_progress", startedAt }), TODAY)).toBeUndefined();
     }
     // A day of the plan decides where the task lies, whatever happened and when.
     const worked = {
@@ -8514,42 +8031,42 @@ describe("a task with no day of its plan (ADR-0159)", () => {
       startedAt: at("2026-10-05"),
       doneAt: at("2026-10-07"),
     } as const;
-    expect(daysOf(task({ ...worked, dueOn: "2026-10-20" }), TODAY)).toEqual(on("2026-10-20"));
-    expect(daysOf(task({ ...worked, startsOn: "2026-10-14" }), TODAY)).toEqual(on("2026-10-14"));
-    expect(daysOf(task({ ...worked, startsOn: "2026-10-14", dueOn: "2026-10-16" }), TODAY)).toEqual(
-      { from: "2026-10-14", to: "2026-10-16" },
-    );
-    expect(daysOf(task({ startsOn: "2026-10-14", dueOn: "2026-10-14" }), TODAY)).toEqual(
+    expect(daysOf(aTask({ ...worked, dueOn: "2026-10-20" }), TODAY)).toEqual(on("2026-10-20"));
+    expect(daysOf(aTask({ ...worked, startsOn: "2026-10-14" }), TODAY)).toEqual(on("2026-10-14"));
+    expect(
+      daysOf(aTask({ ...worked, startsOn: "2026-10-14", dueOn: "2026-10-16" }), TODAY),
+    ).toEqual({ from: "2026-10-14", to: "2026-10-16" });
+    expect(daysOf(aTask({ startsOn: "2026-10-14", dueOn: "2026-10-14" }), TODAY)).toEqual(
       on("2026-10-14"),
     );
   });
 
-  const taken = task({
-    id: "0199c4d8-0000-7000-8000-000000000051",
+  const taken = aTask({
+    id: idOf(51),
     number: 21,
     title: "Taken at once",
     state: "in_progress",
     startedAt: at(TODAY),
   });
-  const waiting = task({
-    id: "0199c4d8-0000-7000-8000-000000000052",
+  const waiting = aTask({
+    id: idOf(52),
     number: 22,
     title: "Worked for days",
     state: "in_review",
     startedAt: at("2026-10-07"),
     lastRunEndedAt: at("2026-10-09"),
-    category: engineering,
+    category: ENGINEERING,
   });
-  const finished = task({
-    id: "0199c4d8-0000-7000-8000-000000000053",
+  const finished = aTask({
+    id: idOf(53),
     number: 23,
     title: "Finished last week",
     state: "done",
     startedAt: at("2026-10-01"),
     doneAt: at("2026-10-02"),
   });
-  const untouched = task({
-    id: "0199c4d8-0000-7000-8000-000000000054",
+  const untouched = aTask({
+    id: idOf(54),
     number: 24,
     title: "Not begun",
   });
@@ -8573,13 +8090,13 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     expect(n(tasksOn("2026-10-02", all, TODAY))).toEqual([23]);
     // Through today and no further: the plan is not written, and tomorrow is nobody's yet.
     expect(tasksOn("2026-10-12", all, TODAY)).toEqual([]);
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Calendar
         tasks={all}
         month="2026-10"
         today={TODAY}
         weekStart="monday"
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={(month) => month}
       />,
     );
@@ -8606,13 +8123,13 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     expect(html).not.toContain("sc-calendar-late");
     expect(html).not.toContain("Nothing is due this month");
     // The month after holds none of them: nothing is laid past today.
-    const after = renderToStaticMarkup(
+    const after = drawn(
       <Calendar
         tasks={all}
         month="2026-12"
         today={TODAY}
         weekStart="monday"
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={(month) => month}
       />,
     );
@@ -8620,15 +8137,15 @@ describe("a task with no day of its plan (ADR-0159)", () => {
   });
 
   it("is on the week of a plate the same way, a person's and an agent account's, and still among what has no day set", () => {
-    const closed = task({
-      id: "0199c4d8-0000-7000-8000-000000000055",
+    const closed = aTask({
+      id: idOf(55),
       number: 25,
       title: "Finished today",
       state: "done",
       startedAt: at(TODAY, 9),
       doneAt: at(TODAY, 11),
     });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <WorkList
         work={{
           ...EMPTY_PLATE,
@@ -8659,13 +8176,13 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     }
     expect(lists).not.toContain("Finished today");
     // The week before today's holds what was worked then, and not what was begun since.
-    const before = renderToStaticMarkup(
+    const before = drawn(
       <Week
         tasks={[...all, closed]}
         day="2026-10-02"
         today={TODAY}
         weekStart="monday"
-        taskHref={href}
+        taskHref={taskHref}
         weekHref={(day) => day}
       />,
     );
@@ -8677,34 +8194,25 @@ describe("a task with no day of its plan (ADR-0159)", () => {
 
 describe("a run and the feed, a page at a time", () => {
   it("says when a run's agent was last heard from, and shows the feed a page at a time", () => {
-    const open: RestRun = {
-      id: "0199c4d8-0000-7000-8000-000000000041",
-      taskId: task().id,
-      taskNumber: 7,
-      person: alice,
+    const open = aRun({
+      id: idOf(41),
+      taskId: aTask().id,
       agent: "Codex",
-      status: "running",
       startedAt: "2026-10-11T09:00:00.000Z",
-      endedAt: null,
       lastHeardAt: "2026-10-11T10:30:00.000Z",
-      summary: null,
-      reports: [],
-      artifacts: [],
-      waitingFor: null,
-      sessionId: null,
-    };
-    const html = renderToStaticMarkup(<RunList runs={[open]} />);
+    });
+    const html = drawn(<RunList runs={[open]} />);
     expect(html).toContain("last heard");
     expect(html).toContain('dateTime="2026-10-11T10:30:00.000Z"');
     expect(html).toContain("Open");
-    const over = renderToStaticMarkup(
+    const over = drawn(
       <RunList runs={[{ ...open, status: "finished", endedAt: "2026-10-11T11:00:00.000Z" }]} />,
     );
     expect(over).not.toContain("last heard");
     const events = Array.from({ length: 55 }, (_, index) => ({
       id: index + 1,
       kind: "task.created" as const,
-      actor: alice,
+      actor: ALICE,
       agent: null,
       projectId: null,
       taskId: null,
@@ -8717,7 +8225,7 @@ describe("a run and the feed, a page at a time", () => {
       data: { number: index + 1, title: `Task ${index + 1}` },
       createdAt: "2026-10-09T10:00:00.000Z",
     }));
-    const feed = renderToStaticMarkup(<EventFeed events={events} />);
+    const feed = drawn(<EventFeed events={events} />);
     expect(feed).toContain("wrote #55 Task 55");
     expect(feed).toContain("wrote #6 Task 6");
     expect(feed).not.toContain("wrote #5 Task 5");
@@ -8725,24 +8233,20 @@ describe("a run and the feed, a page at a time", () => {
     // One way to more (ADR-0275): what is given and not shown yet, counted with what happened
     // before it, which a press reads.
     const earlier = () => Promise.resolve();
+    expect(drawn(<EventFeed events={events} earlier={71} onEarlier={earlier} />)).toContain(
+      "Show 50 more of 76",
+    );
     expect(
-      renderToStaticMarkup(<EventFeed events={events} earlier={71} onEarlier={earlier} />),
-    ).toContain("Show 50 more of 76");
-    expect(
-      renderToStaticMarkup(
-        <EventFeed events={events.slice(0, 10)} earlier={21} onEarlier={earlier} />,
-      ),
+      drawn(<EventFeed events={events.slice(0, 10)} earlier={21} onEarlier={earlier} />),
     ).toContain("Show 21 more of 21");
     // Before it, nothing: none is offered; not counted, only that there is more.
     expect(
-      renderToStaticMarkup(
-        <EventFeed events={events.slice(0, 10)} earlier={0} onEarlier={earlier} />,
-      ),
+      drawn(<EventFeed events={events.slice(0, 10)} earlier={0} onEarlier={earlier} />),
     ).not.toContain("more");
-    expect(
-      renderToStaticMarkup(<EventFeed events={events.slice(0, 10)} onEarlier={earlier} />),
-    ).toContain(">Show more<");
-    expect(renderToStaticMarkup(<EventFeed events={events.slice(0, 10)} />)).not.toContain("Show");
+    expect(drawn(<EventFeed events={events.slice(0, 10)} onEarlier={earlier} />)).toContain(
+      ">Show more<",
+    );
+    expect(drawn(<EventFeed events={events.slice(0, 10)} />)).not.toContain("Show");
   });
 
   it("reads what happened before once a press would show past what is given (ADR-0275)", () => {
@@ -8757,7 +8261,7 @@ describe("a run and the feed, a page at a time", () => {
   });
 
   it("lets a project choose its mark, and shows it as it will be", () => {
-    const html = renderToStaticMarkup(<ProjectForm onSubmit={() => undefined} />);
+    const html = drawn(<ProjectForm onSubmit={nothing} />);
     expect(html).toContain("Mark");
     expect(html).toContain("Chosen from the key");
     expect(html).toContain("sc-mark sc-mark-lg");
@@ -8766,28 +8270,8 @@ describe("a run and the feed, a page at a time", () => {
     expect(html).not.toContain("Remove the image");
     // A project with an image shows it in the mark, and offers to take it away.
     const sha256 = "b".repeat(64);
-    const marked: RestProject = {
-      id: "0199c4d8-0000-7000-8000-000000000001",
-      packToken: null,
-      glyph: null,
-      archivedAt: null,
-      key: "web",
-      name: "The web app",
-      description: "",
-      visibility: "private",
-      skillsAddress: null,
-      color: null,
-      symbol: null,
-      icon: { sha256, contentType: "image/png" },
-      role: "owner",
-      openDecisions: 0,
-      openRuns: 0,
-      createdAt: "2026-10-09T10:00:00.000Z",
-      updatedAt: "2026-10-09T10:00:00.000Z",
-    };
-    const pictured = renderToStaticMarkup(
-      <ProjectForm project={marked} onSubmit={() => undefined} />,
-    );
+    const marked = aProject({ id: idOf(1), icon: { sha256, contentType: "image/png" } });
+    const pictured = drawn(<ProjectForm project={marked} onSubmit={nothing} />);
     expect(pictured).toContain("Remove the image");
     expect(pictured).toContain(
       `<img class="sc-mark-image" src="/api/v1/projects/web/icon?v=${sha256.slice(0, 16)}" alt=""/>`,
@@ -8795,46 +8279,42 @@ describe("a run and the feed, a page at a time", () => {
     expect(pictured).toContain("sc-mark-pictured");
     // The symbol stays under the image, so that the mark is never empty while the image loads.
     expect(pictured).toMatch(/aria-hidden="true">[^<]+<img class="sc-mark-image"/);
-    expect(renderToStaticMarkup(<ProjectMark project={{ ...marked, icon: null }} />)).not.toContain(
-      "<img",
-    );
+    expect(drawn(<ProjectMark project={{ ...marked, icon: null }} />)).not.toContain("<img");
   });
 });
 
 describe("a person's name", () => {
   it("is shown where the host gave one, with the login on hover, and the login where there is none", () => {
-    const chip = renderToStaticMarkup(<PersonChip person={alice} />);
+    const chip = drawn(<PersonChip person={ALICE} />);
     expect(chip).toContain('title="alice"');
     expect(chip).toContain(">Alice Example</span>");
     expect(chip).not.toContain(">alice</span>");
-    expect(renderToStaticMarkup(<PersonChip person={{ ...alice, name: null }} />)).toContain(
-      ">alice</span>",
-    );
+    expect(drawn(<PersonChip person={{ ...ALICE, name: null }} />)).toContain(">alice</span>");
     expect(personName({ login: "carol", name: "  " })).toBe("carol");
-    expect(renderToStaticMarkup(<Avatar person={{ ...alice, avatar: null }} />)).toContain(">A<");
+    expect(drawn(<Avatar person={{ ...ALICE, avatar: null }} />)).toContain(">A<");
   });
 
   it("carries a mark after it where the member is an agent account, and none for a person", () => {
-    const account: RestPerson = { ...bob, name: "Mira", kind: "agent", handle: "mira" };
-    const chip = renderToStaticMarkup(<PersonChip person={account} />);
+    const account = agentAccount({ managerId: null });
+    const chip = drawn(<PersonChip person={account} />);
     // After the name, with what the letters stand for on hover.
     expect(chip).toMatch(
       />Mira<\/span><span class="sc-kind-mark" title="Agent account">AI<\/span><\/span>$/,
     );
-    expect(renderToStaticMarkup(<PersonChip person={alice} />)).not.toContain("sc-kind-mark");
-    expect(
-      renderToStaticMarkup(<PersonChip person={{ ...alice, kind: "person" }} />),
-    ).not.toContain("sc-kind-mark");
+    expect(drawn(<PersonChip person={ALICE} />)).not.toContain("sc-kind-mark");
+    expect(drawn(<PersonChip person={{ ...ALICE, kind: "person" }} />)).not.toContain(
+      "sc-kind-mark",
+    );
     // Among others to choose from, beside the name and not under it.
-    const option = renderToStaticMarkup(<PersonOption person={account} />);
+    const option = drawn(<PersonOption person={account} />);
     expect(option).toMatch(
       /<span class="sc-person-option-name"><span class="sc-person-login">Mira<\/span><span class="sc-kind-mark"/,
     );
-    expect(renderToStaticMarkup(<PersonOption person={alice} />)).not.toContain("sc-kind-mark");
-    expect(renderToStaticMarkup(<KindMark person={account} />)).toContain(">AI<");
-    expect(renderToStaticMarkup(<KindMark person={{}} />)).toBe("");
+    expect(drawn(<PersonOption person={ALICE} />)).not.toContain("sc-kind-mark");
+    expect(drawn(<KindMark person={account} />)).toContain(">AI<");
+    expect(drawn(<KindMark person={{}} />)).toBe("");
     // Pictures alone: the names on hover say which of them is one.
-    expect(renderToStaticMarkup(<Workers workers={[alice, account]} />)).toContain(
+    expect(drawn(<Workers workers={[ALICE, account]} />)).toContain(
       'title="Alice Example, Mira (AI)"',
     );
   });
@@ -8842,11 +8322,11 @@ describe("a person's name", () => {
 
 describe("a chip", () => {
   it("names a thing among others, with the way to take it out only where it can be", () => {
-    const read = renderToStaticMarkup(<Chip>Platform</Chip>);
+    const read = drawn(<Chip>Platform</Chip>);
     expect(read).toBe('<span class="sc-chip"><span class="sc-chip-label">Platform</span></span>');
-    const kept = renderToStaticMarkup(
-      <Chip onRemove={() => undefined} removeLabel="Take bob out of Platform" className="sc-team">
-        <PersonChip person={bob} />
+    const kept = drawn(
+      <Chip onRemove={nothing} removeLabel="Take bob out of Platform" className="sc-team">
+        <PersonChip person={BOB} />
       </Chip>,
     );
     expect(kept).toContain('class="sc-chip sc-team"');
@@ -8855,53 +8335,30 @@ describe("a chip", () => {
     );
     expect(kept).toContain('<span aria-hidden="true">×</span>');
     // Left unnamed, the way out says what it does.
-    expect(renderToStaticMarkup(<Chip onRemove={() => undefined}>x</Chip>)).toContain(
-      'aria-label="Remove"',
-    );
+    expect(drawn(<Chip onRemove={nothing}>x</Chip>)).toContain('aria-label="Remove"');
   });
 });
 
 describe("the discussion on a task", () => {
-  const task: RestTask = {
-    id: "0199c4d8-0000-7000-8000-000000000010",
-    number: 7,
+  const task = aTask({
     title: "Fix the parser",
-    body: "",
     state: "in_progress",
     priority: "normal",
-    owner: alice,
     workers: [],
-    parentId: null,
-    category: null,
-    goalId: null,
-    startsOn: null,
-    dueOn: null,
-    startedAt: null,
-    doneAt: null,
-    plugin: null,
-    agent: null,
-    reviewer: null,
-    lastRunEndedAt: null,
-    archivedAt: null,
-    links: [],
-    openDecisions: 0,
-    openRuns: 0,
     createdAt: "2026-10-09T09:00:00.000Z",
     updatedAt: "2026-10-09T09:00:00.000Z",
-  };
-  const comment: RestComment = {
-    id: "0199c4d8-0000-7000-8000-000000000070",
+  });
+  const comment = aComment({
     taskId: task.id,
-    author: bob,
     agent: "Codex on the laptop",
     body: "Which screen? This one: ![the board](board.png)",
     files: [
       {
-        id: "0199c4d8-0000-7000-8000-000000000071",
+        id: idOf(71),
         file: { name: "board.png", size: 2048, contentType: "image/png", sha256: "cd".repeat(32) },
       },
       {
-        id: "0199c4d8-0000-7000-8000-000000000072",
+        id: idOf(72),
         file: {
           name: "shot <2>.webp",
           size: 4096,
@@ -8910,18 +8367,16 @@ describe("the discussion on a task", () => {
         },
       },
       {
-        id: "0199c4d8-0000-7000-8000-000000000073",
+        id: idOf(73),
         file: { name: "log.txt", size: 10, contentType: "text/plain", sha256: "ab".repeat(32) },
       },
     ],
     createdAt: "2026-10-09T10:30:00.000Z",
-  };
+  });
   const fileHref = (fileId: string) => `/api/v1/projects/web/files/${fileId}`;
 
   it("shows a comment with who said it, through which agent, the picture it names in place and the rest after it", () => {
-    const html = renderToStaticMarkup(
-      <CommentCard comment={comment} fileHref={(file) => fileHref(file.id)} />,
-    );
+    const html = drawn(<CommentCard comment={comment} fileHref={(file) => fileHref(file.id)} />);
     expect(html).toContain('<span class="sc-person-login">bob</span>');
     expect(html).toContain("as Codex");
     // The picture the text names is in the text, once; the other picture is shown after it; the text file is a link.
@@ -8942,73 +8397,47 @@ describe("the discussion on a task", () => {
     expect(html).toContain('aria-label="Open the picture shot &lt;2&gt;.webp"');
     expect(html).not.toContain('target="_blank"');
     // Without an address for the files, the pictures named stay text and the files are named only.
-    const unlinked = renderToStaticMarkup(<CommentCard comment={comment} />);
+    const unlinked = drawn(<CommentCard comment={comment} />);
     expect(unlinked).not.toContain("<img");
     expect(unlinked).toContain("<span>log.txt</span>");
   });
 
   it("reads the comments, the runs and the decisions as one thread in the order they came, with the way to say more", () => {
-    const run: RestRun = {
-      id: "0199c4d8-0000-7000-8000-000000000020",
-      taskId: task.id,
-      taskNumber: 7,
-      person: alice,
-      agent: "Claude Code",
-      status: "running",
-      startedAt: "2026-10-09T10:00:00.000Z",
-      endedAt: null,
-      lastHeardAt: "2026-10-09T10:05:00.000Z",
-      summary: null,
-      reports: [],
-      artifacts: [],
-      waitingFor: null,
-      sessionId: null,
-    };
-    const decision: RestDecision = {
-      id: "0199c4d8-0000-7000-8000-000000000030",
+    const run = aRun({ id: idOf(20), taskId: task.id, lastHeardAt: "2026-10-09T10:05:00.000Z" });
+    const decision = aDecision({
+      id: idOf(30),
       question: "Keep the old behaviour?",
-      body: "",
       options: [
         { id: "1", label: "Keep it" },
         { id: "2", label: "Change it" },
       ],
       taskId: task.id,
-      taskNumber: 7,
-      raisedBy: alice,
-      decider: alice,
       run: { id: run.id, agent: "Claude Code" },
-      answer: null,
-      outcome: null,
-      deciders: [alice],
-      plugin: null,
-      outcomeBy: null,
-      outcomeAgent: null,
-      outcomeAt: null,
-      files: [],
+      deciders: [ALICE],
       createdAt: "2026-10-09T11:00:00.000Z",
       updatedAt: "2026-10-09T11:00:00.000Z",
-    };
+    });
     expect(threadOf([comment], [run], [decision]).map((item) => item.kind)).toEqual([
       "run",
       "comment",
       "decision",
     ]);
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <TaskThread
         task={task}
         comments={[comment]}
         runs={[run]}
         decisions={[decision]}
         fileHref={fileHref}
-        onAnswer={() => undefined}
-        onComment={() => undefined}
+        onAnswer={nothing}
+        onComment={nothing}
       />,
     );
     expect(html.indexOf("sc-run")).toBeLessThan(html.indexOf("sc-comment"));
     expect(html.indexOf("sc-comment")).toBeLessThan(html.indexOf("sc-decision"));
     expect(html).toContain('aria-label="Write a comment"');
     expect(html).toContain('placeholder="A word in the discussion, in Markdown."');
-    const silent = renderToStaticMarkup(
+    const silent = drawn(
       <TaskThread task={task} comments={[]} runs={[]} decisions={[]} empty={<p>none</p>} />,
     );
     expect(silent).toContain("<p>none</p>");
@@ -9016,11 +8445,7 @@ describe("the discussion on a task", () => {
   });
 
   it("has a form that cannot send nothing, in the person's language", () => {
-    const html = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <CommentForm onSubmit={() => undefined} />
-      </LanguageContext.Provider>,
-    );
+    const html = drawnIn(KOREAN, <CommentForm onSubmit={nothing} />);
     expect(html).toContain('aria-label="댓글 쓰기"');
     expect(html).toContain(">댓글 남기기</button>");
     expect(html).toContain("disabled");
@@ -9052,11 +8477,11 @@ describe("the discussion on a task", () => {
 
 describe("the rules", () => {
   const page = {
-    id: "0199c4d8-0000-7000-8000-000000000080",
+    id: idOf(80),
     path: "rules",
     title: "Rules",
     version: 2,
-    updatedBy: bob,
+    updatedBy: BOB,
     plugin: null,
     agent: "Claude Code",
     archivedAt: null,
@@ -9067,12 +8492,12 @@ describe("the rules", () => {
   it("show the console's rules as they hold, what the organization adds below them, and a project that adds none (ADR-0120)", () => {
     const own = "# Rules for agents <b>here</b>\n\nRead first.";
     // Nothing added: the console's rules, read and not edited, and the way to add to them.
-    const alone = renderToStaticMarkup(
+    const alone = drawn(
       <RulesView
         rules={{ source: "reference", body: own, page: null, own, added: null }}
         scope="workspace"
         editHref="/settings?rules"
-        onArchive={() => undefined}
+        onArchive={nothing}
       />,
     );
     expect(alone).toContain("The console&#x27;s rules always hold");
@@ -9085,7 +8510,7 @@ describe("the rules", () => {
     expect(alone).not.toContain(">Remove<");
     expect(alone).not.toContain("Reset to the console");
     // Something added: both, apart, the addition with its facts and the ways to change it.
-    const added = renderToStaticMarkup(
+    const added = drawn(
       <RulesView
         rules={{
           source: "written",
@@ -9096,7 +8521,7 @@ describe("the rules", () => {
         }}
         scope="workspace"
         editHref="/settings?rules"
-        onArchive={() => undefined}
+        onArchive={nothing}
       />,
     );
     expect(added).toContain("Read first.");
@@ -9111,7 +8536,7 @@ describe("the rules", () => {
     expect(added.split("Read first.")).toHaveLength(2);
     // Folded under where it comes from, on a project's page: the whole, and {language} filled
     // with the language the pages speak.
-    const folded = renderToStaticMarkup(
+    const folded = drawn(
       <RulesView
         rules={{
           source: "written",
@@ -9128,15 +8553,15 @@ describe("the rules", () => {
     expect(folded).toContain("Write in English.");
     expect(folded).toContain("Ask first.");
     expect(folded).not.toContain("{language}");
-    const project = renderToStaticMarkup(
+    const project = drawn(
       <RulesView
         rules={{ source: "written", body: "Ask first.", page }}
         scope="project"
-        onArchive={() => undefined}
+        onArchive={nothing}
       />,
     );
     expect(project).toContain(">Remove<");
-    const none = renderToStaticMarkup(
+    const none = drawn(
       <RulesView
         rules={{ source: "none", body: null, page: null }}
         scope="project"
@@ -9145,7 +8570,7 @@ describe("the rules", () => {
     );
     expect(none).toContain("This project adds no rules of its own");
     expect(none).toContain("Write this project&#x27;s rules");
-    const readOnly = renderToStaticMarkup(
+    const readOnly = drawn(
       <RulesView rules={{ source: "none", body: null, page: null }} scope="project" />,
     );
     expect(readOnly).not.toContain("sc-button");
@@ -9153,12 +8578,12 @@ describe("the rules", () => {
 
   it("write what the organization adds on a form that is empty until something is added, and save nothing that would change nothing", () => {
     // The console's rules are read above the form, never in it.
-    const empty = renderToStaticMarkup(
+    const empty = drawn(
       <RulesForm
         rules={{ source: "reference", body: "# Theirs", page: null, own: "# Theirs", added: null }}
         scope="workspace"
         template=""
-        onSubmit={() => undefined}
+        onSubmit={nothing}
       />,
     );
     expect(empty).toContain("<summary>Read the console&#x27;s rules</summary>");
@@ -9166,7 +8591,7 @@ describe("the rules", () => {
     expect(empty).toContain("What this organization adds");
     expect(empty).toContain("disabled");
     // Something added: the form starts from it, and from nothing of the console's.
-    const adding = renderToStaticMarkup(
+    const adding = drawn(
       <RulesForm
         rules={{
           source: "written",
@@ -9177,18 +8602,18 @@ describe("the rules", () => {
         }}
         scope="workspace"
         template=""
-        onSubmit={() => undefined}
+        onSubmit={nothing}
       />,
     );
     expect(adding).toMatch(/<textarea[^>]*>Ask first\.<\/textarea>/);
     expect(adding).not.toContain("Reset to the console");
     // A project that adds none starts from the five things it may say.
-    const fresh = renderToStaticMarkup(
+    const fresh = drawn(
       <RulesForm
         rules={{ source: "none", body: null, page: null }}
         scope="project"
         template="# Rules of this project"
-        onSubmit={() => undefined}
+        onSubmit={nothing}
       />,
     );
     expect(fresh).toContain("# Rules of this project");
@@ -9199,7 +8624,7 @@ describe("the rules", () => {
 });
 
 describe("the roadmap as months (ADR-0026)", () => {
-  const planned = goal({
+  const planned = aGoal({
     startsOn: "2026-10-01",
     dueOn: "2026-12-31",
     category: { key: "engineering", name: "Engineering", color: "blue" },
@@ -9210,10 +8635,10 @@ describe("the roadmap as months (ADR-0026)", () => {
     const bars = timelineBars(
       [
         planned,
-        goal({ id: ids(31), startsOn: "2026-08-01", dueOn: "2026-10-15" }),
-        goal({ id: ids(32), startsOn: null, dueOn: "2026-11-15" }),
-        goal({ id: ids(33), startsOn: null, dueOn: null }),
-        goal({ id: ids(34), startsOn: "2027-05-01", dueOn: "2027-06-01" }),
+        aGoal({ id: ids(31), startsOn: "2026-08-01", dueOn: "2026-10-15" }),
+        aGoal({ id: ids(32), startsOn: null, dueOn: "2026-11-15" }),
+        aGoal({ id: ids(33), startsOn: null, dueOn: null }),
+        aGoal({ id: ids(34), startsOn: "2027-05-01", dueOn: "2027-06-01" }),
       ],
       "2026-10",
       6,
@@ -9230,12 +8655,12 @@ describe("the roadmap as months (ADR-0026)", () => {
   });
 
   it("shows the months, each goal as a bar in its colour with its progress, today, the legend and the goals without days", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <GoalTimeline
-        goals={[planned, goal({ id: ids(33), title: "Someday", startsOn: null, dueOn: null })]}
+        goals={[planned, aGoal({ id: ids(33), title: "Someday", startsOn: null, dueOn: null })]}
         from="2026-10"
         today={TODAY}
-        categories={[engineering]}
+        categories={[ENGINEERING]}
         goalHref={(item) => `/projects/web/roadmap/${item.id}`}
         fromHref={(month) => `/projects/web/roadmap?from=${month}`}
       />,
@@ -9257,7 +8682,7 @@ describe("the roadmap as months (ADR-0026)", () => {
     expect(html).toContain(
       `<a class="sc-timeline-goal" href="/projects/web/roadmap/${planned.id}" title="Ship v1 &lt;b&gt;now&lt;/b&gt;">`,
     );
-    const empty = renderToStaticMarkup(
+    const empty = drawn(
       <GoalTimeline
         goals={[]}
         from="2026-10"
@@ -9271,31 +8696,30 @@ describe("the roadmap as months (ADR-0026)", () => {
 
   it("shows a day's first tasks and the way to the rest, so that a busy week stays as tall as the others", () => {
     const due = (n: number) =>
-      task({
+      aTask({
         id: `0199c4d8-0000-7000-8000-0000000004${String(n).padStart(2, "0")}`,
         number: 40 + n,
         title: `Due ${n}`,
         dueOn: "2026-11-12",
-        openDecisions: 0,
       });
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Calendar
         tasks={[1, 2, 3, 4, 5, 6].map(due)}
         month="2026-11"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={() => "#"}
       />,
     );
     expect(html.split('sc-calendar-task-title">Due ').length - 1).toBe(3);
     expect(html).toContain('class="sc-calendar-more" aria-expanded="false">3 more</button>');
     // One more than the day shows is shown whole: a button would take the room of the task.
-    const four = renderToStaticMarkup(
+    const four = drawn(
       <Calendar
         tasks={[1, 2, 3, 4].map(due)}
         month="2026-11"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={() => "#"}
       />,
     );
@@ -9304,22 +8728,22 @@ describe("the roadmap as months (ADR-0026)", () => {
   });
 
   it("marks the target day of a goal on the calendar when told where its page is", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Calendar
         tasks={[]}
         month="2026-11"
         today={TODAY}
         goals={[
-          goal(),
-          goal({ id: ids(31), title: "Let go", state: "dropped", dueOn: "2026-11-20" }),
+          aGoal(),
+          aGoal({ id: ids(31), title: "Let go", state: "dropped", dueOn: "2026-11-20" }),
         ]}
-        taskHref={href}
+        taskHref={taskHref}
         goalHref={(item) => `/projects/web/roadmap/${item.id}`}
         monthHref={(month) => `/projects/web/calendar?month=${month}`}
       />,
     );
     expect(html).toContain("sc-calendar-goal");
-    expect(html).toContain(`href="/projects/web/roadmap/${goal().id}"`);
+    expect(html).toContain(`href="/projects/web/roadmap/${aGoal().id}"`);
     expect(html).toContain("Ship v1 &lt;b&gt;now&lt;/b&gt;");
     expect(html).not.toContain("Let go");
     // The mark is the pack's flag (ADR-0274), and the legend says what it is, which a phone's
@@ -9328,26 +8752,26 @@ describe("the roadmap as months (ADR-0026)", () => {
     expect(html).toMatch(
       /class="sc-calendar-legend" aria-label="Legend">[\s\S]*?<dt><svg class="sc-icon sc-icon-xs sc-calendar-flag"[\s\S]*?<\/svg><\/dt><dd>A goal&#x27;s target day<\/dd>/,
     );
-    const unmarked = renderToStaticMarkup(
+    const unmarked = drawn(
       <Calendar
         tasks={[]}
         month="2026-11"
         today={TODAY}
-        goals={[goal()]}
-        taskHref={href}
+        goals={[aGoal()]}
+        taskHref={taskHref}
         monthHref={(month) => `/projects/web/calendar?month=${month}`}
       />,
     );
     expect(unmarked).not.toContain("sc-calendar-goal");
     expect(unmarked).not.toContain("sc-calendar-flag");
     // A month whose days hold no goal's target day says nothing of the mark.
-    const later = renderToStaticMarkup(
+    const later = drawn(
       <Calendar
         tasks={[]}
         month="2027-03"
         today={TODAY}
-        goals={[goal()]}
-        taskHref={href}
+        goals={[aGoal()]}
+        taskHref={taskHref}
         goalHref={(item) => `/projects/web/roadmap/${item.id}`}
         monthHref={(month) => `/projects/web/calendar?month=${month}`}
       />,
@@ -9358,13 +8782,13 @@ describe("the roadmap as months (ADR-0026)", () => {
   it("keeps a goal's row in every day of its week, so that a bar lies level under the goals", () => {
     // A goal on a Sunday and a task across that week: the bar's pieces on the other days would
     // lie a row higher than the first, and the title running along it would cross what is there.
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <Calendar
-        tasks={[task({ startsOn: "2026-11-15", dueOn: "2026-11-18", title: "Across" })]}
+        tasks={[aTask({ startsOn: "2026-11-15", dueOn: "2026-11-18", title: "Across" })]}
         month="2026-11"
         today={TODAY}
-        goals={[goal(), goal({ id: ids(32), title: "Second", dueOn: "2026-11-15" })]}
-        taskHref={href}
+        goals={[aGoal(), aGoal({ id: ids(32), title: "Second", dueOn: "2026-11-15" })]}
+        taskHref={taskHref}
         goalHref={(item) => `/projects/web/roadmap/${item.id}`}
         monthHref={(month) => `/projects/web/calendar?month=${month}`}
         weekStart="sunday"
@@ -9387,29 +8811,21 @@ describe("the roadmap as months (ADR-0026)", () => {
   });
 
   it("takes the category and the start day on the form, and shows them on the list and the goal", () => {
-    const form = renderToStaticMarkup(
-      <GoalForm categories={[engineering]} onSubmit={() => undefined} />,
-    );
+    const form = drawn(<GoalForm categories={[ENGINEERING]} onSubmit={nothing} />);
     expect(form).toContain("No category");
     expect(form).toContain("Engineering");
     expect(form).toContain("Start day");
     expect(form.split('type="date"')).toHaveLength(3);
-    const edit = renderToStaticMarkup(
-      <GoalForm goal={planned} categories={[engineering]} onSubmit={() => undefined} />,
-    );
+    const edit = drawn(<GoalForm goal={planned} categories={[ENGINEERING]} onSubmit={nothing} />);
     expect(edit).toContain('value="2026-10-01"');
-    const list = renderToStaticMarkup(
-      <GoalList goals={[planned]} goalHref={() => "#"} today={TODAY} />,
-    );
+    const list = drawn(<GoalList goals={[planned]} goalHref={() => "#"} today={TODAY} />);
     expect(list).toContain("sc-badge-category");
     expect(list).toContain("sc-goal-days");
-    const view = renderToStaticMarkup(
-      <GoalView goal={planned} tasks={[]} taskHref={href} today={TODAY} />,
-    );
+    const view = drawn(<GoalView goal={planned} tasks={[]} taskHref={taskHref} today={TODAY} />);
     expect(view).toContain("Starts");
     expect(view).toContain("Engineering");
-    const bare = renderToStaticMarkup(
-      <GoalView goal={goal({ dueOn: null })} tasks={[]} taskHref={href} today={TODAY} />,
+    const bare = drawn(
+      <GoalView goal={aGoal({ dueOn: null })} tasks={[]} taskHref={taskHref} today={TODAY} />,
     );
     expect(bare).toContain("No start day");
     expect(bare).toContain("No category");
@@ -9506,7 +8922,7 @@ describe("a picture large over the page", () => {
   });
 
   it("is a thumbnail that opens it, and a dialog that names it with the ways to zoom and to close", () => {
-    const thumb = renderToStaticMarkup(<PictureThumb picture={picture} onOpen={() => undefined} />);
+    const thumb = drawn(<PictureThumb picture={picture} onOpen={nothing} />);
     expect(thumb).toContain(
       '<button type="button" class="sc-picture-thumb" aria-label="Open the picture board.png">',
     );
@@ -9515,16 +8931,14 @@ describe("a picture large over the page", () => {
     );
     // With its preview, the thumbnail shows the preview and the overlay the picture itself (ADR-0287).
     const previewed = { ...picture, thumb: thumbOf(picture.src) };
-    expect(
-      renderToStaticMarkup(<PictureThumb picture={previewed} onOpen={() => undefined} />),
-    ).toContain('<img src="/api/v1/projects/web/files/f1?preview=1024"');
-    expect(
-      renderToStaticMarkup(<PictureOverlay picture={previewed} onClose={() => undefined} />),
-    ).toContain('src="/api/v1/projects/web/files/f1" alt="the board"');
-    expect(thumbOf("/a?b=1")).toBe("/a?b=1&preview=1024");
-    const overlay = renderToStaticMarkup(
-      <PictureOverlay picture={picture} onClose={() => undefined} />,
+    expect(drawn(<PictureThumb picture={previewed} onOpen={nothing} />)).toContain(
+      '<img src="/api/v1/projects/web/files/f1?preview=1024"',
     );
+    expect(drawn(<PictureOverlay picture={previewed} onClose={nothing} />)).toContain(
+      'src="/api/v1/projects/web/files/f1" alt="the board"',
+    );
+    expect(thumbOf("/a?b=1")).toBe("/a?b=1&preview=1024");
+    const overlay = drawn(<PictureOverlay picture={picture} onClose={nothing} />);
     expect(overlay).toContain('role="dialog"');
     expect(overlay).toContain('aria-modal="true"');
     expect(overlay).toContain('aria-label="The picture board.png, large"');
@@ -9536,31 +8950,20 @@ describe("a picture large over the page", () => {
     // Until the picture has said how large it is, the stylesheet holds it within the stage.
     expect(overlay).toContain('class="sc-overlay-picture sc-overlay-picture-unsized"');
     expect(overlay).not.toContain("style=");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <PictureThumb picture={picture} onOpen={() => undefined} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <PictureThumb picture={picture} onOpen={nothing} />);
     expect(korean).toContain('aria-label="그림 board.png 크게 보기"');
   });
 });
 
 describe("a goal in its views", () => {
-  const planned: RestGoal = {
-    id: "0199c4d8-0000-7000-8000-000000000400",
+  const planned = aGoal({
+    id: idOf(400),
     title: "Ship the board",
-    body: "",
-    state: "active",
-    category: null,
     startsOn: "2026-10-01",
-    dueOn: "2026-11-15",
-    createdBy: alice,
     taskCounts: { idea: 1, ready: 0, in_progress: 1, in_review: 0, done: 2, dropped: 0 },
-    agent: null,
     createdAt: "2026-10-01T09:00:00.000Z",
     updatedAt: "2026-10-01T09:00:00.000Z",
-  };
-  const href = (task: RestTask) => `/projects/web/tasks/${task.number}`;
+  });
 
   it("opens the calendar on this month while the goal is under way, else on its start or its target", () => {
     expect(goalMonth(planned, "2026-10-14")).toBe("2026-10");
@@ -9571,11 +8974,11 @@ describe("a goal in its views", () => {
   });
 
   it("shows the view the address names, with the switch between them and the progress at the head", () => {
-    const board = renderToStaticMarkup(
+    const board = drawn(
       <GoalView
         goal={planned}
         tasks={[]}
-        taskHref={href}
+        taskHref={taskHref}
         today="2026-10-14"
         view="board"
         viewHref={(view) => `/projects/web/roadmap/g?view=${view}`}
@@ -9590,11 +8993,11 @@ describe("a goal in its views", () => {
       '<a class="sc-view sc-view-current" href="/projects/web/roadmap/g?view=board" aria-current="page">Board</a>',
     );
     expect(board).toContain('href="/projects/web/roadmap/g?view=calendar"');
-    const calendar = renderToStaticMarkup(
+    const calendar = drawn(
       <GoalView
         goal={planned}
         tasks={[]}
-        taskHref={href}
+        taskHref={taskHref}
         today="2026-10-14"
         view="calendar"
         board={<div id="the-board" />}
@@ -9604,8 +9007,8 @@ describe("a goal in its views", () => {
     expect(calendar).toContain('id="the-calendar"');
     expect(calendar).not.toContain("sc-views");
     // Without a board given, the board view falls back to the list.
-    const list = renderToStaticMarkup(
-      <GoalView goal={planned} tasks={[]} taskHref={href} today="2026-10-14" view="board" />,
+    const list = drawn(
+      <GoalView goal={planned} tasks={[]} taskHref={taskHref} today="2026-10-14" view="board" />,
     );
     expect(list).toContain("No task works towards it yet.");
   });
@@ -9613,25 +9016,16 @@ describe("a goal in its views", () => {
 
 describe("a card dragged to another column", () => {
   it("is movable only where the board can move a task, by itself and not by a grip or a select, in columns that say which state they stand for", () => {
-    const tasks = [
-      { ...task({ state: "idea" }), id: "0199c4d8-0000-7000-8000-000000000501", number: 51 },
-    ];
-    const movable = renderToStaticMarkup(
-      <Board
-        tasks={tasks}
-        taskHref={() => "#"}
-        onOpen={() => undefined}
-        onMove={() => undefined}
-      />,
+    const tasks = [{ ...aTask({ state: "idea" }), id: idOf(501), number: 51 }];
+    const movable = drawn(
+      <Board tasks={tasks} taskHref={() => "#"} onOpen={nothing} onMove={nothing} />,
     );
     expect(movable).toContain('data-column="idea"');
     expect(movable).toContain('data-column="dropped"');
     expect(movable).toContain('class="sc-board sc-board-movable"');
     expect(movable).toContain('class="sc-card sc-card-movable"');
     expect(movable).not.toContain("<select");
-    const readOnly = renderToStaticMarkup(
-      <Board tasks={tasks} taskHref={() => "#"} onOpen={() => undefined} />,
-    );
+    const readOnly = drawn(<Board tasks={tasks} taskHref={() => "#"} onOpen={nothing} />);
     expect(readOnly).not.toContain("sc-card-movable");
     expect(readOnly).not.toContain("sc-board-movable");
     expect(readOnly).not.toContain("sc-drag-ghost");
@@ -9670,11 +9064,11 @@ describe("a card dragged to another column", () => {
         onArchive?: (task: RestTask) => void;
       },
     ) =>
-      renderToStaticMarkup(
+      drawn(
         <Board
-          tasks={[task(overrides)]}
-          taskHref={href}
-          onOpen={() => undefined}
+          tasks={[aTask(overrides)]}
+          taskHref={taskHref}
+          onOpen={nothing}
           folded={[]}
           {...ways}
         />,
@@ -9687,16 +9081,15 @@ describe("a card dragged to another column", () => {
     expect(open).toContain(button);
     // The menu is closed as rendered: nothing of what it holds is on the page yet.
     expect(open).not.toContain('role="menu"');
-    const done = render({ state: "done" }, { onArchive: () => undefined });
+    const done = render({ state: "done" }, { onArchive: nothing });
     expect(done).toContain(button);
     // The way to put away alone gives a menu to any task, open or not (ADR-0030).
-    const openWithoutForm = render({ state: "in_progress" }, { onArchive: () => undefined });
+    const openWithoutForm = render({ state: "in_progress" }, { onArchive: nothing });
     expect(openWithoutForm).toContain(button);
     expect(render({}, {})).not.toContain("sc-card-menu-button");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <Board tasks={[task()]} taskHref={href} onOpen={() => undefined} editHref={() => "#"} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <Board tasks={[aTask()]} taskHref={taskHref} onOpen={nothing} editHref={() => "#"} />,
     );
     expect(korean).toContain('aria-label="작업 메뉴"');
   });
@@ -9704,33 +9097,24 @@ describe("a card dragged to another column", () => {
 
 describe("the pack token of a project", () => {
   it("is given on a form that shows nothing of it, with the way to take it away once set", () => {
-    const empty = renderToStaticMarkup(<PackTokenForm set={false} onSubmit={() => undefined} />);
+    const empty = drawn(<PackTokenForm set={false} onSubmit={nothing} />);
     expect(empty).toContain('type="password"');
     expect(empty).toContain('autoComplete="off"');
     expect(empty).toContain("Set the token");
     expect(empty).not.toContain("Remove the token");
-    const set = renderToStaticMarkup(
-      <PackTokenForm
-        set
-        setAt="2026-10-09T10:00:00.000Z"
-        onSubmit={() => undefined}
-        onRemove={() => undefined}
-      />,
+    const set = drawn(
+      <PackTokenForm set setAt="2026-10-09T10:00:00.000Z" onSubmit={nothing} onRemove={nothing} />,
     );
     expect(set).toContain("Remove the token");
     expect(set).toContain("Replace the token");
     expect(set).toContain("A token has been set since");
     expect(set).not.toContain("Set the token");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <PackTokenForm set={false} onSubmit={() => undefined} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <PackTokenForm set={false} onSubmit={nothing} />);
     expect(korean).toContain("토큰 넣기");
   });
 
   it("offers to connect with a code first, and says what the person will do", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <PackConnect
         onStart={() => Promise.reject(new Error("not asked"))}
         poll={() => Promise.resolve({ status: "none" } as const)}
@@ -9750,23 +9134,23 @@ describe("the archive of the board (ADR-0029)", () => {
       overrides: Partial<RestTask>,
       handlers: { onArchive?: () => void; onRestore?: () => void } = {},
     ) =>
-      renderToStaticMarkup(
+      drawn(
         <TaskView
-          task={task(overrides)}
-          people={[alice, bob]}
+          task={aTask(overrides)}
+          people={[ALICE, BOB]}
           tasks={[]}
           decisions={[]}
-          taskHref={href}
+          taskHref={taskHref}
           formHref={(wanted) => `/projects/web/tasks/7?${wanted}`}
-          onCancel={() => undefined}
-          onChange={() => undefined}
-          onMove={() => undefined}
-          onRaiseDecision={() => undefined}
-          onAnswer={() => undefined}
+          onCancel={nothing}
+          onChange={nothing}
+          onMove={nothing}
+          onRaiseDecision={nothing}
+          onAnswer={nothing}
           {...handlers}
         />,
       );
-    const both = { onArchive: () => undefined, onRestore: () => undefined };
+    const both = { onArchive: nothing, onRestore: nothing };
     // Any task not put away is put away, open or not (ADR-0030); only one put away is brought back.
     const open = render({ state: "in_progress" }, both);
     expect(open).toContain(">Put away</button>");
@@ -9792,43 +9176,31 @@ describe("the archive of the board (ADR-0029)", () => {
   });
 
   it("puts the done tasks of a goal away from the goal's page, where the page offers it", () => {
-    const offered = renderToStaticMarkup(
+    const offered = drawn(
       <GoalView
-        goal={goal()}
+        goal={aGoal()}
         tasks={[]}
-        taskHref={href}
+        taskHref={taskHref}
         today={TODAY}
-        onArchiveTasks={() => undefined}
+        onArchiveTasks={nothing}
       />,
     );
     expect(offered).toContain(">Put the done tasks away</button>");
-    const plain = renderToStaticMarkup(
-      <GoalView goal={goal()} tasks={[]} taskHref={href} today={TODAY} />,
-    );
+    const plain = drawn(<GoalView goal={aGoal()} tasks={[]} taskHref={taskHref} today={TODAY} />);
     expect(plain).not.toContain("Put the done tasks away");
   });
 
   it("says in the feed what was put away and what was brought back", () => {
-    const event: RestEvent = {
+    const event = anEvent({
       id: 11,
       kind: "task.archived",
-      actor: alice,
-      agent: null,
-      projectId: null,
-      taskId: "0199c4d8-0000-7000-8000-000000000010",
-      decisionId: null,
-      runId: null,
-      documentId: null,
-      via: null,
-      goalId: null,
-      plugin: null,
+      taskId: idOf(10),
       data: { number: 7, title: "Ship" },
-      createdAt: "2026-10-09T10:00:00.000Z",
-    };
+    });
     expect(describeEvent(event)).toBe("put #7 Ship away");
     expect(describeEvent({ ...event, kind: "task.restored" })).toBe("brought #7 Ship back");
     // What the console did itself names nobody.
-    const own = renderToStaticMarkup(<EventFeed events={[{ ...event, actor: null }]} />);
+    const own = drawn(<EventFeed events={[{ ...event, actor: null }]} />);
     expect(own).toContain("put #7 Ship away");
   });
 });
@@ -9862,7 +9234,7 @@ describe("the workspace's settings", () => {
   });
 
   it("shows the services its agents work with, and what an agent is called at each (ADR-0089)", () => {
-    const bare = renderToStaticMarkup(<WorkspaceServicesView workspace={workspace} />);
+    const bare = drawn(<WorkspaceServicesView workspace={workspace} />);
     expect(bare.match(/Not set/g)).toHaveLength(5);
     const named = {
       ...workspace,
@@ -9874,7 +9246,7 @@ describe("the workspace's settings", () => {
         messenger: { kind: "matrix", server: "<b>chat</b>.acme.example" },
       },
     };
-    const html = renderToStaticMarkup(<WorkspaceServicesView workspace={named} />);
+    const html = drawn(<WorkspaceServicesView workspace={named} />);
     expect(html).toContain("<dt>Short name</dt><dd>acme</dd>");
     expect(html).toContain("<dt>Domain</dt><dd>acme.example</dd>");
     expect(html).toContain("Google Workspace");
@@ -9886,9 +9258,7 @@ describe("the workspace's settings", () => {
     expect(html).toContain("matrix");
     expect(html).toContain("&lt;b&gt;chat&lt;/b&gt;.acme.example");
 
-    const form = renderToStaticMarkup(
-      <WorkspaceServicesForm workspace={named} onSubmit={() => undefined} />,
-    );
+    const form = drawn(<WorkspaceServicesForm workspace={named} onSubmit={nothing} />);
     expect(form).toContain('value="acme"');
     expect(form).toContain(
       '<option value="google-workspace" selected="">Google Workspace</option>',
@@ -9912,9 +9282,7 @@ describe("the workspace's settings", () => {
         git: { kind: "gitlab", group: "acme/platform", host: "git.acme.example", form: "service" },
       },
     };
-    const gitlab = renderToStaticMarkup(
-      <WorkspaceServicesForm workspace={atGitLab} onSubmit={() => undefined} />,
-    );
+    const gitlab = drawn(<WorkspaceServicesForm workspace={atGitLab} onSubmit={nothing} />);
     expect(gitlab).toContain('<option value="gitlab" selected="">GitLab</option>');
     expect(gitlab).toContain(">Group</span>");
     expect(gitlab).toContain('value="acme/platform"');
@@ -9927,24 +9295,19 @@ describe("the workspace's settings", () => {
     expect(gitlab).toContain(
       '<option value="">A person&#x27;s account, which signs in at a page</option>',
     );
-    const gitlabInKorean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <WorkspaceServicesForm workspace={atGitLab} onSubmit={() => undefined} />
-      </LanguageContext.Provider>,
+    const gitlabInKorean = drawnIn(
+      KOREAN,
+      <WorkspaceServicesForm workspace={atGitLab} onSubmit={nothing} />,
     );
     expect(gitlabInKorean).toContain(
       '<option value="">일반 계정 (웹 페이지에서 로그인하는 계정)</option>',
     );
     expect(gitlab).not.toMatch(/a person makes|person's to make/i);
     expect(gitlabInKorean).not.toMatch(/사람이 만드는|사람이 만든/);
-    expect(renderToStaticMarkup(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
+    expect(drawn(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
       "An agent called mira is acme-mira there.",
     );
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <WorkspaceServicesView workspace={named} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <WorkspaceServicesView workspace={named} />);
     expect(korean).not.toContain("Short name");
     expect(korean).toContain("mira@acme.example");
     // What a value of a kind the console knows is called is the page's word, and a form of
@@ -9952,16 +9315,12 @@ describe("the workspace's settings", () => {
     expect(korean).toContain("조직: acme");
     expect(korean).not.toContain("organization: acme");
     expect(korean).toContain("server: &lt;b&gt;chat&lt;/b&gt;.acme.example");
-    expect(renderToStaticMarkup(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
+    expect(drawn(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
       "form of account: a service account",
     );
-    expect(
-      renderToStaticMarkup(
-        <LanguageContext.Provider value={KOREAN}>
-          <WorkspaceServicesView workspace={atGitLab} />
-        </LanguageContext.Provider>,
-      ),
-    ).toContain("계정 형태: 서비스 계정");
+    expect(drawnIn(KOREAN, <WorkspaceServicesView workspace={atGitLab} />)).toContain(
+      "계정 형태: 서비스 계정",
+    );
   });
 
   it("says why the services form will not save, under what is wrong", () => {
@@ -9974,9 +9333,7 @@ describe("the workspace's settings", () => {
         messenger: { kind: "github" },
       },
     };
-    const form = renderToStaticMarkup(
-      <WorkspaceServicesForm workspace={wrong} onSubmit={() => undefined} />,
-    );
+    const form = drawn(<WorkspaceServicesForm workspace={wrong} onSubmit={nothing} />);
     expect(form).toContain(
       '<span class="sc-form-error" role="alert">A short name is small letters, digits and hyphens, with a letter or a digit first and last.</span>',
     );
@@ -9987,19 +9344,15 @@ describe("the workspace's settings", () => {
     expect(form.match(/aria-invalid="true"/g)).toHaveLength(2);
     // What an agent would be called there is not said of a service that will not be kept.
     expect(form).not.toContain("An agent called mira is");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <WorkspaceServicesForm workspace={wrong} onSubmit={() => undefined} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <WorkspaceServicesForm workspace={wrong} onSubmit={nothing} />);
     expect(korean).toContain("도메인 형식이 아닙니다. acme.example처럼 적어 주세요.");
     expect(korean).toContain("조직: 이 서비스가 받는 형식이 아닙니다.");
     expect(korean).toContain("이 서비스는 메신저 용도로 쓸 수 없습니다.");
     // A form with nothing wrong says none of it.
-    const fine = renderToStaticMarkup(
+    const fine = drawn(
       <WorkspaceServicesForm
         workspace={{ ...workspace, handle: "acme", domain: "acme.example" }}
-        onSubmit={() => undefined}
+        onSubmit={nothing}
       />,
     );
     expect(fine).not.toContain("sc-form-error");
@@ -10007,17 +9360,17 @@ describe("the workspace's settings", () => {
   });
 
   it("shows the settings as rows, the zone with its offset and the device's beside it", () => {
-    const html = renderToStaticMarkup(<WorkspaceSettingsView workspace={workspace} />);
+    const html = drawn(<WorkspaceSettingsView workspace={workspace} />);
     expect(html).toContain("sc-settings-item");
     expect(html).toContain("Everyone of the workspace");
     expect(html).toContain("System default");
     expect(html).toContain("<dd>None");
     // The language for whoever has none (ADR-0081): none set, English then; or the one set, by its own name.
     expect(html).toContain("<dt>Default language</dt><dd>Not set: English</dd>");
-    expect(
-      renderToStaticMarkup(<WorkspaceSettingsView workspace={{ ...workspace, language: "ko" }} />),
-    ).toContain("<dt>Default language</dt><dd>한국어</dd>");
-    const seoul = renderToStaticMarkup(
+    expect(drawn(<WorkspaceSettingsView workspace={{ ...workspace, language: "ko" }} />)).toContain(
+      "<dt>Default language</dt><dd>한국어</dd>",
+    );
+    const seoul = drawn(
       <WorkspaceSettingsView workspace={{ ...workspace, timeZone: "Asia/Seoul" }} />,
     );
     expect(seoul).toContain("Asia/Seoul");
@@ -10029,7 +9382,7 @@ describe("the workspace's settings", () => {
   });
 
   it("names the console's version first, with the commands it takes, where the page knows it", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <WorkspaceSettingsView
         workspace={workspace}
         console={{ version: "0.4.1", clientRange: ">=0.4.1 <0.5.0" }}
@@ -10038,14 +9391,12 @@ describe("the workspace's settings", () => {
     expect(html.indexOf("Console version")).toBeLessThan(html.indexOf("Member visibility"));
     expect(html).toContain('<dd>0.4.1<span class="sc-settings-note">');
     expect(html).toContain("Takes the console command &gt;=0.4.1 &lt;0.5.0");
-    const unknown = renderToStaticMarkup(<WorkspaceSettingsView workspace={workspace} />);
+    const unknown = drawn(<WorkspaceSettingsView workspace={workspace} />);
     expect(unknown).not.toContain("Console version");
   });
 
   it("offers each setting beside its words, the zones in a picker, and saves only what changed", () => {
-    const html = renderToStaticMarkup(
-      <WorkspaceSettingsForm workspace={workspace} onSubmit={() => undefined} />,
-    );
+    const html = drawn(<WorkspaceSettingsForm workspace={workspace} onSubmit={nothing} />);
     expect(html).toContain("sc-settings-row");
     expect(html).toContain('<option value="monday">Monday</option>');
     expect(html).toContain('<option value="auto" selected="">System default</option>');
@@ -10065,53 +9416,40 @@ describe("the workspace's settings", () => {
 });
 
 describe("the workers of a task, and what a form finds by searching (ADR-0037)", () => {
-  const carol: RestPerson = {
-    ...bob,
-    id: "0199c4d8-0000-7000-8000-000000000003",
-    login: "carol",
-    name: "Carol",
-  };
-  const dave: RestPerson = {
-    ...bob,
-    id: "0199c4d8-0000-7000-8000-000000000004",
-    login: "dave",
-    name: null,
-  };
-  const nothing = async () => ({ items: [], more: false });
+  const carol = person({ id: idOf(3), login: "carol", name: "Carol" });
+  const dave = person({ id: idOf(4), login: "dave" });
+  const none = async () => ({ items: [], more: false });
   const view = (item: RestTask) =>
-    renderToStaticMarkup(
+    drawn(
       <TaskView
         task={item}
-        people={[alice, bob]}
+        people={[ALICE, BOB]}
         tasks={[]}
         decisions={[]}
-        taskHref={href}
-        onChange={() => undefined}
-        onMove={() => undefined}
-        onRaiseDecision={() => undefined}
-        onAnswer={() => undefined}
+        taskHref={taskHref}
+        onChange={nothing}
+        onMove={nothing}
+        onRaiseDecision={nothing}
+        onAnswer={nothing}
       />,
     );
 
   it("shows the workers as pictures side by side with a count of the rest, and names them on the task", () => {
-    const crew = renderToStaticMarkup(<Workers workers={[alice, bob, carol, dave]} />);
+    const crew = drawn(<Workers workers={[ALICE, BOB, carol, dave]} />);
     expect(crew.match(/class="sc-avatar/g)).toHaveLength(3);
     expect(crew).toContain("+1");
     expect(crew).toContain('title="Alice Example, bob, Carol, dave"');
-    expect(renderToStaticMarkup(<Workers workers={[]} />)).toBe("");
-    const crewed = view(task({ workers: [alice, carol] }));
+    expect(drawn(<Workers workers={[]} />)).toBe("");
+    const crewed = view(aTask({ workers: [ALICE, carol] }));
     expect(crewed).toContain("<dt>Workers</dt>");
     expect(crewed).toContain("Alice Example");
     expect(crewed).toContain("Carol");
-    expect(view(task({ workers: [] }))).toContain("Nobody");
+    expect(view(aTask({ workers: [] }))).toContain("Nobody");
   });
 
   it("counts a task for each of its workers in who has what", () => {
     const rows = workloadOf(
-      [
-        task({ workers: [alice, bob] }),
-        task({ id: "0199c4d8-0000-7000-8000-000000000011", workers: [] }),
-      ],
+      [aTask({ workers: [ALICE, BOB] }), aTask({ id: idOf(11), workers: [] })],
       TODAY,
     );
     expect(rows.map((row) => [row.person?.login ?? null, row.open])).toEqual([
@@ -10122,15 +9460,19 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
   });
 
   it("offers the workers as chips with a way to add one, and finds the parent and the goal by searching", () => {
-    const parent = task({ id: "0199c4d8-0000-7000-8000-000000000012", number: 1, title: "Launch" });
-    const html = renderToStaticMarkup(
+    const parent = aTask({
+      id: idOf(12),
+      number: 1,
+      title: "Launch",
+    });
+    const html = drawn(
       <TaskForm
-        people={[alice, bob, carol]}
-        task={task({ workers: [bob], parentId: parent.id })}
+        people={[ALICE, BOB, carol]}
+        task={aTask({ workers: [BOB], parentId: parent.id })}
         parent={parent}
-        findTasks={nothing}
-        findGoals={nothing}
-        onSubmit={() => undefined}
+        findTasks={none}
+        findGoals={none}
+        onSubmit={nothing}
       />,
     );
     // Bob is a chip; Alice and Carol are who can be added.
@@ -10145,18 +9487,18 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(html).toContain('placeholder="Search by title"');
     expect(html).not.toContain('placeholder="Search by number or title"');
     // A parent the page has not read back yet is held, not dropped.
-    const held = renderToStaticMarkup(
+    const held = drawn(
       <TaskForm
         people={[]}
-        task={task({ parentId: parent.id })}
-        findTasks={nothing}
-        onSubmit={() => undefined}
+        task={aTask({ parentId: parent.id })}
+        findTasks={none}
+        onSubmit={nothing}
       />,
     );
     expect(held).toContain("sc-picker-chosen");
     expect(held).toContain("\u2026");
     // Without a search given, neither field is offered; a new task starts with nobody on it.
-    const bare = renderToStaticMarkup(<TaskForm people={[alice]} onSubmit={() => undefined} />);
+    const bare = drawn(<TaskForm people={[ALICE]} onSubmit={nothing} />);
     // The one combobox left is the worker's, searched for (ADR-0037).
     expect(bare.match(/role="combobox"/g)).toHaveLength(1);
     expect(bare).not.toContain("Part of");
@@ -10164,9 +9506,7 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(bare).toMatch(/class="sc-picker sc-picker-add"><input[^>]*aria-label="Add a worker"/);
     expect(bare).not.toContain("Nobody");
     // Where nobody can be added, the row says nobody is on it.
-    expect(renderToStaticMarkup(<TaskForm people={[]} onSubmit={() => undefined} />)).toContain(
-      "Nobody",
-    );
+    expect(drawn(<TaskForm people={[]} onSubmit={nothing} />)).toContain("Nobody");
   });
 
   it("places what a task is set by under its text a line each: how it stands, who, when, where it belongs", () => {
@@ -10182,15 +9522,15 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
             ),
           ].map((label) => label[1] ?? ""),
         );
-    const whole = renderToStaticMarkup(
+    const whole = drawn(
       <TaskForm
-        people={[alice, bob]}
-        reviewers={[alice, bob]}
-        categories={[engineering]}
-        task={task({ workers: [bob] })}
-        findTasks={nothing}
-        findGoals={nothing}
-        onSubmit={() => undefined}
+        people={[ALICE, BOB]}
+        reviewers={[ALICE, BOB]}
+        categories={[ENGINEERING]}
+        task={aTask({ workers: [BOB] })}
+        findTasks={none}
+        findGoals={none}
+        onSubmit={nothing}
       />,
     );
     expect(lines(whole)).toEqual([
@@ -10211,11 +9551,9 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(whole.indexOf("Body")).toBeLessThan(whole.indexOf("sc-section-title"));
     expect(whole.lastIndexOf("sc-section-title")).toBeLessThan(whole.indexOf("Part of"));
     // A line holds only what the project and the console offer, and one with nothing is left out.
-    const bare = renderToStaticMarkup(<TaskForm people={[alice]} onSubmit={() => undefined} />);
+    const bare = drawn(<TaskForm people={[ALICE]} onSubmit={nothing} />);
     expect(lines(bare)).toEqual([["State", "Priority"], ["Workers"], ["Starts on", "Due on"]]);
-    const goalsOnly = renderToStaticMarkup(
-      <TaskForm people={[alice]} findGoals={nothing} onSubmit={() => undefined} />,
-    );
+    const goalsOnly = drawn(<TaskForm people={[ALICE]} findGoals={none} onSubmit={nothing} />);
     expect(lines(goalsOnly).at(-1)).toEqual(["Goal"]);
   });
 
@@ -10231,15 +9569,15 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
 
   it("is a combobox that searches a page at a time, and a chip once something is chosen", () => {
     const picker = (value: RestTask | undefined) =>
-      renderToStaticMarkup(
+      drawn(
         <Picker
           value={value}
-          search={nothing}
+          search={none}
           keyOf={(item) => item.id}
           render={(item) => <span>#{item.number}</span>}
           label="Part of"
           placeholder="Search"
-          onChange={() => undefined}
+          onChange={nothing}
         />,
       );
     const empty = picker(undefined);
@@ -10247,7 +9585,7 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(empty).toContain('aria-expanded="false"');
     expect(empty).toContain('placeholder="Search"');
     expect(empty).not.toContain('role="listbox"');
-    const chosen = picker(task({ number: 42 }));
+    const chosen = picker(aTask({ number: 42 }));
     expect(chosen).toContain("#42");
     expect(chosen).toContain('aria-label="Remove"');
     expect(chosen).not.toContain('role="combobox"');
@@ -10260,11 +9598,11 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(pressOnChosen(undefined)).toBe("clear");
     expect(pressOnChosen(true)).toBe("replace");
     const saved: unknown[] = [];
-    const required = renderToStaticMarkup(
+    const required = drawn(
       <Picker
         required
-        value={task({ number: 42 })}
-        search={nothing}
+        value={aTask({ number: 42 })}
+        search={none}
         keyOf={(item) => item.id}
         render={(item) => <span>#{item.number}</span>}
         label="Part of"
@@ -10277,19 +9615,18 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
     expect(required).toContain('aria-label="Change"');
     expect(required).not.toContain('aria-label="Remove"');
     expect(required).not.toContain('role="combobox"');
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <Picker
-          required
-          value={task({ number: 42 })}
-          search={nothing}
-          keyOf={(item) => item.id}
-          render={(item) => <span>#{item.number}</span>}
-          label="Part of"
-          placeholder="Search"
-          onChange={() => undefined}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <Picker
+        required
+        value={aTask({ number: 42 })}
+        search={none}
+        keyOf={(item) => item.id}
+        render={(item) => <span>#{item.number}</span>}
+        label="Part of"
+        placeholder="Search"
+        onChange={nothing}
+      />,
     );
     expect(korean).toContain('aria-label="변경"');
     // Choosing what stands already is no change to save.
@@ -10301,74 +9638,66 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
 });
 
 describe("raising a decision about a task found by search (ADR-0037)", () => {
-  const nothing = async () => ({ items: [], more: false });
+  const none = async () => ({ items: [], more: false });
   it("searches for the task when none is given, and asks nothing when the page's task is the one", () => {
-    const searching = renderToStaticMarkup(
-      <DecisionForm findTasks={nothing} onSubmit={() => undefined} />,
-    );
+    const searching = drawn(<DecisionForm findTasks={none} onSubmit={nothing} />);
     expect(searching).toContain("About");
     expect(searching).toContain('role="combobox"');
     expect(searching).toContain('placeholder="No task in particular"');
-    const fromTask = renderToStaticMarkup(
-      <DecisionForm taskId={task().id} findTasks={nothing} onSubmit={() => undefined} />,
+    const fromTask = drawn(
+      <DecisionForm taskId={aTask().id} findTasks={none} onSubmit={nothing} />,
     );
     expect(fromTask).not.toContain('role="combobox"');
     expect(fromTask).not.toContain("About");
-    const bare = renderToStaticMarkup(<DecisionForm onSubmit={() => undefined} />);
+    const bare = drawn(<DecisionForm onSubmit={nothing} />);
     expect(bare).not.toContain('role="combobox"');
     expect(bare).toContain("Raise the decision");
   });
 });
 
 describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", () => {
-  const carol: RestPerson = {
-    ...bob,
-    id: "0199c4d8-0000-7000-8000-000000000003",
-    login: "carol",
-    name: "Carol",
-  };
+  const carol = person({ id: idOf(3), login: "carol", name: "Carol" });
   const form = (props: Partial<Parameters<typeof TaskForm>[0]> = {}) =>
-    renderToStaticMarkup(<TaskForm people={[alice, bob]} onSubmit={() => undefined} {...props} />);
+    drawn(<TaskForm people={[ALICE, BOB]} onSubmit={nothing} {...props} />);
   const view = (item: RestTask, onVerdict?: (() => Promise<unknown>) | undefined) =>
-    renderToStaticMarkup(
+    drawn(
       <TaskView
         task={item}
-        people={[alice, bob]}
+        people={[ALICE, BOB]}
         tasks={[]}
         decisions={[]}
         history={[]}
-        taskHref={href}
-        onChange={() => undefined}
-        onMove={() => undefined}
-        onRaiseDecision={() => undefined}
-        onAnswer={() => undefined}
-        onComment={() => undefined}
+        taskHref={taskHref}
+        onChange={nothing}
+        onMove={nothing}
+        onRaiseDecision={nothing}
+        onAnswer={nothing}
+        onComment={nothing}
         onVerdict={onVerdict}
       />,
     );
 
   it("offers a reviewer in the form, one member or nobody, among those the page says may be named", () => {
     // Nobody yet: the field is searched for, beside the workers' own.
-    const fresh = form({ reviewers: [alice, carol] });
+    const fresh = form({ reviewers: [ALICE, carol] });
     expect(fresh).toContain('<span class="sc-field-label">Reviewer</span>');
     expect(fresh).toMatch(/<input[^>]*aria-label="Reviewer"/);
     expect(fresh).toContain('placeholder="Choose a reviewer"');
     expect(fresh.match(/role="combobox"/g)).toHaveLength(2);
     // The one a task names stands in the field's place, to be changed or cleared by a press.
-    const named = form({ reviewers: [alice, carol], task: task({ reviewer: carol }) });
+    const named = form({ reviewers: [ALICE, carol], task: aTask({ reviewer: carol }) });
     expect(named).toMatch(/Reviewer<\/span><div class="sc-picker[^"]*">[\s\S]{0,400}?Carol/);
     expect(named).toContain("sc-picker-chosen");
     // One the task named who may no longer be named is shown as they are, not dropped.
-    const gone = form({ reviewers: [alice], task: task({ reviewer: carol }) });
+    const gone = form({ reviewers: [ALICE], task: aTask({ reviewer: carol }) });
     expect(gone).toContain("Carol");
     // Where the page names nobody who may be, the form offers no reviewer.
-    const before = form({ task: task({ reviewer: carol }) });
+    const before = form({ task: aTask({ reviewer: carol }) });
     expect(before).not.toContain("Reviewer");
     expect(before.match(/role="combobox"/g)).toHaveLength(1);
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <TaskForm people={[alice]} reviewers={[alice]} onSubmit={() => undefined} />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <TaskForm people={[ALICE]} reviewers={[ALICE]} onSubmit={nothing} />,
     );
     expect(korean).toContain('<span class="sc-field-label">검토자</span>');
     expect(korean).toContain('placeholder="검토자 선택"');
@@ -10379,7 +9708,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     expect(refusesReviewer(refusal, en)).toBe(true);
     expect(refusesReviewer("The title is too long.", en)).toBe(false);
     expect(refusesReviewer(undefined, en)).toBe(false);
-    const refused = form({ reviewers: [alice], error: refusal });
+    const refused = form({ reviewers: [ALICE], error: refusal });
     // Once, in the field, the last of the row of who, before the row of when; not with the buttons.
     expect(refused.split(refusal).length - 1).toBe(1);
     expect(refused).toMatch(
@@ -10387,7 +9716,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     );
     // In the hint's place: the field says one thing at a time.
     expect(refused).not.toContain(en.task.form.reviewerHint);
-    expect(form({ reviewers: [alice] })).toContain(en.task.form.reviewerHint);
+    expect(form({ reviewers: [ALICE] })).toContain(en.task.form.reviewerHint);
     // Tied to the field it is said of, which is marked as the one to put right.
     const said = /<p id="([^"]+)" class="sc-form-error"/.exec(refused)?.[1];
     expect(said).toBeDefined();
@@ -10396,9 +9725,9 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
         `<input[^>]*aria-label="Reviewer"[^>]*aria-invalid="true" aria-describedby="${said}"`,
       ),
     );
-    expect(form({ reviewers: [alice] })).not.toContain("aria-invalid");
+    expect(form({ reviewers: [ALICE] })).not.toContain("aria-invalid");
     // Anything else the console refused is said where it was, over the buttons.
-    const other = form({ reviewers: [alice], error: "The title is too long." });
+    const other = form({ reviewers: [ALICE], error: "The title is too long." });
     expect(other).toMatch(
       /<p class="sc-form-error" role="alert">The title is too long\.<\/p><div class="sc-form-actions">/,
     );
@@ -10423,7 +9752,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
 
   it("gives the verdict on a task that is up for review, in one act, after the discussion", () => {
     const given = async () => undefined;
-    const html = view(task({ state: "in_review" }), given);
+    const html = view(aTask({ state: "in_review" }), given);
     expect(html).toContain('<section class="sc-task-section" aria-label="Review">');
     // The words have a label of their own, and what a verdict asks of them is read before a press.
     const box =
@@ -10447,17 +9776,13 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     expect(html.indexOf('aria-label="Review"')).toBeGreaterThan(
       html.indexOf('aria-label="Discussion"'),
     );
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <VerdictForm onVerdict={given} />
-      </LanguageContext.Provider>,
-    );
+    const korean = drawnIn(KOREAN, <VerdictForm onVerdict={given} />);
     expect(korean).toContain('aria-label="검토"');
     expect(korean).toContain(">의견</label>");
     expect(korean).toContain(">승인</button>");
     expect(korean).toContain(">수정 요청</button>");
     // While a change of the page's is under way, neither is pressed, nor the words changed.
-    const busy = renderToStaticMarkup(<VerdictForm onVerdict={given} busy />);
+    const busy = drawn(<VerdictForm onVerdict={given} busy />);
     expect(busy.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
     expect(busy).toMatch(/<textarea[^>]*disabled=""/);
   });
@@ -10465,27 +9790,27 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
   it("shows nothing of a verdict where the task is not up for review, or the page gives none", () => {
     const given = async () => undefined;
     for (const state of ["idea", "ready", "in_progress", "done", "dropped"] as const) {
-      expect(view(task({ state }), given)).not.toContain("Request changes");
+      expect(view(aTask({ state }), given)).not.toContain("Request changes");
     }
     // Whoever may not change the task's state is handed no way to: the page leaves it out.
-    const read = view(task({ state: "in_review" }));
+    const read = view(aTask({ state: "in_review" }));
     expect(read).not.toContain('aria-label="Review"');
     expect(read).not.toContain("Request changes");
     // Out of review with nothing written in it, the verdict's place holds nothing at all.
-    expect(renderToStaticMarkup(<VerdictForm onVerdict={given} inReview={false} />)).toBe("");
+    expect(drawn(<VerdictForm onVerdict={given} inReview={false} />)).toBe("");
   });
 
   it("reads the task's state where it may not be changed here, as in an archived project", () => {
-    const html = renderToStaticMarkup(
+    const html = drawn(
       <TaskView
-        task={task({ state: "in_review" })}
-        people={[alice, bob]}
+        task={aTask({ state: "in_review" })}
+        people={[ALICE, BOB]}
         tasks={[]}
         decisions={[]}
-        taskHref={href}
-        onChange={() => undefined}
-        onRaiseDecision={() => undefined}
-        onAnswer={() => undefined}
+        taskHref={taskHref}
+        onChange={nothing}
+        onRaiseDecision={nothing}
+        onAnswer={nothing}
       />,
     );
     expect(html).not.toContain("<select");
@@ -10494,14 +9819,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
   });
 
   it("lists what is up for the member's verdict on their plate, between the tasks and the decisions", () => {
-    const web = {
-      key: "web",
-      name: "The web app",
-      color: null,
-      symbol: null,
-      glyph: null,
-      icon: null,
-    };
+    const web = aProjectRef();
     const docs = {
       key: "docs",
       name: "The docs",
@@ -10510,18 +9828,18 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
       glyph: null,
       icon: null,
     };
-    const mine = { project: web, task: task({ dueOn: TODAY, title: "Mine to do" }) };
+    const mine = { project: web, task: aTask({ dueOn: TODAY, title: "Mine to do" }) };
     const judged = {
       project: docs,
-      task: task({
-        id: "0199c4d8-0000-7000-8000-000000000016",
+      task: aTask({
+        id: idOf(16),
         number: 12,
         title: "Check the figures",
         state: "in_review",
       }),
     };
     const plate = (work: Partial<WorkListProps["work"]>) =>
-      renderToStaticMarkup(
+      drawn(
         <WorkList
           work={{ ...EMPTY_PLATE, ...work }}
           today={TODAY}
@@ -10546,45 +9864,39 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     expect(html.split("Check the figures").length - 1).toBe(1);
     // Nothing is said of it where there is none.
     expect(plate({ tasks: [mine] })).not.toContain("Up for your review");
-    const korean = renderToStaticMarkup(
-      <LanguageContext.Provider value={KOREAN}>
-        <WorkList
-          work={{ ...EMPTY_PLATE, reviews: [judged] }}
-          today={TODAY}
-          taskHref={() => "#"}
-          decisionHref={() => "#"}
-          weekHref={() => "#"}
-        />
-      </LanguageContext.Provider>,
+    const korean = drawnIn(
+      KOREAN,
+      <WorkList
+        work={{ ...EMPTY_PLATE, reviews: [judged] }}
+        today={TODAY}
+        taskHref={() => "#"}
+        decisionHref={() => "#"}
+        weekHref={() => "#"}
+      />,
     );
     expect(korean).toContain('aria-label="내 검토를 기다리는 작업"');
   });
 });
 
 describe("who judges a task, on the pages (ADR-0253)", () => {
-  const rhea: RestPerson = {
-    ...bob,
-    id: "0199c4d8-0000-7000-8000-000000000003",
-    login: "rhea",
-    name: "Rhea",
-  };
+  const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
   // Alice owns all three and bob works on each: one names nobody, one names Rhea, and one names
   // nobody and is up for review, which its owner judges.
-  const worked = task({
-    id: "0199c4d8-0000-7000-8000-000000000041",
+  const worked = aTask({
+    id: idOf(41),
     number: 41,
     title: "Worked",
     reviewer: null,
   });
-  const named = task({
-    id: "0199c4d8-0000-7000-8000-000000000042",
+  const named = aTask({
+    id: idOf(42),
     number: 42,
     title: "Named",
     reviewer: rhea,
     dueOn: TODAY,
   });
-  const waiting = task({
-    id: "0199c4d8-0000-7000-8000-000000000043",
+  const waiting = aTask({
+    id: idOf(43),
     number: 43,
     title: "Waiting",
     reviewer: null,
@@ -10592,29 +9904,20 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     dueOn: TODAY,
   });
   const all = [worked, named, waiting];
-  const web = {
-    key: "web",
-    name: "The web app",
-    color: null,
-    symbol: null,
-    glyph: null,
-    icon: null,
-  };
-  const count = (html: string, piece: string) => html.split(piece).length - 1;
+  const web = aProjectRef();
 
   it("keeps for a member what they review beside what they work on", () => {
     expect(filterTasks(all, { person: rhea.id })).toEqual([named]);
     // An owner's task is theirs to review once it is up for review, and not before.
-    expect(filterTasks(all, { person: alice.id })).toEqual([waiting]);
-    expect(filterTasks(all, { mine: true }, alice)).toEqual([waiting]);
-    expect(filterTasks(all, { person: bob.id })).toEqual(all);
+    expect(filterTasks(all, { person: ALICE.id })).toEqual([waiting]);
+    expect(filterTasks(all, { mine: true }, ALICE)).toEqual([waiting]);
+    expect(filterTasks(all, { person: BOB.id })).toEqual(all);
     // A reviewer is one of the people a task is found by.
     expect(filterTasks(all, { words: "rhea" })).toEqual([named]);
   });
 
   it("names the judge on a row, apart from the workers, and pictures the workers alone on a card", () => {
-    const row = (item: RestTask) =>
-      renderToStaticMarkup(<TaskList tasks={[item]} taskHref={() => "#"} />);
+    const row = (item: RestTask) => drawn(<TaskList tasks={[item]} taskHref={() => "#"} />);
     expect(row(named)).toContain('<span class="sc-workers-judge" title="Reviewer: Rhea">');
     // The stamp says the name too: a screen reader hears no picture and no title.
     expect(row(named)).toContain('aria-label="Reviewer: Rhea"');
@@ -10626,13 +9929,12 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
       row(named).indexOf("sc-workers-judge"),
     );
     // A card has room for who works on the task and no more: who judges is the row's to say.
-    const card = (item: RestTask) =>
-      renderToStaticMarkup(<TaskCard task={item} href="#" onOpen={() => undefined} />);
+    const card = (item: RestTask) => drawn(<TaskCard task={item} href="#" onOpen={nothing} />);
     expect(card(named)).toContain('class="sc-workers"');
     expect(card(named)).not.toContain("sc-workers-judge");
     expect(card(waiting)).not.toContain("sc-workers-judge");
     const rows = (judge?: boolean) =>
-      renderToStaticMarkup(<TaskList tasks={all} taskHref={() => "#"} judge={judge} />);
+      drawn(<TaskList tasks={all} taskHref={() => "#"} judge={judge} />);
     expect(count(rows(), "sc-workers-judge")).toBe(2);
     // Not where every row is one member's to judge.
     expect(rows(false)).not.toContain("sc-workers-judge");
@@ -10641,7 +9943,7 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
 
   it("names who judges in the item under the pointer", () => {
     const tip = (item: RestTask) =>
-      renderToStaticMarkup(<TaskTip task={item} place={{ side: "above", shift: 0 }} />);
+      drawn(<TaskTip task={item} place={{ side: "above", shift: 0 }} />);
     expect(tip(named)).toMatch(/<dt>Reviewer<\/dt><dd>[\s\S]*?Rhea/);
     expect(tip(waiting)).toMatch(/<dt>Reviewer<\/dt><dd>[\s\S]*?Alice Example/);
     expect(tip(worked)).not.toContain("Reviewer");
@@ -10660,7 +9962,7 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
       ["alice", 1],
       ["bob", 0],
     ]);
-    const html = renderToStaticMarkup(<Workload tasks={[reviewed]} today={TODAY} />);
+    const html = drawn(<Workload tasks={[reviewed]} today={TODAY} />);
     expect(html).toContain('<th scope="col">To review</th>');
     expect(html).toMatch(
       /Rhea[\s\S]*?<td>0<\/td><td>0<\/td><td[^>]*>0<\/td><td[^>]*>0<\/td><td>1<\/td>/,
@@ -10669,12 +9971,12 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
 
   it("marks on a calendar what is shown for its review, and says what the mark means", () => {
     const calendar = (reviewOf?: (item: RestTask) => boolean) =>
-      renderToStaticMarkup(
+      drawn(
         <Calendar
           tasks={[named, waiting]}
           month="2026-10"
           today={TODAY}
-          taskHref={href}
+          taskHref={taskHref}
           monthHref={(month) => month}
           reviewOf={reviewOf}
         />,
@@ -10696,19 +9998,19 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
     expect(count(html, "sc-calendar-stamp")).toBe(2);
     // A bar across days wears the stamp before its title once, and again on each day after, for
     // a phone, where each day of it is a mark of its own.
-    const across = task({
-      id: "0199c4d8-0000-7000-8000-000000000177",
+    const across = aTask({
+      id: idOf(177),
       number: 77,
       title: "Across",
       startsOn: "2026-10-20",
       dueOn: "2026-10-22",
     });
-    const barred = renderToStaticMarkup(
+    const barred = drawn(
       <Calendar
         tasks={[across]}
         month="2026-10"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={(month) => month}
         reviewOf={(item) => item.id === across.id}
       />,
@@ -10725,12 +10027,12 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
       expect(html).toContain("<dd>In review</dd>");
     }
     // Nor of a mark the month shown does not hold: the task is reviewed in another month.
-    const later = renderToStaticMarkup(
+    const later = drawn(
       <Calendar
         tasks={[named, waiting]}
         month="2027-03"
         today={TODAY}
-        taskHref={href}
+        taskHref={taskHref}
         monthHref={(month) => month}
         reviewOf={(item) => item.id === named.id}
       />,
@@ -10741,12 +10043,12 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
 
   it("says by a mark's fill whose turn a task up for review is (ADR-0276)", () => {
     const month = (tasks: RestTask[], reviewOf: (item: RestTask) => boolean) =>
-      renderToStaticMarkup(
+      drawn(
         <Calendar
           tasks={tasks}
           month="2026-10"
           today={TODAY}
-          taskHref={href}
+          taskHref={taskHref}
           monthHref={(month) => month}
           reviewOf={reviewOf}
         />,
@@ -10794,7 +10096,7 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
 
   it("shows on a member's week what they review, marked, beside what they work on", () => {
     const plate = (work: Partial<WorkListProps["work"]>, theirs?: boolean, week?: string) =>
-      renderToStaticMarkup(
+      drawn(
         <WorkList
           work={{ ...EMPTY_PLATE, ...work }}
           today={TODAY}
@@ -10805,7 +10107,7 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
           theirs={theirs}
         />,
       );
-    const mine = { project: web, task: task({ dueOn: TODAY, title: "Mine to do" }) };
+    const mine = { project: web, task: aTask({ dueOn: TODAY, title: "Mine to do" }) };
     const plateful = {
       tasks: [mine],
       reviews: [{ project: web, task: waiting }],
