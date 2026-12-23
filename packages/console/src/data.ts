@@ -587,6 +587,8 @@ export function keepWorkspace(
       "projects",
       (signal) => client.projects(signal),
       (answer) => taken.projects(answer.items),
+      // The decisions that wait in each are counted on it, for a page that shows them.
+      ["project:"],
     ),
     people: list(
       "people",

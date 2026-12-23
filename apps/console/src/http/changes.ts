@@ -109,14 +109,8 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
         words.push(...say("administrators", "plugins"));
       }
       break;
-    case "decision":
-      if (project !== undefined && (kind === "decision.raised" || kind === "decision.answered")) {
-        // The list of the projects counts the decisions that wait in each.
-        words.push(...say(project, "projects"));
-      }
-      break;
     default:
-      // A task, a run, a goal, a page: the project's own.
+      // A task, a decision, a run, a goal, a page: the project's own.
       break;
   }
   return words;

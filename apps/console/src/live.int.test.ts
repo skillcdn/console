@@ -243,8 +243,7 @@ describe("the names of what changed", () => {
     );
     await bobs.hears("me", "project:web");
     await carols.beats();
-    // To her it is another decision that waits in the project, which the list of them counts.
-    expect(carols.names()).toEqual(["project:web", "projects"]);
+    expect(carols.names()).toEqual(["project:web"]);
     await bobs.close();
     await carols.close();
   });
