@@ -1125,160 +1125,183 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
     expect(JSON.stringify([directory.kept(), plain.kept(), named.kept()])).not.toContain("cns_t_");
   });
 
-  it("asks the console for the project a directory names, and says where its key came from (ADR-0112)", async () => {
+  describe("the project a directory names (ADR-0112)", () => {
     const LINES =
       "A task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take. The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.\nThis command is of a version it does not know; the console is 0.1.18 and takes >=0.1.18 <0.2.0; this command works with a console from 0.0.0 on.\n";
     const table = { "GET /api/v1/me": { body: ME }, [`GET ${IN}`]: { body: PROJECT } };
     const pair = UNBOUND;
-    // Named by the directory's file: the directory that holds it is said, since a file of a
-    // folder above the checkout is the one nobody looks for.
-    const { calls, cli } = fakeConsole(table);
     const found = { store: memoryDirectory({ project: "web" }).store };
+    /** A directory bound by the file of one above it. */
     const above: DirectoryStore = {
       load: async () => ({ project: "web", url: ORIGIN, directory: "/work" }),
       save: found.store.save,
     };
-    const fromFile = await cli("whoami", { env: pair, directory: above });
-    expect(fromFile.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by .skillcdn-console.json in /work\n${LINES}`,
-    );
-    expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/me", `GET ${IN}`]);
-    // A store that keeps no files says the file alone.
-    const plain = await cli("whoami", { env: pair, directory: found.store });
-    expect(plain.out()).toContain("; project web (The web app), named by .skillcdn-console.json\n");
-    // The environment wins over the file, and the flag over both; each is named as what decided.
-    const fromEnvironment = await cli("whoami", { directory: above });
-    expect(fromEnvironment.out()).toContain(
-      "; project web (The web app), named by CONSOLE_PROJECT\n",
-    );
-    const fromFlag = await cli("whoami --project web", {
-      env: { ...pair, CONSOLE_PROJECT: "ops" },
-      directory: above,
-    });
-    expect(fromFlag.out()).toContain("; project web (The web app), named by --project\n");
-    // --json carries the key as before, and the name and the source beside it.
-    const json = await cli("whoami --json", { env: pair, directory: above });
-    expect(JSON.parse(json.out())).toMatchObject({
-      project: "web",
-      projectName: "The web app",
-      projectSource: { kind: "directory", directory: "/work" },
-    });
-    // No project named: nothing is asked of the console about one, and the command ends well.
-    const none = fakeConsole(table);
-    const unnamed = await none.cli("whoami", { env: pair });
-    expect(unnamed.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; no project named here\n${LINES}`,
-    );
-    expect(none.calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
-    const unnamedJson = await none.cli("whoami --json", { env: pair });
-    expect(JSON.parse(unnamedJson.out())).toMatchObject({
-      project: null,
-      projectName: null,
-      projectSource: null,
-    });
-    // A project the console does not have, or does not show: who and where are still said, and
-    // the command ends as refused, so that a check of the binding does not pass on a key alone.
-    const gone = fakeConsole({
-      "GET /api/v1/me": { body: ME },
-      "GET /api/v1/projects/elsewhere": refusalOf(
-        404,
-        "project.not_found",
-        "The project was not found.",
-      ),
-    });
+    /** A directory bound to a project the console does not have, or does not show. */
     const stale: DirectoryStore = {
       load: async () => ({ project: "elsewhere", directory: "/work/app" }),
       save: found.store.save,
     };
-    const missing = await gone.cli("whoami", { env: pair, directory: stale, exit: EXIT.failed });
-    expect(missing.out()).toBe(
-      `alice (member) at Acme, ${ORIGIN}; project elsewhere, named by .skillcdn-console.json in /work/app, which this console does not have or does not show you\n${LINES}`,
-    );
-    expect(missing.err()).toBe(
-      `project.not_found: ${ORIGIN} has no project elsewhere, or it is not yours to see. The key is named by .skillcdn-console.json in /work/app.\nWhere the project is there and you are not in it, one of its owners lists you: console member add alice --project elsewhere. Where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with console use <key>; console projects lists the projects you may work in at this console.\n`,
-    );
-    const missingJson = await gone.cli("whoami --json", {
-      env: pair,
-      directory: stale,
-      exit: EXIT.failed,
-    });
-    expect(JSON.parse(missingJson.out())).toMatchObject({
-      project: "elsewhere",
-      projectName: null,
-      projectSource: { kind: "directory", directory: "/work/app" },
-    });
-    expect(missingJson.err()).toContain("project.not_found: ");
-    // Every command that works in the project a directory or the environment names says the
-    // same of one the console does not show: the key, the console, what named it, and the two
-    // things a person can do about it, where the console's own line names none of them.
-    const answered = fakeConsole({
-      "GET /api/v1/me": { body: ME },
-      [`GET /api/v1/decisions/${DECISION.id}`]: {
-        body: {
-          project: { key: "hr", name: "HR", color: null, symbol: null, glyph: null, icon: null },
-          decision: DECISION,
-          mayAnswer: true,
+    const TWO_CASES =
+      "Where the project is there and you are not in it, one of its owners lists you: console member add alice --project elsewhere. Where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with console use <key>; console projects lists the projects you may work in at this console.\n";
+    /** A console that shows nothing of that project, whatever is asked of it. */
+    const unseen = (): CliIo["fetch"] => {
+      const { fetch } = fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        [`GET /api/v1/decisions/${DECISION.id}`]: {
+          body: {
+            project: { key: "hr", name: "HR", color: null, symbol: null, glyph: null, icon: null },
+            decision: DECISION,
+            mayAnswer: true,
+          },
         },
-      },
-    });
-    const unseen: { fetch: CliIo["fetch"] } = {
-      fetch: async (url, init) =>
+      });
+      return async (url, init) =>
         url.includes("/api/v1/projects/elsewhere")
           ? Response.json(
               { error: { code: "project.not_found", message: "The project was not found." } },
               { status: 404 },
             )
-          : answered.fetch(url, init),
+          : fetch(url, init);
     };
-    const TWO_CASES =
-      "Where the project is there and you are not in it, one of its owners lists you: console member add alice --project elsewhere. Where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with console use <key>; console projects lists the projects you may work in at this console.\n";
     const kept = memoryStore(one(ORIGIN, "cns_t_kept")).store;
-    for (const args of [["tasks"], ["rules"], ["task", "7"], ["take", "7"], ["skills"]]) {
-      const refused = await cliAt(unseen.fetch, args, {
-        store: kept,
+
+    it("is asked of the console, and said with where its key came from", async () => {
+      // Named by the directory's file: the directory that holds it is said, since a file of a
+      // folder above the checkout is the one nobody looks for.
+      const { calls, cli } = fakeConsole(table);
+      const fromFile = await cli("whoami", { env: pair, directory: above });
+      expect(fromFile.out()).toBe(
+        `alice (member) at Acme, ${ORIGIN}; project web (The web app), named by .skillcdn-console.json in /work\n${LINES}`,
+      );
+      expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/me", `GET ${IN}`]);
+      // A store that keeps no files says the file alone.
+      const plain = await cli("whoami", { env: pair, directory: found.store });
+      expect(plain.out()).toContain(
+        "; project web (The web app), named by .skillcdn-console.json\n",
+      );
+      // The environment wins over the file, and the flag over both; each is named as what decided.
+      const fromEnvironment = await cli("whoami", { directory: above });
+      expect(fromEnvironment.out()).toContain(
+        "; project web (The web app), named by CONSOLE_PROJECT\n",
+      );
+      const fromFlag = await cli("whoami --project web", {
+        env: { ...pair, CONSOLE_PROJECT: "ops" },
+        directory: above,
+      });
+      expect(fromFlag.out()).toContain("; project web (The web app), named by --project\n");
+      // --json carries the key as before, and the name and the source beside it.
+      const json = await cli("whoami --json", { env: pair, directory: above });
+      expect(JSON.parse(json.out())).toMatchObject({
+        project: "web",
+        projectName: "The web app",
+        projectSource: { kind: "directory", directory: "/work" },
+      });
+    });
+
+    it("is asked for by nobody where none is named", async () => {
+      // No project named: nothing is asked of the console about one, and the command ends well.
+      const none = fakeConsole(table);
+      const unnamed = await none.cli("whoami", { env: pair });
+      expect(unnamed.out()).toBe(
+        `alice (member) at Acme, ${ORIGIN}; no project named here\n${LINES}`,
+      );
+      expect(none.calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
+      const unnamedJson = await none.cli("whoami --json", { env: pair });
+      expect(JSON.parse(unnamedJson.out())).toMatchObject({
+        project: null,
+        projectName: null,
+        projectSource: null,
+      });
+    });
+
+    it("is said not to be there or not shown, and whoami ends as refused, or in the console's words where it refuses otherwise", async () => {
+      // A project the console does not have, or does not show: who and where are still said, and
+      // the command ends as refused, so that a check of the binding does not pass on a key alone.
+      const gone = fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        "GET /api/v1/projects/elsewhere": refusalOf(
+          404,
+          "project.not_found",
+          "The project was not found.",
+        ),
+      });
+      const missing = await gone.cli("whoami", { env: pair, directory: stale, exit: EXIT.failed });
+      expect(missing.out()).toBe(
+        `alice (member) at Acme, ${ORIGIN}; project elsewhere, named by .skillcdn-console.json in /work/app, which this console does not have or does not show you\n${LINES}`,
+      );
+      expect(missing.err()).toBe(
+        `project.not_found: ${ORIGIN} has no project elsewhere, or it is not yours to see. The key is named by .skillcdn-console.json in /work/app.\n${TWO_CASES}`,
+      );
+      const missingJson = await gone.cli("whoami --json", {
+        env: pair,
         directory: stale,
         exit: EXIT.failed,
       });
-      expect(refused.out()).toBe("");
-      expect(refused.err(), args.join(" ")).toBe(
-        `project.not_found: ${ORIGIN} has no project elsewhere, or it is not yours to see. The key is named by .skillcdn-console.json in /work/app.\n${TWO_CASES}`,
+      expect(JSON.parse(missingJson.out())).toMatchObject({
+        project: "elsewhere",
+        projectName: null,
+        projectSource: { kind: "directory", directory: "/work/app" },
+      });
+      expect(missingJson.err()).toContain("project.not_found: ");
+      // Any other refusal of that request is the refusal itself, as of any command.
+      const refusing = fakeConsole({
+        "GET /api/v1/me": { body: ME },
+        [`GET ${IN}`]: refusalOf(403, "auth.deactivated", "The person is out."),
+      });
+      await refusing.refuses("whoami", "auth.deactivated", { exit: EXIT.failed });
+    });
+
+    it("is said the same by every command that works in one, with the two things a person can do about it", async () => {
+      // Every command that works in the project a directory or the environment names says the
+      // same of one the console does not show: the key, the console, what named it, and the two
+      // things a person can do about it, where the console's own line names none of them.
+      for (const args of [["tasks"], ["rules"], ["task", "7"], ["take", "7"], ["skills"]]) {
+        const refused = await cliAt(unseen(), args, {
+          store: kept,
+          directory: stale,
+          exit: EXIT.failed,
+        });
+        expect(refused.out()).toBe("");
+        expect(refused.err(), args.join(" ")).toBe(
+          `project.not_found: ${ORIGIN} has no project elsewhere, or it is not yours to see. The key is named by .skillcdn-console.json in /work/app.\n${TWO_CASES}`,
+        );
+      }
+      // The second case says who settles it and with what, and hands the reader no command to
+      // run: an agent told to do as it sees fit ran "console use" at once and went on with no task.
+      expect(TWO_CASES).not.toMatch(/\bbind this directory\b/);
+      expect(TWO_CASES).toContain(
+        "the key the repository's agreement names or the one the person says",
       );
-    }
-    // The second case says who settles it and with what, and hands the reader no command to
-    // run: an agent told to do as it sees fit ran "console use" at once and went on with no task.
-    expect(TWO_CASES).not.toMatch(/\bbind this directory\b/);
-    expect(TWO_CASES).toContain(
-      "the key the repository's agreement names or the one the person says",
-    );
-    // Named by the environment, the key is mended there; and a login the command does not know
-    // is left for the person to fill in.
-    const byEnvironment = await cliAt(unseen.fetch, "tasks", {
-      env: { ...pair, CONSOLE_PROJECT: "elsewhere" },
-      exit: EXIT.failed,
     });
-    expect(byEnvironment.err()).toBe(
-      `project.not_found: ${ORIGIN} has no project elsewhere, or it is not yours to see. The key is named by CONSOLE_PROJECT.\nWhere the project is there and you are not in it, one of its owners lists you: console member add <your login> --project elsewhere. Where the key is wrong, CONSOLE_PROJECT is set to the right one, the key the repository's agreement names or the one the person says, or unset; console projects lists the projects you may work in at this console.\n`,
-    );
-    // Named on the command itself, the key is in front of whoever typed it: the console's own words.
-    const byFlag = await cliAt(unseen.fetch, "tasks --project elsewhere", {
-      env: pair,
-      exit: EXIT.failed,
+
+    it("is mended where its key was said: in the environment, or on the command itself", async () => {
+      // Named by the environment, the key is mended there; and a login the command does not know
+      // is left for the person to fill in.
+      const byEnvironment = await cliAt(unseen(), "tasks", {
+        env: { ...pair, CONSOLE_PROJECT: "elsewhere" },
+        exit: EXIT.failed,
+      });
+      expect(byEnvironment.err()).toBe(
+        `project.not_found: ${ORIGIN} has no project elsewhere, or it is not yours to see. The key is named by CONSOLE_PROJECT.\nWhere the project is there and you are not in it, one of its owners lists you: console member add <your login> --project elsewhere. Where the key is wrong, CONSOLE_PROJECT is set to the right one, the key the repository's agreement names or the one the person says, or unset; console projects lists the projects you may work in at this console.\n`,
+      );
+      // Named on the command itself, the key is in front of whoever typed it: the console's own words.
+      const byFlag = await cliAt(unseen(), "tasks --project elsewhere", {
+        env: pair,
+        exit: EXIT.failed,
+      });
+      expect(byFlag.err()).toBe(
+        "project.not_found: The project was not found.\nNo project has this key, or it is not yours to see. console projects lists the projects you may work in.\n",
+      );
     });
-    expect(byFlag.err()).toBe(
-      "project.not_found: The project was not found.\nNo project has this key, or it is not yours to see. console projects lists the projects you may work in.\n",
-    );
-    // A decision is still reached wherever it is, from a directory whose own project is not seen.
-    const reaching = await cliAt(unseen.fetch, `decision ${DECISION.id}`, {
-      store: kept,
-      directory: stale,
+
+    it("hides no decision from a directory whose own project is not seen", async () => {
+      // A decision is still reached wherever it is, from a directory whose own project is not seen.
+      const reaching = await cliAt(unseen(), `decision ${DECISION.id}`, {
+        store: kept,
+        directory: stale,
+      });
+      expect(reaching.out()).toContain(DECISION.question);
     });
-    expect(reaching.out()).toContain(DECISION.question);
-    // Any other refusal of that request is the refusal itself, as of any command.
-    const refusing = fakeConsole({
-      "GET /api/v1/me": { body: ME },
-      [`GET ${IN}`]: refusalOf(403, "auth.deactivated", "The person is out."),
-    });
-    await refusing.refuses("whoami", "auth.deactivated", { exit: EXIT.failed });
   });
 
   it("does not follow a redirect with the token, and takes an http console on this machine alone", async () => {
