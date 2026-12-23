@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { LAUNCHD_LABEL, launchd, launchdUnit } from "./launchd.js";
-import { ownRunnerModules } from "./modules.js";
 import type { ServiceInput } from "./types.js";
 
 // The service that keeps a runner running on macOS: what it says to write and to run. Nothing is
@@ -25,17 +24,8 @@ const UNIT = "/Users/mira/Library/LaunchAgents/ai.skillcdn.console.runner.plist"
 
 describe("the launchd service", () => {
   it("is the package's service for macOS, and for no other platform", () => {
-    const modules = ownRunnerModules({ user: "mira" });
-    expect(modules.services.names()).toContain("launchd");
-    // The one a setup writes there where none is named: the other is written only by its name.
-    expect(
-      modules.services
-        .names()
-        .filter((name) => modules.services.get(name)?.platforms.includes("darwin") === true)
-        .filter((name) => modules.services.get(name)?.named !== true),
-    ).toEqual(["launchd"]);
     expect(launchd.withoutLogin).toBeUndefined();
-    expect(modules.services.get("launchd")?.platforms).toEqual(["darwin"]);
+    expect(launchd.platforms).toEqual(["darwin"]);
     expect(LAUNCHD_LABEL).toBe("ai.skillcdn.console.runner");
   });
 

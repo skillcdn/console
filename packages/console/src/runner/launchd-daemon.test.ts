@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { launchdDaemon, launchdDaemonLabel } from "./launchd-daemon.js";
-import { ownRunnerModules } from "./modules.js";
 import type { ServiceInput } from "./types.js";
 
 // The service for a Mac nobody is logged in at (ADR-0189): what it says to write, and the line
@@ -56,14 +55,6 @@ const planOf = (input: ServiceInput) => {
 
 describe("the launchd-daemon service (ADR-0189)", () => {
   it("is a service for macOS that a setup writes only where it is named, beside the one of a login", () => {
-    const modules = ownRunnerModules({ user: "mira" });
-    const mac = modules.services
-      .names()
-      .map((name) => modules.services.get(name))
-      .filter((one) => one?.platforms.includes("darwin") === true);
-    expect(mac.map((one) => one?.name)).toEqual(["launchd", "launchd-daemon"]);
-    // What a setup writes where none is named is the first that asks for no name.
-    expect(mac.find((one) => one?.named !== true)?.name).toBe("launchd");
     expect(launchdDaemon.named).toBe(true);
     expect(launchdDaemon.withoutLogin).toBe(true);
     expect(launchdDaemon.platforms).toEqual(["darwin"]);

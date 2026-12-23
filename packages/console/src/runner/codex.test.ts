@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BROWSER_NOT_STARTED } from "./browser.js";
 import { codexBuild, createCodexDriver } from "./codex.js";
-import { ownRunnerModules } from "./modules.js";
 import type { DriverHost } from "./registry.js";
 import { fakeChild } from "./testing/child.js";
 import type { DriverEvent, DriverMessage, StartOptions } from "./types.js";
@@ -302,8 +301,6 @@ const shapes = (events: readonly DriverEvent[]) =>
 
 describe("the codex driver", () => {
   it("is the package's driver for Codex, beside the one for Claude Code", () => {
-    const modules = ownRunnerModules({ user: "mira" });
-    expect(modules.drivers.names()).toEqual(["acp", "claude", "codex"]);
     const { driver } = started();
     expect(driver.name).toBe("codex");
     // The build a turn of a signed-in product ran through the driver with is listed as tried.

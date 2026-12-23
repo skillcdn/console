@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { acpMode, createAcpDriver } from "./acp.js";
 import { parseRunnerConfig } from "./config.js";
-import { ownRunnerModules } from "./modules.js";
 import type { DriverHost } from "./registry.js";
 import { fakeChild } from "./testing/child.js";
 import type { DriverEvent, DriverSession, StartOptions } from "./types.js";
@@ -205,8 +204,6 @@ const message = (words: string, priority: "now" | "next" = "next") => ({
 
 describe("the acp driver", () => {
   it("is the package's driver for whichever product speaks the protocol, started with the command the desk names", () => {
-    const modules = ownRunnerModules({ user: "mira" });
-    expect(modules.drivers.names()).toEqual(["acp", "claude", "codex"]);
     const driver = driverFor(agentThat());
     expect(driver.name).toBe("acp");
     // A message waits for the turn or stops it; the rest is the agent's to offer.

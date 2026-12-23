@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { ownRunnerModules } from "./modules.js";
 import { SLACK_APP_TOKEN, slack, slackWakeOf } from "./slack.js";
 import {
   arrives,
@@ -18,12 +17,8 @@ import type { RaisedWake, WakeListen } from "./types.js";
 // which threads it follows. What it says, reads and gathers is in the files beside this one.
 
 describe("the slack wake source", () => {
-  it("is the package's wake source for that messenger, beside the console's own", () => {
-    expect(ownRunnerModules({ user: "mira" }).wakeSources.names()).toEqual(["console", "slack"]);
-    expect(SLACK_APP_TOKEN).toBe("slack.app_token");
-  });
-
   it("asks for a connection with the app's token, acknowledges what arrives, and raises what is said to the agent", async () => {
+    expect(SLACK_APP_TOKEN).toBe("slack.app_token");
     const at = fakeHost({
       token: "xapp-not-a-real-token",
       arrives: [

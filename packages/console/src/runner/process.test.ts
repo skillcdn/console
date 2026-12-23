@@ -2,18 +2,18 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, type TestContext } from "vitest";
 import { createRun, createSpawn } from "./process.js";
 
 // A command run to its end on this machine, as a job of the runner's is (ADR-0295): processes
 // of this runtime, small ones, each ended within the second.
 
-const folders: string[] = [];
-afterEach(async () => {
-  for (const folder of folders.splice(0)) {
-    await rm(folder, { recursive: true, force: true });
-  }
-});
+/** A folder of the test's own, gone when it is over. */
+async function folderOf({ onTestFinished }: TestContext): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "console-run-"));
+  onTestFinished(() => rm(folder, { recursive: true, force: true }));
+  return folder;
+}
 
 const run = createRun({});
 const node = (
@@ -27,7 +27,7 @@ const node = (
     keep: over.keep ?? 1000,
   });
 
-describe("a command run to its end", () => {
+describe.concurrent("a command run to its end", () => {
   it("says how it ended and what it wrote, on both streams, with what it was handed in its environment", async () => {
     const end = await node(
       'process.stdout.write("out " + process.env.PROBE_TOKEN + "\\n");process.stderr.write("err\\n");process.exit(7);',
@@ -77,9 +77,8 @@ describe("a command run to its end", () => {
     expect(end.error).toContain("ENOENT");
   });
 
-  it("ends a command at the time it is given, with what it started", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "console-run-"));
-    folders.push(folder);
+  it("ends a command at the time it is given, with what it started", async (test) => {
+    const folder = await folderOf(test);
     const mark = join(folder, "written-by-what-it-started");
     // A process that starts another, which would write a file after a second and a half; both wait.
     const child = `setTimeout(()=>{require("node:fs").writeFileSync(${JSON.stringify(mark)},"x");},1500);`;
@@ -102,9 +101,8 @@ describe("a command run to its end", () => {
 
   grouped(
     "ends what a command left behind in its group, though that holds none of its pipes",
-    async () => {
-      const folder = await mkdtemp(join(tmpdir(), "console-run-"));
-      folders.push(folder);
+    async (test) => {
+      const folder = await folderOf(test);
       const mark = join(folder, "written-by-what-it-left");
       // A shell that starts another in the background, away from its pipes, and is gone at once.
       const end = await run(
@@ -121,9 +119,8 @@ describe("a command run to its end", () => {
 
   grouped(
     "ends for good, at its time, what does not end when told and holds none of the command's pipes",
-    async () => {
-      const folder = await mkdtemp(join(tmpdir(), "console-run-"));
-      folders.push(folder);
+    async (test) => {
+      const folder = await folderOf(test);
       const mark = join(folder, "written-by-what-would-not-end");
       // The shell ends when told; what it started ignores that and would write after four seconds.
       const began = Date.now();
@@ -160,7 +157,7 @@ describe("a command run to its end", () => {
   }, 15_000);
 });
 
-describe("a child process on this machine", () => {
+describe.concurrent("a child process on this machine", () => {
   // A process of this runtime that answers each line it reads, as a product answers a message.
   const ECHO =
     'process.stdin.setEncoding("utf8");let rest="";process.stdin.on("data",(chunk)=>{rest+=chunk;for(;;){const end=rest.indexOf("\\n");if(end===-1)break;const line=rest.slice(0,end);rest=rest.slice(end+1);process.stdout.write(JSON.stringify({heard:line,token:process.env.GIT_TOKEN??null})+"\\n");}});process.stdin.on("end",()=>{process.stderr.write("input closed\\n");process.exit(3);});';
