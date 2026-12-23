@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { launchdDaemon, launchdDaemonLabel } from "./launchd-daemon.js";
+import { programs } from "./testing/programs.js";
 import type { ServiceInput } from "./types.js";
 
 // The service for a Mac nobody is logged in at (ADR-0189): what it says to write, and the line
@@ -271,192 +272,199 @@ describe("the launchd-daemon service (ADR-0189)", () => {
 /** Whether a POSIX shell is there to run the line: on every system the line is for, and where the release is checked. */
 const SHELL = spawnSync("sh", ["-c", "exit 0"]).status === 0;
 
-describe.runIf(SHELL)(
-  "the administrator's line, as a shell runs it with stand-ins for what only a Mac has (ADR-0305)",
-  () => {
-    const AGENT_UNIT = "<plist>the launch agent of a login</plist>\n";
-    const BEFORE = "<plist>the daemon installed before</plist>\n";
+describe
+  .runIf(SHELL)
+  .concurrent(
+    "the administrator's line, as a shell runs it with stand-ins for what only a Mac has (ADR-0305)",
+    () => {
+      const AGENT_UNIT = "<plist>the launch agent of a login</plist>\n";
+      const BEFORE = "<plist>the daemon installed before</plist>\n";
 
-    /**
-     * Runs the line for an account whose home is a folder of the test's. `takes` is the try at
-     * which the system takes the unit, as it refuses one while the process of the unit it took
-     * out is not gone; `state` what the system says of the service it then holds, `gone` where it
-     * holds none; `copy` what became of the account's copy since the setup said the line.
-     */
-    function run(
-      over: {
-        readonly takes?: number;
-        readonly state?: string;
-        readonly home?: string;
-        readonly copy?: (path: string) => void;
-      } = {},
-    ) {
-      const root = mkdtempSync(join(tmpdir(), "console-daemon-line-")).replaceAll("\\", "/");
-      try {
-        const home = `${root}/${over.home ?? "home"}`;
-        const plan = planOf({ ...INPUT, home, desk: `${home}/desk` });
-        const copy = plan.files[0]?.path ?? "";
-        const text = plan.files[0]?.text ?? "";
-        mkdirSync(dirname(copy), { recursive: true });
-        writeFileSync(copy, text);
-        over.copy?.(copy);
-        const agent = `${home}/Library/LaunchAgents/ai.skillcdn.console.runner.plist`;
-        const aside = `${home}/.config/skillcdn-console/ai.skillcdn.console.runner.plist.aside`;
-        mkdirSync(dirname(agent), { recursive: true });
-        writeFileSync(agent, AGENT_UNIT);
-        mkdirSync(`${root}/root`);
-        mkdirSync(`${root}/daemons`);
-        const unit = `${root}/daemons/ai.skillcdn.console.runner.mira.plist`;
-        writeFileSync(unit, BEFORE);
-        const line = (plan.administrator?.line ?? "")
-          .replaceAll("/var/root/", `${root}/root/`)
-          .replaceAll("/Library/LaunchDaemons/", `${root}/daemons/`);
-        const script = [
-          `LOG='${root}/log'; TRIES=0; TAKES=${over.takes ?? 1}; STATE='${over.state ?? "running"}'`,
-          // Root, or the account where the line says so: which, and for what, is kept.
-          'sudo() { if [ "$1" = -u ]; then echo "as $2: $3" >> "$LOG"; shift 2; fi; "$@"; }',
-          // `install -o root -g wheel -m <mode> <from> <to>`: a copy, in that mode.
-          'install() { cp "$7" "$8" && chmod "$6" "$8"; }',
-          'shasum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -; else command shasum "$@"; fi; }',
-          'sleep() { echo "sleep $1" >> "$LOG"; }',
-          'launchctl() { echo "launchctl $1 $2" >> "$LOG"; case "$1" in bootstrap) TRIES=$((TRIES + 1)); if [ "$TRIES" -ge "$TAKES" ]; then return 0; fi; echo "Bootstrap failed: 5: Input/output error" >&2; return 5;; print) [ "$TRIES" -ge "$TAKES" ] && [ "$STATE" != gone ] && echo "  state = $STATE";; *) return 1;; esac; }',
-          line,
-        ].join("\n");
-        const ran = spawnSync("sh", ["-c", script], { encoding: "utf8" });
-        const read = (path: string): string | undefined =>
-          existsSync(path) ? readFileSync(path, "utf8") : undefined;
-        return {
-          home,
-          status: ran.status,
-          out: ran.stdout,
-          err: ran.stderr,
-          log: (read(`${root}/log`) ?? "").split("\n").filter((entry) => entry.length > 0),
-          text,
-          unit: read(unit),
-          staged: existsSync(`${root}/root/ai.skillcdn.console.runner.mira.plist.new`),
-          agent: read(agent),
-          aside: read(aside),
-        };
-      } finally {
-        rmSync(root, { recursive: true, force: true });
+      const shell = programs(3);
+
+      /**
+       * Runs the line for an account whose home is a folder of the test's. `takes` is the try at
+       * which the system takes the unit, as it refuses one while the process of the unit it took
+       * out is not gone; `state` what the system says of the service it then holds, `gone` where it
+       * holds none; `copy` what became of the account's copy since the setup said the line.
+       */
+      async function run(
+        over: {
+          readonly takes?: number;
+          readonly state?: string;
+          readonly home?: string;
+          readonly copy?: (path: string) => void;
+        } = {},
+      ) {
+        const root = mkdtempSync(join(tmpdir(), "console-daemon-line-")).replaceAll("\\", "/");
+        try {
+          const home = `${root}/${over.home ?? "home"}`;
+          const plan = planOf({ ...INPUT, home, desk: `${home}/desk` });
+          const copy = plan.files[0]?.path ?? "";
+          const text = plan.files[0]?.text ?? "";
+          mkdirSync(dirname(copy), { recursive: true });
+          writeFileSync(copy, text);
+          over.copy?.(copy);
+          const agent = `${home}/Library/LaunchAgents/ai.skillcdn.console.runner.plist`;
+          const aside = `${home}/.config/skillcdn-console/ai.skillcdn.console.runner.plist.aside`;
+          mkdirSync(dirname(agent), { recursive: true });
+          writeFileSync(agent, AGENT_UNIT);
+          mkdirSync(`${root}/root`);
+          mkdirSync(`${root}/daemons`);
+          const unit = `${root}/daemons/ai.skillcdn.console.runner.mira.plist`;
+          writeFileSync(unit, BEFORE);
+          const line = (plan.administrator?.line ?? "")
+            .replaceAll("/var/root/", `${root}/root/`)
+            .replaceAll("/Library/LaunchDaemons/", `${root}/daemons/`);
+          const script = [
+            `LOG='${root}/log'; TRIES=0; TAKES=${over.takes ?? 1}; STATE='${over.state ?? "running"}'`,
+            // Root, or the account where the line says so: which, and for what, is kept.
+            'sudo() { if [ "$1" = -u ]; then echo "as $2: $3" >> "$LOG"; shift 2; fi; "$@"; }',
+            // `install -o root -g wheel -m <mode> <from> <to>`: a copy, in that mode.
+            'install() { cp "$7" "$8" && chmod "$6" "$8"; }',
+            'shasum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum -c -; else command shasum "$@"; fi; }',
+            'sleep() { echo "sleep $1" >> "$LOG"; }',
+            'launchctl() { echo "launchctl $1 $2" >> "$LOG"; case "$1" in bootstrap) TRIES=$((TRIES + 1)); if [ "$TRIES" -ge "$TAKES" ]; then return 0; fi; echo "Bootstrap failed: 5: Input/output error" >&2; return 5;; print) [ "$TRIES" -ge "$TAKES" ] && [ "$STATE" != gone ] && echo "  state = $STATE";; *) return 1;; esac; }',
+            line,
+          ].join("\n");
+          const ran = await shell("sh", ["-c", script]);
+          const read = (path: string): string | undefined =>
+            existsSync(path) ? readFileSync(path, "utf8") : undefined;
+          return {
+            home,
+            status: ran.status,
+            out: ran.stdout,
+            err: ran.stderr,
+            log: (read(`${root}/log`) ?? "").split("\n").filter((entry) => entry.length > 0),
+            text,
+            unit: read(unit),
+            staged: existsSync(`${root}/root/ai.skillcdn.console.runner.mira.plist.new`),
+            agent: read(agent),
+            aside: read(aside),
+          };
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
       }
-    }
-    const OUT = [
-      "launchctl bootout gui/502/ai.skillcdn.console.runner",
-      "as mira: mv",
-      "launchctl bootout system/ai.skillcdn.console.runner.mira",
-    ];
-    const TRY = "launchctl bootstrap system";
-    const PRINT = "launchctl print system/ai.skillcdn.console.runner.mira";
-    /** What the line looks at once a try succeeded: whether the service is held, and then whether it runs. */
-    const LOOKED = [PRINT, "sleep 5", PRINT];
+      const OUT = [
+        "launchctl bootout gui/502/ai.skillcdn.console.runner",
+        "as mira: mv",
+        "launchctl bootout system/ai.skillcdn.console.runner.mira",
+      ];
+      const TRY = "launchctl bootstrap system";
+      const PRINT = "launchctl print system/ai.skillcdn.console.runner.mira";
+      /** What the line looks at once a try succeeded: whether the service is held, and then whether it runs. */
+      const LOOKED = [PRINT, "sleep 5", PRINT];
 
-    it("installs the unit the setup wrote, puts the launch agent's aside as the account, loads the unit and says that the runner runs", () => {
-      const ran = run();
-      expect(ran.err).toBe("");
-      expect(ran.out).toBe(`${RUNS}\n`);
-      expect(ran.status).toBe(0);
-      // The unit is what the setup wrote, to the letter, and nothing is left of root's own file.
-      expect(ran.unit).toBe(ran.text);
-      expect(ran.staged).toBe(false);
-      // The launch agent's unit is out of the folder a login loads from, and nothing is removed.
-      expect(ran.agent).toBeUndefined();
-      expect(ran.aside).toBe(AGENT_UNIT);
-      expect(ran.log).toEqual([...OUT, "sleep 3", TRY, ...LOOKED]);
-    });
+      it("installs the unit the setup wrote, puts the launch agent's aside as the account, loads the unit and says that the runner runs", async () => {
+        const ran = await run();
+        expect(ran.err).toBe("");
+        expect(ran.out).toBe(`${RUNS}\n`);
+        expect(ran.status).toBe(0);
+        // The unit is what the setup wrote, to the letter, and nothing is left of root's own file.
+        expect(ran.unit).toBe(ran.text);
+        expect(ran.staged).toBe(false);
+        // The launch agent's unit is out of the folder a login loads from, and nothing is removed.
+        expect(ran.agent).toBeUndefined();
+        expect(ran.aside).toBe(AGENT_UNIT);
+        expect(ran.log).toEqual([...OUT, "sleep 3", TRY, ...LOOKED]);
+      });
 
-    it("tries the unit again, further apart, while the system has not let go of the one it took out", () => {
-      const second = run({ takes: 2 });
-      expect(second.log).toEqual([...OUT, "sleep 3", TRY, "sleep 7", TRY, ...LOOKED]);
-      expect(second.out).toBe(`${RUNS}\n`);
-      // A try that is tried again says nothing: what it failed with is what the wait is for.
-      expect(second.err).toBe("");
-      expect(second.status).toBe(0);
-      const third = run({ takes: 3 });
-      expect(third.log).toEqual([
-        ...OUT,
-        "sleep 3",
-        TRY,
-        "sleep 7",
-        TRY,
-        "sleep 15",
-        TRY,
-        ...LOOKED,
-      ]);
-      expect(third.out).toBe(`${RUNS}\n`);
-      expect(third.err).toBe("");
-      expect(third.status).toBe(0);
-    });
+      it("tries the unit again, further apart, while the system has not let go of the one it took out", async () => {
+        const second = await run({ takes: 2 });
+        expect(second.log).toEqual([...OUT, "sleep 3", TRY, "sleep 7", TRY, ...LOOKED]);
+        expect(second.out).toBe(`${RUNS}\n`);
+        // A try that is tried again says nothing: what it failed with is what the wait is for.
+        expect(second.err).toBe("");
+        expect(second.status).toBe(0);
+        const third = await run({ takes: 3 });
+        expect(third.log).toEqual([
+          ...OUT,
+          "sleep 3",
+          TRY,
+          "sleep 7",
+          TRY,
+          "sleep 15",
+          TRY,
+          ...LOOKED,
+        ]);
+        expect(third.out).toBe(`${RUNS}\n`);
+        expect(third.err).toBe("");
+        expect(third.status).toBe(0);
+      });
 
-    it("ends by saying that the runner is down, and what to do, where the unit was not loaded", () => {
-      // The system took the unit at no try: the last try's own words, then the line's.
-      const never = run({ takes: 9 });
-      expect(never.log).toEqual([...OUT, "sleep 3", TRY, "sleep 7", TRY, "sleep 15", TRY]);
-      expect(never.out).toBe("");
-      expect(never.err).toBe(`Bootstrap failed: 5: Input/output error\n${NOT_LOADED}\n`);
-      expect(never.status).toBe(1);
-      // What was installed stays: the machine reads it when it next starts, and the line again.
-      expect(never.unit).toBe(never.text);
-      // A try that ended well is not believed by itself: the system is asked what it holds.
-      const lost = run({ state: "gone" });
-      expect(lost.log).toEqual([...OUT, "sleep 3", TRY, PRINT]);
-      expect(lost.out).toBe("");
-      expect(lost.err).toBe(`${NOT_LOADED}\n`);
-      expect(lost.status).toBe(1);
-    });
+      it("ends by saying that the runner is down, and what to do, where the unit was not loaded", async () => {
+        // The system took the unit at no try: the last try's own words, then the line's.
+        const never = await run({ takes: 9 });
+        expect(never.log).toEqual([...OUT, "sleep 3", TRY, "sleep 7", TRY, "sleep 15", TRY]);
+        expect(never.out).toBe("");
+        expect(never.err).toBe(`Bootstrap failed: 5: Input/output error\n${NOT_LOADED}\n`);
+        expect(never.status).toBe(1);
+        // What was installed stays: the machine reads it when it next starts, and the line again.
+        expect(never.unit).toBe(never.text);
+        // A try that ended well is not believed by itself: the system is asked what it holds.
+        const lost = await run({ state: "gone" });
+        expect(lost.log).toEqual([...OUT, "sleep 3", TRY, PRINT]);
+        expect(lost.out).toBe("");
+        expect(lost.err).toBe(`${NOT_LOADED}\n`);
+        expect(lost.status).toBe(1);
+      });
 
-    it("tells a service that is loaded and does not run from one that is not loaded, and says where the reason is", () => {
       // What the system says of a service whose program is gone, or ended as it started: it holds
       // it as any other, and starts it again later.
-      for (const state of ["not running", "spawn scheduled"]) {
-        const ran = run({ state });
-        expect(ran.log).toEqual([...OUT, "sleep 3", TRY, ...LOOKED]);
-        expect(ran.out).toBe("");
-        expect(ran.err).toBe(
-          `${notRunning(`${ran.home}/Library/Logs/ai.skillcdn.console.runner.log`)}\n`,
-        );
-        expect(ran.status, state).toBe(1);
-        expect(ran.unit).toBe(ran.text);
-      }
-    });
-
-    it("installs nothing from a copy that is not what the setup wrote, and leaves the machine as it was", () => {
-      for (const copy of [
-        // Another unit, written there since the setup said the line: one that names no account.
-        (path: string) => writeFileSync(path, "<plist>a unit that runs as root</plist>\n"),
-        // The unit with one letter more.
-        (path: string) => writeFileSync(path, `${readFileSync(path, "utf8")} `),
-        // No copy at all.
-        (path: string) => rmSync(path),
-      ]) {
-        const ran = run({ copy });
-        expect(ran.err).toContain(`${NOT_INSTALLED}\n`);
-        expect(ran.err).not.toContain("loaded");
-        expect(ran.out).toBe("");
-        expect(ran.status).toBe(1);
-        // The daemon installed before is there as it was, nothing was taken out, and the
-        // launch agent's unit is where it was.
-        expect(ran.unit).toBe(BEFORE);
-        expect(ran.log).toEqual([]);
-        expect(ran.agent).toBe(AGENT_UNIT);
-        expect(ran.aside).toBeUndefined();
-      }
-    });
-
-    it("runs so in a home whose name a shell would read as more than one word", () => {
-      const ran = run({ home: "the home of mira's desk; echo no" });
-      expect(ran.err).toBe("");
-      expect(ran.out).toBe(`${RUNS}\n`);
-      expect(ran.status).toBe(0);
-      expect(ran.unit).toBe(ran.text);
-      expect(ran.agent).toBeUndefined();
-      expect(ran.aside).toBe(AGENT_UNIT);
-      // The end that names the log names it as a shell takes it.
-      const down = run({ home: "the home of mira's desk; echo no", state: "not running" });
-      expect(down.err).toBe(
-        `${notRunning(`'${down.home.replace("'", "'\\''")}/Library/Logs/ai.skillcdn.console.runner.log'`)}\n`,
+      it.each(["not running", "spawn scheduled"])(
+        "tells a service that is loaded and does not run (%s) from one that is not loaded, and says where the reason is",
+        async (state) => {
+          const ran = await run({ state });
+          expect(ran.log).toEqual([...OUT, "sleep 3", TRY, ...LOOKED]);
+          expect(ran.out).toBe("");
+          expect(ran.err).toBe(
+            `${notRunning(`${ran.home}/Library/Logs/ai.skillcdn.console.runner.log`)}\n`,
+          );
+          expect(ran.status).toBe(1);
+          expect(ran.unit).toBe(ran.text);
+        },
       );
-      expect(down.out).toBe("");
-    });
-  },
-);
+
+      it.each<[string, (path: string) => void]>([
+        // Written there since the setup said the line: a unit that names no account.
+        [
+          "another unit",
+          (path) => writeFileSync(path, "<plist>a unit that runs as root</plist>\n"),
+        ],
+        ["one letter more", (path) => writeFileSync(path, `${readFileSync(path, "utf8")} `)],
+        ["no copy at all", (path) => rmSync(path)],
+      ])(
+        "installs nothing from a copy that is not what the setup wrote (%s), and leaves the machine as it was",
+        async (_, copy) => {
+          const ran = await run({ copy });
+          expect(ran.err).toContain(`${NOT_INSTALLED}\n`);
+          expect(ran.err).not.toContain("loaded");
+          expect(ran.out).toBe("");
+          expect(ran.status).toBe(1);
+          // The daemon installed before is there as it was, nothing was taken out, and the
+          // launch agent's unit is where it was.
+          expect(ran.unit).toBe(BEFORE);
+          expect(ran.log).toEqual([]);
+          expect(ran.agent).toBe(AGENT_UNIT);
+          expect(ran.aside).toBeUndefined();
+        },
+      );
+
+      it("runs so in a home whose name a shell would read as more than one word", async () => {
+        const ran = await run({ home: "the home of mira's desk; echo no" });
+        expect(ran.err).toBe("");
+        expect(ran.out).toBe(`${RUNS}\n`);
+        expect(ran.status).toBe(0);
+        expect(ran.unit).toBe(ran.text);
+        expect(ran.agent).toBeUndefined();
+        expect(ran.aside).toBe(AGENT_UNIT);
+        // The end that names the log names it as a shell takes it.
+        const down = await run({ home: "the home of mira's desk; echo no", state: "not running" });
+        expect(down.err).toBe(
+          `${notRunning(`'${down.home.replace("'", "'\\''")}/Library/Logs/ai.skillcdn.console.runner.log'`)}\n`,
+        );
+        expect(down.out).toBe("");
+      });
+    },
+  );

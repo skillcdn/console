@@ -1,5 +1,4 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import {
   taskScheduler,
   taskScript,
 } from "./task-scheduler.js";
+import { programs } from "./testing/programs.js";
 import type { ServiceInput } from "./types.js";
 
 // The service that keeps a runner running on Windows: what it says to write and to run. Nothing
@@ -234,173 +234,6 @@ describe("the task-scheduler service", () => {
     }
   });
 
-  /**
-   * Runs lines through the keeper in the system's own shell, against a log of the test's own
-   * that is full at two hundred bytes, two put aside; each line is thirty bytes. Answers what
-   * the shell printed, and what the folder holds afterwards, the oldest line first.
-   */
-  const kept = (folder: string, steps: readonly string[]) => {
-    const log = join(folder, "runner.log");
-    const script = [
-      `$log = '${log}'`,
-      logKeeper(200, 2),
-      "function Line($n) { Keep ('line ' + $n.ToString('00') + ' ' + ('x' * 20)) }",
-      // What the folder holds, as names and sizes on one line.
-      `function Held { [Console]::Out.WriteLine(((Get-ChildItem -LiteralPath '${folder}' | Sort-Object Name | ForEach-Object { $_.Name + '=' + $_.Length }) -join ',')) }`,
-      ...steps,
-    ].join("; ");
-    const ran = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-      encoding: "utf8",
-    });
-    const linesOf = (name: string): number[] =>
-      readFileSync(join(folder, name), "utf8")
-        .split(/\r?\n/)
-        .filter((line) => line.length > 0)
-        .map((line) => (/^line (\d\d) x{20}$/.test(line) ? Number(line.slice(5, 7)) : Number.NaN));
-    const names = readdirSync(folder).sort();
-    return {
-      status: ran.status,
-      printed: ran.stdout.split(/\r?\n/).filter((line) => line.length > 0),
-      stderr: ran.stderr,
-      names,
-      // The oldest first: the logs put aside from the highest number down, then the log.
-      numbers: [...names].reverse().flatMap((name) => linesOf(name)),
-    };
-  };
-
-  it.runIf(process.platform === "win32")(
-    "loses no log put aside while the log is held by whatever reads it, and puts it aside once it is let go",
-    () => {
-      const folder = mkdtempSync(join(tmpdir(), "console-runner-log-"));
-      try {
-        const ran = kept(folder, [
-          // Twenty lines: two logs put aside, of seven lines each, and six in the log.
-          "1..20 | ForEach-Object { Line $_ }",
-          "Held",
-          // Something reads the log, and lets nobody move it; the runner goes on writing.
-          "$reader = [IO.File]::Open($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)",
-          "21..40 | ForEach-Object { Line $_ }",
-          "Held",
-          // It lets go: the next line puts the log aside.
-          "$reader.Dispose()",
-          "Line 41",
-          "Held",
-        ]);
-        expect(ran.status, ran.stderr).toBe(0);
-        expect(ran.printed).toEqual([
-          "runner.log=180,runner.log.1=210,runner.log.2=210",
-          // Held: every line was added to the log as it is, and both logs put aside are there.
-          "runner.log=780,runner.log.1=210,runner.log.2=210",
-          // Let go: put aside whole, the oldest gone, and no spare name left behind.
-          "runner.log=30,runner.log.1=780,runner.log.2=210",
-        ]);
-        expect(ran.names).toEqual(["runner.log", "runner.log.1", "runner.log.2"]);
-        // No line twice, none missing between the first kept and the last written.
-        expect(ran.numbers).toEqual(Array.from({ length: 34 }, (_, index) => 8 + index));
-      } finally {
-        rmSync(folder, { recursive: true, force: true });
-      }
-    },
-    60_000,
-  );
-
-  it.runIf(process.platform === "win32")(
-    "goes on from a log put aside to its spare name where the oldest could not be let go, and loses no line",
-    () => {
-      const folder = mkdtempSync(join(tmpdir(), "console-runner-log-"));
-      try {
-        const ran = kept(folder, [
-          "1..20 | ForEach-Object { Line $_ }",
-          // Something reads the oldest log put aside, and lets nobody remove it.
-          "$reader = [IO.File]::Open($log + '.2', [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)",
-          "21..30 | ForEach-Object { Line $_ }",
-          "Held",
-          "$reader.Dispose()",
-          "Line 31",
-          "Held",
-          "Line 32",
-          "Held",
-        ]);
-        expect(ran.status, ran.stderr).toBe(0);
-        expect(ran.printed).toEqual([
-          // The log was put aside to its spare name, and stays there while the oldest is held:
-          // the log after it is added to as it is.
-          "runner.log=270,runner.log.0=210,runner.log.1=210,runner.log.2=210",
-          // Let go: the logs put aside move on, the spare name among them.
-          "runner.log=300,runner.log.1=210,runner.log.2=210",
-          // And the next line puts the log aside as ever.
-          "runner.log=30,runner.log.1=300,runner.log.2=210",
-        ]);
-        expect(ran.numbers).toEqual(Array.from({ length: 18 }, (_, index) => 15 + index));
-      } finally {
-        rmSync(folder, { recursive: true, force: true });
-      }
-    },
-    60_000,
-  );
-
-  it.runIf(process.platform === "win32")(
-    "puts a full log aside and lets the oldest go, in the system's own shell: the last lines are kept, in order",
-    () => {
-      const folder = mkdtempSync(join(tmpdir(), "console-runner-log-"));
-      try {
-        const log = join(folder, "runner.log");
-        // Sixty lines of thirty bytes each, into a log that is full at two hundred, two put aside.
-        const script = [
-          `$log = '${log}'`,
-          logKeeper(200, 2),
-          "1..60 | ForEach-Object { Keep ('line ' + $_.ToString('00') + ' ' + ('x' * 20)) }",
-        ].join("; ");
-        const ran = spawnSync(
-          "powershell.exe",
-          ["-NoProfile", "-NonInteractive", "-Command", script],
-          { encoding: "utf8" },
-        );
-        expect(ran.status, ran.stderr).toBe(0);
-        expect(readdirSync(folder).sort()).toEqual(["runner.log", "runner.log.1", "runner.log.2"]);
-        const linesOf = (name: string) =>
-          readFileSync(join(folder, name), "utf8")
-            .split(/\r?\n/)
-            .filter((line) => line.length > 0);
-        // Never more than the bound and the line that filled it.
-        for (const name of ["runner.log", "runner.log.1", "runner.log.2"]) {
-          expect(statSync(join(folder, name)).size, name).toBeLessThanOrEqual(200 + 30);
-        }
-        // The oldest first: what was put aside before, then after, then the log; no line twice,
-        // none missing between the first kept and the last written.
-        const kept = [
-          ...linesOf("runner.log.2"),
-          ...linesOf("runner.log.1"),
-          ...linesOf("runner.log"),
-        ];
-        const numbers = kept.map((line) => Number(line.slice(5, 7)));
-        expect(numbers.at(-1)).toBe(60);
-        expect(numbers[0]).toBeGreaterThan(1);
-        expect(numbers).toEqual(
-          Array.from({ length: numbers.length }, (_, index) => (numbers[0] ?? 0) + index),
-        );
-        expect(kept.every((line) => /^line \d\d x{20}$/.test(line))).toBe(true);
-        // And the task's whole line, with that function in it, is a line the shell reads.
-        const whole = join(folder, "task.txt");
-        writeFileSync(whole, taskScript(INPUT, LOG), "utf8");
-        const parsed = spawnSync(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText('${whole}'), [ref]$null, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }`,
-          ],
-          { encoding: "utf8" },
-        );
-        expect(parsed.status, `${parsed.stdout}${parsed.stderr}`).toBe(0);
-      } finally {
-        rmSync(folder, { recursive: true, force: true });
-      }
-    },
-    60_000,
-  );
-
   it("writes what a path or a login holds as words of the shell and as text of the definition", () => {
     const curled = String.fromCodePoint(0x2019);
     const korean = String.fromCodePoint(0xcc45, 0xc0c1);
@@ -457,3 +290,128 @@ describe("the task-scheduler service", () => {
     expect("problem" in spaced ? "" : spaced.files[0]?.text).toContain("<UserId>Mira Kim</UserId>");
   });
 });
+
+// What keeps the log, as the system's own shell runs it.
+describe
+  .runIf(process.platform === "win32")
+  .concurrent("the task-scheduler service, in the system's own shell", { timeout: 60_000 }, () => {
+    const run = programs(3);
+    const shell = (script: string) =>
+      run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
+
+    /**
+     * Runs lines through the keeper against a log of the test's own that is full at two hundred
+     * bytes, two put aside; each line is thirty bytes. Answers what the shell printed, the names
+     * the folder holds afterwards and the numbers of the lines in them, the oldest line first.
+     */
+    const kept = async (...steps: readonly string[]) => {
+      const folder = mkdtempSync(join(tmpdir(), "console-runner-log-"));
+      try {
+        const ran = await shell(
+          [
+            `$log = '${join(folder, "runner.log")}'`,
+            logKeeper(200, 2),
+            "function Line($n) { Keep ('line ' + $n.ToString('00') + ' ' + ('x' * 20)) }",
+            // What the folder holds, as names and sizes on one line.
+            `function Held { [Console]::Out.WriteLine(((Get-ChildItem -LiteralPath '${folder}' | Sort-Object Name | ForEach-Object { $_.Name + '=' + $_.Length }) -join ',')) }`,
+            ...steps,
+          ].join("; "),
+        );
+        const linesOf = (name: string): number[] =>
+          readFileSync(join(folder, name), "utf8")
+            .split(/\r?\n/)
+            .filter((line) => line.length > 0)
+            .map((line) =>
+              /^line (\d\d) x{20}$/.test(line) ? Number(line.slice(5, 7)) : Number.NaN,
+            );
+        const names = readdirSync(folder).sort();
+        return {
+          status: ran.status,
+          printed: ran.stdout.split(/\r?\n/).filter((line) => line.length > 0),
+          stderr: ran.stderr,
+          names,
+          // The logs put aside from the highest number down, then the log.
+          numbers: [...names].reverse().flatMap((name) => linesOf(name)),
+        };
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    };
+    const from = (first: number, last: number): number[] =>
+      Array.from({ length: last - first + 1 }, (_, index) => first + index);
+
+    it("loses no log put aside while the log is held by whatever reads it, and puts it aside once it is let go", async () => {
+      const ran = await kept(
+        // Twenty lines: two logs put aside, of seven lines each, and six in the log.
+        "1..20 | ForEach-Object { Line $_ }",
+        "Held",
+        // Something reads the log, and lets nobody move it; the runner goes on writing.
+        "$reader = [IO.File]::Open($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)",
+        "21..40 | ForEach-Object { Line $_ }",
+        "Held",
+        // It lets go: the next line puts the log aside.
+        "$reader.Dispose()",
+        "Line 41",
+        "Held",
+      );
+      expect(ran.status, ran.stderr).toBe(0);
+      expect(ran.printed).toEqual([
+        "runner.log=180,runner.log.1=210,runner.log.2=210",
+        // Held: every line was added to the log as it is, and both logs put aside are there.
+        "runner.log=780,runner.log.1=210,runner.log.2=210",
+        // Let go: put aside whole, the oldest gone, and no spare name left behind.
+        "runner.log=30,runner.log.1=780,runner.log.2=210",
+      ]);
+      expect(ran.names).toEqual(["runner.log", "runner.log.1", "runner.log.2"]);
+      // No line twice, none missing between the first kept and the last written.
+      expect(ran.numbers).toEqual(from(8, 41));
+    });
+
+    it("goes on from a log put aside to its spare name where the oldest could not be let go, and loses no line", async () => {
+      const ran = await kept(
+        "1..20 | ForEach-Object { Line $_ }",
+        // Something reads the oldest log put aside, and lets nobody remove it.
+        "$reader = [IO.File]::Open($log + '.2', [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)",
+        "21..30 | ForEach-Object { Line $_ }",
+        "Held",
+        "$reader.Dispose()",
+        "Line 31",
+        "Held",
+        "Line 32",
+        "Held",
+      );
+      expect(ran.status, ran.stderr).toBe(0);
+      expect(ran.printed).toEqual([
+        // The log was put aside to its spare name, and stays there while the oldest is held:
+        // the log after it is added to as it is.
+        "runner.log=270,runner.log.0=210,runner.log.1=210,runner.log.2=210",
+        // Let go: the logs put aside move on, the spare name among them.
+        "runner.log=300,runner.log.1=210,runner.log.2=210",
+        // And the next line puts the log aside as ever.
+        "runner.log=30,runner.log.1=300,runner.log.2=210",
+      ]);
+      expect(ran.numbers).toEqual(from(15, 32));
+    });
+
+    it("puts a full log aside and lets the oldest go, in the system's own shell: the last lines are kept, in order", async () => {
+      // Sixty lines, seven to a log: the log is put aside eight times, six of them let go.
+      const ran = await kept("1..60 | ForEach-Object { Line $_ }", "Held");
+      expect(ran.status, ran.stderr).toBe(0);
+      expect(ran.printed).toEqual(["runner.log=120,runner.log.1=210,runner.log.2=210"]);
+      expect(ran.numbers).toEqual(from(43, 60));
+    });
+
+    it("reads the task's whole line, with that function in it", async () => {
+      const folder = mkdtempSync(join(tmpdir(), "console-runner-task-"));
+      try {
+        const whole = join(folder, "task.txt");
+        writeFileSync(whole, taskScript(INPUT, LOG), "utf8");
+        const parsed = await shell(
+          `$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText('${whole}'), [ref]$null, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }`,
+        );
+        expect(parsed.status, `${parsed.stdout}${parsed.stderr}`).toBe(0);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
+  });
