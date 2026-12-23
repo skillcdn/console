@@ -56,6 +56,7 @@ Changing these edges needs an ADR.
 - Integration tests run against real PostgreSQL (`deploy/compose.dev.yaml`, or wherever `TEST_DATABASE_URL` points) and, for the blob store, against a real store with the S3 API (the same compose file, or wherever `TEST_S3_URL` points).
   Never mock the database and never swap in another engine.
   Without a server these tests fail; they do not skip.
+- The set-up of a test file of the app is in `apps/console/src/testing/` and written in no file again (`boardOf`, `apiOf`, `pluginsOn`, `browserOn`: [the app's README](../../apps/console/README.md)), and a test waits for what it waits for, never for a time: a delay the code keeps is an option the test makes short.
 - Browser tests (`*.browser.test.ts`) drive a real Chromium with Playwright against the app listening on this machine, for what only a browser enforces, the policy and the sandbox of a plugin's frame, and for what a page does once the console answered, which a drawing of its markup cannot show: a read that failed said in its place, a form that keeps what was typed where the console refused it.
   They are `pnpm test:browser`, apart from `pnpm check` and from `vitest run`, and CI runs them as a job of its own; what they see enforced, an integration test proves of the headers first.
 - Before pushing a change to the shell, to a plugin's frame or to what the frame is told (`init`), run `pnpm test:browser`: `pnpm check` runs no browser test, and such a change has turned `main` red with it green ([gotchas](gotchas.md)).

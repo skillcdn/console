@@ -202,9 +202,12 @@ src/
                  served from this machine, a directory read as a commit and kept as an index in
                  memory through @skillcdn/indexer and @skillcdn/reader (directory-packs.ts, ADR-0031)
   testing/       test support: the providers' side of signing in for a handful of made-up people,
-                 the harness that wires the app for the integration tests, the console listening
+                 the harness that wires the app for the integration tests, a test file's board
+                 and the requests it makes of it (api.ts), the same with plugins on it
+                 (plugin-console.ts), the console listening
                  for a real browser with the UI, the example plugin and those people
-                 (browser-console.ts), `pnpm dev:plugins` on it (preview-console.ts, with
+                 (browser-console.ts) and a test file's pages on it (browser.ts),
+                 `pnpm dev:plugins` on it (preview-console.ts, with
                  what it is told on the command line and the one name it answers by in
                  preview-plugins.ts), and `pnpm dev`, the same with the pages served from their
                  sources by Vite in front of it (live-pages.ts); not compiled
@@ -226,8 +229,16 @@ The rules for changing this workspace are in [`AGENTS.md`](AGENTS.md).
 
 ## Tests
 
+A test file with a board names it once, at its top, and writes no set-up of its own:
+`boardOf` in `src/testing/api.ts` makes it on a database of the file's own and ends it after the last test, `pluginsOn` in `src/testing/plugin-console.ts` makes it with plugins in the compiled host, and `browserOn` in `src/testing/browser.ts` listens for a real Chromium.
+`apiOf` answers what is asked of such a board: a request as a session, which carries the pages' origin on a write as a browser does, as a token, or as nobody; an answer read by its schema; and the accounts, runs and tokens a test begins with.
+Whom a request is made as is part of what a test of a permission says, so it is written out at each call.
+
 - Unit tests next to the code: the config module, the client address, the listener and its shutdown, the skills of the board, the deployment's side of the packs, and the packs served from this machine, read from an invented pack in a directory of the run's own.
 - `src/http/app.int.test.ts` runs the app of the `api` role against real PostgreSQL: the probes in every state, the id and the address every request gets, the access log and what it leaves out.
+- `src/every-route.int.test.ts` asks what holds on every route that changes something of the routes as they are registered: a body larger than the route can hold is refused before it is read, and a request that carries a session comes from the console's own pages.
+  A new route is held to both without a line there, or is named there with why it is not.
+- `src/bounds.int.test.ts` covers how many of each thing there may be at a time, and `src/guards.int.test.ts` who may not where a thing is shown to more people than may change it.
 - `src/auth.int.test.ts` covers signing in through fixture providers, a git host and a Workspace:
   the round trip, the sealed cookie, where a browser may be sent back, what did not complete and why, a login nobody let in, an administrator the operator granted, sessions and their end (sign-out from the console's own pages only, time, deactivation, and the way back in by a listing), the past sign-ins a session leaves by how it ended (ADR-0256), and a deployment where nobody signs in.
 - `src/adapters/github-organization.test.ts` covers the organization read through a GitHub App against a fake host: the JWT the app's key signs, checked with the public half of a key pair the test makes; the installation's token asked for, held, and asked for again near its end;
@@ -260,7 +271,9 @@ The rules for changing this workspace are in [`AGENTS.md`](AGENTS.md).
   the onboarding, the console's first message to an account, ADR-0181), `src/agent-runner.int.test.ts`, `src/runner.int.test.ts` and `src/runner-bounds.int.test.ts` (the runner's routes, a runner and the console together, and what a runner writes within an hour, ADR-0085 and ADR-0132), `src/agent-transcript.int.test.ts` (the sessions and their transcript, ADR-0086),
   `src/transcript-age.int.test.ts` (who reads an event by its age, and the months the worker puts away, ADR-0230), `src/agent-secrets.int.test.ts` (the secret store, ADR-0087), `src/board-wakes.int.test.ts` and `src/briefings.int.test.ts` (whom the board wakes, and the briefings), and `src/workspace-services.int.test.ts` (the services a workspace's agents work with, ADR-0089).
 - The plugins: `src/plugins/*.int.test.ts` cover the host, the record store, the dispatcher, the scheduler and a plugin's schema of its own, as the console's own user and as one that is no superuser;
-  `src/http/plugins.int.test.ts` and the `src/http/plugin-*.int.test.ts` beside it cover the plugins' routes: installs with their consent, a command by its words, records, events, the board through a plugin, a secret kept per key, and the headers of the frame.
+  `src/http/plugins.int.test.ts` and the `src/http/plugin-*.int.test.ts` beside it cover the plugins' routes: installs with their consent, a command by its words, records, events, the board through a plugin, a secret kept per key, and the headers of the frame;
+  `src/http/plugin-roles.int.test.ts` what a role in a plugin opens and what it does not, on every way in, and `src/http/plugin-lifecycle.int.test.ts` a plugin that does not load, one that requires another, and what it runs as it is enabled and disabled.
+  `src/plugins/outbound.test.ts` and `src/adapters/pinned-https.test.ts` cover a plugin's requests to elsewhere: the hosts it named alone, the address looked up once and held to, and the whole of a request within its time.
 - `src/admin-grants.int.test.ts` covers who administers ([ADR-0244](../../docs/adr/workspace.md)): the words of the role `admin`; the first administrator granted before anyone signed in, and the grant used up at the sign-in;
   granting one signed in already, taking it back, and refusing to take the last person who administers away; a grant taken back that lets nobody in; a login the organization let in made an administrator by its grant; and `ADMINS` listed once, whatever the restarts.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
