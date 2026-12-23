@@ -338,6 +338,8 @@ function sessionOf(
   const calls = new Map<
     string,
     {
+      /** Which turn of the session it was opened in. */
+      turn: number;
       tool: string;
       title: string;
       input: unknown;
@@ -452,6 +454,7 @@ function sessionOf(
   let replaying = false;
   /** The turn under way: why it was stopped where it was, and whether the agent was refused leave in it. */
   let turn: { cut: "message" | "stopped" | undefined; refused: boolean } | undefined;
+  let turns = 0;
   /** The messages that wait for the session to open, or for the turn under way to end. */
   let waiting: DriverMessage[] = [];
   /** Whether the session is open: a process that ends before is one that did not start, whatever it answered. */
@@ -489,14 +492,16 @@ function sessionOf(
       return;
     }
     let call = calls.get(id);
-    // A call opened under an id whose call is done is another call: an agent that numbers its
-    // calls anew at every turn has each of them on the record.
-    if (first && call?.done === true) {
+    // A call opened under an id whose call is done, or was left open by a turn before, is
+    // another call: an agent that numbers its calls anew at every turn has each of them on the
+    // record.
+    if (first && call !== undefined && (call.done || call.turn !== turns)) {
       call = undefined;
     }
     const known = call !== undefined;
     if (call === undefined) {
       call = {
+        turn: turns,
         tool: textOf(update.name) ?? textOf(update.kind) ?? "tool",
         title: "",
         input: undefined,
@@ -823,6 +828,7 @@ function sessionOf(
   const prompt = (messages: readonly DriverMessage[]): void => {
     const mine: NonNullable<typeof turn> = { cut: undefined, refused: false };
     turn = mine;
+    turns += 1;
     // A turn's messages are the agent's once it is prompted with them: said once for each.
     emit(...messages.map((): DriverEvent => ({ type: "taken" })));
     const blocks: Json[] = [];

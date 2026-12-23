@@ -1798,6 +1798,50 @@ describe("the acp driver", () => {
     ]);
   });
 
+  it("has the calls of a turn on the record where the turn before left one open under the same id", async () => {
+    const called = (words: string) =>
+      update("tool_call", {
+        toolCallId: "1",
+        title: words,
+        kind: "execute",
+        status: "in_progress",
+      });
+    const done = update("tool_call_update", { toolCallId: "1", status: "completed" });
+    let turns = 0;
+    let turn: Json | undefined;
+    const agent = agentThat({
+      prompt: (asked, one) => {
+        turns += 1;
+        turn = asked;
+        if (turns === 1) {
+          one.says(called("pnpm check"));
+        } else {
+          one.says(called("git push"), done, { id: asked.id, result: { stopReason: "end_turn" } });
+        }
+      },
+      other: (sent, one) => {
+        if (sent.method === "session/cancel") {
+          one.says({ id: turn?.id, result: { stopReason: "cancelled" } });
+          return true;
+        }
+        return false;
+      },
+    });
+    const session = driverFor(agent).start(OPTIONS);
+    await session.send(message("Check it."));
+    await until(session, [], (event) => event.type === "event" && event.kind === "tool_call");
+    await session.interrupt();
+    await until(session, [], isType("turn_completed"));
+    await session.send(message("Push it."));
+    const seen = await until(session, [], isType("turn_completed"));
+    expect(seen.map((event) => (event.type === "event" ? [event.kind, event.text] : []))).toEqual([
+      ["tool_call", "git push"],
+      ["tool_result", ""],
+      [],
+    ]);
+    await session.stop();
+  });
+
   it("asks the product what it is and offers without a session to run, and leaves it", async () => {
     const agent = agentThat();
     const driver = driverFor(agent);
