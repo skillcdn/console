@@ -76,8 +76,9 @@ Not seen: a look on Linux, a meter in its warning or its danger tone from a runn
 
 **A turn that was cut** ([ADR-0321](/docs/adr/agent-sessions.md)) was seen gone on with on Windows (2026-12-23), by Claude Code 2.1.333 after its runner was ended with it in the middle of a turn, and after a command of its own ended the runner:
 it looked at what was done, went on from there and ran that command no second time.
-With a stand-in for the product: a stop sent meanwhile, a runner told to end, and four cuts in a row.
-Not seen: a machine that restarted in a turn, sub-agents at work at the cut, any of it on a Mac or Linux, and any of it with Codex or an agent over the protocol.
+Seen on a Mac that day, by Claude Code 2.1.356 under a runner started by hand: its process killed in a turn, a command of it that went on without it, a stop sent meanwhile, and four cuts in a row.
+With a stand-in for the product: a runner told to end, and on Linux what becomes of a command, which goes on where the product is killed, and ends with a runner that systemd keeps and not with one started by hand.
+Not seen: a machine that restarted in a turn, sub-agents at work at the cut, any of it with an agent on Linux or under a Mac's service, and any of it with Codex or an agent over the protocol.
 
 ## An update
 

@@ -40,7 +40,9 @@ A page of [the runner's specification](../runner.md).
     What reached you meanwhile follows, in the order it came.
     ```
 
-  - Where the machine went on, the words say that a command left running on its own, a server say, may run still, so that it is not started twice.
+  - Only of a machine that started again do the words say that every command is gone.
+    Where it went on, a command outlives its product, and its runner as well, under the system's first process; of the services only systemd ends whatever its unit started, once the runner ends:
+    the words say that it may still run or may have ended, and to look for it before it is run again, and the runner ends none of it.
   - The last call is named because an agent may end its own runner or its own machine by it, with the line that loads the runner again say, and would do so once more; it stands behind `>`, as something to read, and where none is known the line speaks of the last command run.
   - What the turn was handed and the product took is named by its number, forty at the most, where the conversation goes on and the driver vouches for it (`can.holdsTaken`), and is said whole again otherwise; what the product never took is said whole, and so is what it had put in fewer words before the cut (`summed` in the state file), which its conversation holds a summary of.
     A conversation that does not go on is said to hold nothing of the one before.

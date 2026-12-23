@@ -97,14 +97,17 @@ function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment): st
 }
 
 /**
- * What is gone with it: everything where the machine started again, and where the runner or the
- * product ended alone all but a command that was left running apart, a server say, which would
- * be started a second time by an agent that is told it is gone.
+ * What is gone with it: everything where the machine started again. Where the runner or the
+ * product ended alone its sub-agents are, which are at work inside it, and of a command nothing
+ * is known: a shell whose product is gone goes on under the system's first process, and a
+ * service that ends its runner ends what the runner started on one system and not on another.
+ * An agent told that a build is gone would run it a second time beside the first. The runner
+ * ends none of them either: what was left may be a server that is meant to stay.
  */
 const goneOf = (cut: Pick<Cut, "by" | "booted">): string =>
   cut.by === "machine" || cut.booted !== undefined
     ? "Every command and every sub-agent you had running is gone."
-    : "Every sub-agent you had running is gone, and so is every command but one you left running on its own.";
+    : "Every sub-agent you had running is gone. A command you had running may still run, or may have ended: look for it before you run it again.";
 
 /** When it was cut: to the moment where the runner saw it, and about when where it was gone by then. */
 const whenOf = (cut: Pick<Cut, "by" | "at">, moment: Moment): string =>

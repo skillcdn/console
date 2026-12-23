@@ -184,9 +184,9 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     await until("the message", () => next.sent.length === 1);
     const text = next.sent[0]?.text ?? "";
     expect(text).toMatch(/Your turn was cut at .*: the runner was ended from outside\./);
-    // What it left running apart from its product may run still.
+    // The machine went on, and nothing says what became of a command the agent had running.
     expect(text).toContain(
-      "Every sub-agent you had running is gone, and so is every command but one you left running on its own. The runner brings you back.",
+      "Every sub-agent you had running is gone. A command you had running may still run, or may have ended: look for it before you run it again. The runner brings you back.",
     );
     // As something to read, on one line, with no secret of the account's and nothing that reads as a header.
     expect(text).toContain(
@@ -213,6 +213,8 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       expect(next.options.resume).toBe("c-1");
       const text = next.sent[0]?.text ?? "";
       expect(text).toContain(`: the product's process ${why}`);
+      // Its shell and what runs in it are the system's now, and go on (seen on a Mac).
+      expect(text).toContain("A command you had running may still run, or may have ended");
       // The first stands in the conversation; the second the product never took.
       expect(text).toContain("is not said again: #1 (");
       expect(text).toContain("#2 · tell · Jane · 14:02]\nAnd test it.");
@@ -278,7 +280,7 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     // Started before it was cut, the machine has nothing to do with it.
     const lived = await text("stopped", SINCE);
     expect(lived).toContain(": the runner was ended from outside. You");
-    expect(lived).toContain("every command but one you left running on its own");
+    expect(lived).toContain("A command you had running may still run, or may have ended");
     expect(await text(undefined, day)).toContain(
       `was cut about 2026-11-10T05:02:30.000Z: the machine started again at ${new Date(day).toISOString()}. You`,
     );
