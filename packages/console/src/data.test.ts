@@ -3,11 +3,17 @@ import {
   type ConsoleClient,
   createClient,
   type FetchLike,
-  type RestCategory,
+  type RestEvent,
   type RestMe,
   type RestMyDecisions,
 } from "./api.js";
-import { changesWorkspaceLists, keepWorkspace, type WorkspaceKept, withCategory } from "./data.js";
+import {
+  changesWorkspaceLists,
+  keepWorkspace,
+  lastEventOf,
+  type WorkspaceKept,
+  withCategory,
+} from "./data.js";
 import {
   createKeeper,
   KEPT_AGAIN_MS,
@@ -17,15 +23,19 @@ import {
   KEPT_SETTLE_MS,
   type Keeper,
 } from "./kept.js";
+import {
+  aDecision,
+  anEvent,
+  aProject,
+  aProjectRef,
+  ENGINEERING,
+  idOf,
+  person,
+  WHEN,
+} from "./testing/fixtures.js";
 import { createStage, settled } from "./testing/stage.js";
 
-const category = (key: string, name: string): RestCategory => ({
-  key,
-  name,
-  color: "blue",
-  createdAt: "2026-10-09T10:00:00.000Z",
-  updatedAt: "2026-10-09T10:00:00.000Z",
-});
+const category = (key: string, name: string) => ({ ...ENGINEERING, key, name });
 
 describe("the categories once one was made or changed, where they could not be read again", () => {
   it("hold the one the console answered, in its place by name, as the console orders them", () => {
@@ -53,67 +63,10 @@ describe("the categories once one was made or changed, where they could not be r
   });
 });
 
-const AT = "2026-10-09T10:00:00.000Z";
-const ANA = {
-  id: "0199c4d8-0000-7000-8000-000000000001",
-  login: "ana",
-  name: null,
-  avatar: null,
-  role: "admin",
-  status: "active",
-  source: "listed",
-  deactivatedAt: null,
-  managerId: null,
-  language: null,
-  kind: "person",
-  handle: null,
-  title: null,
-  avatarParts: null,
-};
-const BEN = { ...ANA, id: "0199c4d8-0000-7000-8000-000000000002", login: "ben", role: "member" };
-const WEB = {
-  id: "0199c4d8-0000-7000-8000-000000000050",
-  key: "web",
-  name: "The web app",
-  description: "",
-  visibility: "private",
-  skillsAddress: null,
-  color: null,
-  symbol: null,
-  icon: null,
-  packToken: null,
-  glyph: null,
-  archivedAt: null,
-  role: "owner",
-  openDecisions: 0,
-  openRuns: 0,
-  createdAt: AT,
-  updatedAt: AT,
-};
-const DECISION = {
-  id: "0199c4d8-0000-7000-8000-000000000020",
-  question: "Which week do the notes go out?",
-  body: "",
-  options: [
-    { id: "1", label: "This week" },
-    { id: "2", label: "Next week" },
-  ],
-  taskId: null,
-  taskNumber: null,
-  raisedBy: ANA,
-  decider: ANA,
-  run: null,
-  answer: null,
-  outcome: null,
-  deciders: [ANA],
-  plugin: null,
-  outcomeBy: null,
-  outcomeAgent: null,
-  outcomeAt: null,
-  files: [],
-  createdAt: AT,
-  updatedAt: AT,
-};
+const ANA = person({ login: "ana", role: "admin" });
+const BEN = person({ id: idOf(2), login: "ben" });
+const WEB = aProject();
+const DECISION = aDecision({ raisedBy: ANA, decider: ANA, deciders: [ANA] });
 
 /**
  * A console of the test's own, as the client meets it: it answers what is so at the moment it
@@ -174,7 +127,7 @@ function fakeConsole() {
           items: so.agents.map((handle, index) => ({
             person: {
               ...BEN,
-              id: `0199c4d8-0000-7000-8000-0000000001${String(index).padStart(2, "0")}`,
+              id: idOf(100 + index),
               login: handle,
             },
             manager: null,
@@ -190,14 +143,7 @@ function fakeConsole() {
       case "GET /api/v1/decisions":
         return {
           items: waiting.map((id) => ({
-            project: {
-              key: "web",
-              name: WEB.name,
-              color: null,
-              symbol: null,
-              glyph: null,
-              icon: null,
-            },
+            project: aProjectRef(),
             decision: { ...DECISION, id },
           })),
           more: false,
@@ -219,12 +165,12 @@ function fakeConsole() {
               status: "pending",
               code: "ABCD-EFGH",
               url: "https://skillcdn.example/connect",
-              expiresAt: AT,
+              expiresAt: WHEN,
               intervalSeconds: 2,
             };
       case "POST /api/v1/notifications/read":
         so.unread = 0;
-        return { read: 1, unread: 0, at: AT };
+        return { read: 1, unread: 0, at: WHEN };
       case "PATCH /api/v1/projects/web/tasks/7":
         return undefined;
       default:
@@ -387,6 +333,24 @@ function windowOn(client: ConsoleClient) {
     ...moves,
   };
 }
+
+describe("what a page that reads by itself reads again on", () => {
+  const comment = anEvent({ id: 4, kind: "task.commented" });
+  const paper = anEvent({ id: 6, kind: "document.written" });
+  const papers = (event: RestEvent) => event.kind.startsWith("document.");
+
+  it("is another once something of interest happened, and the same for anything else", () => {
+    const before = lastEventOf({ events: [paper] }, papers);
+    expect(lastEventOf({ events: [paper, { ...comment, id: 7 }] }, papers)).toBe(before);
+    expect(lastEventOf({ events: [paper, { ...paper, id: 8 }] }, papers)).not.toBe(before);
+  });
+
+  it("is another where the feed was begun anew: what lies between is not known", () => {
+    expect(lastEventOf({ events: [comment], eventsBegun: 1 }, papers)).not.toBe(
+      lastEventOf({ events: [comment], eventsBegun: 0 }, papers),
+    );
+  });
+});
 
 describe("what waits for the person, beside My decisions and on its page (board #1117)", () => {
   it("follows a decision handed on in this window, whichever page sent it, with no action naming a read", async () => {
@@ -597,32 +561,30 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     await page.pass(KEPT_SETTLE_MS);
     expect(console_.count("GET /api/v1/people")).toBe(2);
     expect(console_.count("GET /api/v1/projects")).toBe(2);
+  });
 
-    expect(changesWorkspaceLists({ path: "/api/v1/projects/web/tasks/7" })).toBe(false);
-    expect(changesWorkspaceLists({ path: "/api/v1/projects/web/decisions/d1/deciders" })).toBe(
-      false,
-    );
-    expect(changesWorkspaceLists({ path: "/api/v1/me" })).toBe(false);
-    expect(changesWorkspaceLists({ path: "/api/v1/notifications/read" })).toBe(false);
-    expect(changesWorkspaceLists({ path: "/api/v1/agents/io/signals" })).toBe(false);
-    // A plugin's command, which its page may send as often as a person presses: it writes to
-    // a board and to the plugin's own records.
-    expect(changesWorkspaceLists({ path: "/api/v1/plugins/leave/commands/ask" })).toBe(false);
+  it.each([
     // The project itself, its members, a person, a team, a plugin turned on, and a path nobody
     // named here: each may have.
-    for (const path of [
-      "/api/v1/projects",
-      "/api/v1/projects/web",
-      "/api/v1/projects/web/members",
-      "/api/v1/projects/tasks",
-      "/api/v1/people/p1",
-      "/api/v1/teams/design/members",
-      "/api/v1/agents/io",
-      "/api/v1/plugins/leave/enable",
-      "/api/v1/something-new",
-    ]) {
-      expect(changesWorkspaceLists({ path }), path).toBe(true);
-    }
+    [true, "/api/v1/projects"],
+    [true, "/api/v1/projects/web"],
+    [true, "/api/v1/projects/web/members"],
+    [true, "/api/v1/projects/tasks"],
+    [true, "/api/v1/people/p1"],
+    [true, "/api/v1/teams/design/members"],
+    [true, "/api/v1/agents/io"],
+    [true, "/api/v1/plugins/leave/enable"],
+    [true, "/api/v1/something-new"],
+    [false, "/api/v1/projects/web/tasks/7"],
+    [false, "/api/v1/projects/web/decisions/d1/deciders"],
+    [false, "/api/v1/me"],
+    [false, "/api/v1/notifications/read"],
+    [false, "/api/v1/agents/io/signals"],
+    // A plugin's command, which its page may send as often as a person presses: it writes to
+    // a board and to the plugin's own records.
+    [false, "/api/v1/plugins/leave/commands/ask"],
+  ])("may have changed (%s) by a write to %s", (may, path) => {
+    expect(changesWorkspaceLists({ path })).toBe(may);
   });
 
   it("begin anew where another person answers than the one before, with nothing of theirs kept", async () => {

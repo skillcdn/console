@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ApiError,
   type ConsoleClient,
+  LIST_LIMIT,
   type ProjectClient,
   type RestDecision,
   type RestEvent,
@@ -10,7 +11,8 @@ import {
   type RestTask,
 } from "./api.js";
 import { createKeeper, KEPT_AGAIN_MS, KEPT_PACE_MS, KEPT_SETTLE_MS } from "./kept.js";
-import { createRecords, FEED_KEEP, keepProject } from "./project-data.js";
+import { createRecords, FEED_KEEP, keepProject, PAGES_AT_MOST } from "./project-data.js";
+import { aDecision, aGoal, anEvent, aProject, aTask, idOf } from "./testing/fixtures.js";
 import { createStage, settled } from "./testing/stage.js";
 
 /** The moment so many seconds into the test's day. */
@@ -74,8 +76,12 @@ describe("the records of a project a page holds", () => {
   });
 });
 
-const ANA = { id: "ana", login: "ana", name: null, avatar: null };
-const id = (n: number): string => `0199c4d8-0000-7000-8000-${String(n).padStart(12, "0")}`;
+/** What a page of a list is asked for with. */
+interface Page {
+  readonly limit?: number;
+  readonly offset?: number;
+  readonly through?: boolean;
+}
 
 /**
  * A project of the test's own behind a client: it answers what is so at the moment it is asked,
@@ -91,45 +97,29 @@ function fakeProject() {
     /** How many a page holds, of the feed or of the tasks. */
     page: 100,
     visible: true,
+    /** Whether the console answers at all. */
+    answers: true,
+    /** Whether the rules can be read: they come from the pack, wherever that is kept. */
+    rules: true,
     name: "The web app",
   };
   let second = 0;
   const asked: string[] = [];
-  const held = new Map<string, Promise<void>>();
+  const held = new Map<string, { readonly until: Promise<void>; readonly unread: boolean }>();
   const last = (): number => so.events.at(-1)?.id ?? 0;
   const happen = (kind: RestEvent["kind"], about: Partial<RestEvent> = {}): void => {
-    so.events.push({
-      id: last() + 1,
-      kind,
-      actor: null,
-      agent: null,
-      projectId: id(1),
-      taskId: null,
-      decisionId: null,
-      runId: null,
-      documentId: null,
-      goalId: null,
-      plugin: null,
-      data: {},
-      createdAt: at(second),
-      ...about,
-    } as RestEvent);
+    so.events.push(
+      anEvent({ id: last() + 1, kind, projectId: idOf(1), createdAt: at(second), ...about }),
+    );
   };
   const write = (number: number, patch: Partial<RestTask>, kind: RestEvent["kind"]): RestTask => {
     second += 1;
-    const before = so.tasks.get(number);
     const task = {
-      id: id(1000 + number),
-      number,
-      title: `Task ${number}`,
-      state: "ready",
-      goalId: null,
-      archivedAt: null,
-      openRuns: 0,
-      ...before,
+      ...(so.tasks.get(number) ??
+        aTask({ id: idOf(1000 + number), number, title: `Task ${number}` })),
       ...patch,
       updatedAt: at(second),
-    } as RestTask;
+    };
     so.tasks.set(number, task);
     happen(kind, { taskId: task.id });
     return task;
@@ -139,29 +129,45 @@ function fakeProject() {
     if (!so.visible) {
       throw new ApiError(404, "not_found", "There is no such project.");
     }
-    // Answered as things stand now, then on its way for as long as the test holds it.
-    const answered = read();
+    if (!so.answers) {
+      throw new ApiError(503, "unavailable", "The console is restarting.");
+    }
     const slow = held.get(name);
     held.delete(name);
-    await slow;
+    if (slow?.unread === true) {
+      await slow.until;
+      return read();
+    }
+    // Answered as things stand now, then on its way for as long as the test holds it.
+    const answered = read();
+    await slow?.until;
     return answered;
   };
-  const listed = <T>(items: readonly T[]) => ({
-    items: [...items],
-    more: false,
-    total: items.length,
-    through: last(),
+  /** A page of a list as the console answers one: with the number it is current to where that is asked for. */
+  const listed = <T>(all: readonly T[], { limit = 500, offset = 0, through = false }: Page) => ({
+    items: all.slice(offset, offset + limit),
+    more: all.length > offset + limit,
+    total: all.length,
+    ...(through ? { through: last() } : {}),
   });
+  const from = (name: string, { offset = 0 }: Page) =>
+    offset === 0 ? name : `${name} from ${offset}`;
   const project = {
-    get: () => answer("about", () => ({ id: id(1), key: "web", name: so.name, updatedAt: at(0) })),
+    get: () => answer("about", () => aProject({ name: so.name, updatedAt: at(0) })),
     members: () => answer("members", () => ({ items: [] })),
-    rules: () => answer("rules", () => ({ plugins: [] })),
-    tasks: ({ before }: { before?: number }) =>
+    rules: () =>
+      answer("rules", () => {
+        if (so.rules) {
+          return { plugins: [{ key: "leave", role: "employee" }] };
+        }
+        throw new ApiError(502, "pack.unreachable", "The rules cannot be read.");
+      }),
+    tasks: ({ before, ...page }: Page & { before?: number }) =>
       answer(before === undefined ? "tasks" : `tasks before ${before}`, () => {
         const current = [...so.tasks.values()]
           .filter((task) => task.archivedAt === null && task.number < (before ?? 1e9))
           .sort((a, b) => b.number - a.number);
-        return { ...listed(current.slice(0, so.page)), more: current.length > so.page };
+        return listed(current, { ...page, limit: so.page });
       }),
     events: (after: number, filter: { latest?: boolean; tasks?: boolean }) =>
       answer(filter.latest === true ? "feed" : `after ${after}`, () => {
@@ -175,9 +181,14 @@ function fakeProject() {
         const tasks = [...so.tasks.values()].filter((task) => ids.has(task.id));
         return { items, more, ...(more ? {} : { tasks }) };
       }),
-    decisions: () =>
-      answer("decisions", () => listed(so.decisions.filter((one) => one.answer === null))),
-    goals: () => answer("goals", () => listed(so.goals)),
+    decisions: (page: Page) =>
+      answer(from("decisions", page), () =>
+        listed(
+          so.decisions.filter((one) => one.answer === null),
+          page,
+        ),
+      ),
+    goals: (page: Page) => answer(from("goals", page), () => listed(so.goals, page)),
   };
   return {
     so,
@@ -188,21 +199,19 @@ function fakeProject() {
     happen,
     write,
     raise(question: string): RestDecision {
-      const decision = {
-        id: id(2000 + so.decisions.length),
+      const decision = aDecision({
+        id: idOf(2000 + so.decisions.length),
         question,
-        answer: null,
-        raisedBy: ANA,
         updatedAt: at(second),
-      } as unknown as RestDecision;
+      });
       so.decisions.push(decision);
       happen("decision.raised", { decisionId: decision.id });
       return decision;
     },
-    /** The next answer of it is held on its way back until what is answered is called. */
-    hold(name: string): () => void {
+    /** The next answer of it is held on its way back until what is answered is called; `unread`, on its way there. */
+    hold(name: string, unread = false): () => void {
       let release: () => void = () => undefined;
-      held.set(name, new Promise<void>((resolve) => (release = resolve)));
+      held.set(name, { until: new Promise<void>((resolve) => (release = resolve)), unread });
       return () => release();
     },
     /** What was asked since this was last called. */
@@ -216,6 +225,7 @@ async function opened(fake = fakeProject()) {
   const keeper = createKeeper({ view: stage.view, later: stage.later, now: stage.now });
   const shown = {
     project: undefined as RestProject | undefined,
+    plugins: 0,
     tasks: [] as string[],
     decisions: [] as string[],
     goals: 0,
@@ -234,7 +244,9 @@ async function opened(fake = fakeProject()) {
         shown.project = project;
       },
       members: () => undefined,
-      plugins: () => undefined,
+      plugins: (items) => {
+        shown.plugins = items.length;
+      },
       tasks: (items) => {
         shown.tasks = items.map((task) => task.title);
       },
@@ -422,10 +434,23 @@ describe("a project the page is on", () => {
     expect(page.shown.decisions).toEqual(["Raised meanwhile"]);
   });
 
+  it("misses nothing that happened to a task between the read of the tasks and that of the feed", async () => {
+    const fake = withTasks(2);
+    const release = fake.hold("feed", true);
+    const page = await opened(fake);
+    page.write(1, { title: "Titled meanwhile" }, "task.updated");
+    release();
+    await settled();
+    // The feed holds what the tasks do not say yet: it is read after what both hold.
+    expect(page.shown.events).toEqual([1, 2, 3]);
+    await page.told();
+    expect(page.shown.tasks).toEqual(["Task 2", "Titled meanwhile"]);
+  });
+
   it("reads the goals where a task they count moved, and not for a comment", async () => {
     const page = await opened(withTasks(1));
     page.since();
-    page.happen("task.commented", { taskId: id(1001) });
+    page.happen("task.commented", { taskId: idOf(1001) });
     await page.told();
     expect(page.since()).toEqual(["after 1"]);
     page.write(1, { state: "done" }, "task.moved");
@@ -437,7 +462,7 @@ describe("a project the page is on", () => {
     const page = await opened(withTasks(1));
     for (let round = 0; round < 3; round += 1) {
       for (let count = 0; count < 90; count += 1) {
-        page.happen("task.commented", { taskId: id(1001) });
+        page.happen("task.commented", { taskId: idOf(1001) });
       }
       await page.told();
     }
@@ -463,10 +488,21 @@ describe("a project the page is on", () => {
     await page.told("projects");
     expect(page.shown).toMatchObject({ project: undefined, tasks: [] });
     expect(page.shown.gone).toBeGreaterThan(0);
+    // Nor is it held behind the page: a write answered late brings none of the rest back.
+    page.kept.wrote.task(aTask({ number: 9, title: "Answered late" }));
+    expect(page.shown.tasks).toEqual(["Answered late"]);
     page.so.visible = true;
     await page.told("projects");
     await page.stage.pass(KEPT_PACE_MS);
     expect(page.shown).toMatchObject({ loaded: 2, tasks: ["Task 2", "Task 1"] });
+    expect(page.shown.project?.name).toBe("The web app");
+  });
+
+  it("stays on the page as it was read where the console does not answer", async () => {
+    const page = await opened(withTasks(2));
+    page.so.answers = false;
+    await page.told("projects", "project:web");
+    expect(page.shown).toMatchObject({ gone: 0, tasks: ["Task 2", "Task 1"] });
     expect(page.shown.project?.name).toBe("The web app");
   });
 
@@ -499,5 +535,42 @@ describe("a project the page is on", () => {
       "tasks before 31",
     ]);
     expect(page.shown.tasks).toHaveLength(230);
+  });
+
+  it("is read past one page of its decisions and its goals too, each as current as its first page says", async () => {
+    const fake = withTasks(1);
+    for (let count = 0; count < LIST_LIMIT + 1; count += 1) {
+      fake.raise(`Question ${count}`);
+      fake.so.goals.push(aGoal({ id: idOf(4000 + count) }));
+    }
+    const page = await opened(fake);
+    await page.stage.pass(KEPT_PACE_MS * 2);
+    expect(page.since().filter((name) => /^(?:decisions|goals)/.test(name))).toEqual([
+      "decisions",
+      `decisions from ${LIST_LIMIT}`,
+      "goals",
+      `goals from ${LIST_LIMIT}`,
+    ]);
+    expect(page.shown.decisions).toHaveLength(LIST_LIMIT + 1);
+    expect(page.shown.goals).toBe(LIST_LIMIT + 1);
+  });
+
+  it("is shown as it stands after so many pages, however many more its console says there are", async () => {
+    const fake = withTasks(PAGES_AT_MOST + 5);
+    fake.so.page = 1;
+    const page = await opened(fake);
+    expect(page.since().filter((name) => name.startsWith("tasks"))).toHaveLength(PAGES_AT_MOST);
+    expect(page.shown).toMatchObject({ loaded: 1 });
+    expect(page.shown.tasks).toHaveLength(PAGES_AT_MOST);
+  });
+
+  it("stands without its plugins where its rules cannot be read, and has them once they can", async () => {
+    const fake = withTasks(1);
+    fake.so.rules = false;
+    const page = await opened(fake);
+    expect(page.shown).toMatchObject({ loaded: 1, plugins: 0, project: { name: "The web app" } });
+    page.so.rules = true;
+    await page.told("plugins");
+    expect(page.shown.plugins).toBe(1);
   });
 });

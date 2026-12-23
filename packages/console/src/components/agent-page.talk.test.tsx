@@ -876,6 +876,16 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(wordOf({ stop: "Stop" }, "toString")).toBe("toString");
   });
 
+  it("says once on a session's record what cut the agent at work, in the note's own words (ADR-0321)", () => {
+    const text = "The agent was cut at work, at 09:14: the product's process ended with code 137.";
+    const note = drawTranscript({
+      events: [event(1, { kind: "status", text, data: { cut: "product" } })],
+      live: true,
+    });
+    expect(note).toContain("ended with code 137.</span>");
+    expect(note).not.toContain("sc-talk-fact");
+  });
+
   it("says where a turn ended and how long it took, who stopped one with no words, and what was never read", () => {
     const seen = drawTranscript({
       events: [
