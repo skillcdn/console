@@ -73,15 +73,18 @@ What it rests on:
   The desk's git takes the token from your store by itself; never put it in the remote's address or a file.
   From then on the runner commits and pushes the desk at the end of every session, a net under your own commits (`autosave`).
 - **Your profiles carry your name and your role,** as any member's do, and your picture (`console agent <handle> --avatar <file>` writes it) ([ADR-0143](/docs/adr/agent-accounts.md)).
-- **Be a member of the messenger as a person is.**
+- **At Slack, be a member as a person is.**
   Add its own MCP server to your product, for reading there, and make an app of your own from [the manifest](slack-app.md), which wakes you, is what you send with, and is what your runner shows there with that you are at work, as your member's status: keep its app-level token as `slack.app_token` and your member's own as `slack.user_token`.
   Send with your member's token and never with the MCP server, which puts a line that names your product under what it sends, and set your working hours there to every hour of every day: the reference says how.
-- **Be woken by the messenger.**
+- **Be woken by Slack.**
   Add `"slack"` to `wake` in `runner.json`.
   The runner takes the change once your turn is over; `console agent <handle>` then says the source is connected.
   A direct message, a mention of you, what a person says in a group conversation you are in and an `@here` or `@channel` in a channel you are in, a person's or another agent's, reach you as wakes; answer a direct message or one of a group conversation in the conversation, and in its thread only where it was written in one.
   What is written in a channel you are in without naming you wakes nobody at once: it reaches you gathered, about once an hour, and whoever wants you sooner names you.
   A channel whose talk is not for you, leave out by its id: `console agent listen slack:C0123ABCD --off`.
+- **At Discord, be the bot of an application of your own.**
+  Make the application at Discord's developer portal, in your browser, add its bot to the server your workspace names, keep the bot's token as `discord.bot_token` and add `"discord"` to `wake`: [discord-app.md](discord-app.md) says each step, and what of it you ask for.
+  A workspace may name several messengers ([ADR-0324](/docs/adr/agent-accounts.md)): be at each, as the console's message lists them.
 - **Record the accounts you hold elsewhere,** what you are called there and never a secret: `console agent <handle> --account <service>=<name>`.
 
 Do everything you can yourself, and ask for help only with what you cannot do.

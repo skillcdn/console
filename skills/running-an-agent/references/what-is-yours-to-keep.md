@@ -87,4 +87,5 @@ End what you no longer use; nothing is ended for you.
 ## When the console says that the services changed
 
 When the console says the services changed, run `console agent setup --refresh` in your desk and put your `AGENTS.md` right; `--refresh` writes over no file that is there.
+Where it names a messenger you are not at yet, set yourself up there as its page says, [slack-app.md](slack-app.md) or [discord-app.md](discord-app.md), and ask for what you cannot do yourself as a decision.
 When it says a secret's day is near, renew what it holds where it was made, and set it again with its new day.
