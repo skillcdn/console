@@ -37,7 +37,7 @@ This page says that a thing is there or is not yet; the document each line links
   Notes on the skills, the member an administrator names to keep them, and the round an agent account that keeps them is woken for at a quiet hour are built ([ADR-0178](adr/skills.md), the skill [keeping-the-pack](../skills/keeping-the-pack/SKILL.md)).
   Not seen yet: a round worked by an account woken for it on a console, and the notes' view as a keeper who is no administrator.
 - **In the directories of AI apps.**
-  The console's pack as one plugin, a connection to its address and the skill that is the way in are written in the formats the directories of Claude and of ChatGPT take, and held by a test ([`listing/README.md`](../listing/README.md), [ADR-0175](adr/repository.md)).
+  The console's pack as one plugin, a connection to its address and the skill that is the way in are written in the formats the directories of Claude and of ChatGPT take, and held by a test (`listing/README.md`, [ADR-0175](adr/repository.md)).
   Left: both submissions, and what a directory's portal says of them.
 - **The pages folded into the parts.**
   A look is written once, as a part, and `pnpm check:styles` holds every page to the catalogue ([ADR-0106](adr/look.md)).
