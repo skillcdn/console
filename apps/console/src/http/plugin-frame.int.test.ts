@@ -6,108 +6,49 @@ import process from "node:process";
 import { pluginPath, restPluginDetailSchema } from "@skillcdn/console/api";
 import { loadWebRoot } from "@skillcdn/console/web";
 import { eq } from "drizzle-orm";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createSecrets } from "../auth/secrets.js";
 import { drizzleOf } from "../db/client.js";
-import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { pluginInstalls } from "../db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
-import { discoverPlugins } from "../plugins/discovery.js";
-import { PluginHost } from "../plugins/host.js";
-import { allowedReadRoots } from "../plugins/paths.js";
-import { Plugins } from "../plugins/registry.js";
-import { createFixtureProvider, type FixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
-import {
-  CALL_PLUGIN_DIR,
-  HELLO_PLUGIN_DIR,
-  HOST_ENTRY,
-  hostEnvironment,
-  writePluginsDir,
-} from "../testing/plugins.js";
+import { apiOf } from "../testing/api.js";
+import { createFixtureProvider } from "../testing/fixture-provider.js";
+import { createHarness, SIGN_IN_URL } from "../testing/harness.js";
+import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
+import { CALL_PLUGIN_DIR, HELLO_PLUGIN_DIR } from "../testing/plugins.js";
 
 // A plugin's pages as the console serves them (ADR-0054, docs/specs/plugins.md, "The frame"):
 // the frame document under its own policy, for the console's own pages and a person's own console
 // alone; the bundle's files, immutable and readable across origins; the console's stylesheet for
 // frames. Needs PostgreSQL, the compiled host and the example plugin built.
 
-let testDatabase: TestDatabase;
-let root: string;
 /** A directory out of every package, which a link in the bundle leads to. */
 let outside: string;
-let plugins: Plugins;
-let h: Harness;
-let provider: FixtureProvider;
+const h = pluginsOn(
+  process.env,
+  { hello: HELLO_PLUGIN_DIR, call: CALL_PLUGIN_DIR },
+  {
+    prepare: async (root) => {
+      outside = await mkdtemp(join(tmpdir(), "console-plugin-frame-outside-"));
+      await writeFile(join(outside, "secret.txt"), "not the plugin's");
+      await symlink(
+        outside,
+        join(root, "node_modules", "console-plugin-hello", "dist", "web", "linked"),
+        "junction",
+      );
+    },
+  },
+);
+const { get, send, readAs } = apiOf(h);
+const { enable } = pluginApiOf(h);
 let admin: string;
 let version: string;
 const AT = pluginPath("hello");
 
-const json = (body: unknown, cookie: string): RequestInit => ({
-  method: "POST",
-  headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
-
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugin-frame-")), [
-    { name: "console-plugin-hello", dir: HELLO_PLUGIN_DIR },
-    { name: "console-plugin-call", dir: CALL_PLUGIN_DIR },
-  ]);
-  outside = await mkdtemp(join(tmpdir(), "console-plugin-frame-outside-"));
-  await writeFile(join(outside, "secret.txt"), "not the plugin's");
-  await symlink(
-    outside,
-    join(root, "node_modules", "console-plugin-hello", "dist", "web", "linked"),
-    "junction",
-  );
-  const logger = pino({ level: "warn" }, { write: () => {} });
-  const holder: { current: Plugins | undefined } = { current: undefined };
-  const host = new PluginHost({
-    entry: HOST_ENTRY,
-    allowRead: await allowedReadRoots(root),
-    env: hostEnvironment(process.env),
-    logger,
-    onContext: (call) =>
-      holder.current === undefined
-        ? Promise.reject(new Error("not started"))
-        : holder.current.contextHandler(call),
-  });
-  provider = createFixtureProvider("gh");
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"] });
   admin = await h.signIn("alice");
-  const workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
-  plugins = new Plugins({
-    database: testDatabase.database,
-    workspace: async () => workspace,
-    host,
-    discovery: await discoverPlugins(root),
-    memoryMb: 64,
-    secrets: createSecrets("a secret for tests, long enough to be one"),
-    clock: { now: () => new Date() },
-    logger,
-    timeouts: { command: 5_000, query: 5_000, lifecycle: 5_000 },
-  });
-  holder.current = plugins;
-  await host.start();
-  await plugins.start();
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], plugins });
-  const enabled = await h.request(
-    pluginPath("hello", "enable"),
-    json({ consent: ["people:read"], board: null, projects: "all" }, admin),
-  );
-  expect(enabled.status).toBe(200);
-  version = restPluginDetailSchema.parse(await enabled.json()).version;
+  version = (await enable(admin, "hello", { consent: ["people:read"] })).version;
 }, 120_000);
 
 afterAll(async () => {
-  await plugins?.stop();
-  await h?.close();
-  await testDatabase?.drop();
-  if (root !== undefined) {
-    await rm(root, { recursive: true, force: true });
-  }
   if (outside !== undefined) {
     await rm(outside, { recursive: true, force: true });
   }
@@ -115,9 +56,10 @@ afterAll(async () => {
 
 describe("the frame of a plugin's page", () => {
   it("is a document of the console's with its own policy, for the console's own pages and a loopback alone, with no session", async () => {
-    const framed = await h.request(`${AT}/frame?page=greetings`, {
-      headers: { referer: `${SIGN_IN_URL}/plugins/hello/greetings` },
-    });
+    const framed = await get(
+      { referer: `${SIGN_IN_URL}/plugins/hello/greetings` },
+      `${AT}/frame?page=greetings`,
+    );
     expect(framed.status).toBe(200);
     expect(framed.headers.get("content-type")).toContain("text/html");
     const web = `${SIGN_IN_URL}${AT}/web/`;
@@ -147,9 +89,7 @@ describe("the frame of a plugin's page", () => {
     expect(html).toContain(`href="${SIGN_IN_URL}${AT}/web/${version}/index.css"`);
     expect(html).toContain(`href="${SIGN_IN_URL}/api/v1/plugin-runtime/console.css"`);
     // A widget's frame says which widget; a person's own console on this machine may embed one too.
-    const widget = await h.request(`${AT}/frame?widget=latest`, {
-      headers: { referer: "http://localhost:4174/" },
-    });
+    const widget = await get({ referer: "http://localhost:4174/" }, `${AT}/frame?widget=latest`);
     expect(widget.status).toBe(200);
     expect(await widget.text()).toContain(
       'data-console="http://localhost:4174" data-plugin="hello" data-widget="latest"',
@@ -166,24 +106,22 @@ describe("the frame of a plugin's page", () => {
       [`${AT}/frame`, { referer: `${SIGN_IN_URL}/` }],
       [`${pluginPath("nothing", "frame")}?page=greetings`, { referer: `${SIGN_IN_URL}/` }],
     ] as const) {
-      const refused = await h.request(path, { headers });
+      const refused = await get(headers, path);
       expect(refused.status, path).toBe(404);
     }
   });
 
   it("serves a plugin's scripts as what it holds says, and keeps no copy of what can change (ADR-0066)", async () => {
     const AT_CALL = pluginPath("call");
-    const enabled = await h.request(
-      `${AT_CALL}/enable`,
-      json({ consent: [], board: null, projects: "all" }, admin),
-    );
+    const enabled = await send(admin, "POST", `${AT_CALL}/enable`, {
+      consent: [],
+      board: null,
+      projects: "all",
+    });
     expect(enabled.status, await enabled.clone().text()).toBe(200);
     const script = () => h.request(`${AT_CALL}/web/0.0.1/index.js`);
     const consented = async (consent: readonly string[]) => {
-      const answer = await h.request(`${AT_CALL}/consent`, {
-        ...json({ consent }, admin),
-        method: "PATCH",
-      });
+      const answer = await send(admin, "PATCH", `${AT_CALL}/consent`, { consent });
       expect(answer.status, await answer.clone().text()).toBe(200);
     };
     const GUARD = 'if(typeof globalThis!=="object")';
@@ -212,7 +150,7 @@ describe("the frame of a plugin's page", () => {
   it("takes nothing from a consent the version no longer asks, on the frame or on the form", async () => {
     // As a version before leaves it, that held what this one no longer asks.
     const consented = (consent: readonly string[]) =>
-      drizzleOf(testDatabase.database)
+      drizzleOf(h.database)
         .update(pluginInstalls)
         .set({ consent: [...consent] })
         .where(eq(pluginInstalls.key, "hello"));
@@ -220,9 +158,7 @@ describe("the frame of a plugin's page", () => {
     const script = await h.request(`${AT}/web/${version}/index.js`);
     expect((await script.text()).startsWith('if(typeof globalThis!=="object")')).toBe(true);
     expect(script.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-    const detail = restPluginDetailSchema.parse(
-      await (await h.request(AT, { headers: { cookie: admin } })).json(),
-    );
+    const detail = await readAs(restPluginDetailSchema, admin, AT);
     expect(detail.consent).toEqual([]);
     await consented([]);
   });
@@ -286,14 +222,15 @@ describe("the frame of a plugin's page", () => {
       '@font-face{font-family:"Face";font-weight:45 920;src:url(/assets/face-abc.woff2) format("woff2");unicode-range:U+AC00-D7A3}.sc-x{color:red}@font-face{font-family:"Face";src:url("/assets/face-def.woff2")}',
     );
     await writeFile(join(dir, "assets", "face-abc.woff2"), "wOF2fake");
-    const withWeb = createHarness(testDatabase, {
-      providers: [provider],
+    const withWeb = createHarness(h.testDatabase, {
+      providers: [createFixtureProvider("gh")],
       admins: ["alice"],
-      plugins,
+      plugins: h.plugins,
       web: await loadWebRoot(dir),
     });
+    const on = apiOf(withWeb);
     try {
-      const faces = await withWeb.request("/api/v1/plugin-runtime/fonts.css");
+      const faces = await on.get({}, "/api/v1/plugin-runtime/fonts.css");
       expect(faces.status).toBe(200);
       expect(faces.headers.get("content-type")).toBe("text/css; charset=utf-8");
       expect(faces.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
@@ -302,7 +239,7 @@ describe("the frame of a plugin's page", () => {
       expect(text).toContain('src:url(assets/face-abc.woff2) format("woff2")');
       expect(text).toContain('url("assets/face-def.woff2")');
       expect(text).not.toContain(".sc-x");
-      const font = await withWeb.request("/api/v1/plugin-runtime/assets/face-abc.woff2");
+      const font = await on.get({}, "/api/v1/plugin-runtime/assets/face-abc.woff2");
       expect(font.status).toBe(200);
       expect(font.headers.get("content-type")).toBe("font/woff2");
       expect(font.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
@@ -316,12 +253,13 @@ describe("the frame of a plugin's page", () => {
         "/api/v1/plugin-runtime/assets/..%2Findex.html",
         "/api/v1/plugin-runtime/assets/",
       ]) {
-        expect((await withWeb.request(path)).status, path).toBe(404);
+        expect((await on.get({}, path)).status, path).toBe(404);
       }
       // The frame links them before the console's stylesheet.
-      const framed = await withWeb.request(`${AT}/frame?page=greetings`, {
-        headers: { referer: `${SIGN_IN_URL}/plugins/hello/greetings` },
-      });
+      const framed = await on.get(
+        { referer: `${SIGN_IN_URL}/plugins/hello/greetings` },
+        `${AT}/frame?page=greetings`,
+      );
       const html = await framed.text();
       expect(html.indexOf(`href="${SIGN_IN_URL}/api/v1/plugin-runtime/fonts.css"`)).toBeGreaterThan(
         0,
@@ -341,10 +279,8 @@ describe("the frame of a plugin's page", () => {
   });
 
   it("serves nothing of a plugin that is disabled, and a frame shows no answer meant for a program", async () => {
-    expect((await h.request(pluginPath("hello", "disable"), json({}, admin))).status).toBe(200);
-    const framed = await h.request(`${AT}/frame?page=greetings`, {
-      headers: { referer: `${SIGN_IN_URL}/` },
-    });
+    expect((await send(admin, "POST", pluginPath("hello", "disable"), {})).status).toBe(200);
+    const framed = await get({ referer: `${SIGN_IN_URL}/` }, `${AT}/frame?page=greetings`);
     expect(framed.status).toBe(404);
     expect(framed.headers.get("content-type")).toContain("text/html");
     const html = await framed.text();

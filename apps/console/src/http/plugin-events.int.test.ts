@@ -1,6 +1,3 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import process from "node:process";
 import {
   pluginPath,
@@ -9,29 +6,11 @@ import {
   type RestEvent,
   type RestEvents,
   restEventsSchema,
-  restPluginDetailSchema,
-  restTokenCreatedSchema,
 } from "@skillcdn/console/api";
-import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPgBlobStore } from "../adapters/pg-blob-store.js";
-import { createSecrets } from "../auth/secrets.js";
-import { ensureWorkspace } from "../db/queries/workspaces.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
-import { discoverPlugins } from "../plugins/discovery.js";
-import { PluginHost } from "../plugins/host.js";
-import { allowedReadRoots } from "../plugins/paths.js";
-import { RecordStore } from "../plugins/records.js";
-import { Plugins } from "../plugins/registry.js";
-import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
-import {
-  GATE_PLUGIN_DIR,
-  HELLO_PLUGIN_DIR,
-  HOST_ENTRY,
-  hostEnvironment,
-  writePluginsDir,
-} from "../testing/plugins.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf, bearer } from "../testing/api.js";
+import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
+import { GATE_PLUGIN_DIR, HELLO_PLUGIN_DIR } from "../testing/plugins.js";
 
 // Who reads a plugin's events (docs/specs/plugins.md, "REST", `GET .../events`): an
 // administrator every one; anyone else those of a project they may see, as that project's feed
@@ -40,10 +19,9 @@ import {
 // whose events are its private board project's, and `hello`, which has no board project. Needs
 // PostgreSQL, the compiled host and the example plugin built.
 
-let testDatabase: TestDatabase;
-let root: string;
-let plugins: Plugins;
-let h: Harness;
+const h = pluginsOn(process.env, { hello: HELLO_PLUGIN_DIR, gate: GATE_PLUGIN_DIR });
+const { get, readAs, idOf, tokenOf } = apiOf(h);
+const { enable, grantTo, invoked, listIn } = pluginApiOf(h);
 let alice: string;
 let bob: string;
 let carol: string;
@@ -51,23 +29,9 @@ let carolId: string;
 
 const BOARD = "gate-board";
 
-const json = (body: unknown, cookie: string, method = "POST"): RequestInit => ({
-  method,
-  headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
-
-/** Runs a command of a plugin as the person, by its words. */
-async function run(key: string, cookie: string, argv: readonly string[]): Promise<void> {
-  const response = await h.request(pluginPath(key, "invoke"), json({ argv }, cookie));
-  expect(response.status, await response.clone().text()).toBe(200);
-}
-
 /** A page of a plugin's events as whoever the headers carry reads it. */
 async function page(key: string, headers: Record<string, string>, query = ""): Promise<RestEvents> {
-  const response = await h.request(`${pluginPath(key, "events")}${query}`, { headers });
-  expect(response.status, await response.clone().text()).toBe(200);
-  return restEventsSchema.parse(await response.json());
+  return await readAs(restEventsSchema, headers, `${pluginPath(key, "events")}${query}`);
 }
 
 const events = async (key: string, cookie: string, query = ""): Promise<RestEvent[]> =>
@@ -78,117 +42,46 @@ const said = (event: RestEvent): string =>
   `${event.kind} ${event.actor?.login.toLowerCase() ?? "console"}`;
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugin-events-")), [
-    { name: "console-plugin-hello", dir: HELLO_PLUGIN_DIR },
-    { name: "console-plugin-gate", dir: GATE_PLUGIN_DIR },
-  ]);
-  const logger = pino({ level: "warn" }, { write: () => {} });
-  const holder: { current: Plugins | undefined } = { current: undefined };
-  const host = new PluginHost({
-    entry: HOST_ENTRY,
-    allowRead: await allowedReadRoots(root),
-    env: hostEnvironment(process.env),
-    logger,
-    onContext: (call) =>
-      holder.current === undefined
-        ? Promise.reject(new Error("not started"))
-        : holder.current.contextHandler(call),
-  });
-  const provider = createFixtureProvider("gh");
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"] });
   alice = await h.signIn("alice");
   bob = await h.signIn("bob");
   carol = await h.signIn("carol");
-  const me = async (cookie: string) =>
-    (
-      (await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json()) as {
-        person: { id: string };
-      }
-    ).person.id;
-  const bobId = await me(bob);
-  carolId = await me(carol);
-  const workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
-  const clock = { now: () => new Date() };
-  plugins = new Plugins({
-    database: testDatabase.database,
-    workspace: async () => workspace,
-    host,
-    discovery: await discoverPlugins(root),
-    memoryMb: 64,
-    secrets: createSecrets("a secret for tests, long enough to be one"),
-    records: new RecordStore({
-      database: testDatabase.database,
-      blobs: createPgBlobStore(testDatabase.database),
-      clock,
-      fileBytesAtMost: undefined,
-    }),
-    clock,
-    logger,
-    timeouts: { command: 5_000, query: 5_000, endpoint: 5_000, lifecycle: 5_000 },
-  });
-  holder.current = plugins;
-  await host.start();
-  await plugins.start();
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], plugins });
+  const bobId = await idOf(bob);
+  carolId = await idOf(carol);
 
   // Gate, on a private board project of its own: bob is listed in it, carol is not.
-  const gate = await h.request(
-    pluginPath("gate", "enable"),
-    json(
-      {
+  expect(
+    (
+      await enable(alice, "gate", {
         consent: ["endpoints", "files"],
         board: {
           create: { key: BOARD, name: "Gate board", description: "Where the gate decides." },
         },
         projects: [BOARD],
-      },
-      alice,
-    ),
-  );
-  expect(gate.status, await gate.clone().text()).toBe(200);
-  expect(restPluginDetailSchema.parse(await gate.json()).board?.key).toBe(BOARD);
-  const listed = await h.request(
-    projectPath(BOARD, "members"),
-    json({ personId: bobId, role: "member" }, alice),
-  );
-  expect(listed.status).toBe(201);
-  await run("gate", bob, ["plan", "Mend the hinge", "--token", "hush"]);
-  await run("gate", alice, ["decide"]);
-  const boss = await h.request(
-    pluginPath("gate", "grants"),
-    json({ role: "boss", person: bobId }, alice),
-  );
-  expect(boss.status, await boss.clone().text()).toBe(201);
+      })
+    ).board?.key,
+  ).toBe(BOARD);
+  await listIn(alice, BOARD, bobId);
+  await invoked(bob, "gate", ["plan", "Mend the hinge", "--token", "hush"]);
+  await invoked(alice, "gate", ["decide"]);
+  await grantTo(alice, "gate", {
+    role: "boss",
+    person: bobId,
+  });
 
   // Hello, with no board project: what it leaves belongs to no project.
-  const hello = await h.request(
-    pluginPath("hello", "enable"),
-    json({ consent: ["people:read"], board: null, projects: "all" }, alice),
-  );
-  expect(hello.status, await hello.clone().text()).toBe(200);
-  await run("hello", bob, ["greet", "Dana"]);
-  await run("hello", carol, ["greet", "Erin", "--text", "A word between the two of us"]);
-  await run("hello", alice, ["greet", "Finn"]);
-  await run("hello", bob, ["greet", "Gale"]);
-  await run("hello", bob, ["greet", "Hugo"]);
+  await enable(alice, "hello", { consent: ["people:read"] });
+  await invoked(bob, "hello", ["greet", "Dana"]);
+  await invoked(carol, "hello", ["greet", "Erin", "--text", "A word between the two of us"]);
+  await invoked(alice, "hello", ["greet", "Finn"]);
+  await invoked(bob, "hello", ["greet", "Gale"]);
+  await invoked(bob, "hello", ["greet", "Hugo"]);
   // The console's own word of the plugin, as a job that failed leaves it: nobody's doing.
-  await plugins.recordFailure("hello", undefined, "the job tidy failed (plugin.timeout)");
-  const greeter = await h.request(
-    pluginPath("hello", "grants"),
-    json({ role: "greeter", person: carolId }, alice),
-  );
-  expect(greeter.status, await greeter.clone().text()).toBe(201);
+  await h.plugins.recordFailure("hello", undefined, "the job tidy failed (plugin.timeout)");
+  await grantTo(alice, "hello", {
+    role: "greeter",
+    person: carolId,
+  });
 }, 120_000);
-
-afterAll(async () => {
-  await plugins?.stop();
-  await h?.close();
-  await testDatabase?.drop();
-  if (root !== undefined) {
-    await rm(root, { recursive: true, force: true });
-  }
-});
 
 describe("a plugin's events", () => {
   it("are all an administrator's to read, whatever their project and whoever did them", async () => {
@@ -212,12 +105,10 @@ describe("a plugin's events", () => {
 
   it("of a private project are read by its members as its feed shows them, and by nobody outside it", async () => {
     // Bob is in the board project: what the route answers him is what the project's own feed does.
-    const feed = restEventsSchema.parse(
-      await (
-        await h.request(`${projectPath(BOARD, "events")}?after=0&limit=100`, {
-          headers: { cookie: bob },
-        })
-      ).json(),
+    const feed = await readAs(
+      restEventsSchema,
+      bob,
+      `${projectPath(BOARD, "events")}?after=0&limit=100`,
     );
     const ofGate = feed.items.filter((event) => event.plugin === "gate").map((event) => event.id);
     expect(ofGate).toHaveLength(4);
@@ -227,10 +118,8 @@ describe("a plugin's events", () => {
 
     // Carol knows of the plugin, which is enabled, and is in no role of its board project: the
     // project's feed is not hers, and neither are its events here, with no word that there are any.
-    expect((await h.request(pluginPath("gate"), { headers: { cookie: carol } })).status).toBe(200);
-    expect(
-      (await h.request(projectPath(BOARD, "events"), { headers: { cookie: carol } })).status,
-    ).toBe(404);
+    expect((await get(carol, pluginPath("gate"))).status).toBe(200);
+    expect((await get(carol, projectPath(BOARD, "events"))).status).toBe(404);
     expect(await page("gate", { cookie: carol })).toEqual({ items: [], more: false });
     expect(await page("gate", { cookie: carol }, "?kind=plugin.command&limit=1")).toEqual({
       items: [],
@@ -262,13 +151,10 @@ describe("a plugin's events", () => {
 
   it("of no project are read in the workspace's own feed as on the plugin's, never another person's doing", async () => {
     const workspaceFeed = async (cookie: string): Promise<RestEvent[]> => {
-      const response = await h.request(`${REST_ROUTES.events}?after=0&limit=100`, {
-        headers: { cookie },
-      });
-      expect(response.status, await response.clone().text()).toBe(200);
-      return restEventsSchema
-        .parse(await response.json())
-        .items.filter((event) => event.plugin === "hello")
+      return (
+        await readAs(restEventsSchema, cookie, `${REST_ROUTES.events}?after=0&limit=100`)
+      ).items
+        .filter((event) => event.plugin === "hello")
         .reverse();
     };
     // The workspace's feed holds what the plugin with no board project left, and a member reads
@@ -320,23 +206,19 @@ describe("a plugin's events", () => {
   });
 
   it("are read with a token as by the person who made it", async () => {
-    const tokenOf = async (cookie: string): Promise<Record<string, string>> => {
-      const made = await h.request(REST_ROUTES.tokens, json({ name: "Claude Code" }, cookie));
-      expect(made.status, await made.clone().text()).toBe(201);
-      return { authorization: `Bearer ${restTokenCreatedSchema.parse(await made.json()).secret}` };
-    };
-    const bobsAgent = await tokenOf(bob);
+    const agentOf = async (cookie: string) => bearer(await tokenOf(cookie, "Claude Code"));
+    const bobsAgent = await agentOf(bob);
     for (const key of ["hello", "gate"]) {
       expect(await page(key, bobsAgent)).toEqual(await page(key, { cookie: bob }));
     }
-    const carolsAgent = await tokenOf(carol);
+    const carolsAgent = await agentOf(carol);
     expect(await page("gate", carolsAgent)).toEqual({ items: [], more: false });
     expect((await page("hello", carolsAgent)).items.map(said)).toEqual([
       "plugin.failed console",
       "plugin.command carol",
     ]);
     // An administrator's agent reads what the administrator reads.
-    const alicesAgent = await tokenOf(alice);
+    const alicesAgent = await agentOf(alice);
     for (const key of ["hello", "gate"]) {
       expect(await page(key, alicesAgent)).toEqual(await page(key, { cookie: alice }));
     }
@@ -344,11 +226,7 @@ describe("a plugin's events", () => {
   });
 
   it("are asked for again at every read: listed in the project, its events are the member's from then on", async () => {
-    const added = await h.request(
-      projectPath(BOARD, "members"),
-      json({ personId: carolId, role: "member" }, alice),
-    );
-    expect(added.status).toBe(201);
+    await listIn(alice, BOARD, carolId);
     expect((await events("gate", carol)).map(said)).toEqual(
       (await events("gate", alice)).map(said),
     );

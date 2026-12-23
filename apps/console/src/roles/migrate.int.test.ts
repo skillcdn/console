@@ -1,32 +1,15 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import process from "node:process";
-import { pluginPath, REST_ROUTES, restPluginsSchema } from "@skillcdn/console/api";
-import { eq, sql } from "drizzle-orm";
-import { Client } from "pg";
+import { REST_ROUTES, restPluginsSchema } from "@skillcdn/console/api";
+import { eq } from "drizzle-orm";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPgBlobStore } from "../adapters/pg-blob-store.js";
+import { beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.js";
 import { drizzleOf } from "../db/client.js";
-import { findPerson, type PersonRecord } from "../db/queries/people.js";
-import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { events, pluginInstalls, workspaces } from "../db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
-import { discoverPlugins } from "../plugins/discovery.js";
-import { PluginHost } from "../plugins/host.js";
-import { allowedReadRoots } from "../plugins/paths.js";
-import { RecordStore } from "../plugins/records.js";
-import { type Invoker, Plugins } from "../plugins/registry.js";
-import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
-import {
-  HOST_ENTRY,
-  hostEnvironment,
-  LEDGER_PLUGIN_DIR,
-  writePluginsDir,
-} from "../testing/plugins.js";
+import type { Invoker } from "../plugins/registry.js";
+import { apiOf } from "../testing/api.js";
+import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
+import { HOST_ENTRY, hostEnvironment, LEDGER_PLUGIN_DIR } from "../testing/plugins.js";
 import { runMigrate } from "./migrate.js";
 
 // The migrate role with a plugin in the image (docs/specs/plugins.md, "Lifecycle"): the role
@@ -34,31 +17,26 @@ import { runMigrate } from "./migrate.js";
 // after an image with a new version of a plugin. Its upgrades read and write the plugin's
 // records through ctx, in a host of the role's own.
 
-let testDatabase: TestDatabase;
-let root: string;
-let plugins: Plugins;
-let h: Harness;
+const h = pluginsOn(
+  process.env,
+  { ledger: LEDGER_PLUGIN_DIR },
+  { plugins: () => ({ secrets: undefined }) },
+);
+const { readAs } = apiOf(h);
+const { callerOf, enable } = pluginApiOf(h);
 let admin: string;
-let alice: PersonRecord;
+let alice: Invoker;
 
 interface Entry {
   readonly id: string;
   readonly data: { readonly note: string; readonly kind?: string; readonly length?: number };
 }
 
-const invoker = (): Invoker => ({
-  person: alice,
-  actor: { id: alice.id },
-  agent: undefined,
-  run: undefined,
-  project: undefined,
-  language: "en",
-});
 const entries = async (): Promise<Entry[]> =>
-  ((await plugins.invoke("ledger", "command", "all", {}, invoker())).data as { items: Entry[] })
+  ((await h.plugins.invoke("ledger", "command", "all", {}, alice)).data as { items: Entry[] })
     .items;
 const install = async () => {
-  const [row] = await drizzleOf(testDatabase.database)
+  const [row] = await drizzleOf(h.database)
     .select({ version: pluginInstalls.version, dataVersion: pluginInstalls.dataVersion })
     .from(pluginInstalls)
     .where(eq(pluginInstalls.key, "ledger"));
@@ -66,21 +44,16 @@ const install = async () => {
 };
 /** The install as an image with the plugin's first version left it. */
 const behind = () =>
-  drizzleOf(testDatabase.database)
+  drizzleOf(h.database)
     .update(pluginInstalls)
     .set({ version: "0.1.0", dataVersion: 1 })
     .where(eq(pluginInstalls.key, "ledger"));
 const listed = async () =>
-  restPluginsSchema
-    .parse(await (await h.request(REST_ROUTES.plugins, { headers: { cookie: admin } })).json())
-    .items.find((plugin) => plugin.key === "ledger");
+  (await readAs(restPluginsSchema, admin, REST_ROUTES.plugins)).items.find(
+    (plugin) => plugin.key === "ledger",
+  );
 const kinds = async (): Promise<string[]> =>
-  (
-    await drizzleOf(testDatabase.database)
-      .select({ kind: events.kind })
-      .from(events)
-      .orderBy(events.id)
-  )
+  (await drizzleOf(h.database).select({ kind: events.kind }).from(events).orderBy(events.id))
     .map((event) => event.kind)
     .filter((kind) => kind === "plugin.upgraded" || kind === "plugin.failed");
 /** The role, as a deployment runs it: configured by the environment, with what it logs kept. */
@@ -99,8 +72,8 @@ const migrate = async (
     loadConfig(
       {
         ...hostEnvironment(process.env),
-        DATABASE_URL: testDatabase.connectionString,
-        PLUGINS_DIR: root,
+        DATABASE_URL: h.testDatabase.connectionString,
+        PLUGINS_DIR: h.root,
         ...environment,
       },
       () => {
@@ -115,76 +88,15 @@ const migrate = async (
 };
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-migrate-")), [
-    { name: "console-plugin-ledger", dir: LEDGER_PLUGIN_DIR },
-  ]);
-  const logger = pino({ level: "warn" }, { write: () => {} });
-  const holder: { current: Plugins | undefined } = { current: undefined };
-  const host = new PluginHost({
-    entry: HOST_ENTRY,
-    allowRead: await allowedReadRoots(root),
-    env: hostEnvironment(process.env),
-    logger,
-    onContext: (call) =>
-      holder.current === undefined
-        ? Promise.reject(new Error("not started"))
-        : holder.current.contextHandler(call),
-  });
-  const provider = createFixtureProvider("gh");
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"] });
   admin = await h.signIn("alice");
-  const workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
-  const me = (await (await h.request(REST_ROUTES.me, { headers: { cookie: admin } })).json()) as {
-    person: { id: string };
-  };
-  const found = await findPerson(testDatabase.database, workspace.id, me.person.id);
-  if (found === undefined) {
-    throw new Error("alice is not a person");
-  }
-  alice = found;
-  plugins = new Plugins({
-    database: testDatabase.database,
-    workspace: async () => workspace,
-    host,
-    discovery: await discoverPlugins(root),
-    memoryMb: 64,
-    secrets: undefined,
-    records: new RecordStore({
-      database: testDatabase.database,
-      blobs: createPgBlobStore(testDatabase.database),
-      clock: { now: () => new Date() },
-      fileBytesAtMost: undefined,
-    }),
-    clock: { now: () => new Date() },
-    logger,
-    timeouts: { command: 5_000, query: 5_000, lifecycle: 5_000 },
-  });
-  holder.current = plugins;
-  await host.start();
-  await plugins.start();
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], plugins });
-  const enabled = await h.request(pluginPath("ledger", "enable"), {
-    method: "POST",
-    headers: { cookie: admin, origin: SIGN_IN_URL, "content-type": "application/json" },
-    body: JSON.stringify({ consent: [], board: null, projects: "all" }),
-  });
-  expect(enabled.status).toBe(200);
+  alice = await callerOf(admin);
+  await enable(admin, "ledger", { consent: [] });
 }, 120_000);
-
-afterAll(async () => {
-  await plugins?.stop();
-  await h?.close();
-  await testDatabase?.drop();
-  if (root !== undefined) {
-    await rm(root, { recursive: true, force: true });
-  }
-});
 
 describe("the migrate role, with a plugin in the image", () => {
   it("runs a plugin's upgrades over its records through ctx, a version at a time", async () => {
-    await plugins.invoke("ledger", "command", "note", { words: "first" }, invoker());
-    await plugins.invoke("ledger", "command", "note", { words: "the second" }, invoker());
+    await h.plugins.invoke("ledger", "command", "note", { words: "first" }, alice);
+    await h.plugins.invoke("ledger", "command", "note", { words: "the second" }, alice);
     // Enabled by the code as it is, the install is at the code's version: nothing to run.
     expect(await install()).toEqual({ version: "0.3.0", dataVersion: 3 });
     expect((await listed())?.problems).toEqual([]);
@@ -229,7 +141,7 @@ describe("the migrate role, with a plugin in the image", () => {
   }, 120_000);
 
   it("stops a plugin at the upgrade that failed, says so in its last line, and leaves the plugin said to be behind", async () => {
-    await plugins.invoke("ledger", "command", "note", { words: "refuse the third" }, invoker());
+    await h.plugins.invoke("ledger", "command", "note", { words: "refuse the third" }, alice);
     await behind();
     const lines = await migrate();
     // The first step went through and is kept; the second failed, and the install stays there.
@@ -246,16 +158,14 @@ describe("the migrate role, with a plugin in the image", () => {
     const plugin = await listed();
     expect(plugin?.state).toBe("enabled");
     expect(plugin?.problems[0]).toContain("its records are at data version 2 and its code at 3");
-    expect((await plugins.invoke("ledger", "command", "all", {}, invoker())).text).toBe("3");
+    expect((await h.plugins.invoke("ledger", "command", "all", {}, alice)).text).toBe("3");
   }, 120_000);
 
   it("leaves the board's name as it is, the role being configured with none", async () => {
     // The contract gives the name to the api and the worker alone: a migrate task that is not
     // told it must not call the board by the image's default until the api has started.
     await migrate({});
-    const [row] = await drizzleOf(testDatabase.database)
-      .select({ name: workspaces.name })
-      .from(workspaces);
+    const [row] = await drizzleOf(h.database).select({ name: workspaces.name }).from(workspaces);
     expect(row?.name).toBe("Acme");
   }, 120_000);
 

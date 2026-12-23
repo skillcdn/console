@@ -1,9 +1,9 @@
-import { agentPath, projectPath, REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { agentPath, projectPath, REST_ROUTES } from "@skillcdn/console/api";
+import { beforeAll, describe, expect, it } from "vitest";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { apiOf, boardOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
+import { CONSOLE, callersOf } from "../testing/plugin-callers.js";
 import { PluginBoard } from "./board.js";
 
 // The people a plugin reads through `ctx.console` (docs/specs/plugins.md, "The board"), where the
@@ -12,18 +12,18 @@ import { PluginBoard } from "./board.js";
 // console's own listing. The board is called as the plugins' host calls it, with a caller of
 // each kind, over people, projects and a team made through the API. On a database of its own.
 
-let testDatabase: TestDatabase;
-let h: Harness;
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob", "carol", "dana"],
+});
+const api = apiOf(h);
+const { get, send } = api;
+
 let board: PluginBoard;
 let alice: string;
 const ids = new Map<string, string>();
 
-const send = (cookie: string, method: string, path: string, body?: unknown) =>
-  h.request(path, {
-    method,
-    headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 const made = async (response: Response) => {
   expect(response.status, await response.clone().text()).toBeLessThan(300);
 };
@@ -36,25 +36,7 @@ const idOf = (login: string): string => {
 };
 
 const ALL = ["people:read", "people:read:all"];
-/** A person's own call: from a page, or through their agent where one is named. */
-const person = (login: string, agent: string | null = null) => ({
-  kind: "person",
-  person: { id: idOf(login), login, name: null, language: "en", admin: login === "alice" },
-  agent,
-  roles: ["member"],
-  run: null,
-  project: null,
-});
-/** A call another plugin makes: as itself, or for a person who did something elsewhere. */
-const plugin = (login: string | null) => ({
-  kind: "plugin",
-  plugin: "audit",
-  roles: ["member"],
-  for: login === null ? null : { id: idOf(login), login, name: null, language: "en", admin: false },
-  project: null,
-});
-/** The console itself: what a hook and a job are called as. */
-const CONSOLE = { kind: "console", roles: ["member", "hr"], project: null };
+const { person, plugin } = callersOf(idOf);
 
 /** One call on the board, as the plugins' host makes it for a plugin enabled by alice. */
 const call = (
@@ -87,20 +69,11 @@ const SEEN = { seenByCaller: true };
 const EVERYONE = ["Alice", "acme-mira", "bob", "carol", "dana"];
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  h = createHarness(testDatabase, {
-    providers: [createFixtureProvider("gh")],
-    admins: ["alice"],
-    listed: ["alice", "bob", "carol", "dana"],
-  });
   const cookies = new Map<string, string>();
   for (const login of ["alice", "bob", "carol", "dana"]) {
     const cookie = await h.signIn(login);
     cookies.set(login, cookie);
-    const me = restMeSchema.parse(
-      await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json(),
-    );
-    ids.set(login, me.person?.id ?? "");
+    ids.set(login, await api.idOf(cookie));
   }
   alice = cookies.get("alice") ?? "";
   // Two private projects: bob and carol work in one, dana in the other, alone.
@@ -129,17 +102,14 @@ beforeAll(async () => {
     }),
   );
   const mira = await h.signIn("acme-mira");
-  const account = restMeSchema.parse(
-    await (await h.request(REST_ROUTES.me, { headers: { cookie: mira } })).json(),
-  );
-  ids.set("mira", account.person?.id ?? "");
+  ids.set("mira", await api.idOf(mira));
   await made(
     await send(alice, "POST", projectPath("alpha", "members"), {
       personId: idOf("mira"),
       role: "member",
     }),
   );
-  expect((await h.request(agentPath("mira"), { headers: { cookie: alice } })).status).toBe(200);
+  expect((await get(alice, agentPath("mira"))).status).toBe(200);
   // Alice is listed in neither project from here on: hers to see as an administrator alone.
   for (const key of ["alpha", "beta"]) {
     await made(await send(alice, "DELETE", projectPath(key, "members", idOf("alice"))));
@@ -155,17 +125,12 @@ beforeAll(async () => {
   await made(
     await send(alice, "PATCH", REST_ROUTES.workspace, { peopleVisibility: "shared_projects" }),
   );
-  const workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
+  const workspace = await ensureWorkspace(h.database, { name: "Acme", now: new Date() });
   board = new PluginBoard({
-    database: testDatabase.database,
+    database: h.database,
     workspace: async () => workspace,
     clock: { now: () => new Date() },
   });
-});
-
-afterAll(async () => {
-  await h?.close();
-  await testDatabase?.drop();
 });
 
 describe("the people a plugin with the whole directory reads for its caller (ADR-0168)", () => {
@@ -200,9 +165,9 @@ describe("the people a plugin with the whole directory reads for its caller (ADR
     // It is the listing the console's own page of people shows that member.
     for (const login of ["bob", "dana"]) {
       const cookie = await h.signIn(login);
-      const shown = (await (
-        await h.request(REST_ROUTES.people, { headers: { cookie } })
-      ).json()) as { items: { login: string }[] };
+      const shown = (await (await get(cookie, REST_ROUTES.people)).json()) as {
+        items: { login: string }[];
+      };
       expect(await listed(person(login), SEEN)).toEqual(logins(shown.items));
     }
   });

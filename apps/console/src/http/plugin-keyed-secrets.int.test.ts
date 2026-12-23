@@ -1,36 +1,16 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import process from "node:process";
-import {
-  pluginPath,
-  restErrorSchema,
-  restEventsSchema,
-  restPluginDetailSchema,
-  restPluginInvocationSchema,
-} from "@skillcdn/console/api";
+import { pluginPath, restErrorSchema, restEventsSchema } from "@skillcdn/console/api";
 import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createSecrets } from "../auth/secrets.js";
 import { drizzleOf } from "../db/client.js";
 import { setSecret } from "../db/queries/plugins.js";
-import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { pluginKeyedSecrets } from "../db/schema.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
-import { discoverPlugins } from "../plugins/discovery.js";
-import { PluginHost } from "../plugins/host.js";
 import { Outbound, type OutboundSend } from "../plugins/outbound.js";
-import { allowedReadRoots } from "../plugins/paths.js";
-import { Plugins } from "../plugins/registry.js";
-import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
-import {
-  CHAT_PLUGIN_DIR,
-  HOST_ENTRY,
-  hostEnvironment,
-  writePluginsDir,
-} from "../testing/plugins.js";
+import { apiOf } from "../testing/api.js";
+import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
+import { CHAT_PLUGIN_DIR } from "../testing/plugins.js";
 
 // A secret kept per key (ADR-0111), against a real database and a real host, the chat service
 // answered from here: a token sealed under the workspace the service's answer names, put into a
@@ -41,20 +21,28 @@ import {
 const SECRET = "a secret for tests, long enough to be one";
 const NOW = new Date("2026-11-15T10:00:00.000Z");
 
-let testDatabase: TestDatabase;
-let root: string;
-let plugins: Plugins;
-let h: Harness;
+const h = pluginsOn(
+  process.env,
+  { chat: CHAT_PLUGIN_DIR },
+  {
+    clock: { now: () => NOW },
+    logger: pino({ level: "info" }, { write: (line: string) => logged.push(line) }),
+    plugins: ({ clock, logger }) => ({
+      secrets: createSecrets(SECRET),
+      outbound: new Outbound({
+        clock,
+        logger,
+        resolve: async () => ["93.184.216.34"],
+        send: service,
+      }),
+    }),
+  },
+);
+const { send, readAs, idOf } = apiOf(h);
+const { detailOf, enable, invoked } = pluginApiOf(h);
 let admin: string;
-let workspace: WorkspaceRecord;
 const sent: Parameters<OutboundSend>[0][] = [];
 const logged: string[] = [];
-
-const json = (body: unknown, cookie: string, method = "POST"): RequestInit => ({
-  method,
-  headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
 
 const answered = (status: number, body: unknown) => ({
   status,
@@ -85,77 +73,15 @@ const service: OutboundSend = async (input) => {
   return answered(200, { authorization: input.headers.authorization ?? null });
 };
 
-async function run(argv: readonly string[]): Promise<{ text: string; data: unknown }> {
-  const response = await h.request(pluginPath("chat", "invoke"), json({ argv }, admin));
-  expect(response.status, await response.clone().text()).toBe(200);
-  return restPluginInvocationSchema.parse(await response.json());
-}
+const run = (argv: readonly string[]) => invoked(admin, "chat", argv);
 
-async function settingOf(name: string) {
-  const detail = restPluginDetailSchema.parse(
-    await (await h.request(pluginPath("chat"), { headers: { cookie: admin } })).json(),
-  );
-  return detail.settings.find((setting) => setting.key === name);
-}
+const settingOf = async (name: string) =>
+  (await detailOf(admin, "chat")).settings.find((setting) => setting.key === name);
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugin-keyed-")), [
-    { name: "console-plugin-chat", dir: CHAT_PLUGIN_DIR },
-  ]);
-  const logger = pino({ level: "info" }, { write: (line: string) => logged.push(line) });
-  const holder: { current: Plugins | undefined } = { current: undefined };
-  const host = new PluginHost({
-    entry: HOST_ENTRY,
-    allowRead: await allowedReadRoots(root),
-    env: hostEnvironment(process.env),
-    logger,
-    onContext: (call) =>
-      holder.current === undefined
-        ? Promise.reject(new Error("not started"))
-        : holder.current.contextHandler(call),
-  });
-  const provider = createFixtureProvider("gh");
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"] });
   admin = await h.signIn("alice");
-  workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: NOW });
-  const clock = { now: () => NOW };
-  plugins = new Plugins({
-    database: testDatabase.database,
-    workspace: async () => workspace,
-    host,
-    discovery: await discoverPlugins(root),
-    memoryMb: 64,
-    secrets: createSecrets(SECRET),
-    clock,
-    logger,
-    timeouts: { command: 5_000, query: 5_000, lifecycle: 5_000 },
-    outbound: new Outbound({
-      clock,
-      logger,
-      resolve: async () => ["93.184.216.34"],
-      send: service,
-    }),
-  });
-  holder.current = plugins;
-  await host.start();
-  await plugins.start();
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], plugins });
-  const enabled = await h.request(
-    pluginPath("chat", "enable"),
-    json({ consent: ["outbound:chat.example.test"], board: null, projects: "all" }, admin),
-  );
-  expect(enabled.status, await enabled.clone().text()).toBe(200);
+  await enable(admin, "chat", { consent: ["outbound:chat.example.test"] });
 }, 120_000);
-
-afterAll(async () => {
-  await plugins?.stop();
-  await h?.close();
-  await testDatabase?.drop();
-  if (root !== undefined) {
-    await rm(root, { recursive: true, force: true });
-  }
-});
 
 describe("a secret kept per key", () => {
   it("is sealed under the workspace the answer names, and put into a request by that key alone", async () => {
@@ -186,10 +112,9 @@ describe("a secret kept per key", () => {
       unkeyed: false,
     });
     expect((await run(["standing", "T-nobody"])).data).toMatchObject({ has: false });
-    const nobody = await h.request(
-      pluginPath("chat", "invoke"),
-      json({ argv: ["post", "T-nobody"] }, admin),
-    );
+    const nobody = await send(admin, "POST", pluginPath("chat", "invoke"), {
+      argv: ["post", "T-nobody"],
+    });
     expect(restErrorSchema.parse(await nobody.json()).error.code).toBe("plugin.forbidden");
   });
 
@@ -237,7 +162,7 @@ describe("a secret kept per key", () => {
     expect(JSON.stringify(shown)).not.toContain("s3cret");
     expect((await settingOf("apiKey"))?.keys).toBeNull();
     const put = (path: readonly string[], value = "by-hand-s3cret") =>
-      h.request(pluginPath("chat", "secrets", ...path), json({ value }, admin, "PUT"));
+      send(admin, "PUT", pluginPath("chat", "secrets", ...path), { value });
     const full = await put(["tokens", "keys", "T-three"]);
     expect(restErrorSchema.parse(await full.json()).error.code).toBe("plugin.too_many");
     const unkeyed = await put(["tokens"]);
@@ -246,13 +171,17 @@ describe("a secret kept per key", () => {
     expect(restErrorSchema.parse(await badKey.json()).error.code).toBe("plugin.invalid_args");
     const ofOne = await put(["apiKey", "keys", "T-one"]);
     expect(restErrorSchema.parse(await ofOne.json()).error.code).toBe("plugin.invalid_args");
-    const removed = await h.request(pluginPath("chat", "secrets", "tokens", "keys", "T-two"), {
-      ...json({}, admin, "DELETE"),
-    });
+    const removed = await send(
+      admin,
+      "DELETE",
+      pluginPath("chat", "secrets", "tokens", "keys", "T-two"),
+    );
     expect(removed.status).toBe(204);
-    const again = await h.request(pluginPath("chat", "secrets", "tokens", "keys", "T-two"), {
-      ...json({}, admin, "DELETE"),
-    });
+    const again = await send(
+      admin,
+      "DELETE",
+      pluginPath("chat", "secrets", "tokens", "keys", "T-two"),
+    );
     expect(restErrorSchema.parse(await again.json()).error.code).toBe("plugin.not_found");
     expect((await put(["tokens", "keys", "T-three"])).status).toBe(204);
     expect((await settingOf("tokens"))?.keys).toEqual([
@@ -272,12 +201,12 @@ describe("a secret kept per key", () => {
   it("moves the value kept from before the setting was keyed under a key, as it was sealed", async () => {
     // What a release before this one sealed as the setting's one value.
     const before = async (value: string) =>
-      setSecret(testDatabase.database, {
-        workspaceId: workspace.id,
+      setSecret(h.database, {
+        workspaceId: h.workspace.id,
         key: "chat",
         name: "tokens",
         sealed: createSecrets(SECRET).seal("plugin-secret", value),
-        actor: { id: await meId() },
+        actor: { id: await idOf(admin) },
         now: new Date("2026-11-01T09:00:00.000Z"),
         boardProjectId: undefined,
         source: "chat.example.test",
@@ -301,10 +230,9 @@ describe("a secret kept per key", () => {
     // The bound holds: a key it does not keep, where it keeps two, takes nothing, and the value
     // stays where it was; a key it keeps takes it in place of its own.
     await before("xoxb-again-s3cret");
-    const past = await h.request(
-      pluginPath("chat", "invoke"),
-      json({ argv: ["move", "T-new"] }, admin),
-    );
+    const past = await send(admin, "POST", pluginPath("chat", "invoke"), {
+      argv: ["move", "T-new"],
+    });
     expect(restErrorSchema.parse(await past.json()).error.code).toBe("plugin.too_many");
     expect((await run(["standing", "T-new"])).data).toMatchObject({ has: false, unkeyed: true });
     expect((await run(["move", "T-one"])).data).toBe(true);
@@ -313,9 +241,7 @@ describe("a secret kept per key", () => {
   });
 
   it("is said in the feed with its key, and its value is in no event, no answer and no log line", async () => {
-    const events = restEventsSchema.parse(
-      await (await h.request(pluginPath("chat", "events"), { headers: { cookie: admin } })).json(),
-    );
+    const events = await readAs(restEventsSchema, admin, pluginPath("chat", "events"));
     const configured = events.items
       .filter((event) => event.kind === "plugin.configured" && event.data.fields !== undefined)
       .map((event) => [event.data.under, event.data.source ?? null]);
@@ -332,26 +258,18 @@ describe("a secret kept per key", () => {
   });
 
   it("goes with the plugin's purge", async () => {
-    expect((await h.request(pluginPath("chat", "disable"), json({}, admin))).status).toBe(200);
-    const purged = await h.request(pluginPath("chat", "purge"), json({ confirm: "chat" }, admin));
+    expect((await send(admin, "POST", pluginPath("chat", "disable"), {})).status).toBe(200);
+    const purged = await send(admin, "POST", pluginPath("chat", "purge"), { confirm: "chat" });
     expect(purged.status, await purged.clone().text()).toBe(204);
-    const left = await drizzleOf(testDatabase.database)
+    const left = await drizzleOf(h.database)
       .select({ key: pluginKeyedSecrets.key })
       .from(pluginKeyedSecrets)
       .where(
         and(
-          eq(pluginKeyedSecrets.workspaceId, workspace.id),
+          eq(pluginKeyedSecrets.workspaceId, h.workspace.id),
           eq(pluginKeyedSecrets.pluginKey, "chat"),
         ),
       );
     expect(left).toEqual([]);
   });
 });
-
-/** The administrator's id, by whom the value of before is said to be set. */
-async function meId(): Promise<string> {
-  const me = (await (await h.request("/api/v1/me", { headers: { cookie: admin } })).json()) as {
-    person: { id: string };
-  };
-  return me.person.id;
-}

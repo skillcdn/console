@@ -1,36 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import process from "node:process";
 import {
   pluginPath,
-  projectPath,
   REST_ROUTES,
   restErrorSchema,
-  restMeSchema,
-  restPluginDetailSchema,
-  restPluginGrantSchema,
   restPluginInvocationSchema,
 } from "@skillcdn/console/api";
-import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPgBlobStore } from "../adapters/pg-blob-store.js";
-import { createSecrets } from "../auth/secrets.js";
-import { ensureWorkspace } from "../db/queries/workspaces.js";
-import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
-import { discoverPlugins } from "../plugins/discovery.js";
-import { PluginHost } from "../plugins/host.js";
-import { allowedReadRoots } from "../plugins/paths.js";
-import { RecordStore } from "../plugins/records.js";
-import { Plugins } from "../plugins/registry.js";
-import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
-import {
-  HOST_ENTRY,
-  hostEnvironment,
-  LEAVE_PLUGIN_DIR,
-  writePluginsDir,
-} from "../testing/plugins.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { apiOf } from "../testing/api.js";
+import { pluginApiOf, pluginsOn } from "../testing/plugin-console.js";
+import { LEAVE_PLUGIN_DIR } from "../testing/plugins.js";
 
 // Whom a person argument of a plugin's command names where the console keeps its people apart
 // (ADR-0035, ADR-0185): one the caller may see, and anyone of the workspace only where the
@@ -40,25 +18,19 @@ import {
 // which every member is, and `whois` names no roles. Board task #812 is what the first test
 // reproduced: a holder of the role, no administrator, could name nobody outside their projects.
 
-let testDatabase: TestDatabase;
-let root: string;
-let plugins: Plugins;
-let h: Harness;
+const PEOPLE = ["alice", "bob", "carol", "dana", "eli"];
+const h = pluginsOn(process.env, { leave: LEAVE_PLUGIN_DIR }, { harness: { listed: PEOPLE } });
+const api = apiOf(h);
+const { send } = api;
+const { enable, grantTo, invoke, listIn } = pluginApiOf(h);
 const cookies = new Map<string, string>();
 const ids = new Map<string, string>();
 
-const json = (body: unknown, cookie: string, method = "POST"): RequestInit => ({
-  method,
-  headers: { cookie, origin: SIGN_IN_URL, "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
 const cookieOf = (login: string): string => cookies.get(login) ?? "";
 const idOf = (login: string): string => ids.get(login) ?? "";
-const invoke = (login: string, argv: readonly string[]): Promise<Response> =>
-  h.request(pluginPath("leave", "invoke"), json({ argv }, cookieOf(login)));
 /** What a command answered with: whom it named, or the words of its refusal. */
 const named = async (login: string, argv: readonly string[]): Promise<string> => {
-  const response = await invoke(login, argv);
+  const response = await invoke(cookieOf(login), "leave", argv);
   if (response.status === 200) {
     return `named ${(restPluginInvocationSchema.parse(await response.json()).data as { who: { login: string } }).who.login}`;
   }
@@ -68,79 +40,22 @@ const named = async (login: string, argv: readonly string[]): Promise<string> =>
 /** The refusal of a login in the caller's view: one sentence, whatever is behind it. */
 const unseen = (login: string): string =>
   `400 plugin.invalid_args: who: no person ${login} you may see`;
-const granting = async (body: Record<string, unknown>): Promise<string> => {
-  const response = await h.request(pluginPath("leave", "grants"), json(body, cookieOf("alice")));
-  expect(response.status, await response.clone().text()).toBe(201);
-  return restPluginGrantSchema.parse(await response.json()).id;
-};
+const granting = async (to: unknown): Promise<string> =>
+  (await grantTo(cookieOf("alice"), "leave", to)).id;
 const revoking = async (id: string): Promise<void> => {
-  const response = await h.request(pluginPath("leave", "grants", id), {
-    method: "DELETE",
-    headers: { cookie: cookieOf("alice"), origin: SIGN_IN_URL },
-  });
+  const response = await send(cookieOf("alice"), "DELETE", pluginPath("leave", "grants", id));
   expect(response.status, await response.clone().text()).toBeLessThan(300);
 };
 
 beforeAll(async () => {
-  testDatabase = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
-  root = await writePluginsDir(await mkdtemp(join(tmpdir(), "console-plugin-person-")), [
-    { name: "console-plugin-leave", dir: LEAVE_PLUGIN_DIR },
-  ]);
-  const logger = pino({ level: "warn" }, { write: () => {} });
-  const holder: { current: Plugins | undefined } = { current: undefined };
-  const host = new PluginHost({
-    entry: HOST_ENTRY,
-    allowRead: await allowedReadRoots(root),
-    env: hostEnvironment(process.env),
-    logger,
-    onContext: (call) =>
-      holder.current === undefined
-        ? Promise.reject(new Error("not started"))
-        : holder.current.contextHandler(call),
-  });
-  const provider = createFixtureProvider("gh");
-  const people = ["alice", "bob", "carol", "dana", "eli"];
-  h = createHarness(testDatabase, { providers: [provider], admins: ["alice"], listed: people });
-  for (const login of people) {
+  for (const login of PEOPLE) {
     const cookie = await h.signIn(login);
     cookies.set(login, cookie);
-    const me = restMeSchema.parse(
-      await (await h.request(REST_ROUTES.me, { headers: { cookie } })).json(),
-    );
-    ids.set(login, me.person?.id ?? "");
+    ids.set(login, await api.idOf(cookie));
   }
-  const workspace = await ensureWorkspace(testDatabase.database, { name: "Acme", now: new Date() });
-  const clock = { now: () => new Date() };
-  plugins = new Plugins({
-    database: testDatabase.database,
-    workspace: async () => workspace,
-    host,
-    discovery: await discoverPlugins(root),
-    memoryMb: 64,
-    secrets: createSecrets("a secret for tests, long enough to be one"),
-    records: new RecordStore({
-      database: testDatabase.database,
-      blobs: createPgBlobStore(testDatabase.database),
-      clock,
-      fileBytesAtMost: undefined,
-    }),
-    clock,
-    logger,
-    timeouts: { command: 10_000, query: 5_000, lifecycle: 5_000 },
-  });
-  holder.current = plugins;
-  await host.start();
-  await plugins.start();
-  h = createHarness(testDatabase, {
-    providers: [provider],
-    admins: ["alice"],
-    listed: people,
-    plugins,
-  });
-  const enabled = await h.request(
-    pluginPath("leave", "enable"),
-    json(
-      {
+  expect(
+    (
+      await enable(cookieOf("alice"), "leave", {
         consent: [
           "board:read",
           "board:tasks",
@@ -155,12 +70,9 @@ beforeAll(async () => {
           create: { key: "leave-board", name: "Leave", description: "Leave and its approval." },
         },
         projects: ["leave-board"],
-      },
-      cookieOf("alice"),
-    ),
-  );
-  expect(enabled.status, await enabled.clone().text()).toBe(200);
-  expect(restPluginDetailSchema.parse(await enabled.json()).board?.key).toBe("leave-board");
+      })
+    ).board?.key,
+  ).toBe("leave-board");
   // Two private projects: bob, carol and eli work in one, dana in the other, alone. Nobody but
   // an administrator sees dana, then, once the people are kept apart.
   for (const [key, members] of [
@@ -169,30 +81,16 @@ beforeAll(async () => {
   ] as const) {
     await h.project(cookieOf("alice"), { key, name: key, visibility: "private" });
     for (const login of members) {
-      const listed = await h.request(
-        projectPath(key, "members"),
-        json({ personId: idOf(login), role: "member" }, cookieOf("alice")),
-      );
-      expect(listed.status, await listed.clone().text()).toBe(201);
+      await listIn(cookieOf("alice"), key, idOf(login));
     }
   }
-  const narrowed = await h.request(
-    REST_ROUTES.workspace,
-    json({ peopleVisibility: "shared_projects" }, cookieOf("alice"), "PATCH"),
-  );
+  const narrowed = await send(cookieOf("alice"), "PATCH", REST_ROUTES.workspace, {
+    peopleVisibility: "shared_projects",
+  });
   expect(narrowed.status).toBe(200);
   // Bob is an approver, by a grant to him by name, and no administrator.
   await granting({ role: "approver", person: idOf("bob") });
 }, 120_000);
-
-afterAll(async () => {
-  await plugins?.stop();
-  await h?.close();
-  await testDatabase?.drop();
-  if (root !== undefined) {
-    await rm(root, { recursive: true, force: true });
-  }
-});
 
 describe("a person a plugin's command names, where the people are kept apart (ADR-0185)", () => {
   it("lets a holder of the command's role name anyone of the workspace, who is no administrator (board #812)", async () => {
@@ -232,15 +130,14 @@ describe("a person a plugin's command names, where the people are kept apart (AD
 
   it("counts a role granted to a team or to the members of a private project, as one granted by name", async () => {
     expect(await named("eli", ["enroll", "dana"])).toBe(unseen("dana"));
-    const team = await h.request(
-      REST_ROUTES.teams,
-      json({ key: "approvers", name: "Approvers" }, cookieOf("alice")),
-    );
+    const team = await send(cookieOf("alice"), "POST", REST_ROUTES.teams, {
+      key: "approvers",
+      name: "Approvers",
+    });
     expect(team.status, await team.clone().text()).toBe(201);
-    const joined = await h.request(
-      `${REST_ROUTES.teams}/approvers/members`,
-      json({ personId: idOf("eli") }, cookieOf("alice")),
-    );
+    const joined = await send(cookieOf("alice"), "POST", `${REST_ROUTES.teams}/approvers/members`, {
+      personId: idOf("eli"),
+    });
     expect(joined.status, await joined.clone().text()).toBeLessThan(300);
     const toTeam = await granting({ role: "approver", team: "approvers" });
     expect(await named("eli", ["enroll", "dana"])).toBe("named dana");
@@ -270,10 +167,9 @@ describe("a person a plugin's command names, where the people are kept apart (AD
     expect(await named("carol", ["cover", "bob"])).toBe(
       "403 plugin.forbidden: the command cover needs a role you do not hold in the plugin",
     );
-    const reports = await h.request(
-      `${REST_ROUTES.people}/${idOf("eli")}`,
-      json({ managerId: idOf("carol") }, cookieOf("alice"), "PATCH"),
-    );
+    const reports = await send(cookieOf("alice"), "PATCH", `${REST_ROUTES.people}/${idOf("eli")}`, {
+      managerId: idOf("carol"),
+    });
     expect(reports.status).toBe(200);
     expect(await named("carol", ["cover", "dana"])).toBe("named dana");
     // And managing someone opens nothing on a command that names another role.
