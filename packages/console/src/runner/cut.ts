@@ -86,6 +86,16 @@ function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment): st
   }
 }
 
+/**
+ * What is gone with it: everything where the machine started again, and where the runner or the
+ * product ended alone all but a command that was left running apart, a server say, which would
+ * be started a second time by an agent that is told it is gone.
+ */
+const goneOf = (cut: Pick<Cut, "by">): string =>
+  cut.by === "machine"
+    ? "Every command and every sub-agent you had running is gone."
+    : "Every sub-agent you had running is gone, and so is every command but one you left running on its own.";
+
 /** When it was cut: to the moment where the runner saw it, and about when where it was gone by then. */
 const whenOf = (cut: Pick<Cut, "by" | "at">, moment: Moment): string =>
   `${cut.by === "machine" || cut.by === "lost" ? "about" : "at"} ${moment(new Date(cut.at).toISOString())}`;
@@ -112,7 +122,7 @@ export function cutWords(
 ): string {
   const { moment, named } = options;
   const lines = [
-    `${cut.turn ? "Your turn was cut" : "Your turn was over, and the sub-agents at work in your background were cut"} ${whenOf(cut, moment)}: ${causeOf(cut, moment)}. You had been at work since ${moment(new Date(cut.since).toISOString())}. Every command and every sub-agent you had running is gone. The runner brings you back.`,
+    `${cut.turn ? "Your turn was cut" : "Your turn was over, and the sub-agents at work in your background were cut"} ${whenOf(cut, moment)}: ${causeOf(cut, moment)}. You had been at work since ${moment(new Date(cut.since).toISOString())}. ${goneOf(cut)} The runner brings you back.`,
   ];
   if (cut.times > 1) {
     lines.push(

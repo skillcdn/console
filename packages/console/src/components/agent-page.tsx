@@ -1642,8 +1642,8 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
     );
   }
   // A wake, a status, an error, and whatever a newer runner calls otherwise: a note between.
-  // What the note's own words say already, how a session or a sub-agent ended, is not said
-  // twice as a fact.
+  // What the note's own words say already, how a session or a sub-agent ended and what cut the
+  // agent at work, is not said twice as a fact.
   // The id of the call that started a sub-agent is for joining, and says nothing to a reader;
   // whose a note is, is not said again under the sub-agent that made it.
   const facts = Object.entries(event.data).filter(
@@ -1653,6 +1653,7 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
       name !== "kind" &&
       name !== "ended" &&
       name !== "over" &&
+      name !== "cut" &&
       name !== "parent" &&
       !(name === "subagent" && props.inside === true),
   );

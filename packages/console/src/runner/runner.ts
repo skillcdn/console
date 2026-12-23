@@ -2073,7 +2073,7 @@ export function createRunner(options: RunnerOptions): Runner {
               at: new Date(options.now()).toISOString(),
               // A stop that stands leaves nothing to say of what the runner does next.
               text: cutLine(held ? { ...cut, times: 1, until: undefined } : cut, moment),
-              data: { cut: cut.by, times: cut.times },
+              data: { cut: cut.by },
             },
           ],
         });
@@ -2970,11 +2970,7 @@ export function createRunner(options: RunnerOptions): Runner {
     if (gone !== undefined) {
       cutWord = "handed";
       target.returning = true;
-      record(target, "status", cutBackLine(gone, moment), {
-        cut: "back",
-        times: gone.times,
-        kept: batch.length,
-      });
+      record(target, "status", cutBackLine(gone, moment), { cut: "back" });
       log(`the agent is brought back to what was cut, with ${batch.length} kept for it`);
     } else if (returned !== undefined) {
       record(
@@ -4137,7 +4133,7 @@ export function createRunner(options: RunnerOptions): Runner {
     );
     // Said here, on the record of the session itself.
     cut = noted;
-    record(target, "status", cutLine(noted, moment), { cut: noted.by, times: noted.times });
+    record(target, "status", cutLine(noted, moment), { cut: noted.by });
     log(
       `the product ended with the agent at work (${noted.detail ?? how}): ${noted.times} in a row`,
     );

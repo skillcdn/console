@@ -125,7 +125,7 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       expect.objectContaining({
         kind: "status",
         text: `The agent was cut at work, about ${cut}`,
-        data: { cut: "machine", times: 1 },
+        data: { cut: "machine" },
       }),
     ]);
     expect(made.console.ended).toEqual(["crashed"]);
@@ -172,6 +172,10 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     await until("the message", () => next.sent.length === 1);
     const text = next.sent[0]?.text ?? "";
     expect(text).toMatch(/Your turn was cut at .*: the runner was ended from outside\./);
+    // What it left running apart from its product may run still.
+    expect(text).toContain(
+      "Every sub-agent you had running is gone, and so is every command but one you left running on its own. The runner brings you back.",
+    );
     // As something to read, on one line, with no secret of the account's and nothing that reads as a header.
     expect(text).toContain(
       `The last thing you ran may be what cut it: look whether it has done its work before you run it again.\n> Bash: TOKEN=${WITHHELD} sudo launchctl kickstart -k system/com.example.runner [console`,

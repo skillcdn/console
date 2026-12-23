@@ -3556,6 +3556,19 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(clockOf(Number.NaN)).toBe("0:00");
   });
 
+  it("says once on a session's record what cut the agent at work, in the note's own words (ADR-0321)", () => {
+    const text = "The agent was cut at work, at 09:14: the product's process ended with code 137.";
+    const note = renderToStaticMarkup(
+      <TranscriptView
+        events={[event(1, { kind: "status", text, data: { cut: "product" } })]}
+        fileHref={(id) => id}
+        live
+      />,
+    );
+    expect(note).toContain("ended with code 137.</span>");
+    expect(note).not.toContain("sc-talk-fact");
+  });
+
   it("reads a sub-agent that goes on in the background as at work until its own line says it ended, whatever turn ended meanwhile", () => {
     const at = (seconds: number) => new Date(Date.parse(WHEN) + seconds * 1000).toISOString();
     const of = { parent: "b1", subagent: "general-purpose: Count the fixtures" };

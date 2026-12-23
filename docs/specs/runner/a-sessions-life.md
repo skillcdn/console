@@ -43,6 +43,7 @@ A page of [the runner's specification](../runner.md).
     What reached you meanwhile follows, in the order it came.
     ```
 
+  - Where the machine went on, the words say that a command left running on its own, a server say, may run still, so that it is not started twice.
   - The last call is named because an agent may end its own runner or its own machine by it, with the line that loads the runner again say, and would do so once more; it stands behind `>`, as something to read, and where none is known the line speaks of the last command run.
   - What the turn was handed and the product took is named by its number, forty at the most, where the conversation goes on and the driver vouches for it (`can.holdsTaken`), and is said whole again otherwise; what the product never took is said whole.
     A conversation that does not go on is said to hold nothing of the one before.
