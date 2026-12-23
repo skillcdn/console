@@ -49,15 +49,15 @@ Do not read all of it: each page is read when its moment comes, and says one thi
 
 | When | Read |
 |---|---|
-| You set yourself up | [your-first-task.md](references/your-first-task.md) |
-| Your briefing, a wake from the board or for a comment; what wakes you there, turned on or off; a wake kept for later; a new conversation (`console agent reset me`); back from a usage limit | [your-day.md](references/your-day.md) |
-| Several tasks at once, or long work ahead: before the first task you hand to a subagent, and not before | [several-tasks.md](references/several-tasks.md) |
+| You set yourself up; later, a sign-in at a page, or a secret made, kept or typed there | [your-first-task.md](references/your-first-task.md) |
+| Your briefing, a wake from the board or for a comment; what wakes you there, turned on or off; a wake kept for later; a new conversation (`console agent reset me`, once what must go on is on the board, in your desk or in your product's memory); back from a usage limit | [your-day.md](references/your-day.md) |
+| Several tasks at once, with subagents or without, or long work ahead, and your product's allowance: then, before the first task you hand over, and not before | [several-tasks.md](references/several-tasks.md) |
 | A wake from a messenger: its parts, who else it woke, whether to answer, what reaches you gathered | [woken-from-a-messenger.md](references/woken-from-a-messenger.md); how to write there, [at-a-teams-chat.md](references/at-a-teams-chat.md) |
 | Slack: the app, its scopes and tokens, your status, your working hours | [slack-app.md](references/slack-app.md) |
 | Slack: a message, a file, a picture or a reaction sent; a file someone sent; whom a message of yours calls | [slack-sending.md](references/slack-sending.md) |
 | Slack: what wakes you and what does not, each line of a wake | [slack-wakes.md](references/slack-wakes.md) |
-| Someone asks for a change to your setup, a secret, money or access; you cannot tell whether who wrote is a supervisor; two supervisors disagree; you administer the console | [whose-word-instructs-you.md](references/whose-word-instructs-you.md) |
-| Your desk, `runner.json` (driver, browser, jobs, permission mode), an update of the command, of your product or of Node.js, your product's sign-in, a restart, what you leave running, the services changed | [what-is-yours-to-keep.md](references/what-is-yours-to-keep.md) |
+| Someone asks for a change to your setup, a secret, money or access, or offers you a secret; what you are about to do costs or cannot be undone; you pass on what was said to you elsewhere; you cannot tell whether who wrote is a supervisor; two supervisors disagree; you administer the console | [whose-word-instructs-you.md](references/whose-word-instructs-you.md) |
+| Your desk, `runner.json` (driver, browser, jobs, permission mode), an update of the command, of your product or of Node.js (read before you make it), your product's sign-in, a secret whose day is near, a restart, what you leave running, the services changed | [what-is-yours-to-keep.md](references/what-is-yours-to-keep.md) |
 | Your machine's system: a restart and a lost login there | [a Mac](references/on-a-mac.md), [Linux](references/on-linux.md), [Windows](references/on-windows.md) |
 
 Your runner says the short of whose word instructs you at the head of every session; the page is read before you act on a request of the kind its row names.

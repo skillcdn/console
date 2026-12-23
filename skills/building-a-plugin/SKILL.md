@@ -21,12 +21,11 @@ The console holds the people, the projects, the board, the records and the frame
 It runs in a host the console keeps apart from everything else and reaches the console only through what its manifest declared and an administrator consented to ([ADR-0050](/docs/adr/plugins.md)); so the first work is deciding what the feature asks for, and asking for the least.
 
 The contract is the [specification of plugins](/docs/specs/plugins.md), and its first page says where each part of it is: every field of the manifest, every member of `ctx`, every capability with what it opens, every bound and every refusal.
-This skill repeats none of them; where it and the specification differ, the specification is right.
+Where this skill and the specification differ, the specification is right.
 
 ## How the person is involved
 
 - **Questions:** one message, before anything is written, with what the request leaves open of the inputs of [the-design.md](references/the-design.md): what the feature does and for whom, what a person must decide and what an agent may do alone, where it reaches (a board, which projects, people, an outside service), what it keeps, its name.
-  Plain words; the person need not be a developer.
 - **Checkpoints:** the design (phase 1), as the table of the split and the manifest's capabilities read aloud as the sentences an administrator will consent to; the pages, once they run on a local console (phase 4), where a browser can show them; publishing or tagging (phase 5), named with where it goes.
   One short message each, with the recommendation, and "OK" continues.
 - **Go-ahead:** when the person says to go ahead alone, the design is still shown before code, and publishing is still confirmed; the rest needs no answer.
@@ -38,8 +37,8 @@ This skill repeats none of them; where it and the specification differ, the spec
 | Need | How | When missing |
 |---|---|---|
 | Node.js 24 or newer, npm, git | `node --version`, `npm --version`, `git --version` | Stop and tell the person: the console's runtime is Node.js 24, and the check runs the plugin as the console would. |
-| The authoring command | `console-plugin`, a second command of `@skillcdn/console`: with the package installed globally (`npm install -g @skillcdn/console`, which also gives the console command), or `npx --package @skillcdn/console console-plugin ...` | `npm install -g @skillcdn/console`; `console-plugin help` says its two commands. |
-| The specification and the types | In the plugin's own `node_modules/@skillcdn/console/` once installed (phase 2): `docs/specs/plugins.md` with the pages it names, the package's `README.md`, the types under `src/plugin/`, and this skill under `skills/building-a-plugin/`; or through the connection that served this skill | Read them there; this skill is a map of them. |
+| The authoring command | `console-plugin`, a second command of `@skillcdn/console`: with the package installed globally (`npm install -g @skillcdn/console`, which also gives the console command), or `npx --package @skillcdn/console console-plugin ...` | `npm install -g @skillcdn/console`. |
+| The specification and the types | In the plugin's own `node_modules/@skillcdn/console/` once installed (phase 2): `docs/specs/plugins.md` with the pages it names, the package's `README.md`, the types under `src/plugin/`, and this skill under `skills/building-a-plugin/`; or through the connection that served this skill | Read them there. |
 | A local console to run the plugin on (phase 4) | A checkout of the console's repository with Docker for its database, run as its README's "Install" says, with `PLUGINS_DIR` set; signing in there needs a GitHub OAuth app of the person's own, registered for the local address as `apps/console/README.md` of the console says | Phases 1 to 3 and 5 need none; phase 4 is then reported as not run, and the plugin is proven on the deployment's console after the install. |
 | The console command, signed in on that console | `console login --url http://127.0.0.1:11199`, approved on the local console's pages; `console whoami` | Optional: the plugin's commands are tried on the pages, or through the frame alone. |
 
@@ -48,9 +47,10 @@ This skill repeats none of them; where it and the specification differ, the spec
 1. The specification, a part as you come to what it says; every name this skill uses is defined in its [words](/docs/specs/plugins.md#words).
    For the design: [the capabilities](/docs/specs/plugins/capabilities.md), [roles and grants](/docs/specs/plugins/roles-and-settings.md#roles-and-grants), [settings](/docs/specs/plugins/roles-and-settings.md#settings),
    [records](/docs/specs/plugins/records-and-sql.md#records) or [SQL](/docs/specs/plugins/records-and-sql.md#sql), [the board](/docs/specs/plugins/board.md), [events, hooks and jobs](/docs/specs/plugins/events-hooks-and-jobs.md).
-   For the source: [the package](/docs/specs/plugins/authoring.md#the-package), [the manifest](/docs/specs/plugins/manifest.md), [the server module](/docs/specs/plugins/server-module.md), [the context](/docs/specs/plugins/context.md), then [pages](/docs/specs/plugins/tabs-widgets-and-look.md) when the plugin has any.
+   For the source: [the package](/docs/specs/plugins/authoring.md#the-package), [the manifest](/docs/specs/plugins/manifest.md), [the server module](/docs/specs/plugins/server-module.md), [the context](/docs/specs/plugins/context.md),
+   then, when the plugin has pages, [the frame](/docs/specs/plugins/the-frame.md), [the bridge](/docs/specs/plugins/the-bridge.md) and [tabs, widgets and the look](/docs/specs/plugins/tabs-widgets-and-look.md).
    Before the check: [the security model](/docs/specs/plugins/security-and-limits.md#security-model), [limits and refusals](/docs/specs/plugins/security-and-limits.md#limits-and-refusals) and [authoring](/docs/specs/plugins/authoring.md).
-2. The plugin `console-plugin init` writes (phase 2), each file saying what it is for: the smallest complete plugin, and `examples/plugin-hello` of the console's repository is the same plugin built.
+2. The plugin `console-plugin init` writes (phase 2): the smallest complete plugin, and `examples/plugin-hello` of the console's repository is the same plugin built.
 3. The package's README, "A plugin": the shape of `definePlugin` and its definers, `connect()` of the web bundle, `createTestContext` of the tests and the two commands, in a page.
 4. [deploy/README.md, "Plugins in the image"](/deploy/README.md#plugins-in-the-image): how a deployment installs the plugin, and what `storage:sql`, an `outbound` host or files ask of it, which the hand-over of phase 5 names.
 5. The decisions, for why: [ADR-0051](/docs/adr/plugins.md) (records or a schema), [ADR-0052](/docs/adr/plugin-permissions.md) (the board project),
@@ -69,7 +69,7 @@ A phase's page is read as the phase begins.
 | 4 Run it on a local console | The **plugin running**, its commands tried and its pages shown | [on-a-local-console.md](references/on-a-local-console.md) |
 | 5 Ship, and hand the install to the deployment | The **release** and the **hand-over** | [shipping-it.md](references/shipping-it.md) |
 
-For a change to a plugin that is there, read the pages of the phases it touches.
+For a change to a plugin that is there, read the pages of the phases it touches; one that changes what a record holds moves `dataVersion` with an entry in `upgrades` ([shipping-it.md](references/shipping-it.md)).
 `npm run typecheck`, `npm test` and `npm run check` pass before every commit.
 
 ## Verdicts

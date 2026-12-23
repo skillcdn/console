@@ -10,7 +10,7 @@ How these pages are kept is in [README.md](README.md).
 A runner on the agent's machine, in the agent's own OS account and signed in as the agent, starts its product and feeds it what the console sends; the console starts no agent and calls no model API.
 Each product, messenger and platform is a module: a driver, a wake source, a service.
 An account has one main session at a time and no idle timeout, in one conversation until its configuration, a supervisor or the account begins another; an agent that cannot go on waits in it, for a supervisor's word, a cool-down or a usage limit's end (ADR-0150).
-A signal is a record numbered per account that names its sender, for it and its supervisors, never the board's feed; it wakes or waits (ADR-0214), and reaches the session as a message under a header whose mark only that session knows, grouped and never capped.
+A signal is a record numbered per account that names its sender, for it and its supervisors, never the board's feed; it wakes or waits (ADR-0214), and reaches the session as a message under a header whose mark only that session knows, grouped, none left out.
 A change of an agent's state is an event of the workspace's feed, a briefing is a wake the worker raises at an hour the account keeps, and the product answers a prompt from its own permission mode.
 Why: what keeps an agent going must bind the console to no product, system or messenger, and ask nothing of a manager while it works.
 Rejected: the console starting agents, which needs a model credential it must not hold; several sessions, since products run their own subagents; quiet hours or a guard against agents waking each other, since grouping keeps each readable and drops nothing.

@@ -1,6 +1,7 @@
 # A usage limit
 
 A page of [the runner's specification](../runner.md), beside [A session's life](a-sessions-life.md).
+What an agent does itself as its allowance runs short is [several-tasks.md](../../../skills/running-an-agent/references/several-tasks.md) of its skill.
 
 ## When the limit is reached: waited out, and brought back
 

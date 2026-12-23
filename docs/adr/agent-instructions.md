@@ -40,7 +40,8 @@ A record of what a person said, a task, a report, a comment, a page, a decision'
 Their exact words are quoted only where the wording itself matters, and briefly.
 It is asked as an intent, in the console's rules and the skills, with no form for such a record, and the command never calls an answer written for a person their words.
 Why: a board is read long after a conversation is over, by people and agents who were not in it, and an agent that must prove whose word it acted on quotes the message, with its manner of speech and its asides.
-Rejected: a form for such a record, with fields for who, when, where and what, which is filled in by rote; refusing an answer or a note that holds a quotation, since the console cannot tell a quotation that matters from one that does not; a sentence on it in the desk and in a session's first words, which every session reads, where the console's rules carry it with every take.
+Rejected: `in their own words` beside a person's own answer, which is not so where their agent wrote it; a form for such a record, with fields for who, when, where and what, which is filled in by rote;
+refusing an answer or a note that holds a quotation, since the console cannot tell a quotation that matters from one that does not; a sentence on it in the desk and in a session's first words, which every session reads, where the console's rules carry it with every take.
 Spec: [working-the-board](../../skills/working-the-board/SKILL.md), "Hard rules"; [cli/runs-and-decisions.md](../specs/cli/runs-and-decisions.md), "Commands for working a task".
 
 ## ADR-0174: What an agent account reads in every session is held within a bound, by a test

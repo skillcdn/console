@@ -22,7 +22,7 @@ Each phase produces a named artifact and ends with one line to the person; its c
 | The console's version | Derived: the latest release of the console, the tag `@skillcdn/console@<version>` of its repository: the last line of `git ls-remote --tags https://github.com/skillcdn/console 'refs/tags/@skillcdn/console@*' \| sort -t@ -k3 -V` is the highest version, and its first column the commit (an annotated tag lists its commit on a `^{}` line, which sorts last the same way), pinned in the deployment repository as `CONSOLE_REF`. |
 | Everything else | Derived and shown in the plan: the size's numbers and the names of everything made ([resources.md](resources.md) "Phase 2: Plan and estimate"); the generated secrets (`AUTH_SECRET`, the database's password) |
 
-One input needs more than its row:
+Some of these need more than their row:
 
 - The board's name: With the organization's name in the request or on its website: "The board will be called `Acme Console`, as consoles are named: the organization's name, then Console.
   Keep it, or say another?"

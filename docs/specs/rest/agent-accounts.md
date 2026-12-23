@@ -154,4 +154,4 @@ The code is an invitation and no credential: it says which account a setup is fo
 The guide is made from that answer by the package (`setupGuideOf`, `setupGuideText`), for that account and those services, in the order a setup is done and by whom:
 what has to be there before the line, what the agent asks the person at the machine for and how the account signs the command in as itself, what the agent does when it starts, how it signs in elsewhere in a browser, and what it asks for where it cannot.
 It says what has to be there at a service and never who makes an account there ([ADR-0094](../../adr/agent-accounts.md)).
-`console agent setup --console <origin> --code <code>` prints it for the agent and the page `/setup/<code>` shows it to a person, who is asked for no sign-in there ([cli/agent-accounts.md](../cli/agent-accounts.md)).
+`console agent setup --console <origin> --code <code>` prints it for the agent and the page `/setup/<code>` shows it to a person, who is asked for no sign-in there ([cli/setting-a-machine-up.md](../cli/setting-a-machine-up.md)).

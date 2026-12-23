@@ -31,7 +31,7 @@
 
 One of these needs more than its row:
 
-- The sign-in is refused after the provider: the first administrator, or one put back where none can sign in, is granted with the one-off task of "Phases 6 and 7".
+- The sign-in is refused after the provider: the first administrator, or one put back where none can sign in, is granted with the one-off task of [resources.md](resources.md) "Phases 6 and 7: the first people, and the proof".
 
 ## Facts that move
 

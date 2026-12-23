@@ -70,6 +70,7 @@ What is there is kept: a shape is added to, a page is added to, and neither is b
 Ask what the request leaves open, then show the plan of "How the person is involved".
 Plan the least that gives the member what they said: one kind kept in one folder, one page for what they asked to see.
 A wish to keep something is no wish to see it, and a page is planned only where they asked for one.
+Where they did, read [a-page.md](a-page.md) before the plan names it.
 
 ### Phase 3: Keep
 

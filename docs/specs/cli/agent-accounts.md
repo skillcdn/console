@@ -6,8 +6,9 @@ In outline, for the plan of [ADR-0084](../../adr/agent-accounts.md) to [ADR-0089
 The commands stay few, in the words the command already has: a list is the plural, one of a kind is named after it, and what is taken away is removed.
 
 Of an agent account ([rest/agent-accounts.md](../rest/agent-accounts.md)) `console people` prints the `kind`, the `handle` and the `title`;
-`console person title` writes a member's title, `console agents` and `console agent <handle>` read the agent accounts, `console agent new` makes one, `console manager` says whom one reports to, `console login --self` signs the command in as the account itself, `console secrets`, `console secret`, `console agent secrets` and `console agent secret` keep an account's secret store,
-and `console agent tell`, `interrupt`, `stop`, `restart`, `reset`, `set` and `wake` send an agent account a signal, which `console agent signals` reads back, `console agent wake me` and `console agent reset me` being the account's own, as `console agent messages` is, which reads what was said where a wake from the messenger was raised;
+`console person title` writes a member's title, `console agents` and `console agent <handle>` read the agent accounts, `console agent new` makes one, `console manager` says whom one reports to,
+`console login --self` signs the command in as the account itself, `console secrets`, `console secret`, `console agent secrets` and `console agent secret` keep an account's secret store ([its page](agent-secrets.md)),
+and `console agent tell`, `interrupt`, `stop`, `restart`, `reset`, `set` and `wake` send an agent account a signal, which `console agent signals` reads back ([their page](agent-signals.md)), `console agent wake me` and `console agent reset me` being the account's own, as `console agent messages` is, which reads what was said where a wake from the messenger was raised;
 `console agent invite` makes the invitation that leads a machine to an account, and `console agent setup` prints the guide its code opens and sets the machine up; and `console runner` is an agent account's runner.
 
 `console runner` ([ADR-0085](../../adr/agent-sessions.md), [runner.md](../runner.md)) takes nothing: it is started in the agent's desk, on the command signed in as the account itself (`console login --self`), and runs until it is stopped:

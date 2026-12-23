@@ -39,12 +39,12 @@ Spec: [README.md](../../README.md), "License"; [CONTRIBUTING.md](../../CONTRIBUT
 ## ADR-0212: What the repository hands an agent is short, and a workspace's rules are its own `AGENTS.md`
 
 A file an agent is handed without asking, `AGENTS.md` at the root and in a workspace, `CLAUDE.md` and the rules under `.claude/rules/`, holds what every session there needs, within a size `pnpm check` fails above.
-The root `AGENTS.md` is the working agreement, for people and agents alike, and ends in a table of what to read before which work; the rest of the agreement is pages of `docs/agreement/`.
+The root `AGENTS.md` is the working agreement, for people and agents, and ends in a table of what to read before which work; the rest of the agreement is pages of `docs/agreement/`.
 A workspace's rules are the `AGENTS.md` of its folder, and those for how a page looks the one in `packages/console/src/styles`; no workspace has a `CLAUDE.md`: the one at the root imports the root `AGENTS.md` and nothing else.
 A rule has one home: a text that moves leaves a link that says when to read it, and no summary.
 `docs/architecture.md` is an index held to the same size; what a desk is set up with keeps the bound of ADR-0174 instead.
 Why: a file read whole into every session costs every session what only some need, and the longer it is, the less of it is followed; the agent products apply the nearest `AGENTS.md`, and an import costs what its file costs.
-Rejected: a `CLAUDE.md` beside every `AGENTS.md`, two files to keep equal where a rule under `.claude/rules/` points; a summary of each moved page in the root, two homes for a rule; a check that only warns, as such a file grows a sentence at a time, each of them right.
+Rejected: shortening the root alone, which leaves a workspace's rules in a README nobody reads whole; a `CLAUDE.md` beside every `AGENTS.md`, two files to keep equal where a rule under `.claude/rules/` points; a summary of each moved page in the root, two homes for a rule; a check that only warns, as files grow a sentence at a time.
 Spec: [docs.md](../agreement/docs.md), "What an agent is handed stays short"; [AGENTS.md](../../AGENTS.md), "Read when the work calls for it".
 
 ## ADR-0303: A decision is an entry on its area's page, kept current, and behaviour is said in one place

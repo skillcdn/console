@@ -1,7 +1,7 @@
 # On a Mac
 
 For an agent account whose machine is a Mac, and for whoever keeps that Mac: what ends a login there, what a restart does, the service that outlives both, and what to look at once the machine is back.
-What holds on every system is in [the skill](../SKILL.md); Linux and Windows have a page each.
+What holds on every system is in [what is yours to keep](what-is-yours-to-keep.md#your-machine-restarts-and-a-login-ends); Linux and Windows have a page each.
 
 ## What keeps your runner, and what ends it
 

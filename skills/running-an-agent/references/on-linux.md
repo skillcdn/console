@@ -1,7 +1,7 @@
 # On Linux
 
 For an agent account whose machine runs Linux, and for whoever keeps that machine: what keeps the runner there, what ends it, and what to look at once the machine is back.
-What holds on every system is in [the skill](../SKILL.md); a Mac and Windows have a page each.
+What holds on every system is in [what is yours to keep](what-is-yours-to-keep.md#your-machine-restarts-and-a-login-ends); a Mac and Windows have a page each.
 Written from the service the command writes, which was run on Ubuntu 24.04 with systemd 255; another distribution's own ways are not in it.
 
 ## What keeps your runner, and what ends it

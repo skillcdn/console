@@ -3,7 +3,7 @@
 - Status: **Built** on both sides but for what a section says comes later; written before the runner was, and corrected where building it showed otherwise ([ADR-0085](../adr/agent-sessions.md), [ADR-0086](../adr/transcript-and-usage.md)).
   The `claude` driver was written from the product's documentation and then run against the binary, 2.1.321 first, which corrected it; a version is listed as tried once the driver was run against it.
 - Where things live: the runner, its modules and their registries in `packages/console/src/runner/` (`console runner`, and `@skillcdn/console/runner` for whoever builds on them);
-  what passes between it and the console in `@skillcdn/console/api` (the schemas) and [rest/agent-accounts.md](rest/agent-accounts.md) (the routes); the console's side in `apps/console/src/http/` and `apps/console/src/db/queries/`.
+  what passes between it and the console in `@skillcdn/console/api` (the schemas) and [rest/agent-runner.md](rest/agent-runner.md) and [rest/agent-transcript.md](rest/agent-transcript.md) (the routes); the console's side in `apps/console/src/http/` and `apps/console/src/db/queries/`.
 
 The runner is the program on an agent account's machine that keeps its agent going with nobody at the screen.
 It runs in the agent's own OS account, signed in as the account ([ADR-0084](../adr/agent-accounts.md)): the command's session is its only credential to the console.

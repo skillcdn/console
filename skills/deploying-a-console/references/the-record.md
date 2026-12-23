@@ -32,7 +32,7 @@ Made on <date> with the skill `deploying-a-console` of the SkillCDN Console (ski
 - **A secret rotated:** the new value into a secrets file of the same shape with the skill's script (`set`), then `node <the script> store <file> /console`, which overwrites the parameter in its tier (`$(npm root -g)/@skillcdn/console/skills/deploying-a-console/scripts/store-secrets.mjs`; `DATABASE_CA` is in the advanced tier, which an `aws ssm put-parameter --overwrite` by hand must name with `--tier Advanced`); then `aws ecs update-service --cluster console --service api --force-new-deployment`. **The console's own secret (`AUTH_SECRET`)** is never overwritten alone: it is replaced with the skill, in three steps that lose nothing it sealed and sign nobody out.
 - **The organization's own console:** its source in `console-ui/` (building-a-console makes it); a push builds it into the image.
 - **Paused:** `aws ecs update-service --cluster console --service api --desired-count 0` (and `worker`), `aws rds stop-db-instance --db-instance-identifier console` (seven days at most); the reverse resumes.
-- **Removed:** the skill's "Removing", resource by resource, confirmed.
+- **Removed:** "Removing" in [running-it-again.md](running-it-again.md), resource by resource, confirmed.
 
 ## What is owed
 

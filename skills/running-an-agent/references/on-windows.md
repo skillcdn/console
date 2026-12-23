@@ -1,7 +1,7 @@
 # On Windows
 
 For an agent account whose machine runs Windows, and for whoever keeps that machine: what keeps the runner there, what ends it, and what to look at once the machine is back.
-What holds on every system is in [the skill](../SKILL.md); a Mac and Linux have a page each.
+What holds on every system is in [what is yours to keep](what-is-yours-to-keep.md#your-machine-restarts-and-a-login-ends); a Mac and Linux have a page each.
 Written from the service the command writes, which was run on Windows 11.
 
 ## What keeps your runner, and what ends it

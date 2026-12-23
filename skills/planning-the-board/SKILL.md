@@ -16,7 +16,6 @@ skillcdn:
 
 What a person says goes in: work to put on the board, a plan for a week or a milestone, a project to set up, a member to add, a category, the rules.
 What comes out is the board changed as they said, with the numbers and the ids told back.
-Everything is done as the person may, and no further.
 Writing and setting up need no run; working a task that is on the board is [working-the-board](/skills/working-the-board/SKILL.md).
 
 ## How the person is involved
@@ -28,20 +27,19 @@ Writing and setting up need no run; working a task that is on the board is [work
 - **Checkpoints:** the plan before it is written, whenever more than one task is written, or a day, a category, a state or a worker was derived rather than said, or a goal is set or moved, or tasks that exist are changed: one message with the table of phase 2, the derived cells marked, and "OK" writes it.
   One task with everything said, a member, a category: written at once and told.
 - **Go-ahead:** when the person says to go ahead alone, the plan is written at once and reported as the same table, with the numbers.
-  The rules of a board are written only when the person asked for exactly that, go-ahead or not.
 - **Changes mid-run:** a task written wrong is changed, never written twice; one that should not exist is put away; a plan changed in the message is rewritten from that point and shown again.
 
 ## Requirements
 
 | Need | How | When missing |
 |---|---|---|
-| The `console` command, signed in as the person | `console whoami` says as whom, at which console and in which project this directory works. `console projects` says what the person is in each project; `console people` and `console members` say who is who, by login. | Stop and tell the person: `npm install -g @skillcdn/console`, then `console login --url <the console's address>`, which shows an address and a code they approve on the console's own pages. Never look for a token. |
+| The `console` command, signed in as the person | `console whoami` says as whom, at which console and in which project this directory works. `console projects` says what the person is in each project; `console people` and `console members` say who is who, by login. | Stop and tell the person: `npm install -g @skillcdn/console`, then `console login --url <the console's address>`, which shows an address and a code they approve on the console's own pages. |
 | The standing the step needs: what the person is in the project or the workspace | A task written, changed or put away: anyone who works in the project. A goal, the project's settings, its mark, its members, its rules, its pack token: an owner of the project (an administrator owns every project). | The console refuses it (`auth.forbidden`), and it is told back, as the hard rules say. |
 
 Some of these need more than their row:
 
-- The `console` command, signed in as the person: Refused because the person is out (`auth.deactivated`, `auth.not_admitted`), or a project the console does not show them (`project.not_found`, said with what named it, as `console whoami` prints): the person is told, and nothing is written.
-- The standing the step needs: what the person is in the project or the workspace: A project made, the workspace's categories, people and settings, its rules and its pack token: an administrator.
+- The command: refused because the person is out (`auth.deactivated`, `auth.not_admitted`), or a project the console does not show them (`project.not_found`, said with what named it, as `console whoami` prints): the person is told, and nothing is written.
+- The standing: a project made, the workspace's categories, people and settings, its rules and its pack token: an administrator.
 
 The board's words, task, state, goal, category, run, decision, page, project, binding and desk, are said once in [terms.md](/skills/working-the-board/references/terms.md).
 A link from the root (`/docs/...`, `/skills/...`) is a file of the console's repository: in the package on this machine it is under the folder that holds `skills`, which `console whoami` prints.
@@ -65,7 +63,7 @@ Some of these need more than their row:
 
 ## Workflow
 
-The questions are asked before phase 1; after that, each phase ends with one line to the person, and only phase 2 stops for them.
+The questions, where the request leaves any open, are asked before phase 1; after that, each phase ends with one line to the person, and only phase 2 stops for them.
 
 ### Phase 1: Read the board
 
@@ -81,7 +79,7 @@ Its title says what is to be done, in plain words that stand on their own, up to
 The body is the work order for the agent that takes the task, in the shape of [a-task.md](references/a-task.md), holding only what the person asked, said as work to do in neutral words and never as their chat copied:
 what to make, where, which names the repository in a project several repositories share, the milestones when they said them, the end as a person's word where they will shape the work as it goes (done when they say it is), and under "Ask" what they did not say, so that the agent asks on the board rather than guesses;
 what the rules say is read first goes under "Read first", and so does the skill of the pack the work is done with, by its path, where the work is of a kind the pack has skills for (`console skills --kinds`) and a search finds one that fits (`console skills --search "<two or three nouns of the job>" --limit 5`): the agent that takes the task loads the one it names and looks for none.
-Work of no such kind says nothing of a skill; where the search found none that fits, the body says so in a line there, so that the agent that takes the task does not search again.
+Where the search found none that fits, the body says so in a line there; work of no such kind says nothing of a skill.
 A task that exists already, one open task whose title names the same piece of work, is changed in what the person said of it (its days, its workers), not written again.
 Stop for the checkpoint as "How the person is involved" says.
 
@@ -94,7 +92,6 @@ Then each task: `console task new "<title>" --body <markdown>|--file <path> --st
 `--reviewer` is given where the person said who judges the work once it is up for review: the board asks that member for the verdict, and the task's owner where none is named.
 The lines printed name the number and the id (`Task #<n> written`, `task id:`); `--json` prints the whole answer.
 A change is `console task edit <number> [the same flags]`, `none` clearing a field; a task that should not exist is put away, `console task archive <number>`, and `console task restore <number>` brings it back.
-What the console refuses, it names by a code and words: fixed, or told back.
 `task.invalid_worker` says the person may not work in the project: listing them is a step of phase 4, which the person asks for.
 
 ### Phase 4: Set up, when asked
@@ -105,7 +102,7 @@ A project's rules start from [project-rules.md](references/project-rules.md).
 
 ### Phase 5: Tell
 
-Produces the **account**: the table of phase 2 with the numbers and the ids, and the console's address from `console whoami`; what was derived (a category, a day, a state, a login) and how to change it (`console task edit <number> ...`); what was refused, and whose step it is.
+Produces the **account**: the table of phase 2 as it stands on the board, with the numbers and the ids, and the console's address from `console whoami`; what was derived (a category, a day, a state, a login) and how to change it (`console task edit <number> ...`); what was refused, and whose step it is.
 In the person's language, in one message.
 
 ## Verdicts
@@ -115,7 +112,6 @@ In the person's language, in one message.
 | Every piece of work the person named is one task on the board, with the plan as they said it, no task twice, and the numbers told back | Done |
 | A day, a category, a goal or a login could not be read from what was said: the task is written without it, and the account says so and how to set it | Done, with the gap named |
 | A step was refused for the person's standing (`auth.forbidden`), a key was taken, a login was not of the workspace or not of the project | Told back, with who may do it or what to change; never worked around |
-| A task was written twice, or in the wrong project | The extra one put away, and said so; nothing is deleted |
 
 ## Hard rules
 
@@ -124,9 +120,8 @@ In the person's language, in one message.
   The state is set by hand only as the plan or a person says (`idea`, `ready`; `done` for work done elsewhere; `dropped` for work given up), and never around a run: taking a task, finishing, failing and abandoning move it themselves, and a review is passed or sent back by its verdict, `console task pass` or `console task back`.
 - A number or an id is read from what the command printed, never assumed; a task whose number is not known is found with `console tasks --search "<words>"`, a goal's id with `console goals --search "<words>"`.
 - Nothing is deleted: a task, a page and the rules are put away, and come back.
-- A project is made by an administrator, and a private one tells a member nothing of itself; a key does not change once made, so it is chosen with the person, and a key the console says is taken (`project.key_taken`) is not guessed around.
+- A project is made by an administrator; its key does not change once made, so it is chosen with the person, and a key the console says is taken (`project.key_taken`) is not guessed around.
 - What a board adds to the console's rules is the people's: written only when a person asked for exactly that, in the example's shape, and never to loosen what they ask of agents.
   The console's rules themselves are nobody's to edit.
 - Never look for, read, print or send a token.
-  A pack token is connected with a code the person approves at SkillCDN, or read from standard input, never an argument.
 - What the console refuses goes back to the person, in their words, with who may do it, and the agent tries no other way.
