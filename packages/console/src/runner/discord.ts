@@ -11,14 +11,13 @@ import {
   discordStateTakes,
 } from "./discord-event.js";
 import { DISCORD_REFUSED_WAIT_MS, discordConnectionOf, discordGateway } from "./discord-gateway.js";
-import { raiseDiscordGathered } from "./discord-gather.js";
+import { type DiscordSeen, noteDiscord, raiseDiscordGathered } from "./discord-gather.js";
 import { discordHold } from "./discord-hold.js";
 import {
   carriedAs,
   discordKeptFits,
   discordNotedOf,
   followedAs,
-  freshAs,
   KEPT_GATHERED,
   keepDirect,
   keepDiscord,
@@ -131,17 +130,14 @@ export const discord: WakeSource = {
 
     // What wakes nobody in a channel the account follows is noted by its channel, with the first
     // such message since the last hand-over (ADR-0216), and handed over gathered at an interval,
-    // in the one order of wakes. The latest noted in each channel is remembered while it waits,
-    // so that what is written while a hand-over reads is not let go with it. A host that says no
+    // in the one order of wakes. What is noted in a channel while a hand-over reads it is
+    // remembered (`seen`), so that it is not let go with what was read. A host that says no
     // moment gathers nothing.
-    const seen = new Map<string, string>();
+    const seen: DiscordSeen = new Map();
     const note = (noted: DiscordNoted): void => {
-      if (host.now === undefined) {
-        return;
+      if (host.now !== undefined) {
+        noteDiscord(host.kept, seen, noted);
       }
-      seen.set(noted.channel, noted.message);
-      const name = freshAs(noted.channel);
-      keepDiscord(host.kept, name, host.kept.get(name) ?? noted.message);
     };
     // When the source last handed over what it gathered, or first listened, by the runner's clock.
     const gatheredAt = (): number | undefined => {
@@ -163,7 +159,8 @@ export const discord: WakeSource = {
         mark: (at) => keepDiscord(host.kept, KEPT_GATHERED, String(Math.max(0, Math.floor(at)))),
         gather: async (reading) => {
           if (client !== undefined) {
-            await raiseDiscordGathered(host, client, state, seen, now(), reading);
+            // What it reads that was said to the agent goes the way an event of it goes.
+            await raiseDiscordGathered(host, client, { state, seen, take }, now(), reading);
           }
         },
         tell: async () => {

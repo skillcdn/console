@@ -14,33 +14,49 @@ Written from Discord's documentation and tested against invented events and answ
     Of them it takes what was written after the last message a wake brought the agent from there where its present conversation holds one, and from the first message noted otherwise.
     It asks for the latest and not for what follows an id: no page of Discord's says which messages a read after an id answers where there are more than it holds, and the latest are what the wake carries.
     Where all fifty are new, the channel's line says `and more before them`.
+    The latest fifty are all that is looked at: the count, the few messages carried and whether a person wrote any of what is new go by them, so a person's message further back does not make the wake wake.
     Left out of what was read are the bot's own messages, what is nobody's words, a join or a pin say, and every message a wake carried already.
+  - **What was said to the agent is no news.**
+    Each message left meets the rule an event of it meets ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)), by what the session said of the channel and of the bot's roles: one that names the bot, answers a message of its own, or calls everyone or a role it holds is left out of the gathered wake and handed to the path its event takes.
+    That path raises it once, as said to the agent, in the order of wakes after the gathered one, and raises nothing for a message that woke already.
+    So a mention no event brought, one whose event arrives while the channel is read, and one that woke before the agent's present conversation began are each said once as said to the agent, or not again, and the first line's `none of it said to you by name` holds.
+    A channel no session said the server of is read as news alone: nothing there is taken as said to the agent.
   - **The wake** is one for all of it, under the key `discord:gathered`, which names no place:
 
     ```
     # Gathered from Discord: what was written in channels you follow since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>
     # In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages discord:700000000000000001
-    # 42 minutes ago, from the account 600000000000000001 (@kim in the console, a supervisor of yours: your manager), the message 710000000000000009, with the thread 710000000000000010 under it
+    # 42 minutes ago, from the account 600000000000000001 (@kim in the console, a supervisor of yours: your manager), the message 710000000000000009, with a thread under it
     > Shipping at noon.
     ```
 
     A channel begins with a line of the source's own: how many messages were written there, and the command that reads it.
-    Then a few of them, the oldest first, each behind a line that says how long ago it was written, by which account as [a wake from Discord](discord-wake-text.md) says who wrote, under which id, the thread begun from it where Discord says one, and where its words were cut.
+    Then a few of them, the oldest first, each behind a line that says how long ago it was written, by which account as [a wake from Discord](discord-wake-text.md) says who wrote, under which id, that a thread was begun from it where Discord says one (`with a thread under it`), and where its words were cut.
+    A thread begun from a message has the message's id at Discord, so the line names no second one: the thread is read as `discord:<channel>:<message>`.
     What hangs under a message is marked in its words and not carried.
     Who wrote is asked of the console once for the whole wake, each as an account of the server its channel is of, as a session said it; where none did, as an account of the first few servers the bot is in.
     A channel whose messages do not fit is said in its one line, which ends `none of them here`, and channels noted past those read are named by their ids (`Written in too, and not read for this wake: ...`) and noted no more: the next message there notes one again.
+    Past the twenty it names, the line counts the others (`and 8 more, left for the next`), and those stay noted: a channel neither read nor named waits for the next interval, where it is among the first read.
   - **It wakes where a person wrote any of what is new, and waits where all of it was written through an app** (`waits`, [ADR-0214](../../adr/decisions-and-notifications.md)).
     Every agent account writes as an app's bot does, so what agent accounts say among themselves in a channel wakes none of them; neither does what a webhook posts.
   - **Nothing is said twice.**
     Once the console took the wake, the source keeps for each channel the id of the latest message it read (`brought:<channel>`), so that the next wake of a message there carries, as what was said before it, only what was written since; and each message it carried (`carried:<message>`).
-    The channel is noted no more, unless something was noted there while it was read.
+    The channel is noted no more, unless something was noted there while it was read and after what was read: it then waits on from the first such message, not the latest.
+    A note with nothing after what a wake brought, of a message deleted before it was read say, is let go and read for no more.
     A wake the console did not take leaves everything noted for the next interval.
   - **What cannot be read.**
     A channel Discord refuses the bot is named in the wake by the source's short name of why (`Written in too, and refused to your bot by Discord: 700000000000000001 (missing_access)`), in a wake of its own that waits where nothing else is handed over, and said in a line of the runner's.
     The source keeps the name under the channel (`refused:<channel>`), and the channel is noted no more until something is written there again: it is then read again, and said again only where Discord answers otherwise, or refuses again after a read that it answered.
-    An answer in which nothing reads as a message is taken as a refusal (`unreadable`).
+    An answer in which nothing reads as a message is taken as a refusal (`unreadable`), and said once as one is.
+    A channel that answers no message at all, though one was heard there, is said in a line of its own: `Written in too, and read as holding no message at all: 700000000000000001. Discord answers so where a bot may see a channel and not read its history (the permission Read Message History)`.
+    Discord's documentation says a bot without that permission is answered no messages and no refusal, and the source claims no more than the answer; it keeps the channel as one refused (`refused:<channel>`, under `no_messages`), counts it among those refused, and says it again only after a read that answered messages.
+    What a wake would have said of a channel it could not read stays noted until the console took a wake that says it: the name is kept, and the note let go, only then.
     A channel whose read came to nothing for now stays noted: no answer in time, a limit, whichever Discord names and however long it asks to be left alone, a failure of Discord's own, and a token Discord takes no more, which the account may replace.
+    Where no read was answered at all, nothing is raised and every note stays, however many channels wait and whether or not some would only have been named.
     The source reads with the token it listens with, so nothing here is the counterpart of what Slack's source says where the member's token is missing.
   - **How it stands** is said to the runner each time the source looks, and once it gathered ([Wake sources](wake-sources.md)): how many channels wait, how many Discord refused, and when it last gathered or began to; that it reads, for as long as it holds the calls of a token.
   - **A restart loses nothing that was noted.**
     The notes and the moment of the last hand-over are among what the source keeps from one runner to the next, and are never let go for the latest names a busy hour brings.
+  - **Not built.**
+    A forum or a media channel the account follows gathers nothing: its posts are threads, each followed by itself, and nothing is written in the channel outside them.
+    The source says so in no wake; the skill's page does.

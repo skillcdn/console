@@ -1,4 +1,9 @@
-import { type DiscordState, discordHearsOf } from "./discord-event.js";
+import {
+  type DiscordNoted,
+  type DiscordState,
+  discordHearsOf,
+  discordMeantOf,
+} from "./discord-event.js";
 import {
   broughtAs,
   carriedAs,
@@ -14,6 +19,7 @@ import {
   discordWriterOf,
 } from "./discord-message.js";
 import {
+  DISCORD_CHANNEL,
   type DiscordClient,
   type DiscordRefusal,
   isSnowflake,
@@ -45,6 +51,14 @@ import type { WakeHost, WakePart } from "./types.js";
 const GATHERED_KEY = "discord:gathered";
 /** How many messages of a channel are read, the latest. */
 const READ_MESSAGES = 50;
+/**
+ * The source's word for a channel that answered no message at all though one was heard there,
+ * which is what Discord answers a bot that may see a channel and not read its history. It is
+ * said and kept as a refusal is, in a line of its own that claims no more than was answered.
+ */
+const NO_MESSAGES = "no_messages";
+/** How many messages noted in a channel while a hand-over reads it are remembered: past them, the latest stands in the last one's place. */
+const MAX_NOTED_MEANWHILE = 50;
 
 /** Whether a person wrote a message, and no app's bot, as an agent account's is, nor a webhook in anyone's name. */
 const byPerson = (message: DiscordMessage): boolean =>
@@ -68,8 +82,8 @@ const forNow = (read: DiscordRefusal): boolean =>
 
 /**
  * A message of a channel as a gathered wake carries it (ADR-0216): who wrote it and how long
- * ago, under which id, and the thread begun from it where Discord says one, in a line of the
- * source's own; then so much of its writer's words.
+ * ago, under which id, and that a thread was begun from it where Discord says one, in a line of
+ * the source's own; then so much of its writer's words.
  */
 function gatheredMessage(
   message: DiscordMessage,
@@ -78,13 +92,52 @@ function gatheredMessage(
   servers: readonly string[],
 ): readonly [WakePart, WakePart] {
   const { cut, part } = gatheredWords(wordsAmong(message));
-  const thread = message.thread === undefined ? "" : `, with the thread ${message.thread} under it`;
+  // A thread begun from a message has the message's id at Discord: the line names no second one.
+  const thread = message.thread === undefined ? "" : ", with a thread under it";
   return [
     {
       says: `${stretchOf(Math.max(0, (now - message.at) / 1000))} ago, from ${discordWriterOf(message, who, servers)}, the message ${message.id}${thread}${cut}`,
     },
     part,
   ];
+}
+
+/**
+ * What the source notes in a channel while a hand-over reads it (ADR-0216): the messages, in
+ * the order noted. A channel has a list from the moment its read is asked until the hand-over
+ * is through with it, and at no other time: what is written meanwhile is not let go with what
+ * was read, and the channel waits on from the first message after it.
+ */
+export type DiscordSeen = Map<string, string[]>;
+
+/**
+ * Notes a message that woke nobody in a channel the account follows: the channel waits to be
+ * handed over, from the first such message since the last hand-over (`fresh:<channel>`), and
+ * where a hand-over reads the channel at this moment the message is remembered beside that.
+ */
+export function noteDiscord(
+  kept: Map<string, string>,
+  seen: DiscordSeen,
+  noted: DiscordNoted,
+): void {
+  const meanwhile = seen.get(noted.channel);
+  if (meanwhile !== undefined) {
+    if (meanwhile.length >= MAX_NOTED_MEANWHILE) {
+      meanwhile.pop();
+    }
+    meanwhile.push(noted.message);
+  }
+  const name = freshAs(noted.channel);
+  keepDiscord(kept, name, kept.get(name) ?? noted.message);
+}
+
+/** What the source hands a gathering, of its own. */
+export interface DiscordGathers {
+  /** What the source knows of where its bot is, by which a message read is judged as an event of it is. */
+  readonly state: DiscordState;
+  readonly seen: DiscordSeen;
+  /** Takes a message by the rules an event of one meets (`discordMeantOf`): what the gathering reads that was said to the agent goes this way. */
+  take(message: DiscordMessage, channelType: number | undefined): void;
 }
 
 /** A channel as a gathered wake says it, with how far it brings the agent there. */
@@ -105,28 +158,38 @@ interface GatheredChannel extends GatheredPlace {
  * - Of each channel, a line that says how many messages were written there and the command
  *   that reads it, then a few of them, a person's rather than an app's where not all fit, the
  *   oldest first, each behind a line that says who wrote it, how long ago and under which id,
- *   with the thread begun from it where Discord says one.
+ *   and that a thread was begun from it where Discord says one.
  * - The channels a person wrote in go first. All of it within what the text of a signal holds:
  *   a channel whose messages do not fit is said in one line with its count, and of those noted
- *   past what one wake reads, the ids.
+ *   past what one wake reads, the ids of so many.
  * - The wake wakes where a person wrote any of what is new, and waits (ADR-0214) where all of
  *   it was written through an app: what agent accounts say among themselves wakes none of them.
  *
- * What the account wrote there itself is no news to it, and nothing a wake carried already is
- * carried again. Once the console took the wake, the id of the latest message read is kept for
- * each channel, and each message carried, as a wake of a message keeps them, and the channel
- * is noted no more, unless something was noted there meanwhile (`seen`, the latest message
- * noted in each channel by this run). A read that came to nothing for now leaves its channel
- * noted for the next time; one Discord refused is said in the wake, once for the source's word
- * of why, and noted no more until something is written there again.
+ * What is read meets the rule an event of it meets (`discordMeantOf`). A message that was said
+ * to the agent, by its name, in answer to it or by a call it is under, is no news: it is left
+ * out of the wake and handed to the path an event takes (`take`), which raises it once, as said
+ * to the agent, and knows what woke already. What the account wrote there itself is left out
+ * too, and nothing a wake carried already is carried again.
+ *
+ * Once the console took the wake, the id of the latest message read is kept for each channel,
+ * and each message carried, as a wake of a message keeps them, and the channel is noted no
+ * more, unless something was noted there while it was read and after what was read (`seen`):
+ * it then waits on from the first such message. A note left with nothing after what a wake
+ * brought, of a message deleted since say, is let go.
+ *
+ * What a wake could not read: a read that came to nothing for now leaves its channel noted for
+ * the next time, and where none was answered nothing is raised at all. A channel Discord
+ * refused, one whose answer does not read, and one that answered no message at all are said in
+ * the wake, once for the source's word of why, and noted no more until something is written
+ * there again; what a wake the console did not take would have said stays noted. A channel
+ * neither read nor named waits for the next interval.
  *
  * The id of a message is kept, and of where it was written, never a word of one.
  */
 export async function raiseDiscordGathered(
   host: WakeHost,
   client: DiscordClient,
-  state: Pick<DiscordState, "me" | "servers" | "channels">,
-  seen: Map<string, string>,
+  { state, seen, take }: DiscordGathers,
   now: number,
   reading: AbortSignal,
 ): Promise<void> {
@@ -136,7 +199,7 @@ export async function raiseDiscordGathered(
   if (me === undefined) {
     return;
   }
-  const hears = discordHearsOf(host.listens(), host.kept);
+  const hears = discordHearsOf(host.listens(), host.kept, state);
   const forget = (channel: string): void => {
     host.kept.delete(freshAs(channel));
     seen.delete(channel);
@@ -155,219 +218,282 @@ export async function raiseDiscordGathered(
   noted.sort((one, other) => inTime(one.since, other.since));
   const asked = noted.slice(0, MAX_GATHER_READ);
   const unread = noted.slice(MAX_GATHER_READ);
-  // What was brought or carried before the agent's conversation began, that conversation holds
-  // no more: an id counts only where its moment is of since then.
-  const began = host.began?.() ?? 0;
-  const held = (id: string): boolean => momentOfSnowflake(id) >= began;
-  const servers = [...state.servers.keys()];
-  const gathered = await within(host, reading, async (until) => {
-    const reads = await Promise.all(
-      asked.map(async (one) => {
-        const was = host.kept.get(broughtAs(one.channel));
-        const mark = isSnowflake(was) && held(was) ? was : undefined;
-        // The latest of the channel, and of them what is new: no page of Discord's says which
-        // messages a read after an id answers where there are more than it holds, and the
-        // latest are what the wake carries.
-        const read = await client
-          .messages(one.channel, { limit: READ_MESSAGES }, { until })
-          .catch((): DiscordRefusal => ({ ok: false, why: "failed", refused: false }));
-        return { ...one, mark, read };
-      }),
-    );
-    const refused: { readonly channel: string; readonly why: string }[] = [];
-    const empty: string[] = [];
-    const news = reads.flatMap((one) => {
-      if (!one.read.ok) {
-        if (!forNow(one.read)) {
-          refused.push({ channel: one.channel, why: one.read.why });
+  const handOver = async (): Promise<void> => {
+    // What was brought or carried before the agent's conversation began, that conversation
+    // holds no more: an id counts only where its moment is of since then.
+    const began = host.began?.() ?? 0;
+    const held = (id: string): boolean => momentOfSnowflake(id) >= began;
+    const servers = [...state.servers.keys()];
+    const gathered = await within(host, reading, async (until) => {
+      const reads = await Promise.all(
+        asked.map(async (one) => {
+          const was = host.kept.get(broughtAs(one.channel));
+          const mark = isSnowflake(was) && held(was) ? was : undefined;
+          // The latest of the channel, and of them what is new: no page of Discord's says which
+          // messages a read after an id answers where there are more than it holds, and the
+          // latest are what the wake carries.
+          const read = await client
+            .messages(one.channel, { limit: READ_MESSAGES }, { until })
+            .catch((): DiscordRefusal => ({ ok: false, why: "failed", refused: false }));
+          return { ...one, mark, read };
+        }),
+      );
+      const refused: { readonly channel: string; readonly why: string }[] = [];
+      const said: { readonly message: DiscordMessage; readonly type: number }[] = [];
+      const news = reads.flatMap((one) => {
+        if (!one.read.ok) {
+          if (!forNow(one.read)) {
+            refused.push({ channel: one.channel, why: one.read.why });
+          }
+          return [];
         }
-        return [];
-      }
-      const page = one.read.messages.slice(0, READ_MESSAGES);
-      // An answer of a read names no server: the channel's is what a session said of it.
-      const server = state.channels.get(one.channel)?.server;
-      const read = page
-        .flatMap((raw) => {
-          const message = discordMessageOf(raw, server);
-          return message === undefined ? [] : [message];
-        })
-        .sort((message, other) => inTime(message.id, other.id));
-      const oldest = read[0];
-      const latest = read.at(-1);
-      if (oldest === undefined || latest === undefined) {
-        // Read and empty, which a note of a message deleted since comes to: noted no more. A
-        // page in which nothing reads as a message is no answer the source can go by.
+        const page = one.read.messages.slice(0, READ_MESSAGES);
         if (page.length === 0) {
-          empty.push(one.channel);
-        } else {
-          refused.push({ channel: one.channel, why: "unreadable" });
+          // A message was heard there, and none is answered: not a note of a message deleted
+          // since, which the messages before it would be answered for.
+          refused.push({ channel: one.channel, why: NO_MESSAGES });
+          return [];
         }
-        return [];
-      }
-      const from = one.mark ?? one.since;
-      const fresh = read.filter(
-        (message) =>
-          // After the last a wake brought, or from the first message noted, itself too.
-          (one.mark === undefined
-            ? !snowflakeBefore(message.id, from)
-            : snowflakeBefore(from, message.id)) &&
-          message.words &&
-          !mine(message, me) &&
-          !(held(message.id) && host.kept.has(carriedAs(message.id))),
-      );
-      return [
-        {
-          channel: one.channel,
-          found: one.mark !== undefined,
-          fresh,
-          // A few of them: a person's rather than an app's, and of either the latest.
-          picked: fewOf(fresh, byPerson, (message, other) => inTime(message.id, other.id)),
-          upTo: latest.id,
-          // As many as were asked for, none of them from before: there were more.
-          more: page.length >= READ_MESSAGES && snowflakeBefore(from, oldest.id),
-        },
-      ];
-    });
-    // Who wrote each, as the console says it (ADR-0164): asked once, of the messages the wake
-    // may carry, each as an account of the server its channel is of.
-    const who = await writersOf(
-      host,
-      news.flatMap((one) => one.picked.flatMap((message) => discordAccountsOf(message, servers))),
-      until,
-    );
-    const places: GatheredChannel[] = [];
-    for (const one of news) {
-      const count = one.fresh.length;
-      if (count === 0) {
-        continue;
-      }
-      const counted = `${count} ${count === 1 ? "message" : "messages"}${one.more ? " and more before them" : ""}`;
-      const since = one.found ? " since the last a wake brought you from there" : "";
-      const command = `console agent messages discord:${one.channel}`;
-      const all = one.picked.length === count && !one.more;
-      const here = all
-        ? count === 1
-          ? ""
-          : ", the oldest first"
-        : `, ${one.picked.length} of them here, a person's rather than an app's${one.picked.length === 1 ? "" : ", the oldest first"}`;
-      places.push({
-        channel: one.channel,
-        person: one.fresh.some(byPerson),
-        whole: [
+        // An answer of a read names no server: the channel's is what a session said of it.
+        const known = state.channels.get(one.channel);
+        const read = page
+          .flatMap((raw) => {
+            const message = discordMessageOf(raw, known?.server);
+            return message === undefined ? [] : [message];
+          })
+          .sort((message, other) => inTime(message.id, other.id));
+        const oldest = read[0];
+        const latest = read.at(-1);
+        if (oldest === undefined || latest === undefined) {
+          // A page in which nothing reads as a message is no answer the source can go by.
+          refused.push({ channel: one.channel, why: "unreadable" });
+          return [];
+        }
+        const from = one.mark ?? one.since;
+        // What was noted is a channel of a server, whatever a session says of it by now: a
+        // message of one no session said the server of is nobody's by the rule, and never the
+        // direct message a message of no server would be taken for.
+        const type = known?.type ?? DISCORD_CHANNEL.text;
+        const fresh: DiscordMessage[] = [];
+        for (const message of read) {
+          if (
+            // After the last a wake brought, or from the first message noted, itself too.
+            !(one.mark === undefined
+              ? !snowflakeBefore(message.id, from)
+              : snowflakeBefore(from, message.id)) ||
+            !message.words ||
+            mine(message, me) ||
+            (held(message.id) && host.kept.has(carriedAs(message.id)))
+          ) {
+            continue;
+          }
+          const meant = discordMeantOf(message, type, state, hears);
+          if (meant?.what === "wakes") {
+            said.push({ message, type });
+          } else if (meant?.what !== "own") {
+            fresh.push(message);
+          }
+        }
+        return [
           {
-            says: `In the channel ${one.channel}, ${counted}${since}${here}. Read there: ${command}`,
+            channel: one.channel,
+            found: one.mark !== undefined,
+            fresh,
+            // A few of them: a person's rather than an app's, and of either the latest.
+            picked: fewOf(fresh, byPerson, (message, other) => inTime(message.id, other.id)),
+            upTo: latest.id,
+            // As many as were asked for, none of them from before: there were more.
+            more: page.length >= READ_MESSAGES && snowflakeBefore(from, oldest.id),
           },
-          ...one.picked.flatMap((message) => [...gatheredMessage(message, now, who, servers)]),
-        ],
-        brief: {
-          says: `In the channel ${one.channel}, ${counted}${since}, none of them here. Read there: ${command}`,
-        },
-        upTo: one.upTo,
-        carried: one.picked.map((message) => message.id),
+        ];
       });
-    }
-    return {
-      places,
-      // Read, with nothing new to the agent in it: brought as far as it was read all the same.
-      nothing: news.filter((one) => one.fresh.length === 0),
-      empty,
-      read: reads.filter((one) => one.read.ok).map((one) => one.channel),
-      refused,
-    };
-  });
-  /** Brought as far as it was read, and noted no more, unless something was noted there since. */
-  const settle = (those: readonly { readonly channel: string; readonly upTo: string }[]): void => {
-    for (const one of those) {
-      const place = broughtAs(one.channel);
-      const was = host.kept.get(place);
-      keepDiscord(
-        host.kept,
-        place,
-        isSnowflake(was) && snowflakeBefore(one.upTo, was) ? was : one.upTo,
+      // Who wrote each, as the console says it (ADR-0164): asked once, of the messages the wake
+      // may carry, each as an account of the server its channel is of.
+      const who = await writersOf(
+        host,
+        news.flatMap((one) => one.picked.flatMap((message) => discordAccountsOf(message, servers))),
+        until,
       );
-      const last = seen.get(one.channel);
-      if (last !== undefined && snowflakeBefore(one.upTo, last)) {
-        keepDiscord(host.kept, freshAs(one.channel), last);
-      } else {
-        forget(one.channel);
+      const places: GatheredChannel[] = [];
+      for (const one of news) {
+        const count = one.fresh.length;
+        if (count === 0) {
+          continue;
+        }
+        const counted = `${count} ${count === 1 ? "message" : "messages"}${one.more ? " and more before them" : ""}`;
+        const since = one.found ? " since the last a wake brought you from there" : "";
+        const command = `console agent messages discord:${one.channel}`;
+        const all = one.picked.length === count && !one.more;
+        const here = all
+          ? count === 1
+            ? ""
+            : ", the oldest first"
+          : `, ${one.picked.length} of them here, a person's rather than an app's${one.picked.length === 1 ? "" : ", the oldest first"}`;
+        places.push({
+          channel: one.channel,
+          person: one.fresh.some(byPerson),
+          whole: [
+            {
+              says: `In the channel ${one.channel}, ${counted}${since}${here}. Read there: ${command}`,
+            },
+            ...one.picked.flatMap((message) => [...gatheredMessage(message, now, who, servers)]),
+          ],
+          brief: {
+            says: `In the channel ${one.channel}, ${counted}${since}, none of them here. Read there: ${command}`,
+          },
+          upTo: one.upTo,
+          carried: one.picked.map((message) => message.id),
+        });
       }
+      return {
+        places,
+        // Read, with nothing new to the agent in it: brought as far as it was read all the same.
+        nothing: news.filter((one) => one.fresh.length === 0),
+        // Answered with messages that read.
+        read: news.map((one) => one.channel),
+        refused,
+        said: said.sort((one, other) => inTime(one.message.id, other.message.id)),
+        // Whether Discord answered any read at all, with messages or with its refusal.
+        answered: reads.some((one) => one.read.ok || !forNow(one.read)),
+      };
+    });
+    // What was said to the agent goes the way an event of it goes, the oldest first, whatever
+    // becomes of the news.
+    for (const one of gathered.said) {
+      take(one.message, one.type);
     }
-  };
-  settle(gathered.nothing);
-  for (const channel of [...gathered.empty, ...gathered.refused.map((one) => one.channel)]) {
-    forget(channel);
-  }
-  // Read since it was refused: a refusal after this is said again.
-  for (const channel of gathered.read) {
-    host.kept.delete(refusedAs(channel));
-  }
-  // A refusal is said once, by its reason: written in again, the channel is read again, and
-  // said again only where Discord answers otherwise.
-  const refused = gathered.refused.filter(
-    (one) => host.kept.get(refusedAs(one.channel)) !== one.why,
-  );
-  if (refused.length > 0) {
-    host.log(
-      `the discord wake source could not read ${refused.length === 1 ? "a channel" : `${refused.length} channels`} it gathers (${[...new Set(refused.map((one) => one.why))].join(", ")})`,
-    );
-  }
-  if (gathered.places.length === 0 && unread.length === 0 && refused.length === 0) {
-    return;
-  }
-  const first: WakePart = {
-    says: "Gathered from Discord: what was written in channels you follow since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>",
-  };
-  const rest: WakePart[] = [];
-  if (unread.length > 0) {
-    rest.push({
-      says: `Written in too, and not read for this wake: ${unread
-        .slice(0, MAX_GATHER_NAMED)
-        .map((one) => one.channel)
-        .join(
-          ", ",
-        )}${unread.length > MAX_GATHER_NAMED ? ` and ${unread.length - MAX_GATHER_NAMED} more` : ""}. Read one: console agent messages discord:<channel>`,
-    });
-  }
-  if (refused.length > 0) {
-    rest.push({
-      says: `Written in too, and refused to your bot by Discord: ${refused
-        .map((one) => `${one.channel} (${one.why})`)
-        .join(", ")}`,
-    });
-  }
-  // The channels a person wrote in first, whole for as many as fit, and a line for each of the
-  // others (`gatheredWithin`).
-  const { parts, whole, places } = gatheredWithin(first, gathered.places, rest);
-  const taken = await host
-    .raise({
-      key: GATHERED_KEY,
-      parts,
-      // What apps posted and nobody else wrote is read with whatever wakes the agent next.
-      ...(places.some((one) => one.person) ? {} : { waits: true }),
-    })
-    .catch((error: unknown) => {
-      host.log(
-        `a wake from discord was not raised (${error instanceof Error ? error.name : "error"})`,
-      );
+    // No read was answered: nothing is known of any channel, nothing is said, and every note stays.
+    if (!gathered.answered) {
+      return;
+    }
+    /**
+     * Brought as far as it was read, and noted no more, unless something was noted there
+     * meanwhile that was not read: the channel then waits on from the first such message.
+     */
+    const settle = (
+      those: readonly { readonly channel: string; readonly upTo: string }[],
+    ): void => {
+      for (const one of those) {
+        const place = broughtAs(one.channel);
+        const was = host.kept.get(place);
+        keepDiscord(
+          host.kept,
+          place,
+          isSnowflake(was) && snowflakeBefore(one.upTo, was) ? was : one.upTo,
+        );
+        const next = (seen.get(one.channel) ?? [])
+          .filter((message) => snowflakeBefore(one.upTo, message))
+          .sort(inTime)[0];
+        forget(one.channel);
+        if (next !== undefined) {
+          keepDiscord(host.kept, freshAs(one.channel), next);
+        }
+      }
+    };
+    settle(gathered.nothing);
+    // Read since it was refused: a refusal after this is said again.
+    for (const channel of gathered.read) {
+      host.kept.delete(refusedAs(channel));
+    }
+    // A refusal is said once, by its reason: written in again, the channel is read again, and
+    // said again only where Discord answers otherwise. One still to be said stays noted until
+    // the console took the wake that says it.
+    const refused = gathered.refused.filter((one) => {
+      if (host.kept.get(refusedAs(one.channel)) !== one.why) {
+        return true;
+      }
+      forget(one.channel);
       return false;
     });
-  if (!taken) {
-    return;
-  }
-  settle(places);
-  // Each message carried is kept as a wake of a message keeps what it carried, so that it is
-  // not carried again; one that woke stays one that woke.
-  for (const one of whole) {
-    for (const id of one.carried) {
-      const name = carriedAs(id);
-      keepDiscord(host.kept, name, host.kept.get(name) === "woke" ? "woke" : "said");
+    if (refused.length > 0) {
+      host.log(
+        `the discord wake source could not read ${refused.length === 1 ? "a channel" : `${refused.length} channels`} it gathers (${[...new Set(refused.map((one) => one.why))].join(", ")})`,
+      );
     }
+    if (gathered.places.length === 0 && unread.length === 0 && refused.length === 0) {
+      return;
+    }
+    const first: WakePart = {
+      says: "Gathered from Discord: what was written in channels you follow since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>",
+    };
+    const rest: WakePart[] = [];
+    // Of those noted past what one wake reads, so many are named; the others wait on.
+    const named = unread.slice(0, MAX_GATHER_NAMED);
+    if (named.length > 0) {
+      rest.push({
+        says: `Written in too, and not read for this wake: ${named
+          .map((one) => one.channel)
+          .join(
+            ", ",
+          )}${unread.length > named.length ? ` and ${unread.length - named.length} more, left for the next` : ""}. Read one: console agent messages discord:<channel>`,
+      });
+    }
+    const unanswered = refused.filter((one) => one.why === NO_MESSAGES);
+    const denied = refused.filter((one) => one.why !== NO_MESSAGES);
+    if (denied.length > 0) {
+      rest.push({
+        says: `Written in too, and refused to your bot by Discord: ${denied
+          .map((one) => `${one.channel} (${one.why})`)
+          .join(", ")}`,
+      });
+    }
+    if (unanswered.length > 0) {
+      rest.push({
+        says: `Written in too, and read as holding no message at all: ${unanswered
+          .map((one) => one.channel)
+          .join(
+            ", ",
+          )}. Discord answers so where a bot may see a channel and not read its history (the permission Read Message History)`,
+      });
+    }
+    // The channels a person wrote in first, whole for as many as fit, and a line for each of the
+    // others (`gatheredWithin`).
+    const { parts, whole, places } = gatheredWithin(first, gathered.places, rest);
+    const taken = await host
+      .raise({
+        key: GATHERED_KEY,
+        parts,
+        // What apps posted and nobody else wrote is read with whatever wakes the agent next.
+        ...(places.some((one) => one.person) ? {} : { waits: true }),
+      })
+      .catch((error: unknown) => {
+        host.log(
+          `a wake from discord was not raised (${error instanceof Error ? error.name : "error"})`,
+        );
+        return false;
+      });
+    if (!taken) {
+      return;
+    }
+    settle(places);
+    // Each message carried is kept as a wake of a message keeps what it carried, so that it is
+    // not carried again; one that woke stays one that woke.
+    for (const one of whole) {
+      for (const id of one.carried) {
+        const name = carriedAs(id);
+        keepDiscord(host.kept, name, host.kept.get(name) === "woke" ? "woke" : "said");
+      }
+    }
+    // Named, and read by the agent where it chooses: noted again by the next message there.
+    for (const one of named) {
+      forget(one.channel);
+    }
+    // Said, and kept by its reason: noted no more until something is written there again.
+    for (const one of refused) {
+      keepDiscord(host.kept, refusedAs(one.channel), one.why);
+      forget(one.channel);
+    }
+  };
+  // From the moment a channel's read is asked until the hand-over is through with it, what is
+  // noted there is remembered (`DiscordSeen`).
+  for (const one of asked) {
+    seen.set(one.channel, []);
   }
-  // Named, and read by the agent where it chooses: noted again by the next message there.
-  for (const one of unread) {
-    forget(one.channel);
-  }
-  for (const one of refused) {
-    keepDiscord(host.kept, refusedAs(one.channel), one.why);
+  try {
+    await handOver();
+  } finally {
+    for (const one of asked) {
+      seen.delete(one.channel);
+    }
   }
 }

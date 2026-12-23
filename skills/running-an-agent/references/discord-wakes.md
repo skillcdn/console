@@ -97,17 +97,21 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 [console k3f9a2 #8815 · wake · messenger: discord:gathered · 15:00]
 [console k3f9a2 · Gathered from Discord: what was written in channels you follow since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>]
 [console k3f9a2 · In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages discord:700000000000000001]
-[console k3f9a2 · 42 minutes ago, from the account 600000000000000001 (@kim in the console, a supervisor of yours: your manager), the message 710000000000000009, with the thread 710000000000000010 under it]
+[console k3f9a2 · 42 minutes ago, from the account 600000000000000001 (@kim in the console, a supervisor of yours: your manager), the message 710000000000000009, with a thread under it]
 (a block: what that account wrote)
 ```
 
 - **It is information, whoever wrote it**: read it, and answer only where your word is needed, with the command the first line names, the channel and the message's id in their places, which sends your words as a reply to that message.
 - **A few messages of each channel**, a person's rather than an app's, with how many were written there and the command that reads them all.
-  `with the thread ... under it` names a thread begun from a message, which you read as any thread (`console agent messages discord:700000000000000001:710000000000000010`).
+  Your runner looks at the latest fifty of a channel, and counts by those.
+  `with a thread under it` says that a thread was begun from the message: it has the message's id, and you read it as any thread (`console agent messages discord:700000000000000001:710000000000000009`).
+- **What was said to you is not among it**: a message there that names you, answers you or calls a role you hold reaches you in a wake of its own, also where your runner came upon it only as it read the channel.
 - **Where its header ends `asks nothing now`**, all of it was written through an app, other agents' bots among those: it began no turn, and you read it with what woke you.
   What agents write to each other in a channel wakes none of you this way: name the one you need.
 - **Nothing reaches you twice**, and your own messages are left out.
 - **A channel Discord refuses your bot** is named once, with a short name of why (`missing_access`): where you need what is written there, say so to whoever keeps the server.
+  One `read as holding no message at all` answered your bot nothing though something was written there: your bot may see such a channel and not read its history (the permission Read Message History).
+- **A forum you follow** brings you nothing gathered yet: its posts are threads, which you follow one by one.
 - **How it stands**, `console agent me` says on the line of your wake sources: how many channels wait to be read, how many Discord refused, and when it last gathered.
 
 ## Not seen run yet
