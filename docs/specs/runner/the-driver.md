@@ -350,7 +350,7 @@ Run on Windows 11 by the driver alone, with no runner around it, on 2026-11-12 a
 - **An agent that cannot go on.**
   A product that is not there to start, or that opens no session in two minutes, is `failed` with `start`.
   The protocol's own code for a request it takes only when signed in (`-32000`), and an error that says so, is `failed` with `sign_in`; what an error says is its message with what it carries beside it (`data`), since an agent may say no more than that something failed and put why there.
-  A process that ends by itself is `crashed`, or `start` where it never answered.
+  A process that ends by itself is `crashed`, or `start` where it ends before its session is open.
   An error on a turn's request that says the usage limit is reached, read by pattern and seen with the adapter for Codex (2.16.1) as a scripted model answered it, is `failed` with `usage_limit` and no moment, and the session stays open for the runner to try again; the protocol has no word for an allowance, so the agent is told nothing before the limit.
   What the driver cannot tell is a turn the agent ended as completed while saying, in its own words, that it failed, as the adapter for Codex did in 2.6.0, by its source, with an error of its model: that is a turn completed, with the agent's words in the transcript.
   In 2.16.1 a usage limit and a refused key are errors on the request.
