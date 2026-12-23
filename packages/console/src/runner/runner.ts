@@ -1356,6 +1356,12 @@ export function createRunner(options: RunnerOptions): Runner {
     for (const signal of target.taken.flat()) {
       target.summarized.add(signal.number);
     }
+    if (atWork?.session === target.id) {
+      // Handed over again where the agent is cut after this (ADR-0321).
+      const unread = target.handed.flatMap(({ signals }) => signals.map(({ number }) => number));
+      const held = [...new Set([...(cut?.signals ?? []), ...atWork.signals])];
+      atWork = { ...atWork, summed: held.filter((number) => !unread.includes(number)) };
+    }
   };
 
   /**
@@ -1922,14 +1928,16 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const begins = async (id: string, signals: readonly RestSignal[]): Promise<void> => {
     const now = options.now();
+    const numbers = signals.map((signal) => signal.number);
     atWork = {
       since: atWork?.since ?? now,
       seen: now,
       session: id,
       turn: true,
-      signals: [...(atWork?.signals ?? []), ...signals.map((signal) => signal.number)].slice(
-        -MAX_KEPT,
-      ),
+      signals: [...(atWork?.signals ?? []), ...numbers].slice(-MAX_KEPT),
+      ...(atWork?.summed === undefined
+        ? {}
+        : { summed: atWork.summed.filter((number) => !numbers.includes(number)) }),
       ...(atWork?.call === undefined ? {} : { call: atWork.call }),
     };
     await persist();
@@ -1975,6 +1983,7 @@ export function createRunner(options: RunnerOptions): Runner {
       turn,
       // What a turn that is over was handed is answered.
       signals: turn ? (atWork?.signals ?? []) : [],
+      ...(turn && atWork?.summed !== undefined ? { summed: atWork.summed } : {}),
       ...(turn && atWork?.call !== undefined ? { call: atWork.call } : {}),
     };
     await persist();
@@ -1983,7 +1992,7 @@ export function createRunner(options: RunnerOptions): Runner {
   /**
    * Whether what the product took is in the conversation the agent goes on in (ADR-0321): there
    * it is named to an agent that was cut, and where it is not, or the driver does not vouch for
-   * it (`can.holdsTaken`), it is said whole again.
+   * it (`can.holdsTaken`), it is said whole again, as what the product has put in fewer words is.
    */
   const holdsHanded = (): boolean =>
     driver.can.resume && driver.can.holdsTaken === true && conversation !== undefined;
@@ -2007,11 +2016,17 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const cutShort = ({ mark, ...found }: FoundCut): Cut => {
     const times = (cut?.times ?? 0) + 1;
+    // One handed over again since stands in the conversation once more.
+    const summed = [
+      ...(cut?.summed ?? []).filter((number) => !mark.signals.includes(number)),
+      ...(mark.summed ?? []),
+    ];
     const noted: Cut = {
       since: mark.since,
       ...found,
       turn: mark.turn,
       signals: [...new Set([...(cut?.signals ?? []), ...mark.signals])].slice(-MAX_KEPT),
+      ...(summed.length === 0 ? {} : { summed: [...new Set(summed)].slice(-MAX_KEPT) }),
       ...(mark.call === undefined ? {} : { call: mark.call }),
       times,
       ...(times === 1 ? {} : { until: cooled({ tries: times - 2, until: 0 }).until }),
@@ -2449,7 +2464,7 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     if (mark.turn && !target.turn && !target.own) {
       // The turn is over, and what is cut is its sub-agents: what it was handed is answered.
-      atWork = { ...mark, turn: false, signals: [], call: undefined };
+      atWork = { ...mark, turn: false, signals: [], summed: undefined, call: undefined };
       await persist();
     }
     record(target, "status", cutLine({ at: mark.seen, by: ended, times: 1 }, moment), {
@@ -4235,7 +4250,9 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const productGone = async (target: OpenSession, how: "exited" | "crashed"): Promise<void> => {
     const now = options.now();
-    const taken = holdsHanded() ? [] : target.taken.flat();
+    const taken = target.taken
+      .flat()
+      .filter((signal) => !holdsHanded() || target.summarized.has(signal.number));
     await leave(target, "next");
     pending = [...pending, ...taken].sort((one, other) => one.number - other.number);
     for (const signal of taken) {
@@ -5372,9 +5389,9 @@ export function createRunner(options: RunnerOptions): Runner {
         );
         for (const number of cut?.signals ?? []) {
           handedBefore.add(number);
-          if (!holdsHanded()) {
-            // Nothing says that the next conversation holds what the turn was handed: taken from
-            // the stream once more.
+          if (!holdsHanded() || cut?.summed?.includes(number) === true) {
+            // Nothing says that the next conversation holds what the turn was handed, or it holds
+            // a summary of it: taken from the stream once more.
             if (!reread.has(number)) {
               againForCut.add(number);
             }

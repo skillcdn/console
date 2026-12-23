@@ -19,6 +19,8 @@ export interface AtWork {
   readonly turn: boolean;
   /** The numbers of the signals the turn was begun with, or was handed since. */
   readonly signals: readonly number[];
+  /** Those the product put in fewer words since: the conversation holds a summary of them at best, and they are handed over again. */
+  readonly summed?: readonly number[] | undefined;
   /** The last tool call of the agent's own in the turn, on one line, bounded and its secrets out. */
   readonly call?: string | undefined;
   /** How the runner ended that ended with the agent at work: left out by one that had no time to say. */
@@ -44,6 +46,7 @@ export interface Cut {
   /** As `AtWork` has them; the signals of the cuts before it in a row among them. */
   readonly turn: boolean;
   readonly signals: readonly number[];
+  readonly summed?: readonly number[] | undefined;
   readonly call?: string | undefined;
   /** How many times in a row the agent was cut: counted anew once nothing is at work any more. */
   readonly times: number;
@@ -163,7 +166,7 @@ export function cutWords(
     options.follow === 0
       ? "Nothing reached you meanwhile."
       : options.again
-        ? "What the turn had been handed and what reached you meanwhile follow, in the order they came."
+        ? `${named.length > 0 ? "The rest of what" : "What"} the turn had been handed and what reached you meanwhile follow, in the order they came.`
         : "What reached you meanwhile follows, in the order it came.",
   );
   return lines.join("\n");

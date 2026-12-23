@@ -682,4 +682,38 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       expect(after(made)).not.toHaveProperty("cut");
     },
   );
+
+  it.for(["runner", "product"] as const)(
+    "is handed again what its product had put in fewer words since, where its %s ended",
+    async (what, { setup }) => {
+      const made = setup();
+      const session = await atWork(made);
+      session.emit({ type: "compacted" });
+      // Handed over after that: it stands in the conversation as it was said.
+      made.console.signal({ text: "And test it." });
+      await until("the second message", () => session.sent.length === 2);
+      session.emit({ type: "taken" });
+      await until("the count", () => after(made)?.delivered === 2);
+      session.emit(...(what === "product" ? CRASHED : []));
+      const next =
+        what === "product"
+          ? await sessionOf(made.product, 2)
+          : await sessionOf(
+              setup({
+                state: after(made),
+                before: (at) => {
+                  at.says.delivered = 2;
+                  at.signal({ text: "Build it." });
+                  at.signal({ text: "And test it." });
+                },
+              }).product,
+            );
+      await until("the message", () => next.sent.length === 1);
+      expect(next.options.resume).toBe("c-1");
+      expect(next.sent[0]?.text).toContain("and is not said again: #2 (");
+      expect(next.sent[0]?.text).toContain("The rest of what the turn had been handed and");
+      expect(next.sent[0]?.text).toContain("Build it.");
+      expect(next.sent[0]?.text).not.toContain("And test it.");
+    },
+  );
 });

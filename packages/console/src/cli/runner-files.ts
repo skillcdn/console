@@ -62,12 +62,14 @@ function workOf(json: Readonly<Record<string, unknown>>) {
       ? json.session
       : undefined;
   const call = wordsOf(json.call, MAX_CALL_LENGTH);
+  const summed = numbersOf(json.summed);
   return {
     since: momentOf(json.since),
     session,
     rest: {
       turn: json.turn !== false,
       signals: numbersOf(json.signals),
+      ...(summed.length === 0 ? {} : { summed }),
       ...(call === undefined ? {} : { call }),
     },
   };
