@@ -52,7 +52,7 @@ Changing these edges needs an ADR.
 
 - Vitest.
   Unit tests use no network and no database, and must be fast.
-  Those of the package outside `src/cli/` and `src/runner/` share what a worker has loaded (`packages/console/vitest.config.ts`): a test that replaces a clock or a global puts it back.
+  Those of the package outside `src/runner/` share what a worker has loaded (`packages/console/vitest.config.ts`): a test that replaces a clock, a global or a setting of a module puts it back.
 - Integration tests run against real PostgreSQL (`deploy/compose.dev.yaml`, or wherever `TEST_DATABASE_URL` points) and, for the blob store, against a real store with the S3 API (the same compose file, or wherever `TEST_S3_URL` points).
   Never mock the database and never swap in another engine.
   Without a server these tests fail; they do not skip.

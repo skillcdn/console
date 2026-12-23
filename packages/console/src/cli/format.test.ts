@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   MAX_AGENT_LENGTH,
   MAX_BODY_LENGTH,
@@ -71,6 +71,11 @@ import {
   TASK_BRIEF_AT_MOST,
   type TaskBrief,
 } from "./format.js";
+
+// A run of the command leaves the time zone of its workspace, and this file may follow one.
+beforeEach(() => {
+  setMomentZone(undefined);
+});
 
 describe("the usage of a plugin's command", () => {
   const argument = (extra: Record<string, unknown>) => ({
@@ -210,10 +215,6 @@ describe("the agent beside the person", () => {
 });
 
 describe("the moments of a decision", () => {
-  afterEach(() => {
-    setMomentZone(undefined);
-  });
-
   it("says when a decision was asked: on its line, on a person's plate and in the decision whole", () => {
     // A briefing says of each waiting decision since when it waits: the moment is on the line.
     const waiting = decision({ taskId: "0199c4d8-0000-7000-8000-000000000010", taskNumber: 7 });
