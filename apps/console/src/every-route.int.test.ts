@@ -90,9 +90,8 @@ describe("a request that carries a session", () => {
       const passed: string[] = [];
       for (const { method, path } of writes().filter((one) => of(one.path))) {
         const from = { cookie, origin: "https://elsewhere.example" };
-        // Only the two that run a plugin's command read what they are sent before they ask from where.
-        const body = path.endsWith("/commands/:name") ? { args: {} } : { argv: ["keep", "x"] };
-        const answer = await send(from, method, pathOf(path), body);
+        // With nothing a route could read as its own: it asks from where before what it was sent.
+        const answer = await send(from, method, pathOf(path), {});
         const said = `${answer.status} ${await errorOf(answer)}`;
         if (said !== "403 auth.forbidden_origin") {
           passed.push(`${method} ${path}: ${said}`);

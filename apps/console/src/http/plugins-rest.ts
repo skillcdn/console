@@ -960,21 +960,9 @@ export function registerPluginsRest(
 
   // ---- A command or a query, run as the person (docs/specs/plugins.md, "REST").
 
-  /** Who runs a command, with the project the call is on and the run it is for, or the refusal. */
-  const invoking = async (
-    c: Context<AppEnv>,
-    key: string,
-    options: { readonly project?: string | undefined; readonly run?: string | undefined },
-  ) => {
-    if (!access.presentsToken(c) && !access.fromOwnPages(c)) {
-      return foreignOrigin(c);
-    }
-    const caller = await asking(c);
-    if (caller instanceof Response) {
-      return caller;
-    }
-    return plugins.invokerOf(key, callerOf(caller), options);
-  };
+  /** Who runs a command, from the console's own pages or with a token, or the refusal: asked before the body is read. */
+  const running = async (c: Context<AppEnv>) =>
+    access.presentsToken(c) || access.fromOwnPages(c) ? asking(c) : foreignOrigin(c);
 
   /** The name of a command, a query or an endpoint in the path, or nothing for text that is not one. */
   const nameOf = (c: Context<AppEnv>): string | undefined => {
@@ -983,6 +971,10 @@ export function registerPluginsRest(
   };
 
   app.post(`${PLUGIN}/invoke`, tooLarge, async (c) => {
+    const caller = await running(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
     const key = keyOf(c);
     if (key === undefined) {
       return notFound(c);
@@ -992,10 +984,10 @@ export function registerPluginsRest(
       return input;
     }
     try {
-      const by = await invoking(c, key, { project: input.project, run: input.run });
-      if (by instanceof Response) {
-        return by;
-      }
+      const by = await plugins.invokerOf(key, callerOf(caller), {
+        project: input.project,
+        run: input.run,
+      });
       const result = await plugins.invokeArgv(key, input.argv, input.files ?? [], by);
       return c.json(invocationBody(result));
     } catch (error) {
@@ -1004,6 +996,10 @@ export function registerPluginsRest(
   });
 
   app.post(`${PLUGIN}/commands/:name`, tooLarge, async (c) => {
+    const caller = await running(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
     const key = keyOf(c);
     const name = nameOf(c);
     if (key === undefined || name === undefined) {
@@ -1014,10 +1010,10 @@ export function registerPluginsRest(
       return input;
     }
     try {
-      const by = await invoking(c, key, { project: input.project, run: input.run });
-      if (by instanceof Response) {
-        return by;
-      }
+      const by = await plugins.invokerOf(key, callerOf(caller), {
+        project: input.project,
+        run: input.run,
+      });
       const result = await plugins.invoke(key, "command", name, input.args, by);
       return c.json(invocationBody(result));
     } catch (error) {
