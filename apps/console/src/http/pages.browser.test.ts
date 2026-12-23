@@ -748,6 +748,102 @@ describe("a page of the documents that is written again", () => {
     expect(await sent(page, "GET", `${docs}/rules`)).toMatchObject({ version: 1 });
     await page.context().close();
   });
+
+  it("goes on from the form's own words, taken before the page was read again or with their answer lost", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "own", name: "Own" });
+    const doc = "/api/v1/projects/own/docs/notes";
+    await sent(page, "PUT", doc, { title: "Notes", body: "The first words." });
+    const body = page.locator("textarea.sc-doc-editor");
+    const write = page.locator('button:text-is("Write a new version")');
+    const callout = page.locator(".sc-main .sc-callout");
+    /** Has the page's reads of the document wait, as on a slow connection; answers the way to let them go. */
+    const slow = async () => {
+      let letGo: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        letGo = resolve;
+      });
+      const handler = async (route: Route) => {
+        if (route.request().method() === "GET") {
+          await gate;
+        }
+        await route.continue().catch(() => undefined);
+      };
+      await page.route(`**${doc}`, handler);
+      return async () => {
+        letGo();
+        await page.unroute(`**${doc}`, handler);
+      };
+    };
+    /** Has the next write at the path be taken, and its answer lost on the way. */
+    const losing = (path: string) =>
+      page.route(
+        `**${path}`,
+        async (route) => {
+          await route.fetch();
+          await route.abort("failed");
+        },
+        { times: 1 },
+      );
+
+    // The words were taken and a picture was not: what is written next is written over them.
+    await page.goto(`${console_.origin}/projects/own/docs/notes?edit`);
+    await body.fill("The words with a picture.");
+    await page.locator(".sc-doc-form-pictures input").setInputFiles({
+      name: "plan.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("89504e470d0a1a0a00000000", "hex"),
+    });
+    let read = await slow();
+    await write.click();
+    await callout.waitFor();
+    await page.locator(".sc-chosen-file button").click();
+    await body.fill("The words without one.");
+    await write.click();
+    await page.waitForSelector(".sc-doc >> text=The words without one.");
+    await read();
+    expect(await sent(page, "GET", doc)).toMatchObject({ version: 3 });
+
+    // The words were taken and nobody said so. Written again before the page was read, they are
+    // refused, and from then on they are known.
+    await page.goto(`${console_.origin}/projects/own/docs/notes?edit`);
+    await body.fill("The words nobody answered.");
+    read = await slow();
+    await losing(doc);
+    await write.click();
+    await callout.waitFor();
+    await body.fill("The words said better.");
+    await write.click();
+    await page.waitForSelector("text=The page changed while you were writing.");
+    const reread = page.waitForResponse(
+      async (answer) =>
+        answer.url().endsWith(`${doc}/versions`) && (await answer.text()).includes('"number":4'),
+    );
+    await read();
+    await reread;
+    await write.click();
+    await page.waitForSelector(".sc-doc >> text=The words said better.");
+    expect(await sent(page, "GET", doc)).toMatchObject({ version: 5 });
+
+    // The rules' form alike: what it sent is what it goes on from. Read again, the rules are
+    // the words in the form, which has nothing to save until they change.
+    const rules = "/api/v1/projects/own/docs/rules";
+    await page.goto(`${console_.origin}/projects/own/settings?rules`);
+    await body.fill("Ask first.");
+    await losing(rules);
+    const save = page.locator('.sc-main button[type="submit"]');
+    await save.click();
+    await callout.waitFor();
+    await page.waitForSelector('.sc-main button[type="submit"]:disabled');
+    await body.fill("Ask first, kindly.");
+    await save.click();
+    await page.waitForURL((url) => url.search === "");
+    expect(await sent(page, "GET", rules)).toMatchObject({
+      version: 2,
+      body: "Ask first, kindly.",
+    });
+    await page.context().close();
+  });
 });
 
 describe("the page an agent is connected on (ADR-0011)", () => {

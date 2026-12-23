@@ -1,9 +1,10 @@
 import { type FormEvent, useState } from "react";
-import { fillRules, MAX_RULES_LENGTH, type RestRules } from "../api.js";
+import { addedRulesOf, fillRules, MAX_RULES_LENGTH, type RestRules } from "../api.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import { Writer } from "./documents.js";
 import { Markdown } from "./markdown.js";
 import { Button, Callout, Time } from "./ui.js";
+import { useWrittenFrom } from "./written-from.js";
 
 // The rules of the board (ADR-0023, ADR-0120), as the settings pages show them. At the
 // workspace: the console's rules as they hold, read and never edited, and below them what the
@@ -168,9 +169,11 @@ export function RulesForm(props: RulesFormProps) {
       : (rules.body ?? undefined);
   const page = parts ? (rules.added?.page ?? null) : rules.page;
   const [body, setBody] = useState(current ?? props.template);
-  // The version the writing began from, which the write is held to: the rules are read again
-  // while the form is open, and what another wrote meanwhile is not written over unseen.
-  const [baseVersion] = useState(page?.version ?? 0);
+  const writtenFrom = useWrittenFrom(
+    page === null || current === undefined
+      ? undefined
+      : { version: page.version, words: current.trim() },
+  );
   const unchanged = body.trim() === (current ?? "").trim();
   const ready = !unchanged && body.trim().length > 0;
 
@@ -179,7 +182,9 @@ export function RulesForm(props: RulesFormProps) {
     if (!ready) {
       return;
     }
-    props.onSubmit({ body, baseVersion });
+    // The workspace's are kept as what they add beside the console's.
+    const kept = parts ? addedRulesOf(body) : body.trim();
+    props.onSubmit({ body, baseVersion: writtenFrom(kept) });
   };
 
   return (

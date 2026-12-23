@@ -448,6 +448,8 @@ export function DocsPage(props: DocsPageProps) {
                     body: input.body,
                     baseVersion: input.baseVersion,
                   });
+                  // The page as it stands from here on, whatever becomes of the pictures.
+                  setDocument(written);
                   setDocument(await attachAll(page.path, input.files, written));
                   navigation.replace(here);
                 })
