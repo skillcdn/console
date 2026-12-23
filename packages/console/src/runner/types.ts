@@ -427,7 +427,20 @@ export interface WakeSocket {
   /** What arrives, a message at a time, until the socket closes. Read once. */
   readonly messages: AsyncIterable<string>;
   send(text: string): void;
-  close(): void;
+  /**
+   * Closes it. With `code`, the other side is told that number as why, one of those a client
+   * may give (1000, or 3000 to 4999): a messenger may read a session as ended by one and as
+   * interrupted by another. A host that tells none closes as it always did.
+   */
+  close(code?: number): void;
+  /**
+   * How the socket was closed, once it was: the number the other side gave for it and its
+   * words, which are the other side's own and never a line of a source's. A source that goes by
+   * why a messenger ended a connection reads it after `messages` ended. Left out by a host that
+   * does not say, and never settled where the socket ended with no closing at all: a source
+   * waits for it a moment and no longer.
+   */
+  readonly closed?: Promise<{ readonly code: number; readonly reason: string }> | undefined;
 }
 
 // A part of a wake a source raises (ADR-0163): declared with how the parts are written as a

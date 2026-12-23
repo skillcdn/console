@@ -88,7 +88,13 @@ interface WakeHost {
     url: string,
     init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal },
   ): Promise<{ json(): Promise<unknown>; status?: number; headers?: { get(name: string): string | null } }>;
-  socket(url: string): { messages: AsyncIterable<string>; send(text: string): void; close(): void };
+  /** Opens a socket of the messenger's. `close` with a number tells the other side that number as why, one of those a client may give; `closed` says the number and the words the other side closed it with, where the host says. */
+  socket(url: string): {
+    messages: AsyncIterable<string>;
+    send(text: string): void;
+    close(code?: number): void;
+    closed?: Promise<{ code: number; reason: string }>;
+  };
   wait(ms: number, signal: AbortSignal): Promise<void>;
 }
 ```

@@ -419,6 +419,16 @@ export function createRunnerHost(
         closed = true;
         turn();
       };
+      // How it was closed, for a source that goes by the number a messenger gives: the number
+      // and the other side's words for it, held to a length.
+      const closing = new Promise<{ readonly code: number; readonly reason: string }>((said) => {
+        socket.addEventListener("close", (event) => {
+          said({
+            code: Number.isSafeInteger(event.code) ? event.code : 0,
+            reason: typeof event.reason === "string" ? event.reason.slice(0, 200) : "",
+          });
+        });
+      });
       socket.addEventListener("close", end);
       socket.addEventListener("error", end);
       return {
@@ -441,14 +451,20 @@ export function createRunnerHost(
             socket.send(text);
           }
         },
-        close() {
+        close(code) {
           end();
           try {
-            socket.close();
+            // A number a client may not give is given as none: the socket is closed all the same.
+            if (code !== undefined && (code === 1000 || (code >= 3000 && code <= 4999))) {
+              socket.close(code);
+            } else {
+              socket.close();
+            }
           } catch {
             // Closed already, or never opened: there is nothing to close.
           }
         },
+        closed: closing,
       };
     },
     untilStopped: () =>
