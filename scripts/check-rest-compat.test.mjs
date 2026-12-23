@@ -119,4 +119,19 @@ describe("what an older command reads and sends, as before", () => {
       [],
     );
   });
+
+  it("takes a whole number's bound for the same however it is written", () => {
+    const whole = (bound) => object({ version: { type: "integer", ...bound } });
+    const above = whole({ exclusiveMinimum: 0 });
+    // From one on, and from nought on: a sender may send more, and an answer may hold more.
+    assert.deepEqual(breaks(above, whole({ minimum: 0 }), "input"), []);
+    assert.deepEqual(breaks(above, whole({ minimum: 0 })), [
+      "restRunSchema.version: minimum 1 became 0",
+    ]);
+    assert.deepEqual(breaks(whole({ minimum: 0 }), above, "input"), [
+      "restRunSchema.version: minimum 0 became 1",
+    ]);
+    assert.deepEqual(breaks(above, whole({ minimum: 1 }), "input"), []);
+    assert.deepEqual(breaks(whole({ maximum: 9 }), whole({ exclusiveMaximum: 10 }), "input"), []);
+  });
 });

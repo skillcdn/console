@@ -227,8 +227,23 @@ function compareMembers(before, after, io, path, found, both) {
   }
 }
 
+/** A whole number's bounds in one word each: above 0 is from 1 on, and is written both ways. */
+function wholeBounds(schema) {
+  if (schema.type !== "integer") {
+    return schema;
+  }
+  const { exclusiveMinimum: above, exclusiveMaximum: below, ...rest } = schema;
+  return {
+    ...rest,
+    ...(above === undefined ? {} : { minimum: Math.max(above + 1, rest.minimum ?? above + 1) }),
+    ...(below === undefined ? {} : { maximum: Math.min(below - 1, rest.maximum ?? below - 1) }),
+  };
+}
+
 /** Bounds: a sender may not be narrowed, a reader may not be widened past what it refuses. */
-function compareBounds(before, after, io, path, found) {
+function compareBounds(older, newer, io, path, found) {
+  const before = wholeBounds(older);
+  const after = wholeBounds(newer);
   for (const key of LOWER) {
     const was = before[key];
     const is = after[key];
