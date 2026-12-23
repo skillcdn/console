@@ -15,6 +15,20 @@ import type { CommandEnd, RunCommand } from "./types.js";
 // The runner and its machine: its load, the desk's autosave, the jobs of runner.json, and the
 // times it did not run.
 
+/** What a look at the machine measured. */
+const LOAD = {
+  at: "2031-03-03T09:00:00.000Z",
+  account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
+  machine: {
+    cores: 8,
+    cpu: 232,
+    load: 2.31,
+    memory: 16 * 1024 ** 3,
+    free: 4 * 1024 ** 3,
+    swap: 0,
+  },
+};
+
 describe.concurrent("the runner", () => {
   it("says what keeps it with every heartbeat, as it was found when it started, and nothing where nothing was (ADR-0292)", async ({
     setup,
@@ -37,36 +51,24 @@ describe.concurrent("the runner", () => {
   it("says what it measured of its machine with the heartbeats after a look, a few minutes apart, and nothing where it measures nothing (ADR-0293)", async ({
     setup,
   }) => {
-    const load = {
-      at: "2031-03-03T09:00:00.000Z",
-      account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
-      machine: {
-        cores: 8,
-        cpu: 232,
-        load: 2.31,
-        memory: 16 * 1024 ** 3,
-        free: 4 * 1024 ** 3,
-        swap: 0,
-      },
-    };
     let looks = 0;
     const { console, log } = setup({
       loadFirstMs: 60,
       loadEveryMs: 60_000,
       load: async () => {
         looks += 1;
-        return { load, lasting: [] };
+        return { load: LOAD, lasting: [] };
       },
     });
     // The heartbeat a runner starts with says none: the look is not in the way of it.
     await until("the first heartbeat", () => console.beats.length >= 1);
     expect(console.beats[0]).not.toHaveProperty("load");
     await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);
-    expect(console.beats.at(-1)?.load).toEqual(load);
+    expect(console.beats.at(-1)?.load).toEqual(LOAD);
     // Said again with each heartbeat as it was measured, and measured once in its minutes.
     const said = console.beats.length;
     await until("two heartbeats more", () => console.beats.length >= said + 2);
-    expect(console.beats.at(-1)?.load).toEqual(load);
+    expect(console.beats.at(-1)?.load).toEqual(LOAD);
     expect(looks).toBe(1);
     expect(log.join("\n")).not.toContain("not measured");
     // A runner that is handed no look says nothing of its machine's load.
@@ -95,9 +97,8 @@ describe.concurrent("the runner", () => {
       loadEveryMs: 60_000,
       load: async () => ({
         load: {
-          at: "2031-03-03T09:00:00.000Z",
-          account: { processes: 41, memory: -1, cpu: Number.NaN, lasting: null },
-          machine: { cores: 8, cpu: 232, load: 2.31, memory: 16 * 1024 ** 3, free: 0, swap: 0 },
+          ...LOAD,
+          account: { ...LOAD.account, memory: -1, cpu: Number.NaN },
         },
         lasting: [],
       }),
@@ -111,18 +112,6 @@ describe.concurrent("the runner", () => {
   it("tells its agent once, with its next message, of a process of its account that passed a day, and keeps that it did (ADR-0293)", async ({
     setup,
   }) => {
-    const load = {
-      at: "2031-03-03T09:00:00.000Z",
-      account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
-      machine: {
-        cores: 8,
-        cpu: 232,
-        load: 2.31,
-        memory: 16 * 1024 ** 3,
-        free: 4 * 1024 ** 3,
-        swap: 0,
-      },
-    };
     const started = Date.parse("2031-02-14T09:00:00.000Z");
     const lasting = [{ pid: 4242, started, name: "node", memory: 400 * 1024 ** 2, days: 17 }];
     const NOTE =
@@ -130,7 +119,7 @@ describe.concurrent("the runner", () => {
     const { console, product, saved, log, begun } = setup({
       loadFirstMs: 0,
       loadEveryMs: 60_000,
-      load: async () => ({ load, lasting }),
+      load: async () => ({ load: LOAD, lasting }),
     });
     await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);
     // Nobody is woken for it: it waits for a message.
@@ -152,18 +141,6 @@ describe.concurrent("the runner", () => {
   it("says nothing again of a process a runner before it told its agent of, and says one that came since (ADR-0293)", async ({
     setup,
   }) => {
-    const load = {
-      at: "2031-03-03T09:00:00.000Z",
-      account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
-      machine: {
-        cores: 8,
-        cpu: 232,
-        load: 2.31,
-        memory: 16 * 1024 ** 3,
-        free: 4 * 1024 ** 3,
-        swap: 0,
-      },
-    };
     const started = Date.parse("2031-02-14T09:00:00.000Z");
     const old = {
       pid: 4242,
@@ -182,7 +159,7 @@ describe.concurrent("the runner", () => {
       loadEveryMs: 80,
       load: async () => {
         looks += seen.length === 2 ? 1 : 0;
-        return { load, lasting: seen };
+        return { load: LOAD, lasting: seen };
       },
     });
     await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);

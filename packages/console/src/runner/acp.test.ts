@@ -93,6 +93,8 @@ function agentThat(
     initialized?: Json;
     opened?: Json;
     prompt?: (message: Json, agent: { says(...lines: Json[]): void }) => void;
+    /** What it answers a method of its own, in the place of its usual answer: a result or an error. */
+    answers?: Readonly<Record<string, Json>>;
     other?: (message: Json, agent: { says(...lines: Json[]): void }) => boolean;
   } = {},
 ) {
@@ -100,6 +102,11 @@ function agentThat(
   const chosen = new Map<string, string>();
   return fakeAgent((message, agent) => {
     if (over.other?.(message, agent) === true) {
+      return;
+    }
+    const answer = over.answers?.[String(message.method)];
+    if (answer !== undefined) {
+      agent.says({ id: message.id, ...answer });
       return;
     }
     switch (message.method) {
@@ -1061,13 +1068,7 @@ describe("the acp driver", () => {
         ...INITIALIZED,
         agentCapabilities: { sessionCapabilities: { resume: {} }, loadSession: true },
       },
-      other: (sent, one) => {
-        if (sent.method === "session/resume") {
-          one.says({ id: sent.id, result: {} });
-          return true;
-        }
-        return false;
-      },
+      answers: { "session/resume": { result: {} } },
     });
     const resumed = driverFor(resumes, undefined, undefined, machine).start({
       ...OPTIONS,
@@ -1080,13 +1081,7 @@ describe("the acp driver", () => {
     ]);
     await resumed.stop();
     const loads = agentThat({
-      other: (sent, one) => {
-        if (sent.method === "session/load") {
-          one.says({ id: sent.id, result: { configOptions: CONFIG } });
-          return true;
-        }
-        return false;
-      },
+      answers: { "session/load": { result: { configOptions: CONFIG } } },
     });
     const loaded = driverFor(loads, undefined, undefined, machine).start({
       ...OPTIONS,
@@ -1201,13 +1196,7 @@ describe("the acp driver", () => {
 
     // An agent that is not signed in is said as that, and asked no second time.
     const signedOut = agentThat({
-      other: (sent, one) => {
-        if (sent.method === "session/new") {
-          one.says({ id: sent.id, error: { code: -32000, message: "Authentication required" } });
-          return true;
-        }
-        return false;
-      },
+      answers: { "session/new": { error: { code: -32000, message: "Authentication required" } } },
     });
     const out = driverFor(signedOut, undefined, undefined, machine).start({
       ...OPTIONS,
@@ -1228,13 +1217,7 @@ describe("the acp driver", () => {
         ...INITIALIZED,
         agentCapabilities: { sessionCapabilities: { resume: {} }, loadSession: true },
       },
-      other: (sent, one) => {
-        if (sent.method === "session/resume") {
-          one.says({ id: sent.id, result: {} });
-          return true;
-        }
-        return false;
-      },
+      answers: { "session/resume": { result: {} } },
     });
     const resumed = driverFor(resumes).start({ ...OPTIONS, resume: "sess-9" });
     expect(await until(resumed, [], isType("running"))).toEqual([
@@ -1539,19 +1522,14 @@ describe("the acp driver", () => {
     // Why is in what the error carries beside its message, as an agent may put it there.
     const lost = agentThat({
       initialized: resuming,
-      other: (sent, one) => {
-        if (sent.method === "session/resume") {
-          one.says({
-            id: sent.id,
-            error: {
-              code: -32603,
-              message: "Internal error",
-              data: { message: "no rollout found for sess-9" },
-            },
-          });
-          return true;
-        }
-        return false;
+      answers: {
+        "session/resume": {
+          error: {
+            code: -32603,
+            message: "Internal error",
+            data: { message: "no rollout found for sess-9" },
+          },
+        },
       },
     });
     const session = driverFor(lost).start({ ...OPTIONS, resume: "sess-9" });
@@ -1568,19 +1546,14 @@ describe("the acp driver", () => {
 
     const out = agentThat({
       initialized: resuming,
-      other: (sent, one) => {
-        if (sent.method === "session/resume") {
-          one.says({
-            id: sent.id,
-            error: {
-              code: -32603,
-              message: "Internal error",
-              data: "You have been logged out. Please try again.",
-            },
-          });
-          return true;
-        }
-        return false;
+      answers: {
+        "session/resume": {
+          error: {
+            code: -32603,
+            message: "Internal error",
+            data: "You have been logged out. Please try again.",
+          },
+        },
       },
     });
     expect(
@@ -1801,13 +1774,7 @@ describe("the acp driver", () => {
 
   it("says that the product is not signed in, by the protocol's own word for it, and ends it", async () => {
     const agent = agentThat({
-      other: (sent, one) => {
-        if (sent.method === "session/new") {
-          one.says({ id: sent.id, error: { code: -32000, message: "Authentication required" } });
-          return true;
-        }
-        return false;
-      },
+      answers: { "session/new": { error: { code: -32000, message: "Authentication required" } } },
     });
     const session = driverFor(agent).start(OPTIONS);
     await session.send(message("Hello."));
@@ -1836,13 +1803,7 @@ describe("the acp driver", () => {
       { type: "ended", how: "exited" },
     ]);
     const refused = agentThat({
-      other: (sent, one) => {
-        if (sent.method === "session/new") {
-          one.says({ id: sent.id, error: { code: -32602, message: "no such folder" } });
-          return true;
-        }
-        return false;
-      },
+      answers: { "session/new": { error: { code: -32602, message: "no such folder" } } },
     });
     expect(
       (await until(driverFor(refused).start(OPTIONS), [], isType("ended"))).slice(0, 2),
@@ -1859,13 +1820,7 @@ describe("the acp driver", () => {
   it("says a session the agent opened without saying which", async () => {
     // What it answers that is no object has no modes and no choices either.
     const odd = agentThat({
-      other: (sent, one) => {
-        if (sent.method === "session/new") {
-          one.says({ id: sent.id, result: "sess-1" });
-          return true;
-        }
-        return false;
-      },
+      answers: { "session/new": { result: "sess-1" } },
     });
     const seen = await until(driverFor(odd).start(OPTIONS), [], isType("ended"));
     expect(seen.slice(1)).toEqual([
@@ -1937,13 +1892,7 @@ describe("the acp driver", () => {
         ...INITIALIZED,
         agentCapabilities: { sessionCapabilities: { close: {} } },
       },
-      other: (sent, one) => {
-        if (sent.method === "session/close") {
-          one.says({ id: sent.id, result: {} });
-          return true;
-        }
-        return false;
-      },
+      answers: { "session/close": { result: {} } },
     });
     await driverFor(tidy).probe();
     expect(tidy.of("session/close").map((one) => one.params)).toEqual([{ sessionId: "sess-1" }]);

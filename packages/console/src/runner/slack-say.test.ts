@@ -7,7 +7,7 @@ import {
   MEMBER,
   message,
   payload,
-  run,
+  ran,
   SENDS,
   SENDS_ITSELF,
   saysOf,
@@ -524,13 +524,11 @@ describe("the slack wake source", () => {
         event: Record<string, unknown>,
         over: { readonly member?: string | undefined; readonly channels?: readonly string[] } = {},
       ) => {
-        const at = fakeHost({
-          token: "xapp-not-a-real-token",
+        const at = await ran({
           member: "member" in over ? over.member : TOKEN,
           ...(over.channels === undefined ? {} : { channels: over.channels }),
           arrives: arrives(payload(message(event))),
         });
-        await run(at.host);
         const last = wholeOf(at.raised[0]).at(-1);
         return last !== undefined && "says" in last ? last.says : "";
       };
@@ -571,8 +569,7 @@ describe("the slack wake source", () => {
         payload: payload(direct({ ts, ...over })),
       });
       const NAMED = `${SENDS_ITSELF}console agent say slack:D0MIRA`;
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         arrives: [
           hello("1762800600.000100"),
@@ -581,7 +578,6 @@ describe("the slack wake source", () => {
           hello("1762800700.000100", { thread_ts: "1762800600.000100", text: "One aside." }),
         ],
       });
-      await run(at.host);
       expect(at.raised).toHaveLength(3);
       // The same command at every wake of the place: said with the first, and no more.
       expect(linesIn(at.raised[0]).at(-1)).toBe(NAMED);
@@ -595,14 +591,12 @@ describe("the slack wake source", () => {
       // A conversation of the agent's begun since holds nothing of it: named again there, and
       // not in one that began before.
       const again = async (began: number) => {
-        const later = fakeHost({
-          token: "xapp-not-a-real-token",
+        const later = await ran({
           member: TOKEN,
           kept: new Map([["answered:D0MIRA:", "1762800600.000100"]]),
           began,
           arrives: [hello("1762800900.000100", { text: "Back?" })],
         });
-        await run(later.host);
         return linesIn(later.raised[0]).join("\n");
       };
       expect(await again(1_762_800_800_000)).toContain(NAMED);

@@ -72,6 +72,7 @@ export const wakeOf = (
 /** A machine the test speaks for: what the source asked, what it was answered, what it raised. */
 export function fakeHost(
   over: {
+    /** The app's token, one that is none where left out; `undefined` for an account that keeps none. */
     readonly token?: string | undefined;
     readonly opened?: unknown;
     /** What arrives on the first connection; a function among it is the test's turn, time passing say, and what the source does then is over before the next arrives. */
@@ -102,6 +103,7 @@ export function fakeHost(
     readonly every?: number | undefined;
   } = {},
 ) {
+  const token = "token" in over ? over.token : "xapp-not-a-real-token";
   const askedOf: (readonly WakeAccount[])[] = [];
   const asked: { url: string; method: string; headers: Readonly<Record<string, string>> }[] = [];
   const sockets: string[] = [];
@@ -152,7 +154,7 @@ export function fakeHost(
   };
   const host: WakeHost = {
     secret: async (name) =>
-      name === SLACK_APP_TOKEN ? over.token : name === SLACK_USER_TOKEN ? over.member : undefined,
+      name === SLACK_APP_TOKEN ? token : name === SLACK_USER_TOKEN ? over.member : undefined,
     listens: over.listens ?? (() => heardWhole(over.channels)),
     raise: async (wake) => {
       raised.push({ ...wake });
@@ -266,6 +268,12 @@ export const missesFirst = (raisedBefore: number): boolean => {
   return true;
 };
 export const run = (host: WakeHost) => slack.run?.(host, new AbortController().signal);
+/** A host the source ran at until all that arrives there had. */
+export async function ran(over: Parameters<typeof fakeHost>[0]) {
+  const at = fakeHost(over);
+  await run(at.host);
+  return at;
+}
 
 /** How a wake says the command that sends (ADR-0192), in a line at its end where an answer is sent by it. */
 export const SENDS = "To answer there, pipe your words to: ";

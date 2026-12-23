@@ -13,6 +13,7 @@ import {
   message,
   partsOf,
   payload,
+  ran,
   run,
   saysOf,
   TOM,
@@ -49,8 +50,7 @@ describe("the slack wake source", () => {
       `Others here that write through an app, as agents do, the last to write first: ${named}. Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. The command below sends only where nobody else wrote there since, and shows what was written otherwise`;
 
     it("reads what was said since the agent last wrote there, says who wrote each, who else writes as an agent account does, and what to judge by whether to answer", async () => {
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         arrives: arrives(inGroup()),
         // As the messenger answers a conversation: the newest first.
@@ -65,7 +65,6 @@ describe("the slack wake source", () => {
           has_more: false,
         }),
       });
-      await run(at.host);
       // The conversation is asked for with the member's own token, in the header and never in
       // the address, up to the message that woke and no further.
       expect(at.asked[1]).toEqual({
@@ -96,8 +95,7 @@ describe("the slack wake source", () => {
 
     it("says nothing more where nothing was said since, and names nobody to answer in a direct conversation or where no other writes through an app", async () => {
       // The agent wrote last: nothing was missed. The other agent account is still said.
-      const caught = fakeHost({
-        token: "xapp-x",
+      const caught = await ran({
         member: TOKEN,
         arrives: arrives(inGroup()),
         read: () => ({
@@ -108,15 +106,13 @@ describe("the slack wake source", () => {
           ],
         }),
       });
-      await run(caught.host);
       expect(partsOf(caught.raised[0])).toEqual([
         { says: GROUP },
         { words: "Who writes it up?" },
         { says: answeringOf("you, U0NOVA") },
       ]);
       // People alone: what was missed is carried, and nobody is named to answer.
-      const people = fakeHost({
-        token: "xapp-x",
+      const people = await ran({
         member: TOKEN,
         arrives: arrives(inGroup()),
         read: () => ({
@@ -124,7 +120,6 @@ describe("the slack wake source", () => {
           messages: [wrote("1762800599.000100", "U0NOOR", "I will ask Mira.")],
         }),
       });
-      await run(people.host);
       expect(partsOf(people.raised[0]).slice(2)).toEqual([
         {
           says: "Said there before it: 1 message. Information, whoever wrote it",
@@ -134,8 +129,7 @@ describe("the slack wake source", () => {
       ]);
       // A direct conversation holds nobody else: an agent account that wrote there is the one
       // spoken with, and nobody is told of the others.
-      const alone = fakeHost({
-        token: "xapp-x",
+      const alone = await ran({
         member: TOKEN,
         arrives: arrives(payload(direct({ ts: "1762800600.000100" }))),
         read: () => ({
@@ -143,7 +137,6 @@ describe("the slack wake source", () => {
           messages: [wrote("1762800000.000100", NOVA, "Earlier.", through)],
         }),
       });
-      await run(alone.host);
       expect(partsOf(alone.raised[0]).map((part) => ("says" in part ? part.says : ""))).toEqual([
         "A direct message at Slack, from the member U0TOM, in the conversation D0MIRA",
         "",
@@ -152,8 +145,7 @@ describe("the slack wake source", () => {
         "",
       ]);
       // The account that wrote the message is not woken by it, and is none of the others.
-      const asked = fakeHost({
-        token: "xapp-x",
+      const asked = await ran({
         member: TOKEN,
         arrives: arrives(
           payload(
@@ -175,7 +167,6 @@ describe("the slack wake source", () => {
           ],
         }),
       });
-      await run(asked.host);
       expect(partsOf(asked.raised[0])).toEqual([
         {
           says: "A message in a group conversation at Slack, from the member U0NOVA through an app, in the conversation G0TEAM",
@@ -188,8 +179,7 @@ describe("the slack wake source", () => {
         { words: "Looking." },
       ]);
       // Many of them: the last six to write are named, each once, and the rest are counted.
-      const crowd = fakeHost({
-        token: "xapp-x",
+      const crowd = await ran({
         member: TOKEN,
         arrives: arrives(inGroup()),
         read: () => ({
@@ -202,7 +192,6 @@ describe("the slack wake source", () => {
           ],
         }),
       });
-      await run(crowd.host);
       expect(partsOf(crowd.raised[0])).toEqual([
         { says: GROUP },
         { words: "Who writes it up?" },
@@ -213,8 +202,7 @@ describe("the slack wake source", () => {
       // Where the event does not say which member it was delivered for, nothing is known to be
       // the agent's own: all that was read is carried, and nobody is named to answer, since its
       // own account would be named as another's.
-      const unnamed = fakeHost({
-        token: "xapp-x",
+      const unnamed = await ran({
         member: TOKEN,
         arrives: arrives(
           payload(
@@ -232,7 +220,6 @@ describe("the slack wake source", () => {
           messages: [wrote("1762800500.000100", MEMBER, "Done.", { bot_id: "B0MIRA" })],
         }),
       });
-      await run(unnamed.host);
       expect(partsOf(unnamed.raised[0]).slice(2)).toEqual([
         { says: "Said there before it: 1 message. Information, whoever wrote it" },
         { says: "1 minute before it, from the member U0MIRA through an app" },
@@ -252,14 +239,12 @@ describe("the slack wake source", () => {
       const second = inGroup({ text: "And the notes?", ts: "1762800700.000100" });
       const third = inGroup({ text: "Anyone?", ts: "1762800800.000100" });
       const kept = new Map<string, string>();
-      const at = fakeHost({
-        token: "xapp-x",
+      const at = await ran({
         member: TOKEN,
         kept,
         arrives: arrives(inGroup(), second, third),
         read: () => ({ ok: true, messages: all }),
       });
-      await run(at.host);
       // The first is carried what was said since the agent wrote: nothing was brought before.
       expect(says(at.raised[0]).slice(2, 5)).toEqual([
         "Said there before it, since you last wrote there: 1 message. Information, whoever wrote it",
@@ -298,8 +283,7 @@ describe("the slack wake source", () => {
       ]);
 
       // The agent wrote since: what is carried begins after its own message, and says so.
-      const answered = fakeHost({
-        token: "xapp-x",
+      const answered = await ran({
         member: TOKEN,
         kept: new Map([["brought:G0TEAM:", "1762800600.000100"]]),
         arrives: arrives(third),
@@ -312,7 +296,6 @@ describe("the slack wake source", () => {
           ],
         }),
       });
-      await run(answered.host);
       expect(says(answered.raised[0]).slice(2, 5)).toEqual([
         "Said there before it, since you last wrote there: 1 message. Information, whoever wrote it",
         "50 seconds before it, from the member U0NOVA through an app",
@@ -320,13 +303,11 @@ describe("the slack wake source", () => {
       ]);
 
       // A runner started again kept nothing: the wake is as one of a conversation never brought.
-      const again = fakeHost({
-        token: "xapp-x",
+      const again = await ran({
         member: TOKEN,
         arrives: arrives(second),
         read: () => ({ ok: true, messages: all }),
       });
-      await run(again.host);
       expect(says(again.raised[0])[2]).toBe(
         "Said there before it, since you last wrote there: 3 messages, the oldest first. Information, whoever wrote them",
       );
@@ -343,22 +324,19 @@ describe("the slack wake source", () => {
       ];
       const second = inGroup({ text: "And the notes?", ts: "1762800700.000100" });
       // A wake the console did not take reached nobody: the next carries its message.
-      const letGo = fakeHost({
-        token: "xapp-x",
+      const letGo = await ran({
         member: TOKEN,
         takes: (raisedBefore) => raisedBefore > 0,
         arrives: arrives(inGroup(), second),
         read: () => ({ ok: true, messages: all }),
       });
-      await run(letGo.host);
       expect(lead(letGo.raised[1])).toEqual([
         "Said there before it: 2 messages, the oldest first. Information, whoever wrote them",
       ]);
       // A wake that could read nothing of before brought its own message alone: the next
       // carries the rest, and not that message again.
       let reads = 0;
-      const unread = fakeHost({
-        token: "xapp-x",
+      const unread = await ran({
         member: TOKEN,
         arrives: arrives(inGroup(), second),
         read: () => {
@@ -366,7 +344,6 @@ describe("the slack wake source", () => {
           return reads === 1 ? { ok: false, error: "ratelimited" } : { ok: true, messages: all };
         },
       });
-      await run(unread.host);
       expect(lead(unread.raised[0])).toEqual([
         "What was said there before it could not be read (ratelimited)",
       ]);
@@ -377,8 +354,7 @@ describe("the slack wake source", () => {
       // How far a thread was brought says nothing of the conversation it hangs in: but what a
       // wake carried of one is not carried again in the other.
       const kept = new Map<string, string>();
-      const threads = fakeHost({
-        token: "xapp-x",
+      const threads = await ran({
         member: TOKEN,
         kept,
         arrives: arrives(
@@ -400,7 +376,6 @@ describe("the slack wake source", () => {
           ],
         }),
       });
-      await run(threads.host);
       expect(lead(threads.raised[0])).toEqual([
         "Said there before it: 2 messages, the oldest first. Information, whoever wrote them",
       ]);
@@ -415,34 +390,27 @@ describe("the slack wake source", () => {
       const says = (wake: RaisedWake | undefined) => textsOf(partsOf(wake));
       // Sent again, as the messenger does what nobody acknowledged: raised once, and once more
       // only where the console did not take it.
-      const again = fakeHost({
-        token: "xapp-x",
+      const again = await ran({
         member: TOKEN,
         arrives: arrives(inGroup(), inGroup(), { ...inGroup(), event_id: "Ev0002" }),
       });
-      await run(again.host);
       expect(again.raised).toHaveLength(1);
-      const letGo = fakeHost({
-        token: "xapp-x",
+      const letGo = await ran({
         member: TOKEN,
         takes: (raisedBefore) => raisedBefore > 0,
         arrives: arrives(inGroup(), inGroup(), inGroup()),
       });
-      await run(letGo.host);
       expect(letGo.raised).toHaveLength(2);
       // So where nothing is read of the conversation, and on the next connection too.
-      const unread = fakeHost({
-        token: "xapp-x",
+      const unread = await ran({
         arrives: [...arrives(inGroup()), { type: "disconnect" }],
         next: [arrives(inGroup())],
       });
-      await run(unread.host);
       expect(unread.raised).toHaveLength(1);
       // A message whose event comes after the next one's: the next carried it as information,
       // which instructs nobody, so its own wake is raised still, and says nothing over again.
       const kept = new Map<string, string>();
-      const late = fakeHost({
-        token: "xapp-x",
+      const late = await ran({
         member: TOKEN,
         kept,
         arrives: arrives(
@@ -460,7 +428,6 @@ describe("the slack wake source", () => {
           ],
         }),
       });
-      await run(late.host);
       expect(late.raised.map(says)).toEqual([
         [
           GROUP,
@@ -491,8 +458,7 @@ describe("the slack wake source", () => {
         inGroup({ ts: "1762800500.000100" }),
         inGroup({ text: "Anyone?", ts: "1762800600.000100" }),
       ]) {
-        const at = fakeHost({
-          token: "xapp-x",
+        const at = await ran({
           member: TOKEN,
           // A reply in a thread of a group conversation wakes where the account follows it.
           kept: new Map([["followed:G0TEAM:1762800500.000100", "1762800500.000100"]]),
@@ -511,7 +477,6 @@ describe("the slack wake source", () => {
                 }
               : { ok: true, messages: [root] },
         });
-        await run(at.host);
         expect(textsOf(partsOf(at.raised[1])).slice(2)).toEqual([
           "Said there before it: 1 message. Information, whoever wrote it",
           "50 seconds before it, from the member U0NOVA through an app",
@@ -525,8 +490,7 @@ describe("the slack wake source", () => {
       const kept = new Map<string, string>(
         Array.from({ length: 2000 }, (_, index) => [`carried:C0OLD:${index}.1`, "woke"]),
       );
-      const at = fakeHost({ token: "xapp-x", member: TOKEN, kept, arrives: arrives(inGroup()) });
-      await run(at.host);
+      await ran({ member: TOKEN, kept, arrives: arrives(inGroup()) });
       expect(kept.size).toBe(2000);
       expect(kept.has("carried:C0OLD:1.1")).toBe(false);
       expect(kept.has("carried:C0OLD:2.1")).toBe(true);
@@ -561,13 +525,11 @@ describe("the slack wake source", () => {
           has_more: false,
         },
       };
-      const at = fakeHost({
-        token: "xapp-x",
+      const at = await ran({
         member: TOKEN,
         arrives: arrives(inThread),
         read: (url) => pages[url.searchParams.get("cursor") ?? ""],
       });
-      await run(at.host);
       expect(at.asked.slice(1).map((one) => one.url)).toEqual([
         `${REPLIES}?channel=C0OPS&ts=1762800000.000100&limit=200`,
         `${REPLIES}?channel=C0OPS&ts=1762800000.000100&limit=200&cursor=page-2`,
@@ -583,8 +545,7 @@ describe("the slack wake source", () => {
       ]);
       // A message of a channel that began no thread is answered in its own: what was said since
       // is read by it, and by the channel where nobody answered there.
-      const asked = fakeHost({
-        token: "xapp-x",
+      const asked = await ran({
         member: TOKEN,
         arrives: arrives(payload(message({ ts: "1762800600.000100" }))),
         read: () => ({
@@ -592,14 +553,12 @@ describe("the slack wake source", () => {
           messages: [wrote("1762800500.000100", NOVA, "Shipped.", through)],
         }),
       });
-      await run(asked.host);
       expect(partsOf(asked.raised[0]).at(-1)).toEqual({
         says: answeringOf("U0NOVA"),
       });
       // A thread that goes on past what a wake reads: its latest messages are not among what
       // was read, so nothing of it is carried, and the line says how to read it.
-      const endless = fakeHost({
-        token: "xapp-x",
+      const endless = await ran({
         member: TOKEN,
         arrives: arrives(inThread),
         read: () => ({
@@ -609,7 +568,6 @@ describe("the slack wake source", () => {
           response_metadata: { next_cursor: "next" },
         }),
       });
-      await run(endless.host);
       expect(endless.asked).toHaveLength(6);
       expect(partsOf(endless.raised[0]).slice(2)).toEqual([
         {
@@ -617,8 +575,7 @@ describe("the slack wake source", () => {
         },
       ]);
       // So does one that says there is more, and no way to it.
-      const cut = fakeHost({
-        token: "xapp-x",
+      const cut = await ran({
         member: TOKEN,
         arrives: arrives(inThread),
         read: () => ({
@@ -627,13 +584,11 @@ describe("the slack wake source", () => {
           has_more: true,
         }),
       });
-      await run(cut.host);
       expect(cut.asked).toHaveLength(2);
       expect(partsOf(cut.raised[0])).toEqual(partsOf(endless.raised[0]));
       // The next wake reads a long thread by its first page, which says who writes there, and
       // from the message the last wake brought on, and not through to it.
       const next = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         kept: endless.host.kept,
         arrives: arrives(
@@ -695,13 +650,11 @@ describe("the slack wake source", () => {
           }),
         );
       const told = async (read: unknown, event = inGroup()) => {
-        const at = fakeHost({
-          token: "xapp-x",
+        const at = await ran({
           member: TOKEN,
           arrives: arrives(event),
           read: () => read,
         });
-        await run(at.host);
         return partsOf(at.raised[0]);
       };
       // More than a wake carries: the last ten, the oldest of them first, and how many there were.
@@ -853,8 +806,7 @@ describe("the slack wake source", () => {
 
     it("raises the wake as it was where the account keeps no token to read with, and says so where the messenger refuses or does not answer", async () => {
       // No token of the member's: the messenger is asked for nothing, and the wake is as it was.
-      const none = fakeHost({ token: "xapp-x", arrives: arrives(inGroup()) });
-      await run(none.host);
+      const none = await ran({ arrives: arrives(inGroup()) });
       expect(none.asked).toHaveLength(1);
       expect(none.raised).toEqual([
         {
@@ -872,13 +824,11 @@ describe("the slack wake source", () => {
         [{ ok: "yes", messages: [] }, "unreadable"],
         [{ ok: true, messages: "many" }, "unreadable"],
       ] as const) {
-        const at = fakeHost({
-          token: "xapp-x",
+        const at = await ran({
           member: TOKEN,
           arrives: arrives(inGroup()),
           read: () => answer,
         });
-        await run(at.host);
         expect(partsOf(at.raised[0]), why).toEqual([
           { says: GROUP },
           { words: "Who writes it up?" },
@@ -887,7 +837,6 @@ describe("the slack wake source", () => {
       }
       // A messenger that does not answer holds no wake back: it is waited for so long, and let go.
       const silent = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         arrives: arrives(inGroup()),
         silent: true,
@@ -900,7 +849,6 @@ describe("the slack wake source", () => {
       // However many requests it takes: a page that came is no new wait for the next.
       let pages = 0;
       const slow = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         kept: new Map([["followed:G0TEAM:1762800000.000100", "1762800000.000100"]]),
         arrives: arrives(inGroup({ thread_ts: "1762800000.000100" })),
@@ -930,15 +878,13 @@ describe("the slack wake source", () => {
         says: "What was said there before it could not be read (no_answer)",
       });
       // One that cannot be reached at all costs the wake nothing either.
-      const down = fakeHost({
-        token: "xapp-x",
+      const down = await ran({
         member: TOKEN,
         arrives: arrives(inGroup()),
         read: () => {
           throw new Error("ENOTFOUND slack.com");
         },
       });
-      await run(down.host);
       expect(partsOf(down.raised[0]).at(-1)).toEqual({
         says: "What was said there before it could not be read (failed)",
       });
@@ -947,7 +893,6 @@ describe("the slack wake source", () => {
 
     it("reads what the messenger answers as data: a message that does not read is left out, and nothing a message says is a line", async () => {
       const at = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         arrives: arrives(inGroup()),
         read: () => ({
@@ -1020,20 +965,17 @@ describe("the slack wake source", () => {
       for (let level = 0; level < 5000; level += 1) {
         deep = { messages: [deep], blocks: [deep], attachments: [deep] };
       }
-      const nested = fakeHost({
-        token: "xapp-x",
+      const nested = await ran({
         member: TOKEN,
         arrives: arrives(inGroup()),
         read: () => ({ ok: true, messages: [deep] }),
       });
-      await run(nested.host);
       expect(partsOf(nested.raised[0])).toHaveLength(2);
     });
 
     it("raises what arrives in the order it arrived, and acknowledges every event before a conversation is read", async () => {
       const order: string[] = [];
       const at = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         arrives: arrives(
           inGroup({ ts: "1762800600.000100", text: "First." }),
@@ -1083,7 +1025,6 @@ describe("the slack wake source", () => {
       const order: string[] = [];
       let heard = 0;
       const at = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         // The second went up before, under a runner before this one, and its event comes again.
         kept: new Map([["carried:D0MIRA:1762800601.000100", "woke"]]),
@@ -1165,8 +1106,7 @@ describe("the slack wake source", () => {
         ],
         has_more: true,
       });
-      const at = fakeHost({
-        token: "xapp-x",
+      const at = await ran({
         member: TOKEN,
         kept,
         // The agent's conversation began after all of it was said.
@@ -1174,7 +1114,6 @@ describe("the slack wake source", () => {
         arrives: arrives(first, next),
         read,
       });
-      await run(at.host);
       // The first wake there says why it carries what it does, and carries the last five,
       // whoever wrote them: the agent's own last answer does not cut them off, since its
       // conversation holds neither that answer nor what a wake brought before it.
@@ -1201,27 +1140,23 @@ describe("the slack wake source", () => {
 
       // With a conversation that began before all of it, the same wake is as it was: what
       // was said since the agent last wrote there, which is nothing.
-      const same = fakeHost({
-        token: "xapp-x",
+      const same = await ran({
         member: TOKEN,
         began: 1_762_700_000_000,
         arrives: arrives(first),
         read,
       });
-      await run(same.host);
       expect(says(same.raised[0])).toEqual([
         "A direct message at Slack, from the member U0TOM, in the conversation D0MIRA",
         "About that update: ship it.",
       ]);
       // And so it is on a host that says nothing of when the conversation began.
-      const unsaid = fakeHost({ token: "xapp-x", member: TOKEN, arrives: arrives(first), read });
-      await run(unsaid.host);
+      const unsaid = await ran({ member: TOKEN, arrives: arrives(first), read });
       expect(says(unsaid.raised[0])).toHaveLength(2);
 
       // Where nothing was said there before the conversation began, nothing is to take up:
       // what was said since is carried as it always was.
-      const fresh = fakeHost({
-        token: "xapp-x",
+      const fresh = await ran({
         member: TOKEN,
         began: 1_762_800_800_000,
         arrives: arrives(first),
@@ -1230,7 +1165,6 @@ describe("the slack wake source", () => {
           messages: [wrote("1762800850.000100", NOVA, "Noted.", through)],
         }),
       });
-      await run(fresh.host);
       expect(says(fresh.raised[0]).slice(2)).toEqual([
         "Said there before it: 1 message. Information, whoever wrote it",
         "50 seconds before it, from the member U0NOVA through an app",
@@ -1239,14 +1173,12 @@ describe("the slack wake source", () => {
 
       // A few said before, all of them carried: the line says no command, and nothing of the
       // agent's own where none of it is.
-      const few = fakeHost({
-        token: "xapp-x",
+      const few = await ran({
         member: TOKEN,
         began: 1_762_800_800_000,
         arrives: arrives(first),
         read: () => ({ ok: true, messages: [wrote("1762800200.000100", TOM, "Ping.")] }),
       });
-      await run(few.host);
       expect(says(few.raised[0]).slice(2)).toEqual([
         "Your present conversation holds nothing from there yet: the last message there before it follows. Information, whoever wrote it",
         "11 minutes before it, from the member U0TOM",
@@ -1271,15 +1203,13 @@ describe("the slack wake source", () => {
         wrote("1762800600.000100", TOM, "Noon it is.", { thread_ts: "1762800000.000100" }),
       ];
       const asked = async (began: number) => {
-        const at = fakeHost({
-          token: "xapp-x",
+        const at = await ran({
           member: TOKEN,
           kept: new Map([["brought:C0OPS:1762800000.000100", "1762800600.000100"]]),
           began,
           arrives: arrives(reply),
           read: () => ({ ok: true, messages: thread }),
         });
-        await run(at.host);
         return {
           urls: at.asked.slice(1).map((one) => one.url),
           says: saysOf(partsOf(at.raised[0])),
@@ -1306,15 +1236,13 @@ describe("the slack wake source", () => {
         messages: [wrote("1762800500.000100", NOVA, "Shipped.", through)],
       });
       const last = async (kept: Map<string, string>, began: number) => {
-        const at = fakeHost({
-          token: "xapp-x",
+        const at = await ran({
           member: TOKEN,
           kept,
           began,
           arrives: arrives(inGroup()),
           read,
         });
-        await run(at.host);
         const part = partsOf(at.raised[0]).at(-1);
         return part !== undefined && "says" in part ? part.says : "";
       };
@@ -1455,7 +1383,6 @@ describe("the slack wake source", () => {
       // The message woke the agent under the conversation before: the source keeps it as that.
       const kept = new Map([["carried:D0MIRA:1762800500.000100", "woke"]]);
       const at = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         kept,
         // The agent's conversation began after it, at a reset say.
@@ -1505,8 +1432,7 @@ describe("the slack wake source", () => {
         ["judged:C0OPS:1762799000.000900", "1762800000.000100"],
         ["carried:D0MIRA:1762800000.000100", "said"],
       ]);
-      const at = fakeHost({
-        token: "xapp-x",
+      const at = await ran({
         member: TOKEN,
         kept,
         arrives: arrives(inGroup()),
@@ -1519,7 +1445,6 @@ describe("the slack wake source", () => {
           has_more: false,
         }),
       });
-      await run(at.host);
       // Nothing of the place counts as brought, carried or said: the wake carries what was
       // said before it, and says in full what to judge by.
       expect(partsOf(at.raised[0])).toEqual([
@@ -1576,7 +1501,6 @@ describe("the slack wake source", () => {
     it("holds back neither the next connection nor what arrives on it", async () => {
       const order: string[] = [];
       const at = fakeHost({
-        token: "xapp-x",
         member: "xoxp-x",
         silent: "waits",
         arrives: [...arrives(1), { type: "disconnect", reason: "refresh_requested" }],
@@ -1616,7 +1540,6 @@ describe("the slack wake source", () => {
 
     it("holds back no stop: what was heard is raised, with nothing read for it", async () => {
       const at = fakeHost({
-        token: "xapp-x",
         member: "xoxp-x",
         silent: "waits",
         arrives: arrives(1, 2, 3),
@@ -1661,8 +1584,7 @@ describe("the slack wake source", () => {
     });
 
     it("costs what waits behind it no more than so many waits: past them a wake goes with nothing read, in its turn, and the latest are read for", async () => {
-      const at = fakeHost({
-        token: "xapp-x",
+      const at = await ran({
         member: "xoxp-x",
         arrives: arrives(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
         read: async () => {
@@ -1673,7 +1595,6 @@ describe("the slack wake source", () => {
           return { ok: true, messages: [] };
         },
       });
-      await run(at.host);
       expect(at.raised.map((wake) => wholeOf(wake)[1])).toEqual(
         Array.from({ length: 10 }, (_, index) => ({ words: `Message ${index + 1}.` })),
       );

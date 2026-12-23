@@ -7,6 +7,7 @@ import {
   message,
   missesFirst,
   payload,
+  ran,
   run,
   TOM,
   wholeOf,
@@ -102,7 +103,6 @@ describe("the slack wake source", () => {
       ];
       const seen: number[] = [];
       const at = fakeHost({
-        token: "xapp-not-a-real-token",
         member: TOKEN,
         now: clock.now,
         arrives: [
@@ -181,14 +181,12 @@ describe("the slack wake source", () => {
       ];
       const dev = [talk("1762800120.000100", "Who reviews the parser?", { channel: "C0DEV" })];
       const apps = clockAt(T0);
-      const quiet = fakeHost({
-        token: "xapp-not-a-real-token",
+      const quiet = await ran({
         member: TOKEN,
         now: apps.now,
         arrives: [...ops.map((one) => event(one)), apps.pass(60)],
         read: history({ C0OPS: ops }),
       });
-      await run(quiet.host);
       // What an app posted, and what another agent account wrote, which arrives as an app's
       // does: read with whatever wakes the agent next (ADR-0214).
       expect(quiet.raised).toHaveLength(1);
@@ -202,14 +200,12 @@ describe("the slack wake source", () => {
       ]);
 
       const both = clockAt(T0);
-      const woken = fakeHost({
-        token: "xapp-not-a-real-token",
+      const woken = await ran({
         member: TOKEN,
         now: both.now,
         arrives: [...[...ops, ...dev].map((one) => event(one)), both.pass(60)],
         read: history({ C0OPS: ops, C0DEV: dev }),
       });
-      await run(woken.host);
       // A person wrote in one of them: the wake wakes, and that conversation is read first.
       expect(woken.raised).toHaveLength(1);
       expect(woken.raised[0]).not.toHaveProperty("waits");
@@ -225,7 +221,6 @@ describe("the slack wake source", () => {
         const one = [talk("1762800000.000100", "Shipping at noon.")];
         const seen: number[] = [];
         const at = fakeHost({
-          token: "xapp-not-a-real-token",
           member: TOKEN,
           now: clock.now,
           ...(every === undefined ? {} : { every }),
@@ -251,7 +246,6 @@ describe("the slack wake source", () => {
       ];
       const seen: number[] = [];
       const at = fakeHost({
-        token: "xapp-not-a-real-token",
         member: TOKEN,
         now: clock.now,
         arrives: [
@@ -283,14 +277,12 @@ describe("the slack wake source", () => {
       ];
       const first = clockAt(T0);
       const asked: string[] = [];
-      const named = fakeHost({
-        token: "xapp-not-a-real-token",
+      const named = await ran({
         member: TOKEN,
         now: first.now,
         arrives: [...ops.map((one) => event(one)), first.pass(60)],
         read: history({ C0OPS: ops }, asked),
       });
-      await run(named.host);
       expect(named.raised.map((wake) => wake.key)).toEqual(["slack:C0OPS:1762800060.000100"]);
       expect(linesOf(named.raised[0])).toContain("> Shipping at noon.");
       // The channel was read for what was gathered from the mention on, and nothing was new.
@@ -303,14 +295,12 @@ describe("the slack wake source", () => {
         message({ ts: "1762803700.000100", team: "T0ACME" }),
       ];
       const second = clockAt(T0);
-      const gathered = fakeHost({
-        token: "xapp-not-a-real-token",
+      const gathered = await ran({
         member: TOKEN,
         now: second.now,
         arrives: [event(later[0] ?? {}), second.pass(60), event(later[1] ?? {})],
         read: history({ C0OPS: later }),
       });
-      await run(gathered.host);
       expect(gathered.raised.map((wake) => wake.key)).toEqual([
         "slack:gathered",
         "slack:C0OPS:1762803700.000100",
@@ -327,8 +317,7 @@ describe("the slack wake source", () => {
         team: "T0ACME",
       });
       const third = clockAt(T0);
-      const threaded = fakeHost({
-        token: "xapp-not-a-real-token",
+      const threaded = await ran({
         member: TOKEN,
         now: third.now,
         arrives: [event(begun), third.pass(60), event(reply)],
@@ -337,7 +326,6 @@ describe("the slack wake source", () => {
             ? { ok: true, messages: [begun, reply], has_more: false }
             : history({ C0OPS: [begun] })(url),
       });
-      await run(threaded.host);
       expect(threaded.raised.map((wake) => wake.key)).toEqual([
         "slack:gathered",
         "slack:C0OPS:1762800000.000100",
@@ -357,8 +345,7 @@ describe("the slack wake source", () => {
       const quiet = [talk("1762799000.000100", "Anyone?", { channel: "C0QUIET" })];
       const ops = [talk("1762800000.000100", "Shipping at noon.")];
       const clock = clockAt(T0);
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         now: clock.now,
         kept: new Map([
@@ -373,7 +360,6 @@ describe("the slack wake source", () => {
         ],
         read: history({ C0QUIET: quiet, C0OPS: ops }),
       });
-      await run(at.host);
       expect(at.raised.map((wake) => wake.key)).toEqual([
         "slack:C0BUSY:1762800010.000100",
         "slack:gathered",
@@ -391,8 +377,7 @@ describe("the slack wake source", () => {
       const ops = [
         talk("1762800000.000100", "Reminder: the retro is at four.", { user: "USLACKBOT" }),
       ];
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         now: clock.now,
         // A clock set back, or a file written by hand: a day ahead of the runner's.
@@ -400,7 +385,6 @@ describe("the slack wake source", () => {
         arrives: [event(ops[0] ?? {}), clock.pass(59), clock.pass(1)],
         read: history({ C0OPS: ops }),
       });
-      await run(at.host);
       expect(at.raised).toHaveLength(1);
       // Slackbot writes for the messenger, as an app does: read with what wakes the agent next.
       expect(at.raised[0]).toMatchObject({ key: "slack:gathered", waits: true });
@@ -417,7 +401,6 @@ describe("the slack wake source", () => {
       const late = [talk("1762800030.000100", "Coffee?", { channel: "C0LATE" })];
       const noted: string[][] = [];
       const at = fakeHost({
-        token: "xapp-not-a-real-token",
         member: TOKEN,
         now: clock.now,
         listens: () => [
@@ -464,8 +447,7 @@ describe("the slack wake source", () => {
         talk("1762803000.000100", "Shipping at noon."),
         talk("1762803060.000100", "On it.", { user: MEMBER, bot_id: "B0MIRA" }),
       ];
-      const after = fakeHost({
-        token: "xapp-not-a-real-token",
+      const after = await ran({
         member: TOKEN,
         now: () => T0 + 120 * MINUTE,
         kept: new Map([
@@ -474,7 +456,6 @@ describe("the slack wake source", () => {
         ]),
         read: history({ C0OPS: ops }, asked),
       });
-      await run(after.host);
       expect(asked).toEqual(["whose token", "C0OPS from 1762803000.000100"]);
       expect(after.raised).toHaveLength(1);
       expect(linesOf(after.raised[0]).slice(1)).toEqual([
@@ -496,8 +477,7 @@ describe("the slack wake source", () => {
         talk("1762803000.000100", "Shipped while you were away."),
         talk("1762807260.000100", "Anyone seen the report?"),
       ];
-      const next = fakeHost({
-        token: "xapp-not-a-real-token",
+      const next = await ran({
         member: TOKEN,
         now: clock.now,
         kept: new Map([
@@ -507,7 +487,6 @@ describe("the slack wake source", () => {
         arrives: [event(since[2] ?? {}), clock.pass(60)],
         read: history({ C0OPS: since }),
       });
-      await run(next.host);
       expect(linesOf(next.raised[0]).slice(1)).toEqual([
         "In the channel C0OPS, 2 messages since the last a wake brought you from there, the oldest first. Read there: console agent messages slack:C0OPS",
         "2 hours ago, from the member U0TOM, the message 1762803000.000100",
@@ -519,8 +498,7 @@ describe("the slack wake source", () => {
       // channel is read from the first message noted.
       const anew = clockAt(T0 + 120 * MINUTE);
       const asked2: string[] = [];
-      const begun = fakeHost({
-        token: "xapp-not-a-real-token",
+      await ran({
         member: TOKEN,
         now: anew.now,
         began: T0 + 100 * MINUTE,
@@ -531,7 +509,6 @@ describe("the slack wake source", () => {
         arrives: [event(since[2] ?? {}), anew.pass(60)],
         read: history({ C0OPS: since }, asked2),
       });
-      await run(begun.host);
       expect(asked2).toEqual(["C0OPS from 1762807260.000100"]);
     });
 
@@ -554,14 +531,12 @@ describe("the slack wake source", () => {
           }),
         ]),
       );
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         now: clock.now,
         arrives: [...names.map((channel) => event(by[channel]?.[0] ?? {})), clock.pass(60)],
         read: history(by),
       });
-      await run(at.host);
       expect(at.raised).toHaveLength(1);
       const parts = wholeOf(at.raised[0]);
       const text = wakeTextOf(parts);
@@ -596,15 +571,13 @@ describe("the slack wake source", () => {
       // With the member's token: what waits is counted until it is handed over, and the moment
       // is when it last gathered, or began to.
       const clock = clockAt(T0);
-      const keeping = fakeHost({
-        token: "xapp-not-a-real-token",
+      const keeping = await ran({
         member: TOKEN,
         now: clock.now,
         kept: new Map([["refused:C0DEV", "not_in_channel"]]),
         arrives: [event(ops[0] ?? {}), clock.pass(30), clock.pass(30)],
         read: history({ C0OPS: ops }),
       });
-      await run(keeping.host);
       expect(keeping.gathered.at(0)).toEqual({ reads: true, waiting: 0, refused: 1, at: T0 });
       expect(keeping.gathered).toContainEqual({ reads: true, waiting: 1, refused: 1, at: T0 });
       expect(keeping.gathered.at(-1)).toEqual({
@@ -617,12 +590,10 @@ describe("the slack wake source", () => {
       expect(JSON.stringify(keeping.gathered)).not.toMatch(/C0OPS|C0DEV|Shipping/);
       // Without it nothing is read, and it says so.
       const none = clockAt(T0);
-      const without = fakeHost({
-        token: "xapp-not-a-real-token",
+      const without = await ran({
         now: none.now,
         arrives: [event(ops[0] ?? {}), none.pass(60)],
       });
-      await run(without.host);
       expect(without.gathered.at(-1)).toEqual({
         reads: false,
         waiting: 0,
@@ -630,8 +601,7 @@ describe("the slack wake source", () => {
         at: T0 + 60 * MINUTE,
       });
       // A host that says no moment gathers nothing, and nothing is said of it.
-      const still = fakeHost({ token: "xapp-not-a-real-token", arrives: [event(ops[0] ?? {})] });
-      await run(still.host);
+      const still = await ran({ arrives: [event(ops[0] ?? {})] });
       expect(still.gathered).toEqual([]);
     });
 
@@ -639,12 +609,10 @@ describe("the slack wake source", () => {
       const ops = [talk("1762800000.000100", "Shipping at noon.")];
       const dev = [talk("1762800010.000100", "Who reviews?", { channel: "C0DEV" })];
       const none = clockAt(T0);
-      const without = fakeHost({
-        token: "xapp-not-a-real-token",
+      const without = await ran({
         now: none.now,
         arrives: [event(ops[0] ?? {}), none.pass(60), event(dev[0] ?? {}), none.pass(60)],
       });
-      await run(without.host);
       // Said once, to the agent too, in a wake that waits: nothing was read to say more of.
       expect(without.raised).toEqual([
         {
@@ -665,15 +633,13 @@ describe("the slack wake source", () => {
       ]);
       // Once the account keeps it, what was said is let go: said again where it is gone again.
       const back = clockAt(T0 + 120 * MINUTE);
-      const keeping = fakeHost({
-        token: "xapp-not-a-real-token",
+      const keeping = await ran({
         member: TOKEN,
         now: back.now,
         kept: without.host.kept,
         arrives: [event(talk("1762807300.000100", "Back.")), back.pass(60)],
         read: history({ C0OPS: [talk("1762807300.000100", "Back.")] }),
       });
-      await run(keeping.host);
       expect(keeping.raised).toHaveLength(1);
       expect(
         [...keeping.host.kept.keys()].filter((name) => !name.startsWith("carried:")).sort(),
@@ -681,15 +647,13 @@ describe("the slack wake source", () => {
 
       // The console took none of the first: it is handed over again an interval on, whole.
       const clock = clockAt(T0);
-      const refused = fakeHost({
-        token: "xapp-not-a-real-token",
+      const refused = await ran({
         member: TOKEN,
         now: clock.now,
         takes: (before) => before > 0,
         arrives: [event(ops[0] ?? {}), clock.pass(60), clock.pass(60)],
         read: history({ C0OPS: ops }),
       });
-      await run(refused.host);
       expect(refused.raised).toHaveLength(2);
       expect(linesOf(refused.raised[1])).toContain("> Shipping at noon.");
       expect(Object.fromEntries(refused.host.kept)).toEqual({
@@ -708,7 +672,6 @@ describe("the slack wake source", () => {
       let scoped = false;
       const marked: (string | undefined)[] = [];
       const partly = fakeHost({
-        token: "xapp-not-a-real-token",
         member: TOKEN,
         now: third.now,
         arrives: [
@@ -756,14 +719,12 @@ describe("the slack wake source", () => {
 
       // Refused and nothing else: the wake names it all the same, and waits.
       const alone = clockAt(T0);
-      const only = fakeHost({
-        token: "xapp-not-a-real-token",
+      const only = await ran({
         member: TOKEN,
         now: alone.now,
         arrives: [event(ops[0] ?? {}), alone.pass(60)],
         read: () => ({ ok: false, error: "not_in_channel" }),
       });
-      await run(only.host);
       expect(only.raised).toEqual([
         {
           key: "slack:gathered",
@@ -787,15 +748,13 @@ describe("the slack wake source", () => {
         const clock = clockAt(T0);
         const one = talk("1762800000.000100", "Shipping at noon.");
         const next = talk("1762803700.000100", "Shipped.");
-        const at = fakeHost({
-          token: "xapp-not-a-real-token",
+        const at = await ran({
           member,
           now: clock.now,
           takes: missesFirst,
           arrives: [event(one), clock.pass(60), event(next), clock.pass(60)],
           read: history({ C0OPS: [one, next] }, [], clock.now),
         });
-        await run(at.host);
         expect(at.raised).toHaveLength(2);
         expect(at.raised.map((wake) => wake.key)).toEqual(["slack:gathered", "slack:gathered"]);
         // Nothing of the first counts as brought: the second says it whole.
@@ -818,8 +777,7 @@ describe("the slack wake source", () => {
     it("goes on where a gathering failed in a way of its own, says so by the error's name alone, and gathers at the next interval", async () => {
       const clock = clockAt(T0);
       const one = talk("1762800000.000100", "Shipping at noon.");
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         now: clock.now,
         listens: () => {
@@ -831,7 +789,6 @@ describe("the slack wake source", () => {
         arrives: [event(one), clock.pass(60), clock.pass(60)],
         read: history({ C0OPS: [one] }),
       });
-      await run(at.host);
       expect(at.log).toContain("what slack gathered was not handed over (TypeError)");
       expect(at.log.join("\n")).not.toContain("hunter2");
       expect(at.raised).toHaveLength(1);
@@ -841,7 +798,6 @@ describe("the slack wake source", () => {
     it("hands over what a runner before it noted where the messenger does not say whose the token is", async () => {
       const clock = clockAt(T0 + 60 * MINUTE);
       const at = fakeHost({
-        token: "xapp-not-a-real-token",
         member: TOKEN,
         now: clock.now,
         kept: new Map([
@@ -869,14 +825,12 @@ describe("the slack wake source", () => {
         { ...talk("1762800002.000100", "An edit."), subtype: "message_changed" },
         talk("1762800003.000100", "x".repeat(50_000)),
       ];
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         now: clock.now,
         arrives: [event(ops[0] ?? {}), clock.pass(60)],
         read: history({ C0OPS: ops }),
       });
-      await run(at.host);
       const parts = wholeOf(at.raised[0]);
       // Two messages read as someone's words; the forged lines are words, and no line.
       expect(parts.filter((part) => "says" in part)).toHaveLength(4);

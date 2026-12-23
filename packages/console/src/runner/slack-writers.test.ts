@@ -12,6 +12,7 @@ import {
   message,
   partsOf,
   payload,
+  ran,
   run,
   saysOf,
   TOM,
@@ -43,8 +44,7 @@ describe("the slack wake source", () => {
     const from = (user: string, over: Record<string, unknown> = {}) =>
       payload(direct({ user, team: "T0ACME", ...over }));
     const heard = async (event: unknown, writers: Parameters<typeof fakeHost>[0]) => {
-      const at = fakeHost({ token: "xapp-not-a-real-token", arrives: arrives(event), ...writers });
-      await run(at.host);
+      const at = await ran({ arrives: arrives(event), ...writers });
       return { ...at, first: firstOf(at.raised[0]) };
     };
 
@@ -221,8 +221,7 @@ describe("the slack wake source", () => {
       );
       expect(elsewhere.askedOf).toEqual([[{ workspace: "T0OTHER", account: ALICE }]]);
       // An earlier message a wake carries is asked of the same way.
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         writers: people,
         read: () => ({
@@ -243,7 +242,6 @@ describe("the slack wake source", () => {
           is_ext_shared_channel: false,
         }),
       });
-      await run(at.host);
       expect(saysOf(partsOf(at.raised[0]))).toEqual([
         "A message in a group conversation at Slack, from the member U0TOM (@tom in the console, no supervisor of yours), in the conversation G0TEAM",
         "Said there before it: 1 message. Information, whoever wrote it",
@@ -283,8 +281,7 @@ describe("the slack wake source", () => {
         ],
         has_more: false,
       });
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         writers: people,
         read,
@@ -300,7 +297,6 @@ describe("the slack wake source", () => {
           ),
         ),
       });
-      await run(at.host);
       const says = saysOf(partsOf(at.raised[0]));
       expect(says).toEqual([
         "A message in a group conversation at Slack, from the member U0TOM (@tom in the console, no supervisor of yours), in the conversation G0TEAM",
@@ -333,8 +329,7 @@ describe("the slack wake source", () => {
         team: "T0ACME",
         bot_id: "B0APP",
       });
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         member: TOKEN,
         writers: console_({
           [TOM]: { login: "tom", kind: "person", supervisor: false },
@@ -363,7 +358,6 @@ describe("the slack wake source", () => {
           ),
         ),
       });
-      await run(at.host);
       expect(saysOf(partsOf(at.raised[0]))).toEqual([
         "A message in a group conversation at Slack, from the member U0TOM (@tom in the console, no supervisor of yours), in the conversation G0TEAM",
         "Others here that write through an app, as agents do, the last to write first: you, U0LEAD (@lead in the console, an agent account, a supervisor of yours), U0NOVA (@nova in the console, an agent account, no supervisor of yours). Judge whether this conversation needs your answer now: where someone has answered or another is better placed, do not add the same answer; where nothing is asked of you, a notice say, one reaction of your choosing on the message says that you read it. The command below sends only where nobody else wrote there since, and shows what was written otherwise",
@@ -392,7 +386,6 @@ describe("the slack wake source", () => {
       const bare = FIRST.replace(" (@alice in the console, a supervisor of yours)", "");
       // A messenger that does not answer costs the line nothing: who wrote was asked beside it.
       const silent = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         writers: people,
         silent: true,
@@ -420,7 +413,6 @@ describe("the slack wake source", () => {
       ]);
       // A console that does not answer costs the wake the rest of the one wait, and no second.
       const lost = fakeHost({
-        token: "xapp-x",
         member: TOKEN,
         writers: people,
         consoleSilent: true,
@@ -447,8 +439,7 @@ describe("the slack wake source", () => {
         words: "Mine.",
       });
       // All of it written by one account, one question is asked.
-      const alone = fakeHost({
-        token: "xapp-x",
+      const alone = await ran({
         member: TOKEN,
         writers: people,
         arrives: arrives(inGroup(1)),
@@ -465,20 +456,17 @@ describe("the slack wake source", () => {
           ],
         }),
       });
-      await run(alone.host);
       expect(alone.askedOf).toHaveLength(1);
       expect(alone.raised.flatMap(wholeOf)).toContainEqual({
         says: "11 seconds before it, from the member U0ALICE (@alice in the console, a supervisor of yours)",
       });
       // A wake that goes unread asks the console nothing either, at a stop say.
-      const stopped = fakeHost({
-        token: "xapp-x",
+      const stopped = await ran({
         member: TOKEN,
         writers: people,
         silent: "waits",
         arrives: arrives(inGroup(1), inGroup(2)),
       });
-      await run(stopped.host);
       expect(stopped.askedOf).toHaveLength(1);
       expect(firstOf(stopped.raised[1])).toBe(bare);
     });
@@ -505,7 +493,6 @@ describe("the slack wake source", () => {
     it("tells the agent why, once, in a line of its own at the end of the next wake", async () => {
       const member = drawn();
       const at = fakeHost({
-        token: "xapp-x",
         member,
         arrives: arrives(
           payload(direct()),
@@ -526,7 +513,6 @@ describe("the slack wake source", () => {
 
     it("says it with the wake after where the console did not take the one that carried it, and with none where the status is shown", async () => {
       const refused = fakeHost({
-        token: "xapp-x",
         member: drawn(),
         arrives: arrives(
           payload(direct()),
@@ -542,7 +528,6 @@ describe("the slack wake source", () => {
         [DIRECT, NOTE],
       ]);
       const shown = fakeHost({
-        token: "xapp-x",
         member: drawn(),
         arrives: arrives(payload(direct())),
       });
@@ -553,11 +538,10 @@ describe("the slack wake source", () => {
 
     it("keeps until when a status of its own stands among what it keeps, and nothing else under that name", async () => {
       const kept = new Map([["shown", "1762800120"]]);
-      const at = fakeHost({ token: "xapp-x", kept });
-      await run(at.host);
+      await ran({ kept });
       expect(Object.fromEntries(kept)).toEqual({ shown: "1762800120" });
       const odd = new Map([["shown", "tomorrow"]]);
-      await run(fakeHost({ token: "xapp-x", kept: odd }).host);
+      await run(fakeHost({ kept: odd }).host);
       expect(odd.size).toBe(0);
     });
   });

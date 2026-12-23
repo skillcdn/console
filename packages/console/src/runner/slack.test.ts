@@ -8,6 +8,7 @@ import {
   message,
   missesFirst,
   payload,
+  ran,
   run,
   TOM,
   wholeOf,
@@ -21,7 +22,6 @@ describe("the slack wake source", () => {
   it("asks for a connection with the app's token, acknowledges what arrives, and raises what is said to the agent", async () => {
     expect(SLACK_APP_TOKEN).toBe("slack.app_token");
     const at = fakeHost({
-      token: "xapp-not-a-real-token",
       arrives: [
         { type: "hello", num_connections: 1, connection_info: { app_id: "A0WAKE" } },
         { type: "events_api", envelope_id: "e-1", payload: payload(message()) },
@@ -77,7 +77,6 @@ describe("the slack wake source", () => {
     let listens: WakeListen[] = [{ conversation: "C0ELSE", thread: FOLLOWED, off: false, at: 1 }];
     const asked: number[] = [];
     const at = fakeHost({
-      token: "xapp-not-a-real-token",
       listens: () => {
         asked.push(listens.length);
         const now = listens;
@@ -152,12 +151,10 @@ describe("the slack wake source", () => {
       // An edit of its own message is no message of its own.
       said({ ...mine, subtype: "message_changed", ts: "1762803300.000100" }),
     ];
-    const at = fakeHost({
-      token: "xapp-not-a-real-token",
+    const at = await ran({
       kept,
       arrives: arrives(...events),
     });
-    await run(at.host);
     expect(at.sent).toHaveLength(events.length);
     expect(at.raised.map((wake) => wake.key)).toEqual([
       `slack:C0ELSE:${BEGUN}`,
@@ -212,12 +209,10 @@ describe("the slack wake source", () => {
     ]);
     const reply = (ts: string) =>
       payload(message({ channel: "C0ELSE", text: "And the notes?", ts, thread_ts: THREAD }));
-    const at = fakeHost({
-      token: "xapp-not-a-real-token",
+    const at = await ran({
       kept,
       arrives: arrives(reply("1762800060.000100"), reply("1762800120.000100")),
     });
-    await run(at.host);
     expect(at.raised.map((wake) => wake.key)).toEqual([
       `slack:C0ELSE:${THREAD}`,
       `slack:C0ELSE:${THREAD}`,
@@ -283,8 +278,7 @@ describe("the slack wake source", () => {
       joined({ event_ts: "1762809999.000100" }),
     ];
     const kept = new Map<string, string>();
-    const at = fakeHost({
-      token: "xapp-not-a-real-token",
+    const at = await ran({
       member: "xoxp-not-a-real-token",
       kept,
       writers: (accounts) =>
@@ -295,7 +289,6 @@ describe("the slack wake source", () => {
         })),
       arrives: arrives(...events),
     });
-    await run(at.host);
     expect(at.sent).toHaveLength(events.length);
     const told = (channel: string, by: string, shared = "") => ({
       key: `slack:${channel}`,
@@ -332,12 +325,10 @@ describe("the slack wake source", () => {
     expect(slackWakeOf(joined())).toBeUndefined();
     expect(slackWakeOf(shown())).toBeUndefined();
     // Where the console did not take the wake, nothing is kept of it.
-    const refused = fakeHost({
-      token: "xapp-not-a-real-token",
+    const refused = await ran({
       takes: () => false,
       arrives: arrives(joined()),
     });
-    await run(refused.host);
     expect(refused.raised).toHaveLength(1);
     expect([...refused.host.kept]).toEqual([]);
     // The interval is said as the desk has it (ADR-0216), never shorter than the least.
@@ -346,13 +337,11 @@ describe("the slack wake source", () => {
       [120 * 60_000, "about every 2 hours"],
       [60_000, "about every 15 minutes"],
     ] as const) {
-      const desk = fakeHost({
-        token: "xapp-not-a-real-token",
+      const desk = await ran({
         member: "xoxp-not-a-real-token",
         every,
         arrives: arrives(joined()),
       });
-      await run(desk.host);
       expect(desk.raised[0]).toMatchObject({
         parts: [
           {},
@@ -361,11 +350,9 @@ describe("the slack wake source", () => {
       });
     }
     // Where the account keeps no token to read with, nothing is gathered, and the line says so.
-    const unread = fakeHost({
-      token: "xapp-not-a-real-token",
+    const unread = await ran({
       arrives: arrives(joined()),
     });
-    await run(unread.host);
     expect(unread.raised[0]).toMatchObject({
       parts: [
         {},
@@ -395,13 +382,11 @@ describe("the slack wake source", () => {
     "raises %s again where the console could not be told of it, and once where it was, and says why by the error's name alone",
     async ([, event, key]) => {
       const [first, second, third] = arrives(event, event, event);
-      const at = fakeHost({
-        token: "xapp-not-a-real-token",
+      const at = await ran({
         takes: missesFirst,
         // Each once the one before it is done with, as the messenger sends an event again.
         arrives: [first, () => undefined, second, () => undefined, third],
       });
-      await run(at.host);
       expect(at.sent).toHaveLength(3);
       expect(at.raised.map((wake) => wake.key)).toEqual([key, key]);
       expect(at.log).toContain("a wake from slack was not raised (TypeError)");
@@ -435,13 +420,11 @@ describe("the slack wake source", () => {
 
   it("raises nothing for what is written in a channel to nobody by name, whatever the account said of listening there (ADR-0216)", async () => {
     const talk = (channel: string) => payload(message({ channel, text: "Shipping at noon." }));
-    const at = fakeHost({
-      token: "xapp-not-a-real-token",
+    const at = await ran({
       member: "xoxp-not-a-real-token",
       channels: ["C0OPS"],
       arrives: arrives(talk("C0OPS"), talk("C0ELSE")),
     });
-    await run(at.host);
     // Acknowledged, and nothing read or raised: a host that says no moment gathers nothing.
     expect(at.sent).toHaveLength(2);
     expect(at.raised).toEqual([]);
@@ -452,8 +435,7 @@ describe("the slack wake source", () => {
   });
 
   it("waits where the account keeps no token for it, and asks nothing of the messenger", async () => {
-    const at = fakeHost({ token: undefined });
-    await run(at.host);
+    const at = await ran({ token: undefined });
     expect(at.asked).toEqual([]);
     expect(at.sockets).toEqual([]);
     expect(at.waited).toEqual([5 * 60_000]);
@@ -464,16 +446,16 @@ describe("the slack wake source", () => {
   });
 
   it("ends with the messenger's word when no connection is opened, and opens no address that is not the messenger's", async () => {
-    const refused = fakeHost({ token: "xapp-x", opened: { ok: false, error: "invalid_auth" } });
+    const refused = fakeHost({ opened: { ok: false, error: "invalid_auth" } });
     await expect(run(refused.host)).rejects.toMatchObject({ name: "slack.invalid_auth" });
-    const odd = fakeHost({ token: "xapp-x", opened: { ok: false, error: "<b>Nope</b>" } });
+    const odd = fakeHost({ opened: { ok: false, error: "<b>Nope</b>" } });
     await expect(run(odd.host)).rejects.toMatchObject({ name: "slack.refused" });
     // Refused with no word of why, or opened with no address: there is nothing to connect to.
     for (const opened of [{ ok: false }, { ok: true }]) {
-      const silent = fakeHost({ token: "xapp-x", opened });
+      const silent = fakeHost({ opened });
       await expect(run(silent.host)).rejects.toMatchObject({ name: "slack.no_address" });
     }
-    const unreadable = fakeHost({ token: "xapp-x", opened: "<html>" });
+    const unreadable = fakeHost({ opened: "<html>" });
     await expect(run(unreadable.host)).rejects.toMatchObject({ name: "slack.unreadable" });
     for (const url of [
       "wss://wss.slack.com.attacker.example/link",
@@ -482,7 +464,7 @@ describe("the slack wake source", () => {
       "wss://notslack.com/link",
       "not an address",
     ]) {
-      const foreign = fakeHost({ token: "xapp-x", opened: { ok: true, url } });
+      const foreign = fakeHost({ opened: { ok: true, url } });
       await expect(run(foreign.host), url).rejects.toMatchObject({ name: "slack.foreign_address" });
       expect(foreign.sockets).toEqual([]);
     }

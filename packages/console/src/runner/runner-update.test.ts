@@ -708,38 +708,42 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
   const played = (over: { fails?: string; elsewhere?: boolean; throws?: boolean } = {}) => {
     let disk = "0.5.0";
     const asked: string[] = [];
-    return {
+    const play = {
       asked,
-      installed: async () => disk,
-      install: async (version: string) => {
-        asked.push(version);
-        if (over.throws === true) {
-          throw new Error("EACCES: hunter2");
-        }
-        if (over.fails !== undefined) {
-          return { ok: false as const, why: over.fails };
-        }
-        if (over.elsewhere !== true) {
-          disk = version;
-        }
-        return { ok: true as const };
+      /** The version the console names. */
+      named: "0.5.0",
+      /** The runner's options of it. */
+      options: {
+        consoleVersion: () => play.named,
+        updateCommand: () => `npm install -g @skillcdn/console@${play.named}`,
+        installed: async () => disk,
+        install: async (version: string) => {
+          asked.push(version);
+          if (over.throws === true) {
+            throw new Error("EACCES: hunter2");
+          }
+          if (over.fails !== undefined) {
+            return { ok: false as const, why: over.fails };
+          }
+          if (over.elsewhere !== true) {
+            disk = version;
+          }
+          return { ok: true as const };
+        },
       },
     };
+    return play;
   };
 
   it("installs the version the console takes where it refuses the runner as too old and no session is open, tells nobody, and ends for it", async ({
     setup,
   }) => {
     const play = played();
-    let version = "0.5.0";
     const { console, product, done, log } = setup({
-      consoleVersion: () => version,
-      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
-      installed: play.installed,
-      install: play.install,
+      ...play.options,
     });
     await until("the first heartbeat", () => console.beats.length >= 1);
-    version = "0.6.0";
+    play.named = "0.6.0";
     console.says.tooOld = true;
     expect(await done).toBe("updated");
     expect(play.asked).toEqual(["0.6.0"]);
@@ -758,16 +762,12 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
     setup,
   }) => {
     const play = played();
-    let version = "0.5.0";
     const { console, done, begun } = setup({
-      consoleVersion: () => version,
-      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
-      installed: play.installed,
-      install: play.install,
+      ...play.options,
     });
     const session = await begun();
     session.emit(...STARTED, { type: "taken" });
-    version = "0.6.0";
+    play.named = "0.6.0";
     console.says.tooOld = true;
     await until("the install", () => play.asked.length === 1);
     await sleep(150);
@@ -783,17 +783,13 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
     setup,
   }) => {
     const play = played({ fails: "npm ended in 243" });
-    let version = "0.5.0";
     const { console, log, begun } = setup({
-      consoleVersion: () => version,
-      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
-      installed: play.installed,
-      install: play.install,
+      ...play.options,
     });
     const session = await begun();
     session.emit(...STARTED, { type: "turn_completed" });
     await console.turnOver();
-    version = "0.6.0";
+    play.named = "0.6.0";
     console.says.tooOld = true;
     await until("the agent to be told", () => session.sent.length === 2);
     expect(session.sent[1]?.text).toContain(
@@ -811,18 +807,15 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
     setup,
   }) => {
     const play = played({ fails: "npm ended in 1" });
-    let version = "0.5.2";
+    play.named = "0.5.2";
     setup({
-      consoleVersion: () => version,
-      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
-      installed: play.installed,
-      install: play.install,
+      ...play.options,
       installAgainMs: 600,
     });
     await until("the install", () => play.asked.length === 1);
     await sleep(150);
     expect(play.asked).toEqual(["0.5.2"]);
-    version = "0.5.3";
+    play.named = "0.5.3";
     await until("another version", () => play.asked.length === 2);
     await sleep(150);
     expect(play.asked).toEqual(["0.5.2", "0.5.3"]);
@@ -835,10 +828,9 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
     async (seen, { setup }) => {
       const play = played();
       const { console, log, begun } = setup({
+        ...play.options,
         consoleVersion: () => seen,
         updateCommand: () => "npm install -g @skillcdn/console@0.6.0",
-        installed: play.installed,
-        install: play.install,
       });
       const session = await begun();
       session.emit(...STARTED, { type: "turn_completed" });
@@ -881,15 +873,11 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
     setup,
   }) => {
     const play = played();
-    let version = "0.5.0";
     const { console, product, done } = setup({
-      consoleVersion: () => version,
-      updateCommand: () => `npm install -g @skillcdn/console@${version}`,
-      installed: play.installed,
-      install: play.install,
+      ...play.options,
     });
     await console.quiet();
-    version = "0.5.2";
+    play.named = "0.5.2";
     expect(await done).toBe("updated");
     expect(play.asked).toEqual(["0.5.2"]);
     expect(product.sessions).toHaveLength(0);
@@ -903,15 +891,11 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
     "wakes the agent at rest with the word of a newer command where its install did not take, and says why: %s",
     async ([why, how], { setup }) => {
       const play = played(how);
-      let version = "0.5.0";
       const { console, product, log } = setup({
-        consoleVersion: () => version,
-        updateCommand: () => `npm install -g @skillcdn/console@${version}`,
-        installed: play.installed,
-        install: play.install,
+        ...play.options,
       });
       await console.quiet();
-      version = "0.5.2";
+      play.named = "0.5.2";
       const session = await sessionOf(product);
       await until("the message", () => session.sent.length === 1);
       expect(session.sent[0]?.text).toContain(

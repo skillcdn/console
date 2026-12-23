@@ -103,6 +103,19 @@ const says1 = (text: string) => ({
   parent_tool_use_id: null,
   session_id: CONVERSATION,
 });
+/** What the agent wrote, block by block, and what came back to it: with whose it is, where it is a sub-agent's. */
+const writes = (content: readonly unknown[], over: object = {}) => ({
+  type: "assistant",
+  message: { content },
+  ...over,
+});
+const cameBack = (content: readonly unknown[], over: object = {}) => ({
+  type: "user",
+  message: { content },
+  ...over,
+});
+const words = (text: unknown) => ({ type: "text", text });
+const uses = (id: unknown, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
 const message = (text: string, priority: "now" | "next" = "next") => ({
   text,
   images: [],
@@ -437,7 +450,7 @@ describe("the claude driver", () => {
       message: {
         role: "user",
         content: [
-          { type: "text", text: "[console k3f9a2 #1 · tell · Jane · 14:02]\nLook at this." },
+          words("[console k3f9a2 #1 · tell · Jane · 14:02]\nLook at this."),
           { type: "image", source: { type: "base64", media_type: "image/png", data: "AQID" } },
         ],
       },
@@ -452,7 +465,7 @@ describe("the claude driver", () => {
       {
         type: "user",
         uuid: "m2",
-        message: { role: "user", content: [{ type: "text", text: "Stop that." }] },
+        message: { role: "user", content: [words("Stop that.")] },
         parent_tool_use_id: null,
         priority: "now",
       },
@@ -464,43 +477,32 @@ describe("the claude driver", () => {
   it("reads what the product does as whole blocks, a line each, until a turn completes", async () => {
     const { session, says, exits } = started();
     says(INIT);
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          { type: "thinking", thinking: "The release waits on a migration." },
-          { type: "text", text: "I will check the migration." },
-          { type: "tool_use", id: "toolu_01", name: "Bash", input: { command: "git status" } },
-          {
-            type: "tool_use",
-            id: "toolu_02",
-            name: "Search",
-            input: { query: "migration", limit: 5, in: "docs", deep: true },
-          },
-        ],
-      },
-    });
-    says({
-      type: "user",
-      message: {
-        content: [
-          { type: "tool_result", tool_use_id: "toolu_01", content: "On branch main" },
-          {
-            type: "tool_result",
-            tool_use_id: "toolu_02",
-            is_error: true,
-            content: [
-              { type: "text", text: "Two matches." },
-              { type: "image", source: { type: "base64", media_type: "image/png", data: "AQID" } },
-              {
-                type: "image",
-                source: { type: "base64", media_type: "image/svg+xml", data: "AQID" },
-              },
-            ],
-          },
-        ],
-      },
-    });
+    says(
+      writes([
+        { type: "thinking", thinking: "The release waits on a migration." },
+        words("I will check the migration."),
+        uses("toolu_01", "Bash", { command: "git status" }),
+        uses("toolu_02", "Search", { query: "migration", limit: 5, in: "docs", deep: true }),
+      ]),
+    );
+    says(
+      cameBack([
+        { type: "tool_result", tool_use_id: "toolu_01", content: "On branch main" },
+        {
+          type: "tool_result",
+          tool_use_id: "toolu_02",
+          is_error: true,
+          content: [
+            words("Two matches."),
+            { type: "image", source: { type: "base64", media_type: "image/png", data: "AQID" } },
+            {
+              type: "image",
+              source: { type: "base64", media_type: "image/svg+xml", data: "AQID" },
+            },
+          ],
+        },
+      ]),
+    );
     // What the runner sent comes back as a line of its own: the runner's to record, not the driver's.
     says(taken("0199c4d8-0000-7000-8000-00000000a001", "Hold the release."));
     // Lines that are the product's own business: what its commands are, how much of its
@@ -581,33 +583,26 @@ describe("the claude driver", () => {
     // As a run under the runner had it: most thinking blocks carried a signature and no text,
     // and each was an event counted against what an hour of a session takes.
     const { session, says, exits } = started();
-    says({
-      type: "assistant",
-      message: {
-        content: [
+    says(
+      writes(
+        [
           { type: "thinking", thinking: "", signature: "c2lnbmVkLWludmVudGVk" },
           { type: "thinking", thinking: " \n\t ", signature: "c2lnbmVkLWludmVudGVk" },
           { type: "thinking", thinking: "The tests first." },
-          {
-            type: "tool_use",
-            id: "toolu_a1",
-            name: "Agent",
-            input: { subagent_type: "Explore", description: "Read src/ of acme/web" },
-          },
+          uses("toolu_a1", "Agent", {
+            subagent_type: "Explore",
+            description: "Read src/ of acme/web",
+          }),
         ],
-      },
-      parent_tool_use_id: null,
-    });
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          { type: "thinking", thinking: "", signature: "c2lnbmVkLWludmVudGVk" },
-          { type: "text", text: "Looking." },
-        ],
-      },
-      parent_tool_use_id: "toolu_a1",
-    });
+        { parent_tool_use_id: null },
+      ),
+    );
+    says(
+      writes(
+        [{ type: "thinking", thinking: "", signature: "c2lnbmVkLWludmVudGVk" }, words("Looking.")],
+        { parent_tool_use_id: "toolu_a1" },
+      ),
+    );
     exits(0);
     const events = (await collect(session.events)).filter((event) => event.type === "event");
     expect(events.map((event) => [event.kind, event.text])).toEqual([
@@ -626,23 +621,12 @@ describe("the claude driver", () => {
     says('{"no":"type"}');
     says({ type: "assistant" });
     says({ type: "assistant", message: { content: "a string, not blocks" } });
-    says({
-      type: "assistant",
-      message: { content: [null, 7, { type: "text" }, { type: "tool_use" }] },
-    });
-    says({
-      type: "user",
-      message: { content: [{ type: "tool_result", content: { not: "blocks" } }] },
-    });
+    says(writes([null, 7, { type: "text" }, { type: "tool_use" }]));
+    says(cameBack([{ type: "tool_result", content: { not: "blocks" } }]));
     says({ type: "system", subtype: "something_new" });
     says({ type: "something_else", text: "ignored" });
     says({ type: "result", permission_denials: "none", result: 42 });
-    says({
-      type: "assistant",
-      message: {
-        content: [{ type: "tool_use", name: "Write", input: { text: "x".repeat(9000) } }],
-      },
-    });
+    says(writes([{ type: "tool_use", name: "Write", input: { text: "x".repeat(9000) } }]));
     exits(0);
     const all = await collect(session.events);
     // What it has no reading for it says of, by its kind and once each (ADR-0182), and goes on.
@@ -713,21 +697,13 @@ describe("the claude driver", () => {
         return `[cut to ${most} of ${text.length}]`;
       },
     });
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_01",
-            name: "Write",
-            input: { text: "x".repeat(1_000_000) },
-          },
-          // A command reads as a line, whole: the runner takes its secrets out and bounds it.
-          { type: "tool_use", id: "toolu_02", name: "Bash", input: { command: "git status" } },
-        ],
-      },
-    });
+    says(
+      writes([
+        uses("toolu_01", "Write", { text: "x".repeat(1_000_000) }),
+        // A command reads as a line, whole: the runner takes its secrets out and bounds it.
+        uses("toolu_02", "Bash", { command: "git status" }),
+      ]),
+    );
     says({
       type: "system",
       subtype: "permission_denied",
@@ -750,64 +726,48 @@ describe("the claude driver", () => {
     // started the sub-agent (`parent_tool_use_id`). Not seen run by this driver's fixtures.
     const { session, says, exits } = started();
     says(INIT);
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          { type: "text", text: "Two of them, side by side." },
-          {
-            type: "tool_use",
-            id: "toolu_a1",
-            name: "Agent",
-            input: { subagent_type: "Explore", description: "Find the routes", prompt: "Look." },
-          },
-          {
-            type: "tool_use",
-            id: "toolu_a2",
-            name: "Task",
-            input: { description: "Read the spec", prompt: "Read." },
-          },
+    says(
+      writes(
+        [
+          words("Two of them, side by side."),
+          uses("toolu_a1", "Agent", {
+            subagent_type: "Explore",
+            description: "Find the routes",
+            prompt: "Look.",
+          }),
+          uses("toolu_a2", "Task", { description: "Read the spec", prompt: "Read." }),
         ],
-      },
-      parent_tool_use_id: null,
-    });
+        { parent_tool_use_id: null },
+      ),
+    );
     // What the first sub-agent thinks, says and calls, and what its tool answered.
-    says({
-      type: "assistant",
-      message: {
-        content: [
+    says(
+      writes(
+        [
           { type: "thinking", thinking: "Where are they?" },
-          { type: "text", text: "Looking in the routes." },
-          { type: "tool_use", id: "toolu_s1", name: "Bash", input: { command: "ls src" } },
+          words("Looking in the routes."),
+          uses("toolu_s1", "Bash", { command: "ls src" }),
         ],
-      },
-      parent_tool_use_id: "toolu_a1",
-    });
-    says({
-      type: "user",
-      message: { content: [{ type: "tool_result", tool_use_id: "toolu_s1", content: "rest.ts" }] },
-      parent_tool_use_id: "toolu_a1",
-    });
+        { parent_tool_use_id: "toolu_a1" },
+      ),
+    );
+    says(
+      cameBack([{ type: "tool_result", tool_use_id: "toolu_s1", content: "rest.ts" }], {
+        parent_tool_use_id: "toolu_a1",
+      }),
+    );
     // The second, whose call named no kind: called by what it is for.
-    says({
-      type: "assistant",
-      message: {
-        content: [{ type: "tool_use", id: "toolu_s2", name: "Read", input: { file_path: "a.md" } }],
-      },
-      parent_tool_use_id: "toolu_a2",
-    });
+    says(
+      writes([uses("toolu_s2", "Read", { file_path: "a.md" })], { parent_tool_use_id: "toolu_a2" }),
+    );
     // A line that names a call the driver never read still says whose it is, by the id alone.
-    says({
-      type: "assistant",
-      message: { content: [{ type: "text", text: "From elsewhere." }] },
-      parent_tool_use_id: "toolu_unknown",
-    });
+    says(writes([words("From elsewhere.")], { parent_tool_use_id: "toolu_unknown" }));
     // What came back to the session itself from the first call: the session's own.
-    says({
-      type: "user",
-      message: { content: [{ type: "tool_result", tool_use_id: "toolu_a1", content: "Found." }] },
-      parent_tool_use_id: null,
-    });
+    says(
+      cameBack([{ type: "tool_result", tool_use_id: "toolu_a1", content: "Found." }], {
+        parent_tool_use_id: null,
+      }),
+    );
     says(says1("Done with both."));
     exits(0);
     const events = (await collect(session.events)).filter((event) => event.type === "event");
@@ -859,24 +819,18 @@ describe("the claude driver", () => {
     const { session, says, exits } = started();
     const whose = { agent_id: "a0f1e2d3c4b5a6978", subagent_type: "general-purpose" };
     says(INIT);
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_b1",
-            name: "Agent",
-            input: {
-              description: "Count the fixtures",
-              subagent_type: "general-purpose",
-              prompt: "Count them.",
-            },
-          },
+    says(
+      writes(
+        [
+          uses("toolu_b1", "Agent", {
+            description: "Count the fixtures",
+            subagent_type: "general-purpose",
+            prompt: "Count them.",
+          }),
         ],
-      },
-      parent_tool_use_id: null,
-    });
+        { parent_tool_use_id: null },
+      ),
+    );
     says({
       type: "system",
       subtype: "background_tasks_changed",
@@ -905,7 +859,7 @@ describe("the claude driver", () => {
           {
             tool_use_id: "toolu_b1",
             type: "tool_result",
-            content: [{ type: "text", text: "Async agent launched successfully." }],
+            content: [words("Async agent launched successfully.")],
           },
         ],
       },
@@ -921,16 +875,12 @@ describe("the claude driver", () => {
     says(says1("Started."));
     says(RESULT);
     // What it does comes after the turn that started it is over.
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          { type: "tool_use", id: "toolu_s1", name: "Bash", input: { command: "ls fixtures" } },
-        ],
-      },
-      parent_tool_use_id: "toolu_b1",
-      ...whose,
-    });
+    says(
+      writes([uses("toolu_s1", "Bash", { command: "ls fixtures" })], {
+        parent_tool_use_id: "toolu_b1",
+        ...whose,
+      }),
+    );
     says({
       type: "system",
       subtype: "task_progress",
@@ -1000,25 +950,19 @@ describe("the claude driver", () => {
     says(says1("Two fixtures."));
     says(RESULT);
     // One in the foreground: the call waits for it, and is answered with what it answered.
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_f1",
-            name: "Agent",
-            input: {
-              description: "Name the fixtures",
-              subagent_type: "general-purpose",
-              run_in_background: false,
-              prompt: "Name them.",
-            },
-          },
+    says(
+      writes(
+        [
+          uses("toolu_f1", "Agent", {
+            description: "Name the fixtures",
+            subagent_type: "general-purpose",
+            run_in_background: false,
+            prompt: "Name them.",
+          }),
         ],
-      },
-      parent_tool_use_id: null,
-    });
+        { parent_tool_use_id: null },
+      ),
+    );
     says({
       type: "system",
       subtype: "task_started",
@@ -1029,14 +973,12 @@ describe("the claude driver", () => {
       spawn_depth: 1,
       task_type: "local_agent",
     });
-    says({
-      type: "assistant",
-      message: {
-        content: [{ type: "tool_use", id: "toolu_s2", name: "Bash", input: { command: "ls" } }],
-      },
-      parent_tool_use_id: "toolu_f1",
-      agent_id: "a96a3fae8f118235f",
-    });
+    says(
+      writes([uses("toolu_s2", "Bash", { command: "ls" })], {
+        parent_tool_use_id: "toolu_f1",
+        agent_id: "a96a3fae8f118235f",
+      }),
+    );
     says({
       type: "user",
       message: {
@@ -1065,7 +1007,7 @@ describe("the claude driver", () => {
           {
             tool_use_id: "toolu_f1",
             type: "tool_result",
-            content: [{ type: "text", text: "a and b" }],
+            content: [words("a and b")],
           },
         ],
       },
@@ -1128,13 +1070,8 @@ describe("the claude driver", () => {
     const { session, says, exits } = started({
       cut: (text, most, more) => cutShown(redact, text, most, more),
     });
-    const starts = (id: string, about: string) => ({
-      type: "assistant",
-      message: {
-        content: [{ type: "tool_use", id, name: "Agent", input: { description: about } }],
-      },
-      parent_tool_use_id: null,
-    });
+    const starts = (id: string, about: string) =>
+      writes([uses(id, "Agent", { description: about })], { parent_tool_use_id: null });
     const ends = (task: unknown, call: unknown, status: unknown, summary?: unknown) => ({
       type: "system",
       subtype: "task_notification",
@@ -1164,12 +1101,7 @@ describe("the claude driver", () => {
       tool_use_id: "toolu_again",
       task_type: "local_agent",
     });
-    says({
-      type: "assistant",
-      message: { content: [{ type: "text", text: "Running them." }] },
-      parent_tool_use_id: "toolu_a2",
-      agent_id: "task-2",
-    });
+    says(writes([words("Running them.")], { parent_tool_use_id: "toolu_a2", agent_id: "task-2" }));
     says(
       ends("task-1", "toolu_elsewhere", "failed", `  API Error: 529 ${SECRET} ${"x".repeat(2000)}`),
     );
@@ -1252,14 +1184,11 @@ describe("the claude driver", () => {
   it("reads a sub-agent that was stopped in the middle of a call, one started again, and one a sub-agent started", async () => {
     // As 2.1.322 wrote each, the lines cut down and every id invented.
     const { session, says, exits } = started();
-    const launches = (id: string, about: string, parent: string | null = null) => ({
-      type: "assistant",
-      message: {
-        content: [{ type: "tool_use", id, name: "Agent", input: { description: about } }],
-      },
-      parent_tool_use_id: parent,
-      ...(parent === null ? {} : { agent_id: "task-1" }),
-    });
+    const launches = (id: string, about: string, parent: string | null = null) =>
+      writes([uses(id, "Agent", { description: about })], {
+        parent_tool_use_id: parent,
+        ...(parent === null ? {} : { agent_id: "task-1" }),
+      });
     const starts = (task: string, call: string, background = true) => ({
       type: "system",
       subtype: "task_started",
@@ -1284,12 +1213,11 @@ describe("the claude driver", () => {
       tool_use_id: call,
       status,
     });
-    const does = (id: string, parent: string, task: string) => ({
-      type: "assistant",
-      message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "make" } }] },
-      parent_tool_use_id: parent,
-      agent_id: task,
-    });
+    const does = (id: string, parent: string, task: string) =>
+      writes([uses(id, "Bash", { command: "make" })], {
+        parent_tool_use_id: parent,
+        agent_id: task,
+      });
     says(INIT);
     says(launches("toolu_a1", "Build"));
     says(starts("task-1", "toolu_a1"));
@@ -1388,48 +1316,29 @@ describe("the claude driver", () => {
   it("tells two sub-agents of one kind apart by what each was started for", async () => {
     // Two calls of one kind at once, as a run of the product under the runner made them.
     const { session, says, exits } = started();
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_e1",
-            name: "Agent",
-            input: {
-              description: "Read src/ of acme/web",
-              subagent_type: "Explore",
-              prompt: "List what src/ holds.",
-            },
-          },
-          {
-            type: "tool_use",
-            id: "toolu_e2",
-            name: "Agent",
-            input: {
-              description: "Read test/ of acme/web",
-              subagent_type: "Explore",
-              prompt: "List what test/ holds.",
-            },
-          },
-          // A kind and what it is for of any length: the two within the bound, the kind first.
-          {
-            type: "tool_use",
-            id: "toolu_e3",
-            name: "Agent",
-            input: { subagent_type: "Explore", description: `Read ${"d".repeat(200)}` },
-          },
-          // A kind on a tool of another name, with no word of what it is for: the kind alone.
-          { type: "tool_use", id: "toolu_e4", name: "Spawn", input: { subagent_type: "Plan" } },
-        ],
-      },
-    });
+    says(
+      writes([
+        uses("toolu_e1", "Agent", {
+          description: "Read src/ of acme/web",
+          subagent_type: "Explore",
+          prompt: "List what src/ holds.",
+        }),
+        uses("toolu_e2", "Agent", {
+          description: "Read test/ of acme/web",
+          subagent_type: "Explore",
+          prompt: "List what test/ holds.",
+        }),
+        // A kind and what it is for of any length: the two within the bound, the kind first.
+        uses("toolu_e3", "Agent", {
+          subagent_type: "Explore",
+          description: `Read ${"d".repeat(200)}`,
+        }),
+        // A kind on a tool of another name, with no word of what it is for: the kind alone.
+        uses("toolu_e4", "Spawn", { subagent_type: "Plan" }),
+      ]),
+    );
     for (const parent of ["toolu_e1", "toolu_e2", "toolu_e3", "toolu_e4"]) {
-      says({
-        type: "assistant",
-        message: { content: [{ type: "text", text: "A line." }] },
-        parent_tool_use_id: parent,
-      });
+      says(writes([words("A line.")], { parent_tool_use_id: parent }));
     }
     exits(0);
     const events = (await collect(session.events)).filter((event) => event.type === "event");
@@ -1444,24 +1353,15 @@ describe("the claude driver", () => {
     const SECRET = "not-a-real-token-4f9a2c71";
     const redact = redactorOf([SECRET]);
     const cutting = started({ cut: (text, most, more) => cutShown(redact, text, most, more) });
-    cutting.says({
-      type: "assistant",
-      message: {
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_e5",
-            name: "Agent",
-            input: { subagent_type: "Explore", description: `${"d".repeat(60)} ${SECRET}` },
-          },
-        ],
-      },
-    });
-    cutting.says({
-      type: "assistant",
-      message: { content: [{ type: "text", text: "A line." }] },
-      parent_tool_use_id: "toolu_e5",
-    });
+    cutting.says(
+      writes([
+        uses("toolu_e5", "Agent", {
+          subagent_type: "Explore",
+          description: `${"d".repeat(60)} ${SECRET}`,
+        }),
+      ]),
+    );
+    cutting.says(writes([words("A line.")], { parent_tool_use_id: "toolu_e5" }));
     cutting.exits(0);
     const cut = (await collect(cutting.session.events)).filter((event) => event.type === "event");
     expect(cut[1]?.data?.subagent).toBe(
@@ -1471,29 +1371,17 @@ describe("the claude driver", () => {
 
   it("reads who a line is of as data: a name of any length is bounded, and what is no id names nobody", async () => {
     const { session, says, exits } = started();
-    says({
-      type: "assistant",
-      message: {
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_a1",
-            name: "Agent",
-            input: { subagent_type: `  ${"k".repeat(5000)}  `, description: 7 },
-          },
-          // A kind that is no word, on a tool that starts no sub-agent: none is remembered.
-          { type: "tool_use", id: "toolu_b1", name: "Bash", input: { subagent_type: 42 } },
-          // A tool that starts one and says nothing of it: called as the tool is.
-          { type: "tool_use", id: "toolu_a3", name: "Agent", input: null },
-        ],
-      },
-    });
+    says(
+      writes([
+        uses("toolu_a1", "Agent", { subagent_type: `  ${"k".repeat(5000)}  `, description: 7 }),
+        // A kind that is no word, on a tool that starts no sub-agent: none is remembered.
+        uses("toolu_b1", "Bash", { subagent_type: 42 }),
+        // A tool that starts one and says nothing of it: called as the tool is.
+        uses("toolu_a3", "Agent", null),
+      ]),
+    );
     for (const parent of ["toolu_a1", "toolu_b1", "toolu_a3", "", 42, { id: "x" }, ["toolu_a1"]]) {
-      says({
-        type: "assistant",
-        message: { content: [{ type: "text", text: "A line." }] },
-        parent_tool_use_id: parent,
-      });
+      says(writes([words("A line.")], { parent_tool_use_id: parent }));
     }
     exits(0);
     const events = (await collect(session.events)).filter((event) => event.type === "event");
@@ -1517,20 +1405,13 @@ describe("the claude driver", () => {
 
   it("keeps the names of five hundred sub-agents, and lets the one named longest ago go past them", async () => {
     const { session, says, exits } = started();
-    const line = (parent: string) => ({
-      type: "assistant",
-      message: { content: [{ type: "text", text: "A line." }] },
-      parent_tool_use_id: parent,
-    });
+    const line = (parent: string) => writes([words("A line.")], { parent_tool_use_id: parent });
     says({
       type: "assistant",
       message: {
-        content: Array.from({ length: 501 }, (_, at) => ({
-          type: "tool_use",
-          id: `toolu_${at}`,
-          name: "Agent",
-          input: { subagent_type: `kind-${at}` },
-        })),
+        content: Array.from({ length: 501 }, (_, at) =>
+          uses(`toolu_${at}`, "Agent", { subagent_type: `kind-${at}` }),
+        ),
       },
     });
     says(line("toolu_0"));
@@ -1556,25 +1437,12 @@ describe("the claude driver", () => {
       cutEnd: (text: string, most: number, more?: boolean) => cutShownEnd(redact, text, most, more),
     };
     const named = started(runnerCuts);
-    named.says({
-      type: "assistant",
-      message: {
-        content: [
-          {
-            type: "tool_use",
-            id: "toolu_a1",
-            name: "Agent",
-            // The value begins at the 71st character and runs past the 80th.
-            input: { subagent_type: `${"k".repeat(70)}${SECRET}`, prompt: "Look." },
-          },
-        ],
-      },
-    });
-    named.says({
-      type: "assistant",
-      message: { content: [{ type: "text", text: "A line." }] },
-      parent_tool_use_id: "toolu_a1",
-    });
+    named.says(
+      writes([
+        uses("toolu_a1", "Agent", { subagent_type: `${"k".repeat(70)}${SECRET}`, prompt: "Look." }),
+      ]),
+    );
+    named.says(writes([words("A line.")], { parent_tool_use_id: "toolu_a1" }));
     named.exits(0);
     const lines = (await collect(named.session.events)).filter((event) => event.type === "event");
     const subagent = lines[1]?.data?.subagent;
@@ -1701,7 +1569,7 @@ describe("the claude driver", () => {
       type: "user",
       message: {
         role: "user",
-        content: [{ type: "text", text: "[Request interrupted by user for tool use]" }],
+        content: [words("[Request interrupted by user for tool use]")],
       },
     });
     says({
@@ -1933,12 +1801,7 @@ describe("the claude driver", () => {
     turn.says(INIT);
     await turn.session.send(message("List the files."));
     turn.says(taken("m1", "List the files."));
-    turn.says(
-      answer(
-        [{ type: "tool_use", id: "toolu_01", name: "Bash", input: { command: "ls" } }],
-        usage(2, 22866, 20137),
-      ),
-    );
+    turn.says(answer([uses("toolu_01", "Bash", { command: "ls" })], usage(2, 22866, 20137)));
     turn.says({
       type: "user",
       message: {
@@ -1947,7 +1810,7 @@ describe("the claude driver", () => {
       },
       parent_tool_use_id: null,
     });
-    turn.says(answer([{ type: "text", text: "2" }], usage(2, 88, 43003)));
+    turn.says(answer([words("2")], usage(2, 88, 43003)));
     turn.says({ ...RESULT, usage: usage(4, 22954, 63140, 53) });
     turn.exits(0);
     expect((await collect(turn.session.events)).at(-2)).toEqual({
@@ -1967,13 +1830,13 @@ describe("the claude driver", () => {
     await two.session.send(message("Two."));
     two.says(INIT);
     two.says(taken("m1", "One."));
-    two.says(answer([{ type: "text", text: "one" }], usage(2, 100, 1000)));
+    two.says(answer([words("one")], usage(2, 100, 1000)));
     two.says({ ...RESULT, usage: usage(2, 100, 1000) });
     two.says(became("m1", "completed"));
     two.says(INIT);
     two.says(taken("m2", "Two."));
-    two.says(answer([{ type: "text", text: "two" }], usage(3, 10, 1100)));
-    two.says(answer([{ type: "text", text: "theirs" }], usage(1, 50000, 0), "toolu_09"));
+    two.says(answer([words("two")], usage(3, 10, 1100)));
+    two.says(answer([words("theirs")], usage(1, 50000, 0), "toolu_09"));
     two.says({ ...RESULT, usage: usage(3, 10, 1100, 7) });
     two.exits(0);
     expect((await collect(two.session.events)).at(-2)).toEqual({
@@ -1999,7 +1862,7 @@ describe("the claude driver", () => {
     silent.says(INIT);
     await silent.session.send(message("Hello."));
     silent.says(taken("m1", "Hello."));
-    silent.says(answer([{ type: "text", text: "hi" }], usage(1, 2, 3)));
+    silent.says(answer([words("hi")], usage(1, 2, 3)));
     silent.says(RESULT);
     silent.exits(0);
     expect((await collect(silent.session.events)).at(-2)).toEqual({ type: "turn_completed" });
