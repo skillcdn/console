@@ -30,6 +30,7 @@ A future session starts with no memory of this one; the repository must be enoug
 One of these needs more than its row:
 
 - The skills under `skills/`: they are read again by hand, since `pnpm check:skills` catches a command, a route or a file that is gone, never a meaning that changed.
+  Where one is added or taken out, the description of the folder, [`skills/SKILLCDN.md`](../../skills/SKILLCDN.md), which says what each does, changes with it in every language it has.
 
 ## One fact, one place
 

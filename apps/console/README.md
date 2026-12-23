@@ -87,8 +87,10 @@ src/
   http/          app.ts (the Hono app: probes, not found, errors; everything else registers on it),
                  auth.ts (signing in and out, who is signed in, and `Access`: who a request is for
                  and whether it may change anything), rest.ts (the REST API of the board, and the
-                 feed as server-sent events), live-feed.ts (the subscribers of the feed in this
-                 process: woken by a nudge, by a timer, and for a heartbeat), rest-shapes.ts
+                 names of what changed as server-sent events), changes.ts (what an event may have
+                 changed, by name, and who may hear of it, ADR-0316), live-feed.ts (one look at
+                 the board for every window of this process, for whoever waits for a decision's
+                 answer and for what an agent account's streams wait for), rest-shapes.ts
                  (records as they are on the wire), server.ts (listening and the shutdown of the
                  listener), request-context.ts (an id, a client address and an access-log line per
                  request), client-address.ts (trusted proxies and forwarding headers),
@@ -125,7 +127,8 @@ src/
                  each project; categories.ts the workspace's kinds of work, goals.ts a project's
                  roadmap, tasks.ts the board with its plan and its moments, event-order.ts
                  the order of the feeds: the lock a writer holds and the end a reader reads
-                 to, ADR-0125), listener.ts (a
+                 to, ADR-0125, changes.ts what the stream of names reads of the events and who
+                 of the people listening may hear of it, ADR-0316), listener.ts (a
                  connection of its own on the events channel and the agent accounts', made again
                  when lost), testing.ts (a database per test file; not compiled)
   jobs/          janitor.ts: the sweep of what time has ended, on a timer; archivist.ts: a task done

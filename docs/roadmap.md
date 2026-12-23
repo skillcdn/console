@@ -29,7 +29,7 @@ This page says that a thing is there or is not yet; the document each line links
   What these runs find becomes the next items of this page.
 - **The services and the drivers, by hand.**
   Each service of a machine and each driver was run on its system or against its product.
-  What is left of each, a restart of the machine and a usage limit among it, is said where each is specified ([the service](specs/runner/the-service.md), [the driver](specs/runner/the-driver.md)).
+  What is left of each, a restart of the machine and a usage limit among it, is said where each is specified: [the service](specs/runner/the-service.md), and the `claude`, the `codex` and the `acp` driver on a page each ([the runner](specs/runner.md)).
 - **A trial on one's own computer.**
   One sentence to a coding agent brings the console up with Docker, registers signing in at GitHub with one press of the person's, connects the agent and works a first task on the board ([trying-a-console](../skills/trying-a-console/SKILL.md), [ADR-0171](adr/deploy.md)).
   Left: the press for an organization, and the skill followed to its end by a session that meets it new.

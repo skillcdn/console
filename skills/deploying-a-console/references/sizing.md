@@ -14,8 +14,8 @@ Growing later is a change of numbers (below).
 | `medium` | Up to 30 people | One task, 0.5 vCPU, 1 GB, carrying the worker's work | In the `api` task | One instance with 2 GB (`db.t4g.small`), 20 GB growing to 100, one zone | The same |
 | `large` | Up to 100 people | Two tasks, 0.5 vCPU, 1 GB each | A service of its own, one task, 0.25 vCPU, 0.5 GB | One instance with 4 GB (`db.t4g.medium`), 20 GB growing to 200; in two zones when the organization wants the database to survive a zone | The same, with three public addresses |
 
-The board is a light load: a page, a feed held open per browser tab with a heartbeat every 25 seconds, a command now and then from each agent.
-What grows with people is the number of open feeds (memory and connections) and the database's working set, not the CPU.
+The board is a light load: a page, one stream held open for each window in view with a heartbeat every 25 seconds, which a window out of view lets go of after half a minute, a command now and then from each agent.
+What grows with people is the number of open streams (memory and connections) and the database's working set, not the CPU.
 These sizes leave room; the delivery says how to read the gauges (below) and the record says which size was chosen.
 
 ## What is billed

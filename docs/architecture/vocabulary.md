@@ -56,7 +56,8 @@ Some concepts need more than their row:
   where the agent rests, in a turn begun for it ([ADR-0204](../adr/runner.md)); and that its product's version is one the driver was not tried with, on a session's record, where something went wrong and never as a standing word.
 - **Session**: A runner's session is one run of the agent's product from its start to its end, one process of it under each of the package's drivers: one main session per agent account, with no idle timeout, a new one taking over an open one;
   ended by a stop, a crash or a restart, and resumed by the next, the conversation continuous unless the agent's configuration says daily or weekly, or the agent begins a new one itself where its work has a break ([ADR-0154](../adr/agent-sessions.md)).
-  An agent's **state** is `running`, `stopped`, `refused`, `failed` or `unheard`: one the model refused or whose product failed waits, a supervisor's signal tried at once and what arrives by itself after a cool-down;
+  An agent's **state** is `running`, `stopped`, `refused`, `failed` or `unheard`: one the model refused or whose product failed waits, a supervisor's signal tried at once and what arrives by itself after a cool-down,
+  and its runner brings it back by itself where a usage limit resets ([ADR-0150](../adr/transcript-and-usage.md)) or a turn was cut ([ADR-0321](../adr/agent-sessions.md));
   one a supervisor stopped stays stopped until a supervisor restarts it or resets its conversation; nothing begins a new conversation by itself for an agent that could not go on, and every change of state is an event a plugin may carry to its manager.
   A run names the session it began in.
 - **Signal**: `wake` (something to do: a task, an answer, a message elsewhere, a briefing), `tell` (a supervisor's words), `interrupt`, `stop`, `restart` and `reset`, by which a supervisor starts an agent again, with its conversation or with a new one,

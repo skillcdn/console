@@ -50,7 +50,7 @@ The table names the entry points, which is where to start, and not every export:
 import { createClient, restTaskSchema, TASK_STATES } from "@skillcdn/console/api";
 
 const client = createClient({ baseUrl: "https://console.example" }); // the page's own origin when left out
-const { items } = await client.tasks({ state: "ready" });
+const { items } = await client.project("web").tasks({ state: "ready" });
 ```
 
 - **The vocabulary:** `TASK_STATES` (and `OPEN_TASK_STATES`), `TASK_PRIORITIES`, `GOAL_STATES`, `COLOR_NAMES` (the colours the pages paint; `CATEGORY_COLORS` is the same list), `PROJECT_ICON_TYPES` (the kinds of image a project's mark may be), `RUN_STATUSES`, `EVENT_KINDS`, `LINK_SOURCES`, with their types.

@@ -83,7 +83,7 @@ Inherited from the main repository, unchanged ([ADR-0002](../adr/deploy.md)); th
 | Runtime | Node.js 24 LTS, TypeScript 7, ESM only; pnpm pins itself and the runtime. |
 | Monorepo | pnpm workspaces with a catalog, Turborepo, project references; packages compile to `dist/`. |
 | HTTP | Hono on the Node.js adapter. |
-| Command line | Node.js and the package's own code, no dependencies; shipped as the package's `bin`, a thin client of the REST API. |
+| Command line | Node.js, the package's own code and, for the reads of a pack, `@skillcdn/cli` ([ADR-0124](../adr/pack.md)); shipped as the package's `bin`, a thin client of the REST API. |
 | Validation | Zod at every boundary. |
 | Skills | The main repository's packages, by version ([ADR-0031](../adr/pack.md)): `@skillcdn/core` for the address scheme, the REST contracts, the results and the renderers of what a model is given; `@skillcdn/client` for the deployment's REST API; `@skillcdn/indexer` and `@skillcdn/reader` for a pack in a directory, read on the server as a deployment reads a commit. The browser never calls a deployment. |
 | Database | PostgreSQL 18; Drizzle ORM on the `pg` driver; migrations are generated, reviewed SQL files that never leave the deployable. |
