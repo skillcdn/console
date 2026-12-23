@@ -247,6 +247,85 @@ describe.concurrent("the runner", () => {
     expect(console.events()[13]).toEqual([14, "assistant", "And on."]);
   });
 
+  it("cuts a text between two characters, never inside one", async ({ setup }) => {
+    for (const at of [0, 1, 2]) {
+      const { console, begun } = setup();
+      const session = await begun();
+      await until("the first event", () => console.events().length === 1);
+      console.says.bodyLimit = 40 * 1024;
+      // Three bytes a character: one of the three beginnings has the cut fall inside one.
+      session.emit({
+        type: "event",
+        kind: "assistant",
+        text: `${"w".repeat(at)}${"가".repeat(30 * 1024)}`,
+      });
+      await until("the cut event", () => console.events().length === 2);
+      const cut = String(console.events()[1]?.[2]);
+      expect(cut).toMatch(/^w*가+\n\[cut by the runner: \d+ bytes in all\]$/);
+    }
+  });
+
+  it("takes of a block's facts what the console does: a name of a length it takes, and so many", async ({
+    setup,
+  }) => {
+    const { console, begun } = setup();
+    const session = await begun();
+    session.emit({
+      type: "event",
+      kind: "tool_call",
+      text: "ls",
+      data: {
+        "": "nameless",
+        ["n".repeat(65)]: "too long",
+        ["n".repeat(64)]: "long",
+        ratio: Number.NaN,
+        ...Object.fromEntries(Array.from({ length: 40 }, (_, n) => [`fact-${n}`, n])),
+      },
+    });
+    await until("the event", () => console.events().length === 2);
+    const facts = console.kept.values().next().value?.[1]?.data ?? {};
+    expect(Object.keys(facts)).toEqual([
+      "n".repeat(64),
+      ...Array.from({ length: 28 }, (_, n) => `fact-${n}`),
+    ]);
+  });
+
+  it("lets an event go that the console refuses alone however little of it is left, first its facts and then the whole, and numbers what follows without it", async ({
+    setup,
+  }) => {
+    const { console, log, begun } = setup();
+    const session = await begun();
+    await until("the first event", () => console.events().length === 1);
+    // Short of words, and with facts that are too much for what stands in front of the console.
+    const facts = Object.fromEntries(
+      Array.from({ length: 30 }, (_, n) => [`fact-${n}`, "f".repeat(500)]),
+    );
+    console.says.bodyLimit = 4096;
+    session.emit({ type: "event", kind: "tool_call", text: "ls", data: facts });
+    await until("the event without them", () => console.events().length === 2);
+    expect(console.kept.values().next().value?.[1]).not.toHaveProperty("data.fact-0");
+    // And one of words alone, too short to be cut further: refused with what came after it,
+    // refused alone, and let go. What came after it goes under its number.
+    console.says.bodyLimit = 600;
+    const asked = console.says.asked.events;
+    session.emit(
+      { type: "event", kind: "assistant", text: "l".repeat(900) },
+      { type: "event", kind: "assistant", text: "And on." },
+    );
+    await until("the event after it", () => console.events().length === 3);
+    expect(log).toContain(
+      "an event of session 0199c4d8-0000-7000-8000-000000000001 was let go: the console refused it alone as too large",
+    );
+    session.emit({ type: "event", kind: "assistant", text: "And on again." });
+    await until("the event after that", () => console.events().length === 4);
+    expect(console.events().slice(2)).toEqual([
+      [3, "assistant", "And on."],
+      [4, "assistant", "And on again."],
+    ]);
+    // No number was skipped, which the console would have refused before it said its own.
+    expect(console.says.asked.events - asked).toBe(4);
+  });
+
   it("lets go of the oldest of what waits once more waits than it keeps, says so on the record in their place, and says once that the console is away", async ({
     setup,
   }) => {
@@ -530,7 +609,7 @@ describe.concurrent("the runner", () => {
     "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not kept, screen.png (image/png, 3 B)";
   const NOT_SENT =
     "a picture of session 0199c4d8-0000-7000-8000-000000000001 was not sent, screen.png (image/png, 3 B): the console did not take the same picture before";
-  it.for<[string, ApiError, { times: number; asked: [number, number]; lines: string[] }]>([
+  it.for<[string, Error, { times: number; asked: [number, number]; lines: string[] }]>([
     [
       "and does not send the same picture again: too large",
       new ApiError(413, "request.too_large", "The file is larger than 10 MiB."),
@@ -565,6 +644,23 @@ describe.concurrent("the runner", () => {
           `${NOT_KEPT}: what answered was not the console's own answer (invalid_response, HTTP 504)`,
         ],
       },
+    ],
+    [
+      "and does not send the same picture again: too large for what stands before the console",
+      new ApiError(413, "invalid_response", "The server answered unexpectedly."),
+      {
+        times: Number.POSITIVE_INFINITY,
+        asked: [1, 1],
+        lines: [
+          `${NOT_KEPT}: what answered was not the console's own answer (invalid_response, HTTP 413)`,
+          `${NOT_SENT} (HTTP 413)`,
+        ],
+      },
+    ],
+    [
+      "and sends it when it comes again: it failed on this side of the console",
+      new Error("read ECONNRESET: hunter2"),
+      { times: 1, asked: [1, 2], lines: [`${NOT_KEPT}: Error`] },
     ],
     [
       "after three tries, and tries the same picture no fourth time: it never reached the console, which answers everything else",

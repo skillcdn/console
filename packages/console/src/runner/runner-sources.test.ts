@@ -106,13 +106,21 @@ describe.concurrent("the runner", () => {
     expect(written).toHaveLength(1);
     kept.set("carried:ops:1762800600.000100", "woke");
     await until("the next change to be written", () => written.length === 2);
+    // One it lets go is let go on the disk too; one it never kept changes nothing.
+    kept.delete("brought:plans:");
+    await sleep(60);
+    expect(written).toHaveLength(2);
+    kept.delete("brought:ops:");
+    await until("what is left to be written", () => written.length === 3);
+    expect(written.at(-1)).toEqual(["chat", [["carried:ops:1762800600.000100", "woke"]]]);
+    kept.set("brought:ops:", "1762800600.000100");
     first.runner.stop();
     await first.done;
     // The runner started after it hands the source what was written.
     const second = setup({ sources: [source], kept: store(written.at(-1)?.[1]) });
     expect([...(await host(2)).kept]).toEqual([
-      ["brought:ops:", "1762800600.000100"],
       ["carried:ops:1762800600.000100", "woke"],
+      ["brought:ops:", "1762800600.000100"],
     ]);
     second.runner.stop();
     await second.done;

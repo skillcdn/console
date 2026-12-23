@@ -705,7 +705,7 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
    * on the machine, which a good install leaves at the version it was asked for. One that fails
    * says why; one that ends well and puts the package elsewhere leaves the machine's as it was.
    */
-  const played = (over: { fails?: string; elsewhere?: boolean } = {}) => {
+  const played = (over: { fails?: string; elsewhere?: boolean; throws?: boolean } = {}) => {
     let disk = "0.5.0";
     const asked: string[] = [];
     return {
@@ -713,6 +713,9 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
       installed: async () => disk,
       install: async (version: string) => {
         asked.push(version);
+        if (over.throws === true) {
+          throw new Error("EACCES: hunter2");
+        }
         if (over.fails !== undefined) {
           return { ok: false as const, why: over.fails };
         }
@@ -894,6 +897,7 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
 
   it.for([
     ["npm ended in 1", { fails: "npm ended in 1" }],
+    ["the install could not be begun", { throws: true }],
     ["the package the runner runs from is 0.5.0 still", { elsewhere: true }],
   ] as const)(
     "wakes the agent at rest with the word of a newer command where its install did not take, and says why: %s",

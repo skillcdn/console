@@ -376,6 +376,62 @@ describe.concurrent("the runner", () => {
     expect(third.product.sessions).toHaveLength(0);
   });
 
+  it("keeps a message the product's process would not take, and hands it over in the next session", async ({
+    setup,
+  }) => {
+    const { console, product, saved, log } = setup({
+      driver: {
+        onStart: (session) => {
+          if (product.sessions.length === 1) {
+            session.session.send = async () => {
+              throw new Error("EPIPE: hunter2");
+            };
+          }
+        },
+      },
+    });
+    console.signal({ text: "Begin." });
+    const first = await sessionOf(product);
+    await until("it to be said", () =>
+      log.includes("a message could not be handed to the product (Error)"),
+    );
+    first.emit({ type: "ended", how: "crashed" });
+    await until("the end of the session", () => console.ended.length === 1);
+    expect(saved.every((state) => state.delivered === 0)).toBe(true);
+    console.signal({ text: "And this." });
+    const second = await sessionOf(product, 2);
+    await until("the message", () => second.sent.length === 1);
+    const text = second.sent[0]?.text ?? "";
+    expect(text).toContain("#1 · tell · Jane · 14:02]\nBegin.");
+    expect(text).toContain("#2 · tell · Jane · 14:02]\nAnd this.");
+  });
+
+  it("ends a session whose product cannot be read any more as one that crashed", async ({
+    setup,
+  }) => {
+    const { console, log, begun } = setup({
+      driver: {
+        onStart: (session) => {
+          const read = session.session.events;
+          session.session.events = (async function* () {
+            for await (const event of read) {
+              if (event.type === "taken") {
+                throw new Error("ERR_STREAM_PREMATURE_CLOSE: hunter2");
+              }
+              yield event;
+            }
+          })();
+        },
+      },
+    });
+    const session = await begun();
+    session.emit(...STARTED, { type: "taken" });
+    await until("the end of the session", () => console.ended.length === 1);
+    expect(console.ended).toEqual(["crashed"]);
+    expect(log).toContain("the product's output could not be read (Error)");
+    expect(log.join("\n")).not.toContain("hunter2");
+  });
+
   it("counts nothing its product had not taken when the runner itself ends: the runner started after is sent it again", async ({
     setup,
   }) => {

@@ -683,6 +683,40 @@ describe.concurrent("the runner", () => {
     expect(session.sent[0]?.text).toContain(`stopped you at ${new Date(since).toISOString()}`);
     expect(session.sent[0]?.text).toContain("Nothing reached you meanwhile.");
   });
+
+  it("takes a limit kept to last longer than one does for one that names no reset: tried after the cool-down", async ({
+    setup,
+  }) => {
+    const { product } = setup({
+      state: {
+        delivered: 0,
+        conversation: "c-9",
+        driver: "claude",
+        limited: { since: Date.now() - 60_000, until: Date.now() + 33 * 24 * 3_600_000 },
+      },
+    });
+    const back = await sessionOf(product);
+    await until("the message", () => back.sent.length === 1);
+    expect(back.sent[0]?.text).toContain("Your product's usage limit stopped you at ");
+  });
+
+  it("lets a limit go where what was tried ahead of the reset ended on something else", async ({
+    setup,
+  }) => {
+    const { console, saved, begun } = setup();
+    const session = await begun();
+    session.emit(...STARTED, { type: "taken" }, usageLimit(Date.now() + 60_000));
+    await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
+    console.signal({ text: "Are you there?" });
+    await until("the supervisor's word", () => session.sent.length === 2);
+    session.emit(
+      { type: "taken" },
+      { type: "cannot_go_on", state: "refused", reason: "model_refused" },
+    );
+    await until("the state", () => console.beats.at(-1)?.reason === "model_refused");
+    expect(console.beats.at(-1)?.state).toBe("refused");
+    await until("the limit to go", () => saved.at(-1)?.limited === undefined);
+  });
 });
 
 describe.concurrent("the runner, of what its agent's conversation holds (ADR-0166)", () => {

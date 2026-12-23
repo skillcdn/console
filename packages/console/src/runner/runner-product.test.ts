@@ -434,6 +434,39 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
     expect(failed(ran)).toBe(false);
     expect(ran.saved.at(-1)?.product?.started).toBe("2.1.4");
   });
+
+  it("ends no session, and names no change, where the product on the machine does not say what it is", async ({
+    setup,
+  }) => {
+    let silent = false;
+    const version = () => {
+      if (silent) {
+        throw new Error("EAGAIN: hunter2");
+      }
+      return "2.1.0";
+    };
+    const updated = setup({ state: told({ under: "0.4.9" }), driver: { version } });
+    const session = await sessionOf(updated.product);
+    await until("the message", () => session.sent.length === 1);
+    session.emit(...STARTED, { type: "taken" });
+    await until("the session to be under way", () => updated.saved.at(-1)?.conversation === "c-1");
+    silent = true;
+    session.emit({ type: "turn_completed" });
+    await updated.console.turnOver();
+    await updated.console.quiet();
+    expect(updated.console.ended).toEqual([]);
+
+    silent = false;
+    const failed = setup({ state: told(), driver: { version } });
+    const other = await failed.begun();
+    silent = true;
+    other.emit({ type: "cannot_go_on", state: "failed", reason: "start" });
+    await until("the state", () => failed.console.beats.at(-1)?.state === "failed");
+    await failed.console.quiet();
+    expect(failed.console.record().join("\n")).not.toContain("The product did not start");
+    // Nor is it a failure of the runner's: what comes after the look is done.
+    expect([...updated.log, ...failed.log].join("\n")).not.toMatch(/hunter2|could not do/);
+  });
 });
 
 describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)", () => {

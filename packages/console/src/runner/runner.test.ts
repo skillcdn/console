@@ -2,7 +2,7 @@ import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
 import { AT_A_CHAT } from "./message.js";
-import { it, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import { it, type Over, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
 
 // The runner itself: its heartbeat, its first session, what it hands over and how it is stopped
 // and reset. What it does beside that is in the files `runner-*.test.ts`, one a subject.
@@ -240,6 +240,28 @@ describe.concurrent("the runner", () => {
     expect(session.sent[2]).toMatchObject({ priority: "next" });
   });
 
+  it("gives the words of an interrupt where the turn could not be stopped, and says so", async ({
+    setup,
+  }) => {
+    const { console, log, begun } = setup({
+      driver: {
+        onStart: (session) => {
+          session.session.interrupt = async () => {
+            throw new Error("EPIPE: hunter2");
+          };
+        },
+      },
+    });
+    const session = await begun("A long task.");
+    session.emit(...STARTED, { type: "taken" });
+    await until("the count", () => console.says.delivered === 1);
+    console.signal({ kind: "interrupt" });
+    await until("it to be said", () => log.includes("the turn could not be stopped (Error)"));
+    console.signal({ kind: "interrupt", text: "Read this." });
+    await until("the words", () => session.sent.length === 2);
+    expect(session.sent[1]).toMatchObject({ priority: "now" });
+  });
+
   it("stops for a supervisor and stays stopped: what arrives is kept until a restart, which goes on with the conversation", async ({
     setup,
   }) => {
@@ -447,6 +469,112 @@ describe.concurrent("the runner", () => {
     await until("the message", () => session.sent.length === 1);
     expect(session.options.resume).toBe("c-1");
     expect(session.sent[0]?.text).toContain("#3 · tell · Jane · 14:02]\nKept.");
+  });
+
+  it("ends its session for a stop that stands at the console, where a heartbeat is the first to say so", async ({
+    setup,
+  }) => {
+    const { console, product, begun } = setup();
+    const session = await begun();
+    session.emit(...STARTED, { type: "taken" });
+    await until("the count", () => console.says.delivered === 1);
+    // Its signal never came down the stream: what stands is said with every heartbeat.
+    console.says.state = "stopped";
+    await until("the session to end", () => console.ended.length === 1);
+    expect(console.ended).toEqual(["stopped"]);
+    expect(session.state.stopped).toBe(true);
+    await until("the state", () => console.beats.at(-1)?.state === "stopped");
+    expect(console.beats.at(-1)?.reason).toBe("stop");
+    console.signal({ text: "Kept." });
+    await console.quiet();
+    expect(product.sessions).toHaveLength(1);
+  });
+
+  // What fails beside the agent's work stops none of it: the runner says it by a code, and once
+  // where it lasts, never by what the failure says, and goes on.
+  const failing = async () => {
+    throw new Error("the password is hunter2");
+  };
+  it.for<[string, Over, string?]>([
+    ["its state cannot be read", { stateFails: "load" }],
+    [
+      "its state cannot be written",
+      { stateFails: "save" },
+      "the runner's state could not be written; it goes on from the console's record",
+    ],
+    [
+      "the account's secrets cannot be read",
+      { before: (at) => Object.assign(at.client, { secrets: failing }) },
+      "the account's secrets could not be read (Error)",
+    ],
+    ["what is the account's own cannot be read", { own: failing }],
+    [
+      "the first heartbeat is not taken",
+      {
+        before: (at) => {
+          const taken = at.client.runnerHeartbeat;
+          at.client.runnerHeartbeat = async () => {
+            at.client.runnerHeartbeat = taken;
+            return failing();
+          };
+        },
+      },
+      "the console did not take the first heartbeat (Error); the runner goes on",
+    ],
+    [
+      "no heartbeat after the first is taken",
+      {
+        before: (at) => {
+          const taken = at.client.runnerHeartbeat;
+          at.client.runnerHeartbeat = async (input) => {
+            const answer = await taken(input);
+            at.client.runnerHeartbeat = failing;
+            return answer;
+          };
+        },
+      },
+      "the console did not take the heartbeat (Error)",
+    ],
+    [
+      "it cannot read where the account listens",
+      {
+        before: (at) => {
+          at.says.listens = { revision: 3, items: [] };
+          at.client.listens = failing;
+        },
+      },
+      "where the account listens could not be read (Error)",
+    ],
+    [
+      "the end of its session is not told to the console",
+      { before: (at) => Object.assign(at.client, { endAgentSession: failing }) },
+      "the end of session 0199c4d8-0000-7000-8000-000000000001 was not told to the console (Error)",
+    ],
+    [
+      "git cannot be run",
+      {
+        git: () => {
+          throw new Error("spawn git ENOENT: hunter2");
+        },
+      },
+      "the desk was not saved (Error)",
+    ],
+  ])("goes on with its agent where %s", async ([, over, line], { setup }) => {
+    const { console, product, log, runner, done, begun } = setup(over);
+    const session = await begun();
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await console.turnOver();
+    await sleep(60);
+    expect(product.sessions).toHaveLength(1);
+    runner.stop();
+    expect(await done).toBe("stopped");
+    if (line !== undefined) {
+      expect(log.filter((one) => one === line).length).toBeGreaterThan(0);
+    }
+    if (line?.startsWith("the console did not take the heartbeat")) {
+      expect(log.filter((one) => one === line)).toHaveLength(1);
+    }
+    expect(log.join("\n")).not.toContain("hunter2");
   });
 
   it("starts the product with the browser its desk names for the product's browser tool (ADR-0140)", async ({

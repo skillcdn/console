@@ -549,6 +549,8 @@ export interface Over {
   own?: RunnerOptions["own"];
   driver?: Parameters<typeof fakeDriver>[0];
   state?: RunnerState;
+  /** Whether the machine gives the runner's state back, and takes it; both where left out. */
+  stateFails?: "load" | "save";
   before?: (console: ReturnType<typeof fakeConsole>) => void;
   /** The wake sources the runner keeps beside the console's own. */
   sources?: readonly WakeSource[];
@@ -663,14 +665,21 @@ function start(over: Over) {
     state: {
       // A state as a runner of this version wrote it, where a test's own says nothing of the
       // product: the agent was told to keep it current a moment ago (ADR-0206).
-      load: async () =>
-        over.state === undefined
+      load: async () => {
+        if (over.stateFails === "load") {
+          throw new Error("EACCES: hunter2");
+        }
+        return over.state === undefined
           ? undefined
           : {
               product: { said: (over.now ?? Date.now)(), under: over.version ?? "0.5.0" },
               ...over.state,
-            },
+            };
+      },
       save: async (state) => {
+        if (over.stateFails === "save") {
+          throw new Error("ENOSPC: hunter2");
+        }
         saved.push(state);
       },
     },
