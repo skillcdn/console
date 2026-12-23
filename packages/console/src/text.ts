@@ -50,3 +50,9 @@ export function withoutForbiddenCodePoints(value: string, multiline = false): st
   }
   return kept;
 }
+
+/** The first `most` characters of a text, never half of a character that takes two. */
+export function firstOf(text: string, most: number): string {
+  const last = text.charCodeAt(most - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? most - 1 : most);
+}

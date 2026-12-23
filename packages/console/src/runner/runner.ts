@@ -20,7 +20,7 @@ import {
   RUNNER_CHOICE,
   restRunnerHeartbeatInputSchema,
 } from "../schemas.js";
-import { hasForbiddenCodePoint } from "../text.js";
+import { firstOf, hasForbiddenCodePoint, withoutForbiddenCodePoints } from "../text.js";
 import type { AgentStateReason, TranscriptKind } from "../vocabulary.js";
 import {
   accountNotesOf,
@@ -607,16 +607,20 @@ const sentBytes = (event: Outgoing): number =>
   event.pictures.length * FILE_ID_BYTES +
   16;
 
-/** A word that is somebody else's, on one line of the runner's own and no longer than a line takes. */
+/**
+ * A word that is somebody else's, on one line of the runner's own and no longer than a line
+ * takes: whole characters, and none that hides or turns another round.
+ */
 const oneLine = (text: string, most = 160): string => {
-  const flat = [...text]
-    .map((character) => {
-      const code = character.codePointAt(0) ?? 0;
-      return code < 0x20 || code === 0x7f ? " " : character;
-    })
-    .join("")
-    .trim();
-  return flat.length > most ? `${flat.slice(0, most)}…` : flat;
+  const flat = withoutForbiddenCodePoints(
+    [...text]
+      .map((character) => {
+        const code = character.codePointAt(0) ?? 0;
+        return code < 0x20 || code === 0x7f ? " " : character;
+      })
+      .join(""),
+  ).trim();
+  return flat.length > most ? `${firstOf(flat, most)}…` : flat;
 };
 
 /** A picture as a line of the runner names it: its name, its kind and its size. */

@@ -1,4 +1,5 @@
 import { describe, expect } from "vitest";
+import { runnerStateOf } from "../cli/runner-files.js";
 import type { RestSignal } from "../schemas.js";
 import { WITHHELD } from "./redact.js";
 import type { RunnerState } from "./runner.js";
@@ -716,4 +717,17 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       expect(next.sent[0]?.text).not.toContain("And test it.");
     },
   );
+
+  it("names what it ran last whole to the character, however the line falls", async ({ setup }) => {
+    const first = setup();
+    const session = await atWork(first);
+    // A character that takes two stands across the end of the line, and half of one in the text.
+    const text = `echo \ud83d ${"x".repeat(146)}😀 and more`;
+    session.emit({ type: "event", kind: "tool_call", text, data: { tool: "Bash", id: "call-1" } });
+    await until("the call", () => first.saved.at(-1)?.atWork?.call !== undefined);
+    const call = after(first)?.atWork?.call ?? "";
+    expect(call).toMatch(/^Bash: echo .*x…$/);
+    expect(call.isWellFormed()).toBe(true);
+    expect(runnerStateOf(JSON.stringify(after(first)))?.atWork?.call).toBe(call);
+  });
 });

@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
-import { withoutForbiddenCodePoints } from "../text.js";
+import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { wakeTextOf } from "./message.js";
 import {
   KEPT_STATUS,
@@ -575,12 +575,6 @@ function saidOf(message: Shown): Said {
     ),
     under,
   };
-}
-
-/** The first `most` characters of a text, never half of a character that takes two. */
-function firstOf(text: string, most: number): string {
-  const last = text.charCodeAt(most - 1);
-  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? most - 1 : most);
 }
 
 /**

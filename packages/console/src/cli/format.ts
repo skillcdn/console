@@ -72,6 +72,7 @@ import type {
   RestWork,
   RestWorkspace,
 } from "../schemas.js";
+import { firstOf } from "../text.js";
 import { RUNNER_SOURCE, type RunnerWake, type TaskVerdict } from "../vocabulary.js";
 
 // What the command prints: one line per thing in a list, a few lines for one thing in full.
@@ -1552,12 +1553,6 @@ const BRIEF_QUESTION_AT_MOST = 120;
 const BRIEF_SUMMARY_AT_MOST = 200;
 /** The most people a line of a task's brief names, the workers or whom a decision is for: the rest are counted. */
 const BRIEF_PEOPLE_AT_MOST = 3;
-
-/** The first `most` characters of a text, never half of a character that takes two. */
-function firstOf(text: string, most: number): string {
-  const last = text.charCodeAt(most - 1);
-  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? most - 1 : most);
-}
 
 /** Words on one line, no longer than so many characters: what is past them is an ellipsis. */
 function cut(words: string, atMost: number): string {
