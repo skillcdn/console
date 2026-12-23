@@ -8,6 +8,7 @@ import {
   type BridgeCall,
   type BridgeEventKind,
   type BridgeToFrame,
+  type BridgeToPage,
   isBridgePath,
   isBridgeToPage,
   PLUGIN_BRIDGE_VERSION,
@@ -181,10 +182,24 @@ export function readTheme(): Record<string, string> {
 }
 
 /**
+ * What a message on the page's window asks of it: one the frame's own window sent, spelled as the
+ * bridge spells it. Any other is nothing, whatever it says.
+ */
+export function messageOf(
+  event: Pick<MessageEvent, "source" | "data">,
+  target: Window | null | undefined,
+): BridgeToPage | undefined {
+  if (target === null || target === undefined || event.source !== target) {
+    return undefined;
+  }
+  return isBridgeToPage(event.data) ? event.data : undefined;
+}
+
+/**
  * What a failure of a call says to the frame: the code, with the console's own refusals in the
  * person's language, a plugin's own in its own words; or the console's own failure.
  */
-function errorOf(
+export function errorOf(
   error: unknown,
   pack: Messages,
 ): { readonly code: string; readonly message: string } {
@@ -268,14 +283,10 @@ export function PluginFrame(props: PluginFrameProps) {
       return;
     }
     const onMessage = (event: MessageEvent) => {
-      const target = frame.current?.contentWindow;
-      if (target === null || target === undefined || event.source !== target) {
+      const message = messageOf(event, frame.current?.contentWindow);
+      if (message === undefined) {
         return;
       }
-      if (!isBridgeToPage(event.data)) {
-        return;
-      }
-      const message = event.data;
       switch (message.t) {
         case "unavailable":
           setUnavailable(true);

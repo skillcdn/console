@@ -423,7 +423,17 @@ describe("parsePluginManifest", () => {
     expect(problemsOf({ server: "../other/index.js" })[0]).toMatch(/^server: /);
     expect(problemsOf({ server: "/etc/passwd" })[0]).toMatch(/^server: /);
     // A step back anywhere in it leads out as well as one at its head does, for every path.
-    for (const path of ["dist/../../../proc/self", "web/..", "web/./x", "./web", "a/../b"]) {
+    // A backslash is a separator on one system and a letter on another: a path has none.
+    for (const path of [
+      "dist/../../../proc/self",
+      "web/..",
+      "web/./x",
+      "./web",
+      "a/../b",
+      "..\\other",
+      "dist\\..\\..\\other",
+      "C:\\other",
+    ]) {
       for (const field of ["server", "web", "skills", "migrations"]) {
         expect(problemsOf({ [field]: path })[0], `${field}: ${path}`).toMatch(
           new RegExp(`^${field}: `),

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { isBridgePath, isBridgeToFrame, isBridgeToPage, isBridgeUrl } from "./bridge.js";
+import {
+  BRIDGE_EVENT_KINDS,
+  isBridgePath,
+  isBridgeToFrame,
+  isBridgeToPage,
+  isBridgeUrl,
+  MAX_BRIDGE_PATH_LENGTH,
+  MAX_BRIDGE_TITLE_LENGTH,
+} from "./bridge.js";
 
 const INIT = {
   v: 1,
@@ -94,6 +102,9 @@ describe("isBridgeToFrame", () => {
   });
 });
 
+/** An id a character longer than a message may name. */
+const ID_TOO_LONG = "f".repeat(129);
+
 describe("isBridgeToPage", () => {
   it("accepts what a frame may ask", () => {
     expect(isBridgeToPage({ v: 1, t: "ready" })).toBe(true);
@@ -130,6 +141,39 @@ describe("isBridgeToPage", () => {
     expect(isBridgeToPage([])).toBe(false);
   });
 
+  it.each([
+    ["a call with no id", { t: "call", method: "query", params: {} }],
+    ["a call whose id is no text", { t: "call", id: 1, method: "query", params: {} }],
+    ["a call whose id is two lines", { t: "call", id: "1\n2", method: "query", params: {} }],
+    ["a call whose id is too long", { t: "call", id: ID_TOO_LONG, method: "query", params: {} }],
+    ["a call with no words of its own", { t: "call", id: "1", method: "query" }],
+    ["a call of a method every object has", { t: "call", id: "1", method: "toString", params: {} }],
+    ["a title too long", { t: "title", text: "a".repeat(MAX_BRIDGE_TITLE_LENGTH + 1) }],
+    ["a title that is no text", { t: "title", text: { toString: "Leave" } }],
+    ["a height that is no number", { t: "resize", height: "320" }],
+    ["a height without an end", { t: "resize", height: Number.POSITIVE_INFINITY }],
+    ["a download of nothing", { t: "download", id: "" }],
+    ["a download by two lines", { t: "download", id: "f1\r\nf2" }],
+    ["a download by an id too long", { t: "download", id: ID_TOO_LONG }],
+    ["a download by an address", { t: "download", url: "https://elsewhere.example/x" }],
+    ["kinds that are no list", { t: "subscribe", kinds: "records" }],
+    ["a kind that is no text", { t: "subscribe", kinds: [{ kind: "records" }] }],
+    [
+      "more kinds than there are",
+      { t: "subscribe", kinds: [...BRIDGE_EVENT_KINDS, ...BRIDGE_EVENT_KINDS] },
+    ],
+  ])("drops %s", (_, message) => {
+    expect(isBridgeToPage({ v: 1, ...message })).toBe(false);
+  });
+
+  it("takes an id and a title as long as they may be", () => {
+    expect(isBridgeToPage({ v: 1, t: "download", id: ID_TOO_LONG.slice(1) })).toBe(true);
+    expect(isBridgeToPage({ v: 1, t: "title", text: "a".repeat(MAX_BRIDGE_TITLE_LENGTH) })).toBe(
+      true,
+    );
+    expect(isBridgeToPage({ v: 1, t: "subscribe", kinds: BRIDGE_EVENT_KINDS })).toBe(true);
+  });
+
   it("drops a link a frame asks the page to open, as any message it does not know (ADR-0078)", () => {
     // A frame opens its links itself; the page opens none for it, a web or a mail address included.
     expect(isBridgeToPage({ v: 1, t: "open", url: "https://forms.example/leave" })).toBe(false);
@@ -157,11 +201,27 @@ describe("isBridgeUrl", () => {
 });
 
 describe("isBridgePath", () => {
+  // Each of these a browser reads as an address of another site: it takes a backslash for a
+  // slash, and leaves out a tab and the end of a line wherever they stand.
+  it.each([
+    "//elsewhere.example",
+    "/\\elsewhere.example",
+    "\\\\elsewhere.example",
+    "/\t/elsewhere.example",
+    "/\n/elsewhere.example",
+    "/\r\\elsewhere.example",
+  ])("takes no path that leads to another site: %j", (path) => {
+    expect(new URL(path, "https://console.example").origin).toBe("https://elsewhere.example");
+    expect(isBridgePath(path)).toBe(false);
+    expect(isBridgeToPage({ v: 1, t: "navigate", path })).toBe(false);
+  });
+
   it("takes a path of the console's and nothing else", () => {
     expect(isBridgePath("/")).toBe(true);
     expect(isBridgePath("/plugins/leave/mine/2026")).toBe(true);
     expect(isBridgePath("/a b")).toBe(false);
     expect(isBridgePath("javascript:alert(1)")).toBe(false);
-    expect(isBridgePath(`/${"a".repeat(2048)}`)).toBe(false);
+    expect(isBridgePath(`/${"a".repeat(MAX_BRIDGE_PATH_LENGTH - 1)}`)).toBe(true);
+    expect(isBridgePath(`/${"a".repeat(MAX_BRIDGE_PATH_LENGTH)}`)).toBe(false);
   });
 });

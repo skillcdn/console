@@ -1,4 +1,4 @@
-import type { ConsoleClient, ProjectClient } from "../client.js";
+import type { ConsoleClient, PluginClient, ProjectClient } from "../client.js";
 
 /** Something of a client whose every call fails the test that made it, but for those the test gives. */
 function never<T extends object>(at: string, answers: Partial<T>): T {
@@ -18,6 +18,10 @@ function never<T extends object>(at: string, answers: Partial<T>): T {
 /** A client of a project that nothing may ask anything, but for what the test answers. */
 export const neverProject = (answers: Partial<ProjectClient> = {}): ProjectClient =>
   never<ProjectClient>("project", answers);
+
+/** A plugin's client that nothing may ask anything, but for what the test answers. */
+export const neverPlugin = (answers: Partial<PluginClient> = {}): PluginClient =>
+  never<PluginClient>("plugin", answers);
 
 /**
  * A client that nothing may ask anything, but for what the test answers: for a page that is drawn
