@@ -164,19 +164,23 @@ describe.concurrent("the runner", () => {
     };
     const fresh = { pid: 5151, started, name: "python3", memory: 200 * 1024 ** 2, days: 2 };
     let seen = [old];
+    let looks = 0;
     const { console, saved, begun } = setup({
       // Kept by the runner before this one: the same process, its start read half a minute apart.
       state: { delivered: 0, conversation: undefined, lasting: [`4242:${started}`] },
       loadFirstMs: 0,
       loadEveryMs: 80,
-      load: async () => ({ load, lasting: seen }),
+      load: async () => {
+        looks += seen.length === 2 ? 1 : 0;
+        return { load, lasting: seen };
+      },
     });
     await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);
     const session = await begun();
     expect(session.sent[0]?.text).not.toContain("more than a day");
     // Another passes its day: it alone is said, with the message after the look that found it.
     seen = [old, fresh];
-    await sleep(250);
+    await until("it to be looked at twice", () => looks === 2);
     session.emit(...STARTED, { type: "taken" });
     session.emit({ type: "turn_completed" });
     console.signal({ text: "And then." });

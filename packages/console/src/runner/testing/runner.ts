@@ -16,7 +16,14 @@ import {
   type RunnerOptions,
   type RunnerState,
 } from "../runner.js";
-import type { Driver, DriverEvent, DriverMessage, StartOptions, WakeSource } from "../types.js";
+import type {
+  Driver,
+  DriverEvent,
+  DriverMessage,
+  StartOptions,
+  WakeHost,
+  WakeSource,
+} from "../types.js";
 
 // The runner against a console and a product that are both the test's: what it asks of the
 // one and hands the other, in order. The durations are shortened; nothing waits on a clock the
@@ -499,12 +506,37 @@ export function fakeConsole() {
     events,
     /** The same as lines, `kind: text`. */
     record: (index = 1) => events(index).map(([, kind, text]) => `${kind}: ${text}`),
+    /** Waits for three more heartbeats: what the runner was about to do of itself, it has done by then. */
+    quiet: () => {
+      const most = beats.length + 3;
+      return until("three more heartbeats", () => beats.length >= most);
+    },
     /** Waits until so many turns of the first session are over on the record. */
     turnOver: (turns = 1) =>
       until(
         "the turn to be over",
         () => events().filter(([, , text]) => text === "The turn completed.").length >= turns,
       ),
+  };
+}
+
+/** A wake source that listens to nothing: what the runner gives one, a test asks of its host. */
+export function listening() {
+  const hosts: WakeHost[] = [];
+  const source: WakeSource = {
+    name: "chat",
+    async run(host, signal) {
+      hosts.push(host);
+      await host.wait(60_000, signal);
+    },
+  };
+  return {
+    source,
+    /** What the `nth` run of it was handed, once it listens. */
+    async host(nth = 1): Promise<WakeHost> {
+      await until("the source to listen", () => hosts.length >= nth);
+      return hosts[nth - 1] as WakeHost;
+    },
   };
 }
 

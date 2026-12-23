@@ -90,20 +90,26 @@ describe.concurrent("the runner, with sub-agents at work in the background", () 
   it("leaves the product its moment after a turn too, for the report that came while the turn was under way", async ({
     setup,
   }) => {
-    const made = setup({ reportMs: 400 });
+    const time = heldClock();
+    const made = setup({ reportMs: 20_000, now: time.now });
     const session = await atWork(made);
     made.console.signal({ text: "And this?" });
     await until("the second message", () => session.sent.length === 2);
     await choose(made, session);
     session.emit({ type: "taken" }, background(0));
-    await sleep(450);
+    await until("the count", () => made.console.says.delivered === 3);
+    time.pass(21_000);
     session.emit(DONE);
-    await sleep(40);
+    await made.console.turnOver(2);
+    await made.console.quiet();
     expect(made.console.ended).toEqual([]);
     session.emit(BEGAN);
-    await sleep(450);
+    time.pass(21_000);
+    await made.console.quiet();
     expect(made.console.ended).toEqual([]);
     session.emit(said("It is done."), DONE);
+    await made.console.turnOver(3);
+    time.pass(21_000);
     await until("the session to end", () => made.console.ended.length === 1);
   });
 
@@ -111,15 +117,15 @@ describe.concurrent("the runner, with sub-agents at work in the background", () 
     const made = setup({ account: MIRA.id, reportMs: 20 });
     const session = await atWork(made);
     session.emit(background(0), BEGAN, said("It is done."), DONE);
-    await sleep(80);
+    await made.console.turnOver(2);
     // In a turn of its own the agent sends the sub-agent more, resets itself, and is done.
     made.console.signal({ text: "Have it go on." });
     await until("the second message", () => session.sent.length === 2);
     session.emit({ type: "taken" }, BEGAN, background(1));
     made.console.signal({ kind: "reset", by: MIRA, text: "Begin anew." });
-    await sleep(40);
+    await until("it to be kept", () => made.saved.at(-1)?.kept?.length === 1);
     session.emit(DONE);
-    await sleep(120);
+    await made.console.quiet();
     expect(made.console.ended).toEqual([]);
     session.emit(background(0));
     await until("the session to end", () => made.console.ended.length === 1);

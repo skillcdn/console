@@ -1,6 +1,15 @@
 import { describe, expect } from "vitest";
-import { heldClock, it, STARTED, sessionOf, sleep, until, usageLimit } from "./testing/runner.js";
-import type { DriverEvent, WakeSource } from "./types.js";
+import {
+  heldClock,
+  it,
+  listening,
+  STARTED,
+  sessionOf,
+  sleep,
+  until,
+  usageLimit,
+} from "./testing/runner.js";
+import type { DriverEvent } from "./types.js";
 
 // The runner under its product's usage limit, and what the agent's conversation holds since.
 
@@ -676,18 +685,6 @@ describe.concurrent("the runner", () => {
 });
 
 describe.concurrent("the runner, of what its agent's conversation holds (ADR-0166)", () => {
-  /** A wake source that only says when the runner takes the agent's conversation to have begun. */
-  const watching = () => {
-    const seen: { began: (() => number) | undefined } = { began: undefined };
-    const source: WakeSource = {
-      name: "chat",
-      async run(host, signal) {
-        seen.began = () => host.began?.() ?? -1;
-        await host.wait(60_000, signal);
-      },
-    };
-    return { seen, source };
-  };
   const limit = (until = Date.now() + 120): DriverEvent => usageLimit(until);
   const NAMED = "above in this conversation, handed to you before and not said again";
 
@@ -807,12 +804,12 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
   it("begins a conversation where the driver says its product went on with none, with what was handed over in it", async ({
     setup,
   }) => {
-    const { seen, source } = watching();
+    const { source, host } = listening();
     const { console, product, saved } = setup({
       sources: [source],
       state: { delivered: 0, conversation: "c-0", driver: "claude", began: 1_762_800_000_000 },
     });
-    await until("the source to listen", () => seen.began !== undefined);
+    const { began } = await host();
     // A wake from the messenger, raised ten minutes ago, is handed over in the first message.
     const raised = Date.now() - 600_000;
     console.signal({
@@ -827,7 +824,7 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     await until("the message", () => session.sent.length === 1);
     // Asked to go on with the conversation kept, which began long ago.
     expect(session.options.resume).toBe("c-0");
-    expect(seen.began?.()).toBe(1_762_800_000_000);
+    expect(began?.()).toBe(1_762_800_000_000);
     // The product could not: it says the conversation it began in its place.
     session.emit(
       { type: "running", model: "opus", effort: "high", version: "2.1.0" },
@@ -837,22 +834,22 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     await until("the conversation", () => saved.at(-1)?.conversation === "c-new");
     // It began with this session, and holds the wake it was handed in it: the moment is a
     // little before that wake was raised, so that its message is not carried once more.
-    expect(seen.began?.()).toBe(raised - 60_000);
+    expect(began?.()).toBe(raised - 60_000);
     expect(saved.at(-1)).toMatchObject({ conversation: "c-new", began: raised - 60_000 });
     // A conversation gone on with, said without that word, moves nothing.
     session.emit({ type: "conversation", id: "c-new" });
     await sleep(40);
-    expect(seen.began?.()).toBe(raised - 60_000);
+    expect(began?.()).toBe(raised - 60_000);
   });
 
   it("begins a conversation with every session of a product that goes on with none", async ({
     setup,
   }) => {
-    const { seen, source } = watching();
+    const { source, host } = listening();
     const { console, product, begun } = setup({ sources: [source], driver: { resume: false } });
-    await until("the source to listen", () => seen.began !== undefined);
+    const { began } = await host();
     const first = await begun();
-    const one = seen.began?.() ?? 0;
+    const one = began?.() ?? 0;
     expect(one).toBeGreaterThan(0);
     first.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
     await console.turnOver();
@@ -865,8 +862,8 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     await until("the message", () => second.sent.length === 1);
     // Nothing was gone on with, whatever the product named: the conversation is this session's.
     expect(second.options.resume).toBeUndefined();
-    expect(seen.began?.()).toBeGreaterThanOrEqual(between);
-    expect(seen.began?.()).toBeGreaterThan(one);
+    expect(began?.()).toBeGreaterThanOrEqual(between);
+    expect(began?.()).toBeGreaterThan(one);
   });
 
   it("begins a conversation with a new day, and with a new week, where runner.json says so", async ({
@@ -876,14 +873,14 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
       ["daily", "day"],
       ["weekly", "week"],
     ] as const) {
-      const { seen, source } = watching();
+      const { source, host } = listening();
       const { console, product, runner, done, begun } = setup({
         sources: [source],
         config: { conversation },
       });
-      await until("the source to listen", () => seen.began !== undefined);
+      const { began } = await host();
       const first = await begun();
-      const one = seen.began?.() ?? 0;
+      const one = began?.() ?? 0;
       first.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
       await console.turnOver();
       await sleep(5);
@@ -892,8 +889,8 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
       const second = await sessionOf(product, 2);
       await until("the message", () => second.sent.length === 1);
       expect(second.options.resume, conversation).toBeUndefined();
-      expect(seen.began?.(), conversation).toBeGreaterThanOrEqual(between);
-      expect(seen.began?.(), conversation).toBeGreaterThan(one);
+      expect(began?.(), conversation).toBeGreaterThanOrEqual(between);
+      expect(began?.(), conversation).toBeGreaterThan(one);
       runner.stop();
       await done;
     }
@@ -902,9 +899,9 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
   it("counts what was handed over and not yet taken as held by a conversation put in fewer words, and hears of it as a session ends", async ({
     setup,
   }) => {
-    const { seen, source } = watching();
+    const { source, host } = listening();
     const { console, runner, done, saved, begun } = setup({ sources: [source] });
-    await until("the source to listen", () => seen.began !== undefined);
+    const { began } = await host();
     const session = await begun();
     session.emit(...STARTED, { type: "taken" });
     await until("the count", () => console.says.delivered === 1);
@@ -922,7 +919,7 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     });
     await until("the second message", () => session.sent.length === 2);
     session.emit({ type: "compacted" });
-    await until("the moment to move", () => seen.began?.() === raised - 60_000);
+    await until("the moment to move", () => began?.() === raised - 60_000);
     expect(saved.at(-1)).toMatchObject({ began: raised - 60_000 });
     session.emit({ type: "taken" }, { type: "turn_completed" });
     await console.turnOver();

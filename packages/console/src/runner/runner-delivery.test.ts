@@ -89,13 +89,12 @@ describe.concurrent("the runner", () => {
     ]);
     // With no turn under way there is nothing to stop, and nothing to say of it.
     console.signal({ kind: "interrupt" });
-    await sleep(60);
-    expect(session.state.interrupted).toBe(1);
-    expect(session.sent).toHaveLength(2);
-    expect(console.events()).toHaveLength(5);
     await until("the signal to be accounted for", () =>
       console.beats.some((beat) => beat.delivered === 4),
     );
+    expect(session.state.interrupted).toBe(1);
+    expect(session.sent).toHaveLength(2);
+    expect(console.events()).toHaveLength(5);
   });
 
   it("takes the account's own reset when the turn it was sent in is over, and begins the new conversation with its words (ADR-0154)", async ({
@@ -109,7 +108,8 @@ describe.concurrent("the runner", () => {
     // kept by the runner, as what the agent never read is: held back, it would hold back the
     // count of everything taken after it.
     console.signal({ kind: "reset", by: MIRA, text: "The release is out. Next: its notes." });
-    await sleep(80);
+    await until("it to be kept", () => saved.at(-1)?.kept?.length === 1);
+    await console.quiet();
     expect(console.ended).toEqual([]);
     expect(product.sessions).toHaveLength(1);
     expect(first.state.stopped).toBe(false);
@@ -193,11 +193,11 @@ describe.concurrent("the runner", () => {
   it("holds the account's own reset while the agent cannot go on, and takes it once a turn completed again", async ({
     setup,
   }) => {
-    const { console, product, begun } = setup({ account: MIRA.id });
+    const { console, product, saved, begun } = setup({ account: MIRA.id });
     const first = await begun();
     first.emit(...STARTED, { type: "taken" });
     console.signal({ kind: "reset", by: MIRA, text: "Done with this." });
-    await sleep(60);
+    await until("it to be kept", () => saved.at(-1)?.kept?.length === 1);
     // The turn ends on a refusal: an agent that could not go on waits, and nothing begins a
     // new conversation for it by itself, its own reset neither.
     first.emit({ type: "cannot_go_on", state: "refused", reason: "model_refused" });
@@ -285,7 +285,7 @@ describe.concurrent("the runner", () => {
     // and waits itself.
     console.signal({ kind: "reset", by: MIRA, text: "A first thought." });
     console.signal({ kind: "reset", by: MIRA, text: "A second thought." });
-    await sleep(80);
+    await until("the second to be kept", () => saved.at(-1)?.kept?.[0] === 3);
     expect(console.ended).toEqual([]);
     expect(saved.at(-1)).toMatchObject({ delivered: 3, kept: [3] });
     // The record says what became of the first: delivered, and never read.
@@ -312,7 +312,7 @@ describe.concurrent("the runner", () => {
     second.emit({ type: "taken" });
     await until("the count", () => saved.at(-1)?.delivered === 5);
     console.signal({ kind: "reset", by: MIRA, text: "A third." });
-    await sleep(80);
+    await until("it to be kept", () => saved.at(-1)?.kept?.[0] === 6);
     runner.stop();
     await done;
     expect(saved.at(-1)).toMatchObject({ conversation: "c-1", delivered: 6, kept: [6] });

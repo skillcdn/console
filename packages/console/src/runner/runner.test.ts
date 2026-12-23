@@ -234,7 +234,7 @@ describe.concurrent("the runner", () => {
     expect(session.sent[1]?.text).toContain("#2 · interrupt · Jane · 14:02]\nStop that.");
     // With no turn under way there is nothing to stop: the words are read as a tell's are.
     session.emit({ type: "turn_completed" });
-    await sleep(20);
+    await console.turnOver();
     console.signal({ kind: "interrupt", text: "Another word." });
     await until("the words", () => session.sent.length === 3);
     expect(session.sent[2]).toMatchObject({ priority: "next" });

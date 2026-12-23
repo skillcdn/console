@@ -334,7 +334,7 @@ describe.concurrent("the runner", () => {
     setup,
   }) => {
     const problem = { problem: "runner.json is not readable JSON" };
-    const { console, product, log, runner, done } = setup({ reconfigured: async () => problem });
+    const { console, product, log } = setup({ reconfigured: async () => problem });
     // No session is open: the runner's own line says it, and nothing else can.
     await until("the line", () =>
       log.some((line) => line.includes("goes on with the runner.json it was started with")),
@@ -355,8 +355,6 @@ describe.concurrent("the runner", () => {
     expect(session.sent[1]?.text).toContain("The desk's runner.json does not read");
     await sleep(120);
     expect(session.sent).toHaveLength(2);
-    runner.stop();
-    await done;
   });
 });
 
@@ -499,7 +497,10 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     setup,
   }) => {
     let version = "0.5.0";
+    const time = heldClock();
     const { console, begun } = setup({
+      now: time.now,
+      coolDownMs: 60_000,
       consoleVersion: () => version,
       updateCommand: () => INSTALL,
     });
@@ -511,8 +512,11 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     );
     await until("the state", () => console.beats.at(-1)?.reason === "model_refused");
     version = "0.5.2";
-    // Past the first cool-down, which a test has short.
-    await sleep(300);
+    await console.quiet();
+    expect(session.sent).toHaveLength(1);
+    // Past the first cool-down, at its longest.
+    time.pass(90_000);
+    await console.quiet();
     expect(session.sent).toHaveLength(1);
     console.signal({ text: "Try it once more." });
     await until("the second message", () => session.sent.length === 2);
@@ -523,10 +527,12 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     setup,
   }) => {
     for (const about of ["reset", "runner.json", "update"] as const) {
+      const time = heldClock();
       let changed = false;
       const { console, product, done, begun } = setup({
         account: MIRA.id,
-        productEveryMs: 300,
+        now: time.now,
+        productEveryMs: 60_000,
         consoleVersion: () => "0.5.2",
         updateCommand: () => INSTALL,
         installed: async () => (about === "update" && changed ? "0.5.1" : "0.5.0"),
@@ -540,10 +546,9 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
       }
       changed = true;
       // The word to keep the product current falls due while the agent works.
-      await sleep(400);
+      time.pass(60_000);
+      await console.quiet();
       session.emit({ type: "turn_completed" });
-      await sleep(200);
-      expect(session.sent, about).toHaveLength(1);
       if (about === "reset") {
         const next = await sessionOf(product, 2);
         await until("the new conversation", () => next.sent.length === 1);
@@ -552,6 +557,7 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
         expect(await done, about).toBe(about === "update" ? "updated" : "changed");
         expect(product.sessions, about).toHaveLength(1);
       }
+      expect(session.sent, about).toHaveLength(1);
     }
   });
 
@@ -902,13 +908,13 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
   }) => {
     const play = played();
     let version = "0.5.0";
-    const { product, done } = setup({
+    const { console, product, done } = setup({
       consoleVersion: () => version,
       updateCommand: () => `npm install -g @skillcdn/console@${version}`,
       installed: play.installed,
       install: play.install,
     });
-    await sleep(80);
+    await console.quiet();
     version = "0.5.2";
     expect(await done).toBe("updated");
     expect(play.asked).toEqual(["0.5.2"]);
@@ -923,13 +929,13 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
       [played({ elsewhere: true }), "the package the runner runs from is 0.5.0 still"],
     ] as const) {
       let version = "0.5.0";
-      const { product, log } = setup({
+      const { console, product, log } = setup({
         consoleVersion: () => version,
         updateCommand: () => `npm install -g @skillcdn/console@${version}`,
         installed: play.installed,
         install: play.install,
       });
-      await sleep(80);
+      await console.quiet();
       version = "0.5.2";
       const session = await sessionOf(product);
       await until("the message", () => session.sent.length === 1);

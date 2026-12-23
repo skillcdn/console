@@ -3,6 +3,7 @@ import type { RunnerState } from "./runner.js";
 import {
   type FakeConsole,
   type fakeDriver,
+  heldClock,
   it,
   type Made,
   STARTED,
@@ -314,12 +315,15 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
   it("tells an agent at work with the next message it hands over, ahead of it, and says nothing into its turn", async ({
     setup,
   }) => {
-    const { console, begun } = setup({ productEveryMs: 600 });
+    const time = heldClock();
+    const { console, begun } = setup({ now: time.now });
     const session = await begun();
     expect(says(session.sent[0]?.text)).toBe(false);
     session.emit(...STARTED, { type: "taken" });
-    // A week, as this test has one, goes by while the agent works.
-    await sleep(700);
+    await until("the count", () => console.says.delivered === 1);
+    // A week goes by while the agent works.
+    time.pass(7 * DAY);
+    await console.quiet();
     expect(session.sent).toHaveLength(1);
     console.signal({ text: "And then this." });
     await until("the second message", () => session.sent.length === 2);
