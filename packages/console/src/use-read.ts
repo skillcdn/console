@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type Keeper, type Kept, type KeptOptions, refusedForGood } from "./kept.js";
+import { type Keeper, type Kept, type KeptOptions, refusedForGood, signedOut } from "./kept.js";
 
 /** Something a page reads itself: what the console answered last, what the last read failed with, and the way to read it now. */
 export interface Read<T> {
@@ -62,4 +62,4 @@ export function useRead<T>(
  * ended stay as they are (`sessionEnded`), and say so in one place.
  */
 export const goneFor = (failure: unknown): boolean =>
-  refusedForGood(failure) && (failure as { readonly status: number }).status !== 401;
+  refusedForGood(failure) && !signedOut(failure);

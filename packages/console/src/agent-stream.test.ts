@@ -6,6 +6,7 @@ import {
   type StreamStanding,
 } from "./agent-stream.js";
 import type { RestTranscriptEvent } from "./api.js";
+import { ApiError } from "./client.js";
 
 const SESSION = "0199c4d8-0000-7000-8000-0000000000a1";
 
@@ -194,6 +195,27 @@ describe("followSession", () => {
     down = false;
     await vi.advanceTimersByTimeAsync(4 * STREAM_RETRY_MS);
     expect(FakeSource.made).toHaveLength(2);
+    followed.stop();
+  });
+
+  it("asks nothing further once nobody is signed in, and keeps what was read", async () => {
+    let over = false;
+    const followed = setup(() => {
+      if (over) {
+        throw new ApiError(401, "session.required", "Sign in.");
+      }
+      return { items: [event(1)], more: false };
+    });
+    await settle();
+    FakeSource.made[0]?.opens();
+    // The console ends the stream with the session, and refuses the browser that opens it again.
+    over = true;
+    FakeSource.made[0]?.givesUp();
+    await vi.advanceTimersByTimeAsync(20 * STREAM_RETRY_MS);
+    expect(followed.asked).toHaveLength(2);
+    expect(FakeSource.made).toHaveLength(1);
+    expect(followed.standings.at(-1)).toBe("waiting");
+    expect([followed.events.length, followed.problems()]).toEqual([1, 0]);
     followed.stop();
   });
 

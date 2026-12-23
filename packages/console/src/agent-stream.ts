@@ -1,4 +1,5 @@
 import { type ConsoleClient, type RestTranscriptEvent, restTranscriptEventSchema } from "./api.js";
+import { signedOut } from "./kept.js";
 
 // How an agent's page follows one session (ADR-0086): what is there is read page after page,
 // and what arrives comes by a stream while the session is open. A browser opens a stream again
@@ -98,6 +99,12 @@ export function followSession(options: FollowSessionOptions): () => void {
       }, STREAM_GRACE_MS);
     }
   };
+  /** No stream any more, and none to come: nothing says that one is lost. */
+  const still = (): void => {
+    clearTimeout(grace);
+    grace = undefined;
+    options.onStanding("waiting");
+  };
   const again = (): void => {
     if (stopped || retry !== undefined) {
       return;
@@ -127,11 +134,14 @@ export function followSession(options: FollowSessionOptions): () => void {
           break;
         }
       }
-    } catch {
+    } catch (failure) {
       if (stopped) {
         return;
       }
-      if (read) {
+      if (read && signedOut(failure)) {
+        // Nobody is signed in any more, which the page says: what was read stays, and nothing is asked further.
+        still();
+      } else if (read) {
         again();
       } else {
         options.onProblem();
@@ -181,9 +191,7 @@ export function followSession(options: FollowSessionOptions): () => void {
       if (source === stream) {
         source = undefined;
       }
-      clearTimeout(grace);
-      grace = undefined;
-      options.onStanding("waiting");
+      still();
       options.onEnded();
     });
   };

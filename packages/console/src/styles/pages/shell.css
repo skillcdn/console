@@ -148,7 +148,8 @@
 }
 
 /* The word that the session ended stays in reach while the page under it is read and copied
-   from: just under the header, above what passes beneath it. */
+   from: just under the header, above what passes beneath it. On a phone it stands where the page
+   begins and is scrolled past: it would cover a third of the height a field is written in. */
 .sc-signed-out {
   position: sticky;
   top: calc(var(--sc-header-height) + 2.75rem + var(--sc-space-3));
@@ -197,6 +198,10 @@
     --sc-main-top: var(--sc-space-5);
     --sc-main-side: var(--sc-space-4);
     padding-bottom: var(--sc-space-7);
+  }
+
+  .sc-signed-out {
+    position: static;
   }
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PackConnectEnding, RestPackConnect, RestPackConnectStarted } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { signedOut } from "../kept.js";
 import { errorWords } from "../use-action.js";
 import { Button, Time } from "./ui.js";
 
@@ -94,7 +95,8 @@ export function PackConnect(props: PackConnectProps) {
           }
         })
         .catch((failure: unknown) => {
-          if (controller.signal.aborted) {
+          // Nobody is signed in any more: the page says so, and the console is asked no further.
+          if (controller.signal.aborted || signedOut(failure)) {
             return;
           }
           // The console could not be asked this time; it is asked again.

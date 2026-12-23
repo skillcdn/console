@@ -377,6 +377,18 @@ describe("a window whose session ended somewhere else", () => {
     await page.waitForTimeout(1_000);
     expect(asked.filter((path) => path === "/api/v1/me")).toEqual([]);
     expect(await comment.inputValue()).toBe("Half a thought, not sent yet.");
+    // It stays in reach over a wide page, and on a phone covers nothing of what is written in.
+    const place = () =>
+      told.evaluate((element) => {
+        const { getComputedStyle } = globalThis as unknown as {
+          getComputedStyle(of: unknown): { readonly position: string };
+        };
+        return getComputedStyle(element).position;
+      });
+    expect(await place()).toBe("sticky");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await place()).toBe("static");
+    await page.setViewportSize({ width: 1280, height: 900 });
     // The way on is the sign-in, which leads back to this page.
     await told.getByRole("button", { name: "Sign in" }).click();
     const way = page.locator("a.sc-sign-in-button").first();

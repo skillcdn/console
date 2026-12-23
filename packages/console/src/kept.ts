@@ -206,6 +206,10 @@ export const refusedForGood = (failure: unknown): boolean => {
   return failure.status === 401 || failure.status === 403 || failure.status === 404;
 };
 
+/** Whether a read or a write was refused because nobody is signed in: whatever asks again on its own stops, since the page says so in one place (`sessionEnded`) and is opened anew once somebody is. */
+export const signedOut = (failure: unknown): boolean =>
+  refusedForGood(failure) && (failure as { readonly status: number }).status === 401;
+
 const soon = (run: () => void, ms: number): (() => void) => {
   const timer = setTimeout(run, ms);
   return () => clearTimeout(timer);
