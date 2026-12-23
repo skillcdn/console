@@ -37,6 +37,25 @@ const SETUP: RestAgentSetup = {
 const CODE = "ABCD-EFGH";
 const COMMAND = "console agent setup --console https://console.acme.example --code ABCD-EFGH";
 
+describe("the browser an agent signs in with (ADR-0151)", () => {
+  it("says what each it may name is, whose tool it is, and that which it uses is its own to choose", () => {
+    // The words the guide and the first message to an account both carry. The one with no window
+    // is its own where its runner.json names none; the same with its window is a name the agent
+    // writes itself, for when someone is to see it. Those two are every driver's (ADR-0307), and
+    // the product's own tool one driver's: a desk under another is not told it has that one.
+    expect(BROWSER_OF_AN_AGENT.split(/(?<=\. )(?="|Which)/)).toEqual([
+      expect.stringMatching(
+        /^"headless", which is yours where the file names none, is a Google Chrome with no window and a profile of its own, driven with the tools of the server chrome-devtools/,
+      ),
+      expect.stringMatching(/^"window" is the same browser and profile with its window/),
+      expect.stringMatching(
+        /^"chrome", under the claude driver alone, is Claude Code's own browser tool in the Google Chrome of your OS account, which takes the Claude in Chrome extension there/,
+      ),
+      "Which you use is yours to choose.",
+    ]);
+  });
+});
+
 describe("the guide of an agent account's setup (ADR-0088)", () => {
   it("spells the command and the one line as they are said on the machine", () => {
     expect(setupCommandOf("https://console.acme.example", CODE)).toBe(COMMAND);
@@ -145,9 +164,7 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     });
 
     it("says in which browser the agent signs in elsewhere, and that it keeps what it signs in with (ADR-0151)", () => {
-      // How it signs in elsewhere, at a page: in the browser its runner starts it with, where a
-      // sign-in stays, of the two it chooses between itself (ADR-0151); nothing in a message, and
-      // no sign-in set aside for a person.
+      // At a page: nothing it signs in with in a message, and no sign-in set aside for a person.
       expect(browser?.title).toBe("Signing in elsewhere, in a browser");
       expect(browser?.steps.map((step) => step.title)).toEqual([
         "Use the browser you are started with, and keep it",
@@ -155,15 +172,6 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       ]);
       expect(browser?.steps[0]?.body).toContain('the browser your runner.json names as "browser"');
       expect(browser?.steps[0]?.body).toContain(BROWSER_OF_AN_AGENT);
-      expect(BROWSER_OF_AN_AGENT).toContain('"headless", which is yours where the file names none');
-      expect(BROWSER_OF_AN_AGENT).toContain("the Claude in Chrome extension");
-      expect(BROWSER_OF_AN_AGENT).toContain("Which you use is yours to choose.");
-      // The first two are every driver's (ADR-0307), and the product's own tool one driver's:
-      // a desk under another is not told it has that one.
-      expect(BROWSER_OF_AN_AGENT.startsWith('"headless", which is yours')).toBe(true);
-      expect(BROWSER_OF_AN_AGENT).toContain(
-        '"chrome", under the claude driver alone, is Claude Code\'s own',
-      );
       // What a sign-in is like sends the agent to neither browser.
       expect(browser?.steps.map((step) => step.body).join(" ")).not.toMatch(
         /ask for "chrome"|has none for/,

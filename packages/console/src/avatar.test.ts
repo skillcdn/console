@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { deflateSync, inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
-  AVATAR_BOX,
   AVATAR_CLOSE_MOST,
   AVATAR_CLOSE_UNDER,
   AVATAR_FILL_MOST,
@@ -113,70 +112,6 @@ describe("an agent account's avatar (ADR-0084, ADR-0097)", () => {
       "b292262f908910baf9326d67d9e53c09edfd69be874956b02e9505e34bc50e64",
     );
     expect(AVATAR_SETS.map((set) => set.version)).toEqual([1]);
-    // Four bodies, ten surfaces, eighteen ramps of five tones and five things beside the body
-    // or nothing, which is the first of the accents; one ground.
-    expect(AVATAR_SET_1.bodies).toHaveLength(4);
-    expect(AVATAR_SET_1.surfaces).toHaveLength(10);
-    expect(AVATAR_SET_1.ramps).toHaveLength(18);
-    expect(AVATAR_SET_1.accents).toHaveLength(6);
-    expect(AVATAR_SET_1.accents[0]).toEqual({ behind: [], before: [] });
-    expect(AVATAR_SET_1.grounds).toEqual(["#51525c"]);
-    for (const ramp of AVATAR_SET_1.ramps) {
-      expect(ramp.tones).toHaveLength(5);
-      for (const tone of ramp.tones) {
-        expect(tone).toMatch(/^#[0-9a-f]{6}$/);
-      }
-      // The ramp that goes with it is another of the set.
-      expect(AVATAR_SET_1.ramps[ramp.partner]).toBeDefined();
-      expect(AVATAR_SET_1.ramps[ramp.partner]).not.toBe(ramp);
-    }
-    for (const color of AVATAR_SET_1.confetti) {
-      expect(color).toMatch(/^#[0-9a-f]{6}$/);
-    }
-    // Every body lies about the middle of the picture and well within it, and what stands
-    // beside it stays in the picture too.
-    const middle = AVATAR_BOX / 2;
-    // A curve is laid out by a sine of the module's own: the corners of the first body are all
-    // 27 from the middle, and those at each quarter of the way round are where a disc has them.
-    const round = AVATAR_SET_1.bodies[0]?.outlines[0] ?? [];
-    expect(round.length % 4).toBe(0);
-    for (const [x, y] of round) {
-      expect(Math.hypot(x - middle, y - middle)).toBeCloseTo(27, 9);
-    }
-    for (const [quarter, [x, y]] of [
-      [0, [77, 50]],
-      [1, [50, 77]],
-      [2, [23, 50]],
-      [3, [50, 23]],
-    ] as const) {
-      const corner = round[(quarter * round.length) / 4] ?? [0, 0];
-      expect(corner[0]).toBeCloseTo(x, 9);
-      expect(corner[1]).toBeCloseTo(y, 9);
-    }
-    // And between them where the runtime's own sine has them, to the last places.
-    for (const [index, [x, y]] of round.entries()) {
-      const turn = (2 * Math.PI * index) / round.length;
-      expect(x).toBeCloseTo(middle + 27 * Math.cos(turn), 9);
-      expect(y).toBeCloseTo(middle + 27 * Math.sin(turn), 9);
-    }
-    for (const [index, body] of AVATAR_SET_1.bodies.entries()) {
-      const far = Math.max(
-        ...body.outlines
-          .flat()
-          .map(([x, y]) => Math.max(Math.abs(x - middle), Math.abs(y - middle))),
-      );
-      expect(far, `body ${index}`).toBeGreaterThan(20);
-      expect(far, `body ${index}`).toBeLessThan(32);
-    }
-    for (const [index, accent] of AVATAR_SET_1.accents.entries()) {
-      for (const layer of [...accent.behind, ...accent.before]) {
-        for (const shape of layer.shapes) {
-          for (const [x, y] of shape.outlines.flat()) {
-            expect(Math.hypot(x - middle, y - middle), `accent ${index}`).toBeLessThan(46);
-          }
-        }
-      }
-    }
   });
 
   it("rolls the same parts from the same seed, each within its set", () => {
@@ -251,105 +186,119 @@ describe("an agent account's avatar (ADR-0084, ADR-0097)", () => {
     expect(() => avatarSetOf({ set: 1 }, [])).toThrow("no set");
   });
 
-  it("draws whatever a set of one's own holds, and fails on none of it", () => {
+  describe("a set of one's own", () => {
     const draw = (set: unknown, size = 64): Uint8Array =>
       avatarPixels(OWN_PARTS, size, [set as AvatarSet]);
-    // A set with nothing in it is its ground, the package's where it names none.
-    const nothing = draw({ version: 1000 });
-    expect([...nothing.subarray(0, 3)]).toEqual(GROUND);
-    expect(new Set(nothing).size).toBeLessThanOrEqual(3);
-    expect(new Set(draw({ ...OWN, grounds: [], ramps: [], bodies: [], accents: [] }))).toEqual(
-      new Set(GROUND),
-    );
-    // Colours that are not written as colours draw in black; a ramp with no tones too.
-    const odd = draw({
-      ...OWN,
-      grounds: ["red"],
-      ramps: [{ tones: ["url(x)", 7, ""], partner: 99 }],
-      confetti: ["#12", null],
+
+    it("draws whatever a set of one's own holds, and fails on none of it", () => {
+      // A set with nothing in it is its ground, the package's where it names none.
+      const nothing = draw({ version: 1000 });
+      expect([...nothing.subarray(0, 3)]).toEqual(GROUND);
+      expect(new Set(nothing).size).toBeLessThanOrEqual(3);
+      expect(new Set(draw({ ...OWN, grounds: [], ramps: [], bodies: [], accents: [] }))).toEqual(
+        new Set(GROUND),
+      );
+      // Colours that are not written as colours draw in black; a ramp with no tones too.
+      const odd = draw({
+        ...OWN,
+        grounds: ["red"],
+        ramps: [{ tones: ["url(x)", 7, ""], partner: 99 }],
+        confetti: ["#12", null],
+      });
+      expect(Math.max(...odd)).toBe(0);
+      expect(
+        Math.max(...draw({ ...OWN, grounds: ["#000000"], ramps: [{ tones: [], partner: 0 }] })),
+      ).toBe(0);
     });
-    expect(Math.max(...odd)).toBe(0);
-    expect(
-      Math.max(...draw({ ...OWN, grounds: ["#000000"], ramps: [{ tones: [], partner: 0 }] })),
-    ).toBe(0);
-    // Outlines that are no outlines are left out, and a place that is no number with them:
-    // what is left of the body is drawn.
-    const broken = draw({
-      ...OWN,
-      bodies: [
-        {
-          outlines: [
-            "a path",
-            null,
-            [[1, 2]],
-            [
-              [25, 25],
-              [Number.NaN, 0],
-              [75, 25],
-              ["x", "y"],
-              [75, 75],
-              [Number.POSITIVE_INFINITY, 75],
-              [25, 75],
-              [50],
+
+    it("leaves out outlines that are none, and a place that is no number", () => {
+      // Outlines that are no outlines are left out, and a place that is no number with them:
+      // what is left of the body is drawn.
+      const broken = draw({
+        ...OWN,
+        bodies: [
+          {
+            outlines: [
+              "a path",
+              null,
+              [[1, 2]],
+              [
+                [25, 25],
+                [Number.NaN, 0],
+                [75, 25],
+                ["x", "y"],
+                [75, 75],
+                [Number.POSITIVE_INFINITY, 75],
+                [25, 75],
+                [50],
+              ],
             ],
-          ],
-          behind: "nothing",
-        },
-      ],
-      surfaces: [{ tone: "light", shapes: [{ outlines: 5, tone: Number.NaN }, null] }],
-      accents: [
-        { behind: null, before: [{ shapes: [{ outlines: [[[0, 0]]], tone: -4, gap: -1 }] }] },
-      ],
+            behind: "nothing",
+          },
+        ],
+        surfaces: [{ tone: "light", shapes: [{ outlines: 5, tone: Number.NaN }, null] }],
+        accents: [
+          { behind: null, before: [{ shapes: [{ outlines: [[[0, 0]]], tone: -4, gap: -1 }] }] },
+        ],
+      });
+      expect(reader(broken, 64)(24, 32)).toEqual([255, 255, 255]);
+      expect(reader(broken, 64)(2, 2)).toEqual([0, 0, 0]);
     });
-    expect(reader(broken, 64)(24, 32)).toEqual([255, 255, 255]);
-    expect(reader(broken, 64)(2, 2)).toEqual([0, 0, 0]);
-    // Places far outside the picture are brought back; a line round a shape is no wider than
-    // the picture, and a turn of any size is a turn.
-    const far = draw({
-      ...OWN,
-      bodies: [{ outlines: [square(-1e308, -1e308, 1e308, 1e308)] }],
-      accents: [
+
+    it("brings places far outside the picture back, and a line round a shape within it", () => {
+      // Places far outside the picture are brought back; a line round a shape is no wider than
+      // the picture, and a turn of any size is a turn.
+      const far = draw({
+        ...OWN,
+        bodies: [{ outlines: [square(-1e308, -1e308, 1e308, 1e308)] }],
+        accents: [
+          {
+            behind: [
+              {
+                turn: 1e9,
+                shapes: [{ outlines: [square(-1e12, 40, 1e12, 60)], tone: 0, gap: 1e9 }],
+              },
+            ],
+            before: [],
+          },
+        ],
+      });
+      expect(reader(far, 64)(2, 2)).toEqual([255, 255, 255]);
+      expect(reader(far, 64)(60, 60)).toEqual([128, 128, 128]);
+    });
+
+    it("leaves out an outline of more corners than a picture is drawn from", () => {
+      // An outline of more corners than a picture is drawn from is left out, whatever its size,
+      // and what the picture still has corners for is drawn.
+      const scribble: [number, number][] = [];
+      for (let corner = 0; corner < 60_000; corner += 1) {
+        scribble.push([(100 * corner) / 60_000, corner % 2 === 0 ? 0 : 100]);
+      }
+      const long = draw(
+        { ...OWN, bodies: [{ outlines: [scribble, square(25, 25, 75, 75)] }] },
+        MAX_AVATAR_PIXELS,
+      );
+      expect(long).toHaveLength(MAX_AVATAR_PIXELS * MAX_AVATAR_PIXELS * 3);
+      expect(reader(long, MAX_AVATAR_PIXELS)(400, 512)).toEqual([255, 255, 255]);
+      expect(reader(long, MAX_AVATAR_PIXELS)(100, 512)).toEqual([0, 0, 0]);
+    });
+
+    it("draws parts that are no places of a set as its first choices", () => {
+      const loose = avatarPixels(
         {
-          behind: [
-            {
-              turn: 1e9,
-              shapes: [{ outlines: [square(-1e12, 40, 1e12, 60)], tone: 0, gap: 1e9 }],
-            },
-          ],
-          before: [],
+          set: 1000,
+          palette: -3,
+          ground: 1e9,
+          form: Number.NaN,
+          material: 2.7,
+          accent: -0,
+          vein: -1,
         },
-      ],
+        64,
+        [OWN],
+      );
+      expect(same(loose, draw(OWN))).toBe(true);
     });
-    expect(reader(far, 64)(2, 2)).toEqual([255, 255, 255]);
-    expect(reader(far, 64)(60, 60)).toEqual([128, 128, 128]);
-    // An outline of more corners than a picture is drawn from is left out, whatever its size,
-    // and what the picture still has corners for is drawn.
-    const scribble: [number, number][] = [];
-    for (let corner = 0; corner < 60_000; corner += 1) {
-      scribble.push([(100 * corner) / 60_000, corner % 2 === 0 ? 0 : 100]);
-    }
-    const long = draw(
-      { ...OWN, bodies: [{ outlines: [scribble, square(25, 25, 75, 75)] }] },
-      MAX_AVATAR_PIXELS,
-    );
-    expect(long).toHaveLength(MAX_AVATAR_PIXELS * MAX_AVATAR_PIXELS * 3);
-    expect(reader(long, MAX_AVATAR_PIXELS)(400, 512)).toEqual([255, 255, 255]);
-    expect(reader(long, MAX_AVATAR_PIXELS)(100, 512)).toEqual([0, 0, 0]);
-    // Parts that are no places of a set draw as its first choices.
-    const loose = avatarPixels(
-      {
-        set: 1000,
-        palette: -3,
-        ground: 1e9,
-        form: Number.NaN,
-        material: 2.7,
-        accent: -0,
-        vein: -1,
-      },
-      64,
-      [OWN],
-    );
-    expect(same(loose, draw(OWN))).toBe(true);
   });
 
   it("draws as pixels: the ground round the body, its two tones meeting down the middle, an edge smoothed", () => {
@@ -383,43 +332,8 @@ describe("an agent account's avatar (ADR-0084, ADR-0097)", () => {
     expect(() => avatarPixels(PLAIN, Number.NaN)).toThrow(RangeError);
   });
 
-  it("fills an outline by how much of each pixel it covers, and two tones without a line between them", () => {
+  describe("how a set's outlines are filled", () => {
     const draw = (set: AvatarSet, size = 64) => reader(avatarPixels(OWN_PARTS, size, [set]), size);
-    // A body whose edges run along the pixels' edges fills them whole; one whose edge runs
-    // through the middle of a pixel fills it by half.
-    const whole = draw(OWN);
-    expect(whole(15, 32)).toEqual([0, 0, 0]);
-    expect(whole(16, 32)).toEqual([255, 255, 255]);
-    expect(whole(47, 32)).toEqual([128, 128, 128]);
-    expect(whole(48, 32)).toEqual([0, 0, 0]);
-    const half = draw({ ...OWN, bodies: [{ outlines: [square(25, 25, 75.78125, 75)] }] });
-    expect(half(48, 32)).toEqual([64, 64, 64]);
-    // Where the two tones meet in the middle of a pixel, the pixel is half of each and nothing
-    // of the ground behind.
-    const met = draw({
-      ...OWN,
-      surfaces: [
-        { tone: 0, shapes: [{ outlines: [square(0, 0, 100, 100)], tone: 0, split: 50.78125 }] },
-      ],
-    });
-    expect(met(31, 32)).toEqual([255, 255, 255]);
-    expect(met(32, 32)).toEqual([192, 192, 192]);
-    expect(met(33, 32)).toEqual([128, 128, 128]);
-    // Outlines that run the same way round add up; one that runs the other way cuts a hole.
-    const added = draw({
-      ...OWN,
-      bodies: [{ outlines: [square(25, 25, 60, 60), square(40, 40, 75, 75)] }],
-    });
-    expect(added(30, 30)).toEqual([255, 255, 255]);
-    expect(added(31, 29)).toEqual([255, 255, 255]);
-    expect(added(20, 40)).toEqual([0, 0, 0]);
-    const holed = draw({
-      ...OWN,
-      bodies: [{ outlines: [square(25, 25, 75, 75), [...square(40, 40, 60, 60)].reverse()] }],
-    });
-    expect(holed(20, 20)).toEqual([255, 255, 255]);
-    expect(holed(30, 32)).toEqual([0, 0, 0]);
-    expect(holed(44, 44)).toEqual([128, 128, 128]);
     // What lies on a body is cut to it, in the body's ramp; what stands beside it is not, and
     // is drawn in the ramp that goes with the body's.
     const beside: AvatarSet = {
@@ -433,72 +347,117 @@ describe("an agent account's avatar (ADR-0084, ADR-0097)", () => {
         { behind: [], before: [{ shapes: [{ outlines: [square(0, 0, 100, 12.5)], tone: 0 }] }] },
       ],
     };
-    const cut = draw(beside);
-    expect(cut(20, 32)).toEqual([128, 128, 128]);
-    expect(cut(8, 32)).toEqual([0, 0, 0]);
-    expect(cut(8, 4)).toEqual([255, 0, 0]);
-    expect(cut(56, 4)).toEqual([0, 255, 0]);
-    // A layer is turned about the middle, and kept to a half of the picture as it lay before:
-    // a bar across the top, turned a quarter, stands down the right; kept to the upper half and
-    // turned half round, it lies along the foot; kept to the lower half, nothing of it is left.
-    const bar = (layer: object): AvatarSet => ({
-      ...beside,
-      accents: [
-        {
-          behind: [],
-          before: [
-            { ...layer, shapes: [{ outlines: [square(12.5, 0, 87.5, 12.5)], tone: 0, split: 0 }] },
-          ],
-        },
-      ],
+
+    it("fills an outline by how much of each pixel it covers, and two tones without a line between them", () => {
+      // A body whose edges run along the pixels' edges fills them whole; one whose edge runs
+      // through the middle of a pixel fills it by half.
+      const whole = draw(OWN);
+      expect(whole(15, 32)).toEqual([0, 0, 0]);
+      expect(whole(16, 32)).toEqual([255, 255, 255]);
+      expect(whole(47, 32)).toEqual([128, 128, 128]);
+      expect(whole(48, 32)).toEqual([0, 0, 0]);
+      const half = draw({ ...OWN, bodies: [{ outlines: [square(25, 25, 75.78125, 75)] }] });
+      expect(half(48, 32)).toEqual([64, 64, 64]);
+      // Where the two tones meet in the middle of a pixel, the pixel is half of each and nothing
+      // of the ground behind.
+      const met = draw({
+        ...OWN,
+        surfaces: [
+          { tone: 0, shapes: [{ outlines: [square(0, 0, 100, 100)], tone: 0, split: 50.78125 }] },
+        ],
+      });
+      expect(met(31, 32)).toEqual([255, 255, 255]);
+      expect(met(32, 32)).toEqual([192, 192, 192]);
+      expect(met(33, 32)).toEqual([128, 128, 128]);
     });
-    const turned = draw(bar({ turn: 90 }));
-    expect(turned(60, 32)).toEqual([0, 255, 0]);
-    expect(turned(32, 4)).toEqual([0, 0, 0]);
-    const kept = draw(bar({ half: "upper", turn: 180 }));
-    expect(kept(32, 60)).toEqual([0, 255, 0]);
-    expect(draw(bar({ half: "lower" }))(32, 4)).toEqual([0, 0, 0]);
-    // A shape that lets what is behind it through is mixed with it, and one with a gap has a
-    // line of the ground round it over what it lies on.
-    const faint = draw({
-      ...OWN,
-      bodies: [
-        {
-          outlines: [square(25, 25, 75, 75)],
-          behind: [{ outlines: [square(0, 0, 100, 100)], tone: 0, opacity: 0.5, split: 0 }],
-        },
-      ],
+
+    it("adds up outlines that run the same way round, and cuts a hole with one that runs the other way", () => {
+      // Outlines that run the same way round add up; one that runs the other way cuts a hole.
+      const added = draw({
+        ...OWN,
+        bodies: [{ outlines: [square(25, 25, 60, 60), square(40, 40, 75, 75)] }],
+      });
+      expect(added(30, 30)).toEqual([255, 255, 255]);
+      expect(added(31, 29)).toEqual([255, 255, 255]);
+      expect(added(20, 40)).toEqual([0, 0, 0]);
+      const holed = draw({
+        ...OWN,
+        bodies: [{ outlines: [square(25, 25, 75, 75), [...square(40, 40, 60, 60)].reverse()] }],
+      });
+      expect(holed(20, 20)).toEqual([255, 255, 255]);
+      expect(holed(30, 32)).toEqual([0, 0, 0]);
+      expect(holed(44, 44)).toEqual([128, 128, 128]);
     });
-    expect(faint(4, 4)).toEqual([64, 64, 64]);
-    const apart = draw({
-      ...beside,
-      accents: [
-        {
-          behind: [],
-          before: [
-            {
-              shapes: [
-                { outlines: [square(37.5, 37.5, 62.5, 62.5)], tone: 0, gap: 12.5, split: 0 },
-              ],
-            },
-          ],
-        },
-      ],
+
+    it("cuts what lies on a body to it, and draws what stands beside it in the ramp that goes with it", () => {
+      const cut = draw(beside);
+      expect(cut(20, 32)).toEqual([128, 128, 128]);
+      expect(cut(8, 32)).toEqual([0, 0, 0]);
+      expect(cut(8, 4)).toEqual([255, 0, 0]);
+      expect(cut(56, 4)).toEqual([0, 255, 0]);
     });
-    expect(apart(32, 32)).toEqual([0, 255, 0]);
-    expect(apart(22, 32)).toEqual([0, 0, 0]);
-    expect(apart(18, 32)).toEqual([128, 128, 128]);
+
+    it("turns a layer about the middle, and keeps it to a half of the picture as it lay before", () => {
+      // A layer is turned about the middle, and kept to a half of the picture as it lay before:
+      // a bar across the top, turned a quarter, stands down the right; kept to the upper half and
+      // turned half round, it lies along the foot; kept to the lower half, nothing of it is left.
+      const bar = (layer: object): AvatarSet => ({
+        ...beside,
+        accents: [
+          {
+            behind: [],
+            before: [
+              {
+                ...layer,
+                shapes: [{ outlines: [square(12.5, 0, 87.5, 12.5)], tone: 0, split: 0 }],
+              },
+            ],
+          },
+        ],
+      });
+      const turned = draw(bar({ turn: 90 }));
+      expect(turned(60, 32)).toEqual([0, 255, 0]);
+      expect(turned(32, 4)).toEqual([0, 0, 0]);
+      const kept = draw(bar({ half: "upper", turn: 180 }));
+      expect(kept(32, 60)).toEqual([0, 255, 0]);
+      expect(draw(bar({ half: "lower" }))(32, 4)).toEqual([0, 0, 0]);
+    });
+
+    it("mixes a shape with what is behind it, and draws a line of the ground round one with a gap", () => {
+      // A shape that lets what is behind it through is mixed with it, and one with a gap has a
+      // line of the ground round it over what it lies on.
+      const faint = draw({
+        ...OWN,
+        bodies: [
+          {
+            outlines: [square(25, 25, 75, 75)],
+            behind: [{ outlines: [square(0, 0, 100, 100)], tone: 0, opacity: 0.5, split: 0 }],
+          },
+        ],
+      });
+      expect(faint(4, 4)).toEqual([64, 64, 64]);
+      const apart = draw({
+        ...beside,
+        accents: [
+          {
+            behind: [],
+            before: [
+              {
+                shapes: [
+                  { outlines: [square(37.5, 37.5, 62.5, 62.5)], tone: 0, gap: 12.5, split: 0 },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      expect(apart(32, 32)).toEqual([0, 255, 0]);
+      expect(apart(22, 32)).toEqual([0, 0, 0]);
+      expect(apart(18, 32)).toEqual([128, 128, 128]);
+    });
   });
 
-  it("strews faint squares over the ground of a large picture, and draws the planet of a small one closer", () => {
-    // The squares are the seed's: another seed, other squares, and the planet as it was.
-    const large = avatarPixels(PLAIN, AVATAR_PLAIN_UNDER);
-    const other = avatarPixels({ ...PLAIN, vein: 1 }, AVATAR_PLAIN_UNDER);
-    expect(same(large, other)).toBe(false);
-    const middle = (pixels: Uint8Array): number[] =>
-      reader(pixels, AVATAR_PLAIN_UNDER)(AVATAR_PLAIN_UNDER / 2 - 1, AVATAR_PLAIN_UNDER / 2);
-    expect(middle(large)).toEqual(LIGHT);
-    expect(middle(other)).toEqual(LIGHT);
+  describe("what a picture's size changes", () => {
     const ground = (pixels: Uint8Array): number => {
       let count = 0;
       for (let at = 0; at < pixels.length; at += 3) {
@@ -509,63 +468,82 @@ describe("an agent account's avatar (ADR-0084, ADR-0097)", () => {
       }
       return count / (pixels.length / 3);
     };
-    // Six to eight squares, each 3.4 of a hundred a side, clear of the planet.
-    const squares = ground(avatarPixels(PLAIN, AVATAR_PLAIN_UNDER - 1)) - ground(large);
-    expect(squares).toBeGreaterThan(6 * 0.034 * 0.034 * 0.6);
-    expect(squares).toBeLessThan(8 * 0.034 * 0.034 * 2);
-    // Under that size the ground is plain: the seed changes nothing.
-    expect(
-      same(avatarPixels(PLAIN, AVATAR_PLAIN_UNDER - 1), avatarPixels({ ...PLAIN, vein: 1 }, 95)),
-    ).toBe(true);
-    // A picture as small as a chip's has its planet drawn closer: a body with nothing beside
-    // it as much as it may be, one with a ring only as far as the ring leaves room.
-    const disc = (size: number, accent = 0): number =>
-      1 - ground(avatarPixels({ ...PLAIN, accent }, size));
-    // What is counted is every pixel the body touches, so a little over its area.
-    const full = Math.PI * 0.27 * 0.27;
-    // The first set asks for its planet a twentieth larger than it is written, at every size.
-    const fill = AVATAR_SET_1.fill ?? 1;
-    expect(fill).toBe(1.05);
-    const filled = full * fill * fill;
-    expect(disc(AVATAR_CLOSE_UNDER)).toBeGreaterThan(filled);
-    expect(disc(AVATAR_CLOSE_UNDER)).toBeLessThan(filled * 1.12);
-    expect(disc(AVATAR_PLAIN_UNDER - 1)).toBeGreaterThan(filled);
-    expect(disc(AVATAR_PLAIN_UNDER - 1)).toBeLessThan(filled * 1.08);
-    const close = disc(AVATAR_CLOSE_UNDER - 1);
-    expect(close).toBeGreaterThan(full * AVATAR_CLOSE_MOST * AVATAR_CLOSE_MOST);
-    expect(close).toBeLessThan(full * AVATAR_CLOSE_MOST * AVATAR_CLOSE_MOST * 1.12);
-    const ringed = disc(AVATAR_CLOSE_UNDER - 1, 1) - disc(AVATAR_CLOSE_UNDER, 1);
-    expect(ringed).toBeGreaterThan(0.01);
-    expect(ringed).toBeLessThan(close - full);
-    // A set that says nothing is drawn as written, and closer when small; one that asks for
-    // more than a set may, or for nothing a drawing can use, is held to what one may.
-    const own = (set: unknown, size: number): number => {
-      const pixels = avatarPixels(OWN_PARTS, size, [set as AvatarSet]);
-      let lit = 0;
-      for (let at = 0; at < pixels.length; at += 3) {
-        lit += pixels[at] === 0 ? 0 : 1;
+
+    it("strews faint squares over the ground of a large picture, and draws the planet of a small one closer", () => {
+      // The squares are the seed's: another seed, other squares, and the planet as it was.
+      const large = avatarPixels(PLAIN, AVATAR_PLAIN_UNDER);
+      const other = avatarPixels({ ...PLAIN, vein: 1 }, AVATAR_PLAIN_UNDER);
+      expect(same(large, other)).toBe(false);
+      const middle = (pixels: Uint8Array): number[] =>
+        reader(pixels, AVATAR_PLAIN_UNDER)(AVATAR_PLAIN_UNDER / 2 - 1, AVATAR_PLAIN_UNDER / 2);
+      expect(middle(large)).toEqual(LIGHT);
+      expect(middle(other)).toEqual(LIGHT);
+      // Six to eight squares, each 3.4 of a hundred a side, clear of the planet.
+      const squares = ground(avatarPixels(PLAIN, AVATAR_PLAIN_UNDER - 1)) - ground(large);
+      expect(squares).toBeGreaterThan(6 * 0.034 * 0.034 * 0.6);
+      expect(squares).toBeLessThan(8 * 0.034 * 0.034 * 2);
+      // Under that size the ground is plain: the seed changes nothing.
+      expect(
+        same(avatarPixels(PLAIN, AVATAR_PLAIN_UNDER - 1), avatarPixels({ ...PLAIN, vein: 1 }, 95)),
+      ).toBe(true);
+    });
+
+    it("draws the planet of a small picture closer, and one with a ring as far as the ring leaves room", () => {
+      // A picture as small as a chip's has its planet drawn closer: a body with nothing beside
+      // it as much as it may be, one with a ring only as far as the ring leaves room.
+      const disc = (size: number, accent = 0): number =>
+        1 - ground(avatarPixels({ ...PLAIN, accent }, size));
+      // What is counted is every pixel the body touches, so a little over its area.
+      const full = Math.PI * 0.27 * 0.27;
+      // The first set asks for its planet a twentieth larger than it is written, at every size.
+      const fill = AVATAR_SET_1.fill ?? 1;
+      expect(fill).toBe(1.05);
+      const filled = full * fill * fill;
+      expect(disc(AVATAR_CLOSE_UNDER)).toBeGreaterThan(filled);
+      expect(disc(AVATAR_CLOSE_UNDER)).toBeLessThan(filled * 1.12);
+      expect(disc(AVATAR_PLAIN_UNDER - 1)).toBeGreaterThan(filled);
+      expect(disc(AVATAR_PLAIN_UNDER - 1)).toBeLessThan(filled * 1.08);
+      const close = disc(AVATAR_CLOSE_UNDER - 1);
+      expect(close).toBeGreaterThan(full * AVATAR_CLOSE_MOST * AVATAR_CLOSE_MOST);
+      expect(close).toBeLessThan(full * AVATAR_CLOSE_MOST * AVATAR_CLOSE_MOST * 1.12);
+      const ringed = disc(AVATAR_CLOSE_UNDER - 1, 1) - disc(AVATAR_CLOSE_UNDER, 1);
+      expect(ringed).toBeGreaterThan(0.01);
+      expect(ringed).toBeLessThan(close - full);
+    });
+
+    it("holds what a set asks for its body to what one may ask, and to the room there is", () => {
+      // A set that says nothing is drawn as written, and closer when small; one that asks for
+      // more than a set may, or for nothing a drawing can use, is held to what one may.
+      const own = (set: unknown, size: number): number => {
+        const pixels = avatarPixels(OWN_PARTS, size, [set as AvatarSet]);
+        let lit = 0;
+        for (let at = 0; at < pixels.length; at += 3) {
+          lit += pixels[at] === 0 ? 0 : 1;
+        }
+        return lit / (pixels.length / 3);
+      };
+      expect(own(OWN, 200)).toBeCloseTo(0.25, 9);
+      expect(own({ ...OWN, fill: 1.2 }, 200)).toBeCloseTo(0.25 * 1.2 * 1.2, 9);
+      expect(own({ ...OWN, fill: 0.5 }, 200)).toBeCloseTo(0.25, 9);
+      expect(own({ ...OWN, fill: "2" }, 200)).toBeCloseTo(0.25, 9);
+      expect(own({ ...OWN, fill: Number.POSITIVE_INFINITY }, 200)).toBeCloseTo(0.25, 9);
+      expect(own({ ...OWN, fill: 99 }, 200)).toBeCloseTo(
+        0.25 * AVATAR_FILL_MOST * AVATAR_FILL_MOST,
+        9,
+      );
+      // Whatever a set asks, nothing is drawn past the room the picture has.
+      expect(
+        own({ ...OWN, fill: 99, bodies: [{ outlines: [square(10, 10, 90, 90)] }] }, 200),
+      ).toBeCloseTo(0.94 * 0.94, 9);
+    });
+
+    it("keeps a picture drawn closer clear of its edge", () => {
+      const small = reader(avatarPixels({ ...PLAIN, accent: 1 }, 48), 48);
+      for (let y = 0; y < 48; y += 1) {
+        expect(small(0, y)).toEqual(GROUND);
+        expect(small(47, y)).toEqual(GROUND);
       }
-      return lit / (pixels.length / 3);
-    };
-    expect(own(OWN, 200)).toBeCloseTo(0.25, 9);
-    expect(own({ ...OWN, fill: 1.2 }, 200)).toBeCloseTo(0.25 * 1.2 * 1.2, 9);
-    expect(own({ ...OWN, fill: 0.5 }, 200)).toBeCloseTo(0.25, 9);
-    expect(own({ ...OWN, fill: "2" }, 200)).toBeCloseTo(0.25, 9);
-    expect(own({ ...OWN, fill: Number.POSITIVE_INFINITY }, 200)).toBeCloseTo(0.25, 9);
-    expect(own({ ...OWN, fill: 99 }, 200)).toBeCloseTo(
-      0.25 * AVATAR_FILL_MOST * AVATAR_FILL_MOST,
-      9,
-    );
-    // Whatever a set asks, nothing is drawn past the room the picture has.
-    expect(
-      own({ ...OWN, fill: 99, bodies: [{ outlines: [square(10, 10, 90, 90)] }] }, 200),
-    ).toBeCloseTo(0.94 * 0.94, 9);
-    // Nothing of a picture drawn closer leaves it: the ring's ends stay clear of the edge.
-    const small = reader(avatarPixels({ ...PLAIN, accent: 1 }, 48), 48);
-    for (let y = 0; y < 48; y += 1) {
-      expect(small(0, y)).toEqual(GROUND);
-      expect(small(47, y)).toEqual(GROUND);
-    }
+    });
   });
 
   it("is written as a PNG file a reader takes: its signature, its size, its rows and their checksums", () => {

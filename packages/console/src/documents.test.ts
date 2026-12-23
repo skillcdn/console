@@ -125,12 +125,18 @@ describe("the links a text makes", () => {
       return Math.floor((seed / 4_294_967_296) * below);
     };
     let withLinks = 0;
+    // Compared as text and said together: an assertion a text took nearly all of the test's time.
+    const read: string[] = [];
     for (let round = 0; round < 30_000; round += 1) {
       const text = Array.from({ length: 1 + next(24) }, () => pieces[next(pieces.length)]).join("");
       const expected = byPatterns(text);
       withLinks += expected.length > 0 ? 1 : 0;
-      expect(documentPathsIn(text), JSON.stringify(text)).toEqual(expected);
+      const found = documentPathsIn(text);
+      if (found.join(" ") !== expected.join(" ")) {
+        read.push(`${JSON.stringify(text)}: ${found.join(" ")}, not ${expected.join(" ")}`);
+      }
     }
+    expect(read.slice(0, 5)).toEqual([]);
     // The texts are worth the comparison: a good share of them hold a link.
     expect(withLinks).toBeGreaterThan(3_000);
   });

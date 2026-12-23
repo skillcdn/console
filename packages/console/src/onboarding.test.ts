@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_SERVICE_VALUE_LENGTH, MAX_SIGNAL_LENGTH } from "./limits.js";
 import { ONBOARDING_KEY, onboardingOf, onboardingTitle } from "./onboarding.js";
+import { BROWSER_OF_AN_AGENT } from "./setup-guide.js";
 
 // The onboarding of an agent account (ADR-0181): the words of the console's first message to
 // it, made for one account and the services of its workspace.
@@ -37,81 +38,85 @@ describe("the onboarding of an agent account", () => {
     expect(body).not.toContain("console take");
   });
 
-  it("says what the agent does itself, in the words of the services, then what is its own everywhere", () => {
+  describe("what the agent does itself", () => {
     const { body } = onboardingOf({ handle: "mira", workspace: WORKSPACE });
     const own = body.slice(
       body.indexOf("## What you do yourself"),
       body.indexOf("## What you ask for"),
     );
-    expect(own.split("\n").filter((line) => line.startsWith("- **"))).toHaveLength(9);
-    // Where it signs in at a page, it is told how a sign-in stays, with nothing it signs in with
-    // in a message; no sign-in is set aside for a person: it asks for help where it cannot go on.
-    expect(own).toContain(
-      '- **Sign in at a page in the browser you are started with.** Use the browser your runner.json names as "browser": it keeps a profile, so a sign-in stays there from one session to the next.',
-    );
-    expect(own).not.toContain("ask for a person to sign in");
-    expect(own).toContain(
-      "- **Make the account your own.** Sign in as `mira@acme.example`, change the first password",
-    );
-    expect(own).toContain(
-      "- **Make your desk there and push it.** Make the repository `acme-mira/desk`",
-    );
-    // Its profile carries its name and its role, as any member's does, and no word of what it is
-    // (ADR-0143).
-    expect(own).toContain(
-      "- **Join the messenger and set your profile.** Accept the invitation to `acme.slack.com` that came to `mira@acme.example`, the address you sign in with, and set your name, your title and your picture as any member does",
-    );
-    expect(own).not.toMatch(/you are an agent|AI agent|not a person/i);
-    // A member that is there at every hour is never shown as paused: its working hours are
-    // every hour, which only the messenger's own pages set.
-    expect(own).toContain(
-      "Set your working hours there too, to every day from 12:00 AM to midnight, under Availability in your preferences, in the browser: outside them the messenger pauses your notifications and shows you as paused.",
-    );
-    // The browsers a runner.json names, said where the agent is told to sign in at a page: the
-    // one with no window, which it has where the file names none, and the product's own tool
-    // (ADR-0151). Which of them it uses is its own to choose: the task says what each is, and
-    // sends it to neither.
-    expect(own).toContain(
-      '"headless", which is yours where the file names none, is a Google Chrome with no window and a profile of its own, driven with the tools of the server chrome-devtools',
-    );
-    expect(own).toContain(
-      '"chrome", under the claude driver alone, is Claude Code\'s own browser tool in the Google Chrome of your OS account, which takes the Claude in Chrome extension there',
-    );
-    // The same browser with its window is a name the agent writes itself, for when someone is
-    // to see it; and the product's own tool is one driver's, which a desk under another is told.
-    expect(own).toContain('"window" is the same browser and profile with its window');
-    expect(own).toContain("Which you use is yours to choose.");
-    expect(own).not.toMatch(/ask for "chrome"|has none for/);
-    // The wake source is taken by the runner by itself, and where to see that it is.
-    expect(own).toContain(
-      'add "slack" to "wake" in runner.json. The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected.',
-    );
-    // It sends as the member it is: with its own member's token, kept beside the one that
-    // wakes it, and never through the server, which signs what it sends with a product's name.
-    expect(own).toContain(
-      "- **Read at the messenger, send there as yourself, and be woken by it.** Add the messenger's own MCP server to your product, to read there.",
-    );
-    expect(own).toContain(
-      "keep its app-level token in your store as slack.app_token and your member's own as slack.user_token",
-    );
-    expect(own).toContain(
-      "Send a message with console agent say, your words on its standard input, and a file, a picture or a reaction with your member's token as the skill says; never through the MCP server, which puts a line that names your product under what it sends.",
-    );
-    expect(own).toContain(
-      "- **Put your picture on your profiles.** `console agent mira --avatar avatar.png` writes it as a file.",
-    );
-    expect(own).toContain(
-      "- **Record the accounts you hold elsewhere.** For each service you now have an account at, say what you are called there, and never a secret: `console agent mira --account <service>=<name>`",
-    );
-    expect(own).toContain(
-      "- **Introduce yourself to your manager.** `console manager` says who it is.",
-    );
-    // With no task to comment on, it introduces itself where it is read: at the messenger, or
-    // in its answer, which is on its page.
-    expect(own).toContain(
-      "Say who you are, what you do and how to reach you: on the messenger where you have one, else in your answer to this message, which your supervisors read on your page.",
-    );
-    expect(body.endsWith("Finish the task you wrote for it, where you wrote one.\n")).toBe(true);
+
+    it("says what the agent does itself, in the words of the services, then what is its own everywhere", () => {
+      expect(own.split("\n").filter((line) => line.startsWith("- **"))).toHaveLength(9);
+      // Where it signs in at a page, it is told how a sign-in stays, with nothing it signs in with
+      // in a message; no sign-in is set aside for a person: it asks for help where it cannot go on.
+      expect(own).toContain(
+        '- **Sign in at a page in the browser you are started with.** Use the browser your runner.json names as "browser": it keeps a profile, so a sign-in stays there from one session to the next.',
+      );
+      expect(own).not.toContain("ask for a person to sign in");
+      expect(own).toContain(
+        "- **Make the account your own.** Sign in as `mira@acme.example`, change the first password",
+      );
+      expect(own).toContain(
+        "- **Make your desk there and push it.** Make the repository `acme-mira/desk`",
+      );
+    });
+
+    it("has it join the messenger as any member does, with no word of what it is, and never paused (ADR-0143)", () => {
+      // Its profile carries its name and its role, as any member's does, and no word of what it is
+      // (ADR-0143).
+      expect(own).toContain(
+        "- **Join the messenger and set your profile.** Accept the invitation to `acme.slack.com` that came to `mira@acme.example`, the address you sign in with, and set your name, your title and your picture as any member does",
+      );
+      expect(own).not.toMatch(/you are an agent|AI agent|not a person/i);
+      // A member that is there at every hour is never shown as paused: its working hours are
+      // every hour, which only the messenger's own pages set.
+      expect(own).toContain(
+        "Set your working hours there too, to every day from 12:00 AM to midnight, under Availability in your preferences, in the browser: outside them the messenger pauses your notifications and shows you as paused.",
+      );
+    });
+
+    it("says which browsers its runner may start it with, and sends it to neither (ADR-0151)", () => {
+      // The browsers a runner.json names, in the words the guide has them, said where the agent is
+      // told to sign in at a page; the message sends it to neither.
+      expect(own).toContain(BROWSER_OF_AN_AGENT);
+      expect(own).not.toMatch(/ask for "chrome"|has none for/);
+    });
+
+    it("has it woken by the messenger, and send there as the member it is", () => {
+      // The wake source is taken by the runner by itself, and where to see that it is.
+      expect(own).toContain(
+        'add "slack" to "wake" in runner.json. The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected.',
+      );
+      // It sends as the member it is: with its own member's token, kept beside the one that
+      // wakes it, and never through the server, which signs what it sends with a product's name.
+      expect(own).toContain(
+        "- **Read at the messenger, send there as yourself, and be woken by it.** Add the messenger's own MCP server to your product, to read there.",
+      );
+      expect(own).toContain(
+        "keep its app-level token in your store as slack.app_token and your member's own as slack.user_token",
+      );
+      expect(own).toContain(
+        "Send a message with console agent say, your words on its standard input, and a file, a picture or a reaction with your member's token as the skill says; never through the MCP server, which puts a line that names your product under what it sends.",
+      );
+    });
+
+    it("has it put its picture on its profiles, record its accounts and introduce itself to its manager", () => {
+      expect(own).toContain(
+        "- **Put your picture on your profiles.** `console agent mira --avatar avatar.png` writes it as a file.",
+      );
+      expect(own).toContain(
+        "- **Record the accounts you hold elsewhere.** For each service you now have an account at, say what you are called there, and never a secret: `console agent mira --account <service>=<name>`",
+      );
+      expect(own).toContain(
+        "- **Introduce yourself to your manager.** `console manager` says who it is.",
+      );
+      // With no task to comment on, it introduces itself where it is read: at the messenger, or
+      // in its answer, which is on its page.
+      expect(own).toContain(
+        "Say who you are, what you do and how to reach you: on the messenger where you have one, else in your answer to this message, which your supervisors read on your page.",
+      );
+      expect(body.endsWith("Finish the task you wrote for it, where you wrote one.\n")).toBe(true);
+    });
   });
 
   it("says the one rule and how help is asked, whatever the services are (ADR-0152)", () => {

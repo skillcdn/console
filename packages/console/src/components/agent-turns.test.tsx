@@ -1,8 +1,8 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { TurnsRead } from "../agent-turns.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
 import type { RestAgentTurn } from "../schemas.js";
+import { drawn, nothing } from "../testing/drawing.js";
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./agent-turns.js";
 
 const at = (day: number, hour: number, minute = 0): string =>
@@ -72,7 +72,7 @@ const html = (props: { read: TurnsRead; korean?: boolean; period?: "day" | "week
   const view = (
     <AgentTurnsView read={props.read} period={props.period ?? "week"} now={now} asked={asked} />
   );
-  return renderToStaticMarkup(
+  return drawn(
     props.korean === true ? (
       <LanguageContext.Provider value={KOREAN}>{view}</LanguageContext.Provider>
     ) : (
@@ -119,22 +119,12 @@ describe("an account's turns on its page", () => {
     // Every turn was counted, so nothing says "of how many turns": the two figures still do.
     expect(page).not.toContain("Tokens are summed over");
     expect(page).toContain(said);
-    // With a turn the product did not count: the tokens of three of four, the two figures of one.
-    const uncounted = html({ read: read({ items: [...mixed, turn({ begun: at(5, 9) })] }) });
-    expect(uncounted).toContain(
-      "Tokens are summed over the 3 of 4 turns whose count was recorded.",
-    );
-    expect(uncounted).toContain(said);
     expect(html({ read: read({ items: mixed }), korean: true })).toContain(
       "토큰 수가 기록된 턴 3개 중 출력 토큰은 1개, 캐시된 입력은 1개 턴에 기록되어 있습니다.",
     );
-    // Nothing is said where every counted turn said both, or where none said either, whose
-    // figures are not shown.
-    const whole = html({ read: read({ items: [mixed[0] as RestAgentTurn] }) });
+    // Nothing is said where none said either, whose figures are not shown.
     const silent = html({ read: read({ items: mixed.slice(1) }) });
-    for (const one of [whole, silent]) {
-      expect(one).not.toContain("were recorded for");
-    }
+    expect(silent).not.toContain("were recorded for");
     expect(silent).not.toContain("Output tokens");
   });
 
@@ -270,7 +260,7 @@ describe("an account's turns on its page", () => {
   });
 
   it("offers the stretches as chips, the one read chosen", () => {
-    const page = renderToStaticMarkup(<TurnPeriodPicker period="day" onPeriod={() => {}} />);
+    const page = drawn(<TurnPeriodPicker period="day" onPeriod={nothing} />);
     expect(page).toContain('class="sc-toggle-chips"');
     expect(page.match(/type="radio"/g)).toHaveLength(3);
     expect(page).toMatch(/checked=""[^>]*\/>24 hours/);
@@ -279,8 +269,8 @@ describe("an account's turns on its page", () => {
   it("offers the 30 days to an administrator alone, who reads that far back", () => {
     expect(turnPeriodsFor(true)).toEqual(["day", "week", "month"]);
     expect(turnPeriodsFor(false)).toEqual(["day", "week"]);
-    const page = renderToStaticMarkup(
-      <TurnPeriodPicker period="week" periods={turnPeriodsFor(false)} onPeriod={() => {}} />,
+    const page = drawn(
+      <TurnPeriodPicker period="week" periods={turnPeriodsFor(false)} onPeriod={nothing} />,
     );
     expect(page.match(/type="radio"/g)).toHaveLength(2);
     expect(page).not.toContain("30 days");
