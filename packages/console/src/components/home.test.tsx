@@ -204,10 +204,7 @@ describe("projects", () => {
         ],
         total: 5,
       },
-      inReview: {
-        items: [row(idOf("a3"), "Read the copy", "in_review", null)],
-        total: 1,
-      },
+      inReview: { items: [row(idOf("a3"), "Read the copy", "in_review", null)], total: 1 },
       goals: {
         items: [
           {

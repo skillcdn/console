@@ -53,12 +53,7 @@ describe("connecting an agent", () => {
   });
 
   it("says where a request came from and with what command, calm from the same address and cautious from another (ADR-0240)", () => {
-    const from = {
-      address: "203.0.113.7",
-      country: "KR",
-      region: "Seoul",
-      city: "<i>Seoul</i>",
-    };
+    const from = { address: "203.0.113.7", country: "KR", region: "Seoul", city: "<i>Seoul</i>" };
     const told = { ...request, from, command: { version: "0.7.0", platform: "Linux" } };
     const same = drawConnectApproval({ request: { ...told, sameAddress: true } });
     expect(same).toContain(

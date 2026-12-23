@@ -151,12 +151,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       at: WHEN,
       ...over,
     });
-    const SHEET = {
-      id: idOf("f2"),
-      name: "a.csv",
-      size: 3,
-      contentType: "text/csv",
-    };
+    const SHEET = { id: idOf("f2"), name: "a.csv", size: 3, contentType: "text/csv" };
     const record = [
       signal(7, { kind: "interrupt", text: "" }),
       signal(6),

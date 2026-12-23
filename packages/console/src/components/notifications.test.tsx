@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { RestEvent, RestNotification, RestNotificationSettings } from "../api.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
 import { matchRoute, PATHS } from "../router.js";
+import { anEvent } from "../testing/fixtures.js";
 import {
   NotificationSettings,
   NotificationsMenu,
@@ -25,23 +26,17 @@ const alice = {
   avatar: null,
 } as unknown as NonNullable<RestEvent["actor"]>;
 
-const event = (over: Partial<RestEvent>): RestEvent => ({
-  id: 7,
-  kind: "task.commented",
-  actor: alice,
-  agent: null,
-  projectId: "0195c0de-0000-7000-8000-00000000000a",
-  taskId: "0195c0de-0000-7000-8000-00000000000b",
-  decisionId: null,
-  runId: null,
-  documentId: null,
-  via: null,
-  goalId: null,
-  plugin: null,
-  data: { number: 12, title: "Fix the import", excerpt: "Is this still due?" },
-  createdAt: "2026-11-24T02:58:00.000Z",
-  ...over,
-});
+const event = (over: Partial<RestEvent>): RestEvent =>
+  anEvent({
+    id: 7,
+    kind: "task.commented",
+    actor: alice,
+    projectId: "0195c0de-0000-7000-8000-00000000000a",
+    taskId: "0195c0de-0000-7000-8000-00000000000b",
+    data: { number: 12, title: "Fix the import", excerpt: "Is this still due?" },
+    createdAt: "2026-11-24T02:58:00.000Z",
+    ...over,
+  });
 
 const notification = (over: Partial<RestNotification> = {}): RestNotification => ({
   id: "0195c0de-0000-7000-8000-0000000000aa",
@@ -227,13 +222,7 @@ describe("what a member chose to be told of", () => {
       answered: false,
       agent: true,
     };
-    return {
-      kinds: defaults,
-      defaults,
-      projectsOff: [],
-      ownAgents: false,
-      ...over,
-    };
+    return { kinds: defaults, defaults, projectsOff: [], ownAgents: false, ...over };
   };
   const projects = [
     { key: "ops", name: "Operations" },

@@ -2,7 +2,18 @@ import { describe, expect, it } from "vitest";
 import type { RestTask } from "../api.js";
 import { KOREAN } from "../i18n/index.js";
 import { drawer, drawn, drawnIn, nothing, taskHref } from "../testing/drawing.js";
-import { ALICE, aDecision, aTask, BOB, idOf, person } from "../testing/fixtures.js";
+import {
+  ALICE,
+  aDecision,
+  aGoal,
+  anEvent,
+  aTask,
+  BOB,
+  ENGINEERING,
+  idOf,
+  person,
+  TODAY,
+} from "../testing/fixtures.js";
 import { TaskView } from "./task-view.js";
 import { Workers } from "./ui.js";
 import { VerdictForm, verdictToGive } from "./verdict.js";
@@ -20,17 +31,8 @@ const drawTask = drawer(TaskView, {
 
 describe("one task", () => {
   it("shows what it is, who it is on, its decisions and its parts", () => {
-    const parent = aTask({
-      id: idOf(12),
-      number: 1,
-      title: "Launch",
-    });
-    const child = aTask({
-      id: idOf(13),
-      number: 9,
-      title: "Draft it",
-      parentId: parent.id,
-    });
+    const parent = aTask({ id: idOf(12), number: 1, title: "Launch" });
+    const child = aTask({ id: idOf(13), number: 9, title: "Draft it", parentId: parent.id });
     const html = drawTask({
       task: aTask({
         parentId: parent.id,
@@ -40,31 +42,18 @@ describe("one task", () => {
       tasks: [
         parent,
         child,
-        aTask({
-          id: idOf(14),
-          number: 10,
-          title: "A part",
-          parentId: idOf(10),
-        }),
+        aTask({ id: idOf(14), number: 10, title: "A part", parentId: idOf(10) }),
       ],
       decisions: [aDecision()],
       history: [
-        {
+        anEvent({
           id: 3,
           kind: "task.moved",
           actor: BOB,
           agent: "Claude Code",
-          projectId: null,
           taskId: idOf(10),
-          decisionId: null,
-          runId: null,
-          documentId: null,
-          via: null,
-          goalId: null,
-          plugin: null,
           data: { number: 7, title: "Ship", from: "ready", to: "in_progress" },
-          createdAt: "2026-10-09T10:00:00.000Z",
-        },
+        }),
       ],
     });
     expect(html).toContain("Part of");
@@ -114,7 +103,73 @@ describe("one task", () => {
   });
 });
 
-describe("decisions", () => {
+describe("the plan of a task", () => {
+  it("stands on its page where it has one", () => {
+    const view = drawTask({
+      task: aTask({
+        category: ENGINEERING,
+        goalId: aGoal().id,
+        startsOn: "2026-10-20",
+        dueOn: "2026-10-24",
+        startedAt: "2026-10-21T09:00:00.000Z",
+      }),
+      tasks: [aTask()],
+      goals: [aGoal()],
+      goalHref: (id) => `/projects/web/roadmap/${id}`,
+      today: TODAY,
+    });
+    expect(view).toContain("Oct 20 to Oct 24");
+    expect(view).toContain(`href="/projects/web/roadmap/${aGoal().id}"`);
+    expect(view).toContain("Ship v1");
+    expect(view).toContain("Started");
+    expect(view).not.toContain("<dt>Done</dt>");
+    const bare = drawTask({ task: aTask(), tasks: [aTask()] });
+    expect(bare).not.toContain("<dt>Plan</dt>");
+    expect(bare).not.toContain("<dt>Category</dt>");
+  });
+});
+
+describe("the archive of the board (ADR-0029)", () => {
+  it("offers to put a task away and to bring one back, and says on the task that it is put away", () => {
+    const render = (
+      overrides: Partial<RestTask>,
+      handlers: { onArchive?: () => void; onRestore?: () => void } = {},
+    ) =>
+      drawTask({
+        task: aTask(overrides),
+        tasks: [],
+        formHref: (wanted) => `/projects/web/tasks/7?${wanted}`,
+        onCancel: nothing,
+        ...handlers,
+      });
+    const both = { onArchive: nothing, onRestore: nothing };
+    // Any task not put away is put away, open or not (ADR-0030); only one put away is brought back.
+    const open = render({ state: "in_progress" }, both);
+    expect(open).toContain(">Put away</button>");
+    expect(open).not.toContain(">Bring back</button>");
+    const done = render({ state: "done", doneAt: "2026-10-10T10:00:00.000Z" }, both);
+    expect(done).toContain(">Put away</button>");
+    expect(done).not.toContain(">Bring back</button>");
+    expect(done).not.toContain('sc-badge sc-badge-neutral">Put away<');
+    const archived = render({ state: "dropped", archivedAt: "2026-10-12T10:00:00.000Z" }, both);
+    expect(archived).toContain('class="sc-badge sc-badge-neutral">Put away</span>');
+    expect(archived).toContain("<dt>Put away</dt>");
+    expect(archived).toContain(">Bring back</button>");
+    expect(archived).not.toContain(">Put away</button>");
+    const readOnly = render({ state: "done", archivedAt: "2026-10-12T10:00:00.000Z" });
+    expect(readOnly).not.toContain(">Bring back</button>");
+    expect(readOnly).not.toContain(">Put away</button>");
+  });
+});
+
+describe("who a task's page names", () => {
+  it("names the agent it was written through (ADR-0056)", () => {
+    const through = drawTask({ task: aTask({ agent: "Codex on the desk" }) });
+    expect(through).toContain("<dt>Written through</dt>");
+    expect(through).toContain("Codex");
+    expect(drawTask({ task: aTask() })).not.toContain("Written through");
+  });
+
   it("names who judges a task on its page where a reviewer is named, after its owner (ADR-0215)", () => {
     const taskView = (reviewer: typeof BOB | null) =>
       drawTask({ task: aTask({ reviewer }), history: [] });

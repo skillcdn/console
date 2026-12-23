@@ -49,11 +49,7 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: aTask({
-            id: idOf(11),
-            dueOn: "2026-10-14",
-            title: "Soon",
-          }),
+          task: aTask({ id: idOf(11), dueOn: "2026-10-14", title: "Soon" }),
         },
         {
           project: {
@@ -64,11 +60,7 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: aTask({
-            id: idOf(12),
-            dueOn: "2026-11-30",
-            title: "Far",
-          }),
+          task: aTask({ id: idOf(12), dueOn: "2026-11-30", title: "Far" }),
         },
         {
           project: {
@@ -79,11 +71,7 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: aTask({
-            id: idOf(13),
-            dueOn: null,
-            title: "Someday",
-          }),
+          task: aTask({ id: idOf(13), dueOn: null, title: "Someday" }),
         },
         {
           project: {
@@ -94,12 +82,7 @@ describe("a person's work", () => {
             glyph: null,
             icon: null,
           },
-          task: aTask({
-            id: idOf(14),
-            number: 9,
-            dueOn: TODAY,
-            title: "On the day",
-          }),
+          task: aTask({ id: idOf(14), number: 9, dueOn: TODAY, title: "On the day" }),
         },
       ],
       closed: [
@@ -263,11 +246,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     startedAt: at("2026-10-01"),
     doneAt: at("2026-10-02"),
   });
-  const untouched = aTask({
-    id: idOf(54),
-    number: 24,
-    title: "Not begun",
-  });
+  const untouched = aTask({ id: idOf(54), number: 24, title: "Not begun" });
   const all = [taken, waiting, finished, untouched];
 
   it("is on the week of a plate the same way, a person's and an agent account's, and still among what has no day set", () => {
@@ -334,12 +313,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
     const mine = { project: web, task: aTask({ dueOn: TODAY, title: "Mine to do" }) };
     const judged = {
       project: docs,
-      task: aTask({
-        id: idOf(16),
-        number: 12,
-        title: "Check the figures",
-        state: "in_review",
-      }),
+      task: aTask({ id: idOf(16), number: 12, title: "Check the figures", state: "in_review" }),
     };
     const plate = (work: Partial<WorkListProps["work"]>) =>
       drawWorkList({
@@ -372,13 +346,7 @@ describe("who judges a task, and its verdict, on a page (ADR-0215, ADR-0219)", (
 
 describe("who judges a task, on the pages (ADR-0253)", () => {
   const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
-  const named = aTask({
-    id: idOf(42),
-    number: 42,
-    title: "Named",
-    reviewer: rhea,
-    dueOn: TODAY,
-  });
+  const named = aTask({ id: idOf(42), number: 42, title: "Named", reviewer: rhea, dueOn: TODAY });
   const waiting = aTask({
     id: idOf(43),
     number: 43,

@@ -106,11 +106,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         }),
         event(3, { kind: "thinking", text: "Where are they?", data: whose }),
         event(4, { text: "Looking in the **routes**.\n\nThen the tests.", data: whose }),
-        event(5, {
-          kind: "tool_call",
-          text: "ls src",
-          data: { tool: "Bash", id: "s1", ...whose },
-        }),
+        event(5, { kind: "tool_call", text: "ls src", data: { tool: "Bash", id: "s1", ...whose } }),
         event(6, {
           kind: "tool_result",
           text: "rest.ts",
@@ -199,11 +195,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
             text: "{}",
             data: { tool: "Agent", id: "a", starts: "Explore: 경로 찾기" },
           }),
-          event(3, {
-            kind: "tool_call",
-            text: "ls",
-            data: { tool: "Bash", id: "b", parent: "a" },
-          }),
+          event(3, { kind: "tool_call", text: "ls", data: { tool: "Bash", id: "b", parent: "a" } }),
           event(4, { kind: "tool_result", text: "ok", data: { id: "a", error: true } }),
         ],
       },
@@ -612,18 +604,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   });
 
   it("shows a session as a conversation, and nothing an agent's product printed as HTML", () => {
-    const picture = {
-      id: idOf("f1"),
-      name: "screen.png",
-      size: 2048,
-      contentType: "image/png",
-    };
-    const sheet = {
-      id: idOf("f2"),
-      name: "export.csv",
-      size: 55,
-      contentType: "text/csv",
-    };
+    const picture = { id: idOf("f1"), name: "screen.png", size: 2048, contentType: "image/png" };
+    const sheet = { id: idOf("f2"), name: "export.csv", size: 55, contentType: "text/csv" };
     const seen = drawTranscript({
       agent: mira,
       events: [

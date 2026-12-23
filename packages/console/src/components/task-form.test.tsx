@@ -12,11 +12,7 @@ describe("the workers of a task, and what a form finds by searching (ADR-0037)",
   const none = async () => ({ items: [], more: false });
 
   it("offers the workers as chips with a way to add one, and finds the parent and the goal by searching", () => {
-    const parent = aTask({
-      id: idOf(12),
-      number: 1,
-      title: "Launch",
-    });
+    const parent = aTask({ id: idOf(12), number: 1, title: "Launch" });
     const html = drawTaskForm({
       people: [ALICE, BOB, carol],
       task: aTask({ workers: [BOB], parentId: parent.id }),

@@ -53,12 +53,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         state: standing("failed", "crashed"),
       },
       {
-        person: {
-          ...mira,
-          id: idOf("a"),
-          handle: "new",
-          name: "Newcomer",
-        },
+        person: { ...mira, id: idOf("a"), handle: "new", name: "Newcomer" },
         manager: ALICE,
         supervised: true,
         ...UNHEARD,

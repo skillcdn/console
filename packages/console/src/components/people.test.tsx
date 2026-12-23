@@ -255,13 +255,7 @@ describe("people", () => {
       memberIds: [BOB.id],
       createdAt: "2026-11-02T01:00:00.000Z",
     };
-    const design = {
-      ...platform,
-      id: idOf(72),
-      key: "design",
-      name: "Design",
-      memberIds: [],
-    };
+    const design = { ...platform, id: idOf(72), key: "design", name: "Design", memberIds: [] };
     const read = drawn(<TeamList teams={[design, platform]} people={[ALICE, BOB]} />);
     expect(read).toContain('<h2 class="sc-team-name">Design</h2>');
     // Each team says its key (ADR-0074), what a grant, a plugin and the command call it by.
@@ -328,12 +322,7 @@ describe("people", () => {
       status: "deactivated",
       deactivatedAt: "2026-10-12T09:00:00.000Z",
     });
-    const dave: RestPerson = {
-      ...carol,
-      id: idOf(4),
-      login: "dave",
-      source: "organization",
-    };
+    const dave: RestPerson = { ...carol, id: idOf(4), login: "dave", source: "organization" };
     const dana = {
       id: idOf(77),
       host: "gh" as const,
@@ -382,13 +371,7 @@ describe("people", () => {
       people: [
         { ...ALICE, source: "organization" },
         { ...dave, name: "Dave Example" },
-        {
-          ...BOB,
-          id: idOf(5),
-          login: "erin@acme.test",
-          name: "Erin Example",
-          source: "domain",
-        },
+        { ...BOB, id: idOf(5), login: "erin@acme.test", name: "Erin Example", source: "domain" },
       ],
       organization: { host: "gh", name: "acme", syncedAt: null },
     });

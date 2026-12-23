@@ -130,13 +130,7 @@ describe("tokens", () => {
     expect(same).not.toContain("Signed in from");
     const before = drawn(
       <SessionList
-        sessions={[
-          {
-            ...session,
-            device: "desktop" as const,
-            signedInFrom: NOWHERE,
-          },
-        ]}
+        sessions={[{ ...session, device: "desktop" as const, signedInFrom: NOWHERE }]}
       />,
     );
     expect(before).not.toContain("Signed in from");

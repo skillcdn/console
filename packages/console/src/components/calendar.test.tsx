@@ -38,12 +38,7 @@ describe("the calendar", () => {
       dueOn: "2026-10-14",
       state: "done",
     });
-    const elsewhere = aTask({
-      id: idOf(23),
-      number: 7,
-      title: "Elsewhere",
-      dueOn: "2026-10-15",
-    });
+    const elsewhere = aTask({ id: idOf(23), number: 7, title: "Elsewhere", dueOn: "2026-10-15" });
     expect(tasksOn("2026-10-14", [elsewhere, onIt, across]).map((one) => one.number)).toEqual([
       2, 5,
     ]);
@@ -69,13 +64,7 @@ describe("the calendar", () => {
           dueOn: "2026-10-24",
           category: ENGINEERING,
         }),
-        aTask({
-          id: idOf(12),
-          number: 9,
-          title: "Done one",
-          dueOn: "2026-10-05",
-          state: "done",
-        }),
+        aTask({ id: idOf(12), number: 9, title: "Done one", dueOn: "2026-10-05", state: "done" }),
       ],
       monthHref: (month) => `/projects/web/calendar?month=${month}`,
     });
@@ -133,36 +122,11 @@ describe("a task planned across days", () => {
       day: `2026-10-${String(11 + index).padStart(2, "0")}`,
       inMonth: true,
     }));
-    const a = aTask({
-      id: idOf(11),
-      number: 1,
-      startsOn: "2026-10-09",
-      dueOn: "2026-10-13",
-    });
-    const b = aTask({
-      id: idOf(12),
-      number: 2,
-      startsOn: "2026-10-12",
-      dueOn: "2026-10-20",
-    });
-    const c = aTask({
-      id: idOf(13),
-      number: 3,
-      startsOn: "2026-10-15",
-      dueOn: "2026-10-16",
-    });
-    const single = aTask({
-      id: idOf(14),
-      number: 4,
-      startsOn: "2026-10-12",
-      dueOn: "2026-10-12",
-    });
-    const outside = aTask({
-      id: idOf(15),
-      number: 5,
-      startsOn: "2026-10-20",
-      dueOn: "2026-10-22",
-    });
+    const a = aTask({ id: idOf(11), number: 1, startsOn: "2026-10-09", dueOn: "2026-10-13" });
+    const b = aTask({ id: idOf(12), number: 2, startsOn: "2026-10-12", dueOn: "2026-10-20" });
+    const c = aTask({ id: idOf(13), number: 3, startsOn: "2026-10-15", dueOn: "2026-10-16" });
+    const single = aTask({ id: idOf(14), number: 4, startsOn: "2026-10-12", dueOn: "2026-10-12" });
+    const outside = aTask({ id: idOf(15), number: 5, startsOn: "2026-10-20", dueOn: "2026-10-22" });
     const segments = weekSegments(week, [a, b, c, single, outside]);
     expect(
       segments.map((segment) => [
@@ -182,13 +146,7 @@ describe("a task planned across days", () => {
       tasks: [
         b,
         single,
-        aTask({
-          id: idOf(16),
-          number: 6,
-          startsOn: "2026-10-14",
-          dueOn: null,
-          title: "Begins",
-        }),
+        aTask({ id: idOf(16), number: 6, startsOn: "2026-10-14", dueOn: null, title: "Begins" }),
       ],
       categories: [ENGINEERING],
     });
@@ -398,11 +356,7 @@ describe("a task with no day of its plan (ADR-0159)", () => {
     startedAt: at("2026-10-01"),
     doneAt: at("2026-10-02"),
   });
-  const untouched = aTask({
-    id: idOf(54),
-    number: 24,
-    title: "Not begun",
-  });
+  const untouched = aTask({ id: idOf(54), number: 24, title: "Not begun" });
   const all = [taken, waiting, finished, untouched];
 
   it("is on a project's month on the days it was worked: a dot on one day, a bar across several, never late", () => {
@@ -563,19 +517,8 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
   const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
   // Alice owns all three and bob works on each: one names nobody, one names Rhea, and one names
   // nobody and is up for review, which its owner judges.
-  const worked = aTask({
-    id: idOf(41),
-    number: 41,
-    title: "Worked",
-    reviewer: null,
-  });
-  const named = aTask({
-    id: idOf(42),
-    number: 42,
-    title: "Named",
-    reviewer: rhea,
-    dueOn: TODAY,
-  });
+  const worked = aTask({ id: idOf(41), number: 41, title: "Worked", reviewer: null });
+  const named = aTask({ id: idOf(42), number: 42, title: "Named", reviewer: rhea, dueOn: TODAY });
   const waiting = aTask({
     id: idOf(43),
     number: 43,

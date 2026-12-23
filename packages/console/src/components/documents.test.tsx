@@ -19,27 +19,9 @@ describe("documents", () => {
         { path: "guides/setup", title: null },
       ],
       backlinks: [
-        {
-          kind: "document",
-          id: idOf(61),
-          path: "plan",
-          number: null,
-          title: "The plan",
-        },
-        {
-          kind: "task",
-          id: idOf(10),
-          path: null,
-          number: 7,
-          title: "Ship",
-        },
-        {
-          kind: "decision",
-          id: idOf(20),
-          path: null,
-          number: null,
-          title: "Which one?",
-        },
+        { kind: "document", id: idOf(61), path: "plan", number: null, title: "The plan" },
+        { kind: "task", id: idOf(10), path: null, number: 7, title: "Ship" },
+        { kind: "decision", id: idOf(20), path: null, number: null, title: "Which one?" },
       ],
       files: [
         {

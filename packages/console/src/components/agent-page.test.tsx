@@ -465,15 +465,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("says of a session what of it its reader does not read here, in the row and above its events (ADR-0230)", () => {
     const kept = session({ older: { upTo: 9, kept: "administrators" } });
-    const past = session({
-      id: idOf("a2"),
-      older: { upTo: 4, kept: "away" },
-    });
-    const whole = session({
-      id: idOf("a3"),
-      away: true,
-      older: { upTo: 12, kept: "away" },
-    });
+    const past = session({ id: idOf("a2"), older: { upTo: 4, kept: "away" } });
+    const whole = session({ id: idOf("a3"), away: true, older: { upTo: 12, kept: "away" } });
     const listed = drawn(
       <AgentSessionList sessions={[kept, past, whole]} href={(one) => `/s/${one.id}`} />,
     );

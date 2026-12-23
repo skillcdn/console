@@ -34,11 +34,7 @@ describe("the roadmap", () => {
       goal: aGoal({ body: "See [the plan](plan)." }),
       tasks: [
         aTask({ goalId: aGoal().id, state: "done", title: "Defined" }),
-        aTask({
-          id: idOf(11),
-          goalId: aGoal().id,
-          title: "Pending",
-        }),
+        aTask({ id: idOf(11), goalId: aGoal().id, title: "Pending" }),
         aTask({ id: idOf(12), title: "Elsewhere" }),
       ],
       docHref: (path) => `/projects/web/docs/${path}`,
@@ -158,6 +154,15 @@ describe("the roadmap as months (ADR-0026)", () => {
     const bare = drawGoal({ goal: aGoal({ dueOn: null }) });
     expect(bare).toContain("No start day");
     expect(bare).toContain("No category");
+  });
+});
+
+describe("a goal written through an agent", () => {
+  it("names the agent on its page (ADR-0056)", () => {
+    expect(drawGoal({ goal: aGoal({ agent: "Claude Code on the laptop" }) })).toContain(
+      "through Claude Code",
+    );
+    expect(drawGoal({ goal: aGoal() })).not.toContain("through");
   });
 });
 

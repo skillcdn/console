@@ -153,6 +153,28 @@ export const aDecision = (over: Partial<RestDecision> = {}): RestDecision => ({
   ...over,
 });
 
+/** What Bob chose of a decision, himself and without a word. */
+export const anAnswer = (
+  over: Partial<NonNullable<RestDecision["answer"]>> = {},
+): NonNullable<RestDecision["answer"]> => ({
+  option: "1",
+  note: null,
+  by: BOB,
+  at: "2026-10-09T12:00:00.000Z",
+  agent: null,
+  ...over,
+});
+
+/** A file put on a decision or in a comment, under the id with that end. */
+export const aFile = (
+  end: number,
+  name: string,
+  contentType = "image/png",
+): RestDecision["files"][number] => ({
+  id: idOf(end),
+  file: { name, size: 12, contentType, sha256: "ab".repeat(32) },
+});
+
 /** A run of Alice's agent on that task, at work. */
 export const aRun = (over: Partial<RestRun> = {}): RestRun => ({
   id: idOf(40),

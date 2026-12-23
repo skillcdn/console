@@ -517,12 +517,7 @@ describe("a plugin's settings page", () => {
       });
     const html = keyed([
       { key: "T0001", setAt: "2026-11-15T01:00:00.000Z", expiresAt: null, source: "slack.com" },
-      {
-        key: "T0002",
-        setAt: "2026-11-15T02:00:00.000Z",
-        expiresAt: null,
-        source: "administrator",
-      },
+      { key: "T0002", setAt: "2026-11-15T02:00:00.000Z", expiresAt: null, source: "administrator" },
     ]);
     expect(html).toContain("키 50개 중 2개에 값이 있습니다.");
     expect(html).toContain('<code class="sc-project-key">T0001</code>');

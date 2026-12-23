@@ -1,23 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { RestTask } from "../api.js";
-import { count, drawer, drawn, nothing, taskHref } from "../testing/drawing.js";
-import { ALICE, aGoal, aTask, BOB, ENGINEERING, idOf, person, TODAY } from "../testing/fixtures.js";
+import { count, drawn, nothing, taskHref } from "../testing/drawing.js";
+import { aTask, ENGINEERING, idOf, person, TODAY } from "../testing/fixtures.js";
 import { TaskCard } from "./board.js";
 import { TaskList } from "./task-list.js";
-import { TaskView } from "./task-view.js";
-
-const drawTask = drawer(TaskView, {
-  people: [ALICE, BOB],
-  decisions: [],
-  taskHref,
-  onChange: nothing,
-  onMove: nothing,
-  onRaiseDecision: nothing,
-  onAnswer: nothing,
-});
 
 describe("the schedule on the board", () => {
-  it("lists tasks as rows with the project named when asked, and says the plan on a task's page", () => {
+  it("lists tasks as rows with the project named when asked, a page at a time", () => {
     const rows = drawn(
       <TaskList
         tasks={[aTask({ category: ENGINEERING, dueOn: "2026-10-09", openRuns: 1 })]}
@@ -33,81 +22,12 @@ describe("the schedule on the board", () => {
     expect(rows).not.toContain("agent at work");
     // A long list shows a page at a time, and says how many more there are.
     const many = Array.from({ length: 60 }, (_, index) =>
-      aTask({
-        id: `0199c4d8-0000-7000-8000-0000000001${String(index).padStart(2, "0")}`,
-        number: index + 100,
-      }),
+      aTask({ id: idOf(100 + index), number: index + 100 }),
     );
     const paged = drawn(<TaskList tasks={many} taskHref={taskHref} />);
     expect(paged).toContain("#149");
     expect(paged).not.toContain("#150");
     expect(paged).toContain("Show 10 more of 10");
-    const view = drawTask({
-      task: aTask({
-        category: ENGINEERING,
-        goalId: aGoal().id,
-        startsOn: "2026-10-20",
-        dueOn: "2026-10-24",
-        startedAt: "2026-10-21T09:00:00.000Z",
-        doneAt: null,
-        plugin: null,
-        agent: null,
-        reviewer: null,
-        lastRunEndedAt: null,
-        archivedAt: null,
-      }),
-      tasks: [aTask()],
-      goals: [aGoal()],
-      goalHref: (id) => `/projects/web/roadmap/${id}`,
-      today: TODAY,
-    });
-    expect(view).toContain("Oct 20 to Oct 24");
-    expect(view).toContain(`href="/projects/web/roadmap/${aGoal().id}"`);
-    expect(view).toContain("Ship v1");
-    expect(view).toContain("Started");
-    expect(view).not.toContain("<dt>Done</dt>");
-    const bare = drawTask({ task: aTask(), tasks: [aTask()] });
-    expect(bare).not.toContain("<dt>Plan</dt>");
-    expect(bare).not.toContain("<dt>Category</dt>");
-  });
-});
-
-describe("the archive of the board (ADR-0029)", () => {
-  it("offers to put a task away and to bring one back, and says on the task that it is put away", () => {
-    const render = (
-      overrides: Partial<RestTask>,
-      handlers: { onArchive?: () => void; onRestore?: () => void } = {},
-    ) =>
-      drawTask({
-        task: aTask(overrides),
-        tasks: [],
-        formHref: (wanted) => `/projects/web/tasks/7?${wanted}`,
-        onCancel: nothing,
-        ...handlers,
-      });
-    const both = { onArchive: nothing, onRestore: nothing };
-    // Any task not put away is put away, open or not (ADR-0030); only one put away is brought back.
-    const open = render({ state: "in_progress" }, both);
-    expect(open).toContain(">Put away</button>");
-    expect(open).not.toContain(">Bring back</button>");
-    const done = render({ state: "done", doneAt: "2026-10-10T10:00:00.000Z" }, both);
-    expect(done).toContain(">Put away</button>");
-    expect(done).not.toContain(">Bring back</button>");
-    expect(done).not.toContain('sc-badge sc-badge-neutral">Put away<');
-    const archived = render(
-      {
-        state: "dropped",
-        archivedAt: "2026-10-12T10:00:00.000Z",
-      },
-      both,
-    );
-    expect(archived).toContain('class="sc-badge sc-badge-neutral">Put away</span>');
-    expect(archived).toContain("<dt>Put away</dt>");
-    expect(archived).toContain(">Bring back</button>");
-    expect(archived).not.toContain(">Put away</button>");
-    const readOnly = render({ state: "done", archivedAt: "2026-10-12T10:00:00.000Z" });
-    expect(readOnly).not.toContain(">Bring back</button>");
-    expect(readOnly).not.toContain(">Put away</button>");
   });
 });
 
@@ -115,19 +35,8 @@ describe("who judges a task, on the pages (ADR-0253)", () => {
   const rhea = person({ id: idOf(3), login: "rhea", name: "Rhea" });
   // Alice owns all three and bob works on each: one names nobody, one names Rhea, and one names
   // nobody and is up for review, which its owner judges.
-  const worked = aTask({
-    id: idOf(41),
-    number: 41,
-    title: "Worked",
-    reviewer: null,
-  });
-  const named = aTask({
-    id: idOf(42),
-    number: 42,
-    title: "Named",
-    reviewer: rhea,
-    dueOn: TODAY,
-  });
+  const worked = aTask({ id: idOf(41), number: 41, title: "Worked", reviewer: null });
+  const named = aTask({ id: idOf(42), number: 42, title: "Named", reviewer: rhea, dueOn: TODAY });
   const waiting = aTask({
     id: idOf(43),
     number: 43,

@@ -26,13 +26,7 @@ describe("tokens", () => {
             lastUsedAt: "2026-10-09T12:00:00.000Z",
             client: "0.1.18",
           },
-          {
-            ...token,
-            id: idOf(32),
-            name: "forever",
-            expiresAt: null,
-            client: "0.0.9",
-          },
+          { ...token, id: idOf(32), name: "forever", expiresAt: null, client: "0.0.9" },
         ]}
         consoleVersion="0.1.18"
         onRevoke={nothing}

@@ -207,11 +207,7 @@ describe("the agent accounts (ADR-0084)", () => {
   });
 
   it("groups the accounts as the agents' page lists them: the ones managed, and the others for an administrator", () => {
-    const ines: RestPerson = {
-      ...mira,
-      id: idOf("a"),
-      handle: "ines",
-    };
+    const ines: RestPerson = { ...mira, id: idOf("a"), handle: "ines" };
     const people = [ALICE, BOB, mira, { ...ines, managerId: BOB.id }];
     const accounts = [
       { person: mira, manager: ALICE, supervised: true, ...UNHEARD },

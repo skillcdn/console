@@ -106,13 +106,7 @@ describe("an account's turns on its page", () => {
     // A stretch a runner was updated in: two turns that say what was read alone, then one
     // that says all four counts.
     const mixed = [
-      turn({
-        begun: at(7, 16),
-        read: 500_000,
-        cached: 450_000,
-        written: 1_200,
-        context: 90_000,
-      }),
+      turn({ begun: at(7, 16), read: 500_000, cached: 450_000, written: 1_200, context: 90_000 }),
       turn({ begun: at(7, 9), read: 600_000 }),
       turn({ begun: at(6, 9), read: 400_000 }),
     ];
