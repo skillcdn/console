@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { setTimeout as wait } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { catalogStateOf, kindsOf, renderKinds, restMountSchema } from "@skillcdn/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   MAX_AGENT_LENGTH,
   MAX_BODY_LENGTH,
@@ -357,11 +357,25 @@ interface Answer {
 interface Says {
   readonly version?: string;
   readonly clientRange?: string;
+  /** The test means the command to ask for what the table does not list, which is answered 404. */
+  readonly unlisted?: boolean;
 }
 
-/** A console that answers from a table: one answer per route, or several in turn. */
+/**
+ * A console that answers from a table: one answer per route, or several in turn. A route the
+ * table does not list is answered 404 and fails the test once it is over: a command that asked
+ * for the wrong thing would otherwise read as one the console refused.
+ */
 function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says = {}) {
   const calls: { key: string; init: RequestInit | undefined; body: unknown }[] = [];
+  const unlisted = new Set<string>();
+  if (says.unlisted !== true) {
+    onTestFinished(() => {
+      if (unlisted.size > 0) {
+        throw new Error(`asked of the console and not in its table: ${[...unlisted].join(", ")}`);
+      }
+    });
+  }
   const headers = {
     "content-type": "application/json",
     ...(says.version === undefined ? {} : { "console-version": says.version }),
@@ -374,6 +388,7 @@ function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says = {}) 
     const entry = table[key];
     const answer = Array.isArray(entry) ? (entry.length > 1 ? entry.shift() : entry[0]) : entry;
     if (answer === undefined) {
+      unlisted.add(key);
       return new Response(
         JSON.stringify({ error: { code: "not_found", message: "Nothing here." } }),
         { status: 404, headers },
@@ -386,6 +401,17 @@ function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says = {}) 
   };
   return { fetch, calls };
 }
+
+/** What the console answers of what it does not have: for what a test asks for in vain. */
+const MISSING: Answer = {
+  status: 404,
+  body: { error: { code: "not_found", message: "Nothing here." } },
+};
+
+/** What an account that listens nowhere, that took no turn, and whose plate is empty is answered. */
+const NO_LISTENS: Answer = { body: { items: [], revision: 0 } };
+const NO_TURNS: Answer = { body: { items: [], more: false, since: WHEN, conversation: null } };
+const NO_WORK: Answer = { body: { tasks: [], closed: [], reviews: [], decisions: [] } };
 
 /**
  * A page of a list as the console answers one: with how many the listing holds, and of a run how
@@ -938,6 +964,8 @@ describe("the console command", () => {
           body: { status: "connected", token: TOKEN, secret: "cns_t_handed" },
         },
         "GET /api/v1/me": { body: ME },
+        // The token of the login before is given back.
+        "DELETE /api/v1/me/token": { status: 204 },
       }).fetch,
       store: zoned.store,
       hostname: "laptop",
@@ -1229,7 +1257,7 @@ describe("the console command", () => {
     });
 
     it("logins says a connection that waits by its code, never its secret, and logout forgets it", async () => {
-      const { fetch } = fakeConsole({});
+      const { fetch } = fakeConsole({ "DELETE /api/v1/me/token": { status: 204 } });
       const time = clock();
       const memory = memoryStore({
         ...one(ORIGIN, "cns_t_secret"),
@@ -1602,6 +1630,7 @@ describe("the console command", () => {
         },
       },
       [`GET ${IN}`]: { body: PROJECT },
+      "GET /api/v1/projects/nothing": MISSING,
     });
     const listed = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["projects"], listed.io)).toBe(EXIT.ok);
@@ -2678,7 +2707,13 @@ describe("the console command", () => {
     const s = harness({ fetch: several.fetch, env: SIGNED_IN });
     expect(await runCli(["report", "which?"], s.io)).toBe(EXIT.failed);
     expect(s.err()).toContain("--run <id>");
-    const none = fakeConsole({ [OPEN_RUNS]: { body: { more: false, items: [] } } });
+    const none = fakeConsole({
+      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      "GET /api/v1/me": { body: ME },
+      [`GET ${IN}/runs?open=true&person=${PERSON.id}&brief=true`]: {
+        body: { more: false, items: [] },
+      },
+    });
     const n = harness({ fetch: none.fetch, env: SIGNED_IN });
     expect(await runCli(["report", "to nobody"], n.io)).toBe(EXIT.failed);
     expect(n.err()).toContain("console take <number>");
@@ -2761,7 +2796,10 @@ describe("the console command", () => {
       "run.none: no run of yours is open in this project. Take a task first: console take <number>; or name a run: --run <id>\n",
     );
     // A console that does not answer the looking is no other refusal: the words of before.
-    const mute = fakeConsole({ [OPEN_RUNS]: { body: { more: false, items: [] } } });
+    const mute = fakeConsole({
+      [OPEN_RUNS]: { body: { more: false, items: [] } },
+      "GET /api/v1/me": MISSING,
+    });
     const m = harness({ fetch: mute.fetch, env: SIGNED_IN });
     expect(await runCli(["report", "x"], m.io)).toBe(EXIT.failed);
     expect(m.err()).toContain("run.none: no run of yours is open in this project.");
@@ -3751,6 +3789,7 @@ describe("the console command", () => {
         status: 404,
         body: { error: { code: "decision.not_found", message: "The decision was not found." } },
       },
+      [`GET /api/v1/decisions/${DECISION.id}`]: MISSING,
     });
     const gone = harness({ fetch: none.fetch, env: SIGNED_IN });
     expect(await runCli(["decision", DECISION.id], gone.io)).toBe(EXIT.failed);
@@ -4002,6 +4041,8 @@ describe("the console command", () => {
       },
       [`PUT ${IN}/docs/guides%2Fonboarding`]: { status: 201, body: page },
       [`GET ${IN}/docs?q=guides+card`]: { body: { folder: "", folders: [], items: [] } },
+      [`GET ${IN}/docs?q=welcome+guide`]: { body: { folder: "", folders: [], items: [page] } },
+      [`GET ${IN}/docs?q=guide+welcome`]: { body: { folder: "", folders: [], items: [page] } },
       [`GET ${IN}/docs?q=card`]: { body: { folder: "", folders: [], items: [] } },
       [`POST ${IN}/docs/guides%2Fonboarding/files`]: { status: 201, body: attached },
       [`POST ${IN}/docs/guides%2Fonboarding/archive`]: { body: { ...page, archivedAt: WHEN } },
@@ -4023,9 +4064,9 @@ describe("the console command", () => {
     // A search is of every page, and every bare word is of it (ADR-0179): a second word typed
     // without quotes was read as a folder, which a search does not look at, and was dropped.
     const searching = harness({ fetch, env: SIGNED_IN });
-    await runCli(["docs", "--search", "welcome", "guide"], searching.io);
+    expect(await runCli(["docs", "--search", "welcome", "guide"], searching.io)).toBe(EXIT.ok);
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=welcome+guide`);
-    await runCli(["docs", "guide", "--search", "welcome"], searching.io);
+    expect(await runCli(["docs", "guide", "--search", "welcome"], searching.io)).toBe(EXIT.ok);
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/docs?q=guide+welcome`);
     // A search that finds nothing says what it looked for: a folder typed before the words is
     // a word of them, and the answer shows it.
@@ -4291,7 +4332,10 @@ describe("the console command", () => {
       `PATCH ${IN}/decisions/${DECISION.id}`,
     ]);
     // A decision out of reach is said as that, never as a project to name.
-    const nowhere = harness({ fetch: fakeConsole({}).fetch, env: pair });
+    const nowhere = harness({
+      fetch: fakeConsole({ [`GET /api/v1/decisions/${DECISION.id}`]: MISSING }).fetch,
+      env: pair,
+    });
     expect(await runCli(["decision", DECISION.id, "--outcome", "Done."], nowhere.io)).toBe(
       EXIT.failed,
     );
@@ -4372,6 +4416,9 @@ describe("the plan on the command line", () => {
       [`GET ${IN}/tasks?q=fix+parser&limit=50&offset=0&brief=true`]: {
         body: { more: false, items: [TASK] },
       },
+      [`GET ${IN}/tasks?open=true&q=fix+parser&limit=50&offset=0&brief=true`]: {
+        body: { more: false, items: [TASK] },
+      },
       [`GET ${IN}/tasks?q=docs+README+typo&limit=50&offset=0&brief=true`]: {
         body: { more: false, items: [] },
       },
@@ -4428,7 +4475,7 @@ describe("the plan on the command line", () => {
       ["tasks", "fix", "--search", "parser"],
     ]) {
       const bare = harness({ fetch, env: SIGNED_IN, now: () => NOON });
-      await runCli(typed, bare.io);
+      expect(await runCli(typed, bare.io), typed.join(" ")).toBe(EXIT.ok);
       expect(calls.at(-1)?.key, typed.join(" ")).toContain("q=fix+parser&");
     }
     // Without --search a bare word is not understood, and the answer says where it goes.
@@ -4614,6 +4661,7 @@ describe("the plan on the command line", () => {
     const { fetch, calls } = fakeConsole({
       [`GET ${IN}/goals?limit=50&offset=0`]: { body: { more: false, items: [GOAL] } },
       [`GET ${IN}/goals?q=ship&limit=1&offset=0`]: { body: { more: true, items: [GOAL] } },
+      [`GET ${IN}/goals?q=ship+first&limit=50&offset=0`]: { body: { more: false, items: [] } },
       [`GET ${IN}/goals/${GOAL.id}`]: { body: GOAL },
       [`GET ${IN}/tasks?goal=${GOAL.id}&brief=true`]: { body: { more: false, items: [TASK] } },
       [`POST ${IN}/goals`]: { status: 201, body: GOAL },
@@ -4631,7 +4679,7 @@ describe("the plan on the command line", () => {
     expect(found.out()).toContain("... more: --offset 1");
     // Every bare word is of the search (ADR-0179), and without --search none is understood.
     const bare = harness({ fetch, env: SIGNED_IN });
-    await runCli(["goals", "--search", "ship", "first"], bare.io);
+    expect(await runCli(["goals", "--search", "ship", "first"], bare.io)).toBe(EXIT.ok);
     expect(calls.at(-1)?.key).toBe(`GET ${IN}/goals?q=ship+first&limit=50&offset=0`);
     const stray = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["goals", "ship"], stray.io)).toBe(EXIT.usage);
@@ -4933,6 +4981,8 @@ describe("configuring, as the person", () => {
         { body: { items: [mira] } },
       ],
       "GET /api/v1/agents/mira": { body: mira },
+      "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
     });
     const listed = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agents"], listed.io)).toBe(EXIT.ok);
@@ -4962,6 +5012,7 @@ describe("configuring, as the person", () => {
           revision: 2,
         },
       },
+      "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
     });
     const heard = harness({ fetch: listening.fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "mira"], heard.io)).toBe(EXIT.ok);
@@ -5020,6 +5071,7 @@ describe("configuring, as the person", () => {
       firstSignIn: "login",
     };
     const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": { body: ME },
       "GET /api/v1/people?login=bob": { body: { items: [BOB], listed: [], organization: null } },
       "POST /api/v1/agents": [
         { status: 201, body: made },
@@ -5127,6 +5179,8 @@ describe("configuring, as the person", () => {
         { status: 201, body: waiting("login") },
       ],
       "GET /api/v1/agents/mira": { body: waiting("member") },
+      "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
     });
     const said = async () => {
       const run = harness({ fetch, env: SIGNED_IN });
@@ -5213,6 +5267,7 @@ describe("configuring, as the person", () => {
       host: null,
     };
     const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": { body: ME },
       "GET /api/v1/agents/me/secrets": [{ body: { items: [kept] } }, { body: { items: [] } }],
       "GET /api/v1/agents/me/secrets/git.token": { body: { ...kept, value: "the-value" } },
       "PUT /api/v1/agents/me/secrets/git.token": { body: kept },
@@ -5388,7 +5443,7 @@ describe("configuring, as the person", () => {
     expect(refused.err()).toContain("The clipboard could not be emptied");
     const emptied = board(value);
     const refusedAgain = harness({
-      fetch: fakeConsole({}).fetch,
+      fetch: fakeConsole({ "PUT /api/v1/agents/me/secrets/site.token": MISSING }).fetch,
       env: SIGNED_IN,
       clipboard: emptied.clipboard,
     });
@@ -5844,6 +5899,7 @@ describe("configuring, as the person", () => {
 
   it("lists what an agent account was offered, and takes an offer or leaves it (ADR-0169)", async () => {
     const id = randomUUID();
+    const other = randomUUID();
     const offered = {
       id,
       name: "git.token",
@@ -5875,6 +5931,7 @@ describe("configuring, as the person", () => {
         { body: kept },
       ],
       [`DELETE /api/v1/agents/me/secret-offers/${id}`]: { status: 204 },
+      [`DELETE /api/v1/agents/me/secret-offers/${other}`]: MISSING,
     });
     const waits = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["secrets", "--offered"], waits.io)).toBe(EXIT.ok);
@@ -5910,7 +5967,8 @@ describe("configuring, as the person", () => {
 
     // What the console refuses is said as it says it.
     const gone = harness({ fetch, env: SIGNED_IN });
-    expect(await runCli(["secret", "--decline", randomUUID()], gone.io)).toBe(EXIT.failed);
+    expect(await runCli(["secret", "--decline", other], gone.io)).toBe(EXIT.failed);
+    expect(gone.err()).toBe("not_found: Nothing here.\n");
 
     // A mistake is answered with a sentence, and nothing is asked of the console.
     const asked = calls.length;
@@ -5987,6 +6045,7 @@ describe("configuring, as the person", () => {
         },
       },
       "GET /api/v1/agents/me/signals": { body: { items: [], more: false, delivered: 0 } },
+      "GET /api/v1/agents/me/wakes": { body: { items: [] } },
     });
     const told = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["agent", "tell", "@mira", "Hold the release."], told.io)).toBe(EXIT.ok);
@@ -6080,6 +6139,7 @@ describe("configuring, as the person", () => {
     const { fetch, calls } = fakeConsole({
       ...accounts("mira"),
       "POST /api/v1/agents/mira/signals": { status: 201, body: signal({ waits: true }) },
+      "GET /api/v1/agents/mira/wakes": { body: { items: [] } },
       "GET /api/v1/agents/mira/signals": {
         body: {
           items: [
@@ -6201,6 +6261,8 @@ describe("configuring, as the person", () => {
       "GET /api/v1/agents/mira/turns?since=2031-03-03T01%3A00%3A00.000Z&limit=1": {
         body: { items: [], more: false, since: "2031-03-03T01:00:00.000Z", conversation },
       },
+      "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z": NO_TURNS,
+      "GET /api/v1/agents/mira/listens": NO_LISTENS,
       "GET /api/v1/agents/mira": {
         body: {
           ...accounts("mira")["GET /api/v1/agents"].body.items[0],
@@ -6251,7 +6313,7 @@ describe("configuring, as the person", () => {
       ["agent", "turns", "mira", "--since=-7"],
     ]) {
       const back = harness({ fetch, env: SIGNED_IN, now: () => NOW });
-      await runCli(args, back.io);
+      expect(await runCli(args, back.io), args.join(" ")).toBe(EXIT.ok);
       expect(calls.at(-1)?.key, args.join(" ")).toBe(
         "GET /api/v1/agents/mira/turns?since=2031-02-24T00%3A00%3A00.000Z",
       );
@@ -7360,6 +7422,9 @@ describe("configuring, as the person", () => {
     };
     const { fetch } = fakeConsole({
       ...accounts("mira"),
+      "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
+      "GET /api/v1/agents/mira/turns?since=2026-10-09T10%3A00%3A00.000Z&limit=1": NO_TURNS,
       "GET /api/v1/agents/mira": [
         // A console that answers neither: an older one, or an account no runner said anything of.
         { body: mira },
@@ -7455,6 +7520,8 @@ describe("configuring, as the person", () => {
     };
     const { fetch } = fakeConsole({
       ...accounts("mira"),
+      "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/turns?since=2026-10-09T10%3A00%3A00.000Z&limit=1": NO_TURNS,
       "GET /api/v1/agents/mira": [
         {
           body: {
@@ -7516,6 +7583,7 @@ describe("configuring, as the person", () => {
     };
     const { fetch, calls } = fakeConsole({
       ...accounts("mira"),
+      "GET /api/v1/agents/mira/listens": NO_LISTENS,
       "PATCH /api/v1/agents/mira": {
         body: { ...mira, accounts: { github: "acme-mira", slack: "U0123 (mira)" } },
       },
@@ -8460,6 +8528,7 @@ describe("configuring, as the person", () => {
     // A login nobody of the workspace has, or one not the person's to see, is said so.
     const nobody = harness({
       fetch: fakeConsole({
+        "GET /api/v1/people": { body: { items: [PERSON, BOB], listed: [], organization: null } },
         "GET /api/v1/people?login=zed": { body: { items: [], listed: [], organization: null } },
         "GET /api/v1/people?login=%40zed": { body: { items: [], listed: [], organization: null } },
       }).fetch,
@@ -8666,7 +8735,7 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     ];
     for (const [place, args] of places) {
       for (const who of ["acme-mira", "@mira", "mira"]) {
-        const { fetch, calls } = fakeConsole(table);
+        const { fetch, calls } = fakeConsole(table, { unlisted: true });
         const run = harness({ fetch, env: SIGNED_IN });
         await runCli(args(who), run.io);
         const sent = calls.filter((call) => !lookedUp(call));
@@ -8693,23 +8762,27 @@ describe("a member named by login, by @handle or by a handle alone", () => {
   it("reads a bare word as a login first, so that the @ alone names the account where a login is spelled as its handle", async () => {
     // A person who signs in as mira, and the agent account @mira: two members, one word.
     const person = { ...BOB, id: "0199c4d8-0000-7000-8000-00000000000b", login: "mira" };
+    const work = { body: { person, tasks: [], closed: [], reviews: [] } };
     const { fetch, calls } = fakeConsole({
+      ...Object.fromEntries(
+        [person, MIRA, JUNO].map((one) => [`GET /api/v1/people/${one.id}/work`, work]),
+      ),
       "GET /api/v1/people?login=mira": people(person),
       "GET /api/v1/people?login=%40mira": people(MIRA),
       "GET /api/v1/people?login=Mira%40Acme.Example": people(JUNO),
     });
     const bare = harness({ fetch, env: SIGNED_IN });
-    await runCli(["work", "--person", "mira"], bare.io);
+    expect(await runCli(["work", "--person", "mira"], bare.io)).toBe(EXIT.ok);
     expect(calls.at(-1)?.key).toBe(`GET /api/v1/people/${person.id}/work`);
     // The handle was not asked for: the login named someone.
     expect(calls.map((call) => call.key)).not.toContain("GET /api/v1/people?login=%40mira");
     const at = harness({ fetch, env: SIGNED_IN });
-    await runCli(["work", "--person", "@mira"], at.io);
+    expect(await runCli(["work", "--person", "@mira"], at.io)).toBe(EXIT.ok);
     expect(calls.at(-1)?.key).toBe(`GET /api/v1/people/${MIRA.id}/work`);
     // A word that is spelled as no handle is asked as a login alone: an address, say.
     const before = calls.length;
     const address = harness({ fetch, env: SIGNED_IN });
-    await runCli(["work", "--person", "Mira@Acme.Example"], address.io);
+    expect(await runCli(["work", "--person", "Mira@Acme.Example"], address.io)).toBe(EXIT.ok);
     expect(calls.slice(before).map((call) => call.key)).toEqual([
       "GET /api/v1/people?login=Mira%40Acme.Example",
       `GET /api/v1/people/${JUNO.id}/work`,
@@ -8761,6 +8834,7 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     ]);
     // A console whose listing cannot be read still says who was not found.
     const unlisted = fakeConsole({
+      "GET /api/v1/people": MISSING,
       "GET /api/v1/people?login=carl": people(),
       "GET /api/v1/people?login=%40carl": people(),
     });
@@ -8788,9 +8862,11 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     ];
     for (const [args, asked] of forms) {
       for (const who of ["mira", "@mira", "@Mira", "acme-mira", "Acme-Mira"]) {
-        const { fetch, calls } = fakeConsole({
-          "GET /api/v1/agents": { body: { items: [account(JUNO), account(MIRA)] } },
-        });
+        // What the account's own address is asked says enough of whom the word named.
+        const { fetch, calls } = fakeConsole(
+          { "GET /api/v1/agents": { body: { items: [account(JUNO), account(MIRA)] } } },
+          { unlisted: true },
+        );
         const run = harness({ fetch, env: SIGNED_IN });
         await runCli(args(who), run.io);
         // The listing, then the account by its handle, whatever it was named by.
@@ -8803,6 +8879,8 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     // An address is a login, and the account's own word asks the listing nothing.
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents": { body: { items: [account(JUNO), account(MIRA)] } },
+      "GET /api/v1/agents/juno": MISSING,
+      "GET /api/v1/agents/me/signals": MISSING,
     });
     await runCli(["agent", "juno@acme.example"], harness({ fetch, env: SIGNED_IN }).io);
     expect(calls.at(-1)?.key).toBe("GET /api/v1/agents/juno");
@@ -8819,6 +8897,7 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     const asked = (who: string) =>
       fakeConsole({
         "GET /api/v1/me": { body: { ...ME, person: MIRA } },
+        "GET /api/v1/agents/mira/listens": NO_LISTENS,
         "GET /api/v1/agents/mira": { body: { ...account(MIRA), supervised: false } },
         "PATCH /api/v1/agents/mira": { body: { ...account(MIRA), supervised: false } },
         [`GET /api/v1/agents/${who}`]: {
@@ -8868,6 +8947,7 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     const signsInAsJuno = { ...MIRA, login: "juno" };
     const listed = fakeConsole({
       "GET /api/v1/agents": { body: { items: [account(JUNO), account(signsInAsJuno)] } },
+      "GET /api/v1/agents/juno": MISSING,
     });
     const first = harness({ fetch: listed.fetch, env: SIGNED_IN });
     await runCli(["agent", "juno"], first.io);
@@ -8882,12 +8962,13 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     expect(listed.calls.slice(before).map((call) => call.key)).toEqual(["GET /api/v1/agents"]);
     // A login is no handle: under the @ it names nobody.
     const at = harness({ fetch: listed.fetch, env: SIGNED_IN });
-    const { fetch } = fakeConsole({
+    const { fetch, calls } = fakeConsole({
       "GET /api/v1/agents": { body: { items: [account(MIRA)] } },
     });
-    expect(await runCli(["agent", "@acme-mira"], harness({ fetch, env: SIGNED_IN }).io)).toBe(
-      EXIT.failed,
-    );
+    const login = harness({ fetch, env: SIGNED_IN });
+    expect(await runCli(["agent", "@acme-mira"], login.io)).toBe(EXIT.failed);
+    expect(login.err()).toContain("agent.not_found: no agent account is called @acme-mira");
+    expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/agents"]);
     expect(await runCli(["agent", "zed"], at.io)).toBe(EXIT.failed);
     expect(at.err()).toContain("agent.not_found: no agent account is called zed");
     expect(at.err()).not.toContain("Near it");
@@ -9735,6 +9816,8 @@ describe("the runner on the command line (ADR-0085)", () => {
         body: { ...MIRA, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } },
       },
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/agents/me/listens": NO_LISTENS,
+      "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
       "PUT /api/v1/agents/me/runner": {
         body: {
           latest: 4,
@@ -9794,6 +9877,8 @@ describe("the runner on the command line (ADR-0085)", () => {
     const { fetch } = fakeConsole({
       "GET /api/v1/me": { body: MIRA },
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/agents/me/listens": NO_LISTENS,
+      "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
       "PUT /api/v1/agents/me/runner": {
         body: {
           latest: 4,
@@ -9867,6 +9952,8 @@ describe("the runner on the command line (ADR-0085)", () => {
     const { fetch, calls } = fakeConsole({
       "GET /api/v1/me": { body: MIRA },
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/agents/me/listens": NO_LISTENS,
+      "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
       "PUT /api/v1/agents/me/runner": {
         body: {
           latest: 4,
@@ -10060,6 +10147,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       "DELETE /api/v1/me/token": { status: 204 },
       "GET /api/v1/agents/mira": [{ body: AGENT }, { body: HEARD }],
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/work": NO_WORK,
       ...over,
     });
 
@@ -12869,11 +12957,11 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
     );
     expect(clear.err()).toContain("Not a safe origin");
     const local = harness({
-      fetch: fakeConsole({}).fetch,
+      fetch: fakeConsole({ "GET http://localhost:3000/api/v1/me": { body: ME } }).fetch,
       store: memoryStore(one("http://localhost:3000", "cns_t_local")).store,
     });
-    expect(await runCli(["whoami"], local.io)).toBe(EXIT.failed);
-    expect(local.err()).not.toContain("Not a safe origin");
+    expect(await runCli(["whoami"], local.io)).toBe(EXIT.ok);
+    expect(local.out()).toContain("alice (member) at Acme, http://localhost:3000");
   });
 
   it("refuses to write over a credentials file it cannot read", async () => {
@@ -15412,6 +15500,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       [`GET ${IN}/runs/${RUN.id}`]: { body: LATEST },
       [`GET ${IN}/tasks/8`]: { body: { ...TASK, id: GOAL.id, number: 8, title: "Untouched" } },
       [`GET ${IN}/runs?task=${GOAL.id}&limit=1`]: { body: { more: false, items: [] } },
+      [`GET ${IN}/tasks/99`]: MISSING,
     });
     const byTask = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["run", "--task", "7"], byTask.io)).toBe(EXIT.ok);
@@ -15443,7 +15532,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     }
     const missing = harness({ fetch, env: SIGNED_IN });
     expect(await runCli(["run", "--task", "99"], missing.io)).toBe(EXIT.failed);
-    expect(missing.err()).toContain("not_found");
+    expect(missing.err()).toBe("not_found: Nothing here.\n");
   });
 
   it("answers a form typed after the task with the line to type (ADR-0218)", async () => {
@@ -15913,6 +16002,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       [`GET ${AT}/events?limit=1&offset=2&kind=plugin.failed`]: {
         body: { items: [FAILED], more: true },
       },
+      "GET /api/v1/plugins/nothing/events?limit=50&offset=0": MISSING,
       [`GET ${AT}/events?limit=50&offset=0&kind=plugin.upgraded`]: {
         body: { items: [], more: false },
       },
