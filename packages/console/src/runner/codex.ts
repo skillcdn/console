@@ -8,6 +8,7 @@ import {
   RELAY_SIGN_IN_VARIABLES,
   startsBrowser,
 } from "./browser.js";
+import { endOf, wait } from "./process.js";
 import type { DriverHost } from "./registry.js";
 import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
 import {
@@ -62,9 +63,6 @@ const ARGUMENTS = ["app-server"] as const;
  * be read and, never said back, handed over once more with the next turn.
  */
 const OLDEST = [0, 139, 0] as const;
-/** How long a session that is stopped is given to end by itself, then after it was asked to. */
-const STOP_GRACE_MS = 5000;
-const KILL_GRACE_MS = 2000;
 /**
  * How long the product is given to answer what it is asked of itself, its version and its
  * models: the runner asks between two turns too, in its one queue, which a product that hangs
@@ -478,22 +476,6 @@ function resultOf(item: Json, name: string, cut: Cut): Answer {
   return read || item.result === undefined || item.result === null
     ? answer
     : { text: shown(item.result, cut), pictures: [] };
-}
-
-const wait = (ms: number): Promise<"timeout"> =>
-  new Promise((resolve) => {
-    setTimeout(() => resolve("timeout"), ms).unref?.();
-  });
-
-/** Ends a process: its input closed first, then asked, then made to. */
-async function endOf(child: Child): Promise<void> {
-  child.end();
-  if ((await Promise.race([child.exited, wait(STOP_GRACE_MS)])) === "timeout") {
-    child.kill("SIGTERM");
-    if ((await Promise.race([child.exited, wait(KILL_GRACE_MS)])) === "timeout") {
-      child.kill("SIGKILL");
-    }
-  }
 }
 
 /** The turn under way. */

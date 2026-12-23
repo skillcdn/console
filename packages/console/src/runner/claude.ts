@@ -6,6 +6,7 @@ import {
 } from "../vocabulary.js";
 import { BROWSER_NOT_STARTED, drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
+import { endOf, wait } from "./process.js";
 import type { DriverHost } from "./registry.js";
 import {
   type Child,
@@ -37,9 +38,6 @@ import { saysUsageLimit } from "./usage.js";
 const MODELS = ["opus", "sonnet", "haiku", "fable"] as const;
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
-/** How long a process asked to end is given before it is made to, and then before it is killed. */
-const STOP_GRACE_MS = 5000;
-const KILL_GRACE_MS = 2000;
 /**
  * How long the product is given to say its version: the runner asks between two turns too, in
  * its one queue, which a product that hangs would stall.
@@ -1035,11 +1033,6 @@ function interruptLineOf(id: string): string {
   });
 }
 
-const wait = (ms: number): Promise<"timeout"> =>
-  new Promise((resolve) => {
-    setTimeout(() => resolve("timeout"), ms).unref?.();
-  });
-
 function sessionOf(
   child: Child,
   command: string,
@@ -1134,13 +1127,7 @@ function sessionOf(
     set: async () => false,
     async stop() {
       stopping = true;
-      child.end();
-      if ((await Promise.race([child.exited, wait(STOP_GRACE_MS)])) === "timeout") {
-        child.kill("SIGTERM");
-        if ((await Promise.race([child.exited, wait(KILL_GRACE_MS)])) === "timeout") {
-          child.kill("SIGKILL");
-        }
-      }
+      await endOf(child);
     },
   };
 }

@@ -1,6 +1,7 @@
 import { TRANSCRIPT_COMPACTED_WORDS as COMPACTED_WORDS } from "../vocabulary.js";
 import { type Answer, answerOf, blocksOf } from "./answer.js";
 import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
+import { endOf, wait } from "./process.js";
 import type { DriverHost } from "./registry.js";
 import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
 import {
@@ -31,9 +32,6 @@ import { saysUsageLimit } from "./usage.js";
 
 /** The protocol's version this driver speaks. */
 const PROTOCOL_VERSION = 1;
-/** How long a session that is stopped is given to end by itself, then after it was asked to. */
-const STOP_GRACE_MS = 5000;
-const KILL_GRACE_MS = 2000;
 /** How long the product is given to say what it is and to open a session. */
 const START_TIMEOUT_MS = 120_000;
 /** How long it is given to say what it is and offers, asked without a session to run. */
@@ -159,11 +157,6 @@ export function acpServers(
         },
       ];
 }
-
-const wait = (ms: number): Promise<"timeout"> =>
-  new Promise((resolve) => {
-    setTimeout(() => resolve("timeout"), ms).unref?.();
-  });
 
 /** What one of the product's choices is, as the protocol lists it: its id, what it stands at, and what it may be set to. */
 interface Choice {
@@ -317,17 +310,6 @@ const hello = (version: string | undefined): Json => ({
     version: version ?? "0.0.0",
   },
 });
-
-/** Ends a process: its input closed first, then asked, then made to. */
-async function endOf(child: Child): Promise<void> {
-  child.end();
-  if ((await Promise.race([child.exited, wait(STOP_GRACE_MS)])) === "timeout") {
-    child.kill("SIGTERM");
-    if ((await Promise.race([child.exited, wait(KILL_GRACE_MS)])) === "timeout") {
-      child.kill("SIGKILL");
-    }
-  }
-}
 
 function sessionOf(
   child: Child,

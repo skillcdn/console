@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import process from "node:process";
 import { linesOf } from "./lines.js";
-import type { CommandEnd, RunCommand, Spawn } from "./types.js";
+import type { Child, CommandEnd, RunCommand, Spawn } from "./types.js";
 
 // A child process on this machine, as a driver needs one: lines in, lines out, and how it
 // ended. The only place the runner starts anything.
@@ -71,6 +71,27 @@ export function createSpawn(base: Readonly<Record<string, string | undefined>>):
       exited,
     };
   };
+}
+
+/** So much time gone by, for a race against something that may never come: it keeps no process alive. */
+export const wait = (ms: number): Promise<"timeout"> =>
+  new Promise((resolve) => {
+    setTimeout(() => resolve("timeout"), ms).unref?.();
+  });
+
+/** How long a product whose input was closed is given to end by itself, then after it was asked to. */
+const PRODUCT_END_MS = 5000;
+const PRODUCT_KILL_MS = 2000;
+
+/** Ends a driver's product: its input closed first, then asked, then made to. */
+export async function endOf(child: Child): Promise<void> {
+  child.end();
+  if ((await Promise.race([child.exited, wait(PRODUCT_END_MS)])) === "timeout") {
+    child.kill("SIGTERM");
+    if ((await Promise.race([child.exited, wait(PRODUCT_KILL_MS)])) === "timeout") {
+      child.kill("SIGKILL");
+    }
+  }
 }
 
 /**
