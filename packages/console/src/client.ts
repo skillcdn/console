@@ -1,4 +1,5 @@
 import type { PreviewEdge } from "./limits.js";
+import { isPathStep } from "./plugin/bridge.js";
 import {
   AUTH_ROUTES,
   agentPath,
@@ -1239,6 +1240,23 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     return query.size === 0 ? `${base}${path}` : `${base}${path}?${query}`;
   };
 
+  /**
+   * Refuses an address that a name in it leads out of, before anything is asked at it. A name of
+   * `.` or `..` stays as it is when it is encoded, and whatever sends the request reads it as a
+   * step along the path: the document `..` of a project, archived, archived the project.
+   */
+  const refuseStep = (url: string): void => {
+    const path = url.slice(base.length).split("?")[0] ?? "";
+    const step = path.split("/").find(isPathStep);
+    if (step !== undefined) {
+      throw new ApiError(
+        400,
+        "request.invalid",
+        `Nothing is named "${step}", which an address reads as a step along its path.`,
+      );
+    }
+  };
+
   /** What a response says when it is not what was asked for. */
   const failure = async (response: Response): Promise<ApiError> => {
     const parsed = restErrorSchema.safeParse(await response.json().catch(() => undefined));
@@ -1278,6 +1296,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
      */
     waits?: (answer: T) => boolean,
   ): Promise<T> => {
+    refuseStep(url);
     const form = body instanceof FormData;
     let response: Response;
     try {
@@ -1337,6 +1356,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     readonly previewed: string | null;
     readonly reason: string | undefined;
   }> => {
+    refuseStep(url);
     let response: Response;
     try {
       response = await send(url, {

@@ -250,6 +250,20 @@ describe("the console command", () => {
     });
   });
 
+  it.each(["doc archive ..", "doc restore ..", "doc .."])(
+    "asks nothing for a page whose name is a step along an address: %s",
+    async (words) => {
+      // Sent, `doc archive ..` archived the project the page would be in.
+      const { calls, refuses } = fakeConsole({});
+      await refuses(
+        words,
+        /^request\.invalid: Nothing is named "\.\.", which an address reads as a step along its path\.\n$/,
+        { exit: EXIT.failed },
+      );
+      expect(calls).toEqual([]);
+    },
+  );
+
   it("takes a page called by a form's word as a page, and a form's word with no command before it as none (ADR-0167)", async () => {
     const page = {
       id: "0199c4d8-0000-7000-8000-000000000061",

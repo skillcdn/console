@@ -198,6 +198,41 @@ describe("createClient", () => {
     await expect(wrong.me()).rejects.toBeInstanceOf(ApiError);
   });
 
+  it("sends nothing for a name an address reads as a step along its path", async () => {
+    const asked: string[] = [];
+    const client = createClient({
+      baseUrl: "https://console.test",
+      fetch: async (url, init) => {
+        // As whatever sends the request reads the address: the document `..` of a project,
+        // archived, is the project archived.
+        asked.push(`${init?.method} ${new URL(url).pathname}`);
+        return new Response("{}", { status: 500 });
+      },
+    });
+    const heard: string[] = [];
+    client.onWrite?.((write) => heard.push(write.path));
+    const web = client.project("web");
+    for (const ask of [
+      () => web.archiveDocument(".."),
+      () => web.document("."),
+      () => web.readFile(".."),
+      () => client.project("..").tasks(),
+      () => client.plugin("leave").removeSecret(".."),
+      () => client.removeSecret(".."),
+      () => client.agent(".."),
+    ]) {
+      await expect(ask()).rejects.toMatchObject({ status: 400, code: "request.invalid" });
+    }
+    expect({ asked, heard }).toEqual({ asked: [], heard: [] });
+    // A name with more to it is one, whatever it begins with.
+    await expect(web.document("...")).rejects.toMatchObject({ status: 500 });
+    await expect(web.document("../x")).rejects.toMatchObject({ status: 500 });
+    expect(asked).toEqual([
+      "GET /api/v1/projects/web/docs/...",
+      "GET /api/v1/projects/web/docs/..%2Fx",
+    ]);
+  });
+
   it("names where the window hears what changes, and narrows a read of the feed and of the board", async () => {
     const { send, calls } = fakeFetch({
       "GET https://console.test/api/v1/projects/web/events?after=0&task=0199c4d8-0000-7000-8000-000000000010":
