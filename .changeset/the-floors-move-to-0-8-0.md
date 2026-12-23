@@ -18,11 +18,8 @@ Breaking: what was kept for a command, a runner or a console below 0.8.0 is gone
   - where a member is signed in: a session's `kind`, `name`, `browserVersion`, `device`, `platformVersion`, `model`, `seenFrom`, `signedInFrom` and `signedInWith`, the same of a past sign-in, and `past` and `historyDays`; and of what asks to connect, `as`, `from`, `command` and `sameAddress`;
   - a plugin: its `console` and `optionalCapabilities`; a role's `follows`; a widget's `sizes` and `defaultSize`; a setting's `group`, `expiresAt`, `source`, `hosts`, `use`, `keyed` and `keys`; a grant's `plugin` and `team`; read whole, `settingGroups`, `needsTimeZone`, `keeps`, `jobs`, and the `color` and `glyph` of `boardDefaults`; the `project` of what a command or a query answered; and `newest` of the plugin's events.
 - `client.agentSignIns(handle)` answers `RestAgentSignIns`, the sessions and `idleDays` alone: an account's past sign-ins are its own to read.
-- A runner's heartbeat (`RestRunnerHeartbeatInput`) says its `sources`, `usage`, `reasonAt` and `signIn` always, empty or `null` where there is none: one that leaves them out is `request.invalid`. The package's runner does; so does a program of your own that says it is an account's runner.
+- A runner's heartbeat (`RestRunnerHeartbeatInput`) always says its `sources` and `usage`, empty where there is none, its `signIn`, `null` where there is none, and `reasonAt`, a moment: one that leaves one of them out is `request.invalid`. The package's runner does; so does a program of your own that says it is an account's runner.
 - `reportCountOf` is no export: a run of a brief listing says its `reportCount`, and carries no `reports`.
 - `RulesForm` at the workspace writes what the organization adds and nothing else: rules without their `own` part, as a console before ADR-0120 answered them, are no longer edited whole.
 - `MyDecisions` takes its `record`, and `WorkList` a plate with `closed`, `reviews` and `reviewing`, always: neither falls back to the list drawn for a console that answered none.
-
 - A plugin reads `peopleVisibility` of `ctx.console.workspace()`, and in its frame the `workspace` of `init` with its `language`, always: a stand-in for either in a test of its own says them. A widget's `size` in a listing is optional and read by nothing; `sizes` and `defaultSize` say it. `MAX_PLUGIN_WIDGET_HEIGHT`, which nothing read, is no export.
-
-The REST snapshot is taken again at the floors.
