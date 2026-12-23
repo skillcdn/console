@@ -31,6 +31,7 @@ A page of [the runner's specification](../runner.md).
   since when, when it last looked, written again with the heartbeats and at each tool call, the session, the numbers of the signals the turn was handed, and the last tool call of the agent's own, its secrets out, as one line of at most 160 characters.
   What stands there when a runner starts is an agent that was cut, by the restart of its machine where that started after the runner last looked, by what the runner of before wrote as it ended (a word from outside, an update of the command, a `runner.json` that changed, each where it waited for sub-agents in vain), or by an end nothing says the reason of.
   A product whose process ends under a turn while its runner goes on is the same: the driver says that the process ended and knows nothing else of why (`exit`, [The driver](the-driver.md)).
+  A turn that completed in the seconds its product had to end in is none: the runner looks again once that end is heard.
   A turn that ended by itself, an agent at rest, a sign-in that ran out, a model's refusal, a product that never started, and a desk whose state file says nothing or is of a version before are none: the runner begins nothing for them.
   - The runner waits until the console answered it and the stream brought what was sent while it was away, which it does for a few seconds and no longer, and hands the agent one message: its own words first, then what reached the agent meanwhile, each under its header, in the order it came:
 

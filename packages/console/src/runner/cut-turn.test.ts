@@ -618,4 +618,30 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     await staysAtRest(over);
     expect(over.console.beats.at(-1)).toMatchObject({ state: "failed", reason: "cut_again" });
   });
+
+  it("was not cut where its turn completed in the time its product had to end with the runner", async ({
+    setup,
+  }) => {
+    for (const [agents, cut] of [
+      [0, false],
+      [1, true],
+    ] as const) {
+      const made = setup({ reportMs: 60_000 });
+      const session = await atWork(made);
+      session.emit({ type: "background", agents });
+      session.session.stop = async () => {
+        session.emit({ type: "turn_completed" }, { type: "ended", how: "exited" });
+      };
+      made.runner.stop();
+      await made.done;
+      const said = made.console.events().map(([, , text]) => text);
+      expect(said).toContain("The turn completed.");
+      // Its sub-agents are cut all the same, where any was at work.
+      expect(said.some((text) => String(text).startsWith("The agent was cut at work"))).toBe(cut);
+      expect(after(made)?.atWork !== undefined).toBe(cut);
+      if (!cut) {
+        await staysAtRest(setup({ state: after(made) }));
+      }
+    }
+  });
 });

@@ -362,6 +362,8 @@ describe.concurrent("the runner", () => {
     await until("the signal to be counted", () => second.saved.at(-1)?.delivered === 1);
     session.emit({ type: "turn_completed" });
     await until("the heartbeat", () => second.console.beats.some((beat) => beat.delivered === 1));
+    // Counted with its message taken: that the turn is over is heard apart from it.
+    await until("the end of the turn", () => second.saved.at(-1)?.atWork === undefined);
     second.runner.stop();
     await second.done;
     expect(session.sent).toHaveLength(1);
@@ -544,8 +546,8 @@ describe.concurrent("the runner", () => {
     });
     expect(console.events().map(([, , text]) => text)).toEqual([
       "Hold the release.",
-      expect.stringContaining("the runner was ended from outside."),
       "The product started.",
+      expect.stringContaining("the runner was ended from outside."),
       "The session ended: exited.",
     ]);
   });

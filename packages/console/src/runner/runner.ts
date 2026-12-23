@@ -1933,6 +1933,16 @@ export function createRunner(options: RunnerOptions): Runner {
     await persist();
   };
 
+  /** Nothing is at work any more (ADR-0321): the mark goes, and with it what was cut where the agent was told of it. */
+  const restsNow = async (): Promise<void> => {
+    atWork = undefined;
+    if (cutWord !== "owed") {
+      cut = undefined;
+      cutWord = "owed";
+    }
+    await persist();
+  };
+
   /**
    * Holds what is written down of the agent's work to how it is (ADR-0321): looked at after
    * whatever the runner did. Taken away once nothing is at work any more, and with it the count
@@ -1941,15 +1951,9 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const markWork = async (): Promise<void> => {
     if (!working(session)) {
-      if (atWork === undefined && (cut === undefined || cutWord === "owed")) {
-        return;
+      if (atWork !== undefined || (cut !== undefined && cutWord !== "owed")) {
+        await restsNow();
       }
-      atWork = undefined;
-      if (cutWord !== "owed") {
-        cut = undefined;
-        cutWord = "owed";
-      }
-      await persist();
       return;
     }
     const now = options.now();
@@ -2421,6 +2425,31 @@ export function createRunner(options: RunnerOptions): Runner {
     return started;
   };
 
+  /**
+   * What the mark of an agent at work comes to once the runner itself ended its session
+   * (ADR-0321): a turn that completed in the time the product had to end was not cut, and the
+   * mark goes; any other is, and the record says so.
+   */
+  const endsAtWork = async (
+    target: OpenSession,
+    mark: AtWork,
+    ended: NonNullable<AtWork["ended"]>,
+  ): Promise<void> => {
+    if (!working(target)) {
+      await restsNow();
+      return;
+    }
+    if (mark.turn && !target.turn && !target.own) {
+      // The turn is over, and what is cut is its sub-agents: what it was handed is answered.
+      atWork = { ...mark, turn: false, signals: [], call: undefined };
+      await persist();
+    }
+    record(target, "status", cutLine({ at: mark.seen, by: ended, times: 1 }, moment), {
+      cut: ended,
+    });
+    log("the runner ends with the agent at work: the runner started after brings it back");
+  };
+
   /** Ends the open session: the product stopped, what is left of it sent, the console told how, its files removed. */
   const end = async (
     how: "stopped" | "restarted" | "reset" | "crashed" | "exited",
@@ -2440,6 +2469,9 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     await target.pumped;
     await hearLast(target);
+    if (atWork?.ended !== undefined) {
+      await endsAtWork(target, atWork, atWork.ended);
+    }
     // What was named as standing in the conversation was taken by this session's product: a
     // session begun after is said it whole (ADR-0166).
     above.clear();
@@ -3264,6 +3296,12 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   /**
+   * Whether a turn that completes now is one that an agent back from its usage limit did: no
+   * limit stands, or the product said that it took the runner's own try after it.
+   */
+  const triesNow = (): boolean => limited === undefined || (limited.handed && limited.taken);
+
+  /**
    * Hears what the product said as its session was ended. Its words wait in the queue behind
    * whatever ended the session, and are let go there once the session is no longer the open
    * one: a message it said it took then is taken, and not sent again, and the conversation it
@@ -3290,8 +3328,15 @@ export function createRunner(options: RunnerOptions): Runner {
       } else if (event.type === "taken") {
         await take(target);
       } else if (event.type === "turn_completed") {
+        const tried = triesNow();
         await settle(target);
         record(target, "status", "The turn completed.", turnFacts(event.tokens));
+        if (tried) {
+          // Done in the time its end took: nothing of it is left to go on with (ADR-0321).
+          target.turn = false;
+          target.reportBy = 0;
+          limited = undefined;
+        }
       }
     }
     if (named) {
@@ -3976,7 +4021,7 @@ export function createRunner(options: RunnerOptions): Runner {
         // Whether the turn is one the runner's try after a usage limit began: the product said
         // that it took the message with the word that the agent is back. Read before what the
         // product did not say it took is taken with the rest.
-        const tried = limited === undefined || (limited.handed && limited.taken);
+        const tried = triesNow();
         // The agent is done with everything it was sent: what a product did not say it took is taken.
         await settle(target);
         // The record says where a turn ends, so that whoever reads it live knows the agent is
@@ -5573,10 +5618,9 @@ export function createRunner(options: RunnerOptions): Runner {
         // back (ADR-0321): what is written down of its work stands, with how the runner ended.
         await markWork();
         if (atWork !== undefined && session !== undefined) {
-          const at = options.now();
-          atWork = { ...atWork, seen: at, ended: how };
-          record(session, "status", cutLine({ at, by: how, times: 1 }, moment), { cut: how });
-          log("the runner ends with the agent at work: the runner started after brings it back");
+          // Written ahead of the session's end, which may take seconds that a machine going
+          // down does not give, and looked at again there: the turn may complete in them.
+          atWork = { ...atWork, seen: options.now(), ended: how };
           await persist();
         }
         // A session ended for an update goes on, in the runner started after, as one a
