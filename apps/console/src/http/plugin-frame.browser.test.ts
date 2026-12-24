@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { REST_ROUTES, restTokenCreatedSchema } from "@skillcdn/console/api";
+import { pluginPath, REST_ROUTES, restTokenCreatedSchema } from "@skillcdn/console/api";
 import { type Browser, chromium, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -276,6 +276,33 @@ describe("the example plugin in a browser", () => {
     await page.waitForSelector("text=Greetings kept as records");
     // Its one role is the default one: every member's, which the roles say without a grant.
     await page.waitForSelector("text=Every member");
+    await page.context().close();
+  });
+
+  it("shows on its open page and widget what was greeted elsewhere, as it comes", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.goto(`${console_.origin}/plugins/hello/greetings`);
+    const frame = await frameOf(page, "iframe.sc-plugin-frame");
+    await frame.waitForSelector("input.sc-input");
+    const front = await page.context().newPage();
+    await front.goto(`${console_.origin}/`);
+    const widget = await frameOf(front, "iframe.sc-plugin-frame-widget");
+    await widget.waitForSelector(".pl-hello-widget p");
+    await front.waitForSelector(".sc-plugin-frame-wait", { state: "detached" });
+    // Another member greets, as their agent does with the command: neither page is touched.
+    const greeted = await console_.harness.request(pluginPath("hello", "invoke"), {
+      method: "POST",
+      headers: {
+        cookie: await console_.harness.signIn("bob"),
+        origin: console_.publicUrl,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ argv: ["greet", "Erin"] }),
+    });
+    expect(greeted.status, await greeted.clone().text()).toBe(200);
+    for (const shown of [frame, widget]) {
+      await shown.waitForSelector("text=Hello, Erin!").catch((error) => sayWhy(shown, error));
+    }
     await page.context().close();
   });
 

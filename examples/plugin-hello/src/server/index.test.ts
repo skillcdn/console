@@ -59,11 +59,16 @@ describe("greet", () => {
     expect(record?.owner).toBeNull();
   });
 
-  it("refuses what does not fit the schema", async () => {
+  it.each([
+    ["nobody", { to: "" }],
+    ["a name longer than 80 characters", { to: "x".repeat(81) }],
+    ["no words", { to: "world", text: "" }],
+    ["words longer than 200 characters", { to: "world", text: "x".repeat(201) }],
+  ])("refuses %s, and leaves neither a record nor an event of it", async (_, args) => {
     const ctx = createTestContext({ collections: [greetings] });
-    await expect(greet.run(ctx, { to: "x".repeat(81) })).rejects.toMatchObject({
-      code: "plugin.invalid_args",
-    });
+    await expect(greet.run(ctx, args)).rejects.toMatchObject({ code: "plugin.invalid_args" });
+    expect(ctx.all("greetings")).toEqual([]);
+    expect(ctx.emitted).toEqual([]);
   });
 });
 
@@ -101,11 +106,9 @@ describe("latest", () => {
     await ctx.records(greetings).create({ to: "old", text: "Hello, old!", by: "alice" });
     // One whose greeter the caller may not see, or who is gone.
     await greet.run(ctx, { to: "hidden" });
-    // One the console greeted itself.
-    await greet.run(
-      { ...ctx, caller: { kind: "console", roles: ["greeter"], project: null } },
-      { to: "itself" },
-    );
+    // One the console greeted itself: the same store, as another caller.
+    const itself = ctx.as({ kind: "console", roles: ["greeter"], project: null });
+    await greet.run(itself, { to: "itself" });
     const items = (await latest.run(ctx, {})) as { data: { to: string }; by: string }[];
     expect(items.map((item) => [item.data.to, item.by])).toEqual([
       ["itself", "the console"],
