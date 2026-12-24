@@ -853,7 +853,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         `While what stands was sent, another wrote 1 message in the conversation ${CHANNEL}, of what answers the message ${question}, what its writer wrote and what names you: yours crossed it. A line that begins with > is what someone wrote`,
         `1 second ago, from the account ${TOM}, the message ${crossed?.id}`,
         "> Never mind the rest.",
-        `The words not sent go to discord:${CHANNEL} itself, after your reply, which stands. They are kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. The line below sends them as they are:`,
+        `The words not sent go to discord:${CHANNEL} itself, after your reply. They are kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. The line below sends them as they are:`,
         `console agent say ${place} --seen ${first?.id} --again`,
         "",
       ].join("\n"),
@@ -1104,7 +1104,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const unknown = await run(["agent", "say", place], LONG, { exit: EXIT.failed });
     // The conversation is named once, as where what is left goes.
     expect(unknown.out()).toContain(
-      `and what follows it, goes to ${channel} itself, after your reply, which stands.`,
+      `and what follows it, goes to ${channel} itself, after your reply.`,
     );
     expect(unknown.out()).toContain(
       "Where it does, send what is left of your words to that conversation on standard input",
@@ -1788,7 +1788,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(none.out()).toBe(
       [
         `The thread ${thread} was opened, and none of your words stand in it. The first was not sent (missing_permissions): ${NO_PERMISSION}`,
-        `Your words are kept still under ${channel}, where --again sends them to that place itself, not into the thread. To send what is left of your words after what stands, on standard input:`,
+        `Your words are kept still under ${channel}, where --again sends them to that place itself, not into the thread; sent on standard input, they stay kept there too. To send what is left of your words after what stands, on standard input:`,
         `console agent say ${thread} --seen ${opened}`,
         "",
       ].join("\n"),
@@ -2068,7 +2068,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       [
         `Sent in part: 1 of the 3 messages your words go as stands at discord:${CHANNEL}, the last the message ${first}. It is not known whether the next was sent: the messenger gave the discord wake source no answer to read (failed), and it may stand there. Read what stands there before you send again:`,
         `console agent messages discord:${CHANNEL} --after ${first}`,
-        `What was not known to be sent, and what follows it, goes to discord:${CHANNEL} itself, after your reply, which stands. It is kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. Where it does not stand in that conversation, the line below sends it as it is:`,
+        `What was not known to be sent, and what follows it, goes to discord:${CHANNEL} itself, after your reply. It is kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. Where it does not stand in that conversation, the line below sends it as it is:`,
         `console agent say ${place} --seen ${first} --again`,
         "Where it does, send what is left of your words to that conversation on standard input, by the moment of the last message that stands.",
         "",
