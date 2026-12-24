@@ -1436,12 +1436,12 @@ export const en = {
         identity:
           "What an agent account signs in to this console through: one of the ways people sign in here.",
         git: "Where an agent's git account and its desk are made.",
-        messenger:
-          "Where an agent is a member, and what wakes it. Name each one the agents work at.",
+        messenger: "Where agents talk with people, and what wakes them. Add each one they work at.",
       },
-      /** A messenger's group after the first, by its place among them: the second is 2. */
-      anotherMessenger: (number: number) => `Messenger ${number}`,
-      kind: "Service",
+      addMessenger: "Add a messenger",
+      otherMessenger: "Another messenger",
+      /** The button that takes a messenger off the list, said whole to who cannot see its card. */
+      remove: (name: string) => `Remove ${name}`,
       noService: "None",
       other: "Another",
       otherKind: "Its name, in small letters",
@@ -1458,8 +1458,12 @@ export const en = {
         user: "A person's account, which signs in at a page",
         service: "A service account, the host's own for a machine",
       },
-      accountHint:
-        "How an agent's account is called there, from {workspace}, {agent} and {domain}. Left empty, the service's own way.",
+      /** How a value is found, said under its field where it is not read off a page. */
+      parameterHints: {
+        server:
+          "Turn on Developer Mode in Discord's settings, right-click the server and copy its ID.",
+      },
+      accountHint: "To have it otherwise, write it with {workspace}, {agent} and {domain}.",
       example: (name: string) => `An agent called mira is ${name} there.`,
       /** What a service's values are called where they are shown as they stand. */
       shown: {

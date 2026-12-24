@@ -3171,7 +3171,10 @@ function WorkspaceSettingsPage(props: {
         {head}
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         <section className="sc-panel sc-panel-form" aria-label={words.settings.services.aria}>
-          <h2 className="sc-section-title">{words.settings.services.title}</h2>
+          <div className="sc-section-head">
+            <h2 className="sc-section-title">{words.settings.services.title}</h2>
+          </div>
+          <p className="sc-settings-hint">{words.settings.services.intro}</p>
           <WorkspaceServicesForm
             workspace={workspace}
             busy={busy}

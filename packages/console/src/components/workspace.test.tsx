@@ -4,8 +4,8 @@ import { servicesAnswerOf } from "../services.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   deviceTimeZone,
-  messengerSlotsShown,
-  messengerSlotsWith,
+  messengerAdded,
+  messengersToAdd,
   offsetOf,
   timeZoneGroups,
   WorkspaceServicesForm,
@@ -87,14 +87,17 @@ describe("the workspace's settings", () => {
       );
       // Each role offers the kinds it may have, none, and another.
       expect(form.match(/<option value="github"/g)).toHaveLength(2);
-      // A messenger is a group of its own, with one more to name below the last (ADR-0324).
-      expect(form.match(/<option value="slack"/g)).toHaveLength(2);
-      expect(form.match(/<option value="discord"/g)).toHaveLength(2);
-      expect(form.match(/<option value="\*"/g)).toHaveLength(4);
+      expect(form.match(/<option value="\*"/g)).toHaveLength(2);
       expect(form).toContain('placeholder="{workspace}-{agent}"');
       // The kind it does not know is shown as another, by its name.
-      expect(form).toContain('<option value="*" selected="">Another</option>');
-      expect(form).toContain('value="matrix"');
+      const other = drawn(
+        <WorkspaceServicesForm
+          workspace={{ ...named, services: { git: { kind: "forge" } } }}
+          onSubmit={nothing}
+        />,
+      );
+      expect(other).toContain('<option value="*" selected="">Another</option>');
+      expect(other).toContain('value="forge"');
       // Nothing changed yet: nothing to save.
       expect(/<button[^>]*type="submit"[^>]*>/.exec(form)?.[0]).toContain('disabled=""');
     });
@@ -136,11 +139,12 @@ describe("the workspace's settings", () => {
         services: { messenger: { kind: "discord", server: "112233445566778899" } },
       };
       const discord = drawn(<WorkspaceServicesForm workspace={atDiscord} onSubmit={nothing} />);
-      expect(discord).toContain('<option value="discord" selected="">Discord</option>');
+      expect(discord).toContain('<span class="sc-name">Discord</span>');
       expect(discord).toContain(">Server ID</span>");
       expect(discord).toContain('value="112233445566778899"');
+      expect(discord).toContain("right-click the server and copy its ID.");
       // A messenger gives its members no name of its own making: no template is asked for.
-      expect(discord).not.toContain("placeholder=");
+      expect(discord).not.toContain(">Account name</span>");
       expect(drawn(<WorkspaceServicesView workspace={atDiscord} />)).toContain(
         "server: 112233445566778899",
       );
@@ -188,19 +192,23 @@ describe("the workspace's settings", () => {
       // As the console answers them: the list, and its first for whoever reads one.
       services: { messenger: slack, messengers: [slack, discord] },
     };
-    const legends = (html: string) =>
-      [...html.matchAll(/<legend class="sc-field-label">([^<]*)<\/legend>/g)].map(
-        ([, legend]) => legend,
+    /** The cards the form shows, by what each is called. */
+    const cards = (html: string) =>
+      [
+        ...html.matchAll(/<div class="sc-messenger-head"><span class="sc-name">([^<]*)<\/span>/g),
+      ].map(([, name]) => name);
+    /** What the button under them offers to add. */
+    const offered = (html: string) =>
+      [...html.matchAll(/<button type="button" class="sc-menu-link">([^<]*)<\/button>/g)].map(
+        ([, name]) => name,
       );
 
-    it("shows each as a row of its own, a value of Discord's in the page's words", () => {
+    it("shows them a line each in one row, a value of Discord's in the page's words", () => {
       const html = drawn(<WorkspaceServicesView workspace={both} />);
-      expect(html.match(/<dt>Messenger<\/dt>/g)).toHaveLength(2);
+      expect(html.match(/<dt>Messenger<\/dt>/g)).toHaveLength(1);
       expect(html).toContain(
-        '<dt>Messenger</dt><dd>Slack<span class="sc-muted"> · workspace: acme.slack.com</span></dd>',
-      );
-      expect(html).toContain(
-        '<dt>Messenger</dt><dd>Discord<span class="sc-muted"> · server: 112233445566778899</span></dd>',
+        '<div>Slack<span class="sc-muted"> · workspace: acme.slack.com</span></div>' +
+          '<div>Discord<span class="sc-muted"> · server: 112233445566778899</span></div>',
       );
       expect(drawnIn(KOREAN, <WorkspaceServicesView workspace={both} />)).toContain(
         "· 서버: 112233445566778899",
@@ -210,60 +218,59 @@ describe("the workspace's settings", () => {
       const one = drawn(
         <WorkspaceServicesView workspace={{ ...both, services: { messenger: discord } }} />,
       );
-      expect(one.match(/<dt>Messenger<\/dt>/g)).toHaveLength(1);
-      expect(one).toContain("<dt>Messenger</dt><dd>Discord");
+      expect(one).toContain('<dt>Messenger</dt><dd class="sc-services"><div>Discord');
       expect(one.match(/Not set/g)).toHaveLength(2);
     });
 
-    it("asks for each in a group of its own, and for one more below the last", () => {
+    it("asks for each on a card under its name, and offers to add the ones not named yet", () => {
       const form = drawn(<WorkspaceServicesForm workspace={both} onSubmit={nothing} />);
-      expect(legends(form)).toEqual([
-        "Sign-in",
-        "Git host",
-        "Messenger",
-        "Messenger 2",
-        "Messenger 3",
-      ]);
-      expect(form).toContain(
-        "Where an agent is a member, and what wakes it. Name each one the agents work at.",
-      );
+      expect(cards(form)).toEqual(["Slack", "Discord"]);
+      expect(form).toContain("Add each one they work at.");
       // What a kind takes is asked as its shape names it: a Slack's workspace, a Discord's server.
-      expect(form).toContain('<option value="slack" selected="">Slack</option>');
-      expect(form).toContain('<option value="discord" selected="">Discord</option>');
       expect(form).toContain(">Workspace address</span>");
       expect(form).toContain('value="acme.slack.com"');
       expect(form).toContain(">Server ID</span>");
       expect(form).toContain('value="112233445566778899"');
-      // A messenger is named once: a kind another group holds is offered in no other.
-      expect(form.match(/<option value="slack"/g)).toHaveLength(1);
-      expect(form.match(/<option value="discord"/g)).toHaveLength(1);
-      // Nothing changed yet: the group still to name is no change.
-      expect(/<button[^>]*type="submit"[^>]*>/.exec(form)?.[0]).toContain('disabled=""');
-      const korean = drawnIn(KOREAN, <WorkspaceServicesForm workspace={both} onSubmit={nothing} />);
-      expect(legends(korean).slice(2)).toEqual(["메신저", "메신저 2", "메신저 3"]);
-      expect(korean).toContain(">서버 ID</span>");
-      expect(korean).toContain("에이전트가 쓰는 메신저를 모두 적어 주세요.");
-    });
-
-    it("offers no more to name than a workspace may name, and says a messenger named twice", () => {
-      const many = Array.from({ length: 5 }, (_, index) => ({ kind: `chat${index}` }));
-      const full = drawn(
+      // Each card is taken off by a button that says which it is to who does not see the card.
+      expect(form).toContain('aria-label="Remove Slack"');
+      expect(form).toContain('aria-label="Remove Discord"');
+      // A messenger is named once: what the list holds is offered no more.
+      expect(form).toContain("Add a messenger</button>");
+      // Where another by its name is all there is left, the button adds it and opens no list.
+      expect(offered(form)).toEqual([]);
+      const one = drawn(
         <WorkspaceServicesForm
-          workspace={{ ...both, services: servicesAnswerOf({ messengers: many }) }}
+          workspace={{ ...both, services: { messenger: discord } }}
           onSubmit={nothing}
         />,
       );
-      expect(legends(full).slice(2)).toEqual([
-        "Messenger",
-        "Messenger 2",
-        "Messenger 3",
-        "Messenger 4",
-        "Messenger 5",
-      ]);
-      const twice = {
+      expect(offered(one)).toEqual(["Slack", "Another messenger"]);
+      // Nothing changed yet: nothing to save.
+      expect(/<button[^>]*type="submit"[^>]*>/.exec(form)?.[0]).toContain('disabled=""');
+      const korean = drawnIn(KOREAN, <WorkspaceServicesForm workspace={both} onSubmit={nothing} />);
+      expect(korean).toContain('aria-label="Slack 제거"');
+      expect(korean).toContain("메신저 추가</button>");
+      expect(korean).toContain("에이전트가 쓰는 메신저를 모두 추가하세요.");
+      // With none named there is no card, and every kind the form knows is offered, and another.
+      const none = drawn(
+        <WorkspaceServicesForm workspace={{ ...both, services: {} }} onSubmit={nothing} />,
+      );
+      expect(cards(none)).toEqual([]);
+      expect(offered(none)).toEqual(["Slack", "Discord", "Another messenger"]);
+    });
+
+    it("offers no more than a workspace may name, and says a messenger named twice", () => {
+      const many = Array.from({ length: 5 }, (_, index) => ({ kind: `chat${index}` }));
+      const holding = (messengers: readonly { kind: string }[]) => ({
         ...both,
-        services: servicesAnswerOf({ messengers: [{ kind: "matrix" }, slack, { kind: "matrix" }] }),
-      };
+        services: servicesAnswerOf({ messengers }),
+      });
+      const full = drawn(<WorkspaceServicesForm workspace={holding(many)} onSubmit={nothing} />);
+      // One the form does not know is asked for its name, on a card that says so.
+      expect(cards(full)).toEqual(Array.from({ length: 5 }, () => "Another messenger"));
+      expect(full).toContain('value="chat4"');
+      expect(full).not.toContain("Add a messenger");
+      const twice = holding([{ kind: "matrix" }, slack, { kind: "matrix" }]);
       const form = drawn(<WorkspaceServicesForm workspace={twice} onSubmit={nothing} />);
       expect(form.match(/role="alert"/g)).toHaveLength(1);
       expect(form).toContain(
@@ -272,94 +279,83 @@ describe("the workspace's settings", () => {
       expect(
         drawnIn(KOREAN, <WorkspaceServicesForm workspace={twice} onSubmit={nothing} />),
       ).toContain("matrix는 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.");
-      // A kind the form knows that two groups hold is shown in both, as each holds it, and said
-      // under the second: a group never shows another kind than its own.
-      const known = drawn(
-        <WorkspaceServicesForm
-          workspace={{
-            ...both,
-            services: servicesAnswerOf({ messengers: [slack, discord, slack] }),
-          }}
-          onSubmit={nothing}
-        />,
-      );
-      expect(known.match(/<option value="slack" selected="">Slack<\/option>/g)).toHaveLength(2);
-      expect(known.match(/<option value="discord" selected="">Discord<\/option>/g)).toHaveLength(1);
-      // None is shown where none is held: the sign-in, the git host and the group still to name.
-      expect(known.match(/<option value="" selected="">/g)).toHaveLength(3);
-      expect(known.match(/role="alert"/g)).toHaveLength(1);
-      expect(known).toContain("Slack is named above already: a messenger is named once.");
+      // One the form knows that a list holds twice, as a console of before may have kept it.
+      const known = holding([slack, discord, slack]);
+      const shown = drawn(<WorkspaceServicesForm workspace={known} onSubmit={nothing} />);
+      expect(cards(shown)).toEqual(["Slack", "Discord", "Slack"]);
+      expect(shown.match(/role="alert"/g)).toHaveLength(1);
+      expect(shown).toContain("Slack is named above already: a messenger is named once.");
       expect(
-        drawnIn(
-          KOREAN,
-          <WorkspaceServicesForm
-            workspace={{
-              ...both,
-              services: servicesAnswerOf({ messengers: [slack, discord, slack] }),
-            }}
-            onSubmit={nothing}
-          />,
-        ),
+        drawnIn(KOREAN, <WorkspaceServicesForm workspace={known} onSubmit={nothing} />),
       ).toContain("Slack은 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.");
       // A Discord's server is an id, and anything else is said under it.
       const wrong = drawn(
         <WorkspaceServicesForm
-          workspace={{
-            ...both,
-            services: servicesAnswerOf({ messengers: [{ kind: "discord", server: "acme" }] }),
-          }}
+          workspace={holding([{ kind: "discord", server: "acme" } as { kind: string }])}
           onSubmit={nothing}
         />,
       );
       expect(wrong).toContain("Server ID: not written as this service takes it.");
     });
 
-    it("sends the list anew as the groups stand, without one set to none, and its first beside it", () => {
+    it("sends the list anew as the cards stand, and its first beside it", () => {
       // The form as it is used, by what it holds: the package's tests draw a page and press
       // nothing, so what a press does is here as the functions the form is made of.
       let held = workspaceServicesHeld(both);
       const sent = () => workspaceServicesPatch(both, held);
-      const kinds = () => messengerSlotsShown(held.slots).map((slot) => slot.draft.kind);
-      const set = (at: number, draft: Readonly<Record<string, string>>) => {
-        const slot = messengerSlotsShown(held.slots)[at];
-        if (slot === undefined) {
-          throw new Error(`the form shows no group ${at + 1}`);
-        }
-        held = { ...held, slots: messengerSlotsWith(held.slots, slot.key, draft) };
+      const kinds = () => held.slots.map((slot) => slot.draft.kind);
+      const toAdd = () => messengersToAdd(held.slots).map((provider) => provider.kind);
+      const add = (kind?: string) => {
+        held = { ...held, slots: messengerAdded(held.slots, kind) };
       };
-      // As it opens: the two it names and one more to name, and nothing to send.
-      expect(kinds()).toEqual(["slack", "discord", ""]);
+      const set = (at: number, draft: Readonly<Record<string, string>>) => {
+        held = {
+          ...held,
+          slots: held.slots.map((slot, index) => (index === at ? { ...slot, draft } : slot)),
+        };
+      };
+      const remove = (at: number) => {
+        held = { ...held, slots: held.slots.filter((_, index) => index !== at) };
+      };
+      // As it opens: the two it names, none the form knows left to add, and nothing to send.
+      expect(kinds()).toEqual(["slack", "discord"]);
+      expect(toAdd()).toEqual([]);
       expect(sent()).toEqual({});
-      // A kind chosen in the open group, another by its name, with what was typed around it
-      // taken off: the list of three, and one more group to name below it.
-      set(2, { kind: "other" });
+      // Another is added with no name yet: nothing to send until it has one, and then what was
+      // typed around it is taken off.
+      add();
+      expect(held.slots.map((slot) => slot.other)).toEqual([false, false, true]);
+      expect(sent()).toEqual({});
       set(2, { kind: " matrix ", room: " lobby " });
       const matrix = { kind: "matrix", room: "lobby" };
-      expect(kinds()).toEqual(["slack", "discord", " matrix ", ""]);
       expect(sent()).toEqual({
         services: { messenger: slack, messengers: [slack, discord, matrix] },
       });
-      // The middle group set to none: left out of what is sent, the others in their order,
-      // and it is the group still to name, so no other is shown below the last.
-      set(1, { kind: "" });
-      expect(kinds()).toEqual(["slack", "", " matrix "]);
+      // Taken off the middle, the others stand in their order, and it is there to add again:
+      // it then stands after the last, under a number of its own, as one just added.
+      remove(1);
+      expect(toAdd()).toEqual(["discord"]);
       expect(sent()).toEqual({ services: { messenger: slack, messengers: [slack, matrix] } });
-      // Named again there, it stands where it stood, not after the last.
-      set(1, discord);
+      add("discord");
+      expect(kinds()).toEqual(["slack", " matrix ", "discord"]);
+      expect(new Set(held.slots.map((slot) => slot.key)).size).toBe(3);
+      expect(held.slots[2]).toMatchObject({ other: false, added: true });
+      expect(held.slots[0]?.added).toBeUndefined();
+      // The first taken off: the one after it is the first, for whoever reads one.
+      remove(0);
       expect(sent()).toEqual({
-        services: { messenger: slack, messengers: [slack, discord, matrix] },
+        services: { messenger: matrix, messengers: [matrix, { kind: "discord" }] },
       });
-      // The first set to none: the one after it is the first, for whoever reads one.
-      set(0, { kind: "" });
-      expect(sent()).toEqual({ services: { messenger: discord, messengers: [discord, matrix] } });
-      // Every group set to none: the list of none, and no first.
-      set(1, { kind: "" });
-      set(2, { kind: "" });
-      expect(kinds()).toEqual(["", "", ""]);
+      // Every one taken off: the list of none, and no first.
+      remove(0);
+      remove(0);
+      expect(toAdd()).toEqual(["slack", "discord"]);
       expect(sent()).toEqual({ services: { messenger: null, messengers: [] } });
       // Put back as they were, in any order of typing: nothing changed, nothing is sent.
-      set(1, { server: "112233445566778899", kind: "discord" });
-      set(0, slack);
+      add("slack");
+      add("discord");
+      set(0, { workspace: "acme.slack.com", kind: "slack" });
+      set(1, discord);
       expect(sent()).toEqual({});
       // A parameter of one changed is the list anew; the other services are sent only where
       // they changed, each alone, and the names as they are kept.
@@ -377,12 +373,6 @@ describe("the workspace's settings", () => {
           messengers: [slack, { kind: "discord", server: "998877665544332211" }],
         },
       });
-      // No more groups than a workspace names messengers: the fifth is the last.
-      for (const [at, kind] of ["chat2", "chat3", "chat4"].entries()) {
-        set(at + 2, { kind });
-      }
-      expect(kinds()).toHaveLength(5);
-      expect(kinds().at(-1)).toBe("chat4");
     });
   });
 

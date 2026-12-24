@@ -164,6 +164,44 @@
   }
 }
 
+/* The services (ADR-0089): the messengers a line each where they are read, and where they are
+   changed a card each, one under the other, over the way to add one (ADR-0324). */
+.sc-services {
+  display: grid;
+  gap: var(--sc-space-2);
+}
+
+.sc-service-values {
+  justify-items: stretch;
+  gap: var(--sc-space-3);
+}
+
+.sc-messengers {
+  display: grid;
+  gap: var(--sc-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-messenger {
+  display: grid;
+  gap: var(--sc-space-3);
+  padding: var(--sc-space-3) var(--sc-space-4) var(--sc-space-4);
+}
+
+.sc-messenger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc-space-2);
+}
+
+/* Its word ends where the fields under it do. */
+.sc-messenger-head > .sc-button {
+  margin-inline-end: calc(-1 * var(--sc-space-3));
+}
+
 /* The pack token (ADR-0028, ADR-0036): what it is for first, then the two ways to one side by
    side, each a card with its words before its controls, and the code shown large while the
    page waits for the approval. */
