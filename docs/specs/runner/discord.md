@@ -152,6 +152,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   A place Discord refused the question of is asked of no more while the source runs, five hundred of them remembered before all are forgotten, since Discord counts a refusal against a bot; and nothing is asked of a place of a server the source was told nothing of.
   A wake from a thread so refused goes under the thread's own id (`discord:<thread>`), until an event of the thread says its channel.
   A token Discord refuses says nothing of the place, and marks none as refused.
+  Neither does a refusal that carries no code of Discord's (`http_403`, `http_404`), which a door before Discord may answer: the next wake from there asks again, as the read after a gap asks again of such a place ([What was written at Discord while nothing listened](discord-gap.md)).
 - **What the source knows of where the bot is** it holds in memory for as long as a session is gone on with, from the events Discord sends:
   each server with its channels, its threads that are not archived and the bot's own member (`GUILD_CREATE`, sent for every server as a session begins, when one is available again and when the bot joins one), a server gone or unavailable (`GUILD_DELETE`),
   a channel or a thread made, changed or deleted, the threads of channels the bot came to see (`THREAD_LIST_SYNC`), and the id of the last message heard in each.

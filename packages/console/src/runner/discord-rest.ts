@@ -123,6 +123,24 @@ export interface DiscordRefusal {
   readonly after?: number | undefined;
 }
 
+/** A refusal that carries no code of Discord's: not Discord's own answer, a door before it say. */
+export const DISCORD_UNOWNED: readonly string[] = ["http_403", "http_404"];
+
+/**
+ * Whether what was asked of a place came to nothing for now, and may not the next time: a
+ * limit Discord names, a request that did not go through or was not waited for, a failure of
+ * Discord's own, a token Discord takes no more, which the account may replace, and what is not
+ * Discord's own answer, a refusal with no code of its and an answer that does not read.
+ * Anything else Discord answered is its refusal of the place. One notion for whoever asks
+ * Discord what a place is and then leaves the place alone: a read after a gap, and a wake.
+ */
+export const discordForNow = (read: DiscordRefusal): boolean =>
+  read.after !== undefined ||
+  !read.refused ||
+  read.why === "unauthorized" ||
+  read.why === "not_a_token" ||
+  DISCORD_UNOWNED.includes(read.why);
+
 /**
  * Whether a text is a token by its shape: one line of printable characters with no space among
  * them, three hundred at the most. Nothing else is ever put into a header or a frame.

@@ -740,6 +740,21 @@ describe("a wake from a place the source knows too little of", () => {
     await limited.pass(2000);
     await limited.raise(limited.heard({ id: idAt(-1000) }));
     expect(limited.asks().filter((one) => one === place)).toHaveLength(2);
+    // Nor is a refusal that carries no code of Discord's, which a door before it may answer:
+    // the read after a gap asks again of such a place, and so does the next wake from there.
+    for (const [status, json] of [
+      [403, { message: "Forbidden" }],
+      [404, { message: "Not Found", code: 0 }],
+    ] as const) {
+      const door = unsure(answers(json, status));
+      await door.raise(door.heard());
+      await door.raise(door.heard({ id: idAt(-1000) }));
+      expect(
+        door.asks().filter((one) => one === place),
+        String(status),
+      ).toHaveLength(2);
+      expect(door.raised).toHaveLength(2);
+    }
   });
 
   it("has a wake heard before the answer go by what the source knows by then, and ask nothing", async () => {

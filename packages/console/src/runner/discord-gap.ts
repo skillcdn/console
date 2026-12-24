@@ -16,9 +16,11 @@ import { type DiscordMessage, discordMessageOf } from "./discord-message.js";
 import {
   DISCORD_CHANNEL,
   DISCORD_READ_MOST,
+  DISCORD_UNOWNED,
   type DiscordChannel,
   type DiscordClient,
   type DiscordRefusal,
+  discordForNow,
   isDiscordThread,
   isSnowflake,
   momentOfSnowflake,
@@ -250,7 +252,7 @@ const inTime = (one: string, other: string): number =>
   snowflakeBefore(one, other) ? -1 : snowflakeBefore(other, one) ? 1 : 0;
 
 /** A refusal that carries no code of Discord's: not Discord's own answer, a door before it say. */
-const UNOWNED: readonly string[] = ["http_403", "http_404"];
+const UNOWNED = DISCORD_UNOWNED;
 /** What is none of Discord's own answer: a refusal with no code of its, and an answer that does not read. It may last. */
 const LASTING: readonly string[] = [...UNOWNED, "unreadable"];
 /** What a place that Discord says was written in answers where it holds no message for the bot: the name a gathering has for it. */
@@ -261,14 +263,10 @@ const NO_MESSAGES = "no_messages";
  * a request that did not go through or was not waited for, a failure of Discord's own, a token
  * Discord takes no more, which the account may replace, and what is not Discord's own answer,
  * a refusal with no code of its and an answer that does not read. Anything else Discord
- * answered is its refusal of the place.
+ * answered is its refusal of the place. A wake that asks Discord of its place goes by the same
+ * notion, which is one (`discordForNow`).
  */
-const forNow = (read: DiscordRefusal): boolean =>
-  read.after !== undefined ||
-  !read.refused ||
-  read.why === "unauthorized" ||
-  read.why === "not_a_token" ||
-  UNOWNED.includes(read.why);
+const forNow = discordForNow;
 
 /** Whether a read after a gap still owes a place its wake (ADR-0325): a gathering reads no such place, and keeps its note. */
 export const discordGapOwes = (left: DiscordLeft | undefined, place: string): boolean =>

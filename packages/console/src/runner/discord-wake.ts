@@ -27,6 +27,7 @@ import {
 import {
   type DiscordClient,
   type DiscordRefusal,
+  discordForNow,
   isSnowflake,
   momentOfSnowflake,
   snowflakeBefore,
@@ -578,13 +579,10 @@ async function placed(
     if (answer.channel.id === heard.where.id && answer.channel.server === heard.where.server) {
       discordStateLearns(state, answer.channel, asked);
     }
-  } else if (
-    answer.refused &&
-    answer.after === undefined &&
-    // A token Discord refuses says nothing of the place.
-    answer.why !== "unauthorized" &&
-    answer.why !== "not_a_token"
-  ) {
+  } else if (!discordForNow(answer)) {
+    // Discord's own refusal of the place, as a read after a gap counts one: a token Discord
+    // refuses says nothing of the place, nor does a refusal that carries no code of Discord's,
+    // which a door before it may answer, and the next wake from there asks again.
     if (refused.size >= MAX_REFUSED) {
       refused.clear();
     }
@@ -612,7 +610,8 @@ async function placed(
  * Discord is asked of the place once, within the same wait, and what it answers is taken into
  * what the source knows (`state`): the wake's key and its lines follow from that, so that one
  * thread goes under one key. Where it does not answer, the wake says what is known and no
- * more. A place Discord refused the question of is not asked of again.
+ * more. A place Discord refused the question of, by a refusal of its own (`discordForNow`), is
+ * not asked of again.
  *
  * The id of a message is kept, and of where it was written, never a word of one.
  *
