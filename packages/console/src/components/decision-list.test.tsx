@@ -17,6 +17,7 @@ describe("decisions", () => {
       aFile(41, "first.png"),
       aFile(42, "second.png"),
       aFile(43, "notes.txt", "text/plain"),
+      aFile(44, "first.png"),
     ];
     const html = drawCard({
       decision: aDecision({ body: "The first: ![the first](first.png)", files }),
@@ -26,6 +27,10 @@ describe("decisions", () => {
     // and the notes follow the context, the picture small and the notes as a link.
     expect(html.split(`files/${idOf(41)}`).length).toBe(2);
     expect(html).toContain('<li class="sc-decision-picture">');
+    // Another of the same name is one of the rest.
+    expect(html).toContain(
+      `src="/projects/web/files/${idOf(44)}?preview=1024" alt="The picture first.png"`,
+    );
     // The thumbnail shows the picture's preview (ADR-0287); the picture opens large over the page.
     expect(html).toContain(`src="/projects/web/files/${idOf(42)}?preview=1024"`);
     expect(html).toContain(`href="/projects/web/files/${idOf(43)}"`);

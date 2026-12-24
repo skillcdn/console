@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MAX_BODY_LENGTH } from "../limits.js";
-import { namesFile, placesFile } from "../placed-files.js";
-import { isPicture, placing, unusedName } from "./files.js";
+import { namesIn, placesFile } from "../placed-files.js";
+import { aFile } from "../testing/fixtures.js";
+import { isPicture, namedPicture, placing, unusedName } from "./files.js";
 
 describe("the files put on the board", () => {
   it("knows a picture by its type, a file a text names, the way to place one, and a name not taken", () => {
@@ -11,20 +12,33 @@ describe("the files put on the board", () => {
     expect(isPicture("image/svg+xml")).toBe(false);
     expect(isPicture("text/markdown")).toBe(false);
 
-    expect(namesFile("./board.png", "board.png")).toBe(true);
-    expect(namesFile("board.png", "board.png")).toBe(true);
-    expect(namesFile("board.png", "oard.png")).toBe(false);
-    // As the pages hand a name on, written as an address has it; a name with a % of its own is itself.
-    expect(namesFile("%ED%99%94%EB%A9%B4%201.png", "화면 1.png")).toBe(true);
-    expect(namesFile("100%25.png", "100%.png")).toBe(true);
-    expect(namesFile("100%.png", "100%.png")).toBe(true);
-    expect(namesFile("report%20one.png", "report%20one.png")).toBe(true);
+    expect(namesIn("./board.png")).toContain("board.png");
+    expect(namesIn("board.png")).not.toContain("oard.png");
+    // A name may be written as an address has it; one with a % of its own is itself first.
+    expect(namesIn("%ED%99%94%EB%A9%B4%201.png")).toContain("화면 1.png");
+    expect(namesIn("100%25.png")).toContain("100%.png");
+    expect(namesIn("100%.png")).toEqual(["100%.png"]);
+    expect(namesIn("report%20one.png")).toEqual(["report%20one.png", "report one.png"]);
+
+    // Of two that fit, the picture whose name is the one written; of two of one name, the first.
+    const spaced = [aFile(1, "a b.png"), aFile(2, "a%20b.png"), aFile(3, "a b.png")];
+    expect(namedPicture(spaced, "a b.png")?.id).toBe(spaced[0]?.id);
+    expect(namedPicture(spaced, "a%20b.png")?.id).toBe(spaced[1]?.id);
+    expect(namedPicture(spaced.slice(2), "a%20b.png")?.id).toBe(spaced[2]?.id);
+    expect(namedPicture([aFile(4, "log.txt", "text/plain")], "log.txt")).toBeUndefined();
 
     expect(placing("", ["a.png"])).toBe("![](a.png)");
     expect(placing("Words.\n", ["a.png", "b.png"])).toBe("Words.\n\n![](a.png)\n![](b.png)");
     // A name an address cannot hold as it is goes in angle brackets, and is found there.
     expect(placing("", ["shot 1.png"])).toBe("![](<shot 1.png>)");
-    for (const name of ["shot <2>.png", "a (1.png", "a(1).png", "화면.png", "a[1].png"]) {
+    for (const name of [
+      "shot <2>.png",
+      "a (1.png",
+      "a(1).png",
+      "화면.png",
+      "a[1].png",
+      "a\\_b.png",
+    ]) {
       expect(placesFile(placing("Words.", [name]), name)).toBe(true);
     }
 
@@ -106,6 +120,9 @@ describe("the files put on the board", () => {
       "](](x)",
       "](a(b)",
       "](a](b)](",
+      "](\\)",
+      "](\\)a",
+      "](a(\\)",
       "(b)",
       " ",
       "\\",
@@ -120,6 +137,3 @@ describe("the files put on the board", () => {
     expect(performance.now() - from).toBeLessThan(10_000);
   });
 });
-      "](\\)",
-      "](\\)a",
-      "](a(\\)",

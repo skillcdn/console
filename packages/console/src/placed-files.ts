@@ -1,22 +1,18 @@
-// The files that come with words written on the board, as the words name them (ADR-0259): one
-// reading for the pages, which show a picture where the words name it and list the rest after
-// them, and for a plugin, which reads the pictures a run's closing words name.
+// The files that come with words written on the board, as the words name them (ADR-0259): what an
+// address in them names, for the pages, which read the addresses off the text they draw, and
+// whether a file is named, for a plugin, which reads the pictures a run's closing words name.
 
-/** The name in the address of an image or a link, written `name` or `./name`. */
-const written = (address: string): string => address.replace(/^\.\//, "");
-
-/** The file name an address says, read back from how an address writes one (`%20` for a space). */
-export function nameIn(address: string): string {
+/**
+ * The names the address of an image or a link may say, the nearer first: as it is written, `name`
+ * or `./name`, and as an address writes one (`%20` for a space).
+ */
+export function namesIn(address: string): readonly string[] {
+  const written = address.replace(/^\.\//, "");
   try {
-    return decodeURIComponent(written(address));
+    return [written, decodeURIComponent(written)];
   } catch {
-    return written(address);
+    return [written];
   }
-}
-
-/** Whether the address of an image or a link in the words is a file's name. */
-export function namesFile(address: string, name: string): boolean {
-  return written(address) === name || nameIn(address) === name;
 }
 
 // Where an image or a link of Markdown leads: `](name)` or `](<name>)`, with space around it and a
@@ -33,7 +29,7 @@ const ESCAPED = /\\([!-/:-@[-`{-~])/g;
 /** Whether words name a file by its name, as an image or as a link: `![words](name)`, `[words](./name "a title")`. */
 export function placesFile(text: string, name: string): boolean {
   for (const [, bracketed, bare = ""] of text.matchAll(DESTINATION)) {
-    if (namesFile((bracketed ?? bare).replace(ESCAPED, "$1"), name)) {
+    if (namesIn((bracketed ?? bare).replace(ESCAPED, "$1")).includes(name)) {
       return true;
     }
   }

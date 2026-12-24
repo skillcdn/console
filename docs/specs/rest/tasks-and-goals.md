@@ -93,7 +93,7 @@ A comment is never rewritten or deleted: a mistake is corrected in the next one.
 
 Writing one, for whoever may work in the project, with a session or a token, is one request, one comment, one event: as JSON, `{ "body" }` (Markdown, `MAX_BODY_LENGTH`, not blank);
 or as a form (`multipart/form-data`), the part `body`, which may be blank when a file comes, and a part `file` for each file put in, each checked as a file handed in is (a name without a path, not empty, `MAX_FILE_BYTES`), at most `MAX_FILES_PER_COMMENT` of them and together at most `MAX_FILE_BYTES` (`request.too_large`); the whole form is read and found good before any byte is kept.
-A picture among the files is placed in the text as `![words](its name)`, a name with a space in angle brackets (`![words](<its name>)`), and the pages show it there; a link to it, `[words](its name)`, leads to it; the rest of the files follow the text, pictures in place.
+A picture among the files is placed in the text as `![words](its name)`, a name with a space in angle brackets (`![words](<its name>)`), and the pages show it there; a link to it, `[words](its name)`, leads to it; the rest of the files follow the text, pictures in place, the others of one name among them.
 Answers `201` with the comment and writes `task.commented` with the task's `number` and `title`, the comment's id as `commentId`, the first words as `excerpt` and how many `files` came.
 At most `MAX_COMMENTS_PER_TASK` on one task (`comment.too_many`).
 

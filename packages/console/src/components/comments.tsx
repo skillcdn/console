@@ -21,8 +21,8 @@ import {
 import { useWords } from "../i18n/index.js";
 import { errorWords } from "../use-action.js";
 import { DecisionCard, type DecisionCardProps } from "./decision-list.js";
-import { isPicture, listedAfter, namedPicture, placing, unusedName } from "./files.js";
-import { Markdown } from "./markdown.js";
+import { isPicture, namedPicture, placing, unusedName } from "./files.js";
+import { useMarkdown } from "./markdown.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
 import { afterSent, afterTold, outcomeOf, takenBy, useRefocus } from "./taken.js";
@@ -52,7 +52,13 @@ export function CommentCard(props: CommentCardProps) {
     const file = namedPicture(comment.files, source);
     return file === undefined ? undefined : hrefOf(file);
   };
-  const following = listedAfter(comment.files, comment.body);
+  const { text, shown } = useMarkdown({
+    source: comment.body,
+    docHref: props.docHref,
+    fileSrc: named,
+    onOpenPicture: pictures.open,
+  });
+  const following = comment.files.filter((file) => !shown.has(hrefOf(file) ?? ""));
   return (
     <article
       className="sc-panel sc-panel-small sc-comment"
@@ -70,14 +76,7 @@ export function CommentCard(props: CommentCardProps) {
           <Time iso={comment.createdAt} />
         </span>
       </header>
-      {comment.body.trim().length > 0 && (
-        <Markdown
-          source={comment.body}
-          docHref={props.docHref}
-          fileSrc={named}
-          onOpenPicture={pictures.open}
-        />
-      )}
+      {comment.body.trim().length > 0 && text}
       {following.length > 0 && (
         <ul className="sc-small sc-comment-files" aria-label={words.comments.files}>
           {following.map((attached) => {

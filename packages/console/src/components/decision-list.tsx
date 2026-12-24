@@ -13,8 +13,8 @@ import {
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { DecidersField } from "./decision-form.js";
-import { isPicture, listedAfter, namedPicture } from "./files.js";
-import { Markdown } from "./markdown.js";
+import { isPicture, namedPicture } from "./files.js";
+import { Markdown, useMarkdown } from "./markdown.js";
 import { Pager, pageOf, RECORD_PAGE_SIZE } from "./paged.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { Badge, Button, cx, formatBytes, PersonChip, personName, Time } from "./ui.js";
@@ -417,7 +417,13 @@ export function DecisionCard(props: DecisionCardProps) {
     const file = namedPicture(files, source);
     return file === undefined ? undefined : hrefOf(file);
   };
-  const following = listedAfter(files, decision.body);
+  const { text, shown } = useMarkdown({
+    source: decision.body,
+    docHref: props.docHref,
+    fileSrc: named,
+    onOpenPicture: pictures.open,
+  });
+  const following = files.filter((file) => !shown.has(hrefOf(file) ?? ""));
 
   return (
     <article
@@ -455,12 +461,7 @@ export function DecisionCard(props: DecisionCardProps) {
       {decision.body.length > 0 && (
         <section className="sc-decision-section" aria-label={words.decisions.context}>
           <h4 className="sc-decision-label sc-eyebrow">{words.decisions.context}</h4>
-          <Markdown
-            source={decision.body}
-            docHref={props.docHref}
-            fileSrc={named}
-            onOpenPicture={pictures.open}
-          />
+          {text}
         </section>
       )}
       {following.length > 0 && (

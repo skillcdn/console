@@ -3,6 +3,7 @@ import { KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { ALICE, aComment, aDecision, aFile, aRun, aTask, idOf } from "../testing/fixtures.js";
 import { CommentCard, CommentForm, TaskThread, threadOf } from "./comments.js";
+import { placing } from "./files.js";
 
 describe("the discussion on a task", () => {
   const task = aTask({
@@ -70,6 +71,7 @@ describe("the discussion on a task", () => {
   it.each([
     ["a title", "board.png", '![the board](board.png "The board, before")'],
     ["angle brackets", "board.png", "![the board](<./board.png>)"],
+    ["a reference", "board.png", "![the board][it]\n\n[it]: board.png"],
     ["a name in another script", "화면.png", "![the board](화면.png)"],
     ["a name with a space", "shot 1.png", "![the board](<shot 1.png>)"],
   ])(
@@ -103,6 +105,93 @@ describe("the discussion on a task", () => {
     expect(html.split(fileHref(idOf(71))).length).toBe(2);
     // A picture is all the text can show: another file is opened from under it.
     expect(html.split(`<a href="${fileHref(idOf(73))}"`).length).toBe(2);
+  });
+
+  describe("with files its words may name", () => {
+    /** A comment drawn with the files given, and how often each is seen: a link with nothing in it is not. */
+    const seen = (body: string, files: readonly ReturnType<typeof aFile>[]) => {
+      const html = drawn(
+        <CommentCard
+          comment={{ ...comment, body, files: [...files] }}
+          docHref={(path) => `/docs/${path}`}
+          fileHref={(file) => fileHref(file.id)}
+        />,
+      ).replaceAll(/<a [^>]*>(?:\s|<span[^>]*><\/span>)*<\/a>/g, "");
+      const [inWords = ""] = html.split('<ul class="sc-small sc-comment-files"');
+      return files.map(({ id }) => ({
+        times: html.split(fileHref(id)).length - 1,
+        inWords: inWords.includes(fileHref(id)),
+      }));
+    };
+
+    const names = [
+      ...["board.png", "a b.png", "a%20b.png", "100%.png", "a%25b.png", "%zz.png", "undefined"],
+      ...["a(1).png", "a (1.png", "a)1.png", "a[1].png", "a]1.png", "a&b.png", "a&amp;b.png"],
+      ...["a<b>.png", "a\\_b.png", "a\\", "a_b_.png", "*a*.png", "~a~.png", "a|b.png", "`a`.png"],
+      ...["photo", "a#1.png", "#1.png", "a?b.png", "..png", "'a' \"b\".png", "a+b^c$&.png"],
+      ...["화면.png", "화면 1.png", "\u00e9.png", "e\u0301.png", "javascript:a.png", "https:a.png"],
+      ...["mailto:a@b.png", "www.a.png", "attached:0"],
+    ];
+    /** The ways to write a name where an address goes. */
+    const addresses = (name: string) => [
+      ...[name, `./${name}`, `<${name}>`, ` ${name} `, encodeURIComponent(name)],
+      ...[name.replaceAll(/[!-/:-@[-`{-~]/g, "\\$&"), name.replaceAll("&", "&amp;")],
+      ...[`${name} "A title"`, `<${name}> 'A title'`, `<${name}>\n(A title)`],
+    ];
+    /** The places an image or a link stands in, the last of them where neither is one. */
+    const places = (opening: string, address: string) => {
+      const one = `${opening}(${address})`;
+      return [
+        ...[one, `# ${one}`, `- ${one}`, `> ${one}`, `**${one}**`, `[${one}](https://acme.test/)`],
+        ...[`| a |\n| - |\n| ${one} |`, `Said.[^1]\n\n[^1]: ${one}`, `Said.\n\n[^1]: ${one}`],
+        ...[`${opening}[one]\n\n[one]: ${address}`, `Said.\n\n[one]: ${address}`],
+        ...[`\`${one}\``, `~~~\n${one}\n~~~`, `    ${one}`, `<!-- ${one} -->`, `\\${one}`],
+        ...[`<p>${one}</p>`, `See ${address}.`],
+      ];
+    };
+    /** Those of the bodies that show a file nowhere, or more than once. */
+    const wrong = (bodies: readonly string[], files: readonly ReturnType<typeof aFile>[]) =>
+      bodies.filter((body) => seen(body, files).some(({ times }) => times !== 1));
+
+    it.each(names)("shows each file once, whatever way the words name %j", (name) => {
+      const bodies = addresses(name).flatMap((address) => [
+        `![the board](${address})`,
+        `[the board](${address})`,
+      ]);
+      // Beside it: another of the same name, and one that is named so once an address is read.
+      const files = [aFile(71, name), aFile(72, name), aFile(73, encodeURIComponent(name))];
+      expect(wrong(bodies, files)).toEqual([]);
+      expect(wrong(bodies, [aFile(74, name, "text/plain")])).toEqual([]);
+    });
+
+    it.each(["![the board]", "[the board]", "![]", "[]", "[ ]", "[![](nowhere.png)]"])(
+      "shows each file once, wherever the words have %s of one",
+      (opening) => {
+        for (const name of ["photo", "a&b.png"]) {
+          const bodies = [name, `<${name}> "A title"`].flatMap((one) => places(opening, one));
+          expect(wrong(bodies, [aFile(71, name), aFile(72, name)])).toEqual([]);
+        }
+      },
+    );
+
+    it.each(names)("shows a picture pasted in under the name %j where it was placed", (name) => {
+      const files = [aFile(71, "other.png"), aFile(72, name), aFile(73, name)];
+      expect(seen(placing("Words.", [name]), files)).toEqual([
+        { times: 1, inWords: false },
+        { times: 1, inWords: true },
+        { times: 1, inWords: false },
+      ]);
+    });
+
+    it("leads to a picture before a page of that path, and gives a name written as it is the picture of that name", () => {
+      const pictures = [aFile(71, "photo"), aFile(72, "a#1.png"), aFile(73, "#1.png")];
+      for (const body of ["[It](photo) ![](<a#1.png>) [it](#1.png)"]) {
+        expect(seen(body, pictures).map(({ inWords }) => inWords)).toEqual([true, true, true]);
+      }
+      const met = [aFile(71, "a b.png"), aFile(72, "a%20b.png")];
+      expect(seen("![](<a b.png>)", met).map(({ inWords }) => inWords)).toEqual([true, false]);
+      expect(seen("![](a%20b.png)", met).map(({ inWords }) => inWords)).toEqual([false, true]);
+    });
   });
 
   it("reads the comments, the runs and the decisions as one thread in the order they came, with the way to say more", () => {
