@@ -1538,6 +1538,38 @@ describe("a word that waits for its thread", () => {
     ]);
     await next.threads.end();
   });
+
+  it("asks the leave again of a thread let go by its own id where the account says that word again, as its line says", async () => {
+    // The spelling a wake offers for a thread under no channel the source knows.
+    const own = (at: number): WakeListen => ({ conversation: THREAD, off: true, at });
+    let sees = false;
+    const said = [own(AT - 60_000)];
+    const t = part({
+      said,
+      threads: [since(90_000)],
+      rest: (asked) =>
+        asked.method === "DELETE" && !sees
+          ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+          : undefined,
+    });
+    await t.look();
+    const line =
+      "the discord wake source could not leave a thread as the account said (missing_access); it is asked again once the thread is heard of in a server the source reads, or once the account says so again";
+    expect(t.log).toEqual([line]);
+    await t.pass(60 * 60_000);
+    await t.look();
+    expect(t.asks()).toEqual([leave()]);
+    // Said again, the console's one row of that place is of this word's moment.
+    sees = true;
+    said.splice(0, 1, own(AT + 5000));
+    await t.look();
+    await t.look();
+    expect(t.asks()).toEqual([leave(), leave()]);
+    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT + 5000));
+    expect(t.kept.has(unseenAs(THREAD))).toBe(false);
+    expect(t.log).toEqual([line]);
+    await t.threads.end();
+  });
 });
 
 describe("a join for what the account follows by itself", () => {

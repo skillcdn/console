@@ -8,6 +8,8 @@ What following a conversation means is the wake source's to say: at Slack every 
 `console agent listen`, `console agent <handle>` and the account's page name such a row as a conversation followed.
 A row of Discord with no colon may be a channel or a thread named by its own id, which the console, keeping the name alone, cannot tell apart: the listing says both (`the conversation or thread followed`, `left out of what is gathered, or the thread let go`), and the page does in its own words.
 The line of `agent listen` in the command's help names a conversation it follows beside a thread, where it named only one left out.
+A conversation left out that is said so again counts from the latest word, as every other place does, and takes no place more among the fifty; the console wrote nothing for it before.
+So a thread of Discord let go by its own id is let go anew by saying it again, where Discord refused the bot the leave or someone added the bot since.
 
 The console takes commands from 0.8.1 on, and the command consoles from 0.8.1 on (ADR-0038): a command of 0.8.0 would list a conversation followed as one left out, and a console of 0.8.0 keeps none.
 A console from 0.8.1 answers a command of 0.8.0 with `426` and `client.outdated`, naming the version to install (`npm install -g @skillcdn/console@<the console's version>`), and a command from 0.8.1 refuses a console of 0.8.0 as `console.outdated`.

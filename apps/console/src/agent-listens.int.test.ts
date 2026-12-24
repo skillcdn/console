@@ -84,16 +84,12 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     expect((await heartbeat()).listens).toBe(0);
   });
 
-  it("keeps a conversation the account leaves out or follows, on its command or from the console's own pages, and counts each saying that changes something", async () => {
+  it("keeps a conversation the account leaves out or follows, on its command or from the console's own pages, and counts each saying", async () => {
     const first = await said({ listens: [{ source: "slack", place: "C0OPS", off: true }] });
     expect(placesOf(first)).toEqual(["slack:C0OPS off"]);
     expect(first.revision).toBe(1);
     expect(first.items[0]?.at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect((await heartbeat()).listens).toBe(1);
-    // Said again the same, nothing is written and nothing counted.
-    expect(
-      (await said({ listens: [{ source: "slack", place: "C0OPS", off: true }] })).revision,
-    ).toBe(1);
     // From its own pages, signed in as itself: another, of another source.
     const pages = await say(fromPages(mira), {
       listens: [{ source: "chat", place: "room.7", off: true }],
@@ -128,10 +124,15 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     const out = await said({ listens: [{ source: "chat", place: "room.9", off: true }] });
     expect(placesOf(out)).toEqual(["chat:room.7", "chat:room.9 off", "slack:C0OPS off"]);
     expect(out.revision).toBe(6);
-    // One left out that is said so again writes nothing, and counts nothing: its moment stays.
+    // One left out that is said so again is the same row, and counts from this word as the
+    // others do: whoever goes by its moment, a thread let go by its own id say, hears it anew.
     const still = await said({ listens: [{ source: "chat", place: "room.9", off: true }] });
-    expect(still.revision).toBe(6);
-    expect(still.items[1]?.at).toBe(out.items[1]?.at);
+    expect(placesOf(still)).toEqual(placesOf(out));
+    expect(still.revision).toBe(7);
+    expect(Date.parse(still.items[1]?.at ?? "")).toBeGreaterThan(
+      Date.parse(out.items[1]?.at ?? ""),
+    );
+    expect((await heartbeat()).listens).toBe(7);
   });
 
   it("keeps a thread as followed or as let go, each word counted from when it was last said", async () => {
@@ -263,6 +264,18 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     const after = await kept(bearer(command));
     expect(placesOf(after)).not.toContain("slack:C0OPS:1762800002.000300");
     expect(after.revision).toBe(before.revision + 1);
+    // One left out already takes no place more: said so again where the account leaves out as
+    // many as it may, it is taken, and counts from this word; one more is refused still.
+    const again = await said({ listens: [{ source: "slack", place: "C0ROOM1", off: true }] });
+    expect(placesOf(again)).toEqual(placesOf(after));
+    expect(again.revision).toBe(after.revision + 1);
+    const momentOf = (listens: typeof again) =>
+      Date.parse(listens.items.find((item) => item.place === "C0ROOM1")?.at ?? "");
+    expect(momentOf(again)).toBeGreaterThan(momentOf(after));
+    expect(
+      (await say(bearer(command), { listens: [{ source: "slack", place: "C0MORE", off: true }] }))
+        .status,
+    ).toBe(409);
     // One put back makes room for one: followed, it is none left out.
     await said({ listens: [{ source: "slack", place: "C0ROOM0" }] });
     expect(

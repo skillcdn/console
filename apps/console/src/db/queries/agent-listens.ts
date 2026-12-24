@@ -68,10 +68,11 @@ export async function listensOf(database: Database, personId: string): Promise<L
  * and what following one means is the wake source's own. A thread is kept as followed or, with
  * `off`, as let go, which is a word of its own since the account's runner follows a thread by
  * itself too. The word of so many threads is kept, and of so many conversations followed, the
- * oldest of its kind let go of where one more is said. A word of either counts from when it was
- * last said, so that one said again is not the oldest; a conversation left out, of which one
- * more is refused and none let go, writes nothing where it is said so again. Answers the places
- * as they are from then on.
+ * oldest of its kind let go of where one more is said. Every word counts from when it was last
+ * said: one said again takes no place more, is not the oldest, and is a saying the runner reads
+ * the places again for, since a wake source may go by its moment, of a thread let go by its own
+ * id say, which reads here as a conversation left out. Answers the places as they are from then
+ * on.
  */
 export async function sayListens(
   database: Database,
@@ -139,27 +140,21 @@ export async function sayListens(
         await forget(oldest);
       }
     };
-    let changed = false;
     for (const said of input.listens) {
       const name = nameOf(said.source, said.place);
       const was = held.get(name);
       const off = said.off === true;
       if (!isThread(said.place)) {
-        if (off) {
-          // A conversation left out that is said so again writes nothing, and counts nothing.
-          if (was?.off === true) {
-            continue;
-          }
+        // One left out or followed already and said so again takes no place more: it is
+        // written with the moment of this word, as a thread is.
+        if (off && was?.off !== true) {
           const left = [...held.values()].filter((row) => !isThread(row.place) && row.off).length;
           if (left >= input.conversations) {
             throw new ListenError();
           }
-        } else if (was?.off !== false) {
+        } else if (!off && was?.off !== false) {
           await makeRoom((row) => !isThread(row.place) && !row.off, input.followed);
         }
-        // One followed already and said again takes no room: it is written with the moment of
-        // this word, as a thread is, so that the account keeps it by saying so and it is not
-        // the one let go of for the next.
       } else if (was === undefined) {
         await makeRoom((row) => isThread(row.place), input.threads);
       }
@@ -172,14 +167,11 @@ export async function sayListens(
           set: row,
         });
       held.set(name, { source: said.source, place: said.place, off, setAt: now });
-      changed = true;
     }
-    if (changed) {
-      await tx
-        .update(agentRunners)
-        .set({ listens: sql`${agentRunners.listens} + 1`, updatedAt: now })
-        .where(eq(agentRunners.personId, account.id));
-    }
+    await tx
+      .update(agentRunners)
+      .set({ listens: sql`${agentRunners.listens} + 1`, updatedAt: now })
+      .where(eq(agentRunners.personId, account.id));
   });
   return listensOf(database, account.id);
 }
