@@ -369,6 +369,7 @@ export {
   decisionPath,
   isSignInFailure,
   loginPath,
+  PERSON_HEADER,
   PROJECT_COLLECTIONS,
   type ProjectCollection,
   personTokensPath,

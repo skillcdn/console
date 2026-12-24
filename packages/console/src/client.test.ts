@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, createClient, type FetchLike } from "./client.js";
+import { PERSON_HEADER } from "./routes.js";
 import { restRunBriefSchema } from "./schemas.js";
 import { aProject, aRun, aTask, person, WHEN } from "./testing/fixtures.js";
 
@@ -722,6 +723,85 @@ describe("a verdict in one act (ADR-0215)", () => {
       verdict: "back",
       words: "The edge case.",
     });
+  });
+});
+
+describe("whom a client says its requests are made for (ADR-0334)", () => {
+  /** What each request said of it, by its method and path, on a console that refuses the ones named. */
+  const speaking = (token?: string, refused: Readonly<Record<string, number>> = {}) => {
+    const said: [string, string | null][] = [];
+    const client = createClient({
+      baseUrl: "https://console.test",
+      ...(token === undefined ? {} : { token }),
+      fetch: async (url, init) => {
+        const asked = `${init?.method} ${new URL(url).pathname}`;
+        said.push([asked, new Headers(init?.headers).get(PERSON_HEADER)]);
+        return new Response("{}", { status: refused[asked] ?? 200 });
+      },
+    });
+    /** Asks, whatever the answer is read as. */
+    const ask = (...requests: readonly (() => Promise<unknown>)[]) =>
+      Promise.allSettled(requests.map((request) => request()));
+    return { client, said, ask };
+  };
+
+  it("names them on every read and write once the pages are shown to somebody, but to ask who is signed in", async () => {
+    const { client, said, ask } = speaking();
+    const each = [
+      () => client.me(),
+      () => client.projects(),
+      () => client.updateMe({ language: "ko" }),
+      () => client.project("web").readFile("a-file"),
+      () => client.signOut(),
+    ];
+    await ask(...each);
+    expect(said.map(([, whom]) => whom)).toEqual([null, null, null, null, null]);
+    said.length = 0;
+    client.shownTo?.("ana");
+    await ask(...each);
+    expect(said).toEqual([
+      ["GET /api/v1/me", null],
+      ["GET /api/v1/projects", "ana"],
+      ["PATCH /api/v1/me", "ana"],
+      ["GET /api/v1/projects/web/files/a-file", "ana"],
+      ["POST /auth/logout", "ana"],
+    ]);
+    said.length = 0;
+    client.shownTo?.(undefined);
+    await ask(() => client.projects());
+    expect(said).toEqual([["GET /api/v1/projects", null]]);
+  });
+
+  it("names nobody with a token, which is one person's for good", async () => {
+    const { client, said, ask } = speaking("cns_of_the_test");
+    client.shownTo?.("ana");
+    await ask(() => client.projects());
+    expect(said).toEqual([["GET /api/v1/projects", null]]);
+  });
+
+  it("tells whoever hears of it that a request was refused for whoever is signed in, and of no other refusal", async () => {
+    const { client, ask } = speaking(undefined, {
+      "GET /api/v1/projects": 401,
+      "GET /api/v1/people": 403,
+      "GET /api/v1/projects/web/files/a-file": 401,
+    });
+    let heard = 0;
+    const leave = client.onSignedOut?.(() => {
+      heard += 1;
+    });
+    await ask(
+      () => client.people(),
+      () => client.me(),
+    );
+    expect(heard).toBe(0);
+    await ask(
+      () => client.projects(),
+      () => client.project("web").readFile("a-file"),
+    );
+    expect(heard).toBe(2);
+    leave?.();
+    await ask(() => client.projects());
+    expect(heard).toBe(2);
   });
 });
 

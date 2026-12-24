@@ -3,6 +3,7 @@ import {
   type ConsoleClient,
   createClient,
   type FetchLike,
+  PERSON_HEADER,
   type RestEvent,
   type RestMe,
   type RestMyDecisions,
@@ -91,6 +92,8 @@ function fakeConsole() {
     agent: null as string | null,
   };
   const asked: string[] = [];
+  /** What was asked for one person and met another's session. */
+  const strays: string[] = [];
   const failing = new Map<string, number>();
   const refusing = new Map<string, { readonly status: number; readonly code: string }>();
   const held = new Map<string, Promise<void>>();
@@ -180,6 +183,16 @@ function fakeConsole() {
   const send: FetchLike = async (url, init) => {
     const key = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
     asked.push(key);
+    // Whom the page says it is shown to, held against whose the session is, as the console does
+    // on every route: who is signed in is asked as whoever it is.
+    const shownTo = new Headers(init?.headers).get(PERSON_HEADER);
+    if (shownTo !== null && so.signedIn && shownTo !== so.who.id) {
+      strays.push(key);
+      return new Response(
+        JSON.stringify({ error: { code: "auth.another_person", message: "Another person's." } }),
+        { status: 401, headers: { "content-type": "application/json" } },
+      );
+    }
     const times = failing.get(key) ?? 0;
     if (times > 0) {
       failing.set(key, times - 1);
@@ -205,6 +218,7 @@ function fakeConsole() {
   return {
     so,
     asked,
+    strays,
     client: createClient({ fetch: send }),
     /** How many times something was asked since the window opened. */
     count: (key: string) => asked.filter((one) => one === key).length,
@@ -309,6 +323,7 @@ function windowOn(client: ConsoleClient) {
       shown.loaded = true;
     },
   });
+  client.onSignedOut?.(workspace.doubted);
   /** The list of My decisions, kept as its page keeps it: a page's own read, under the same keeper. */
   const list = keeper.keep<RestMyDecisions>({
     read: (signal) => client.myDecisions({ open: true, limit: 20, offset: 0 }, signal),
@@ -632,6 +647,106 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     await page.pass(KEPT_AGAIN_MS * 3);
     expect(weeks).toBe(read);
     // Ben stays ben: the next answers are his own and begin nothing anew.
+    expect(page.shown.anew).toBe(1);
+    expect(page.shown.me?.person?.login).toBe("ben");
+  });
+
+  it("begin anew at once where another window says who signed in, or a request is refused for it", async () => {
+    for (const told of ["by a window", "by a refusal"] as const) {
+      const console_ = fakeConsole();
+      const page = windowOn(console_.client);
+      await page.open();
+      console_.so.who = BEN;
+      if (told === "by a window") {
+        page.workspace.heard(BEN.id);
+      } else {
+        // What ana sends from the page is not done as ben.
+        await expect(
+          console_.client.project("web").addressDecision(DECISION.id, [BEN.id]),
+        ).rejects.toMatchObject({ status: 401, code: "auth.another_person" });
+        expect(console_.so.waiting).toEqual([DECISION.id]);
+      }
+      // No beat has passed, and no moment for what a write may have changed.
+      await settled();
+      expect(page.shown.anew, told).toBe(1);
+      expect(page.shown.me?.person?.login, told).toBe("ben");
+      // From here on the window asks as ben's, and nothing it asks is refused.
+      const strays = console_.strays.length;
+      await page.pass(KEPT_AGAIN_MS);
+      expect(page.shown.loaded, told).toBe(true);
+      expect(console_.strays, told).toHaveLength(strays);
+    }
+  });
+
+  it("begin anew where another person answers as the console is read again, and as whoever signs in once the person left", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    // Read again at a press, as after a read that failed, with ben signed in by then: nothing
+    // is asked as ana that ben's session answers, and her page does not go on as his.
+    console_.so.who = BEN;
+    page.workspace.rest();
+    const strays = console_.strays.length;
+    await Promise.allSettled(page.opening());
+    await settled();
+    expect(console_.strays.length).toBeGreaterThan(strays);
+    expect(page.shown.anew).toBe(1);
+    expect(page.shown.me?.person?.login).toBe("ben");
+    // Ben signs out here, and ana is who signs in next: a console that opens, and no more.
+    page.workspace.leave();
+    console_.so.who = ANA;
+    await Promise.allSettled(page.opening());
+    await settled();
+    expect(page.shown.anew).toBe(1);
+    expect(page.shown.me?.person?.login).toBe("ana");
+  });
+
+  it("ask nothing where another window says what this one knows", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    // Nobody is shown anything yet: whoever it is, the console is asked as it opens.
+    page.workspace.heard(BEN.id);
+    await settled();
+    expect(console_.asked).toEqual([]);
+    await page.open();
+    const asked = console_.asked.length;
+    page.workspace.heard(ANA.id);
+    await settled();
+    expect(console_.asked).toHaveLength(asked);
+    // Signed out in another window, which says so: known here at once, and asked once.
+    console_.so.signedIn = false;
+    page.workspace.heard(null);
+    await settled();
+    expect(page.shown.ended?.person).toBeNull();
+    page.workspace.heard(null);
+    await settled();
+    expect(console_.asked).toHaveLength(asked + 1);
+  });
+
+  it("show the page of a session that ended to its person alone: begun anew for another, left as it was for the same", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    console_.so.signedIn = false;
+    page.workspace.heard(null);
+    await settled();
+    // Ana signs in again in another window: what she was writing here stays, under the word
+    // that the session ended, and is not shown as if it were current.
+    console_.so.signedIn = true;
+    page.workspace.doubted();
+    await settled();
+    expect(page.shown.anew).toBe(0);
+    expect(page.shown.decisions).toHaveLength(1);
+    const asked = console_.asked.length;
+    await page.pass(KEPT_AGAIN_MS * 2);
+    expect(console_.asked).toHaveLength(asked);
+    // Ben signs in: a page of ana's is nothing he is shown, and what is sent from it is refused.
+    console_.so.who = BEN;
+    await expect(console_.client.readNotifications({ all: true })).rejects.toMatchObject({
+      code: "auth.another_person",
+    });
+    page.workspace.doubted();
+    await settled();
     expect(page.shown.anew).toBe(1);
     expect(page.shown.me?.person?.login).toBe("ben");
   });

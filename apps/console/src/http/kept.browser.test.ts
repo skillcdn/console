@@ -11,10 +11,11 @@ import { BROWSER_ADMIN } from "../testing/browser-console.js";
 // whether the window was out of view meanwhile, on another page, or behind a proxy that lets
 // nothing of its stream of names through (ADR-0316). A read that failed as a page opened is
 // tried again with nothing pressed, and a session that ended somewhere else leaves the page,
-// and what is being written on it, where it is.
+// and what is being written on it, where it is. Another person who signs in at the browser has
+// it opened anew for them, and nothing sent from it is done in their name.
 // The network is the browser's own, failed and held by the test as a bad one fails and holds.
 
-const { console_, signedIn } = browserOn(process.env);
+const { console_, signedIn, signIn } = browserOn(process.env);
 
 /**
  * Takes the window out of view, as a tab in the background is, or brings it back.
@@ -441,5 +442,69 @@ describe("a window whose session ended somewhere else", () => {
     expect(await way.getAttribute("href")).toContain(encodeURIComponent(address));
     expect(await page.locator(".sc-signed-out").count()).toBe(0);
     await page.context().close();
+  });
+});
+
+describe("a browser at whose other window another person signs in (ADR-0334)", () => {
+  /** Whose the page is: the person its head names. */
+  const whose = (page: Page) =>
+    page.locator('.sc-header summary[aria-label$=": menu"]').getAttribute("aria-label");
+  /** A task of a project bob is no member of, and one of a project of the whole workspace. */
+  const places = async (page: Page) => {
+    for (const [key, visibility] of [
+      ["hers", "private"],
+      ["ours", "workspace"],
+    ]) {
+      await sent(page, "POST", "/api/v1/projects", { key, name: `Project ${key}`, visibility });
+      await sent(page, "POST", `/api/v1/projects/${key}/tasks`, { title: `A task of ${key}` });
+    }
+  };
+
+  it("opens the first anew for them at once, with nothing on it of the person before", async () => {
+    const first = await signedIn(BROWSER_ADMIN);
+    await places(first);
+    await first.goto(`${console_.origin}/projects/hers/tasks/1`);
+    await first.getByRole("heading", { name: "A task of hers" }).waitFor();
+    // Out of view, as a window is while somebody signs in at another, it reads nothing of its own
+    // accord that would find it out: it is the other's word that does it.
+    await inView(first, "hidden");
+    const second = await first.context().newPage();
+    await signIn(second, "bob");
+    await expect.poll(() => whose(first), { timeout: 5_000 }).toBe("bob: menu");
+    await expect.poll(() => first.getByText("A task of hers").count()).toBe(0);
+    expect(await first.locator("body").textContent()).not.toContain("Project hers");
+    // And back: signed out in one, the other says so at once and stays as it is.
+    await second.locator('.sc-header summary[aria-label$=": menu"]').click();
+    await second.getByRole("button", { name: "Sign out" }).click();
+    await first
+      .locator(".sc-signed-out", { hasText: "You are signed out" })
+      .waitFor({ timeout: 5_000 });
+    await first.context().close();
+  });
+
+  it("does nothing in their name that is sent from it, where no word came between the windows", async () => {
+    const first = await signedIn(BROWSER_ADMIN);
+    // A browser without the channel, as a window put to sleep hears nothing of it.
+    await first.addInitScript("delete globalThis.BroadcastChannel");
+    await first.goto(`${console_.origin}/projects/ours/tasks/1`);
+    const comment = first.getByRole("textbox", { name: "Write a comment" });
+    await comment.fill("Alice's own words.");
+    const second = await first.context().newPage();
+    await signIn(second, "bob");
+    await first.waitForTimeout(500);
+    expect(await whose(first)).toBe("Alice Example: menu");
+    // Bob may comment here: what is refused is that alice's words be his.
+    await first.getByRole("button", { name: "Comment", exact: true }).click();
+    await expect.poll(() => whose(first), { timeout: 5_000 }).toBe("bob: menu");
+    const written = (await sent(second, "GET", "/api/v1/projects/ours/tasks/1/comments")) as {
+      readonly items: readonly unknown[];
+    };
+    expect(written.items).toEqual([]);
+    expect(await comment.inputValue()).toBe("");
+    // The window goes on as his.
+    await comment.fill("Bob's own words.");
+    await first.getByRole("button", { name: "Comment", exact: true }).click();
+    await first.locator(".sc-comment", { hasText: "Bob's own words." }).waitFor();
+    await first.context().close();
   });
 });

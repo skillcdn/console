@@ -4,6 +4,7 @@ import {
   formatVersion,
   isProviderKey,
   messengersProblem,
+  PERSON_HEADER,
   type ProviderKey,
   REST_ROUTES,
   RETURN_TO_PARAM,
@@ -22,7 +23,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { Connections } from "../auth/connect.js";
 import type { Login, LoginStep } from "../auth/login.js";
 import { safeReturnTo } from "../auth/login.js";
-import { type Membership, refusalOf } from "../auth/membership.js";
+import { type AccessRefusal, type Membership, refusalOf } from "../auth/membership.js";
 import { configuresWorkspace, peopleNarrowedFor, personVisibleTo } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { CommandSession, SessionClient, Sessions } from "../auth/sessions.js";
@@ -206,6 +207,13 @@ export function createAccess(auth: AppAuth | undefined): Access {
         this.signedOut(c);
         return undefined;
       }
+      // A page shown to somebody else, whose window did not hear yet that another person signed
+      // in at the browser (ADR-0334): nothing is answered to it, or done, as that person.
+      const shownTo = c.req.header(PERSON_HEADER);
+      if (shownTo !== undefined && shownTo !== person.id) {
+        c.set("refusal", ANOTHER_PERSON);
+        return undefined;
+      }
       return { person, token: undefined, by: { kind: "session", id: session.id } };
     },
     async standing(held) {
@@ -243,15 +251,24 @@ export function createAccess(auth: AppAuth | undefined): Access {
   };
 }
 
+/** Why a page of the console's own is answered nothing where another person is signed in by now. */
+const ANOTHER_PERSON: AccessRefusal = {
+  status: 401,
+  code: "auth.another_person",
+  message:
+    "Another person is signed in on this browser by now, and this page was shown to somebody else. Nothing was done.",
+};
+
 /**
  * What nobody is answered: to sign in; or, for a token the console knows whose person is out,
- * why it is refused (ADR-0044), so that the agent can tell its person.
+ * why it is refused (ADR-0044), so that the agent can tell its person; or that the browser is
+ * another person's by now.
  */
 export const signInRequired = (c: Context<AppEnv>): Response => {
   const refusal = c.get("refusal");
   return refusal === undefined
     ? c.json(errorBody("auth.required", "Sign in to continue."), 401)
-    : c.json(errorBody(refusal.code, refusal.message), 403);
+    : c.json(errorBody(refusal.code, refusal.message), refusal.status);
 };
 
 export const foreignOrigin = (c: Context<AppEnv>): Response =>
@@ -612,6 +629,12 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
   app.post(AUTH_ROUTES.logout, async (c) => {
     if (!access.fromOwnPages(c)) {
       return foreignOrigin(c);
+    }
+    // A page of the person before signs nobody else out: asked for whether it is, and no more,
+    // since a session that is over is let go of as one that stands is.
+    await access.caller(c);
+    if (c.get("refusal") !== undefined) {
+      return signInRequired(c);
     }
     c.header("set-cookie", await sessions.end(c.req.header("cookie")));
     c.header("cache-control", "no-store");

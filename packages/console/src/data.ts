@@ -91,6 +91,7 @@ import { followChanges } from "./changes-stream.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import { whileFeedSettles } from "./feed-settles.js";
 import { type Keeper, type Kept, type KeptOptions, keeperOf } from "./kept.js";
+import { type OtherWindows, otherWindows } from "./other-windows.js";
 import { BOARDS_OWN, keepProject, type ProjectKept } from "./project-data.js";
 
 // What the console shows, and how it stays current. Everything a page shows of the console is
@@ -533,8 +534,17 @@ export interface WorkspaceKept {
   readonly lists: Readonly<Record<KeptList, Kept>>;
   /** Reads the lists again, now: all but the person's tokens, which are asked for by themselves. */
   again(): Promise<void>;
-  /** Lets everything be: nobody is signed in, or the console is left. */
+  /**
+   * Told whom another window of the browser says is signed in, or that nobody is (`null`): asks
+   * at once who it is, where the pages are shown to somebody else.
+   */
+  heard(personId: string | null): void;
+  /** Told that a request was refused because whoever the pages are shown to is signed in no more: asks at once who is. */
+  doubted(): void;
+  /** Lets everything be, until it is asked for again: the console is left, or is read anew. */
   rest(): void;
+  /** The person went, by themselves or from a page whose session had ended: the pages are shown to nobody, and to whoever is signed in next. */
+  leave(): void;
 }
 
 /**
@@ -553,6 +563,17 @@ export function keepWorkspace(
   /** Who is signed in, as last answered, by id; and whether a token asks, which lists no tokens. */
   let person: string | undefined;
   let byToken = false;
+  /**
+   * Whom the pages are shown to, by id: who is signed in, and still who was once the session
+   * ended elsewhere (`over`), since what they were shown and what they typed is on the page yet.
+   */
+  let shownTo: string | undefined;
+  let over = false;
+  const show = (to: string | undefined): void => {
+    shownTo = to;
+    over = false;
+    client.shownTo?.(to);
+  };
   let stood = false;
   /** Says that the workspace stands, once: who is signed in and every list of theirs answered. */
   const stand = (): void => {
@@ -649,27 +670,36 @@ export function keepWorkspace(
     on: ["me"],
     read: (signal) => client.me(signal),
     take: (answer) => {
-      if (answer.person !== null && person !== undefined && person !== answer.person.id) {
-        // Another person than the one every piece was read for: nothing of it is theirs. All of
-        // it is let be, what the pages keep by themselves too, and the console opens anew.
+      if (answer.person !== null && shownTo !== undefined && shownTo !== answer.person.id) {
+        // Another person than the one every piece was read for, whose session may have ended
+        // before: nothing of it is theirs. All of it is let be, what the pages keep by
+        // themselves too, and the console opens anew.
         keeper.rest();
         rest();
+        show(answer.person.id);
         taken.another(answer);
         return;
       }
       if (answer.person === null) {
         // Nobody is signed in, here or any more: nothing is theirs to read, of the workspace
         // or of a page, and every answer would be a refusal.
-        const before = person;
         keeper.rest();
         rest();
-        if (before === undefined) {
+        if (shownTo === undefined) {
           taken.me(answer);
         } else {
+          over = true;
           taken.ended(answer);
         }
         return;
       }
+      if (over) {
+        // The same person, back in another window: the page says that the session ended and how
+        // to go on, which opens it anew. Taken here, it would look current and be read no more.
+        rest();
+        return;
+      }
+      show(answer.person.id);
       taken.me(answer);
       person = answer.person.id;
       byToken = answer.agent !== null;
@@ -683,13 +713,32 @@ export function keepWorkspace(
       stand();
     },
   });
+  /** Asks who is signed in, where the pages are shown to somebody: a read that fails is tried again by the keeper. */
+  const doubted = (): void => {
+    if (shownTo !== undefined) {
+      me.again().catch(() => undefined);
+    }
+  };
   return {
     me,
     lists,
     again: async () => {
       await Promise.all(withMe.map((one) => one.again()));
     },
+    heard(personId) {
+      // That nobody is, where the session is known to have ended, says nothing new.
+      if (personId !== shownTo && !(over && personId === null)) {
+        doubted();
+      }
+    },
+    doubted,
+    // Whom the pages are shown to stays: read anew, they are still that person's, and whoever
+    // else answers by then has them begun anew.
     rest,
+    leave() {
+      rest();
+      show(undefined);
+    },
   };
 }
 
@@ -865,9 +914,33 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     };
   }, [client, generation, kept]);
 
+  // One browser holds one session for all of its windows: another window that signs somebody
+  // else in, or out, says so to this one, and a request that is refused for it says it too, where
+  // no window did (ADR-0334). Who is signed in is asked at either.
+  useEffect(() => client.onSignedOut?.(kept.doubted), [client, kept]);
+  const windows = useRef<OtherWindows | undefined>(undefined);
+  useEffect(() => {
+    if (client.streams === false) {
+      // A token's own console: whoever signs in at a browser changes nothing here.
+      return;
+    }
+    const others = otherWindows(kept.heard);
+    windows.current = others;
+    return () => {
+      windows.current = undefined;
+      others?.close();
+    };
+  }, [client, kept]);
+  const listener = ended === undefined ? me?.person?.id : undefined;
+  const nobody = me !== undefined && listener === undefined;
+  useEffect(() => {
+    if (listener !== undefined || nobody) {
+      windows.current?.say(listener ?? null);
+    }
+  }, [listener, nobody]);
+
   // What changed, by name, for as long as somebody is signed in and the window is looked at: the
   // one stream the window holds (ADR-0316), whose say the keeper reads after.
-  const listener = ended === undefined ? me?.person?.id : undefined;
   useEffect(() => {
     if (listener === undefined || client.streams === false) {
       return;
@@ -1360,7 +1433,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
       async signOut() {
         await client.signOut();
         // Nobody is signed in: nothing of the workspace is read again.
-        kept.rest();
+        kept.leave();
         stands.current = false;
         setMe((current) => (current === undefined ? undefined : { ...current, person: null }));
         setLoaded(false);
@@ -1370,6 +1443,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         if (nobody === undefined) {
           return;
         }
+        kept.leave();
         endedAs.current = undefined;
         stands.current = false;
         answered.current = nobody;

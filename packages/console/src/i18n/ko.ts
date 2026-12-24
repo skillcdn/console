@@ -114,6 +114,8 @@ export const ko: Messages = {
     network: "콘솔에 연결할 수 없습니다.",
     no_project: "이 페이지는 프로젝트에 속해 있지 않습니다.",
     not_found: "이 주소에는 아무것도 없습니다.",
+    "auth.another_person":
+      "이 브라우저에 지금은 다른 계정이 로그인되어 있습니다. 저장되지 않았습니다.",
     "auth.deactivated": "비활성화된 계정입니다.",
     "auth.forbidden": "이 작업을 할 권한이 없습니다.",
     "auth.forbidden_origin": "콘솔 화면에서 보낸 요청이 아닙니다.",

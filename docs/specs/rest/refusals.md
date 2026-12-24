@@ -32,6 +32,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 | 400 | `run.too_many_reports`, `run.too_many_artifacts` | The run carries as many as one may (`MAX_REPORTS_PER_RUN`, `MAX_ARTIFACTS_PER_RUN`). |
 | 400 | `comment.too_many`, `comment.too_many_files` | The task carries as many comments as one may (`MAX_COMMENTS_PER_TASK`), or the comment more files than one may (`MAX_FILES_PER_COMMENT`). |
 | 401 | `auth.required` | Nobody is signed in, or the session has ended, or the token is nothing. The cookie is taken away when the operator no longer lists the login. |
+| 401 | `auth.another_person` | A page of the console said whom it is shown to (`console-person`), and the browser's session is another person's by now ([ADR-0334](../../adr/sign-in.md)). Nothing is answered and nothing was done; the page asks `GET /api/v1/me` who is signed in, and opens anew for them. |
 | 403 | `auth.forbidden_origin` | A request that changes something on a session did not come from the console's own pages. |
 | 403 | `auth.forbidden` | A member asked for what only an administrator, or only an owner of the project, may do. |
 | 403 | `auth.session_required` | A token, or a command's session, asked for what only a person signed in may do: the tokens themselves, the sessions, a member's own and an agent account's, the approval of an agent's connection, which makes one, and letting the Workspace's directory go. |

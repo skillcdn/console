@@ -163,6 +163,7 @@ export const en = {
     network: "The console could not be reached.",
     no_project: "This page is on no project.",
     not_found: "There is nothing at this address.",
+    "auth.another_person": "Another account is signed in on this browser now. Nothing was saved.",
     "auth.deactivated": "This account has been deactivated.",
     "auth.forbidden": "You don't have permission to do this.",
     "auth.forbidden_origin": "This request must come from the console's own pages.",

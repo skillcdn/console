@@ -91,6 +91,16 @@ Why: an address alone says little, and a session that signed in elsewhere than w
 Rejected: a table of addresses in the console, to ship and keep current, where the proxy in front already has one; asking a browser for more hints, a header on every page to identify it further than a list of one member's sessions needs; a reader of the console's own, a second set of rules that drifts from the standard's.
 Spec: [rest/tokens-and-sessions.md](../specs/rest/tokens-and-sessions.md), "`GET /api/v1/sessions`, `DELETE /api/v1/sessions/<id>` and `DELETE /api/v1/sessions/others`"; [deploy/README.md](../../deploy/README.md), "Behind a reverse proxy".
 
+## ADR-0334: A page says whom it is shown to, and is answered as nobody else
+
+A browser holds one session for all of its windows, so somebody else who signs in at one of them is who every other window's requests are made as from then on.
+The pages name whoever they are shown to with every request (`console-person`, the person's id), and where the session is another's by now the request is nobody's: it is refused, `auth.another_person`, a read and a write alike.
+Who is signed in is asked without it, and a token, which is one person's for good, names nobody.
+A window that learns who is signed in, or that nobody is, says so to the browser's others, which ask the console themselves and take no window's word for it.
+Why: a window left open showed what it had read for one person beside what it went on to read for the other, for up to five minutes, and a form sent from it was written in the other's name; the word between windows makes that quick to end, and the name on the request makes it safe where no word came.
+Rejected: naming who is signed in on every answer, which finds a write out once it is made; the word between windows alone, which a window that sleeps does not hear in time; a session for each window, which one cookie cannot hold.
+Spec: [rest.md](../specs/rest.md), "Conventions"; [package.md](../architecture/package.md), "The package and custom consoles".
+
 ## ADR-0256: A session that ended is kept for a bounded time as a past sign-in, without its secret
 
 A session that ended is kept for `SESSION_HISTORY_DAYS` as a past sign-in: the same row, with when and how it ended, and without the hash of its token, which the statement that ends it removes, so that what is kept signs nobody in.

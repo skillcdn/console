@@ -3628,7 +3628,7 @@ interface Plate {
 /**
  * What a person's own pages showed last, by what each read: come back to, a page stands at once
  * with what it showed and reads again behind it, rather than wait on the server every time a
- * tab is pressed. Forgotten when the person signs out.
+ * tab is pressed. Forgotten when the person signs out, or another signs in.
  */
 const shownBefore = new Map<string, unknown>();
 
@@ -5120,6 +5120,17 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         }
       }
     }, []);
+    // What was read for one person is there for no other to come upon.
+    const whose = data.me?.person?.id;
+    useEffect(() => {
+      if (whose === undefined) {
+        return;
+      }
+      return () => {
+        shownBefore.clear();
+        askedEarly.clear();
+      };
+    }, [whose]);
     const failure = signInFailureOf(location.search);
     const title = data.me?.workspace.name ?? fallbackTitle;
     const viaToken = holdsToken(data);
@@ -5479,14 +5490,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
               ))
           }
           onNavigate={(href) => navigation.go(href)}
-          onSignOut={
-            viaToken
-              ? undefined
-              : () => {
-                  shownBefore.clear();
-                  void data.actions.signOut();
-                }
-          }
+          onSignOut={viaToken ? undefined : () => void data.actions.signOut()}
         >
           {data.sessionEnded === true && (
             // The session ended elsewhere: the page stays under these words with what was

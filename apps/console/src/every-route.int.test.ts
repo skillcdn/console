@@ -2,6 +2,7 @@ import process from "node:process";
 import {
   AUTH_ROUTES,
   MAX_FILE_BYTES,
+  PERSON_HEADER,
   pluginPath,
   projectPath,
   REST_ROUTES,
@@ -17,7 +18,7 @@ import { VAULT_PLUGIN_DIR } from "./testing/plugins.js";
 // a line here, or is named here with why it is not. Needs PostgreSQL and the compiled plugin host.
 
 const h = pluginsOn(process.env, { vault: VAULT_PLUGIN_DIR });
-const { send, makeAgent } = apiOf(h);
+const { send, makeAgent, idOf } = apiOf(h);
 const IN = projectPath("web");
 let alice: string;
 /** An agent account, signed in on the pages. */
@@ -65,6 +66,18 @@ const READ_NO_BODY = [
   `POST ${REST_ROUTES.plugins}/:key/disable`,
 ];
 
+/** What is answered to whoever asks, with nothing of anybody's in it: a session given with it is not looked at. */
+const OF_NOBODY = [
+  `POST ${REST_ROUTES.connect}`,
+  `POST ${REST_ROUTES.connect}/claim`,
+  "GET /api/v1/setup/:code",
+  `GET ${REST_ROUTES.plugins}/:key/frame`,
+  `GET ${REST_ROUTES.plugins}/:key/web/:version/*`,
+  "GET /api/v1/plugin-runtime/console.css",
+  "GET /api/v1/plugin-runtime/fonts.css",
+  "GET /api/v1/plugin-runtime/assets/:file",
+];
+
 /** The routes that change something, by method and path, each once. */
 const writes = (): readonly { readonly method: string; readonly path: string }[] => {
   const found = new Map(
@@ -102,6 +115,32 @@ describe("a request that carries a session", () => {
     const ofAgents = (path: string) => path.startsWith(`${REST_ROUTES.agents}/me/`);
     expect(await taken(alice, (path) => !ofAgents(path))).toEqual(BY_NO_SESSION);
     expect(await taken(mira, ofAgents)).toEqual(BY_A_RUNNER);
+  });
+});
+
+describe("a request made for one person on another's session (ADR-0334)", () => {
+  it("is answered and done nothing on any route, a read and a write alike", async () => {
+    const bob = await h.signIn("bob");
+    const from = { ...fromPages(alice), [PERSON_HEADER]: await idOf(bob) };
+    const taken = new Set<string>();
+    let asked = 0;
+    for (const { method, path } of h.app.routes) {
+      // What is the API's, and the sign-out: the pages themselves are everyone's.
+      if (method === "ALL" || !(path.startsWith("/api/v1/") || path === AUTH_ROUTES.logout)) {
+        continue;
+      }
+      asked += 1;
+      const answer = await send(from, method, pathOf(path), method === "GET" ? undefined : {});
+      if (answer.status !== 401 || !(await answer.text()).includes('"auth.another_person"')) {
+        taken.add(`${method} ${path}`);
+      }
+    }
+    expect(asked).toBeGreaterThan(200);
+    expect([...taken]).toEqual(OF_NOBODY);
+    // Alice is signed in yet, and is answered where the page is hers.
+    const own = { ...fromPages(alice), [PERSON_HEADER]: await idOf(alice) };
+    expect((await send(own, "GET", REST_ROUTES.projects)).status).toBe(200);
+    expect((await send(alice, "GET", REST_ROUTES.projects)).status).toBe(200);
   });
 });
 

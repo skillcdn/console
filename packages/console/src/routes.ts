@@ -3,6 +3,13 @@
 // board is nested under the project it belongs to (ADR-0008).
 import type { ProviderKey } from "./vocabulary.js";
 
+/**
+ * The header in which the pages say whom they are shown to, by the person's id (ADR-0334): a
+ * request a browser's session lets in for somebody else by now is answered as nobody's. A
+ * request without it is whoever's the session is.
+ */
+export const PERSON_HEADER = "console-person";
+
 /** One prefix per resource of the workspace; an id follows where one is needed. */
 export const REST_ROUTES = {
   /** Who is signed in, what the workspace is called, and whether anyone can sign in. */

@@ -8,6 +8,7 @@ import {
   connectPath,
   decisionFilePath,
   decisionPath,
+  PERSON_HEADER,
   personTokensPath,
   personWorkPath,
   pluginPath,
@@ -848,6 +849,19 @@ export interface ConsoleClient {
    * still waits, is refused or is not answered. What a listener throws is dropped.
    */
   readonly onWrite?: ((hear: (write: ClientWrite) => void) => () => void) | undefined;
+  /**
+   * Says whom what is asked from here on is shown to, by their id, or nobody yet (ADR-0334). A
+   * browser holds one session for all of its windows, so another may sign somebody else in: what
+   * this client asks for the person before is then refused (`auth.another_person`) and never
+   * done or answered as the other. Who is signed in (`me`) is asked as whoever it is. A client
+   * that speaks with a token is that token's, and says nothing.
+   */
+  readonly shownTo?: ((personId: string | undefined) => void) | undefined;
+  /**
+   * Hears of every request that was refused because whoever it was for is signed in no more, by
+   * nobody or by another person than it was asked for, until what is answered is called.
+   */
+  readonly onSignedOut?: ((hear: () => void) => () => void) | undefined;
   me(signal?: AbortSignal): Promise<RestMe>;
   /** Gives up the token this client acts with, so that it is good for nothing from now on: what `console logout` does. For a token; a session has none. */
   giveUpToken(): Promise<void>;
@@ -1237,6 +1251,15 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
   const send = options.fetch ?? ((input, init) => fetch(input, init));
   const { token, userAgent } = options;
   const named: Record<string, string> = userAgent === undefined ? {} : { "user-agent": userAgent };
+  /** Whom the pages are shown to, which a request says that a session lets in: nobody until it is told. */
+  let person: string | undefined;
+  /** What every request carries, but for who is signed in, which is asked as whoever it is. */
+  const said = (method: string, url: string): Record<string, string> =>
+    token !== undefined ||
+    person === undefined ||
+    (method === "GET" && url === `${base}${REST_ROUTES.me}`)
+      ? named
+      : { ...named, [PERSON_HEADER]: person };
 
   const withQuery = (path: string, params: Record<string, string | undefined>): string => {
     const query = new URLSearchParams();
@@ -1265,29 +1288,42 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     }
   };
 
+  /** Who hears of this client's writes (`onWrite`), and of a refusal to nobody (`onSignedOut`). */
+  const hearers: Set<(write: ClientWrite) => void> = new Set();
+  const signedOut: Set<() => void> = new Set();
+  const tell = <T>(whom: ReadonlySet<(of: T) => void>, of: T): void => {
+    for (const hear of [...whom]) {
+      try {
+        hear(of);
+      } catch {
+        // What a listener throws is the listener's: the console answered, and a write refused
+        // to the page for it would be sent a second time.
+      }
+    }
+  };
+  const until = <T>(whom: Set<T>, hear: T): (() => void) => {
+    whom.add(hear);
+    return () => {
+      whom.delete(hear);
+    };
+  };
+
   /** What a response says when it is not what was asked for. */
   const failure = async (response: Response): Promise<ApiError> => {
     const parsed = restErrorSchema.safeParse(await response.json().catch(() => undefined));
+    if (response.status === 401) {
+      tell(signedOut, undefined);
+    }
     return parsed.success
       ? new ApiError(response.status, parsed.data.error.code, parsed.data.error.message)
       : new ApiError(response.status, "invalid_response", INVALID);
   };
 
-  /** Who hears of this client's writes (`onWrite`). */
-  const hearers = new Set<(write: ClientWrite) => void>();
   const wrote = (method: string, url: string): void => {
     if (method === "GET" || hearers.size === 0) {
       return;
     }
-    const path = url.slice(base.length).split("?")[0] ?? "";
-    for (const hear of [...hearers]) {
-      try {
-        hear({ path });
-      } catch {
-        // What a listener throws is the listener's: the console answered the write, and a
-        // write refused to the page for it would be sent a second time.
-      }
-    }
+    tell(hearers, { path: url.slice(base.length).split("?")[0] ?? "" });
   };
 
   const request = async <T>(
@@ -1320,7 +1356,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
           // A form names its own type, boundary included; everything else is JSON.
           ...(body === undefined || form ? {} : { "content-type": "application/json" }),
           ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-          ...named,
+          ...said(method, url),
         },
         ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }),
       });
@@ -1373,7 +1409,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         credentials: token === undefined ? "same-origin" : "omit",
         headers: {
           ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-          ...named,
+          ...said("GET", url),
         },
       });
     } catch (error) {
@@ -1937,11 +1973,10 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
   };
 
   return {
-    onWrite(hear) {
-      hearers.add(hear);
-      return () => {
-        hearers.delete(hear);
-      };
+    onWrite: (hear) => until(hearers, hear),
+    onSignedOut: (hear) => until(signedOut, hear),
+    shownTo(personId) {
+      person = personId;
     },
     me: (signal) => request("GET", `${base}${REST_ROUTES.me}`, undefined, restMeSchema, signal),
     giveUpToken: () => request("DELETE", `${base}${REST_ROUTES.meToken}`, undefined, undefined),
