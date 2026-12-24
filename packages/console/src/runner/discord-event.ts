@@ -50,8 +50,8 @@ const MAX_JOINS = 1000;
 /** Of how many threads the source remembers the message that has the account follow each (`DiscordState.begun`): the latest. */
 const MAX_BEGUN = 1000;
 /**
- * How far apart the moment Discord answered the source's own join, by the runner's clock, and
- * the moment Discord says the membership began, by its own, may be for the two to be one
+ * How far apart the moment Discord answered the source's own join, by its clock as the source
+ * knows it, and the moment Discord says the membership began may be for the two to be one
  * membership: so long before the answer, and so long after it.
  */
 const JOIN_APART_MS = 60_000;
@@ -179,7 +179,7 @@ export interface DiscordState {
   /**
    * The threads the bot joined by a call of the source's own since the session began, by the
    * thread's id and whatever else is known of the thread: the moment of what the call was made
-   * for (`DiscordPlace.made`), the moment Discord answered it by the runner's clock, and the
+   * for (`DiscordPlace.made`), the moment Discord answered it, and the
    * source's count as it did (`sayings`). A thread the source knew nothing of as it joined,
    * and one Discord says again, is weighed by it (`discordMadeFor`). It ends with the
    * membership, wherever the source hears of that.
@@ -783,7 +783,9 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
 /**
  * The bot joined a thread, or left one, by a call of the source's own that Discord answered:
  * known from the answer, before the event that says it too. A thread joined is one the bot is
- * a member of from `at`, the moment of the call by the runner's clock, and `made` is the
+ * a member of from that moment, by Discord's clock (`DiscordState.now`) and by the runner's,
+ * `now`, where the source knows no other: it is held against the moments Discord gives a
+ * message and a membership, and the wait for the event may be long. `made` is the
  * moment of what the call was made for (`DiscordPlace.made`), kept whichever of the answer
  * and the event came first; a thread the source knows nothing of stays unknown until an event
  * names it, and is weighed then by what the call was made for, which is kept by the thread's
@@ -794,9 +796,10 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
 export function discordStateJoined(
   state: DiscordState,
   thread: string,
-  at: number,
+  now: number,
   made?: number,
 ): void {
+  const at = state.now?.() ?? now;
   const said = saying(state);
   const known = state.threads.get(thread);
   if (known?.member === true && beganBefore(at, known.joined)) {

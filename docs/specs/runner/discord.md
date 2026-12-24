@@ -250,7 +250,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   It ends with the membership, wherever the source hears of that, and stands behind no membership Discord says began more than a minute before it answered the join: that one someone gave the bot, and the join found it there and began nothing.
   Nor behind one Discord says began more than a minute after it answered the join, where that is the first the source hears of the membership of a thread it did not know as it joined, or that Discord said anew since: that one is another, which someone gave the bot since.
   Where the source knew the thread as it joined, or the first saying of its server or an answer weighed against the join named the thread in between, the membership is the join's from then on, at the moment Discord answered it, and a later moment of Discord's leaves what the join was made for standing.
-  Both are Discord's moment against the runner's clock, so a runner whose clock is further off than that has such a thread count as followed again, and the account saying the word again has the bot leave.
+  The moment it answered the join is taken by Discord's clock, as its answers say it, and not by the runner's: a machine some seconds behind would take what was written just before the join for the bot's to hear.
   Where a session begins anew before such a word is brought about, Discord's moment of the membership is all there is, the thread counts as followed again, and the account saying the word again has the bot leave.
   A message of the account's own in a thread, and one that names it or answers it there, is kept as the latest such (`followed:<thread>`), whatever the account said so far.
   So a word that let the thread go before that message is outweighed by it whenever the word reaches the source, and the bot leaves nothing.
@@ -278,7 +278,7 @@ that what Discord answers of a place of a server names that server (`guild_id`, 
 that a 403 at the question of a thread or at the leave says that the bot may not see the thread, and is what a member who lost the sight of the channel and one who is no member of a private thread are answered alike, where the source waits for Discord to say the thread again and asks nothing meanwhile;
 that what Discord sends unasked of a server's threads, the server said again and the threads of channels the bot came to see, is no older than what the gateway sent before it, where the source weighs each as it arrives;
 that an answer to a question of a thread is no older than what the gateway brought before the question was sent, where the source goes by the answer;
-that the moment Discord says of a membership the source's own join began is within a minute of its answer to that join by the runner's clock;
+that the moment Discord says of a membership the source's own join began is within a minute of its answer to that join, by the clock its answers say (`Date`);
 that a thread made or changed, said with no member of the bot's, says nothing of whether the bot is one, where the source asks Discord before it leaves anything;
 that Discord says each server a session named within the five seconds and fifty messages the source waits for them, since a call of a role in a server not said by then wakes nobody;
 and that naming a bot in a thread, or its writing there, does not by itself make it a member.

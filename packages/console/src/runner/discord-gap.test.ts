@@ -4627,6 +4627,40 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("says of nothing written before the mention that has the bot join that it was said to the agent, where Discord answered the join, has not said the membership yet, and its clock is ahead of the machine's", async () => {
+    const slow = slowly(4, 3000);
+    const said: Record<string, unknown>[] = [];
+    let unread = 1;
+    const t: Running = begin({
+      beats: true,
+      ahead: 40 * SECOND,
+      kept: slow.kept,
+      rest: discordOf({ [THREAD]: said }, (asked) =>
+        asked.path === `/channels/${THREAD}/messages` && unread-- > 0
+          ? { status: 500, json: {} }
+          : slow.once(() => t, asked),
+      ),
+    });
+    await stand(t, begunIn(null));
+    // By Discord's clock, forty seconds on: the first before anything there was the agent's.
+    for (const [ago, over] of [
+      [42, { content: "Nobody's yet." }],
+      [44, naming],
+      [46, naming],
+    ] as const) {
+      const one = { id: idAt(-ago * SECOND), channel_id: THREAD, ...over };
+      said.push(typed({ ...one, guild_id: undefined }));
+      await t.pass(2 * SECOND);
+      await t.event("MESSAGE_CREATE", typed(one));
+    }
+    await t.pass(SECOND);
+    expect(t.asks()).toContain(JOIN);
+    expect(t.raised).toHaveLength(2);
+    expect(says(t, 1).join("\n")).toContain("Said there before it: 1 message");
+    expect(says(t, 1).join("\n")).not.toContain("said to you too");
+    await over(t);
+  });
+
   it("does not take a thread for read that answers no message at all, though the last written there was heard on the session", async () => {
     const slow = slowly(90, 1500);
     const t: Running = begin({
