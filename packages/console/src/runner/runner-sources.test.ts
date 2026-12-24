@@ -767,7 +767,7 @@ describe.concurrent("the runner, of what it keeps on the machine (ADR-0166)", ()
       runner.stop();
       expect(await Promise.race([done, sleep(5000).then(() => "still there")])).toBe("stopped");
       expect(log.slice(-2)).toEqual([
-        "the wake source chat did not end within 0.06 seconds of being told to: the runner goes without it",
+        "the wake source chat did not end when it was told to: the runner goes without it",
         "the runner stopped",
       ]);
       expect(await Promise.all(last)).toEqual([true]);
@@ -782,16 +782,15 @@ describe.concurrent("the runner, of what it keeps on the machine (ADR-0166)", ()
   it("ends where a wake source asks for one wait after another past its end", async ({ setup }) => {
     // Each of them is over at once by then, and the runner is still given the moment to end in.
     let runs = 0;
-    let goesOnUntil = Number.POSITIVE_INFINITY;
+    let gone = false;
     const restless: WakeSource = {
       name: "chat",
       async run(host, signal) {
         runs += 1;
-        signal.addEventListener("abort", () => {
-          goesOnUntil = Date.now() + 500;
-        });
-        while (Date.now() < goesOnUntil) {
+        // For as long as the runner is there, or some seconds: one that never ended would be let go of too.
+        for (let end = Infinity; !gone && Date.now() < end; ) {
           await host.wait(60_000, signal);
+          end = Math.min(end, Date.now() + 5000);
         }
       },
     };
@@ -799,7 +798,8 @@ describe.concurrent("the runner, of what it keeps on the machine (ADR-0166)", ()
     await until("the source to listen", () => runs === 1);
     runner.stop();
     await done;
-    expect(log.at(-2)).toContain("the wake source chat did not end within");
+    gone = true;
+    expect(log.at(-2)).toContain("the wake source chat did not end when");
   });
 });
 

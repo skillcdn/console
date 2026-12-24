@@ -148,8 +148,12 @@ interface WakeWriter extends WakeAccount {
 ```
 
 The runner starts each source when it starts and keeps it for as long as it runs: a source that ends is started again after five seconds where it held for a minute, and after twice as long each time, up to five minutes, where it keeps ending at once; its line says the source's name and a short name of why, and never what was said.
-The runner's end tells each source to end and gives it three seconds: past them it ends without the source, says so in its log by the source's name, and takes nothing more that it raises.
-Where something of such a source still holds the command's process three seconds after that, the process ends all the same, so that what keeps the runner starts the next.
+The runner's end tells each source to end and waits for it, since a source raises then what it heard still, one wake after another: while one is on its way to the console, for the console's answer, fifteen seconds in all from the beginning of the runner's end; with nothing on its way, three seconds, counted anew from each answer.
+Past that the runner goes without the source: the wake on its way, and each the source raises behind it, is answered as not taken, the source has half a second to keep that, and only then what the sources keep is written the last time, so that the next run raises it again as below.
+One the console did take, its answer coming later than that, is told twice.
+Its log says how many wakes of a source no console took, and names a source that goes on still.
+An account that keeps no `slack.user_token` reads nothing back at Slack: what no console took by then its agent never hears of, and that line of the log alone says that there was something.
+Where something of a source that goes on still holds the command's process three seconds later, the process ends all the same, so that what keeps the runner starts the next.
 How each stands is said with the heartbeat ([ADR-0144](../../adr/runner.md)): `waiting` before a source has said anything and where it says it waits, `connected` where it says so, `waiting` again once a source that listened has ended with no error, and `failing`, with that short name, where it ended in an error.
 A source tells the agent nothing itself: what it raises goes to the console, `POST /api/v1/agents/me/signals`, which records it as a `wake` from the `messenger`, by nobody, and it comes back on the runner's stream in order, each an entry of its own.
 The console takes 600 wakes a runner raises itself within an hour ([ADR-0132](../../adr/runner.md)): past that it answers `signal.too_many`, and the runner lets go of what its sources raise for a minute, then for twice as long each time it is refused again, a quarter of an hour at most, saying so once.

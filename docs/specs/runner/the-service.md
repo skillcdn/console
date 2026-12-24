@@ -74,6 +74,8 @@ It works the same, and ends in two ways its keeper has to be set for:
 - After an update of its command, and when it is asked to stop, it ends with `0`: the keeper starts it again after every end, and not after a failure alone.
 - Beside another runner at its desk it starts nothing, writes `Another runner works at this desk (process 4711)` to its error output and ends with `1`, at every start until that one is gone: the keeper leaves ten seconds between two starts and never gives up.
 
+It also takes its time to end where the console is slow to take what its wake sources heard last: a keeper that kills what it asked to stop gives it twenty seconds, and a container's gives ten where nothing else is said (`stop_grace_period`).
+
 In a unit of systemd's that is `Restart=always` and `RestartSec=10`: with a delay of its own, a tenth of a second, systemd gives up after five starts within ten seconds.
 A container's `restart: always` does it as it is.
 
@@ -103,7 +105,7 @@ Held by tests against a clock of their own, and not seen on a machine that slept
 
 `launchd`, for macOS, plans a launch agent of the agent's own OS account: the unit `~/Library/LaunchAgents/ai.skillcdn.console.runner.plist`, which starts the runner in the desk when the account logs in (`RunAtLoad`) and again whenever it ends (`KeepAlive`), with the `PATH` above, so that the product is found where it was, and its lines in `~/Library/Logs/ai.skillcdn.console.runner.log`;
 then `launchctl bootout gui/<uid>/ai.skillcdn.console.runner`, which fails where none was loaded, and `launchctl bootstrap gui/<uid> <unit>`.
-The unit gives the runner twenty seconds to end once it is asked to (`ExitTimeOut`).
+The unit gives the runner twenty seconds to end once it is asked to (`ExitTimeOut`), the least any of these services gives: what the runner's end waits for a slow console is held under it ([Wake sources](wake-sources.md)).
 Nothing of it needs an administrator's rights, and so the runner runs while the account is logged in at the machine: that the account is logged in when the machine starts is for whoever prepares it.
 The unit holds no secret: the runner signs in with what the command keeps.
 What a path or a login holds is written as text of the unit.
