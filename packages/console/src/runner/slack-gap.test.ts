@@ -10,6 +10,7 @@ import {
   KEPT_BEHIND,
   KEPT_LISTENED,
 } from "./messenger-gap.js";
+import { MAX_GATHER_PASSING } from "./messenger-gather.js";
 import {
   SLACK_GAP_CONVERSATIONS,
   SLACK_GAP_DIRECT,
@@ -22,7 +23,6 @@ import {
   SLACK_GAP_UNANSWERED,
   SLACK_GATHER_HELD,
   SLACK_GATHER_LOOK_MS,
-  SLACK_GATHER_PASSING,
   SLACK_USER_TOKEN,
   slack,
 } from "./slack.js";
@@ -4640,7 +4640,7 @@ describe("the slack wake source", () => {
         arrives: [
           HELLO,
           () => undefined,
-          ...Array.from({ length: SLACK_GATHER_PASSING + 1 }, () => hour),
+          ...Array.from({ length: MAX_GATHER_PASSING + 1 }, () => hour),
         ],
         read: (url) => {
           if (url.searchParams.get("channel") === "C0OPS") {
@@ -4655,10 +4655,10 @@ describe("the slack wake source", () => {
       expect(textsOf(partsOf(one.raised[0]))).toContain("Deployed.");
       expect(saysOf(partsOf(one.raised[0])).some((line) => line.includes("C0OPS"))).toBe(false);
       expect(saysOf(partsOf(one.raised[1])).slice(1)).toEqual([
-        `Written in too, and not read, the messenger having answered an error of its own there ${SLACK_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation>`,
+        `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation>`,
       ]);
       // Asked once a hand-over until then, and no more after: its note is let go.
-      expect(asked).toBe(SLACK_GATHER_PASSING);
+      expect(asked).toBe(MAX_GATHER_PASSING);
       expect(one.host.kept.has("fresh:C0OPS")).toBe(false);
       expect(one.host.kept.get("refused:C0OPS")).toBe("internal_error");
     });
@@ -4735,7 +4735,7 @@ describe("the slack wake source", () => {
           "fresh:C0DEV": at(-28, 0),
         }),
         arrives: [HELLO, () => undefined],
-        next: Array.from({ length: SLACK_GATHER_PASSING }, () => [
+        next: Array.from({ length: MAX_GATHER_PASSING }, () => [
           HELLO,
           () => {
             now += HOUR;
@@ -4751,16 +4751,16 @@ describe("the slack wake source", () => {
           return answers(url);
         },
       });
-      for (let runs = 0; runs <= SLACK_GATHER_PASSING; runs += 1) {
+      for (let runs = 0; runs <= MAX_GATHER_PASSING; runs += 1) {
         await run(one.host);
       }
-      expect(one.sockets).toHaveLength(SLACK_GATHER_PASSING + 1);
+      expect(one.sockets).toHaveLength(MAX_GATHER_PASSING + 1);
       expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered", "slack:gathered"]);
       expect(saysOf(partsOf(one.raised[1])).slice(1)).toEqual([
-        `Written in too, and not read, the messenger having answered an error of its own there ${SLACK_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation>`,
+        `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation>`,
       ]);
       // Asked once a hand-over until then, and no more after: its note is let go.
-      expect(asked).toBe(SLACK_GATHER_PASSING);
+      expect(asked).toBe(MAX_GATHER_PASSING);
       expect(one.host.kept.has("fresh:C0OPS")).toBe(false);
       expect(one.host.kept.get("refused:C0OPS")).toBe("internal_error");
     });
@@ -6216,7 +6216,7 @@ describe("the slack wake source", () => {
           HELLO,
           () => undefined,
           // One hand-over fewer than has the conversation said as not read.
-          ...Array.from({ length: SLACK_GATHER_PASSING - 2 }, () => hour),
+          ...Array.from({ length: MAX_GATHER_PASSING - 2 }, () => hour),
           // Then one the messenger answers.
           () => {
             fails = false;
@@ -6228,7 +6228,7 @@ describe("the slack wake source", () => {
             kept.set("fresh:C0OPS", moment(now));
             hour();
           },
-          ...Array.from({ length: SLACK_GATHER_PASSING - 2 }, () => hour),
+          ...Array.from({ length: MAX_GATHER_PASSING - 2 }, () => hour),
         ],
         read: (url) => {
           if (url.searchParams.get("channel") === "C0OPS") {
@@ -6243,9 +6243,42 @@ describe("the slack wake source", () => {
       // Read once, and its news handed over: no wake says that it could not be read.
       expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered"]);
       expect(textsOf(partsOf(one.raised[0]))).toContain("Rolled back.");
-      expect(asked).toBe(2 * (SLACK_GATHER_PASSING - 1) + 1);
+      expect(asked).toBe(2 * (MAX_GATHER_PASSING - 1) + 1);
       expect(kept.has("refused:C0OPS")).toBe(false);
       expect(kept.has("fresh:C0OPS")).toBe(true);
+    });
+
+    it("goes on with that count over a limit between two errors, which neither counts nor begins it anew", async () => {
+      let now = T0 + 3 * HOUR;
+      const kept = listened(now - 5000, {
+        gathered: moment(T0 - 2 * HOUR),
+        "fresh:C0OPS": at(-30, 0),
+      });
+      const hour = (): void => {
+        now += HOUR;
+      };
+      // One limit after each error but the last, which is the one that has it said.
+      const errors = Array.from({ length: MAX_GATHER_PASSING }, () => "internal_error");
+      const said = errors.flatMap((error) => [error, "ratelimited"]).slice(0, -1);
+      let asked = 0;
+      const answers = slackOf({ conversations: [channel("C0OPS")] });
+      const one = await ran({
+        member: TOKEN,
+        now: () => now,
+        kept,
+        arrives: [HELLO, () => undefined, ...said.map(() => hour)],
+        read: (url) => {
+          if (url.searchParams.get("channel") === "C0OPS") {
+            asked += 1;
+            return { ok: false, error: said[asked - 1] ?? "no_more_was_meant" };
+          }
+          return answers(url);
+        },
+      });
+      expect(asked).toBe(said.length);
+      expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered"]);
+      expect(kept.get("refused:C0OPS")).toBe("internal_error");
+      expect(kept.has("fresh:C0OPS")).toBe(false);
     });
 
     it("counts a conversation's errors anew once it was said as not read: written in again, it is read at as many hand-overs more and let go with no line, and after that at the first such answer", async () => {
@@ -6260,7 +6293,7 @@ describe("the slack wake source", () => {
       let asked = 0;
       const seen: number[] = [];
       /** More hand-overs than a conversation is read at before it is let go. */
-      const hours = Array.from({ length: SLACK_GATHER_PASSING + 1 }, () => hour);
+      const hours = Array.from({ length: MAX_GATHER_PASSING + 1 }, () => hour);
       /** Something is written there again, as an event of it notes. */
       const written = (): void => {
         seen.push(asked);
@@ -6301,9 +6334,9 @@ describe("the slack wake source", () => {
       expect(one.raised).toHaveLength(1);
       // Read at so many hand-overs, at as many again, and then at one.
       expect(seen).toEqual([
-        SLACK_GATHER_PASSING,
-        2 * SLACK_GATHER_PASSING,
-        2 * SLACK_GATHER_PASSING + 1,
+        MAX_GATHER_PASSING,
+        2 * MAX_GATHER_PASSING,
+        2 * MAX_GATHER_PASSING + 1,
       ]);
       expect(kept.has("fresh:C0OPS")).toBe(false);
       expect(kept.get("refused:C0OPS")).toBe("internal_error");

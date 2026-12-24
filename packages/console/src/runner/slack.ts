@@ -32,10 +32,12 @@ import {
   fewOf,
   firstNotedAfter,
   type GatheredPlace as Gathered,
+  gatherCount,
   gatheredWithin,
   gatheredWords,
   LATE_FROM_MS,
   MAX_GATHER_NAMED,
+  MAX_GATHER_PASSING,
   MAX_GATHER_READ,
   type NotedMeanwhile,
   noteMeanwhile,
@@ -3000,12 +3002,12 @@ interface Among {
 /**
  * What a gathering remembers from one hand-over to the next, in memory and for as long as the
  * runner goes (`gatherHeldOf`): what it judged said to the agent in a place and did not get
- * raised (`HeldBack`); and for how many hand-overs in a row a conversation answered an error of
- * the messenger's own that passes.
+ * raised (`HeldBack`), and when the account last wrote in one. For how many hand-overs in a row
+ * a conversation answered an error of the messenger's own that passes is remembered beside it,
+ * as every source remembers it (`gatherCount`).
  */
 interface GatherHeld {
   readonly unread: Map<string, HeldBack>;
-  readonly passing: Map<string, number>;
   /**
    * When the account last wrote in a place, as the connection heard it (`Takes.own`): a gather
    * reads a channel's history, where the account's reply in a thread does not stand, so what
@@ -3019,16 +3021,15 @@ const GATHER_HELD = new WeakMap<object, GatherHeld>();
 
 /**
  * What a gathering holds for this runner: one for all the runs of the source, so that a
- * connection which breaks between two hand-overs, and the run that ends with it, costs
- * neither a wake held back nor the count of a conversation's errors. A runner started again
- * holds nothing.
+ * connection which breaks between two hand-overs, and the run that ends with it, costs no wake
+ * held back. A runner started again holds nothing.
  */
 function gatherHeldOf(kept: object): GatherHeld {
   const was = GATHER_HELD.get(kept);
   if (was !== undefined) {
     return was;
   }
-  const held: GatherHeld = { unread: new Map(), passing: new Map(), own: new Map() };
+  const held: GatherHeld = { unread: new Map(), own: new Map() };
   GATHER_HELD.set(kept, held);
   return held;
 }
@@ -3049,9 +3050,7 @@ interface HeldBack {
   readonly unread: boolean;
 }
 
-/** After how many hand-overs in a row in which a conversation answered an error of the messenger's own that passes it is said as not read, once, and noted no more. */
-export const SLACK_GATHER_PASSING = 4;
-/** How many places and conversations a gathering remembers so, the latest. */
+/** How many places a gathering remembers so, the latest. */
 export const SLACK_GATHER_HELD = 200;
 
 /** Remembers a name as the latest, and lets go of the oldest past the most. */
@@ -3106,7 +3105,7 @@ function heldLatest<Value>(
  * is raised at all; one the messenger refused is said in the wake, once for the messenger's
  * word, and noted no more, once a wake that says so was taken, until something is written there
  * again. So is one that answered an error of the messenger's own that passes at
- * `SLACK_GATHER_PASSING` hand-overs in a row, as a conversation that could not be read. A
+ * `MAX_GATHER_PASSING` hand-overs in a row, as a conversation that could not be read. A
  * conversation neither read nor named waits for the next interval. Where the account keeps no
  * token to read with, nothing is gathered at all, and the agent is told so once.
  */
@@ -3117,7 +3116,7 @@ async function raiseGathered(
   now: number,
   reading: AbortSignal,
   among: Among = { owed: () => false, awaited: () => false },
-  again: GatherHeld = { unread: new Map(), passing: new Map(), own: new Map() },
+  again: GatherHeld = { unread: new Map(), own: new Map() },
 ): Promise<void> {
   const hears = hearsOf(host.listens(), host.kept);
   // What a read answers that would have woken the agent at once is no news (ADR-0325): it was
@@ -3330,16 +3329,15 @@ async function raiseGathered(
   // A conversation that answers an error of the messenger's own that passes, hand-over after
   // hand-over, would keep its note and take a read each time for good: after so many in a row
   // it is said as one that could not be read, once, and noted no more.
+  const count = gatherCount(host.kept);
   const lasting = new Set<string>();
   for (const one of reads) {
     if (!one.read.ok && SLACK_PASSING.includes(one.read.why)) {
-      const times = (again.passing.get(one.channel) ?? 0) + 1;
-      heldLatest(again.passing, one.channel, times);
-      if (times >= SLACK_GATHER_PASSING) {
+      if (count.passing(one.channel)) {
         lasting.add(one.channel);
       }
     } else if (one.read.ok || !READ_LATER.includes(one.read.why)) {
-      again.passing.delete(one.channel);
+      count.anew(one.channel);
     }
   }
   /** Whether a read failed for now, and is asked again the next time. */
@@ -3589,7 +3587,7 @@ async function raiseGathered(
   const failing = refused.filter((one) => one.passing);
   if (failing.length > 0) {
     rest.push({
-      says: `Written in too, and not read, the messenger having answered an error of its own there ${SLACK_GATHER_PASSING} times in a row: ${named_(failing)}. Read one: console agent messages slack:<conversation>`,
+      says: `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: ${named_(failing)}. Read one: console agent messages slack:<conversation>`,
     });
   }
   // The conversations a person wrote in first, whole for as many as fit, and a line for each
@@ -3627,7 +3625,7 @@ async function raiseGathered(
   }
   for (const one of refused) {
     keep(host.kept, refusedAs(one.channel), one.why);
-    again.passing.delete(one.channel);
+    count.anew(one.channel);
     letGo(one.channel);
   }
 }
