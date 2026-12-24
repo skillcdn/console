@@ -8,6 +8,7 @@ import {
   restWorkspaceServicesSchema,
   SERVICE_KINDS,
   serviceAsKept,
+  serviceOfLinks,
   serviceProblem,
   serviceProblemOf,
   serviceShapeOf,
@@ -444,6 +445,86 @@ describe("a service as an administrator names one", () => {
     ] as const) {
       expect(serviceProblem(role, service), JSON.stringify(service)).toBeDefined();
     }
+  });
+
+  it("keeps of a link the value it holds: a Discord server's id, a Slack workspace's address", () => {
+    const id = "112233445566778899";
+    const discord = (server: string) => serviceOfLinks({ kind: "discord", server }).server;
+    const slack = (workspace: string) => serviceOfLinks({ kind: "slack", workspace }).workspace;
+    for (const link of [
+      `https://discord.com/channels/${id}/223344556677889900`,
+      `https://discord.com/channels/${id}/223344556677889900/334455667788990011`,
+      `https://ptb.discord.com/channels/${id}/223344556677889900`,
+      `https://canary.discord.com/channels/${id}`,
+      `https://discordapp.com/channels/${id}/`,
+      `HTTPS://Discord.com/channels/${id}/223344556677889900?jump=1#x`,
+      `discord.com/channels/${id}/223344556677889900`,
+      id,
+    ]) {
+      expect(discord(link), link).toBe(id);
+    }
+    for (const link of [
+      "https://acme.slack.com/archives/C0TEAM",
+      "https://acme.slack.com/archives/C0TEAM/p1700000000000100?thread_ts=1700000000.000100&cid=C0TEAM",
+      "https://Acme.slack.com/",
+      "https://acme.slack.com",
+      "acme.slack.com/team/U0MIRA",
+      "acme.slack.com",
+    ]) {
+      expect(slack(link), link).toBe("acme.slack.com");
+    }
+    expect(slack("https://acme.enterprise.slack.com/archives/C0TEAM")).toBe(
+      "acme.enterprise.slack.com",
+    );
+    // What holds none is left as it was typed, and is refused as it was: a direct conversation,
+    // an invitation, a number that is no id of Discord's, Slack's own pages, and an address made
+    // to read as one of theirs.
+    for (const said of [
+      "https://discord.com/channels/@me/223344556677889900",
+      "https://discord.gg/abcdef",
+      "https://discord.com/channels/1122334455667788/223344556677889900",
+      "https://discord.com/channels/9999999999999999999/223344556677889900",
+      `https://discord.com.evil.example/channels/${id}/1`,
+      `https://evil.example/discord.com/channels/${id}/1`,
+      `https://discord.com@evil.example/channels/${id}/1`,
+      `https://discord.com/channels/${id}x/1`,
+      `https://discord.com/channels/${id}\n`,
+      "acme",
+    ]) {
+      expect(discord(said), said).toBe(said);
+      expect(serviceProblemOf("messenger", { kind: "discord", server: said })).toEqual({
+        what: "spelling",
+        parameter: "server",
+      });
+    }
+    for (const said of [
+      "https://app.slack.com/client/T0ACME/C0TEAM",
+      "https://join.slack.com/t/acme/shared_invite/zt-x",
+      "https://api.slack.com/apps",
+      "https://slack.com/signin",
+      "https://acme.slack.com.evil.example/archives/C0TEAM",
+      "https://acme.slack.com@evil.example/archives/C0TEAM",
+      "https://evil.example/acme.slack.com/archives/C0TEAM",
+      "https://a.b.slack.com/archives/C0TEAM",
+    ]) {
+      expect(slack(said), said).toBe(said);
+      expect(serviceProblemOf("messenger", { kind: "slack", workspace: said })).toEqual({
+        what: "spelling",
+        parameter: "workspace",
+      });
+    }
+    // The rest of a service stands as it came, a kind that is not known among it, and the edge
+    // that takes no person's words keeps refusing the link itself.
+    const link = `https://discord.com/channels/${id}/1`;
+    expect(serviceOfLinks({ kind: "chat", server: link })).toEqual({ kind: "chat", server: link });
+    expect(serviceOfLinks({ kind: "constructor", server: link }).server).toBe(link);
+    expect(serviceOfLinks({ kind: "discord", guild: link })).toEqual({
+      kind: "discord",
+      guild: link,
+    });
+    expect(serviceProblem("messenger", { kind: "discord", server: link })).toBe(
+      "server is not spelled as one is",
+    );
   });
 
   it("reads a kind spelled as something every object has as a kind it does not know", () => {

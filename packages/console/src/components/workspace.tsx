@@ -13,6 +13,7 @@ import {
   SERVICE_ROLES,
   type ServiceProblem,
   type ServiceRole,
+  serviceOfLinks,
   serviceProblemOf,
   serviceShapeOf,
   WEEK_STARTS,
@@ -502,7 +503,7 @@ export type ServiceDraft = Readonly<Record<string, string>>;
 const draftOf = (service: Readonly<Record<string, string>> | undefined): ServiceDraft =>
   service === undefined ? { kind: "" } : { ...service };
 
-/** A draft as it is sent: nothing for none, and no parameter left empty. */
+/** A draft as it is sent: nothing for none, no parameter left empty, and of a link what it holds. */
 const serviceOf = (draft: ServiceDraft): Record<string, string> | null => {
   const kind = (draft.kind ?? "").trim();
   if (kind.length === 0) {
@@ -514,7 +515,7 @@ const serviceOf = (draft: ServiceDraft): Record<string, string> | null => {
       service[name] = value.trim();
     }
   }
-  return service;
+  return serviceOfLinks(service);
 };
 
 const same = (a: Record<string, string> | null, b: Record<string, string> | null): boolean =>

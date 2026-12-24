@@ -122,6 +122,7 @@ import {
   type RestTaskPatch,
   type RestWorkspace,
   type RestWorkspacePatch,
+  serviceOfLinks,
 } from "../schemas.js";
 import { secretOfText } from "../secret-file.js";
 import { secretHostOf } from "../secret-host.js";
@@ -9535,7 +9536,7 @@ const WORKSPACE_FLAGS =
 /**
  * A service as `--service` names one (ADR-0089): `git=github,organization=acme`, or `git=none`
  * to take it away. The role is one of the three; the kind and its parameters are the console's
- * to judge. A workspace names several messengers (ADR-0324): the ones named in one line are its
+ * to judge, a value given as a link being what the link holds. A workspace names several messengers (ADR-0324): the ones named in one line are its
  * messengers, in that order (`servicesPatchOf`).
  */
 function serviceOf(word: string): {
@@ -9564,7 +9565,7 @@ function serviceOf(word: string): {
     }
     service[name] = value;
   }
-  return { role: role as ServiceRole, service };
+  return { role: role as ServiceRole, service: serviceOfLinks(service) };
 }
 
 /**

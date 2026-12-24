@@ -82,6 +82,7 @@ It is not the person's own agent, which acts as them with a token: ask which is 
 What the organization's agents work with is named there too: `--handle <name|none>`, the organization's short name (`acme`); `--domain <domain|none>`, its mail and web domain;
 and `--service <role>=<kind|none>[,<parameter>=<value>]...` for each of `identity`, `git` and `messenger`, as `--service identity=google-workspace --service git=github,organization=acme --service messenger=slack,workspace=acme.slack.com`.
 A workspace names several messengers, each with a `--service messenger=` of its own on the one line, which together are the list anew: `--service messenger=slack,workspace=acme.slack.com --service messenger=discord,server=112233445566778899`.
+Ask the person for the link of any channel there, and give it as it is: `server=` and `workspace=` take the link and keep the server's id and the workspace's address.
 No secret goes there.
 With them named, an agent account's login is put together for it: `console agent new mira` signs in as `mira@acme.example`.
 

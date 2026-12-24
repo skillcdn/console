@@ -203,7 +203,9 @@ describe("the workspace's settings", () => {
       expect(discord).toContain('class="sc-name">Discord</span>');
       expect(discord).toContain(">Server ID</span>");
       expect(discord).toContain('value="112233445566778899"');
-      expect(discord).toContain("right-click the server and copy its ID.");
+      // Its id is had from a link anyone copies there, and nobody is sent into a developer mode.
+      expect(discord).toContain("Paste the link of any channel or message in the server");
+      expect(discord).not.toMatch(/Developer Mode/i);
       // A messenger gives its members no name of its own making: no template is asked for.
       expect(discord).not.toContain(">Account name</span>");
       expect(drawn(<WorkspaceServicesView workspace={atDiscord} />)).toContain(
@@ -223,6 +225,49 @@ describe("the workspace's settings", () => {
         />,
       );
       expect(wrong).toContain("Server ID: not written as this service takes it.");
+    });
+
+    it("takes a pasted link for the value it holds, and says why where it holds none", () => {
+      const server = "112233445566778899";
+      const link = `https://discord.com/channels/${server}/223344556677889900`;
+      const atBoth = {
+        ...named,
+        services: { messengers: [], messenger: undefined },
+      };
+      const held: WorkspaceServicesHeld = {
+        ...workspaceServicesHeld(atBoth),
+        slots: [
+          { key: 0, draft: { kind: "discord", server: ` ${link} ` }, other: false },
+          {
+            key: 1,
+            draft: { kind: "slack", workspace: "https://acme.slack.com/archives/C0TEAM" },
+            other: false,
+          },
+        ],
+      };
+      const discord = { kind: "discord", server };
+      expect(workspaceServicesPatch(atBoth, held)).toEqual({
+        services: {
+          messenger: discord,
+          messengers: [discord, { kind: "slack", workspace: "acme.slack.com" }],
+        },
+      });
+      // The link of the server that stands is no change of it.
+      const standing = { ...atBoth, services: { messenger: discord, messengers: [discord] } };
+      expect(
+        workspaceServicesPatch(standing, { ...held, slots: held.slots.slice(0, 1) }).services,
+      ).toBeUndefined();
+      const form = (value: string) =>
+        drawn(
+          <WorkspaceServicesForm
+            workspace={{ ...named, services: { messenger: { kind: "discord", server: value } } }}
+            onSubmit={nothing}
+          />,
+        );
+      expect(form(link)).not.toContain("sc-form-error");
+      expect(form("https://discord.com/channels/@me/223344556677889900")).toContain(
+        "Server ID: not written as this service takes it.",
+      );
     });
 
     it("says a value of a kind it knows in the page's words, and another's under the names it came with", () => {

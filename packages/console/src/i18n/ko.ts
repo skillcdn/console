@@ -1339,7 +1339,9 @@ export const ko: Messages = {
       },
       parameterHints: {
         form: "서비스 계정은 호스트가 기계용으로 두는 계정으로, 웹 페이지에서 로그인하지 않습니다.",
-        server: "Discord 설정에서 개발자 모드를 켜고, 서버를 오른쪽 클릭해 ID를 복사합니다.",
+        server:
+          "서버에 있는 채널이나 메시지의 링크를 붙여 넣으세요(오른쪽 클릭 후 링크 복사하기). 링크에서 ID를 읽습니다.",
+        workspace: "워크스페이스에 있는 채널이나 메시지의 링크를 붙여 넣어도 됩니다.",
       },
       accountHint: "이름을 직접 정하려면 {workspace}, {agent}, {domain}을 넣어 적어 주세요.",
       accountWaits: {

@@ -632,6 +632,42 @@ export function serviceAsKept(service: Readonly<Record<string, string>>): Record
   );
 }
 
+/**
+ * The links a value is had from by copying one, by the kind and the parameter: the first group
+ * is the value. A link of any channel or message of a Discord server holds the server's id,
+ * which Discord shows only to who turns its developer mode on; one of a Slack workspace begins
+ * with its address, unless it is of Slack's own pages, which are no workspace's.
+ */
+const SERVICE_LINKS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
+  slack: {
+    workspace:
+      /^(?:https?:\/\/)?((?!(?:api|app|files|join|www)\.)[a-z0-9-]+(?:\.enterprise)?\.slack\.com)(?:[/?#].*)?$/i,
+  },
+  discord: {
+    server:
+      /^(?:https?:\/\/)?(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/channels\/([0-9]+)(?:[/?#].*)?$/i,
+  },
+};
+
+/**
+ * A service as a person named it, with each value that came as a link put as the value the link
+ * holds, where it holds one the kind takes; everything else as it came, for `serviceProblemOf`
+ * to judge. It is for the edges a person types at, the form and the command: what a program
+ * sends is the value itself. Nothing is asked of the service.
+ */
+export function serviceOfLinks(service: Readonly<Record<string, string>>): Record<string, string> {
+  const kind = service.kind ?? "";
+  const links = Object.hasOwn(SERVICE_LINKS, kind) ? SERVICE_LINKS[kind] : undefined;
+  const read = { ...service };
+  for (const [name, link] of Object.entries(links ?? {})) {
+    const value = link.exec(service[name] ?? "")?.[1]?.toLowerCase();
+    if (value !== undefined && SERVICE_SHAPES[kind]?.parameters[name]?.test(value) === true) {
+      read[name] = value;
+    }
+  }
+  return read;
+}
+
 /** What is wrong with a service named for a role, in a few English words for a program, or nothing. */
 export function serviceProblem(
   role: ServiceRole,

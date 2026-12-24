@@ -455,6 +455,7 @@ describe("configuring, as the person", () => {
         { body: both },
         { body: { ...ME.workspace, services: { messenger: discord, messengers: [discord] } } },
         { body: { ...ME.workspace, services: {} } },
+        { body: both },
         { body: { ...both, language: "ko" } },
       ],
     });
@@ -482,6 +483,11 @@ describe("configuring, as the person", () => {
     expect(reads()).toBe(asked + 1);
     const none = await cli("workspace edit --service messenger=none");
     expect(none.err()).toBe("No longer named as a messenger: slack, discord.\n");
+    // A value is had by copying a link: what the link holds is sent, and never the link.
+    await cli(
+      "workspace edit --service messenger=discord,server=https://discord.com/channels/112233445566778899/223344556677889900 --service messenger=slack,workspace=https://acme.slack.com/archives/C0TEAM",
+    );
+    expect(sent()).toEqual({ services: { messenger: discord, messengers: [discord, slack] } });
     // A line that names no messenger changes none, and reads nothing before it.
     const read = reads();
     const other = await cli("workspace edit --language ko");

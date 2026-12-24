@@ -1462,7 +1462,8 @@ export const en = {
       parameterHints: {
         form: "A service account is the host's own form for a machine, and signs in at no page.",
         server:
-          "Turn on Developer Mode in Discord's settings, right-click the server and copy its ID.",
+          "Paste the link of any channel or message in the server (right-click it, then Copy Link). Its ID is read from the link.",
+        workspace: "The link of any channel or message there works too.",
       },
       accountHint: "A name of your own is written with {workspace}, {agent} and {domain}.",
       /** Said before it where the name cannot be put together yet, by which of the names above is missing. */
