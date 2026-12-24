@@ -289,7 +289,7 @@ export function discordThreads(options: {
     settle(thread, word);
     reads(thread, true);
     const begun = state.begun.get(thread);
-    if (begun?.word === true) {
+    if (begun !== undefined) {
       state.begun.set(thread, { ...begun, word: undefined });
     }
   };

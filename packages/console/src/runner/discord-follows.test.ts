@@ -618,6 +618,30 @@ describe("a thread the account follows, by what came last", () => {
     },
   );
 
+  it("has the bot join no place while nothing says its kind, and asks nothing more of one a session says is a channel", async () => {
+    const t = await standing({
+      beats: true,
+      rest: (asked) =>
+        asked.method === "GET" && asked.path === `/channels/${THREAD}`
+          ? { status: 503, json: {} }
+          : undefined,
+    });
+    const asked = (): number => t.asks().filter((one) => one === `GET /channels/${THREAD}`).length;
+    // Its own message there, and a naming whose wake is raised as of a place of no known kind.
+    await t.event("MESSAGE_CREATE", own(t, { channel_type: undefined }));
+    await t.pass(SECOND);
+    await t.event("MESSAGE_CREATE", there(t, { ...NAMES, channel_type: undefined }));
+    await t.pass(SECOND);
+    expect(t.raised).toHaveLength(1);
+    const before = asked();
+    expect(before).toBeGreaterThan(0);
+    await t.event("CHANNEL_CREATE", { id: THREAD, type: 0, guild_id: SERVER });
+    await t.pass(30 * MINUTE);
+    expect(asked()).toBe(before);
+    expect(calls(t)).toEqual([]);
+    await over(t);
+  });
+
   it.each(["a message that names it", "its word"])(
     "gives the account nothing of what was written there from the word that let the thread go to %s",
     async (again) => {
@@ -671,6 +695,59 @@ describe("a thread the account follows, by what came last", () => {
       await over(t);
     },
   );
+
+  it("is followed by no word whose join Discord refuses for good", async () => {
+    const said: WakeListen[] = [];
+    const page: Record<string, unknown>[] = [];
+    const t = await standing(
+      {
+        beats: true,
+        listens: () => said,
+        rest: (asked) =>
+          asked.method === "PUT"
+            ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+            : pageOf(page)(asked),
+      },
+      APART,
+    );
+    said.push(place(CHANNEL, THREAD, false, t.now()));
+    await t.pass(SECOND);
+    page.push(there(t, { content: "Before the refusal." }));
+    await t.event("MESSAGE_CREATE", page[0]);
+    await t.pass(MINUTE);
+    page.push(there(t, { content: "And after it." }));
+    await t.event("MESSAGE_CREATE", page[1]);
+    await t.pass(MINUTE);
+    expect(calls(t)).toEqual([JOIN]);
+    expect(t.raised).toEqual([]);
+    await over(t);
+  });
+
+  it("is the account's from when the bot is in it, whatever later word says to follow it, where a read of a gap finds what stands between", async () => {
+    // Archived by hand while nothing listened, so no session names it: the source knows of the
+    // word first, and only as it asks Discord of the thread that the bot was in it all along.
+    const member = { join_timestamp: new Date(AT - 48 * 60 * MINUTE).toISOString() };
+    const page = [there({ now: () => AT - 120 * MINUTE }, { content: "An hour before the word." })];
+    const thread = threadOf({
+      last_message_id: page[0]?.id,
+      member,
+      thread_metadata: { archived: true },
+    });
+    const t = await standing({
+      beats: true,
+      kept: new Map([[KEPT_LISTENED, String(AT - 180 * MINUTE)]]),
+      listens: () => [place(CHANNEL, THREAD, false, AT - 60 * MINUTE)],
+      rest: (asked) =>
+        asked.method === "PUT"
+          ? { status: 400, json: { code: 50083 } }
+          : asked.method === "GET" && asked.path === `/channels/${THREAD}`
+            ? { json: thread }
+            : pageOf(page)(asked),
+    });
+    await t.pass(MINUTE);
+    expect(words(t)).toEqual(["> An hour before the word."]);
+    await over(t);
+  });
 
   it("is joined by the next run of the source where this one ended with the join owed", async () => {
     const kept = new Map<string, string>();
