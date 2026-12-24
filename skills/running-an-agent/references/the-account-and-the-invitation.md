@@ -25,4 +25,6 @@ By hand the steps are the same:
    Nothing else: no password of yours, no token, and never your own sign-in on the agent's machine.
    Where you are an agent and nobody reads along, an agent account that supervises another say, keep the line out of your own record: `console agent invite <handle> --out <path>` writes it to a file, prints no code and says how the file goes to the person unread.
    Do not read the file, nor the decision that carried it, and remove the file once it is handed on.
-   Where you prepare the machine yourself, hand the product there the file's line without printing it.
+   Where you prepare the machine yourself, run the command the file holds in a shell of the agent's OS account, and do not read it: a code you print stands in your record.
+   With Node.js and the command there, `grep -om1 'console agent setup .* --code [A-Z0-9-]*' <file> | sudo -iu <OS account> sh` hands it over, or `| ssh <OS account>@<machine> sh` to another machine.
+   Where you reach no such shell, hand the file on.

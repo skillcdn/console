@@ -14,6 +14,7 @@ and a usage limit of Claude Code waited out under a runner on a Mac, which broug
 Not seen on a machine:
 
 - **A setup:** the look at the machine before the sign-in, what it ends with, and what it reads of a Mac's settings; a desk cloned with the account's token on a second machine; an account logging on to Windows after a restart; an agent account on the computer its console runs on, in a second OS account beside a person's.
+- **A setup handed to an agent** ([ADR-0336](/docs/adr/agent-accounts.md)): the press of an account's page followed to the end by the agent account it went to, and the page's words by an agent of a person's own.
 - **A session:** the helper that holds a Mac or a Linux machine awake (the one for Windows was run), a `runner.json` taken while the runner runs, a wake kept for later, what a runner says of a time it did not run in, a new conversation an agent begins for itself,
   what it says where your product failed under a version its driver was not tried with, a supervisor's word that hands their say on, followed where the one it names then asks ([ADR-0173](/docs/adr/agent-conduct.md)),
   and the kinds of work your pack has skills for read before a job that comes with no task, in a conversation of days ([ADR-0176](/docs/adr/skills.md)).
