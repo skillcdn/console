@@ -389,6 +389,19 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     // One named where the list was of none.
     await kept({ identity, messenger: slack, messengers: [] });
     expect(await read()).toEqual({ identity, messenger: slack, messengers: [slack] });
+    // The two are compared as they are read. A console of before the list took any parameter
+    // for a kind it did not know: a messenger that differs from the list's first by nothing
+    // but one its kind does not take, or by the order they were written in, is the same
+    // messenger, and the list is read whole, its second with it.
+    const noted = { server: discord.server, kind: "discord", guild: "1" };
+    await kept({ identity, messenger: noted, messengers: [discord, slack] });
+    expect(await read()).toEqual({ identity, messenger: discord, messengers: [discord, slack] });
+    await kept({ identity, messenger: discord, messengers: [noted, slack] });
+    expect(await read()).toEqual({ identity, messenger: discord, messengers: [discord, slack] });
+    // A parameter its kind takes, spelled otherwise, is another messenger: that one alone.
+    const other = { kind: "discord", server: "998877665544332211" };
+    await kept({ identity, messenger: other, messengers: [discord, slack] });
+    expect(await read()).toEqual({ identity, messenger: other, messengers: [other] });
     // Taken away: the workspace names none, and what the list kept comes back to nobody.
     const said = (await changes()).length;
     await kept({ identity, messengers: [slack, discord] });

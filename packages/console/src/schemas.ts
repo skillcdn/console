@@ -664,7 +664,8 @@ export type RestWorkspaceService = z.infer<typeof restWorkspaceServiceSchema>;
  * workspace names one service to sign in through and one git host, and its messengers as a list
  * (ADR-0324), `messengers`, in the order an administrator named them: `messenger` is the first
  * of them, for whoever reads one. A console of before the list answers `messenger` alone, so
- * the list is read through `messengersOf` and never by its name.
+ * the list is read through `messengersOf` and never by its name, which also says what is read
+ * where the two disagree.
  */
 export const restWorkspaceServicesSchema = z.object({
   identity: z.optional(restWorkspaceServiceSchema),

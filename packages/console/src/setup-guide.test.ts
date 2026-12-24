@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RestAgentSetup } from "./schemas.js";
+import { servicesAnswerOf } from "./services.js";
 import {
   BROWSER_OF_AN_AGENT,
   SETUP_INSTALL,
@@ -262,7 +263,12 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
           ...SETUP,
           workspace: {
             ...SETUP.workspace,
-            services: { ...SETUP.workspace.services, messengers: [...messengers] },
+            // As a console answers them: the list, and its first beside it.
+            services: servicesAnswerOf({
+              identity: SETUP.workspace.services.identity,
+              git: SETUP.workspace.services.git,
+              messengers,
+            }),
           },
         },
         CODE,

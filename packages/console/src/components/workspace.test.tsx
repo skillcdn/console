@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KOREAN } from "../i18n/index.js";
+import { servicesAnswerOf } from "../services.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   deviceTimeZone,
@@ -248,7 +249,7 @@ describe("the workspace's settings", () => {
       const many = Array.from({ length: 5 }, (_, index) => ({ kind: `chat${index}` }));
       const full = drawn(
         <WorkspaceServicesForm
-          workspace={{ ...both, services: { messengers: many } }}
+          workspace={{ ...both, services: servicesAnswerOf({ messengers: many }) }}
           onSubmit={nothing}
         />,
       );
@@ -261,7 +262,7 @@ describe("the workspace's settings", () => {
       ]);
       const twice = {
         ...both,
-        services: { messengers: [{ kind: "matrix" }, slack, { kind: "matrix" }] },
+        services: servicesAnswerOf({ messengers: [{ kind: "matrix" }, slack, { kind: "matrix" }] }),
       };
       const form = drawn(<WorkspaceServicesForm workspace={twice} onSubmit={nothing} />);
       expect(form.match(/role="alert"/g)).toHaveLength(1);
@@ -275,7 +276,10 @@ describe("the workspace's settings", () => {
       // under the second: a group never shows another kind than its own.
       const known = drawn(
         <WorkspaceServicesForm
-          workspace={{ ...both, services: { messengers: [slack, discord, slack] } }}
+          workspace={{
+            ...both,
+            services: servicesAnswerOf({ messengers: [slack, discord, slack] }),
+          }}
           onSubmit={nothing}
         />,
       );
@@ -289,7 +293,10 @@ describe("the workspace's settings", () => {
         drawnIn(
           KOREAN,
           <WorkspaceServicesForm
-            workspace={{ ...both, services: { messengers: [slack, discord, slack] } }}
+            workspace={{
+              ...both,
+              services: servicesAnswerOf({ messengers: [slack, discord, slack] }),
+            }}
             onSubmit={nothing}
           />,
         ),
@@ -297,7 +304,10 @@ describe("the workspace's settings", () => {
       // A Discord's server is an id, and anything else is said under it.
       const wrong = drawn(
         <WorkspaceServicesForm
-          workspace={{ ...both, services: { messengers: [{ kind: "discord", server: "acme" }] } }}
+          workspace={{
+            ...both,
+            services: servicesAnswerOf({ messengers: [{ kind: "discord", server: "acme" }] }),
+          }}
           onSubmit={nothing}
         />,
       );

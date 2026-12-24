@@ -24,6 +24,7 @@ The service named for `identity` is one the deployment signs people in through, 
 The workspace answers them, `handle` and `domain` `null` for none and `services` with the roles that are named, on `GET /api/v1/me` for every member, and leaves the three out for nobody signed in, who is told the board's name, its language and the ways in and not what its accounts are named from;
 `workspace.updated` says which changed, a service by its role (`services.git`), and the list of messengers as `services.messenger`.
 `services.messengers` is always answered, in the order it was written and empty for none, and its first stands beside it as `services.messenger`, for whoever reads one; a reader of the package reads them through `messengersOf`, which reads either shape.
+It reads the two by the rule the console reads its own row by: the list where its first reads as the `messenger` beside it, and otherwise the one `messenger` names, or none, which is what a console of before the list, gone back to, changed or took away.
 The console derives nothing from them by itself: whoever makes an agent account puts its login together from them (`agentLoginOf` in the package), and the console takes it as any login.
 A name the template gives that is taken at the service is not resolved by the console: whoever makes the account chooses another, with a number after it where they want one and no suffix that says what kind of account it is.
 

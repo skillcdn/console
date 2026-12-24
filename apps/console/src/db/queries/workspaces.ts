@@ -129,32 +129,14 @@ const sameMessengers = (a: readonly Service[], b: readonly Service[]): boolean =
   a.length === b.length && a.every((one, index) => sameService(one, b[index]));
 
 /**
- * The messengers a row names (ADR-0324), as it holds them. A row of before the list names one
- * `messenger`, which is the list of that one. Every write of the list keeps its first beside
- * it as `messenger`, so a row where the two differ was written onto since by a console of
- * before the list, gone back to, which reads and writes the one and leaves a list it does not
- * know where it was: the row then names that one, or none where it names no `messenger`. Read
- * the other way, a messenger an administrator took away there came back to every agent account
- * with nobody seeing it; read this way, a second messenger is missing on the Settings page,
- * where it is named again.
- */
-const messengersKept = (
-  services: (typeof workspaces.$inferSelect)["services"],
-): readonly Service[] => {
-  const { messenger, messengers } = services;
-  return messengers !== undefined && sameService(messenger, messengers[0])
-    ? messengers
-    : messenger === undefined
-      ? []
-      : [messenger];
-};
-
-/**
  * A row's settings as the rest of the console reads them: the services in the shape they are
- * answered in, whichever shape the row was written in (`messengersKept`); it is written as a
- * list the next time an administrator changes a service. Each service is read as its kind
- * takes it (`serviceAsKept`): a row may hold, under a kind the console learned since, what
- * was named while that kind was any word.
+ * answered in, whichever shape the row was written in. Its messengers are read by the one rule
+ * an answer's are (`messengersOf` in the package, ADR-0324): the list where its first reads as
+ * the `messenger` beside it, and otherwise the one `messenger` names, or none, since a console
+ * of before the list wrote onto such a row. It is written as a list the next time an
+ * administrator changes a service. Each service is read as its kind takes it
+ * (`serviceAsKept`): a row may hold, under a kind the console learned since, what was named
+ * while that kind was any word.
  */
 const settingsOf = (
   row: Omit<WorkspaceSettings, "services"> & {
@@ -166,7 +148,7 @@ const settingsOf = (
     identity:
       row.services.identity === undefined ? undefined : serviceAsKept(row.services.identity),
     git: row.services.git === undefined ? undefined : serviceAsKept(row.services.git),
-    messengers: messengersKept(row.services).map(serviceAsKept),
+    messengers: messengersOf(row.services).map(serviceAsKept),
   }),
 });
 

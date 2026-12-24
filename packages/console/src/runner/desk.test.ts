@@ -441,6 +441,8 @@ describe("the desk's template", () => {
       services: {
         identity: { kind: "google-workspace" },
         git: { kind: "github", organization: "acme" },
+        // As a console answers them: the list, and its first beside it.
+        messenger: messengers[0],
         messengers,
       },
     };

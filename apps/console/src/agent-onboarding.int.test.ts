@@ -16,6 +16,7 @@ import {
   restSignalsSchema,
   restTasksSchema,
   restTokenCreatedSchema,
+  servicesAnswerOf,
 } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -317,11 +318,12 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
         workspace: {
           handle: "acme",
           domain: "acme.example",
-          services: {
+          // As the console answers them: the list, and its first beside it.
+          services: servicesAnswerOf({
             identity: { kind: "github" },
             git: { kind: "github", organization: "acme" },
             messengers: [slack, discord],
-          },
+          }),
         },
       }).body,
     );

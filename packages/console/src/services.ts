@@ -3,6 +3,7 @@ import {
   type RestWorkspace,
   type RestWorkspaceService,
   type RestWorkspaceServices,
+  serviceAsKept,
   serviceShapeOf,
 } from "./schemas.js";
 import { type ProviderKey, SERVICE_ROLES, type ServiceRole } from "./vocabulary.js";
@@ -390,13 +391,48 @@ export function serviceProviderOf(kind: string): ServiceProvider {
 }
 
 /**
- * The messengers a workspace names (ADR-0324), in the order an administrator named them: the
- * list where the console answers one, and otherwise the one a console of before the list names.
+ * Whether two services read the same (`serviceAsKept`): the same kind and the same parameters
+ * of those the kind takes, whatever order they were written in and whatever else stands beside
+ * them, which no reader is given.
+ */
+function readsTheSame(
+  a: RestWorkspaceService | undefined,
+  b: RestWorkspaceService | undefined,
+): boolean {
+  if (a === undefined || b === undefined) {
+    return a === b;
+  }
+  const one = serviceAsKept(a);
+  const other = serviceAsKept(b);
+  const names = Object.keys(one);
+  return (
+    names.length === Object.keys(other).length && names.every((name) => other[name] === one[name])
+  );
+}
+
+/**
+ * The messengers a workspace names (ADR-0324), in the order an administrator named them, as a
+ * console answers them and as a row holds them: the one rule both are read by.
+ *
+ * A console of before the list names one `messenger`, which is the list of that one. Every
+ * console since writes and answers the list with its first beside it as `messenger`, so where
+ * the two are there and the first reads as the one beside it, the list is what is read. Where
+ * they differ, or a list stands with no `messenger` beside it, a console of before the list,
+ * gone back to, wrote onto the row since: it reads and writes the one and leaves a list it does
+ * not know where it was. The one `messenger` names is then what is read, or none where it
+ * names none. Read the other way, a messenger an administrator took away there came back to
+ * every agent account with nobody seeing it; read this way, a second messenger is missing on
+ * the Settings page, where it is named again.
  */
 export function messengersOf(
   services: RestWorkspaceServices | undefined,
 ): readonly RestWorkspaceService[] {
-  return services?.messengers ?? (services?.messenger === undefined ? [] : [services.messenger]);
+  const messenger = services?.messenger;
+  const messengers = services?.messengers;
+  if (messengers !== undefined && readsTheSame(messenger, messengers[0])) {
+    return messengers;
+  }
+  return messenger === undefined ? [] : [messenger];
 }
 
 /** A service a workspace names, with what it is to the workspace's agents. */

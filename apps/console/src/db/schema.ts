@@ -119,7 +119,7 @@ export const workspaces = pgTable(
      * messengers as a list (ADR-0324). A row written before the list names one `messenger`,
      * which is read as the list of that one; a row written since keeps the list's first as
      * `messenger` beside it, for a console of before the list, and where the two differ, that
-     * console wrote onto the row since and the one it names is what is read (`messengersKept`).
+     * console wrote onto the row since and the one it names is what is read (`messengersOf`).
      */
     handle: text(),
     domain: text(),

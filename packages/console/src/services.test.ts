@@ -595,13 +595,69 @@ describe("the messengers of a workspace", () => {
     expect(messengersOf({ messengers: [] })).toEqual([]);
     expect(messengersOf({})).toEqual([]);
     expect(messengersOf(undefined)).toEqual([]);
-    // The list is what is read where both are there, whatever the one beside it says.
-    expect(messengersOf({ messenger: DISCORD, messengers: [SLACK] })).toEqual([SLACK]);
+  });
+
+  it("are read as the one beside the list names, or none, where the two disagree", () => {
+    // Every console since the list keeps its first beside it as `messenger`. A console of
+    // before the list, gone back to, reads and writes that one and leaves the list it does
+    // not know where it was: what it changed or took away is what stands, for an answer as
+    // for a row, and a messenger taken away there is given back to no agent account.
+    expect(messengersOf({ messenger: DISCORD, messengers: [SLACK] })).toEqual([DISCORD]);
+    expect(messengersOf({ messenger: DISCORD, messengers: [SLACK, DISCORD] })).toEqual([DISCORD]);
+    expect(
+      messengersOf({
+        messenger: { kind: "slack", workspace: "other.slack.com" },
+        messengers: [SLACK],
+      }),
+    ).toEqual([{ kind: "slack", workspace: "other.slack.com" }]);
+    expect(messengersOf({ messenger: SLACK, messengers: [] })).toEqual([SLACK]);
+    // Taken away there: the key is gone, and the list still stands.
+    expect(messengersOf({ messengers: [SLACK, DISCORD] })).toEqual([]);
+    expect(messengersOf({ git: GIT, messengers: [SLACK] })).toEqual([]);
+    // The two are compared as they are read (`serviceAsKept`): in whatever order their
+    // parameters were written, and without what the kind does not take, which no reader is
+    // given. Such a pair agrees, and the list is read as it stands.
+    const stray = { kind: "slack", note: "kept before", workspace: "acme.slack.com" };
+    expect(messengersOf({ messenger: stray, messengers: [SLACK, DISCORD] })).toEqual([
+      SLACK,
+      DISCORD,
+    ]);
+    expect(messengersOf({ messenger: SLACK, messengers: [stray, DISCORD] })).toEqual([
+      stray,
+      DISCORD,
+    ]);
+    expect(
+      messengersOf({
+        messenger: { server: "112233445566778899", kind: "discord", guild: "1" },
+        messengers: [DISCORD, SLACK],
+      }),
+    ).toEqual([DISCORD, SLACK]);
+    // A parameter its kind takes, spelled otherwise, is another messenger.
+    expect(
+      messengersOf({
+        messenger: { kind: "discord", server: "998877665544332211" },
+        messengers: [DISCORD, SLACK],
+      }),
+    ).toEqual([{ kind: "discord", server: "998877665544332211" }]);
+    // Of a kind the package does not know, every parameter is the service's own.
+    const matrix = { kind: "matrix", room: "acme" };
+    expect(messengersOf({ messenger: matrix, messengers: [{ ...matrix }, SLACK] })).toEqual([
+      matrix,
+      SLACK,
+    ]);
+    expect(
+      messengersOf({ messenger: { kind: "matrix", room: "other" }, messengers: [matrix, SLACK] }),
+    ).toEqual([{ kind: "matrix", room: "other" }]);
+    // What the console answers is read back as it was named, whatever was named.
+    for (const named of [[], [SLACK], [DISCORD, SLACK], [SLACK, matrix, DISCORD]]) {
+      expect(messengersOf(servicesAnswerOf({ messengers: named }))).toEqual(named);
+    }
   });
 
   it("stand each as a service of their own among the services read whole", () => {
     expect(
       namedServicesOf({
+        messenger: SLACK,
         messengers: [SLACK, DISCORD],
         git: GIT,
         identity: { kind: "google-workspace" },
@@ -613,6 +669,14 @@ describe("the messengers of a workspace", () => {
       { role: "messenger", service: DISCORD },
     ]);
     expect(namedServicesOf({ messenger: SLACK })).toEqual([{ role: "messenger", service: SLACK }]);
+    // By the one rule the messengers are read by: the one beside a list that says otherwise.
+    expect(namedServicesOf({ git: GIT, messenger: DISCORD, messengers: [SLACK] })).toEqual([
+      { role: "git", service: GIT },
+      { role: "messenger", service: DISCORD },
+    ]);
+    expect(namedServicesOf({ git: GIT, messengers: [SLACK] })).toEqual([
+      { role: "git", service: GIT },
+    ]);
     expect(namedServicesOf({})).toEqual([]);
     expect(namedServicesOf(undefined)).toEqual([]);
   });

@@ -229,7 +229,12 @@ describe("the onboarding of an agent account", () => {
         handle: "mira",
         workspace: {
           ...WORKSPACE,
-          services: { ...WORKSPACE.services, messengers: [...messengers] },
+          // As a console answers them: the list, and its first beside it.
+          services: servicesAnswerOf({
+            identity: WORKSPACE.services.identity,
+            git: WORKSPACE.services.git,
+            messengers,
+          }),
         },
       }).body;
     const body = named([slack, discord]);
@@ -268,8 +273,17 @@ describe("the onboarding of an agent account", () => {
     expect(body).not.toContain("Cut here");
     // A list of one reads as the one messenger a console of before named.
     expect(named([slack])).toBe(onboardingOf({ handle: "mira", workspace: WORKSPACE }).body);
-    // Where the list is there, it is what is read, whatever the one beside it says.
     expect(named([discord])).not.toContain("Slack");
+    // Where the one beside the list says otherwise, a console of before the list wrote onto
+    // the row since, and the one it names is what the account is told of, or none.
+    const told = (services: Record<string, unknown>) =>
+      onboardingOf({
+        handle: "mira",
+        workspace: { ...WORKSPACE, services: { ...WORKSPACE.services, ...services } },
+      }).body;
+    expect(told({ messengers: [discord, slack] })).toBe(named([slack]));
+    expect(told({ messenger: discord, messengers: [slack, discord] })).toBe(named([discord]));
+    expect(told({ messenger: undefined, messengers: [slack, discord] })).toBe(named([]));
   });
 
   it("keeps the run that asked open while a decision waits, and is done when nothing waits on anyone", () => {
@@ -333,7 +347,7 @@ describe("the onboarding of an agent account", () => {
     const bodyOf = (messengers: readonly Record<string, string>[]) =>
       onboardingOf({
         handle: "mira",
-        workspace: { ...WORKSPACE, services: { ...longest, messengers: [...messengers] } },
+        workspace: { ...WORKSPACE, services: servicesAnswerOf({ ...longest, messengers }) },
       }).body;
     for (const messengers of [[slack], [discord], [slack, discord], [slack, discord, others[0]]]) {
       const body = bodyOf(messengers.filter((one) => one !== undefined));
