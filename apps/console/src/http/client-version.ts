@@ -48,12 +48,12 @@ export function versionFactsOf(text: string, policy: ClientPolicy = CLIENT_POLIC
 }
 
 /**
- * One session of the asker's own: its events, its pictures, where it stands and its end. Not
- * the beginning of one, which a runner of the console's own versions does.
+ * What a runner writes the record of one session of its own by: its events, its pictures and its
+ * end, and where the session stands, by which it goes on after a gap. Not the beginning of one,
+ * which a runner of the console's own versions does.
  */
-const SESSION_UNDER_WAY = new RegExp(
-  `^${REST_ROUTES.agents}/me/sessions/[^/]+(?:/(?:events|files|end))?$`,
-);
+const ONE = `${REST_ROUTES.agents}/me/sessions/[^/]+`;
+const RECORD = new RegExp(`^(?:POST ${ONE}/(?:events|files|end)|GET ${ONE})$`);
 
 export function clientVersionGate(facts: VersionFacts) {
   return createMiddleware<AppEnv>(async (c, next) => {
@@ -61,7 +61,8 @@ export function clientVersionGate(facts: VersionFacts) {
     if (client !== undefined) {
       const { verdict } = judgeClient(client, facts.parsed, facts.policy);
       const refused =
-        verdict === "too_new" || (verdict === "outdated" && !SESSION_UNDER_WAY.test(c.req.path));
+        verdict === "too_new" ||
+        (verdict === "outdated" && !RECORD.test(`${c.req.method} ${c.req.path}`));
       if (refused) {
         c.header(VERSION_HEADER, facts.version);
         c.header(CLIENT_RANGE_HEADER, facts.clientRange);

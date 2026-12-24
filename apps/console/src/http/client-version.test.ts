@@ -98,6 +98,16 @@ describe("the gate on the command's version", () => {
       expect((await request(path, "skillcdn-console/0.10.0", method)).status, path).toBe(426);
     }
     for (const [method, path] of [
+      // What the four are asked by is theirs alone: no reading of the events, nothing else done
+      // to the session.
+      ["GET", `${session}/events`],
+      ["GET", `${session}/files`],
+      ["GET", `${session}/end`],
+      ["HEAD", session],
+      ["POST", session],
+      ["DELETE", session],
+      ["PUT", `${session}/events`],
+      ["DELETE", `${session}/events`],
       ["POST", "/api/v1/agents/me/sessions"],
       ["POST", "/api/v1/agents/me/sessions/"],
       ["POST", "/api/v1/agents/me/heartbeat"],
@@ -108,7 +118,7 @@ describe("the gate on the command's version", () => {
       ["GET", session.replace("/me/", "/mira/")],
       ["POST", `${session.replace("/me/", "/mira/")}/events`],
     ] as const) {
-      expect((await request(path, old, method)).status, path).toBe(426);
+      expect((await request(path, old, method)).status, `${method} ${path}`).toBe(426);
     }
   });
 });
