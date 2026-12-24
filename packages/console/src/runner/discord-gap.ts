@@ -196,7 +196,7 @@ interface Swept {
 export interface DiscordLeft {
   /** The bot the sweep was read as: what a pass leaves is that bot's, and another bot's token begins the read anew. */
   me: string | undefined;
-  /** Whether the pass before could ask nothing for want of a token Discord takes, and the runner's line said so: it says so once. */
+  /** Whether the pass before could ask nothing, and the runner's line said so: it says so once. */
   unasked: boolean;
   /**
    * How far Discord's clock was ahead of the machine's as the first pass that could tell began,
@@ -312,11 +312,12 @@ export const discordGapOwes = (left: DiscordLeft | undefined, place: string): bo
  * is a server the session named and Discord did not say yet. What a pass left is said in one
  * line of the runner's, in counts, and never to the agent.
  *
- * A pass that can ask nothing for want of a token Discord takes stops at once: the account
- * keeps none as it begins, the calls it began with were ended under it, with the stretch they
- * were of, or Discord refused the token. It tells whoever counts the passes
- * (`GapTold.unasked`) and answers what it held, at the last pass too, and its line says so
- * once, until a pass is answered again.
+ * A pass that can ask nothing stops at once: the source has no calls as it begins, or does not
+ * know the bot's own account; the calls it began with were ended by the source, where the
+ * account keeps that token no more and after the wait that follows a refusal for good; Discord
+ * refused the token those calls were made with; or what they were made with is no token by its
+ * shape. It tells whoever counts the passes (`GapTold.unasked`) and answers what it held, at
+ * the last pass too, and its line says so once, until a pass is answered again.
  */
 export async function sweepDiscordGap(
   running: DiscordRunning,
@@ -355,9 +356,8 @@ export async function sweepDiscordGap(
   let left: DiscordLeft = pass.left ?? anew();
   let last = pass.last;
   /**
-   * Nothing can be asked for want of a token Discord takes, by the source's short name of why:
-   * the pass stops, counts for none, and answers what it held. Where a pass before this one
-   * read, the line says what is owed still.
+   * Nothing can be asked, by the source's short name of why: the pass counts for none and
+   * answers what it held. Where a pass before this one read, the line says what is owed still.
    */
   const tokenless = (why: string): DiscordLeft => {
     told.unasked?.();
