@@ -406,6 +406,13 @@ export async function sweepDiscordGap(
   // what Discord shuts a bot out for. Neither is anything asked with calls that were ended,
   // which answer at no request: the pass stops (`tokenless`).
   let barred: DiscordRefusal | undefined;
+  // The waits the latest answers named, each a limit longer than a pass holds for, with no
+  // other answer between them. So many in a row end the pass's asking, which is how a limit on
+  // every call shows: a limit on one place's reads is that place's alone. Whoever paces the
+  // passes is told the longest of them then (`GapTold.limited`), and `again` is how long
+  // from now the next pass begins.
+  let limited: number[] = [];
+  let again = GAP_AGAIN_MS;
   const ask = async <Answer extends { readonly ok: true }>(
     read: (signal: AbortSignal) => Promise<Answer | DiscordRefusal>,
   ): Promise<Answer | DiscordRefusal> => {
@@ -418,6 +425,10 @@ export async function sweepDiscordGap(
         ? { ...one, why: LIMITED_LONG }
         : one;
     });
+    limited = !answer.ok && answer.why === LIMITED_LONG ? [...limited, answer.after ?? 0] : [];
+    if (limited.length === DISCORD_GAP_UNANSWERED) {
+      again = told.limited?.(Math.max(...limited)) ?? again;
+    }
     if (answer.ok) {
       left.unasked = false;
     } else if (
@@ -935,7 +946,7 @@ export async function sweepDiscordGap(
   const missing = unsaid - beyond;
   const wakeless = left.places.places().filter((place) => !left.handed.has(place)).length;
   const through = pending.size === 0 && wakeless === 0 && missing === 0;
-  const again = !through && !last;
+  const more = !through && !last;
   const counted = (count: number, one: string, many = `${one}s`): string =>
     `${count} ${count === 1 ? one : many}`;
   const refused = [...counts.refused.values()].reduce((sum, count) => sum + count, 0);
@@ -945,13 +956,13 @@ export async function sweepDiscordGap(
   ].slice(0, MAX_WHYS);
   const leftovers = [
     ...(left.past.size > 0 ? [`${left.past.size} past what one sweep reads`] : []),
-    ...(pending.size > 0 && !again
+    ...(pending.size > 0 && !more
       ? [
           `${pending.size} Discord did not answer for${lasting.length === 0 ? "" : ` (${lasting.join(", ")})`}`,
         ]
       : []),
     ...(counts.unnamed > 0 ? [`${counts.unnamed} past what one sweep asks Discord of`] : []),
-    ...(missing > 0 && !again ? [`${counted(missing, "server")} Discord did not say`] : []),
+    ...(missing > 0 && !more ? [`${counted(missing, "server")} Discord did not say`] : []),
     ...(beyond > 0 ? [`${counted(beyond, "server")} past what the source keeps`] : []),
     ...(refused > 0
       ? [`${refused} it refused (${[...counts.refused.keys()].slice(0, MAX_WHYS).join(", ")})`]
@@ -966,8 +977,8 @@ export async function sweepDiscordGap(
     `the discord wake source read what was written in the last ${stretchOf(Math.max(0, (host.now?.() ?? 0) - pass.since) / 1000)}, after nothing listened for a while: ${counted(counts.direct, "direct conversation")}, ${counted(counts.channel, "channel")} and ${counted(counts.thread, "thread")}, ${counted(counts.raised, "wake")} raised${
       leftovers.length === 0 ? "" : `; not read: ${leftovers.join(", ")}`
     }${counts.longer === 0 ? "" : `; ${counts.longer} longer than a sweep reads`}${
-      again
-        ? `; it reads again in ${stretchOf(GAP_AGAIN_MS / 1000)}: ${next.join(", ")}`
+      more
+        ? `; it reads again in ${stretchOf(again / 1000)}: ${next.join(", ")}`
         : wakeless === 0
           ? ""
           : `; ${counted(wakeless, "place")} said to the agent got no wake`

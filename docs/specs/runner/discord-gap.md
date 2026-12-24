@@ -81,6 +81,7 @@ Written from Discord's documentation and tested against invented frames and answ
     It waits a minute at the most at a time.
     A limit for longer is the place's alone where it is one on that place's reads, which Discord counts apart from every other place's: the place is left to the next pass and the pass goes on.
     Where it is a limit on every call, each place after it says the same at no request, and the pass asks no more once three in a row did.
+    Whoever paces the passes is told the longest wait of those three then ([wake sources](wake-sources.md)): the next pass begins no sooner than that, thirty minutes at the most, so that no pass is spent on a Discord that answers nothing, and the pass's line says that wait where it says five minutes (`it reads again in 30 minutes`).
     So it does once three reads in a row went unanswered, a Discord that is not there not being asked two hundred times over, and with a token Discord takes no more the pass stops at the first refusal, as said under the runner's line.
     A place Discord refuses costs that place alone, for the whole sweep.
     What is none of Discord's own answer, a refusal that carries no code of its (`http_403`, `http_404`) or an answer that does not read (`unreadable`), is asked again in the next pass, and three such in a row end the pass as three unanswered do.

@@ -1128,6 +1128,76 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("puts the next pass off for as long as Discord names where it limits every call for longer than a pass holds for: the line says that wait, and the pass after it begins as the limit ends and reads", async () => {
+    const LIMIT = 30 * MINUTE;
+    let limited = true;
+    const places = [CHANNEL, placeAt(1), placeAt(2), OTHER_CHANNEL];
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({ [OTHER_CHANNEL]: [wrote(OTHER_CHANNEL, HOUR, naming)] }, (asked) =>
+        // A limit of no one route: every call is refused, and for how long is all it says.
+        limited && asked.path.endsWith("/messages")
+          ? { status: 429, headers: { "retry-after": String(LIMIT / SECOND) } }
+          : undefined,
+      ),
+    });
+    await stand(
+      t,
+      serverOf({
+        channels: places.map((one, n) => channelOf(one, idAt(30 * MINUTE + n * MINUTE))),
+      }),
+    );
+    await t.pass(10 * SECOND);
+    // One request was refused, the two places after it were answered the same at no request,
+    // and the pass asked no more: so many in a row end its asking.
+    expect(DISCORD_GAP_UNANSWERED).toBe(3);
+    expect(swept(t)).toHaveLength(1);
+    expect(said(t)).toEqual([
+      `${LINE}0 direct conversations, 0 channels and 0 threads, 0 wakes raised; it reads again in 30 minutes: 4 places it was not answered for`,
+    ]);
+    limited = false;
+    // No pass begins before the limit ends: none is spent on a Discord that answers nothing.
+    await t.pass(LIMIT - MINUTE);
+    expect(swept(t)).toHaveLength(1);
+    expect(said(t)).toHaveLength(1);
+    expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
+    // The second pass, as the limit ends: it reads every place.
+    await t.pass(2 * MINUTE);
+    expect(swept(t).slice(1).toSorted()).toEqual(places.toSorted());
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${OTHER_CHANNEL}:${idAt(HOUR)}`]);
+    expect(said(t)).toHaveLength(2);
+    expect(said(t).at(-1)).toMatch(/, 1 wake raised$/);
+    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    await over(t);
+  });
+
+  it("takes long limits on the reads of single places, with places answered between them, for those places' alone: the pass goes on, and the next comes in five minutes", async () => {
+    const places = Array.from({ length: 5 }, (_, n) => placeAt(n));
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({}, (asked) =>
+        [0, 2, 4].some((n) => asked.path === `/channels/${placeAt(n)}/messages`)
+          ? {
+              status: 429,
+              json: { message: "You are being rate limited.", retry_after: DAY / SECOND },
+            }
+          : undefined,
+      ),
+    });
+    await stand(
+      t,
+      serverOf({ channels: places.map((one, n) => channelOf(one, idAt(HOUR + n * MINUTE))) }),
+    );
+    await t.pass(10 * SECOND);
+    expect(swept(t)).toEqual(places);
+    expect(said(t)).toEqual([
+      `${LINE}0 direct conversations, 2 channels and 0 threads, 0 wakes raised; it reads again in 5 minutes: 3 places it was not answered for`,
+    ]);
+    await over(t);
+  });
+
   it("asks a Discord that answers nothing so many times a pass and no more", async () => {
     for (const [answer, asks] of [
       [{ status: 503 }, DISCORD_GAP_UNANSWERED],
