@@ -98,6 +98,10 @@ export function useListPopover(
     }
   };
   const hide = () => hideList(panel.current, setOpen);
+  // The list as it is on the page now: one a page draws only while it has something to offer is
+  // not there when the button is, and is another each time it is back.
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  useEffect(() => setBox(panel.current));
   const toggle = () => {
     const shown = POPOVERS ? panel.current?.matches(":popover-open") === true : open;
     if (shown) {
@@ -107,7 +111,6 @@ export function useListPopover(
     }
   };
   useEffect(() => {
-    const box = panel.current;
     if (box === null) {
       return;
     }
@@ -137,8 +140,10 @@ export function useListPopover(
       window.removeEventListener("resize", close);
       window.removeEventListener("scroll", close, true);
       window.removeEventListener("blur", close);
+      // One taken off the page while it was open is closed, which nothing says of it.
+      setOpen(false);
     };
-  }, [anchor, panel]);
+  }, [anchor, box]);
   useEffect(() => {
     // Shown by the button itself where the browser has no popover: placed now that it shows.
     if (open && !POPOVERS) {

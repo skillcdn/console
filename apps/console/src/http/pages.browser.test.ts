@@ -1410,6 +1410,48 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
     }
   });
 
+  it("closes the list of messengers by a scroll, and says that it is open, where it was not there at first", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const change = (body: object) => sent(page, "PATCH", "/api/v1/workspace", body);
+    // Both the form knows are named: there is no list until one of them is taken off.
+    await change({ services: { messengers: [slack, { kind: "discord", server }] } });
+    try {
+      await page.goto(`${console_.origin}/settings?services`);
+      await page.getByRole("button", { name: "Remove Discord", exact: true }).click();
+      const add = page.getByRole("button", { name: "Add a messenger" });
+      const listed = page.getByRole("button", { name: "Discord", exact: true });
+      const open = async () => {
+        // The page stands still first: a scroll closes the list.
+        await add.scrollIntoViewIfNeeded();
+        await page.evaluate("new Promise((done) => setTimeout(done, 200))");
+        await add.click();
+        await listed.waitFor();
+      };
+      await open();
+      await expect.poll(() => add.getAttribute("aria-expanded")).toBe("true");
+      await page.evaluate("window.scrollBy(0, -100)");
+      await listed.waitFor({ state: "hidden" });
+      await expect.poll(() => add.getAttribute("aria-expanded")).toBe("false");
+      // Open while the one it offers is typed as another's kind, it goes, and is closed when it
+      // is back: a browser says nothing of a list that is taken off the page.
+      await open();
+      await page.getByRole("button", { name: "Another messenger", exact: true }).click();
+      await open();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.type("discor");
+      await expect.poll(() => add.getAttribute("aria-expanded")).toBe("true");
+      await page.keyboard.type("d");
+      const opening = page.locator("button[data-add][aria-expanded]");
+      await opening.waitFor({ state: "detached" });
+      await page.keyboard.type("s");
+      await opening.waitFor();
+      await expect.poll(() => opening.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      await change({ services: { messenger: null } });
+      await page.context().close();
+    }
+  });
+
   it("says that somebody else added a messenger where there is room for no more, and sends nothing", async () => {
     const admin = await signedIn(BROWSER_ADMIN);
     const change = (body: object) => sent(admin, "PATCH", "/api/v1/workspace", body);
