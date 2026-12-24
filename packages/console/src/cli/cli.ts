@@ -5941,6 +5941,50 @@ export async function keepRunning<Config>(input: {
   }
 }
 
+/** What installs a version of the package for a runner (ADR-0220). */
+type Installer = NonNullable<RunnerOptions["install"]>;
+
+/** An install of a version, from when it was asked for until it ended. */
+interface UnderWay {
+  readonly version: string;
+  readonly ended: ReturnType<Installer>;
+}
+
+/**
+ * The installs of a newer command by the runners of one command (ADR-0220), one at a time: a
+ * runner that ended for its `runner.json` is followed by another in the same process, which finds
+ * the console newer too, and two package managers at one folder at once spoil it for each other.
+ * The version that is under way is not begun again, and another waits for its end. `underWay` is
+ * the one asked for last that has not ended.
+ */
+export function oneInstall(install: Installer): {
+  readonly install: Installer;
+  underWay(): UnderWay | undefined;
+} {
+  let last: UnderWay | undefined;
+  return {
+    install: (version) => {
+      if (last?.version === version) {
+        return last.ended;
+      }
+      const before = last?.ended.catch(() => undefined) ?? Promise.resolve();
+      const mine: UnderWay = {
+        version,
+        ended: before
+          .then(() => install(version))
+          .finally(() => {
+            if (last === mine) {
+              last = undefined;
+            }
+          }),
+      };
+      last = mine;
+      return mine.ended;
+    },
+    underWay: () => last,
+  };
+}
+
 /** What the console refused of a secret, as the relay says it to the agent: never a value. */
 function relayWords(error: unknown, name: string): RelayRefusal {
   if (error instanceof ApiError) {
@@ -6180,6 +6224,8 @@ const runner: Command = async (args, io) => {
           host.platform,
           host.keeper,
         ).catch(() => undefined);
+  const installer = installerOf(io, host);
+  const installs = installer === undefined ? undefined : oneInstall(installer);
   /** A runner for the desk's runner.json as it is read now: begun again whenever the file changed (ADR-0144). */
   const runnerOf = (read: Extract<Awaited<ReturnType<typeof readConfig>>, { ok: true }>) => {
     const { driverOf } = read;
@@ -6217,7 +6263,7 @@ const runner: Command = async (args, io) => {
       // What installs the console's version here, the way this command was installed.
       updateCommand: () => updateWords(io, io.consoleVersion?.()),
       // And what installs it for the runner itself, where that way is one it takes (ADR-0220).
-      install: installerOf(io, host),
+      install: installs?.install,
       // What the console said its version is, on the answers the runner gets anyway: where it
       // is newer than this command, the agent is told once (ADR-0182). A runner whose own
       // version is not known has nothing to hold it against.
@@ -6322,6 +6368,21 @@ const runner: Command = async (args, io) => {
     stopped,
     say: said,
   });
+  // What the runner installs itself is let end before the process is left: a package manager puts
+  // the old command aside before the new one is there, and one cut in between leaves the machine
+  // none, for the service to start again or for anyone to put it right with.
+  const under = installs?.underWay();
+  if (under !== undefined) {
+    said(`the install of ${under.version} the runner began goes on: the command ends once it did`);
+    const ended = await under.ended.catch(
+      () => ({ ok: false, why: "it could not be begun" }) as const,
+    );
+    said(
+      ended.ok
+        ? `the runner installed ${under.version} of its command as it ended`
+        : `the runner could not install ${under.version} of its command as it ended: ${ended.why}`,
+    );
+  }
   host.leave?.();
   if (how === "updated") {
     // The service that keeps a runner starts it again whenever it ends; one started by hand is

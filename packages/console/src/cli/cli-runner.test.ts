@@ -6,7 +6,7 @@ import type { FetchLike } from "../client.js";
 import { matchRoute } from "../router.js";
 import { linesOf } from "../runner/lines.js";
 import { idOf } from "../testing/fixtures.js";
-import { type CliIo, deskGit, EXIT, keepRunning, runCli } from "./cli.js";
+import { type CliIo, deskGit, EXIT, keepRunning, oneInstall, runCli } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
 import {
@@ -136,6 +136,77 @@ describe("a runner kept going across its runner.json (ADR-0144)", () => {
     });
     expect(ended).toBe("stopped");
     expect(late.begun).toEqual(["first", "second"]);
+  });
+});
+
+describe("the install of a newer command by the runners of one command (ADR-0220)", () => {
+  /** A package manager that ends an install when the test says so, and how many it was at at once. */
+  const manager = () => {
+    const begun: string[] = [];
+    const ends: ((ended: { ok: true } | { ok: false; why: string }) => void)[] = [];
+    let at = 0;
+    let most = 0;
+    return {
+      begun,
+      ends,
+      most: () => most,
+      install: (version: string) => {
+        begun.push(version);
+        at += 1;
+        most = Math.max(most, at);
+        return new Promise<{ ok: true } | { ok: false; why: string }>((resolve) => {
+          ends.push((ended) => {
+            at -= 1;
+            resolve(ended);
+          });
+        });
+      },
+    };
+  };
+
+  it("is one for a version that the runner after asks for again while it is under way, and begins another once that ended", async () => {
+    const npm = manager();
+    const installs = oneInstall(npm.install);
+    expect(installs.underWay()).toBeUndefined();
+    const first = installs.install("0.8.1");
+    // The runner ended for its runner.json, and the next one reads that the console is newer.
+    const same = installs.install("0.8.1");
+    const newer = installs.install("0.8.2");
+    await wait(0);
+    expect(npm.begun).toEqual(["0.8.1"]);
+    expect(installs.underWay()?.version).toBe("0.8.2");
+    npm.ends[0]?.({ ok: false, why: "npm ended in 1" });
+    expect(await first).toEqual({ ok: false, why: "npm ended in 1" });
+    expect(await same).toEqual({ ok: false, why: "npm ended in 1" });
+    await wait(0);
+    expect(npm.begun).toEqual(["0.8.1", "0.8.2"]);
+    expect(installs.underWay()?.version).toBe("0.8.2");
+    npm.ends[1]?.({ ok: true });
+    expect(await newer).toEqual({ ok: true });
+    await wait(0);
+    expect(installs.underWay()).toBeUndefined();
+    expect(npm.most()).toBe(1);
+    // Asked for once more, a day later say, it is tried anew.
+    void installs.install("0.8.1");
+    await wait(0);
+    expect(npm.begun).toEqual(["0.8.1", "0.8.2", "0.8.1"]);
+  });
+
+  it("goes on after one that could not be begun", async () => {
+    let tries = 0;
+    const installs = oneInstall(async () => {
+      tries += 1;
+      if (tries === 1) {
+        throw new Error("no such program");
+      }
+      return { ok: true };
+    });
+    const first = installs.install("0.8.1");
+    const next = installs.install("0.8.2");
+    await expect(first).rejects.toThrow("no such program");
+    expect(await next).toEqual({ ok: true });
+    await wait(0);
+    expect(installs.underWay()).toBeUndefined();
   });
 });
 
@@ -1108,6 +1179,103 @@ describe("the runner on the command line (ADR-0085)", () => {
       offers: { models: ["opus", "sonnet", "haiku", "fable"], steer: true, resume: true },
     });
   });
+
+  it.each([
+    [
+      "ended well",
+      { code: 0, signal: null },
+      "the runner installed 0.8.1 of its command as it ended",
+    ],
+    [
+      "failed",
+      { code: 243, signal: null },
+      "the runner could not install 0.8.1 of its command as it ended: npm ended in 243",
+    ],
+  ])(
+    "lets its own install of a newer command end before the process is left, and says how it %s (ADR-0220)",
+    async (_, ended, line) => {
+      const stopped = {
+        number: 5,
+        kind: "stop",
+        by: PERSON,
+        agent: null,
+        plugin: null,
+        source: "person",
+        key: null,
+        text: "",
+        set: null,
+        attachments: [],
+        at: WHEN,
+      };
+      const { cli } = fakeConsole(
+        {
+          "GET /api/v1/me": { body: MIRA },
+          "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+          "GET /api/v1/agents/me/listens": NO_LISTENS,
+          // A stop of a supervisor's, which has the runner say at once how it stands: with that
+          // heartbeat it looks for a newer command, and not half a minute later.
+          "GET /api/v1/agents/me/signals/stream?after=4": {
+            file: new TextEncoder().encode(`event: signal\ndata: ${JSON.stringify(stopped)}\n\n`),
+          },
+          "PUT /api/v1/agents/me/runner": {
+            body: {
+              latest: 5,
+              delivered: 4,
+              settings: { model: null, effort: null },
+              state: "running",
+              listens: 0,
+            },
+          },
+        },
+        { version: "0.8.1" },
+      );
+      const happened: string[] = [];
+      const npm = Promise.withResolvers<{ code: number | null; signal: null }>();
+      const stop = Promise.withResolvers<void>();
+      const out: string[] = [];
+      const run = cli("runner", {
+        version: "0.8.0",
+        installedVersion: async () => "0.8.0",
+        install: { kind: "global", manager: "npm", root: "/usr/lib" },
+        stdout: (text) => {
+          out.push(text);
+        },
+        runner: host({
+          leave: () => happened.push("left"),
+          untilStopped: () => stop.promise,
+          spawn: (command, args) => {
+            if (command !== "npm") {
+              throw new Error("nothing else is started here");
+            }
+            happened.push(`${command} ${args.join(" ")}`);
+            // Told to stop once the package was half put down.
+            stop.resolve();
+            return {
+              write: async () => undefined,
+              end: () => undefined,
+              lines: (async function* () {
+                yield "what npm prints";
+                await npm.promise;
+              })(),
+              errors: () => "",
+              kill: () => happened.push("killed"),
+              exited: npm.promise,
+            };
+          },
+        }),
+      });
+      await expect.poll(() => out.join("")).toContain("the runner stopped");
+      await wait(50);
+      expect(happened).toEqual(["npm install -g @skillcdn/console@0.8.1"]);
+      expect(out.join("")).toContain(
+        "the install of 0.8.1 the runner began goes on: the command ends once it did",
+      );
+      npm.resolve(ended);
+      await run;
+      expect(happened).toEqual(["npm install -g @skillcdn/console@0.8.1", "left"]);
+      expect(out.join("")).toContain(line);
+    },
+  );
 
   it("reads what each wake source kept under the runner before, from a file of its own, whatever that file holds (ADR-0166)", async () => {
     const { cli } = fakeConsole({
