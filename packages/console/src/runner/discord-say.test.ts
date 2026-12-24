@@ -9,6 +9,7 @@ import {
   sayOf,
 } from "./discord-say.js";
 import { DISCORD_TYPING_MOST_MS, discordTypingOf, showDiscordStatus } from "./discord-status.js";
+import { throughLine } from "./testing/commands.js";
 import {
   BOT,
   CHANNEL,
@@ -47,12 +48,26 @@ const FOUND_UNWRITTEN = (message: string): string =>
   `A thread hangs from the message now, opened by the asking Discord gave no answer to read for or by someone else meanwhile: it is written in as discord:${CHANNEL}:${message}, without --thread.`;
 
 const say = (at: Places, where: string, words: string, more: Partial<Options> = {}) =>
-  sayOf(at.host, where, {
-    words,
-    now: at.now(),
-    signal: new AbortController().signal,
-    ...more,
-  });
+  throughLine((line) =>
+    sayOf(at.host, where, {
+      words,
+      now: at.now(),
+      signal: new AbortController().signal,
+      line,
+      ...more,
+    }),
+  );
+
+type ReadOptions = Parameters<NonNullable<WakeSource["read"]>>[2];
+const read = (at: Places, where: string, more: Partial<ReadOptions> = {}) =>
+  throughLine((line) =>
+    readOf(at.host, where, {
+      now: at.now(),
+      signal: new AbortController().signal,
+      line,
+      ...more,
+    }),
+  );
 
 /** Lines of prose, each of about a hundred characters: so many that they go as several messages. */
 const lines = (count: number): string =>
@@ -385,6 +400,68 @@ describe("how the account's own command sends at Discord (ADR-0192, ADR-0326)", 
     expect(await say(odd, CHANNEL, "Hello.")).toEqual({ sent: false, why: "discord_99999" });
   });
 
+  it("names a command of the console only as whoever asked runs it, whatever Discord refuses and wherever", async () => {
+    // Every number the calls have a name for, a number they have none for, and a refusal of
+    // the token: at a message, an answer, each way a thread opens, and a read. What is held is
+    // held of every answer these tests ask for (`throughLine`).
+    const numbers = [
+      10003, 10008, 10013, 20016, 20028, 30033, 40003, 40005, 40006, 40058, 40067, 40333, 50001,
+      50003, 50006, 50007, 50008, 50013, 50024, 50035, 50083, 50278, 99999, 130000, 160002, 160004,
+      160005, 160006, 160007, 200000, 200001, 240000,
+    ];
+    for (const [status, code] of [
+      [401, 0] as const,
+      ...numbers.map((one) => [400, one] as const),
+    ]) {
+      // Refused where the place is looked for, and where it is read or written in alone.
+      let everywhere = false;
+      const at = discordPlaces({
+        rest: (asked) =>
+          everywhere || asked.method === "POST" || asked.path.endsWith("/messages")
+            ? refuses(status, code)
+            : undefined,
+      });
+      const question = at.wrote(CHANNEL, TOM, "Who writes it up?", 60);
+      for (const [where, more] of [
+        [CHANNEL, {}],
+        [CHANNEL, { seen: question }],
+        [`${CHANNEL}:${question}`, {}],
+        [`${CHANNEL}:${question}`, { thread: "Plan" }],
+        [CHANNEL, { thread: "Plan" }],
+        [CHANNEL, { thread: "Plan", private: true }],
+        [FORUM, { thread: "Plan" }],
+      ] as const) {
+        expect(await say(at, where, "I do.", more), `${code} ${where}`).toMatchObject({
+          sent: false,
+        });
+      }
+      expect(await read(at, CHANNEL), `${code}`).toMatchObject({ ok: false });
+      everywhere = true;
+      const place = `${CHANNEL}:${question}`;
+      expect(await say(at, place, "I do."), `${code}`).toMatchObject({ sent: false });
+      expect(await say(at, CHANNEL, "I do.", { thread: "Plan" })).toMatchObject({ sent: false });
+      expect(await read(at, place), `${code}`).toMatchObject({ ok: false });
+    }
+  });
+
+  it("names the command that keeps the token as whoever asked runs it, where what is kept is none", async () => {
+    const at = discordPlaces({ token: "no token" });
+    const answer = {
+      why: "not_a_token",
+      says: "what is kept as discord.bot_token is no token by its shape. [console secret discord.bot_token --set] keeps the bot's token in its place.",
+    };
+    const line = (command: string): string => `[${command}]`;
+    const asked = { now: at.now(), signal: new AbortController().signal, line };
+    expect(await sayOf(at.host, CHANNEL, { words: "I do.", ...asked })).toEqual({
+      sent: false,
+      ...answer,
+    });
+    expect(await readOf(at.host, CHANNEL, asked)).toEqual({ ok: false, ...answer });
+    // And as it stands for whoever asks with no account of its own in mind.
+    expect(await say(at, CHANNEL, "I do.")).toMatchObject({ why: "not_a_token" });
+    expect(await read(at, CHANNEL)).toMatchObject({ why: "not_a_token" });
+  });
+
   it("ends the sign that the bot types where it wrote, for a source that runs here", async () => {
     const at = discordPlaces();
     const typed = () => at.called().filter((one) => one.endsWith("/typing"));
@@ -657,9 +734,7 @@ describe("words longer than a message of Discord holds (ADR-0326)", () => {
       says: "the channel takes one message of an account in a while (slow mode). Again in 1 minute.",
     });
     // Another route is taken meanwhile: what was written there is read.
-    expect(
-      await readOf(at.host, CHANNEL, { now: at.now(), signal: new AbortController().signal }),
-    ).toMatchObject({ ok: true });
+    expect(await read(at, CHANNEL)).toMatchObject({ ok: true });
     expect(at.posted()).toHaveLength(3);
     // Once the source listens no more, the calls are the sending's own again.
     stop.abort();
@@ -1294,12 +1369,7 @@ describe("words that go nowhere but the place named at Discord (ADR-0326)", () =
       ...gone,
     });
     // Nor is the channel read in the thread's stead.
-    expect(
-      await readOf(at.host, `${CHANNEL}:${asked}`, {
-        now: at.now(),
-        signal: new AbortController().signal,
-      }),
-    ).toEqual({ ok: false, ...gone });
+    expect(await read(at, `${CHANNEL}:${asked}`)).toEqual({ ok: false, ...gone });
     expect(at.posted()).toHaveLength(1);
     // A message that says no thread hung from it is answered, as its name says.
     const plain = at.wrote(CHANNEL, TOM, "And the date?", 300);
@@ -2750,9 +2820,6 @@ describe("a thread of an announcement channel, a forum's tag and a thread nobody
 });
 
 describe("how the account's own command reads what was said at Discord (ADR-0192)", () => {
-  type ReadOptions = Parameters<NonNullable<WakeSource["read"]>>[2];
-  const read = (at: Places, where: string, more: Partial<ReadOptions> = {}) =>
-    readOf(at.host, where, { now: at.now(), signal: new AbortController().signal, ...more });
   const LINE = "A line that begins with > is what someone wrote";
 
   it("shows the latest of a channel, the oldest first, each behind who wrote it and which message it answers", async () => {

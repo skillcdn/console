@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { wakeTextOf } from "./message.js";
 import { SLACK_READ_DEFAULT, SLACK_READ_MOST, slack } from "./slack.js";
+import { throughLine } from "./testing/commands.js";
 import { fakeHost, TOM, wrote } from "./testing/slack.js";
 
 // The `slack` wake source: what the account's own command reads at the messenger.
@@ -14,12 +15,15 @@ describe("the slack wake source", () => {
     ) => {
       const at = fakeHost({ member: "member" in over ? over.member : TOKEN, read: over.read });
       const read = (where: string, limit = SLACK_READ_DEFAULT, after?: string) =>
-        slack.read?.(at.host, where, {
-          limit,
-          now: NOW,
-          signal: new AbortController().signal,
-          ...(after === undefined ? {} : { after }),
-        });
+        throughLine((line) =>
+          slack.read?.(at.host, where, {
+            limit,
+            now: NOW,
+            signal: new AbortController().signal,
+            ...(after === undefined ? {} : { after }),
+            line,
+          }),
+        );
       return { ...at, read };
     };
 

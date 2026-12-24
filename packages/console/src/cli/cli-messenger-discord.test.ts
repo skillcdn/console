@@ -2907,7 +2907,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const printed = (text: string): string[][] =>
       [
         ...text.matchAll(
-          /console (agent (?:say|messages) discord:\S+(?: (?:--again|--(?:seen|after|url|account) \S+))*)/g,
+          /console ((?:agent (?:say|messages) discord:\S+|secret discord\.bot_token --set)(?: (?:--again|--(?:seen|after|url|account) \S+))*)/g,
         ),
       ].map(([, line = ""]) => line.replace(/[.,;]$/, "").split(" "));
     const posts = (one: { readonly method: string; readonly path: string }, to: string) =>
@@ -2919,6 +2919,8 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         one: { readonly method: string; readonly path: string },
         at: { readonly channels: Map<string, Record<string, unknown>> },
       ) => DiscordAnswer | undefined;
+      /** What the account keeps as the bot's token, where that is none. */
+      readonly keeps?: string;
       readonly args: (seen: string) => readonly string[];
       readonly words?: string;
       readonly exit: number;
@@ -2981,10 +2983,25 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         exit: EXIT.failed,
         lines: 1,
       },
+      // What is kept is no token: the line that keeps the token, for the account that asked.
+      ...["say", "messages"].map((verb) => ({
+        keeps: "no token",
+        args: () => [verb, `discord:${CHANNEL}`],
+        exit: EXIT.failed,
+        lines: 1,
+      })),
     ];
     for (const [index, scene] of scenes.entries()) {
       let failing = true;
-      const at = await asked({ rest: (one) => (failing ? scene.rest?.(one, at) : undefined) });
+      const at = await asked(
+        { rest: (one) => (failing ? scene.rest?.(one, at) : undefined) },
+        scene.keeps === undefined
+          ? {}
+          : {
+              [SECRET]: { body: { ...KEPT_TOKEN, value: scene.keeps } },
+              "PUT /api/v1/agents/me/secrets/discord.bot_token": { body: KEPT_TOKEN },
+            },
+      );
       for (let count = 9; count > 0; count -= 1) {
         at.wrote(CHANNEL, TOM, `Word ${count}.`, count * 60);
       }
@@ -3005,7 +3022,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         // As it is printed, but for the moment it leaves to the reader.
         await at.run(
           line.map((word) => (word === "<moment>" ? seen : word)),
-          "",
+          line[0] === "secret" ? TOKEN : "",
           { store: two },
         );
       }

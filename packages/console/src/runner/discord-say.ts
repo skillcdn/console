@@ -72,6 +72,8 @@ type Host = Parameters<NonNullable<WakeSource["say"]>>[0] &
   Partial<Pick<WakeHost, "kept" | "wait" | "now">>;
 type SayOptions = Parameters<NonNullable<WakeSource["say"]>>[2];
 type ReadOptions = Parameters<NonNullable<WakeSource["read"]>>[2];
+/** What makes a command of the console one the account runs next: every sentence of the source's that names one is made where it is at hand. */
+type Line = NonNullable<SayOptions["line"]>;
 
 /**
  * The calls of the bot. Where the source listens, inside the runner, they are the calls it
@@ -582,8 +584,6 @@ const SAYS: Readonly<Record<string, string>> = {
   blocked_link: "the server's own moderation refused a link in the words. Say it without.",
   unauthorized:
     "Discord refuses the token kept as discord.bot_token. references/discord-app.md of the skill running-an-agent says how another is made.",
-  not_a_token:
-    "what is kept as discord.bot_token is no token by its shape. Keep the bot's token again: console secret discord.bot_token --set.",
   // The source's own refusals, before Discord is asked to write.
   too_long: `the words are more than ${DISCORD_SAY_MOST.toLocaleString("en-US")} characters, the most one sending takes at Discord, where they go as messages of ${DISCORD_MESSAGE_MOST.toLocaleString("en-US")} each. Send them in several, or as a file.`,
   too_many_messages: `the words come to more than ${DISCORD_PARTS_MOST} messages, the most one sending goes as at Discord, though they are within its ${DISCORD_SAY_MOST.toLocaleString("en-US")} characters. Send them in two sendings, the first half and then the rest.`,
@@ -644,7 +644,7 @@ const openUnanswered = (
   place: Place,
   opens: "from" | "under" | "post",
   server: string | undefined,
-  line: (command: string) => string,
+  line: Line,
   none = false,
 ): string =>
   opens === "from"
@@ -669,7 +669,14 @@ const readWith = (where: string, after?: string): string =>
 const postUnanswered = (forum: string, server: string | undefined): string =>
   `A forum's posts are listed by no command of the console. Look before you post again: ${lookSaid(server)}. A post that stands is discord:${forum}:<its id>: read it there, and send what is left of your words to it.`;
 
-function saysOf(refusal: DiscordRefusal, act: Act): string | undefined {
+/** What is said of a kept text that is no token, with the command that keeps another. */
+const notAToken = (line: Line): string =>
+  `what is kept as discord.bot_token is no token by its shape. ${line("console secret discord.bot_token --set")} keeps the bot's token in its place.`;
+
+function saysOf(refusal: DiscordRefusal, act: Act, line: Line): string | undefined {
+  if (refusal.why === "not_a_token") {
+    return notAToken(line);
+  }
   if (refusal.why === "missing_permissions") {
     return NOT_PERMITTED[act];
   }
@@ -703,13 +710,13 @@ type Unsent = Extract<WakeSaid, { readonly why: string }>;
  * one. `nothing` says that nothing of the sending took effect, no thread opened and no message
  * standing: only there is a call that never asked said to send once where it is sent again.
  */
-function unsent(refusal: DiscordRefusal, act: Act, nothing = true): Unsent {
+function unsent(refusal: DiscordRefusal, act: Act, line: Line, nothing = true): Unsent {
   const says =
     refusal.unasked === true
       ? nothing
         ? `${NOT_ASKED} ${SENDS_ONCE}`
         : NOT_ASKED
-      : saysOf(refusal, act);
+      : saysOf(refusal, act, line);
   return { sent: false, why: refusal.why, ...(says === undefined ? {} : { says }) };
 }
 
@@ -1046,7 +1053,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       ? { sent: false, why: found.why }
       : found.why === UNKNOWN_PLACE
         ? refused(found.why, unknownPlaceSaid(named, found.hung))
-        : unsent(found, found.act ?? "find");
+        : unsent(found, found.act ?? "find", line);
   }
   const place = found.place;
 
@@ -1069,7 +1076,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     } else {
       const channel = await client.channel(place.channel, ask);
       if (!channel.ok) {
-        return unsent(channel, "find");
+        return unsent(channel, "find", line);
       }
       server = channel.channel.server;
       const kind = channel.channel.type;
@@ -1105,12 +1112,12 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
   if (seen !== undefined && opens !== "post") {
     const me = await client.me(ask);
     if (!me.ok) {
-      return unsent(me, "read");
+      return unsent(me, "read", line);
     }
     own = me.id;
     const since = await sinceOf(client, place, seen, own, writer, ask);
     if (!since.ok) {
-      return unsent(since, "read");
+      return unsent(since, "read", line);
     }
     if (since.others.length > 0) {
       const count = since.others.length;
@@ -1165,7 +1172,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     });
     const made = await client.post(place.channel, { name, content: lead.content }, ask);
     if (!made.ok) {
-      return made.refused || made.unasked === true ? unsent(made, "post") : unknown(made.why);
+      return made.refused || made.unasked === true ? unsent(made, "post", line) : unknown(made.why);
     }
     const thread = threadOf(made.channel, place.channel);
     if (thread === undefined) {
@@ -1215,7 +1222,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     }
     if (!made.ok) {
       return made.refused || made.unasked === true
-        ? unsent(made, secret ? "open-private" : "open")
+        ? unsent(made, secret ? "open-private" : "open", line)
         : { sent: false, why: made.why, says: openUnanswered(place, opens, server, line, none) };
     }
     const thread = threadOf(
@@ -1337,7 +1344,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       // took effect.
       const nothing = index === 0 && opened === undefined;
       const why: Unsent = unmade
-        ? unsent(sent, "send", nothing)
+        ? unsent(sent, "send", line, nothing)
         : { sent: false, why: sent.why, unknown: true };
       // Nothing was sent, then, or nothing says.
       if (nothing) {
@@ -1409,8 +1416,8 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
 }
 
 /** That nothing was read, by a short name, with the source's own sentence for it where it has one. */
-function unread(refusal: DiscordRefusal): WakeRead {
-  const says = saysOf(refusal, "read");
+function unread(refusal: DiscordRefusal, line: Line): WakeRead {
+  const says = saysOf(refusal, "read", line);
   return { ok: false, why: refusal.why, ...(says === undefined ? {} : { says }) };
 }
 
@@ -1445,6 +1452,7 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
   if (client === undefined) {
     return { ok: false, why: "no_token" };
   }
+  const line = options.line ?? asItIs;
   const limit =
     options.limit === undefined || !Number.isFinite(options.limit)
       ? DISCORD_MESSAGES_DEFAULT
@@ -1456,7 +1464,7 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
       ? { ok: false, why: found.why }
       : found.why === UNKNOWN_PLACE
         ? { ok: false, why: found.why, says: unknownPlaceSaid(named, found.hung) }
-        : unread(found);
+        : unread(found, line);
   }
   const place = found.place;
 
@@ -1476,7 +1484,7 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
       ask,
     );
     if (!read.ok) {
-      return unread(read);
+      return unread(read, line);
     }
     raw = read.messages;
   }
@@ -1525,7 +1533,6 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
       shown.unshift(parts);
     }
   }
-  const line = options.line ?? asItIs;
   const left = said.length - shown.length;
   const count = shown.length;
   const messages = count === 1 ? "message" : `${count} messages`;

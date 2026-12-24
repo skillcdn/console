@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { slack } from "./slack.js";
+import { throughLine } from "./testing/commands.js";
 import {
   arrives,
   direct,
@@ -71,13 +72,17 @@ describe("the slack wake source", () => {
         seen?: string,
         line?: (command: string) => string,
       ) =>
-        slack.say?.(host, where, {
-          words,
-          now: NOW,
-          signal: new AbortController().signal,
-          ...(seen === undefined ? {} : { seen }),
+        throughLine(
+          (through) =>
+            slack.say?.(host, where, {
+              words,
+              now: NOW,
+              signal: new AbortController().signal,
+              ...(seen === undefined ? {} : { seen }),
+              line: through,
+            }),
           line,
-        });
+        );
       const methods = () =>
         at.asked.map(
           (asked) => `${asked.method} ${new URL(asked.url).pathname.replace("/api/", "")}`,
