@@ -702,7 +702,9 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
               placeholder={hostWords?.example}
               autoComplete="off"
               spellCheck={false}
-              aria-invalid={login !== "" && !loginOk}
+              // Put together from a handle that will not do, it is the handle that is marked: nobody
+              // typed this one.
+              aria-invalid={login !== "" && !loginOk && (typedLogin !== undefined || handleOk)}
               onChange={(event) => setTypedLogin(event.target.value)}
             />
           </label>

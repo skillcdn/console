@@ -195,6 +195,13 @@ select.sc-input-quiet {
   }
 }
 
+/* A field that holds what will not be taken: its border says so, whatever the field is, under
+   the pointer and within the focus's ring too. */
+.sc-input[aria-invalid="true"],
+.sc-input[aria-invalid="true"]:hover:not(:disabled) {
+  border-color: var(--sc-color-danger);
+}
+
 .sc-filters .sc-input {
   min-height: 2rem;
   padding-block: 0;

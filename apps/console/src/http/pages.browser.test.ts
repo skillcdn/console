@@ -1330,6 +1330,28 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
     }
   });
 
+  it("marks on the form of a new agent account what was typed wrong, and not the login put together from it", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const change = (body: object) => sent(page, "PATCH", "/api/v1/workspace", body);
+    await change({ handle: "acme", services: { identity: { kind: "github" } } });
+    try {
+      await page.goto(`${console_.origin}/agents/new/account`);
+      const handle = page.getByLabel("Handle", { exact: true });
+      const login = page.getByLabel("GitHub login", { exact: true });
+      await expect.poll(() => login.inputValue()).toMatch(/^acme-/);
+      await handle.fill("mi ra");
+      expect(await login.inputValue()).toBe("acme-mi ra");
+      expect(await handle.getAttribute("aria-invalid")).toBe("true");
+      expect(await login.getAttribute("aria-invalid")).toBe("false");
+      // One typed is marked, whatever the handle is.
+      await login.fill("acme mira");
+      expect(await login.getAttribute("aria-invalid")).toBe("true");
+    } finally {
+      await change({ handle: null, services: { identity: null } });
+      await page.context().close();
+    }
+  });
+
   it("says a refusal where it is seen, however far under it the button is", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     await page.setViewportSize({ width: 390, height: 700 });
@@ -1497,8 +1519,8 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
     await expect.poll(focused).toBe("Comment");
     expect(await box.getAttribute("aria-invalid")).toBe("true");
     expect(await said(await box.getAttribute("aria-describedby"))).toEqual([
-      hint,
       "The task is not up for review.",
+      hint,
     ]);
     expect(await page.locator('select[aria-label="State"]').isDisabled()).toBe(false);
 

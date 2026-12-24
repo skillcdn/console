@@ -100,7 +100,7 @@ export function VerdictForm(props: VerdictFormProps) {
   const { onComment } = props;
   // What the words are read with: what a verdict asks of them while one is offered, and what the
   // console refused of them.
-  const describedBy = [left ? undefined : hintId, refused === undefined ? undefined : errorId]
+  const describedBy = [refused === undefined ? undefined : errorId, left ? undefined : hintId]
     .filter((id) => id !== undefined)
     .join(" ");
   return (
@@ -134,14 +134,14 @@ export function VerdictForm(props: VerdictFormProps) {
             disabled={busy}
             onChange={(event) => setText(event.target.value)}
           />
-          {!left && (
-            <p id={hintId} className="sc-field-hint">
-              {words.hint}
-            </p>
-          )}
           {refused !== undefined && (
             <p id={errorId} className="sc-form-error" role="alert">
               {refused}
+            </p>
+          )}
+          {!left && (
+            <p id={hintId} className="sc-field-hint">
+              {words.hint}
             </p>
           )}
         </div>

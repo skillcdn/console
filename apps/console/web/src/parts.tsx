@@ -1045,7 +1045,7 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
     <Part
       name="input"
       classes="sc-input*, sc-textarea*"
-      use="What is typed into or chosen from: a line, a select, a text area. Quiet is a fact changed in place, which reads as its value until the pointer or the focus is on it; a group puts a fixed word before a field."
+      use="What is typed into or chosen from: a line, a select, a text area. Quiet is a fact changed in place, which reads as its value until the pointer or the focus is on it; a group puts a fixed word before a field; one marked aria-invalid holds what will not be taken."
     >
       <Specimen label="A line: filled, empty, not to be changed, and in its kinds">
         <div className="dev-fields">
@@ -1125,6 +1125,24 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
           </span>
         </div>
       </Specimen>
+      <Specimen label="Wrong: what it holds will not be taken">
+        <div className="dev-fields">
+          <input
+            className="sc-input"
+            aria-label="A domain written wrong"
+            aria-invalid="true"
+            defaultValue="acme"
+          />
+          <select
+            className="sc-input"
+            aria-label="A reviewer the console refused"
+            aria-invalid="true"
+            defaultValue="bob"
+          >
+            <option value="bob">Bob</option>
+          </select>
+        </div>
+      </Specimen>
     </Part>
 
     <Part
@@ -1141,6 +1159,24 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
               <input className="sc-input" defaultValue="Check the March payroll" />
               <span className="sc-field-hint">A line that says what is done once it is done.</span>
             </label>
+            <div className="sc-field">
+              <label className="sc-field-label" htmlFor="dev-form-payslips">
+                Payslips from
+              </label>
+              <input
+                id="dev-form-payslips"
+                className="sc-input"
+                aria-invalid="true"
+                aria-describedby="dev-form-payslips-wrong dev-form-payslips-hint"
+                defaultValue="acme"
+              />
+              <span id="dev-form-payslips-wrong" className="sc-form-error" role="alert">
+                Not a domain: write it as acme.example.
+              </span>
+              <span id="dev-form-payslips-hint" className="sc-field-hint">
+                The domain the payslips are sent from.
+              </span>
+            </div>
             <div className="sc-field-row">
               <label className="sc-field">
                 <span className="sc-field-label">Priority</span>
