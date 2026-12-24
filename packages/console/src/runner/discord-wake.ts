@@ -197,6 +197,8 @@ interface Prior {
   readonly answered?: boolean | undefined;
   /** Of the messages it carries, the ids of those it says were said to the agent too (ADR-0325): kept as messages that woke. */
   readonly stood?: readonly string[] | undefined;
+  /** The ids it counts as said to the agent and does not carry: kept as messages that woke, the agent told of them with the command that reads them. */
+  readonly counted?: readonly string[] | undefined;
   /** Whether the read failed for now where whoever raises tries again (`DiscordGapTold.patient`): nothing is raised. */
   readonly unread?: boolean | undefined;
 }
@@ -345,6 +347,7 @@ async function beforeOf(
       read: false,
       carried: answer === undefined ? [] : [answer.id],
       answered: fuller,
+      counted: [...saidToo],
     };
   }
   const page = read.messages.slice(0, READ_MESSAGES);
@@ -407,9 +410,10 @@ async function beforeOf(
   // than this read reaches. What stands before the account's own later message there is let
   // go: the account was there since.
   const wroteAt = wrote === -1 ? undefined : earlier[wrote]?.id;
-  const beyond = saidToo.filter(
+  const further = saidToo.filter(
     (id) => !toAgent.has(id) && (wroteAt === undefined || snowflakeBefore(wroteAt, id)),
-  ).length;
+  );
+  const beyond = further.length;
   const tooOf = (one: DiscordMessage): string =>
     !toAgent.has(one.id)
       ? ""
@@ -532,6 +536,7 @@ async function beforeOf(
     judged: saidInFull,
     answered: fuller,
     stood,
+    counted: [...[...toAgent].filter((id) => !stood.includes(id)), ...further],
   };
 }
 
@@ -698,6 +703,12 @@ export async function raiseDiscordWake(
     if (stood) {
       gapMark(host.kept, one);
     }
+  }
+  // What the wake counted as said to the agent and did not carry: the agent was told of it,
+  // with the command that reads it, and nothing raises it again.
+  for (const one of prior.counted ?? []) {
+    keepDiscord(host.kept, carriedAs(one), "woke");
+    gapMark(host.kept, one);
   }
   keepDiscord(host.kept, name, "woke");
   gapMark(host.kept, message.id);

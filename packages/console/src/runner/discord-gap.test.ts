@@ -2247,6 +2247,64 @@ describe("the discord wake source reads what was written while nothing listened 
       `# What was said there before it could not be read (missing_access). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT}`,
     );
     expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    // Counted in the wake and not carried: told with the command that reads it, and woken.
+    expect(t.kept.get(carriedAs(idAt(2 * HOUR)))).toBe("woke");
+    await over(t);
+  });
+
+  it("raises the place's wake for an earlier message of the gap where the latest there woke by its own event and could not read what was said before it", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf(
+        { [CHANNEL]: [wrote(CHANNEL, HOUR, naming), wrote(CHANNEL, -200, naming)] },
+        // The read of what was said before the message heard on the session is refused.
+        (asked) =>
+          asked.method === "GET" &&
+          asked.path === `/channels/${CHANNEL}/messages` &&
+          asked.query.before === idAt(-200)
+            ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+            : undefined,
+      ),
+    });
+    await stand(t, serverOf({ channels: [channelOf(CHANNEL, idAt(HOUR))] }));
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-200), ...naming }));
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(-200)}`]);
+    await t.pass(10 * SECOND);
+    // The latest there woke, and carried nothing: the earlier one is owed its wake still.
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-200)}`,
+      `discord:${CHANNEL}:${idAt(HOUR)}`,
+    ]);
+    expect(t.lines(1)).toContain(`# ${late("1 hour")}`);
+    await over(t);
+  });
+
+  it("tries a place whose wake could not read what was said before it once a pass", async () => {
+    const reads: string[] = [];
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+      rest: discordOf(
+        { [DIRECT]: [wrote(DIRECT, 2 * HOUR), wrote(DIRECT, HOUR)] },
+        // The sweep's own pages are answered, and the wake's read is not, for now.
+        (asked) => {
+          if (
+            asked.method !== "GET" ||
+            asked.path !== `/channels/${DIRECT}/messages` ||
+            asked.query.limit === String(DISCORD_READ_MOST)
+          ) {
+            return undefined;
+          }
+          reads.push(asked.path);
+          return { status: 503, json: {} };
+        },
+      ),
+    });
+    await stand(t);
+    await t.pass(10 * SECOND);
+    expect(t.raised).toHaveLength(0);
+    expect(reads).toHaveLength(1);
     await over(t);
   });
 

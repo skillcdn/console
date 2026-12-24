@@ -469,26 +469,28 @@ export async function sweepDiscordGap(
   };
   let tried = 0;
   let untaken = false;
+  /** The places whose wake came back unread in this pass: each is tried once a pass. */
+  const unreadNow = new Set<string>();
+  /**
+   * Whether a wake is owed a message still: nothing woke for it, nor was it, said to others,
+   * carried since among what was said before another, which is read already.
+   */
+  const owes = (one: DiscordHeard): boolean =>
+    !discordWoke(host.kept, one.message.id) &&
+    !(one.waits && host.kept.get(carriedAs(one.message.id)) === "said");
   /** Raises the one wake of a place, where one is owed it and this pass still raises. */
   const handOver = async (place: string): Promise<void> => {
-    if (left.handed.has(place) || until.aborted) {
+    if (left.handed.has(place) || unreadNow.has(place) || until.aborted) {
       return;
     }
-    const latest = left.places.of(place);
-    const heard =
-      latest === undefined
-        ? undefined
-        : { ...latest, begins: latest.begins ?? left.begun.get(place) };
-    const woke = (): boolean => heard !== undefined && discordWoke(host.kept, heard.message.id);
-    if (
-      heard === undefined ||
-      woke() ||
-      // Said to others, and a wake carried it since among what was said before: read already.
-      (heard.waits && host.kept.get(carriedAs(heard.message.id)) === "said")
-    ) {
+    // The latest there that is owed one: a message that woke already, by an event that came
+    // after all say, leaves the wake to the latest before it that nothing woke for.
+    const latest = left.places.of(place, owes);
+    if (latest === undefined) {
       left.handed.add(place);
       return;
     }
+    const heard = { ...latest, begins: latest.begins ?? left.begun.get(place) };
     if (untaken || tried >= GAP_WAKES) {
       return;
     }
@@ -502,7 +504,7 @@ export async function sweepDiscordGap(
       until,
       async (reading) => {
         // Heard on the connection meanwhile, and raised as that.
-        if (woke()) {
+        if (!owes(heard)) {
           return true;
         }
         const calls = running.client();
@@ -535,14 +537,19 @@ export async function sweepDiscordGap(
       // The bot is shown as typing once the wake went up, never for one that comes back unread.
       () => running.shows(heard, false),
     );
-    if (has) {
+    if (has && outcome.late === true) {
       left.handed.add(place);
-      if (outcome.late === true) {
-        counts.raised += 1;
-        running.types(heard);
-      }
+      counts.raised += 1;
+      running.types(heard);
+    } else if (has) {
+      // It woke by its own event meanwhile, which is no try of this pass: the place's wake is
+      // the latest before it that is owed one, where any is.
+      tried -= 1;
+      await handOver(place);
     } else if (outcome.late === "unread") {
-      // What was said before it could not be read for now: owed still, and the next pass's.
+      // What was said before it could not be read for now: owed still, the next pass's, and
+      // tried no more in this one.
+      unreadNow.add(place);
     } else if (!until.aborted) {
       // The console did not take it: nothing more is raised in this pass, and the next tries.
       untaken = true;

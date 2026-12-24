@@ -1297,6 +1297,46 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     await t.ended;
   });
 
+  it("raises an earlier message that named the account where the latest there woke by its own event and could not read what was said before it", async () => {
+    const by: Answers = {};
+    const answers = answering(by);
+    let refused = false;
+    const t = await standing({
+      beats: true,
+      listens: follows,
+      rest: (asked) =>
+        refused && asked.method === "GET" && asked.path === `/channels/${CHANNEL}/messages`
+          ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+          : answers(asked),
+    });
+    await t.pass(MINUTE);
+    const first = talk(MINUTE + 1000, "Standup moved to ten.");
+    await t.event("MESSAGE_CREATE", first);
+    const naming = (after: number, content: string): Record<string, unknown> => ({
+      ...talk(after, `<@${BOT}> ${content}`),
+      mentions: [{ id: BOT }],
+    });
+    // No event came of the first; the second woke, and its read of what was said before it
+    // was refused, so that it carried and marked nothing.
+    const one = naming(MINUTE + 2000, "can you look?");
+    const other = naming(MINUTE + 3000, "and at this?");
+    refused = true;
+    await t.event("MESSAGE_CREATE", other);
+    refused = false;
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-MINUTE - 3000)}`,
+    ]);
+    by[CHANNEL] = [other, one, first].map((message) => ({ ...message, guild_id: undefined }));
+    await t.pass(60 * MINUTE);
+    // The latest there woke: the wake of the channel is for the one before it, owed still.
+    expect(t.raised.map((wake) => wake.key).filter((key) => key !== KEY)).toEqual([
+      `discord:${CHANNEL}:${idAt(-MINUTE - 3000)}`,
+      `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,
+    ]);
+    t.stop.abort();
+    await t.ended;
+  });
+
   it("ends with nothing raised and the note kept where the source is stopped while a hand-over reads", async () => {
     const t = await standing({
       beats: true,

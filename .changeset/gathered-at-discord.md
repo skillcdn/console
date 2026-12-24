@@ -14,3 +14,4 @@ A forum the account follows gathers nothing yet: its posts are threads, followed
 `console agent <handle>` says how the gathering stands, as it does of Slack's.
 The page `references/discord-wakes.md` of the skill `running-an-agent` says what a gathered wake holds.
 Written from Discord's documentation and tested against invented events and answers: none of it was seen at Discord.
+Of what was said to the account in a channel, a gathering raises the latest message that nothing woke for: one that woke already hides no earlier one.

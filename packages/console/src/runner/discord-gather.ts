@@ -343,8 +343,10 @@ export async function raiseDiscordGathered(
       saidTo.own(one.channel, one.message);
     }
     for (const place of saidTo.places()) {
-      const heard = saidTo.of(place);
-      if (heard === undefined || discordWoke(host.kept, heard.message.id)) {
+      // The latest there that is owed a wake, as the read after a gap chooses it: one that
+      // woke already leaves the wake to the latest before it that nothing woke for.
+      const heard = saidTo.of(place, (one) => !discordWoke(host.kept, one.message.id));
+      if (heard === undefined) {
         continue;
       }
       const judged = new Set(saidTo.woke(place));

@@ -22,6 +22,7 @@ Written from Discord's documentation and tested against invented events and answ
     One wake a place, for the latest such message there, with the line that says it comes late and the earlier ones as said before it, before the gathered wake and never for a message that woke already; what that wake carried is no news after it.
     Where the console does not take it, nothing is handed over and every note stays; and a channel in which a read after a gap still owes a place its wake is not read at all, its note kept.
     So a mention no event brought, one whose event arrives while the channel is read, and one that woke before the agent's present conversation began are each said once as said to the agent, or not again, and the first line's `none of it said to you by name` holds.
+    The one wake of a channel is for the latest of them that is owed one, as at the read after a gap: where the latest woke already and its wake could not read what was said before it, the one before it that nothing woke for is raised.
     A channel no session said the server of is read as news alone: nothing there is taken as said to the agent.
   - **The wake** is one for all of it, under the key `discord:gathered`, which names no place:
 
