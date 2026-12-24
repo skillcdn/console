@@ -2101,6 +2101,50 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("raises nothing again of what a wake counted in a line of its own, where it carried nothing of what was said before: a runner started again reads the gap anew and finds no wake owed", async () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    const others = { content: `<@${NOVA}> and you?`, mentions: [{ id: NOVA }] };
+    const written = [
+      wrote(THREAD, 2 * HOUR, naming),
+      wrote(THREAD, HOUR, { ...naming, author: { id: NOVA, username: "nova" } }),
+      wrote(THREAD, -200, others),
+    ];
+    const server = serverOf({ threads: [threadOf({ member, last_message_id: idAt(HOUR) })] });
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+      rest: discordOf(
+        { [THREAD]: written },
+        // A direct conversation Discord does not answer for: the gap is not let go meanwhile.
+        (one) =>
+          one.path === `/channels/${DIRECT}/messages` ? { status: 503, json: {} } : undefined,
+      ),
+    });
+    await stand(t, server);
+    // Heard on the session before the read reaches the thread, and said to another: its wake
+    // waits, carries both mentions as information, and is the last a wake brought from there.
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-200), channel_id: THREAD, ...others }));
+    await t.pass(10 * SECOND);
+    expect(t.raised).toHaveLength(2);
+    expect(t.lines(1).filter((line) => line.startsWith("# Of what was said there"))).toEqual([
+      `# Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL}:${THREAD}`,
+    ]);
+    expect(t.kept.has(KEPT_BEHIND)).toBe(true);
+    await over(t);
+    const again = begin({
+      beats: true,
+      now: t.now() + MINUTE,
+      // What the runner before it kept, read back: nothing of its read is held in memory.
+      kept: new Map(t.kept),
+      rest: discordOf({ [THREAD]: written }),
+    });
+    await stand(again, server);
+    await again.pass(10 * SECOND);
+    expect(swept(again)).toContain(THREAD);
+    expect(again.raised).toHaveLength(0);
+    await over(again);
+  });
+
   it("raises no late wake whose own read of what was said before failed for now while a pass is to come, and at the last pass raises it with how many were said to the agent", async () => {
     const t = begin({
       beats: true,

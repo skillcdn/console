@@ -497,6 +497,7 @@ async function beforeOf(
       carried: apart,
       judged: saidInFull,
       answered: fuller,
+      counted: further,
     };
   }
   const found = last !== -1;
