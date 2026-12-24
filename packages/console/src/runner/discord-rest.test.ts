@@ -597,6 +597,24 @@ describe("a call of Discord", () => {
     expect(held.asked).toHaveLength(1);
   });
 
+  it("goes on answering a token Discord refused, and one that is none, as before once it is ended", async () => {
+    const at = fakeHost([{ status: 401, json: { message: "401: Unauthorized", code: 0 } }]);
+    const refused = discordClient(at.host, TOKEN);
+    const answer = { ok: false, why: "unauthorized", refused: true };
+    expect(await refused.me({ until: until() })).toEqual(answer);
+    refused.end();
+    expect(await refused.me({ until: until() })).toEqual(answer);
+    expect(at.asked).toHaveLength(1);
+
+    const none = fakeHost([]);
+    const shapeless = discordClient(none.host, "two words");
+    const before = await shapeless.me({ until: until() });
+    expect(before).toMatchObject({ why: "not_a_token" });
+    shapeless.end();
+    expect(await shapeless.me({ until: until() })).toEqual(before);
+    expect(none.asked).toHaveLength(0);
+  });
+
   it("answers a request under way as it is ended with what Discord answered, done or not, and asks nothing after", async () => {
     for (const [status, json, answered] of [
       [200, { id: ACCOUNT }, { ok: true, id: ACCOUNT }],

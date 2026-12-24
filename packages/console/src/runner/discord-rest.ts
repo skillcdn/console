@@ -505,8 +505,9 @@ export interface DiscordClient {
    * Has the calls ask nothing more: the source ended them, since the account keeps their token
    * no more or keeps another, after the wait that follows a refusal of Discord's for good, or
    * as its own run ends. Every call from then on, one that waits a limit out among them,
-   * answers `no_token` with no request made, or `unauthorized` as before where Discord had
-   * refused the token.
+   * answers `no_token` with no request made, or as before where it asked nothing already:
+   * `unauthorized` where Discord had refused the token, `not_a_token` where it is none by its
+   * shape.
    */
   end(): void;
 }

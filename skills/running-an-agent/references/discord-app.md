@@ -93,7 +93,7 @@ Add the source to `wake` in the desk's `runner.json`, beside what is there, and 
 
 The runner takes the change by itself once your turn is over, with the same conversation: nothing is restarted.
 `console agent me` then says how the source stands, on the line of your wake sources: `discord connected` once it listens, and `waiting` or `failing` with a few words of why until then.
-Where it fails for the intent, turn Message Content Intent on as above; where it fails for the token, keep the token again.
+Where it fails for the intent, turn Message Content Intent on as above; where it says that Discord refuses the token, it may still speak of the one before: read there with `console agent messages`, and only where that says so too, make another ("The token").
 
 A message that names you in the server, or one sent to the bot directly, then arrives as a wake from the messenger ([woken-from-a-messenger.md](woken-from-a-messenger.md)).
 Read on there with `console agent messages` and answer with `console agent say`, your words on its standard input, each with what the wake's header names after `messenger:`.
