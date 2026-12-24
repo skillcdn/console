@@ -4833,6 +4833,7 @@ function WorkspacePage(props: {
         client={client}
         viaToken={holdsToken(data)}
         providers={data.me?.signIn}
+        services={data.me?.workspace.services}
         me={data.me?.person?.id}
         administrator={data.me?.person?.role === "admin"}
         work={(agent) => (

@@ -20,6 +20,7 @@ import {
   fillTemplate,
   messengersOf,
   namedServicesOf,
+  placeHrefOf,
   SERVICE_PROVIDERS,
   serviceAccountOf,
   serviceNamesOf,
@@ -791,6 +792,86 @@ describe("the messengers of a workspace", () => {
       { messenger: [SLACK] },
     ]) {
       expect(patch({ services }), JSON.stringify(services).slice(0, 70)).toBe(false);
+    }
+  });
+});
+
+describe("where a place at a messenger is opened", () => {
+  const slack = (workspace?: string) => ({
+    messenger: { kind: "slack", ...(workspace === undefined ? {} : { workspace }) },
+  });
+  const discord = (server?: string) => ({
+    messenger: { kind: "discord", ...(server === undefined ? {} : { server }) },
+  });
+  const SERVER = "112233445566778899";
+
+  it("is the conversation at Slack, and the message a thread hangs from", () => {
+    const at = (place: string) => placeHrefOf(slack("acme.slack.com"), { source: "slack", place });
+    expect(at("C0123ABCD")).toBe("https://acme.slack.com/archives/C0123ABCD");
+    expect(at("C0123ABCD:1762800000.000100")).toBe(
+      "https://acme.slack.com/archives/C0123ABCD/p1762800000000100",
+    );
+    expect(
+      placeHrefOf(slack("acme.enterprise.slack.com"), { source: "slack", place: "D0123ABCD" }),
+    ).toBe("https://acme.enterprise.slack.com/archives/D0123ABCD");
+  });
+
+  it("is the channel at Discord, and a thread as the channel it is there", () => {
+    const at = (place: string) => placeHrefOf(discord(SERVER), { source: "discord", place });
+    expect(at("1300000000000000001")).toBe(
+      `https://discord.com/channels/${SERVER}/1300000000000000001`,
+    );
+    expect(at("1300000000000000001:1300000000000000009")).toBe(
+      `https://discord.com/channels/${SERVER}/1300000000000000009`,
+    );
+  });
+
+  it("is nothing where the workspace names no messenger for it, or no address of it", () => {
+    const place = "C0123ABCD";
+    expect(placeHrefOf(undefined, { source: "slack", place })).toBeUndefined();
+    expect(placeHrefOf({}, { source: "slack", place })).toBeUndefined();
+    expect(placeHrefOf(slack(), { source: "slack", place })).toBeUndefined();
+    expect(placeHrefOf(discord(SERVER), { source: "slack", place })).toBeUndefined();
+    expect(
+      placeHrefOf(discord(), { source: "discord", place: "1300000000000000001" }),
+    ).toBeUndefined();
+    // A kind the package does not know opens nothing, whatever its source is called.
+    expect(placeHrefOf({ messenger: { kind: "chat" } }, { source: "chat", place })).toBeUndefined();
+    // The second of two messengers is found as the first is.
+    expect(
+      placeHrefOf(
+        {
+          messenger: { kind: "slack", workspace: "acme.slack.com" },
+          messengers: [
+            { kind: "slack", workspace: "acme.slack.com" },
+            { kind: "discord", server: SERVER },
+          ],
+        },
+        { source: "discord", place: "1300000000000000001" },
+      ),
+    ).toContain(SERVER);
+  });
+
+  it("is made of no word that is not the messenger's own", () => {
+    // What the workspace names is an administrator's, and the place an account's own word.
+    for (const workspace of [
+      "acme.example",
+      "slack.com.acme.example",
+      "acme.slack.com.evil.test",
+    ]) {
+      expect(
+        placeHrefOf(slack(workspace), { source: "slack", place: "C0123ABCD" }),
+        workspace,
+      ).toBeUndefined();
+    }
+    for (const place of ["../admin", "c0123", "C0123ABCD:now", "C0123ABCD:1762800000.0001", ""]) {
+      expect(
+        placeHrefOf(slack("acme.slack.com"), { source: "slack", place }),
+        place,
+      ).toBeUndefined();
+    }
+    for (const place of ["@me", "17", "1300000000000000001:x", "9999999999999999999"]) {
+      expect(placeHrefOf(discord(SERVER), { source: "discord", place }), place).toBeUndefined();
     }
   });
 });

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import type { RestAgentRunner } from "../api.js";
+import type { RestAgentRunner, RestWorkspaceServices } from "../api.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawer, drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
 import { aRunner, aSession, aStanding, HEARD, idOf } from "../testing/fixtures.js";
@@ -471,38 +471,89 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       { source: "<b>chat</b>", place: "<i>room</i>", off: false, at: WHEN },
     ];
     const seen = drawn(<AgentListenList listens={listens} />);
-    expect(seen).toContain(
-      '<ul class="sc-divided sc-agent-secret-list" aria-label="Where it listens">',
+    // In two halves, each under its name with how many it is: what it follows, and what it left.
+    const half = (html: string, title: string) =>
+      new RegExp(`<section class="sc-agent-listen-group" aria-label="${title}">.*?</section>`).exec(
+        html,
+      )?.[0] ?? "";
+    const following = half(seen, "Following");
+    const left = half(seen, "Left out");
+    expect(following).toContain(
+      '<h3 class="sc-subtitle">Following <span class="sc-column-count">4</span></h3><ul class="sc-divided sc-agent-secret-list">',
     );
-    // Each as the command names it, with what it is: a conversation left out of what is
-    // gathered, a thread followed, a thread let go, a conversation followed (ADR-0323).
+    expect(left).toContain('Left out <span class="sc-column-count">4</span>');
+    // Each as the command names it, with whether it is a conversation or a thread.
     const row = (place: string, kind: string) =>
       new RegExp(
         `<li class="sc-small sc-agent-secret"><code class="sc-agent-listen-place">${place}</code><span class="sc-muted">${kind} · <time[^>]*>[^<]+</time></span></li>`,
       );
-    expect(seen).toMatch(row("slack:C0123ABCD", "Left out of what is gathered"));
-    expect(seen).toMatch(row("slack:C0123ABCD:1762800000\\.000100", "Thread followed"));
-    expect(seen).toMatch(row("slack:C0456EFGH:1762800111\\.000200", "Thread let go"));
-    expect(seen).toMatch(row("slack:C0789IJKL", "Conversation followed"));
+    expect(left).toMatch(row("slack:C0123ABCD", "Conversation"));
+    expect(following).toMatch(row("slack:C0123ABCD:1762800000\\.000100", "Thread"));
+    expect(left).toMatch(row("slack:C0456EFGH:1762800111\\.000200", "Thread"));
+    expect(following).toMatch(row("slack:C0789IJKL", "Conversation"));
     // The console keeps a name and cannot tell a channel from a thread named by its own id,
     // so the words of such a row hold for both; after its channel a thread is a thread.
-    expect(seen).toMatch(row("discord:1122334455667788990", "Conversation or thread followed"));
-    expect(seen).toMatch(row("discord:1122334455667788991", "Left out, or a thread let go"));
+    expect(following).toMatch(row("discord:1122334455667788990", "Conversation or thread"));
+    expect(left).toMatch(row("discord:1122334455667788991", "Conversation or thread"));
+    expect(left).toMatch(row("discord:1122334455667788990:1234567890123456789", "Thread"));
     const korean = drawnIn(KOREAN, <AgentListenList listens={listens} />);
-    expect(korean).toContain(">대화 또는 스레드 팔로우 중 · <time");
-    expect(korean).toContain(">대화 제외 또는 스레드 팔로우 해제 · <time");
-    expect(korean).toContain(">스레드 팔로우 해제 · <time");
-    expect(seen).toMatch(row("discord:1122334455667788990:1234567890123456789", "Thread let go"));
+    expect(half(korean, "팔로우 중")).toContain(">대화 또는 스레드 · <time");
+    expect(half(korean, "제외")).toContain(">스레드 · <time");
     expect(seen).toContain("&lt;b&gt;chat&lt;/b&gt;:&lt;i&gt;room&lt;/i&gt;");
     expect(seen).not.toContain("<b>chat</b>");
     // Read here, and changed nowhere here; the page hands a person no command (ADR-0184).
     expect(seen).toContain(
-      "The threads it follows or let go, and the conversations it follows or left out of what is gathered for it. Read here.",
+      "By the account&#x27;s own word. Whoever names it is heard anywhere, in what it left out too. Read here.",
     );
     expect(seen).not.toContain("console agent");
     expect(seen).not.toContain("<form");
     expect(seen).not.toContain("<button");
     expect(seen).not.toContain("<input");
+    // One half alone where there is none of the other: no heading stands over nothing.
+    expect(drawn(<AgentListenList listens={listens.filter((one) => !one.off)} />)).not.toContain(
+      "Left out",
+    );
+  });
+
+  it("opens a place at the messenger the workspace names, and links nothing else", () => {
+    const services: RestWorkspaceServices = {
+      messenger: { kind: "slack", workspace: "acme.slack.com" },
+      messengers: [
+        { kind: "slack", workspace: "acme.slack.com" },
+        { kind: "discord", server: "112233445566778899" },
+      ],
+    };
+    const seen = drawn(
+      <AgentListenList
+        services={services}
+        listens={[
+          { source: "slack", place: "C0123ABCD:1762800000.000100", off: false, at: WHEN },
+          { source: "discord", place: "1122334455667788990", off: false, at: WHEN },
+          { source: "chat", place: "room", off: false, at: WHEN },
+        ]}
+      />,
+    );
+    expect(seen).toContain(
+      '<a href="https://acme.slack.com/archives/C0123ABCD/p1762800000000100" target="_blank" rel="noopener noreferrer">slack:C0123ABCD:1762800000.000100</a>',
+    );
+    expect(seen).toContain(
+      '<a href="https://discord.com/channels/112233445566778899/1122334455667788990"',
+    );
+    expect(seen).toContain('<code class="sc-agent-listen-place">chat:room</code>');
+  });
+
+  it("shows ten of each half, and the rest a press at a time", () => {
+    const many = Array.from({ length: 23 }, (_, at) => ({
+      source: "slack",
+      place: `C0${String(at).padStart(2, "0")}`,
+      off: at >= 20,
+      at: WHEN,
+    }));
+    const seen = drawn(<AgentListenList listens={many} />);
+    expect(seen.match(/<li /g)).toHaveLength(13);
+    expect(seen).toContain('Following <span class="sc-column-count">20</span>');
+    expect(seen).toContain(">Show 10 more of 10<");
+    expect(seen.match(/sc-show-more/g)).toHaveLength(1);
   });
 
   it("says a read of where it listens that failed, apart from an account that listens nowhere", () => {
@@ -535,7 +586,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         />,
       ),
     ).toMatch(
-      /모아서 받는 내용에서 제외.*스레드 팔로우 중.*대화 팔로우 중.*여기서는 볼 수만 있습니다\./,
+      /팔로우 중.*C0789IJKL.*C0123ABCD:1762.*제외.*C0123ABCD<.*여기서는 볼 수만 있습니다\./,
     );
     expect(korean(<AgentListenList listens={[]} />)).toContain("계정이 직접 정한 곳이 없습니다.");
     expect(korean(<AgentListenList listens={undefined} failed />)).toContain(

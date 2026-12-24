@@ -1046,14 +1046,18 @@ describe("where an agent account listens (ADR-0209)", () => {
     // Its supervisor reads it among what is kept of the account, each as the command names it.
     await admin.reload();
     await admin.waitForSelector(`${block} code:text-is('slack:C0123ABCD')`);
+    // In two halves: what it follows, and what it left out or let go of.
+    const places = (half: string) =>
+      admin.locator(`${block} section[aria-label="${half}"] code`).allTextContents();
+    expect(await places("Following")).toEqual([
+      "slack:C0789IJKL",
+      "slack:C0123ABCD:1762800000.000100",
+    ]);
+    expect(await places("Left out")).toEqual([
+      "slack:C0123ABCD",
+      "slack:C0456EFGH:1762800111.000200",
+    ]);
     const seen = (await admin.textContent(block)) ?? "";
-    expect(seen).toContain("Left out of what is gathered");
-    expect(seen).toContain("slack:C0789IJKL");
-    expect(seen).toContain("Conversation followed");
-    expect(seen).toContain("slack:C0123ABCD:1762800000.000100");
-    expect(seen).toContain("Thread followed");
-    expect(seen).toContain("slack:C0456EFGH:1762800111.000200");
-    expect(seen).toContain("Thread let go");
     expect(seen).toContain("Read here.");
     expect(seen).not.toContain("console agent");
     // Read, and changed nowhere here.

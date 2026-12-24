@@ -14,6 +14,7 @@ import {
   type RestSession,
   type RestSignal,
   type RestTranscriptEvent,
+  type RestWorkspaceServices,
   usageStanding,
 } from "./api.js";
 import {
@@ -887,7 +888,12 @@ function AgentOffers(props: {
  * Where the account listens at a messenger by its own word (ADR-0190), read by its supervisors
  * and by the account itself, and changed nowhere on the page (ADR-0209).
  */
-function AgentListens(props: { readonly client: ConsoleClient; readonly handle: string }) {
+function AgentListens(props: {
+  readonly client: ConsoleClient;
+  readonly handle: string;
+  /** The services of the workspace, by which a place at one of its messengers is opened there. */
+  readonly services: RestWorkspaceServices | undefined;
+}) {
   const words = useWords().agents.page.settings.listens;
   const { client, handle } = props;
   const read = useCallback(
@@ -898,7 +904,11 @@ function AgentListens(props: { readonly client: ConsoleClient; readonly handle: 
   return (
     <section className="sc-panel" aria-label={words.title}>
       <h2 className="sc-section-title">{words.title}</h2>
-      <AgentListenList listens={found.value?.items} failed={found.failed !== undefined} />
+      <AgentListenList
+        listens={found.value?.items}
+        failed={found.failed !== undefined}
+        services={props.services}
+      />
     </section>
   );
 }
@@ -912,6 +922,7 @@ function AgentSettings(props: {
   readonly viaToken: boolean;
   /** What the provider the account signs in through is called. */
   readonly provider: string;
+  readonly services: RestWorkspaceServices | undefined;
   readonly onChanged: () => void;
 }) {
   const words = useWords();
@@ -1094,7 +1105,7 @@ function AgentSettings(props: {
             </ul>
           )}
         </section>
-        <AgentListens client={client} handle={handle} />
+        <AgentListens client={client} handle={handle} services={props.services} />
       </div>
       <div className="sc-agent-settings-column">
         <section className="sc-panel" aria-label={page.settings.runner.title}>
@@ -1187,6 +1198,8 @@ export interface AgentPageProps {
   readonly viaToken: boolean;
   /** The providers people sign in through here, by which an account's login is said to be at one. */
   readonly providers?: readonly RestProvider[] | undefined;
+  /** The services of the workspace, by which a place at one of its messengers is opened there. */
+  readonly services?: RestWorkspaceServices | undefined;
   /** The agent's plate, which the console draws as it draws a person's. */
   readonly work: (agent: RestAgent) => ReactNode;
   /** The member who looks at the page, by their id: the account itself is offered no secret of its own. */
@@ -1315,7 +1328,7 @@ export function AgentPage(props: AgentPageProps) {
           <EmptyState title={words.notSupervised.title} body={words.notSupervised.body} />
           {/* Where it listens is the account's own to read too, signed in as itself (ADR-0209). */}
           {tab === "settings" && props.me === person.id && !props.viaToken && (
-            <AgentListens client={client} handle={handle} />
+            <AgentListens client={client} handle={handle} services={props.services} />
           )}
           {/* The address a supervisor seeds a secret at is the one an agent hands to whoever
               has one for it (ADR-0184): whoever supervises it not offers one there. */}
@@ -1353,6 +1366,7 @@ export function AgentPage(props: AgentPageProps) {
           handle={handle}
           viaToken={props.viaToken}
           provider={provider}
+          services={props.services}
           onChanged={found.again}
         />
       )}

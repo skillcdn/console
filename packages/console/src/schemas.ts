@@ -505,6 +505,8 @@ const SNOWFLAKE: Spelling = {
     SNOWFLAKE_DIGITS.test(value) &&
     (value.length < LAST_SNOWFLAKE.length || value <= LAST_SNOWFLAKE),
 };
+/** Whether a text is an id as Discord spells one: a server's, a channel's, a thread's. */
+export const isDiscordId = (value: string): boolean => SNOWFLAKE.test(value);
 
 /**
  * The parameters the kinds the package knows take, in the order a form asks for them, and the

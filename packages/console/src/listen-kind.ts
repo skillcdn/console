@@ -19,12 +19,43 @@ const NAMES_A_THREAD_ALONE: ReadonlySet<string> = new Set(["discord"]);
 export type ListenKind =
   "followed" | "letGo" | "conversationFollowed" | "leftOut" | "eitherFollowed" | "eitherLeftOut";
 
+/** What the place of a row is: a thread, a conversation, or, where its source names both by an id alone, one or the other. */
+export type ListenPlace = "thread" | "conversation" | "either";
+
+/** What the place of a row is, by its source and its name. */
+export function listenPlaceOf(listen: Pick<RestListen, "source" | "place">): ListenPlace {
+  if (listen.place.includes(":")) {
+    return "thread";
+  }
+  return NAMES_A_THREAD_ALONE.has(listen.source) ? "either" : "conversation";
+}
+
+/**
+ * Where an account listens in the order a page lists it: what it follows, then what it left out
+ * or let go of, each with the conversations before the threads and the latest word first. An
+ * account follows a few conversations and, week after week, many threads: in the order of the
+ * names, or of the moments alone, the channels it follows are lost among those.
+ */
+export function listensInOrder<T extends Pick<RestListen, "source" | "place" | "off" | "at">>(
+  listens: readonly T[],
+): { readonly followed: readonly T[]; readonly left: readonly T[] } {
+  const nameOf = (listen: T): string => `${listen.source}:${listen.place}`;
+  const rows = [...listens].sort((one, other) => {
+    const threads = Number(one.place.includes(":")) - Number(other.place.includes(":"));
+    const later = Date.parse(other.at) - Date.parse(one.at);
+    // Of two said in one request the moment is one: the name keeps them where they stood.
+    return threads || later || (nameOf(one) < nameOf(other) ? -1 : 1);
+  });
+  return { followed: rows.filter((one) => !one.off), left: rows.filter((one) => one.off) };
+}
+
 /** What a row is, by its source, its place and whether its word is `off`. */
 export function listenKindOf(listen: Pick<RestListen, "source" | "place" | "off">): ListenKind {
-  if (listen.place.includes(":")) {
+  const place = listenPlaceOf(listen);
+  if (place === "thread") {
     return listen.off ? "letGo" : "followed";
   }
-  if (NAMES_A_THREAD_ALONE.has(listen.source)) {
+  if (place === "either") {
     return listen.off ? "eitherLeftOut" : "eitherFollowed";
   }
   return listen.off ? "leftOut" : "conversationFollowed";

@@ -2898,17 +2898,16 @@ export const en = {
           loading: "Reading where it listens",
           couldNotLoad: "Where it listens could not be read.",
           intro:
-            "The threads it follows or let go, and the conversations it follows or left out of what is gathered for it. Read here.",
-          kinds: {
-            leftOut: "Left out of what is gathered",
-            conversationFollowed: "Conversation followed",
-            followed: "Thread followed",
-            letGo: "Thread let go",
+            "By the account's own word. Whoever names it is heard anywhere, in what it left out too. Read here.",
+          followed: "Following",
+          // A conversation left out of what is gathered, and a thread let go.
+          left: "Left out",
+          places: {
+            conversation: "Conversation",
+            thread: "Thread",
             // Where a source names a thread by its own id as it names a conversation, as
             // Discord's does: the console keeps the name and cannot tell which the row is.
-            eitherFollowed: "Conversation or thread followed",
-            // Short enough to stand on one line with its day at a phone's width.
-            eitherLeftOut: "Left out, or a thread let go",
+            either: "Conversation or thread",
           },
         },
         secrets: {

@@ -2694,14 +2694,13 @@ export const ko: Messages = {
           loading: "듣는 곳을 불러오는 중",
           couldNotLoad: "듣는 곳을 불러오지 못했습니다.",
           intro:
-            "팔로우하거나 해제한 스레드와, 팔로우하거나 모아서 전하는 내용에서 뺀 대화입니다. 여기서는 볼 수만 있습니다.",
-          kinds: {
-            leftOut: "모아서 받는 내용에서 제외",
-            conversationFollowed: "대화 팔로우 중",
-            followed: "스레드 팔로우 중",
-            letGo: "스레드 팔로우 해제",
-            eitherFollowed: "대화 또는 스레드 팔로우 중",
-            eitherLeftOut: "대화 제외 또는 스레드 팔로우 해제",
+            "계정이 직접 정한 곳입니다. 계정을 부르는 말은 제외한 곳에서도 전해집니다. 여기서는 볼 수만 있습니다.",
+          followed: "팔로우 중",
+          left: "제외",
+          places: {
+            conversation: "대화",
+            thread: "스레드",
+            either: "대화 또는 스레드",
           },
         },
         secrets: {

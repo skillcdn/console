@@ -40,6 +40,7 @@ import {
   type RestPerson,
   type RestSignal,
   type RestTranscriptEvent,
+  type RestWorkspaceServices,
   restAgentPatchSchema,
   SECRET_OFFER_DAYS,
   type SecretFileRefusal,
@@ -53,11 +54,12 @@ import {
 } from "../api.js";
 import { today } from "../dates.js";
 import { type Messages, useWords } from "../i18n/index.js";
-import { listenKindOf } from "../listen-kind.js";
+import { listenPlaceOf, listensInOrder } from "../listen-kind.js";
+import { placeHrefOf } from "../services.js";
 import { FigureTable } from "./charts.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
-import { RECORD_PAGE_SIZE, ShowMore, useMoreWords } from "./paged.js";
+import { RECORD_PAGE_SIZE, SHORT_PAGE_SIZE, ShowMore, useMoreWords, usePaged } from "./paged.js";
 import { Lightbox, type PictureState, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { afterRecorded, afterTold, takenBy } from "./taken.js";
 import {
@@ -3187,19 +3189,68 @@ export interface AgentListenListProps {
   readonly listens: readonly RestListen[] | undefined;
   /** Whether the read failed: said in the list's place, apart from an account that listens nowhere. */
   readonly failed?: boolean | undefined;
+  /** The services of the workspace, by which a place at one of its messengers is opened there. */
+  readonly services?: RestWorkspaceServices | undefined;
+}
+
+/** One half of where an account listens, under its name with how many it is: a few rows, and the rest a press at a time. */
+function ListenGroup(props: {
+  readonly title: string;
+  readonly listens: readonly RestListen[];
+  readonly services: RestWorkspaceServices | undefined;
+}) {
+  const words = useWords().agents.page.settings.listens;
+  const { shown, rest, more } = usePaged(props.listens, SHORT_PAGE_SIZE);
+  if (props.listens.length === 0) {
+    return null;
+  }
+  return (
+    <section className="sc-agent-listen-group" aria-label={props.title}>
+      <h3 className="sc-subtitle">
+        {props.title} <span className="sc-column-count">{props.listens.length}</span>
+      </h3>
+      <ul className="sc-divided sc-agent-secret-list">
+        {shown.map((listen) => {
+          const name = `${listen.source}:${listen.place}`;
+          const href = placeHrefOf(props.services, listen);
+          return (
+            <li key={name} className="sc-small sc-agent-secret">
+              <code className="sc-agent-listen-place">
+                {href === undefined ? (
+                  name
+                ) : (
+                  <a href={href} target="_blank" rel="noopener noreferrer">
+                    {name}
+                  </a>
+                )}
+              </code>
+              <span className="sc-muted">
+                {words.places[listenPlaceOf(listen)]}
+                {" · "}
+                <Time iso={listen.at} precision="day" />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <ShowMore rest={rest} pageSize={SHORT_PAGE_SIZE} onMore={more} />
+    </section>
+  );
 }
 
 /**
  * What an agent account said of where it listens at a messenger (ADR-0190, ADR-0216,
- * ADR-0323), to be read (ADR-0209): a row each as the account's command names one, with what
- * it is, a thread followed or let go, or a conversation followed or left out of what is
- * gathered for the account, and the day it was said. Nothing here changes it, and the page names no command: what a page says is
- * what is needed, never who does it (ADR-0184). A place is a name the account sent, shown as
- * words.
+ * ADR-0323), to be read (ADR-0209): what it follows, then what it left out of what is gathered
+ * for it or let go of, a row each as the account's command names one, with whether it is a
+ * conversation or a thread and the day it was said, in the order `listensInOrder` says. A place
+ * at a messenger the workspace names is opened there from its row, since an id says nothing to
+ * a person. Nothing here changes it, and the page names no command: what a page says is what is
+ * needed, never who does it (ADR-0184). A place is a name the account sent, shown as words.
  */
 export function AgentListenList(props: AgentListenListProps) {
   const words = useWords().agents.page.settings.listens;
   const { listens } = props;
+  const order = useMemo(() => listensInOrder(listens ?? []), [listens]);
   return (
     <div>
       {listens === undefined ? (
@@ -3213,20 +3264,10 @@ export function AgentListenList(props: AgentListenListProps) {
       ) : listens.length === 0 ? (
         <p className="sc-field-hint">{words.empty}</p>
       ) : (
-        <ul className="sc-divided sc-agent-secret-list" aria-label={words.title}>
-          {listens.map((listen) => (
-            <li key={`${listen.source}:${listen.place}`} className="sc-small sc-agent-secret">
-              <code className="sc-agent-listen-place">
-                {listen.source}:{listen.place}
-              </code>
-              <span className="sc-muted">
-                {words.kinds[listenKindOf(listen)]}
-                {" · "}
-                <Time iso={listen.at} precision="day" />
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div className="sc-agent-listens">
+          <ListenGroup title={words.followed} listens={order.followed} services={props.services} />
+          <ListenGroup title={words.left} listens={order.left} services={props.services} />
+        </div>
       )}
       <p className="sc-field-hint">{words.intro}</p>
     </div>

@@ -1327,6 +1327,17 @@
   overflow-wrap: anywhere;
 }
 
+/* Where the account listens, in its two halves, each its name over its rows. */
+.sc-agent-listens {
+  display: grid;
+  gap: var(--sc-space-4);
+  margin-bottom: var(--sc-space-3);
+}
+
+.sc-agent-listen-group > .sc-agent-secret-list {
+  margin-bottom: 0;
+}
+
 /* A place the account listens at is a key as long as its messenger makes one: it breaks within
    its row, never the row out of its section. */
 .sc-agent-listen-place {

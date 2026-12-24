@@ -1,5 +1,6 @@
 import { agentHref } from "./router.js";
 import {
+  isDiscordId,
   type RestWorkspace,
   type RestWorkspaceService,
   type RestWorkspaceServices,
@@ -71,6 +72,16 @@ export interface ServiceProvider {
   asks(context: ServiceContext): readonly ServiceItem[];
   /** Where the agent's desk is cloned from, for a git host that says; nothing for any other. */
   deskRemote(context: ServiceContext): string | undefined;
+  /**
+   * Where a conversation of a messenger, or a thread of one, is opened in a browser, by the ids
+   * its wake source names it by; nothing where the entry does not say enough, or where an id is
+   * none of the messenger's: the ids are an account's own word.
+   */
+  placeHref?(
+    service: RestWorkspaceService,
+    conversation: string,
+    thread: string | undefined,
+  ): string | undefined;
 }
 
 /** A kind's module as it is written: everything but its roles, which its shape among the schemas names. */
@@ -263,6 +274,12 @@ const googleWorkspace: ServiceModule = {
   deskRemote: () => undefined,
 };
 
+/** The address of a workspace at Slack's own domain, where its conversations have addresses. */
+const SLACK_ADDRESS = /^[a-z0-9-]+(?:\.enterprise)?\.slack\.com$/;
+/** A conversation's id at Slack, and the moment that names a message there. */
+const SLACK_ID = /^[CGD][A-Z0-9]{2,}$/;
+const SLACK_MOMENT = /^[0-9]{10}\.[0-9]{6}$/;
+
 /** The Slack workspace an entry names, as a line says it. */
 const slackPlace = (service: RestWorkspaceService): string =>
   service.workspace === undefined ? "the Slack workspace" : `\`${service.workspace}\``;
@@ -296,6 +313,17 @@ const slack: ServiceModule = {
     },
   ],
   deskRemote: () => undefined,
+  placeHref: ({ workspace }, conversation, thread) => {
+    if (workspace === undefined || !SLACK_ADDRESS.test(workspace) || !SLACK_ID.test(conversation)) {
+      return undefined;
+    }
+    const at = `https://${workspace}/archives/${conversation}`;
+    if (thread === undefined) {
+      return at;
+    }
+    // A message's address there is its moment with no point in it.
+    return SLACK_MOMENT.test(thread) ? `${at}/p${thread.replace(".", "")}` : undefined;
+  },
 };
 
 /** The Discord server an entry names, as a line says it. */
@@ -345,6 +373,13 @@ const discord: ServiceModule = {
     },
   ],
   deskRemote: () => undefined,
+  // A thread is a channel there, with an address of its own under the server.
+  placeHref: ({ server }, conversation, thread) => {
+    const place = thread ?? conversation;
+    return server !== undefined && isDiscordId(server) && isDiscordId(place)
+      ? `https://discord.com/channels/${server}/${place}`
+      : undefined;
+  },
 };
 
 /** A module with the roles its kind may be named for, as its shape among the schemas names them. */
@@ -433,6 +468,24 @@ export function messengersOf(
     return messengers;
   }
   return messenger === undefined ? [] : [messenger];
+}
+
+/**
+ * Where a place an account listens at is opened in a browser, by the messenger its source is of
+ * among those the workspace names; nothing where the workspace names none for it, or not enough.
+ */
+export function placeHrefOf(
+  services: RestWorkspaceServices | undefined,
+  listen: { readonly source: string; readonly place: string },
+): string | undefined {
+  for (const service of messengersOf(services)) {
+    const provider = serviceProviderOf(service.kind ?? "");
+    if (provider.wakeSource === listen.source) {
+      const [conversation = "", thread] = listen.place.split(":");
+      return provider.placeHref?.(service, conversation, thread);
+    }
+  }
+  return undefined;
 }
 
 /** A service a workspace names, with what it is to the workspace's agents. */
