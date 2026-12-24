@@ -1,8 +1,8 @@
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createUnsentStore,
   parseUnsent,
@@ -15,6 +15,23 @@ import {
   withoutUnsent,
   withUnsent,
 } from "./unsent.js";
+
+// The file's own reading, which a test has fail as a file held by another program does: every
+// other reading goes through as it is.
+const reading = vi.hoisted(() => ({ fails: 0 }));
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    readFile: (async (...args: Parameters<typeof real.readFile>) => {
+      if (reading.fails > 0) {
+        reading.fails -= 1;
+        throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+      }
+      return real.readFile(...args);
+    }) as typeof real.readFile,
+  };
+});
 
 const PLACE = { url: "https://console.test", account: "acme-mira", key: "slack:C0123ABCD:1.2" };
 const KEPT = { words: "On it: the fix is in review.\n", keptAt: "2026-12-06T09:00:00.000Z" };
@@ -82,6 +99,52 @@ describe("the words a sending did not send (ADR-0218)", () => {
         ],
       }),
     ).toEqual([{ ...elsewhere, ...KEPT }]);
+  });
+
+  it("are held to a key and a moment as the command writes them, which are both printed", async () => {
+    const elsewhere = { ...PLACE, key: "slack:D0456" };
+    const channel = "discord:700000000000000001";
+    const read = (entry: Record<string, unknown>) =>
+      parseUnsent({
+        unsent: [
+          { ...PLACE, ...KEPT, ...entry },
+          { ...elsewhere, ...KEPT },
+        ],
+      });
+    for (const key of [
+      // An escape sequence, and a line that reads as the command's own.
+      `${channel}:\u001b[2J\nSent to discord:1, as the message 2.`,
+      `${channel}:\u001b[2J`,
+      `${channel}:1\r`,
+      `${channel}:1\u2028Sent to discord:1, as the message 2.`,
+      `${channel}:\u202e1`,
+      // No key of a wake: no source, a name no source has, nothing named, and one past the bound.
+      "700000000000000001",
+      "Discord:700000000000000001",
+      "discord:",
+      `discord:${"7".repeat(300)}`,
+    ]) {
+      // Left out alone: what is kept for the other place stays.
+      expect(read({ key }), JSON.stringify(key)).toEqual([{ ...elsewhere, ...KEPT }]);
+    }
+    for (const keptAt of ["\u001b[2J", "yesterday", "2026-12-06", `${KEPT.keptAt}\n`, ""]) {
+      expect(read({ keptAt }), JSON.stringify(keptAt)).toEqual([{ ...elsewhere, ...KEPT }]);
+    }
+    // Nor is anything kept so, by the same rule: it would not be read back.
+    const written: unknown[] = [];
+    const store = unsentStoreOver(
+      async () => [],
+      async (next) => {
+        written.push(next);
+      },
+    );
+    expect(await store.save({ ...PLACE, key: `${channel}:\u001b[2J` }, KEPT)).toBe(false);
+    expect(await store.save(PLACE, { ...KEPT, keptAt: "yesterday" })).toBe(false);
+    expect(written).toEqual([]);
+    // Whatever the command reads as a wake's key is one: a source's name, and what it names.
+    const named = { ...PLACE, key: "a-source:room 7/é" };
+    expect(await store.save(named, KEPT)).toBe(true);
+    expect(parseUnsent({ unsent: written.at(-1) })).toEqual([{ ...named, ...KEPT }]);
   });
 });
 
@@ -202,6 +265,35 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
     });
     expect(await stuck.sent(ANSWER)).toEqual({ took: [], kept: [ANSWER.key] });
   });
+
+  it("is kept still, and nothing is written, where what is kept could not be read", async () => {
+    let entries = kept();
+    let written = 0;
+    let fails = false;
+    const store = unsentStoreOver(
+      async () => {
+        if (fails) {
+          throw new Error("held by another program");
+        }
+        return entries;
+      },
+      async (next) => {
+        written += 1;
+        entries = next;
+      },
+    );
+    fails = true;
+    // Not known to be nothing: no keeping writes over it, and each answers as a writing that
+    // failed, a sending by the one place it can name.
+    expect(await store.save(THREAD, { ...KEPT, words: "Newer." })).toBe(false);
+    expect(await store.remove(CHANNEL)).toBe(false);
+    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [CHANNEL.key] });
+    expect(await store.load(CHANNEL)).toBeUndefined();
+    expect(written).toBe(0);
+    fails = false;
+    expect(await store.load(CHANNEL)).toEqual(KEPT);
+    expect(keys(entries)).toEqual(keys(kept()));
+  });
 });
 
 describe("a mark on any place of a conversation (ADR-0326)", () => {
@@ -275,7 +367,52 @@ describe("the file the unsent words are kept in", () => {
     return path;
   };
   afterEach(async () => {
+    reading.fails = 0;
     await Promise.all(made.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+  });
+
+  it("is never written over where it is there and could not be read, and keeps again once it reads", async () => {
+    const dir = await directory();
+    const store = createUnsentStore(dir);
+    const elsewhere = { ...PLACE, key: "slack:D0456" };
+    const third = { ...PLACE, key: "slack:C0789" };
+    expect(await store.save(PLACE, KEPT)).toBe(true);
+    expect(await store.save(elsewhere, KEPT)).toBe(true);
+    const before = await readFile(join(dir, "unsent.json"), "utf8");
+    // Held by another program for a moment: it is not known to keep nothing, so nothing is
+    // kept over it, and each asking answers as where the writing failed.
+    for (const asks of [
+      async () => expect(await store.save(third, KEPT)).toBe(false),
+      async () => expect(await store.remove(PLACE)).toBe(false),
+      async () => expect(await store.sent(PLACE)).toEqual({ took: [], kept: [PLACE.key] }),
+      async () => expect(await store.load(PLACE)).toBeUndefined(),
+    ]) {
+      reading.fails = 1;
+      await asks();
+      expect(reading.fails).toBe(0);
+      expect(await readFile(join(dir, "unsent.json"), "utf8")).toBe(before);
+      expect(await readdir(dir)).toEqual(["unsent.json"]);
+    }
+    // Read again, it keeps what it kept, and takes the next.
+    expect(await store.load(elsewhere)).toEqual(KEPT);
+    expect(await store.save(third, KEPT)).toBe(true);
+    expect(await store.load(PLACE)).toEqual(KEPT);
+    expect(await store.load(elsewhere)).toEqual(KEPT);
+  });
+
+  it("leaves no draft beside the file where a writing does not come through", async () => {
+    const dir = await directory();
+    // A directory where the file belongs: nothing of the command's is read there, and no
+    // writing can be moved over it.
+    await mkdir(join(dir, "unsent.json"));
+    const store = createUnsentStore(dir);
+    expect(await store.load(PLACE)).toBeUndefined();
+    // It is read as what it is, no file of the command's, and not as one that could not be
+    // read: nothing is kept there, so nothing is said to be kept still.
+    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [] });
+    expect(await store.save(PLACE, KEPT)).toBe(false);
+    // The draft held the words: it is gone, and nothing else was made.
+    expect(await readdir(dir)).toEqual(["unsent.json"]);
   });
 
   it("is the OS account's alone to read, written whole with nothing left beside it, and emptied by the sending", async () => {
@@ -315,7 +452,7 @@ describe("the file the unsent words are kept in", () => {
     expect(await store.load(PLACE)).toEqual(KEPT);
   });
 
-  it("keeps nothing past its bound, and takes a file it cannot read for none", async () => {
+  it("keeps nothing past its bound, and takes a file that is no writing of its own for none", async () => {
     const dir = await directory();
     const store = createUnsentStore(dir);
     expect(await store.save(PLACE, { ...KEPT, words: "x".repeat(UNSENT_WORDS_AT_MOST + 1) })).toBe(

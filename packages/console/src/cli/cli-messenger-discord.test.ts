@@ -1356,6 +1356,91 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     });
   });
 
+  it("keeps the one copy of the words where --again opened a thread, none of them stands in it and what is left could not be kept", async () => {
+    const { run, wrote, posted, stands } = await asked({
+      rest: (one) =>
+        one.method === "POST" &&
+        one.path.endsWith("/messages") &&
+        one.path !== `/channels/${CHANNEL}/messages`
+          ? refuses(403, 50013)
+          : undefined,
+    });
+    const seen = wrote(CHANNEL, TOM, "What is the plan?", 600);
+    const channel = `discord:${CHANNEL}`;
+    let entries: readonly UnsentEntry[] = [
+      {
+        url: ORIGIN,
+        account: "acme-nova",
+        key: channel,
+        words: "The only copy of the plan.",
+        keptAt: WHEN,
+      },
+    ];
+    let writings = 0;
+    /** A file whose first writing fails and whose next comes through: a disk nearly full, a file held for a moment. */
+    const store = unsentStoreOver(
+      async () => entries,
+      async (next) => {
+        writings += 1;
+        if (writings === 1) {
+          throw new Error("no room");
+        }
+        entries = next;
+      },
+    );
+    const none = await run(
+      ["agent", "say", channel, "--seen", seen, "--again", "--thread", "Plan"],
+      "",
+      { exit: EXIT.failed, unsent: store },
+    );
+    const opened = String(posted().at(-1)?.channel);
+    const thread = `${channel}:${opened}`;
+    // The words stand nowhere and could not be kept for the thread: they stay where they were
+    // kept, the line says so and what --again does with them there, and no word is printed back.
+    expect(none.out()).toBe(
+      [
+        `The thread ${thread} was opened, and none of your words stand in it. The first was not sent (missing_permissions): ${NO_PERMISSION}`,
+        `Your words are kept still under ${channel}, where --again sends them to that place itself, not into the thread. To send what is left of your words after what stands, on standard input:`,
+        `console agent say ${thread} --seen ${opened}`,
+        "",
+      ].join("\n"),
+    );
+    expect(none.out()).not.toContain("The only copy");
+    expect(entries.map((entry) => [entry.key, entry.words])).toEqual([
+      [channel, "The only copy of the plan."],
+    ]);
+    // No second writing was tried: one that came through would have taken the words away.
+    expect(writings).toBe(1);
+    // As the line says: --again there sends them to the channel itself.
+    const sent = await run(["agent", "say", channel, "--seen", seen, "--again"], "", {
+      unsent: store,
+    });
+    expect(sent.out()).toMatch(
+      new RegExp(`^Sent to ${channel} the words kept at \\S+, as the message [0-9]+\\.\\n$`),
+    );
+    expect(stands(CHANNEL).at(-1)).toBe("The only copy of the plan.");
+    expect(entries).toEqual([]);
+  });
+
+  it("prints nothing of an entry a file holds under a key that is none of the command's", async () => {
+    const { run, messages, unsent, under } = await asked();
+    const channel = `discord:${CHANNEL}`;
+    // Written by a hand, and marked for the channel: an escape sequence, and a line that reads
+    // as the command's own.
+    const forged = `${channel}:\u001b[2J\nSent to discord:1, as the message 2.`;
+    unsent.kept.set(under(forged), { words: "Left.", keptAt: WHEN, to: CHANNEL });
+    const said = await run(["agent", "say", channel], "Hello.");
+    expect(said.out()).toBe(
+      `Sent to ${channel}, as the message ${messages.get(CHANNEL)?.at(-1)?.id}.\n`,
+    );
+    const json = await run(["agent", "say", channel, "--json"], "And more.");
+    expect(JSON.parse(json.out())).toEqual({
+      key: channel,
+      sent: true,
+      message: messages.get(CHANNEL)?.at(-1)?.id,
+    });
+  });
+
   it("names the channel to read where what is left after an answer gets no answer for its first message", async () => {
     let posts = 0;
     const { run, messages, wrote, unsent, under } = await asked({

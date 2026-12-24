@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import * as z from "zod/mini";
@@ -9,7 +9,9 @@ import * as z from "zod/mini";
 // second time. They are an account's words to a conversation, so the file is the OS account's
 // alone to read, as the credentials are, and nothing of it is ever printed but by the sending.
 // Keeping them is a convenience: a file that cannot be read or written is as good as none, and
-// the command says then that the words go on standard input again.
+// the command says then that the words go on standard input again. A file that is there and
+// could not be read is never written over: what it keeps for the other places would be gone
+// with it, and nobody would be told.
 
 /** Where words were meant to go, and as whom: a console, the account's login there, and the place as a wake's header names it. */
 export interface UnsentPlace {
@@ -60,12 +62,31 @@ export const UNSENT_PLACES_AT_MOST = 20;
 /** The most characters kept for one place: more than any messenger's one message carries. */
 export const UNSENT_WORDS_AT_MOST = 40_000;
 
+/**
+ * A wake's key as `console agent say` reads one from its argument: the name of a wake source,
+ * and what it names there. The command reads its argument by this, so that no key it keeps
+ * words under is one the file does not hold.
+ */
+export const SAY_KEY = /^([a-z][a-z0-9-]{0,39}):(.+)$/;
+/** What a terminal acts on, or draws nothing for: a control or a format character. The end of a line is in no key as the command reads one. */
+const UNPRINTED = /[\p{Cc}\p{Cf}]/u;
+/**
+ * Whether words are kept under a key: one the command reads as a wake's key, of the length a
+ * file holds, with nothing in it that a terminal acts on. A file's keys are printed, in the
+ * line that says under which places a sending took words away, so a key of a file is held to
+ * what the command writes.
+ */
+export const isUnsentKey = (key: string): boolean =>
+  key.length <= 300 && SAY_KEY.test(key) && !UNPRINTED.test(key);
+/** The moment words were kept, as the command writes one: it is printed too, with the word that they were sent. */
+const KEPT_AT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/;
+
 const entrySchema = z.object({
   url: z.string().check(z.maxLength(2_000)),
   account: z.string().check(z.maxLength(300)),
-  key: z.string().check(z.maxLength(300)),
+  key: z.string().check(z.refine(isUnsentKey)),
   words: z.string().check(z.maxLength(UNSENT_WORDS_AT_MOST)),
-  keptAt: z.string().check(z.maxLength(40)),
+  keptAt: z.string().check(z.regex(KEPT_AT)),
   to: z.optional(z.string().check(z.minLength(1), z.maxLength(300))),
 });
 const fileSchema = z.object({
@@ -160,8 +181,10 @@ export function unsentAt(entries: readonly Entry[], place: UnsentPlace): Unsent 
 /**
  * A store of kept words over whatever reads and writes its entries, the command's file or a
  * test's memory: the rules are here, so that they are the same wherever the words are kept.
- * `read` answers what is kept, and nothing where it cannot be read; `write` keeps the entries
- * whole, and throws where it cannot.
+ * `read` answers what is kept, nothing where no file is there or the file is not one the
+ * command wrote, and throws where a file is there and could not be read; `write` keeps the
+ * entries whole, and throws where it cannot. What could not be read is never written over, so
+ * a keeping, a taking away and a sending answer then as where the writing failed.
  */
 export function unsentStoreOver(
   read: () => Promise<readonly Entry[]>,
@@ -169,13 +192,20 @@ export function unsentStoreOver(
 ): UnsentStore {
   return {
     async load(place) {
-      return unsentAt(await read(), place);
+      try {
+        return unsentAt(await read(), place);
+      } catch {
+        return undefined;
+      }
     },
     async save(place, unsent) {
-      // Nor words marked for anywhere but the conversation of their place: they would not be
-      // read back, and the command would say they are kept.
+      // Nor words under a key, at a moment or marked for anywhere but the conversation of
+      // their place that the file does not hold: they would not be read back, and the command
+      // would say they are kept.
       if (
         unsent.words.length > UNSENT_WORDS_AT_MOST ||
+        !isUnsentKey(place.key) ||
+        !KEPT_AT.test(unsent.keptAt) ||
         (unsent.to !== undefined && !unsentGoesTo(place.key, unsent.to))
       ) {
         return false;
@@ -188,11 +218,11 @@ export function unsentStoreOver(
       }
     },
     async remove(place) {
-      const entries = await read();
-      if (!entries.some((entry) => at(entry, place))) {
-        return true;
-      }
       try {
+        const entries = await read();
+        if (!entries.some((entry) => at(entry, place))) {
+          return true;
+        }
         await write(withoutUnsent(entries, place));
         return true;
       } catch {
@@ -200,7 +230,14 @@ export function unsentStoreOver(
       }
     },
     async sent(place) {
-      const entries = await read();
+      let entries: readonly Entry[];
+      try {
+        entries = await read();
+      } catch {
+        // What is kept could not be read: whatever is kept to go to the place is kept still,
+        // and the one place that can be named is the place itself.
+        return { took: [], kept: [place.key] };
+      }
       const before = unsentFor(entries, place);
       const keys = before.map((entry) => entry.key);
       if (before.length === 0) {
@@ -219,12 +256,30 @@ export function unsentStoreOver(
 
 export function createUnsentStore(directory: string): UnsentStore {
   const path = join(directory, FILE_NAME);
+  /** Whether a failure says that nothing is there: no file, or no directory to hold one. */
+  const absent = (error: unknown): boolean =>
+    error instanceof Error &&
+    "code" in error &&
+    (error.code === "ENOENT" || error.code === "ENOTDIR");
   const read = async (): Promise<readonly Entry[]> => {
+    let text: string;
     try {
-      if ((await stat(path)).size > MAX_FILE_BYTES) {
+      const found = await stat(path);
+      // Read, and not what the command writes: no file of its own, or one past its bound.
+      if (!found.isFile() || found.size > MAX_FILE_BYTES) {
         return [];
       }
-      return parseUnsent(JSON.parse(await readFile(path, "utf8")));
+      text = await readFile(path, "utf8");
+    } catch (error) {
+      // Not there is nothing kept. There and not read, held by another program for a moment
+      // say, is not known to be nothing: the failure goes on, and nothing is written over it.
+      if (absent(error)) {
+        return [];
+      }
+      throw error;
+    }
+    try {
+      return parseUnsent(JSON.parse(text));
     } catch {
       return [];
     }
@@ -235,8 +290,16 @@ export function createUnsentStore(directory: string): UnsentStore {
     // byte: the words are never in a file others read, and a command that stops half-way
     // leaves the file as it was.
     const draft = `${path}.${process.pid}.tmp`;
-    await writeFile(draft, `${JSON.stringify({ unsent: entries }, null, 2)}\n`, { mode: 0o600 });
-    await rename(draft, path);
+    try {
+      await writeFile(draft, `${JSON.stringify({ unsent: entries }, null, 2)}\n`, {
+        mode: 0o600,
+      });
+      await rename(draft, path);
+    } catch (error) {
+      // A writing that did not come through leaves no draft, with the words in it, behind.
+      await rm(draft, { force: true }).catch(() => undefined);
+      throw error;
+    }
     // The mode above applies to a file made now; one that was there keeps its own, so it is set again.
     await chmod(path, 0o600).catch(() => undefined);
   };
