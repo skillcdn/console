@@ -193,8 +193,10 @@ The connection that stands next finds the gap, and so does the one that slept, w
 - **One wake a place**, for the latest message there that would have woken the agent at once; where every one of them would only have waited ([ADR-0214](../../adr/decisions-and-notifications.md)), for the latest of those, and that wake waits.
   None where the account wrote there itself after that message.
   A source may choose among them by which is owed a wake still, of each place the latest twenty held for that (`GAP_OWED`): a message that woke already, by an event that came after all say, then leaves the wake to the latest before it that nothing woke for.
+  What the agent has by the time the read finds it is none of the twenty, so what lies further back than the wake of an event there reached is found behind it, and raised.
   The earlier messages of the gap reach the agent as what was said before it, and one of them that was said to the agent as that message was says so on its own line, since no wake of its own brings it: what instructs an agent is what is said to it, and here that stands among what is otherwise information.
   Of each place the moments of the latest two hundred messages said to the agent are held (`GAP_SAID`), so the wake counts as said to it those its own read does not reach.
+  The wake of an event heard in such a place before the read raised that place's own counts them too (`GapWatch.left`): it is then the one wake there, and nothing is left behind it.
   What a wake counts so and does not carry is kept as told to the agent, as what it carries on a line is kept as a message that woke: the agent was told of it, with the command that reads it, and nothing raises or counts it again.
   How it is kept is the source's own: a name a message, or one name of the place that says what was told there, so that a wake which counts two hundred keeps one name and not two hundred.
   A wake that waits says so of none: it wakes nobody, and a message said to the agent keeps the wake of its own.

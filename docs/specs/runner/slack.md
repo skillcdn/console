@@ -124,7 +124,8 @@ it is tested against invented answers, and was not seen in a workspace.
     A reply sent to its conversation too is read by both reads and is its thread's: the thread has one wake, raised once the thread was read.
     What was said there before it is read as the wake is raised, as for any wake, so the earlier messages of the gap stand in it once, each that was said to the agent too behind a line that says so ([What was said before a message at Slack](slack-wake-text.md#what-was-said-before-a-message-at-slack)).
     A message that woke already, in the minute before the gap or on the socket since, is raised by nothing, and neither is a place where the member wrote after the latest said to it, nor a message whose wake would wait that another wake carried since.
-    Where the latest of a place woke already, by an event whose wake could read nothing of what was said before it say, the wake is for the latest before it that nothing woke for, among the latest twenty said to the agent there.
+    Where the latest of a place woke already, by an event whose wake could read nothing of what was said before it say, the wake is for the latest before it that nothing woke for, among the latest twenty said to the agent there that it did not have as the sweep read them.
+    The wake of an event heard there after the sweep read the place and before it raised its wake counts all that the sweep found said to the agent there, and nothing is owed there then.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
     Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass, and is never handed to what is gathered, whose words say that none of it was said to the agent by name.
     A wake the console did not take is not counted, nothing is kept of it, and nothing more is raised in that pass: the next pass raises it again.

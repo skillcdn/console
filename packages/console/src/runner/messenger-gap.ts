@@ -222,6 +222,11 @@ export interface GapTold {
    */
   unasked(): void;
   /**
+   * What the pass holds of the read, said as it begins to hold it: `GapWatch.left` answers it
+   * while the pass is under way, as it answers what a pass left once that is over.
+   */
+  holds(left: unknown): void;
+  /**
    * The pass began the read anew, for another account of the messenger's than it was read as
    * so far: the read's passes are counted from this one, which is not its last.
    */
@@ -275,9 +280,11 @@ export interface GapWatch<Left = unknown> {
    */
   missed(at: number, place?: string): void;
   /**
-   * What the read holds from its last pass, as the source left it; nothing where no read is
-   * taken up again. Whoever reads the same messenger for what can wait sees there which places
-   * are owed a wake still.
+   * What the read holds: of the pass under way, where that said it (`GapTold.holds`), or from
+   * the last one, as the source left it; nothing where no read is taken up again. Whoever
+   * reads the same messenger for what can wait sees there which places are owed a wake still,
+   * and the wake of something heard meanwhile what the read judged said to the agent in its
+   * place, which it counts.
    */
   left(): Left | undefined;
   /**
@@ -402,8 +409,9 @@ export function gapWatch<Left>(
   /** The connection that stands: what ends its minutes, the last moment kept on it, and whether a minute came late. */
   let standing: { readonly minutes: AbortController; kept: number; doubted: boolean } | undefined;
   let sweeping: Promise<void> | undefined;
-  /** When the pass under way began. */
+  /** When the pass under way began, and what it holds, where it said so (`GapTold.holds`). */
   let passing: number | undefined;
+  let holding: unknown;
   /** How many connections stood so far, and whether the pass under way said that it could ask nothing (`GapTold.unasked`). */
   let connections = 0;
   let unasked = false;
@@ -472,6 +480,9 @@ export function gapWatch<Left>(
     },
     unasked() {
       unasked = true;
+    },
+    holds(left) {
+      holding = left;
     },
     anew() {
       state.passes = 1;
@@ -571,6 +582,7 @@ export function gapWatch<Left>(
           );
         }
         passing = undefined;
+        holding = undefined;
         const through = failed || left === undefined;
         if (ending.signal.aborted && !through) {
           // Cut short by the source's end: its next run goes on from here, and no pass is counted.
@@ -609,6 +621,7 @@ export function gapWatch<Left>(
     })().finally(() => {
       sweeping = undefined;
       passing = undefined;
+      holding = undefined;
     });
   };
   return {
@@ -714,7 +727,7 @@ export function gapWatch<Left>(
       }
     },
     left() {
-      return state.left as Left | undefined;
+      return (holding ?? state.left) as Left | undefined;
     },
     reads() {
       if (!clocked) {
@@ -749,9 +762,14 @@ export function gapWatch<Left>(
  * there before it, by the rule a source has for that, and the later by what brings a place's
  * messages otherwise. What was written before the account's own last message there counts for
  * nothing: the account was there since. Moments are the messenger's own, told apart by
- * `before`.
+ * `before`. What the agent has by the time it is told here (`has`), woken by it or told of it
+ * in a count, is passed over, its place alone kept: the few messages held are of those it has
+ * not, however many later ones a wake of an event brought it.
  */
-export function saidLatest<Said>(before: (one: string, other: string) => boolean): {
+export function saidLatest<Said>(
+  before: (one: string, other: string) => boolean,
+  has: (one: Said) => boolean = () => false,
+): {
   /** A message said to the agent in a place, at a moment, and whether its wake would have waited. */
   said(place: string, moment: string, one: Said, waits?: boolean): void;
   /** A message the account wrote there itself. */
@@ -782,6 +800,11 @@ export function saidLatest<Said>(before: (one: string, other: string) => boolean
   const ones = new Map<string, Map<string, Said>>();
   return {
     said(place, moment, one, waits = false) {
+      const was = said.get(place) ?? { woke: undefined, waited: undefined };
+      said.set(place, was);
+      if (!waits && has(one)) {
+        return;
+      }
       if (!waits) {
         // The message itself of the latest few, whichever order they are told in.
         const held = ones.get(place) ?? new Map<string, Said>();
@@ -806,13 +829,11 @@ export function saidLatest<Said>(before: (one: string, other: string) => boolean
         }
         all.set(place, moments);
       }
-      const was = said.get(place) ?? { woke: undefined, waited: undefined };
       const slot = waits ? "waited" : "woke";
       const latest = was[slot];
       if (latest === undefined || !before(moment, latest.moment)) {
         was[slot] = { moment, one };
       }
-      said.set(place, was);
     },
     own(place, moment) {
       const was = mine.get(place);

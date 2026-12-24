@@ -73,6 +73,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass.
     A wake the console did not take is not counted, nothing is kept of it, and nothing more is raised in that pass: the next pass raises it again.
     The wake is handed the ids of what the sweep judged said to the agent there, so its count of the rest includes those its own read does not reach.
+    So is the wake of an event heard there after the sweep judged the place and before it raised its wake, and nothing is owed there then.
     Where the wake's own read of what was said before fails for now, nothing is raised in that pass while another is to come, the place is owed its wake still, and the try is one of the pass's twenty;
     at the last pass, or where Discord refuses the read, the wake is raised as it stands, with how many were said to the agent (`What was said there before it could not be read (unavailable). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:<place>`).
     A place whose wake came back unread is tried no more in that pass; and a message a wake counted as said to the agent without carrying it is kept as told, the agent having been told of it with the command that reads it: in one name of its place, whatever the count, so that nothing raises or counts it again ([what a wake says](discord-wake-text.md)).

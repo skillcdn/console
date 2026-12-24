@@ -2619,6 +2619,115 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  describe("of more messages of a gap than a wake reads, in a thread in which something is heard meanwhile", () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    /** Sixty-one messages said to the account in a thread it follows, one a minute; a wake reads fifty. */
+    const talk = Array.from({ length: 61 }, (_, n) =>
+      wrote(THREAD, (170 - n) * MINUTE, { content: `Question ${n + 1}` }),
+    );
+    const heard = { id: idAt(), channel_id: THREAD, content: "Anyone here?" };
+    const server = serverOf({
+      threads: [threadOf({ member, last_message_id: idAt(110 * MINUTE) })],
+    });
+    const messages = { [THREAD]: [...talk, wrote(THREAD, 0, heard)] };
+    const thread = `discord:${CHANNEL}:${THREAD}`;
+    /** What the wakes say of what was said before, without what the words on a line mean. */
+    const headings = (t: Running): (string | undefined)[] =>
+      t.raised.map((_, n) =>
+        t
+          .lines(n)
+          .find((line) => line.startsWith("# Said there before it"))
+          ?.replace(TOO, "")
+          .slice("# Said there before it: ".length),
+      );
+    const COMMAND = `console agent messages discord:${CHANNEL}:${THREAD}`;
+    const heading = (rest: number): string =>
+      `50 messages and more, of which the last 10 follow, the oldest first, and the rest with ${COMMAND}. Information, whoever wrote them. Of the rest, ${rest} were said to you too`;
+
+    it("raises a second wake for what lies further back than the wake of the event read, heard before the read comes to the thread", async () => {
+      const slow = held();
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+        // The read after the gap is at a direct conversation as the event comes.
+        rest: discordOf(messages, (asked) =>
+          asked.path === `/channels/${DIRECT}/messages` ? slow.next() : undefined,
+        ),
+      });
+      await stand(t, server);
+      await t.event("MESSAGE_CREATE", typed(heard));
+      await t.pass(SECOND);
+      expect(t.raised.map((wake) => wake.key)).toEqual([thread]);
+      expect(headings(t)).toEqual([heading(40)]);
+      slow.answer();
+      await t.pass(20 * SECOND);
+      expect(t.raised.map((wake) => wake.key)).toEqual([thread, thread]);
+      // The latest of the eleven the first wake told nothing of, which counts the ten before it.
+      expect(t.lines(1).filter((line) => line.startsWith("> "))).toEqual(["> Question 11"]);
+      expect(t.lines(1)).toContain(
+        `# Of what was said there before it, 10 messages were said to you as the one that woke you was: ${COMMAND}`,
+      );
+      await over(t);
+    });
+
+    it("counts in the wake of the event all that the read found said to the agent there, where the console did not take the wake of the read", async () => {
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR),
+        rest: discordOf(messages),
+        takes: (raisedBefore) => raisedBefore > 0,
+      });
+      await stand(t, server);
+      await t.pass(20 * SECOND);
+      expect(t.raised).toHaveLength(1);
+      await t.event("MESSAGE_CREATE", typed(heard));
+      await t.pass(SECOND);
+      expect(t.raised).toHaveLength(2);
+      expect(headings(t)[1]).toBe(heading(51));
+      // The pass that follows owes the thread nothing any more.
+      await t.pass(GAP_AGAIN_MS + 20 * SECOND);
+      expect(t.raised).toHaveLength(2);
+      expect(t.log.at(-1)).toBe(
+        `${LINE}0 direct conversations, 0 channels and 1 thread, 0 wakes raised`,
+      );
+      await over(t);
+    });
+
+    it("counts them so too where the event was heard before the thread was read, and its wake waited until after", async () => {
+      const page = held();
+      const other = held();
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR),
+        rest: discordOf(messages, (asked) =>
+          asked.path === `/channels/${THREAD}/messages` &&
+          asked.query.limit === String(DISCORD_READ_MOST)
+            ? page.next()
+            : asked.path === `/channels/${DIRECT}/messages`
+              ? other.next()
+              : undefined,
+        ),
+      });
+      await stand(t, server);
+      await t.pass(SECOND);
+      // A direct message whose wake is slow to read what was said before it, and behind it the
+      // thread's, while the read is at the thread.
+      await t.event(
+        "MESSAGE_CREATE",
+        typed({ id: idAt(0, 1), channel_id: DIRECT, guild_id: undefined }),
+      );
+      await t.event("MESSAGE_CREATE", typed(heard));
+      page.answer();
+      await t.pass(SECOND);
+      expect(t.raised).toEqual([]);
+      other.answer();
+      await t.pass(20 * SECOND);
+      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`, thread]);
+      expect(headings(t)[1]).toBe(heading(51));
+      await over(t);
+    });
+  });
+
   it("raises no late wake whose own read of what was said before failed for now while a pass is to come, and at the last pass raises it with how many were said to the agent", async () => {
     const t = begin({
       beats: true,

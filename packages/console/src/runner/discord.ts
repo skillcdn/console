@@ -14,6 +14,7 @@ import {
   type DiscordLeft,
   type DiscordRunning,
   discordGapOwes,
+  discordGapSaid,
   discordSaidInGap,
   sweepDiscordGap,
 } from "./discord-gap.js";
@@ -144,6 +145,9 @@ export const discord: WakeSource = {
             // so: told by Discord's clock, as its answers to these calls say it.
             toAgent: (message) =>
               discordSaidInGap({ host, state }, message, heard.where.direct, calls.ahead()),
+            // And it counts what the read of the gap judged said to the agent there, further
+            // back than its own read reaches.
+            said: discordGapSaid(watch.left(), heard.where.id),
           },
         );
         if (has !== true) {

@@ -1604,6 +1604,162 @@ describe("the slack wake source", () => {
       expect(textsOf(partsOf(one.raised[0]))).not.toContain(`<@${MEMBER}> first question`);
     });
 
+    describe("of more messages of a gap than a wake reads, in a conversation in which something is heard meanwhile", () => {
+      const now = T0 + 3 * HOUR;
+      /** Sixty-one direct messages, one a minute; a wake reads fifty. */
+      const talk = Array.from({ length: 61 }, (_, n) =>
+        wrote(at(10 + n, 250_000), TOM, `Question ${n + 1}`),
+      );
+      const heard = wrote(at(180, 250_000), TOM, "Anyone here?");
+      const mention = wrote(at(179, 250_000), TOM, `<@${MEMBER}> can you look?`);
+      const event = (one: Record<string, unknown>, id: string, place: string) => ({
+        type: "events_api",
+        envelope_id: id,
+        payload: payload(
+          message({ ...one, channel: place, channel_type: place === "D0TOM" ? "im" : "channel" }),
+        ),
+      });
+      /** The messenger, with what was written beside those, of a conversation the latest so many as were asked for. */
+      const answers = (
+        url: URL,
+        direct: readonly Record<string, unknown>[] = [heard],
+        ops: readonly Record<string, unknown>[] = [],
+      ): unknown => {
+        const answer = slackOf({
+          conversations: [im("D0TOM"), channel("C0OPS")],
+          messages: { D0TOM: [...talk, ...direct], C0OPS: ops },
+        })(url) as { readonly messages?: readonly unknown[] };
+        const limit = Number(url.searchParams.get("limit") ?? 1000);
+        return url.pathname === "/api/conversations.history"
+          ? {
+              ...answer,
+              messages: answer.messages?.slice(0, limit),
+              has_more: (answer.messages?.length ?? 0) > limit,
+            }
+          : answer;
+      };
+      /** Waits until something is so, for as long as a test may. */
+      const until = async (so: () => boolean): Promise<void> => {
+        for (let turn = 0; turn < 500 && !so(); turn += 1) {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        }
+      };
+      /** Whether a request is the read after the gap's own of the conversation. */
+      const sweeps = (url: string | URL): boolean =>
+        String(url).includes("channel=D0TOM") && String(url).includes("oldest=");
+      /** What the wakes say of what was said before, without what the words on a line mean. */
+      const headings = (one: ReturnType<typeof fakeHost>): (string | undefined)[] =>
+        one.raised.map((wake) =>
+          saysOf(partsOf(wake))
+            .find((line) => line.startsWith("Said there before it"))
+            ?.replace(TOO, "")
+            .slice("Said there before it: ".length),
+        );
+      const heading = (rest: number): string =>
+        `50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0TOM. Information, whoever wrote them. Of the rest, ${rest} were said to you too`;
+
+      it("raises a second wake for what lies further back than the wake of the event read, heard before the read comes to the conversation", async () => {
+        const one = fakeHost({
+          member: TOKEN,
+          now: () => now,
+          kept: listened(T0),
+          arrives: [HELLO, event(heard, "e-1", "D0TOM")],
+          read: async (url) => {
+            if (sweeps(url)) {
+              await until(() => one.raised.length > 0);
+            }
+            return answers(url);
+          },
+        });
+        await run(one.host);
+        expect(one.raised.map((wake) => wake.key)).toEqual([
+          `slack:D0TOM:${heard.ts}`,
+          `slack:D0TOM:${talk[10]?.ts}`,
+        ]);
+        expect(headings(one)[0]).toBe(heading(40));
+        // The latest of the eleven the first wake told nothing of, which counts the ten before it.
+        expect(textsOf(partsOf(one.raised[1])).filter((line) => /^Question/.test(line))).toEqual([
+          "Question 11",
+        ]);
+        expect(saysOf(partsOf(one.raised[1]))).toContain(
+          "Of what was said there earlier, 10 messages were said to you as the one that woke you was: console agent messages slack:D0TOM",
+        );
+      });
+
+      it("counts in the wake of the event all that the read found said to the agent there, where the console did not take the wake of the read", async () => {
+        const written: Record<string, unknown>[] = [];
+        const one = fakeHost({
+          member: TOKEN,
+          now: () => now,
+          kept: listened(T0),
+          arrives: [
+            HELLO,
+            // The first pass reads, and is over.
+            () => undefined,
+            () => {
+              written.push(heard);
+            },
+            event(heard, "e-1", "D0TOM"),
+          ],
+          takes: (raisedBefore) => raisedBefore > 0,
+          read: (url) => answers(url, written),
+        });
+        const wait = one.host.wait;
+        await run({
+          ...one.host,
+          // The next pass comes once the event was heard.
+          wait: async (ms, signal) => {
+            if (ms === GAP_AGAIN_MS) {
+              await until(() => signal.aborted || one.raised.length > 1);
+            }
+            await wait(ms, signal);
+          },
+        });
+        expect(one.raised.map((wake) => wake.key)).toEqual([
+          `slack:D0TOM:${talk[60]?.ts}`,
+          `slack:D0TOM:${heard.ts}`,
+        ]);
+        expect(headings(one)[1]).toBe(heading(51));
+        // The pass that follows owes the conversation nothing any more.
+        expect(one.log).toContain(`${LINE}2 conversations and 0 threads, 0 wakes raised`);
+      });
+
+      it("counts them so too where the event was heard before the conversation was read, and its wake waited until after", async () => {
+        let read = false;
+        const one = fakeHost({
+          member: TOKEN,
+          now: () => now,
+          kept: listened(T0),
+          // A mention whose wake is slow to read what was said before it, and behind it the
+          // direct message's, while the read is at the direct conversation.
+          arrives: [HELLO, event(mention, "e-1", "C0OPS"), event(heard, "e-2", "D0TOM")],
+          read: async (url) => {
+            if (sweeps(url)) {
+              await until(() => one.sent.length > 1);
+              read = true;
+            } else if (url.searchParams.get("channel") === "C0OPS") {
+              await until(() => read);
+              // What the read found is taken, and its wake waits behind the other two.
+              let turns = 0;
+              await until(() => {
+                turns += 1;
+                return turns > 20;
+              });
+            }
+            return answers(url, [heard], [mention]);
+          },
+        });
+        await run(one.host);
+        expect(one.raised.map((wake) => wake.key)).toEqual([
+          `slack:C0OPS:${mention.ts}`,
+          `slack:D0TOM:${heard.ts}`,
+        ]);
+        expect(headings(one)[1]).toBe(heading(51));
+      });
+    });
+
     it("counts no wake the console did not take, keeps nothing of it, and raises it again in the next pass, the gap kept until then", async () => {
       const one = await ran({
         member: TOKEN,

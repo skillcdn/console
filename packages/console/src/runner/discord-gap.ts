@@ -268,6 +268,14 @@ const NO_MESSAGES = "no_messages";
  */
 const forNow = discordForNow;
 
+/**
+ * What a read after a gap judged said to the agent in a place (ADR-0325), by the ids: the wake
+ * of an event heard there before the read raised its own counts them, so that nothing of them
+ * is hidden behind it.
+ */
+export const discordGapSaid = (left: DiscordLeft | undefined, place: string): readonly string[] =>
+  left?.places.woke(place) ?? [];
+
 /** Whether a read after a gap still owes a place its wake (ADR-0325): a gathering reads no such place, and keeps its note. */
 export const discordGapOwes = (left: DiscordLeft | undefined, place: string): boolean =>
   left?.places.places().includes(place) === true && !left.handed.has(place);
@@ -330,29 +338,33 @@ export async function sweepDiscordGap(
   // taken (`bars`).
   const stopping = new AbortController();
   const until = AbortSignal.any([ending, stopping.signal]);
-  const anew = (): DiscordLeft => ({
-    me: undefined,
-    unasked: false,
-    ahead: undefined,
-    taken: new Set(),
-    past: new Set(),
-    done: new Set(),
-    asked: new Set(),
-    answers: new Map(),
-    lasting: new Map(),
-    places: saidLatest<DiscordHeard>(snowflakeBefore),
-    handed: new Set(),
-    begun: new Map(),
-    counts: {
-      direct: 0,
-      channel: 0,
-      thread: 0,
-      raised: 0,
-      longer: 0,
-      unnamed: 0,
-      refused: new Map(),
-    },
-  });
+  const anew = (): DiscordLeft => {
+    const begun: DiscordLeft = {
+      me: undefined,
+      unasked: false,
+      ahead: undefined,
+      taken: new Set(),
+      past: new Set(),
+      done: new Set(),
+      asked: new Set(),
+      answers: new Map(),
+      lasting: new Map(),
+      places: saidLatest<DiscordHeard>(snowflakeBefore, (one) => discordHas(host.kept, one)),
+      handed: new Set(),
+      begun: new Map(),
+      counts: {
+        direct: 0,
+        channel: 0,
+        thread: 0,
+        raised: 0,
+        longer: 0,
+        unnamed: 0,
+        refused: new Map(),
+      },
+    };
+    told.holds?.(begun);
+    return begun;
+  };
   let left: DiscordLeft = pass.left ?? anew();
   let last = pass.last;
   /**

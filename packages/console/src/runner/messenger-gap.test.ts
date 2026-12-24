@@ -923,6 +923,35 @@ describe("a gap in a messenger's source's listening", () => {
     expect(at.watch.left()).toBeUndefined();
   });
 
+  it("answers what the pass under way holds from when that says it, in place of what the pass before left", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    at.sweeps[0]?.told.holds("a direct conversation so far");
+    expect(at.watch.left()).toBe("a direct conversation so far");
+    at.sweeps[0]?.through("one conversation");
+    await settled();
+    expect(at.watch.left()).toBe("one conversation");
+    await at.pass(GAP_AGAIN_MS);
+    // The next pass goes on from that, until it says another: begun anew for another account.
+    expect(at.watch.left()).toBe("one conversation");
+    at.sweeps[1]?.told.holds("another account's");
+    expect(at.watch.left()).toBe("another account's");
+    at.sweeps[1]?.through();
+    await settled();
+    expect(at.watch.left()).toBeUndefined();
+  });
+
+  it("holds nothing more of a pass that failed in a way of its own", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    at.sweeps[0]?.told.holds("one conversation");
+    at.sweeps[0]?.fails(new Error("one of its own"));
+    await settled();
+    expect(at.watch.left()).toBeUndefined();
+  });
+
   it("begins a gap at the moment of a message whose wake the console did not take, and reads it as any gap", async () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - 5000) });
     at.watch.stands();
@@ -1617,6 +1646,25 @@ describe("the one wake a place of what a read of a gap read", () => {
     // The earliest held, and none of before it.
     expect(places.of("ops", below(7))).toBe("message 6");
     expect(places.of("ops", below(6))).toBeUndefined();
+  });
+
+  it("passes over what the agent has by the time it is told, and holds of the rest the latest so many: its place alone is kept", () => {
+    const has = (one: string): boolean => Number(one.slice("message ".length)) > 100;
+    const places = saidLatest<string>(before, has);
+    for (let moment = 1; moment <= 100 + GAP_OWED + 5; moment += 1) {
+      places.said("ops", String(moment), `message ${moment}`);
+    }
+    // However many later ones it has, the wake is owed for the latest it has not.
+    expect(places.of("ops", (one) => !has(one))).toBe("message 100");
+    expect(places.woke("ops")).toHaveLength(100);
+    // A place of which it has everything is one something was said in, and owed nothing.
+    places.said("dev", "101", "message 101");
+    expect(places.places()).toEqual(["ops", "dev"]);
+    expect(places.of("dev")).toBeUndefined();
+    expect(places.woke("dev")).toEqual([]);
+    // What would only have waited is held as ever: no count tells of it.
+    places.said("dev", "102", "message 102", true);
+    expect(places.of("dev")).toBe("message 102");
   });
 
   it("says nothing of a read that read nothing said to the agent", () => {
