@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { wakePartsOf, wakeTextOf } from "../wake-text.js";
 import { discord } from "./discord.js";
-import { discordState, discordStateBegins, discordStateTakes } from "./discord-event.js";
+import {
+  discordHearsOf,
+  discordMeantOf,
+  discordState,
+  discordStateBegins,
+  discordStateTakes,
+} from "./discord-event.js";
 import { type DiscordSeen, noteDiscord, raiseDiscordGathered } from "./discord-gather.js";
 import {
   broughtAs,
@@ -15,7 +21,7 @@ import {
   refusedAs,
   toldAs,
 } from "./discord-kept.js";
-import type { DiscordMessage } from "./discord-message.js";
+import { DISCORD_FLAG, type DiscordMessage } from "./discord-message.js";
 import { discordClient } from "./discord-rest.js";
 import { KEPT_BEHIND, KEPT_LISTENED } from "./messenger-gap.js";
 import {
@@ -1443,6 +1449,47 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
       refused: 0,
     });
   });
+
+  it.each([
+    ["five minutes ahead of Discord's", -5 * MINUTE],
+    ["the same as Discord's", 0],
+  ])(
+    "says of a message of a gap still being read that it was said to the agent too, by the gap's beginning as Discord's clock has it, with the machine's %s",
+    async (_, ahead) => {
+      // Two that name the account, in a gap that began two hours ago by the machine's clock: one
+      // two minutes into it, and the one the channel was noted from, which alone is handed over.
+      const early = 118 * MINUTE - ahead;
+      const late = 10 * MINUTE - ahead;
+      const named = (ago: number, content: string) =>
+        written(ago, `<@${BOT}> ${content}`, { mentions: [{ id: BOT }] });
+      const t = machine(
+        { [CHANNEL]: [named(late, "and at this?"), named(early, "can you look?")] },
+        {
+          ahead,
+          kept: new Map([...noted([CHANNEL, late]), [KEPT_BEHIND, String(AT - 2 * HOUR)]]),
+        },
+      );
+      const hears = discordHearsOf([], t.kept, t.state);
+      await raiseDiscordGathered(
+        t.host,
+        discordClient(t.host, TOKEN),
+        {
+          state: t.state,
+          seen: t.seen,
+          take: (message, type, read) => {
+            const meant = discordMeantOf(message, type, t.state, hears);
+            if (meant?.what === "wakes") {
+              read(meant.heard);
+            }
+          },
+        },
+        t.now(),
+        new AbortController().signal,
+      );
+      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(late)}`]);
+      expect(t.lines().join("\n")).toContain(`said to you too: the message ${idAt(early)}`);
+    },
+  );
 });
 
 describe("the discord wake source gathers at an interval (ADR-0216)", () => {
@@ -2072,6 +2119,35 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
       `# 59 minutes ago, from the account ${TOM}, the message ${idAt(-MINUTE - 1000)}`,
       "> Mic check.",
     ]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("wakes for an app's answer that ended as a mention with nothing hearing of its end, though a wake counted what was written before and after it: it had no words for a count to tell of", async () => {
+    const by: Answers = {};
+    const answers = answering(by);
+    const t = await standing({
+      beats: true,
+      listens: follows,
+      rest: (asked) => answers(asked),
+    });
+    await t.pass(MINUTE);
+    const before = talk(MINUTE + 1000, "Standup?");
+    await t.event("MESSAGE_CREATE", before);
+    const answer = talk(MINUTE + 2000, "");
+    const app = { author: NOVAS, application_id: NOVA };
+    await t.event("MESSAGE_CREATE", { ...answer, ...app, flags: DISCORD_FLAG.loading });
+    keepDiscord(t.kept, toldAs(CHANNEL), `${idAt(-MINUTE)}-${idAt(-MINUTE - 5000)}`);
+    const after = talk(MINUTE + 6000, "Moved to ten.");
+    await t.event("MESSAGE_CREATE", after);
+    const ended = { ...answer, ...app, content: `<@${BOT}> done`, mentions: [{ id: BOT }] };
+    by[CHANNEL] = [after, ended, before].map((one) => ({ ...one, guild_id: undefined }));
+    await t.pass(60 * MINUTE);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,
+      KEY,
+    ]);
+    expect(t.lines(0)).toContain(`> <@${BOT}> done`);
     t.stop.abort();
     await t.ended;
   });

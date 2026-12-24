@@ -16,6 +16,7 @@ import { answeredAs, broughtAs, carriedAs, followedAs, judgedAs, toldAs } from "
 import { discordMessageOf } from "./discord-message.js";
 import { discordClient } from "./discord-rest.js";
 import { discordWakeOf, raiseDiscordWake } from "./discord-wake.js";
+import { KEPT_BEHIND } from "./messenger-gap.js";
 import {
   type AskedOfDiscord,
   BOT,
@@ -778,6 +779,68 @@ describe("a wake from Discord, raised", () => {
     const t = machine({ json: { messages: [] } });
     await t.raise(mention());
     expect(t.lines()[2]).toBe("# What was said there before it could not be read (unreadable)");
+  });
+
+  it("marks the message a thread was begun from as one that woke, while a gap is read, where the thread's wake counted it and did not carry it", async () => {
+    const root = typed({
+      id: idAt(3_600_000),
+      mentions: [{ id: BOT }],
+      content: `<@${BOT}> can you look?`,
+    });
+    // Eleven since in the thread: the message it was begun from is past the ten a wake carries.
+    const talk = Array.from({ length: 11 }, (_, n) =>
+      typed({ id: idAt((n + 1) * 60_000), channel_id: THREAD, content: `Note ${11 - n}` }),
+    );
+    const starter = typed({
+      id: idAt(3_000_000),
+      channel_id: THREAD,
+      type: 21,
+      content: "",
+      referenced_message: root,
+    });
+    const t = machine([...talk, starter], {
+      kept: new Map([[KEPT_BEHIND, String(AT - 7_200_000)]]),
+    });
+    await raiseDiscordWake(
+      t.host,
+      discordClient(t.host, TOKEN),
+      heardOf({ channel_id: THREAD }, { member: true }),
+      [SERVER],
+      new AbortController().signal,
+      undefined,
+      { toAgent: () => true },
+    );
+    expect(t.lines().join("\n")).not.toContain("can you look?");
+    expect(t.kept.get(carriedAs(idAt(3_600_000)))).toBe("woke");
+    // Two thousand names on, the mark alone says so to the read of the channel.
+    expect(t.kept.get(`late:${idAt(3_600_000)}`)).toBe("woke");
+  });
+
+  it("carries what was said to others in a thread the account follows among what a wake counted: it would only have waited, and no count told of it", async () => {
+    const state = discordState();
+    discordStateBegins(state, BOT);
+    discordStateTakes(state, "GUILD_CREATE", serverOf({ threads: [threadOf({ member: {} })] }));
+    const said = (ago: number, over: Record<string, unknown>) =>
+      typed({ id: idAt(ago), channel_id: THREAD, ...over });
+    const t = machine(
+      [
+        said(60_000, { content: "Third" }),
+        said(75_000, { content: `<@${NOVA}> yours?`, mentions: [{ id: NOVA }] }),
+        said(90_000, { content: "First" }),
+      ],
+      { kept: new Map([[toldAs(THREAD), `${idAt(90_000)}-${idAt(60_000)}`]]) },
+    );
+    await raiseDiscordWake(
+      t.host,
+      discordClient(t.host, TOKEN),
+      heardOf({ channel_id: THREAD }, { member: true }),
+      [SERVER],
+      new AbortController().signal,
+      state,
+    );
+    expect(t.lines().filter((line) => /First|yours|Third/.test(line))).toEqual([
+      `> <@${NOVA}> yours?`,
+    ]);
   });
 });
 

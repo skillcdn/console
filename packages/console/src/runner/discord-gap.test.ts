@@ -5793,4 +5793,37 @@ describe("the discord wake source reads what was written while nothing listened 
       await over(t);
     });
   });
+
+  it("shows that an app's answer is on its way once it ends, though a wake counted what was written before and after it: it had no words for a count to tell of", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(5 * SECOND, {
+        [toldAs(DIRECT)]: `${idAt(10 * MINUTE)}-${idAt(2 * MINUTE)}`,
+      }),
+      rest: discordOf({}),
+    });
+    let shown = 0;
+    Object.assign(t.host, {
+      heard: () => {
+        shown += 1;
+        return () => undefined;
+      },
+    });
+    await stand(t, serverOf());
+    const answer = {
+      id: idAt(5 * MINUTE),
+      channel_id: DIRECT,
+      guild_id: undefined,
+      author: { id: NOVA, username: "nova", bot: true },
+      application_id: NOVA,
+    };
+    await t.event("MESSAGE_CREATE", typed({ ...answer, content: "", flags: DISCORD_FLAG.loading }));
+    await t.pass(SECOND);
+    expect(shown).toBe(0);
+    await t.event("MESSAGE_UPDATE", typed({ ...answer, content: "Done.", flags: 0 }));
+    await t.pass(SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
+    expect(shown).toBe(1);
+    await over(t);
+  });
 });
