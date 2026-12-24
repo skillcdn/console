@@ -447,7 +447,8 @@ describe.concurrent("the runner", () => {
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
-      usageLimit(Date.now() + 150),
+      // Long enough for what is sent under the limit below, on a machine at work.
+      usageLimit(Date.now() + 1_000),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
     // Two wakes of the board arrive under the limit, and are kept for the reset.
@@ -673,7 +674,8 @@ describe.concurrent("the runner", () => {
         delivered: 4,
         conversation: "c-9",
         driver: "claude",
-        limited: { since, until: Date.now() + 150 },
+        // Long enough for the first heartbeat to come under it, on a machine at work.
+        limited: { since, until: Date.now() + 1_000 },
       },
       before: (at) => {
         at.says.delivered = 4;
