@@ -139,6 +139,7 @@ Written from Discord's documentation and tested against invented frames and answ
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
     An app's answer posted more than a minute before the gap began, still to come as the runner stopped or as far as it had heard by then, that ended before the read that follows met it: the answers still to come are remembered in memory alone, and nothing says of such a message when its words were written.
+    One still to come as the runner is started again that ends on the new run, where no read of that run met it before it ended: it wakes nobody as it ends, and is not noted for a gathering either.
     An app's answer that stands among what a wake counted, where it had not ended as the runner stopped, or its own wake was not taken by then: what was counted is kept as told, the answer with it.
     An app's answer in a thread that does not name the account, still to come as a session began anew and ended on that session, where that session names the thread no more, archived since, or says that the bot joined it after the answer was posted: what the session says of the thread is all there is to go by then.
   - **What is assumed of Discord**, where its documentation says nothing.
