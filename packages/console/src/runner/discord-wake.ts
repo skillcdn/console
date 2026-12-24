@@ -567,7 +567,9 @@ async function placed(
   const refused = refusedOf.get(state) ?? new Set<string>();
   refusedOf.set(state, refused);
   if (refused.has(heard.where.id)) {
-    return heard;
+    // By what the source knows now here too, which may be more than as the message was heard:
+    // a word of the bot's membership of the thread, say, that came before this wake's turn.
+    return discordHeardKnown(heard, state);
   }
   const asked = discordStateAsks(state);
   const answer = await client.channel(heard.where.id, { until });

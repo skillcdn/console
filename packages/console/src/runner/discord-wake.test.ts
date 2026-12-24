@@ -971,6 +971,23 @@ describe("a wake from a place the source knows too little of", () => {
     expect(refused.raised[2]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
     expect(refused.asks().filter((one) => one === place)).toHaveLength(1);
 
+    // Refused before anything said the place a thread: a message heard then, whose wake's turn
+    // comes after the word of the bot's membership, goes under the thread's own id as the
+    // message after it does, by what the source knows at that turn.
+    const before = unsure(answers({ code: 50001, message: "Missing Access" }, 403));
+    await before.raise(before.heard());
+    const early = before.heard({ id: idAt(-1000) });
+    expect(early.key).toBe(`discord:${THREAD}:${idAt(-1000)}`);
+    discordStateTakes(before.state, "THREAD_MEMBERS_UPDATE", added);
+    await before.raise(early);
+    await before.raise(before.heard({ id: idAt(-2000) }));
+    expect(before.raised.map((wake) => wake.key)).toEqual([
+      `discord:${THREAD}:${M}`,
+      `discord:${THREAD}`,
+      `discord:${THREAD}`,
+    ]);
+    expect(before.asks().filter((one) => one === place)).toHaveLength(1);
+
     // And where an event of the thread came first, nothing is asked at all.
     const said = unsure(answers(threadOf()));
     discordStateTakes(said.state, "THREAD_MEMBERS_UPDATE", out);
