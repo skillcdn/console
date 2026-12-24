@@ -7,9 +7,9 @@ import { secretHostOf } from "../secret-host.js";
 // Which pages may be around a frame while a secret is typed into it: the program that drives the
 // browser types by keys, which go wherever the focus is, and a page around a frame can take the
 // focus in the middle of them. A page of the frame's own host, or of a domain above it, may
-// (ADR-0226). A page beside it may where the frame's own service names that very page as one
-// that may hold it, asked of the service here and not of any page, and both stand under one
-// domain (ADR-0331). Whatever is not known for certain is no.
+// (ADR-0226). A page beside it may where both stand under one domain and the frame's own service,
+// asked here and not by any page, tells that very page from another as one that may hold it
+// (ADR-0331). Whatever is not known for certain is no.
 
 /** A host as a browser says one: its name, its port, and whether the name is an address in numbers. */
 function partsOf(host: string): {
@@ -125,24 +125,23 @@ function plainly(text: string): string {
   }
 }
 
-/** Whether a text holds a name, as it stands or in base64 or hex, one of those within another among them. */
-function holdsName(text: string, name: string, within = 2): boolean {
+/** Whether a text holds a name: as it stands, or in base64 or hex wherever in a run of signs that begins. */
+function holdsName(text: string, name: string): boolean {
   const said = plainly(text);
-  if (said.toLowerCase().includes(name)) {
-    return true;
-  }
-  if (within === 0) {
-    return false;
-  }
-  // Where in a run of its signs a value begins is not known: every place it could is read from.
-  const read = (signs: RegExp, places: readonly number[], how: "base64" | "hex"): boolean =>
-    (said.match(signs) ?? []).some((run) =>
-      places.some((from) =>
-        holdsName(Buffer.from(run.slice(from), how).toString("latin1"), name, within - 1),
-      ),
+  const hidden = (signs: RegExp, how: "base64" | "hex"): string[] =>
+    (said.match(signs) ?? []).flatMap((run) =>
+      [0, 1, 2, 3].map((from) => plainly(Buffer.from(run.slice(from), how).toString("latin1"))),
     );
-  return read(/[\w+/-]{8,}/g, [0, 1, 2, 3], "base64") || read(/[0-9a-f]{8,}/gi, [0, 1], "hex");
+  return [said, ...hidden(/[\w+/-]{8,}/g, "base64"), ...hidden(/[0-9a-f]{8,}/gi, "hex")].some(
+    (one) => one.toLowerCase().includes(name),
+  );
 }
+
+/** A label of the shape of another: a digit for a digit, a letter for a letter, the rest as it stands. */
+const labelLike = (label: string, random: () => number): string =>
+  label
+    .replace(/\d/g, () => Math.floor(random() * 10).toString())
+    .replace(/[a-z]/g, () => Math.floor(10 + random() * 26).toString(36));
 
 /** What a service is asked of a frame: the frame's address, and the origin of the page it is asked as from within. */
 export interface FramingQuestion {
@@ -152,34 +151,30 @@ export interface FramingQuestion {
 
 /**
  * The question of a frame at `address` asked as for a page that is not there, in the place of the
- * one at `origin`: a page beside that one, its first label the `word` made for it, whose host
- * stands in the address wherever the other's stood (ADR-0331). The page around a frame wrote the
- * address, and some services write back whoever asks or what the address says: such a one names
- * this page too, and has said nothing by it.
+ * one at `origin`: a page beside that one, by a name of the same shape and never that page's or
+ * the frame's, whose host stands in the address wherever the other's stood (ADR-0331). A service
+ * that takes names of a shape alone takes this one too.
  *
- * Nothing where the address holds the page's host in a way it is not simply taken out of, or a
- * sign that some service reads as another or as none (`&#46;`, `%u002e`, a letter in full width):
- * what it writes back is not told then.
+ * Nothing where the address holds the page's host spelled in another way, or a sign that a reader
+ * of addresses or of JSON takes for another or for none: a service that names the page it was
+ * told of to that very page alone would name nobody then, as one that knows its pages does.
  */
 export function askedForNobody(
   address: URL,
   origin: string,
-  word: string,
+  random: () => number,
 ): FramingQuestion | undefined {
   const { name, port } = partsOf(new URL(origin).host);
   const labels = name.split(".");
   const beside = labels.length > labelsOfDomain([...labels].reverse()) ? labels.slice(1) : labels;
-  const nobody = [word.toLowerCase(), ...beside].join(".");
+  const nobody = Array.from({ length: 16 }, () =>
+    [labelLike(labels[0] ?? "", random), ...beside].join("."),
+  ).find((one) => one !== name && one !== partsOf(address.host).name);
   const said = `${address.pathname}${address.search}`;
-  if (/[^ -~]|\\|%u|&#/i.test(plainly(said))) {
+  if (nobody === undefined || /[^ -~]|\\/.test(plainly(said))) {
     return undefined;
   }
-  // Each sign of the name as it is or in capitals, or by its number, itself spelled anew or not.
-  const spelled = [...name].map((sign) => {
-    const codes = [sign, sign.toUpperCase()].map((one) => one.charCodeAt(0).toString(16));
-    return `(?:${sign === "." ? "\\." : sign}|%(?:25)*(?:${codes.join("|")}))`;
-  });
-  const told = said.replace(new RegExp(spelled.join(""), "gi"), nobody);
+  const told = said.replaceAll(name, nobody);
   return holdsName(told, name)
     ? undefined
     : {
@@ -198,6 +193,19 @@ export function mayBeNamed(origin: string, host: string): boolean {
   return at !== undefined && underOneDomain(at, host);
 }
 
+/** Who may hold a frame by each policy of an answer that says it (`frame-ancestors`), in small letters. */
+const framersIn = (policies: readonly string[]): string[][] =>
+  policies
+    .flatMap((value) => value.toLowerCase().split(","))
+    .flatMap((policy) => {
+      const said = policy
+        .split(";")
+        .map((directive) => directive.split(/[\t\n\f\r ]+/).filter((word) => word.length > 0))
+        // The first of a name counts, and a browser passes over another after it.
+        .find(([name]) => name === "frame-ancestors");
+      return said === undefined ? [] : [said.slice(1)];
+    });
+
 /**
  * Whether the policies a frame was answered with name a page as one that may hold it: each that
  * says who may (`frame-ancestors`) names the page's very origin, and one at least does. A word
@@ -210,24 +218,34 @@ export function namesPage(policies: readonly string[], origin: string): boolean 
   if (at === undefined) {
     return false;
   }
-  const lists = policies
-    .flatMap((value) => value.split(","))
-    .flatMap((policy) => {
-      const said = policy
-        .split(";")
-        .map((directive) => directive.split(/[\t\n\f\r ]+/).filter((word) => word.length > 0))
-        // The first of a name counts, and a browser passes over another after it.
-        .find(([name]) => name?.toLowerCase() === "frame-ancestors");
-      return said === undefined ? [] : [said.slice(1)];
-    });
+  const lists = framersIn(policies);
   return (
     lists.length > 0 &&
     lists.every((words) =>
       words.some((word) => {
-        const named = /^(?:https:\/\/)?([^/]+)\/?$/.exec(word.toLowerCase())?.[1];
+        const named = /^(?:https:\/\/)?([^/]+)\/?$/.exec(word)?.[1];
         return named !== undefined && named.replace(/:443$/, "") === at;
       }),
     )
+  );
+}
+
+/**
+ * Whether what a service answered as for the page at `nobody`, which is not there, tells the one
+ * at `origin` from it: the made-up host stands nowhere in it, and no word on who may hold the
+ * frame lets the other page in, by its host or as one for more than one address. Whatever writes
+ * back what it was told, or had kept, names one of the two; and a list that is the same whoever
+ * asks cannot be told from that.
+ */
+export function tellsApart(policies: readonly string[], origin: string, nobody: string): boolean {
+  const { hostname } = new URL(origin);
+  const letsIn = (word: string): boolean => {
+    const wide = /(?:^|\/\/)\*([^:/]*)|^[^/]+:$/.exec(word);
+    return word.includes(hostname) || (wide !== null && hostname.endsWith(wide[1] ?? ""));
+  };
+  return !(
+    policies.join(" ").toLowerCase().includes(new URL(nobody).hostname) ||
+    framersIn(policies).flat().some(letsIn)
   );
 }
 
@@ -333,10 +351,9 @@ export interface FramingAskOptions {
  * answer to this one is the word of whoever holds the host's certificate.
  *
  * Only a plain 200 is an answer, with its head within `MAX_HEAD_BYTES`, and its body is not read:
- * a page turned away, too many requests and a failure say nothing of who may hold the frame. Nor
- * does an answer that was kept on its way (`Age`), which was given to whoever asked before: the
- * page around the frame did. A redirect is followed nowhere, and an address of this machine or
- * its network is not asked, whatever name it goes by, nor any address in numbers.
+ * a page turned away, too many requests and a failure say nothing of who may hold the frame. A
+ * redirect is followed nowhere, and an address of this machine or its network is not asked,
+ * whatever name it goes by, nor any address in numbers.
  */
 export function createFramingAsk(options: FramingAskOptions = {}): AskFraming {
   const send = options.send ?? httpsRequest;
@@ -369,9 +386,9 @@ export function createFramingAsk(options: FramingAskOptions = {}): AskFraming {
           rejectUnauthorized: true,
         },
         (response) => {
-          const { age, "content-security-policy": said = [] } = response.headersDistinct;
+          const said = response.headersDistinct["content-security-policy"] ?? [];
           response.destroy();
-          over(response.statusCode === 200 && age === undefined ? said : undefined);
+          over(response.statusCode === 200 ? said : undefined);
         },
       );
       const timer = setTimeout(() => {

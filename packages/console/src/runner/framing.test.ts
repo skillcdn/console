@@ -12,6 +12,7 @@ import {
   mayBeNamed,
   namesPage,
   type Resolve,
+  tellsApart,
   underOneDomain,
 } from "./framing.js";
 
@@ -141,63 +142,73 @@ describe("whether two hosts stand under one domain", () => {
 });
 
 describe("the question asked as for a page that is not there", () => {
-  const nobody = (said: string, origin = PAGE, frame = "https://id.example.com") =>
-    askedForNobody(new URL(`${frame}${said}`), origin, "W1x");
+  /** Chance as it falls in a test: another number each time, the same ones in the same order. */
+  const chance = () => {
+    let drawn = 0;
+    return () => {
+      drawn = (drawn + 0.618) % 1;
+      return drawn;
+    };
+  };
+  const asked = (said: string, origin = PAGE, frame = "https://id.example.com") =>
+    askedForNobody(new URL(`${frame}${said}`), origin, chance());
+  const around = (origin: string) => asked("/login", origin)?.around ?? "";
 
-  it("is of a page beside the one around the frame: its first label another, all after it the same", () => {
-    for (const [origin, around] of [
-      [PAGE, "https://w1x.example.com"],
-      ["https://evil.sites.example.com", "https://w1x.sites.example.com"],
-      [`${PAGE}:8443`, "https://w1x.example.com:8443"],
+  it("is of a page beside the one around the frame, by a name of the same shape and never its own", () => {
+    for (const [origin, shape] of [
+      [PAGE, /^https:\/\/[a-z]{5}\.example\.com$/],
+      ["https://evil.sites.example.com", /^https:\/\/[a-z]{4}\.sites\.example\.com$/],
+      [`${PAGE}:8443`, /^https:\/\/[a-z]{5}\.example\.com:8443$/],
+      ["https://eu-2.example.com", /^https:\/\/[a-z]{2}-\d\.example\.com$/],
+      ["https://7.example.com", /^https:\/\/\d\.example\.com$/],
       // A domain itself has no page beside it but another domain: a page under it, then.
-      ["https://example.com:8443", "https://w1x.example.com:8443"],
-      ["https://bank.co.uk:8443", "https://w1x.bank.co.uk:8443"],
+      ["https://example.com:8443", /^https:\/\/[a-z]{7}\.example\.com:8443$/],
+      ["https://bank.co.uk:8443", /^https:\/\/[a-z]{4}\.bank\.co\.uk:8443$/],
     ] as const) {
-      expect(nobody("/login", origin), origin).toEqual({
-        address: "https://id.example.com/login",
-        around,
-      });
+      expect(around(origin), origin).toMatch(shape);
+      expect(around(origin), origin).not.toBe(origin);
     }
+    // Where the same name comes out, or the frame's own, another is taken; and where there is none
+    // of its shape to take, nothing is asked.
+    const falls = (...signs: readonly string[]) => {
+      let turn = 0;
+      return () => (signs[turn++ % signs.length]?.charCodeAt(0) ?? 0) / 26 - 97 / 26 + 0.001;
+    };
+    const frame = new URL("https://b.example.com/login");
+    expect(askedForNobody(frame, "https://a.example.com", falls("a", "b", "c"))?.around).toBe(
+      "https://c.example.com",
+    );
+    expect(askedForNobody(frame, "https://_.example.com", chance())).toBeUndefined();
   });
 
-  it("has that page's host wherever the other's stood in the address, however it was written", () => {
-    const every = (text: string, times: number): string => {
-      let said = text;
-      for (let time = 0; time < times; time += 1) {
-        said = [...said]
-          .map((one) => `%${one.charCodeAt(0).toString(16).padStart(2, "0")}`)
-          .join("");
-      }
-      return said;
-    };
-    for (const said of [
-      "store.example.com",
-      "STORE.Example.com",
-      "store%2Eexample%2ecom",
-      "s%74ore.example.com",
-      "%53tore.example.com",
-      "store%252Eexample%25252Ecom",
-      every("store.example.com", 1),
-    ]) {
-      expect(nobody(`/a/${said}/b?back=https%3A%2F%2F${said}%2F&k=1#${said}`), said).toEqual({
-        address:
-          "https://id.example.com/a/w1x.example.com/b?back=https%3A%2F%2Fw1x.example.com%2F&k=1",
-        around: "https://w1x.example.com",
-      });
-    }
-    // Each sign of a spelling spelled anew is no text to take a name out of.
-    expect(nobody(`/login?back=${every("store.example.com", 2)}`)).toBeUndefined();
+  it("has that page's host wherever the other's stood in the address", () => {
+    const other = around(PAGE).slice("https://".length);
+    const said = (host: string) =>
+      `/a/${host}/b?back=https%3A%2F%2F${host}%2F&next=%252F%252F${host}%252Fc&k=1`;
+    expect(asked(`${said("store.example.com")}#store.example.com`)).toEqual({
+      address: `https://id.example.com${said(other)}`,
+      around: `https://${other}`,
+    });
     // The frame's own host is never written over, though it ends as the page's does.
-    expect(nobody("/login?at=store.example.com", PAGE, "https://my-store.example.com")).toEqual({
-      address: "https://my-store.example.com/login?at=w1x.example.com",
-      around: "https://w1x.example.com",
+    expect(asked("/login?at=store.example.com", PAGE, "https://my-store.example.com")).toEqual({
+      address: `https://my-store.example.com/login?at=${other}`,
+      around: `https://${other}`,
     });
   });
 
   it("is none where the address holds the page's host in a way it is not taken out of", () => {
     const hidden = (text: string, how: BufferEncoding) => Buffer.from(text).toString(how);
+    const every = (text: string) =>
+      [...text].map((one) => `%${one.charCodeAt(0).toString(16)}`).join("");
     const told = "https://store.example.com/x?y";
     for (const said of [
+      "STORE.Example.com",
+      "store%2Eexample%2ecom",
+      "s%74ore.example.com",
+      "%53tore.example.com",
+      "store%252Eexample%25252Ecom",
+      every("store.example.com"),
+      every(every("store.example.com")),
       hidden(told, "base64"),
       hidden(told, "base64").replaceAll("+", "%2B").replaceAll("=", "%3D"),
       hidden(told, "base64url"),
@@ -206,34 +217,79 @@ describe("the question asked as for a page that is not there", () => {
       `ab${hidden(told, "base64url")}`,
       `v1.${hidden(JSON.stringify({ origin: told }), "base64url")}.c2ln`,
       hidden(encodeURIComponent(told).replaceAll(".", "%2E"), "base64url"),
-      hidden(hidden(told, "base64"), "base64url"),
       hidden(told, "hex"),
       `a${hidden(told, "hex").toUpperCase()}`,
-      // What a service's own reading of an address makes the page's host of.
+      // What a service's own reading of an address or of JSON makes the page's host of.
       encodeURIComponent("https://\uff53tore.example.com"),
       encodeURIComponent("https://sto\u00adre.example.com"),
       "sto%09re.example.com",
       "%5Cu0073tore.example.com",
-      "%5Cx73tore.example.com",
-      "store%u002eexample.com",
-      "store%2526%252346%253Bexample.com",
     ]) {
-      expect(nobody(`/login?state=${said}`), said).toBeUndefined();
-      expect(nobody(`/login/${said}/go`), said).toBeUndefined();
+      expect(asked(`/login?state=${said}`), said).toBeUndefined();
+      expect(asked(`/login/${said}/go`), said).toBeUndefined();
     }
     // An id and a state that hold nothing of it are asked with as they are.
     const opaque = `/login?app=${"9f2c".repeat(16)}&state=${hidden("https://help.example.com", "base64url")}&q=a+b%20c`;
-    expect(nobody(opaque)?.address).toBe(`https://id.example.com${opaque}`);
+    expect(asked(opaque)?.address).toBe(`https://id.example.com${opaque}`);
   });
 
   it("is made of the longest address in no time worth a word, however often it is spelled anew", () => {
     const from = performance.now();
     for (let each = 0; each < 50; each += 1) {
-      expect(nobody(`/login?state=%${"25".repeat(4_000)}61`)?.address).toContain(
-        "/login?state=%25",
-      );
+      expect(asked(`/login?state=%${"25".repeat(4_000)}61`)?.address).toContain("/login?state=%25");
     }
     expect(performance.now() - from).toBeLessThan(1_000);
+  });
+});
+
+describe("what a service says of the page that is not there", () => {
+  const apart = (...policies: readonly string[]) =>
+    tellsApart(policies, PAGE, "https://qwert.example.com");
+
+  it("tells the page from it where it lets neither in", () => {
+    expect(apart()).toBe(true);
+    // What else its page may load is no word on who may hold the frame.
+    expect(apart(`connect-src ${PAGE}`, "frame-ancestors 'none'")).toBe(true);
+    expect(apart("default-src https: *", "frame-ancestors 'none'")).toBe(true);
+    expect(apart("frame-ancestors 'self' https://help.example.com:8443 *.example.org")).toBe(true);
+  });
+
+  it("tells nothing where it lets either in, however its host is written there", () => {
+    for (const host of ["store.example.com", "qwert.example.com"]) {
+      for (const said of [
+        host,
+        `https://${host}`,
+        `https://${host.toUpperCase()}:443`,
+        `http://${host}:*`,
+      ]) {
+        for (const page of [PAGE, `${PAGE}:8443`]) {
+          const policies = ["frame-ancestors 'none'", `frame-ancestors 'self' ${said}`];
+          expect(tellsApart(policies, page, "https://qwert.example.com:8443"), said).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("tells nothing where the page that is not there stands anywhere in it", () => {
+    const said = "/csp?of=https://QWERT.example.com";
+    expect(apart(`frame-ancestors 'self'; report-uri ${said}`)).toBe(false);
+    expect(apart("frame-ancestors 'none'", `report-uri ${said}`)).toBe(false);
+  });
+
+  it.each([
+    "*",
+    "*:443",
+    "https:",
+    "HTTP:",
+    "https://*",
+    "*.example.com",
+    "https://*.example.com:*",
+    "*.com/",
+  ])("tells nothing by a word for more than one address that takes the page in: %s", (word) => {
+    expect(apart(`default-src 'none'; frame-ancestors 'self' ${word}`)).toBe(false);
+    expect(apart("frame-ancestors 'none'", `script-src 'self', frame-ancestors ${word}`)).toBe(
+      false,
+    );
   });
 });
 
@@ -341,14 +397,6 @@ describe("the asking of a frame's service", () => {
     expect(asked.slice(before).map((request) => request.url)).toEqual(
       Array.from({ length: 12 }, () => "/widget/sign-in?app=store&k=a%20b"),
     );
-  });
-
-  it("takes no answer that something before the service had kept: it was given to whoever asked first", async () => {
-    // The page around the frame is who asked first: its own load of the frame put it there.
-    for (const age of ["0", "42", ""]) {
-      answers = () => ({ headers: { ...names, Age: age } });
-      expect(await played()(FRAME, PAGE), age).toBeUndefined();
-    }
   });
 
   it("waits no longer than its time for an answer, for a head that drips among it, and reads no head past its bound", async () => {

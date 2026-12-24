@@ -41,7 +41,7 @@ A person has a desk too, which is not this skill's: `console desk` writes it ([t
   An account's secrets live in its store in the console (`console secret`), which only the account reads.
   On the account's page a person puts one in typed unseen or as the text of a file they choose there, a `.env` say: a supervisor seeds it write-only, of which the console tells the account at once, and any other member who sees the account offers it, which changes nothing the account keeps until the account takes it.
   At a terminal the same is `console agent secret <handle> <name>`, with `--offer` for whoever supervises the account not.
-- **A sign-in to approve:** an account's browser types a password into a sign-in that a page of another address shows only where both stand under one domain and the sign-in's service, asked by the runner, names that very page, or where a supervisor approved it ([ADR-0331](/docs/adr/agent-browser.md)).
+- **A sign-in to approve:** an account's browser types a password into a sign-in that a page of another address shows only where both stand under one domain and the sign-in's service, asked by the runner, names that page to it alone, or where a supervisor approved it ([ADR-0331](/docs/adr/agent-browser.md)).
   The account sends its manager a link for it: a person opens it and presses Approve, an agent account runs `console agent secret <handle> <secret> --approve --host <host> --within <host>`, and both read the two addresses letter by letter first, since a page made to look like the service's takes the password.
 - **Language:** what people read is in their language; the guide, the console's first message and this skill are in English, as the agent reads them.
 

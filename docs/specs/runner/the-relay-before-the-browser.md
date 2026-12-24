@@ -95,7 +95,7 @@ a page beside the frame's host or under it, at another port or at an address in 
 Two exceptions are a page that the frame's own service names and one that a supervisor approved, as the next paragraphs say, and neither is there for a page by plain http off the agent's machine or for one with no address to name.
 `keep_secret` asks neither: it types nothing, a page around a frame cannot read into the frame, and what a page by plain http shows crossed the network already.
 
-**A page beside a frame's host may hold the frame where the frame's own service names that very page** ([ADR-0331](../../adr/agent-browser.md)), as a company's sign-in at `id.example.com` stands in a frame of `store.example.com`.
+**A page beside a frame's host may hold the frame where the frame's own service names that page to it alone** ([ADR-0331](../../adr/agent-browser.md)), as a company's sign-in at `id.example.com` stands in a frame of `store.example.com`.
 Where the rule above refuses a page around a frame that nobody approved, and every such page came by https and stands under one domain with the frame's host, the relay asks the frame's service itself whether those pages may hold it.
 Under one domain means that the two hosts end in the same two labels, and in the same three where the last two have the shape a country's registry sells names under, two letters after three at the most (`co.uk`, `or.kr`); a name that ends in a dot and an address in numbers stand under none.
 The question is a `GET` of the relay's own process for the frame's address, which the frame says once it proved its host: over https to that host alone, held to the host's certificate, with `Referer` the origin of the page right around the frame, as the browser sent it, and with no cookie.
@@ -106,16 +106,19 @@ It is asked only where the secret belongs to the frame's host or, at a first use
 The service lets a page be there where its `Content-Security-Policy` names the page: every policy of the answer that has `frame-ancestors`, and one at least, lists the page's origin itself, its name and its port, by https or with no scheme.
 `*`, `https:`, `*.example.com` and a port of `*` name nobody; a policy that only reports is none, and `X-Frame-Options` is not read.
 Every page around the frame that the rule refuses and nobody approved is held to it, in the one answer.
-Then the service is asked again for each of them, as for a page that is not there: one beside that page, its first label a word made up for the question and all after it the same.
-The page around a frame wrote the frame's address, and some services write back whoever asks or what the address says: so the made-up page is the `Referer`, and its host stands in the path and the query wherever the other's stood, in capitals or not and percent-encoded however often.
-A service whose answer holds the made-up word anywhere in a policy has named nobody; that it names the page itself again is what a service with one list does.
-Nothing is asked at all where the address holds the page's host in a way it is not simply taken out of, in base64 or hex, one within another among them, or a sign that some service reads as another or as none (a letter in full width, a backslash, `&#46;`, `%u002e`).
+Then the service is asked again for each of them, as from a page beside it that is not there, and has to tell the two apart: the second answer lets neither of them in.
+One whose `frame-ancestors` holds the first page's host, or a source for more than one address that takes it in (`*`, `https:`, `*.example.com`), has said nothing of that page, and neither has one that holds the made-up page's host anywhere in a policy.
+For the page around a frame may have told the service of itself, by asking, by the frame's address, which it wrote, or before that, and a service that writes back what it was told, in whatever spelling, through a redirect or from a cache, names one of the two.
+One with a single list for everybody cannot be told from that, and takes a supervisor's approval, once.
+The first label of the made-up page has the shape of the other's, a letter for a letter and a digit for a digit, and all after it is the same: a service that takes any name of a shape takes this one too.
+The made-up page is the `Referer`, and its host stands in the path and the query wherever the other's stood.
+Nothing is asked at all where the address holds the page's host in another spelling, in capitals, percent-encoded, in base64 or in hex, or a sign that some service reads as another or as none (a letter in full width, a backslash): a service that names the page it was told of only where that page asks would name neither then.
 
-Only a plain `200` is an answer, both times: a redirect, a page turned away, too many requests and a failure say nothing of who may hold the frame, and neither does an answer that a cache before the service had kept (`Age`), which it gave to whoever asked before.
+Only a plain `200` is an answer, both times: a redirect, a page turned away, too many requests and a failure say nothing of who may hold the frame.
 Then the page is asked once more where the field stands, since the answers took a moment, and the secret is typed; the tool's answer names the pages: `The secret <name> was typed into the field, at <host>, in its frame within <page>.`
 Nothing of the answers is kept: the next field asks again.
-Anything else, no such header, an error or no answer in time among it, takes a supervisor's approval, and no value is read.
-What this leaves is a stranger's page under the service's own domain that the service names: one of its customers' that it lists, one it writes back from a spelling the relay does not read (a first label alone, a compressed value), or an echo in a cache that does not say it kept it.
+Anything else, no such header the first time, an error or no answer in time among it, takes a supervisor's approval, and no value is read.
+What this leaves is a service that knows a stranger's page as one of its customers', or that names the page it was told of only where that page asks, or only for a time; under its own domain, or under a name many share, as a hosting service's, where anybody has a page.
 It holds for a field named by its uid: the scripts that find one by selectors run in a page of its own, which no page is around.
 
 **Any other page around a frame takes the approval of a supervisor of the account** ([ADR-0331](../../adr/agent-browser.md)): this secret, into a sign-in of this host, within pages of that one, each host whole with its port.
@@ -127,7 +130,7 @@ Of several pages around, the refusal asks for one at a time, and first for one t
 Once approved the console wakes the account ([the board's wakes](the-boards-wakes.md)), which opens the page again, takes a snapshot and fills.
 A secret that belongs to another host is refused for that alone, before anything is asked, with no link.
 
-Two services that hold their sign-in so were asked in this form, signed out, and each named its page and not the made-up one; a sign-in carried to its end this way has not been seen run yet.
+Two services that hold their sign-in so were asked in this form, signed out, and each named its page the first time and let neither page in the second; a sign-in carried to its end this way has not been seen run yet.
 
 Which host a field is at is asked of the page, and a page's word is a page's: one made to be taken for another would say the other's host.
 So the page is asked twice, by scripts the program runs in the element's own frame.

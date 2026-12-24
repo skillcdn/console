@@ -915,12 +915,15 @@ describe("the runner on the command line (ADR-0085)", () => {
             spawn: program.spawn,
             platform: "linux",
             random: () => {
-              drawn += 1;
-              return drawn / 1000;
+              drawn += 0.37;
+              return drawn % 1;
             },
             framing: async (address, around) => {
               asked.push(`${address} from ${around}`);
-              return [`frame-ancestors ${names}`];
+              // It names its page to that page alone.
+              return [
+                `frame-ancestors ${around === "https://store.example.com" ? names : "'self'"}`,
+              ];
             },
           }),
         },
@@ -939,7 +942,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(asked).toEqual([
       "https://id.example.com/sign-in from https://store.example.com",
       expect.stringMatching(
-        /^https:\/\/id\.example\.com\/sign-in from https:\/\/[a-z0-9]+\.example\.com$/,
+        /^https:\/\/id\.example\.com\/sign-in from https:\/\/(?!store|(.)\1)[a-z]{5}\.example\.com$/,
       ),
       "https://id.example.com/sign-in from https://store.example.com",
     ]);

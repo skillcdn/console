@@ -774,6 +774,7 @@ export function stage(
     },
   };
   let nonces = 0;
+  let drawn = 0;
   const made: Stage = {
     read,
     sent,
@@ -844,6 +845,10 @@ export function stage(
     nonce: () => {
       nonces += 1;
       return `w${String(nonces).padStart(6, "0")}x`;
+    },
+    random: () => {
+      drawn = (drawn + 0.618) % 1;
+      return drawn;
     },
     callMs: options.callMs,
     endMs: options.endMs,

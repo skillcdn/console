@@ -5,12 +5,14 @@ import { HEADLESS_TOOL } from "./browser.js";
 import {
   type AskFraming,
   askedForNobody,
+  type FramingQuestion,
   isLoopbackHost,
   MAX_FRAME_ADDRESS_LENGTH,
   mayBeAround,
   mayBeNamed,
   namesPage,
   sealedHostOf,
+  tellsApart,
 } from "./framing.js";
 import { oneTimeCode, oneTimeKeyOf } from "./one-time-code.js";
 import { formsOf } from "./redact.js";
@@ -649,6 +651,8 @@ export interface RelayOptions {
   readonly sleep: (ms: number) => Promise<void>;
   /** A word nobody can guess, of letters and digits: what a page is asked with, new each time. */
   readonly nonce: () => string;
+  /** A number from 0 to below 1 that nobody can guess, of which a name of a page that is not there is made. */
+  readonly random: () => number;
   /**
    * Asks a frame's own service who may hold the frame (ADR-0331). Left out, no service is
    * asked, and what the rule alone does not let be (ADR-0226) takes a supervisor's approval.
@@ -1131,9 +1135,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
    * relay itself and not through any page, names its very origin. What is not known is no.
    *
    * It is asked again for each of them, as for a page beside it that is not there
-   * (`askedForNobody`): some services write back whichever page asks, or what the frame's address
-   * says, which the page around the frame wrote, and one that says anything of the made-up page
-   * has said nothing of the other.
+   * (`askedForNobody`), and has to tell the two apart (`tellsApart`): the page around the frame
+   * may have told the service of itself, by asking, by the frame's address or before it, and one
+   * that writes back what it was told names one of the two that time too.
    *
    * A request goes to nobody but the frame's own host, and none is made where the answer could
    * not let every one of the pages be there.
@@ -1156,13 +1160,13 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     ) {
       return outside ?? strangers[0];
     }
-    const asks = [...new Set(strangers)].map((origin) => {
-      const word = options.nonce().toLowerCase();
-      return { origin, word, question: askedForNobody(frame, origin, word) };
-    });
-    const untold = asks.find(({ question }) => question === undefined);
-    if (untold !== undefined) {
-      return untold.origin;
+    const asks: (readonly [string, FramingQuestion])[] = [];
+    for (const origin of new Set(strangers)) {
+      const question = askedForNobody(frame, origin, options.random);
+      if (question === undefined) {
+        return origin;
+      }
+      asks.push([origin, question]);
     }
     const asked = (address: string, from: string) => framing(address, from).catch(() => undefined);
     const policies = (await asked(frame.href, nearest)) ?? [];
@@ -1170,9 +1174,9 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     if (unnamed !== undefined) {
       return unnamed;
     }
-    for (const { origin, word, question } of asks) {
-      const again = question && (await asked(question.address, question.around));
-      if (again === undefined || again.some((policy) => policy.toLowerCase().includes(word))) {
+    for (const [origin, question] of asks) {
+      const again = await asked(question.address, question.around);
+      if (again === undefined || !tellsApart(again, origin, question.around)) {
         return origin;
       }
     }

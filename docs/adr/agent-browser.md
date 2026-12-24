@@ -43,13 +43,13 @@ Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-
 
 ADR-0226 stays the rule, with two exceptions, neither for a page by plain http off the agent's machine.
 With nobody asked: both stand under one domain, and the frame's own service, asked by the relay itself, lists that page's exact origin in `frame-ancestors`.
-Asked again as for a made-up page beside that one, its host in the `Referer` and wherever the address held the other's, the service may not name it: a page writes the address of its frame, and one that writes back who asks or what it says names any page.
+Asked again as from a made-up page beside it, by a name of the same shape, the service answers and lets neither in, by name or by a wildcard: one that writes back or kept what it was told names one of the two.
 Otherwise: a supervisor approved it, once, for that secret and those two hosts, by a link the refusal carries or by a command.
-Whatever is not known for certain is refused: any answer but a fresh 200, an address that hides the page's host in base64.
+Whatever is not known for certain is refused: any answer but a 200, an address that spells the page's host in another way, in base64 or hex among them.
 Why: a company's sign-in in a frame is an empty page opened alone, and only its service knows which pages may hold it; a page forges what it says of its frame, and nobody forges the holder of the host's certificate.
-What is left: a service that lists its customers' pages under its own domain, or writes back a name spelled in a way the relay cannot read, names a stranger's page too; both take a page under the service's own domain in a stranger's hands.
+What is left: a service that knows a stranger's page as one of its customers', or that names the page it was told of only where that page asks, or only for a time; under its own domain, or under a name many share, as a hosting service's, where anybody has a page.
 A page let be and then broken into takes the keys, as it takes a person's; a look-alike address is told by its reader alone.
-Rejected: every host under one domain; the list of public suffixes, which knows no service's customers; the service's word given to one told nothing of the page, which such a sign-in gives to its page alone; a 4xx taken for a no to the made-up page;
+Rejected: every host under one domain; one list for everybody, which looks as one that kept what a page told it, and takes an approval once; the list of public suffixes, which knows no service's customers; the service's word given to one told nothing of the page, which such a sign-in gives to its page alone; a 4xx taken for a no to the made-up page;
 the program's list of what the browser fetched, which holds a page's own words; a script's request in the frame, which names itself; the account's own say, which a page steers; requests in a list or on the board, whose words an agent writes.
 Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
 

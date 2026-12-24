@@ -6108,6 +6108,7 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
     now: io.now,
     sleep: io.sleep,
     nonce,
+    random: host.random,
     framing: host.framing,
     instructions,
     // The folder the product started the relay in, the desk: what the relay answers the program
