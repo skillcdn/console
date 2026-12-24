@@ -10,12 +10,13 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
 | failed | the manifest is invalid, another package claims the key too (both fail, each naming the other), `pluginApi` is not served, the console is outside `console`, `requires` names a plugin that is missing, the server module does not load, or the installed `dataVersion` is newer than the code's | listed with its reasons; a `plugin.failed` event; the console boots on |
 | enabled | an administrator consented to the capabilities, bound the board, named the projects and filled the required settings, and `onEnable` ran | everything |
 | needs consent | the version here asks capabilities the install lacks, looked at whenever the install is read and not as a process starts alone | nothing but the settings, until consented; commands `plugin.needs_consent` |
-| disabled | an administrator disabled it and `onDisable` ran, or a required plugin is gone | nothing; the data kept; the tabs gone; commands `plugin.disabled` |
+| disabled | an administrator disabled it, and `onDisable` ran where it was enabled till then, or a required plugin is gone | nothing; the data kept; the tabs gone; commands `plugin.disabled` |
 | orphaned | the package left the directory while the install stays | nothing; the settings offer export and purge |
 | purged | an administrator purged it, naming the key again | nothing remains but the board's items, marked |
 
 A plugin waits for consent in the process that has its new version, while one of the version before may still run it: there no command, hook or job of it runs, and what it said of whose an account at a messenger is does not count.
-Disabling and purging go by the state kept for every process: such a plugin is disabled first, its `onDisable` run, and purged after.
+Disabling and purging go by the state kept for every process: such a plugin is disabled first and purged after, its `onDisable` run where that state still says enabled.
+A process that starts with the new version writes that the plugin waits: disabled then, none of its code is run.
 `enabledAt` of what the console answers of a plugin says so: when it was enabled by that state, `null` where there is nothing to disable; the settings offer to disable by it, and to purge where it is `null`.
 
 Upgrades: the `migrate` role, before the `api` and `worker` roles start on a new image, runs each enabled plugin's SQL migrations and `upgrades` from the installed versions to the manifest's, in a host of its own, under the console's migration lock.

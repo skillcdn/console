@@ -63,6 +63,7 @@ Some members need more than their row:
   Left out, the page is written over whatever stands there.
 - The pictures in `ctx.console.comments` and `ctx.console.runs`: `file(id, fileId, { preview })` answers the preview of one, as `decisions.file` does with `preview`, by the comment's or the run's id and the file's among its `files` or its `artifacts` ([ADR-0259](../../adr/plugin-permissions.md)).
   It reads as far as the words do: `null` for a comment or a run the call may not read, a file that is not its own and one no preview is drawn of, and for a file a run handed in that its closing words (`summary`) do not name, as an image or a link (`![words](its name)`, `placesFile` of `@skillcdn/console/api`).
+  A name stands there as it is read in the words themselves: one placed by a reference (`![words][one]`) is shown on the pages and not found here.
   The preview is all that is read: a call without it is `plugin.invalid_args`.
   A plugin reads the bytes of a decision's files alone, and nothing of a page's.
   A task's body has no files of its own: a picture it shows, as any the words name by an https address, is elsewhere, and the console fetches none for a plugin, which has `ctx.fetch` for the hosts consented to.
