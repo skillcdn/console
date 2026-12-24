@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   calledNoTool,
   contextOf,
+  newestGoesOn,
   partlySaid,
   periodStart,
   readTurnsSince,
   turnDays,
   turnFigures,
   turnSteps,
+  turnUntil,
   wakerOf,
   wakersOf,
   workedTime,
@@ -154,6 +156,58 @@ describe("how long an account was at work over a stretch (ADR-0332)", () => {
     // What ran before the figures begin, or is said to have ended after now, is not counted.
     const past = workedTime(read([ran(at(6, 23), at(7, 13))], { since: at(7, 0) }), "week", now);
     expect(past).toMatchObject({ worked: 12 * 60 * MINUTE, share: 1 });
+  });
+
+  it("counts a turn under way up to the moment it is, on the figure, its share and its own length", () => {
+    // One command since the turn began at eleven, of which nothing was heard.
+    const under = turn({ begun: at(7, 11), how: "under_way" });
+    const before = ran(at(7, 9), at(7, 10));
+    const noon = now.getTime();
+    expect(turnUntil(under, noon)).toBe(noon);
+    expect(workedTime(read([under, before]), "week", now, noon)).toMatchObject({
+      worked: 120 * MINUTE,
+      share: 120 / (6.5 * 24 * 60),
+    });
+    // The page stays open ten minutes more, and the stretch it is a share of grows with it.
+    const later = workedTime(read([under, before]), "week", now, noon + 10 * MINUTE);
+    expect(later.worked).toBe(130 * MINUTE);
+    expect(later.share).toBeCloseTo(130 / (6.5 * 24 * 60 + 10), 10);
+    // Where it is not known to go on, with the last that was heard.
+    expect(turnUntil(under, undefined)).toBe(Date.parse(under.last));
+    expect(workedTime(read([under, before]), "week", now).worked).toBe(60 * MINUTE);
+    // A turn that is over ends when it did, and a moment before the last that was heard cuts none.
+    expect(turnUntil(before, noon)).toBe(Date.parse(before.last));
+    expect(turnUntil({ how: "under_way", last: at(7, 12, 1) }, noon)).toBe(noon + MINUTE);
+  });
+
+  it("counts sub-agents that go on past the last turn up to the moment it is", () => {
+    const noon = now.getTime();
+    const goes = ran(at(7, 9), at(7, 10), [{ from: at(7, 10), to: at(7, 10, 5) }]);
+    expect(workedTime(read([goes]), "week", now, noon).worked).toBe(180 * MINUTE);
+    // Nothing was heard of them yet.
+    const silent = [ran(at(7, 11), at(7, 11, 30)), goes];
+    expect(workedTime(read(silent), "week", now, noon).worked).toBe((65 + 60) * MINUTE);
+    // Of the last turn alone: those of the one before it ended with what was heard.
+    expect(workedTime(read(silent), "week", now).worked).toBe((65 + 30) * MINUTE);
+  });
+
+  it("knows what goes on by the turn that was read, and by nothing that began after it", () => {
+    const since = at(7, 11);
+    const under = turn({ begun: since, how: "under_way" });
+    const works = { at: "turn", since, by: "board", subagents: 0, quiet: undefined } as const;
+    expect(newestGoesOn([under], now, works)).toBe(true);
+    // Another turn by now, a turn that is over, and one of an account not shown at work.
+    expect(newestGoesOn([under], now, { ...works, since: at(7, 12, 5) })).toBe(false);
+    expect(newestGoesOn([ran(at(7, 9), at(7, 10)), under], now, works)).toBe(false);
+    expect(newestGoesOn([under], now, undefined)).toBe(false);
+    expect(newestGoesOn([], now, works)).toBe(false);
+    const past = { at: "subagents", since, subagents: 2, quiet: undefined } as const;
+    const over = ran(at(7, 9), at(7, 10));
+    expect(newestGoesOn([over], now, { ...past, turnEnded: at(7, 10) })).toBe(true);
+    // Of a turn that began and ended since the turns were read, or none that is known.
+    expect(newestGoesOn([over], now, { ...past, turnEnded: at(7, 12, 5) })).toBe(false);
+    expect(newestGoesOn([over], now, { ...past, turnEnded: undefined })).toBe(false);
+    expect(newestGoesOn([under], now, { ...past, turnEnded: at(7, 10) })).toBe(false);
   });
 
   it("is none of a stretch in which nothing ran", () => {

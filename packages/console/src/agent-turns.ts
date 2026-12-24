@@ -1,3 +1,4 @@
+import type { ShownWork } from "./agent-state.js";
 import { addDays, dayOf } from "./dates.js";
 import type {
   RestAgentConversation,
@@ -249,6 +250,40 @@ export function turnFigures(
   };
 }
 
+/**
+ * Whether what the newest of an account's turns has at work, itself or the sub-agents it left,
+ * goes on still, by what the head of the page says the account is at: the turns were read at a
+ * moment, and one that began after it is none of theirs. The console names the turn under way
+ * by when it received its first event, which is the turn's `received`.
+ */
+export function newestGoesOn(
+  turns: readonly RestAgentTurn[],
+  readAt: Date,
+  work: ShownWork | undefined,
+): boolean {
+  const newest = turns[0];
+  if (newest === undefined || work === undefined) {
+    return false;
+  }
+  return newest.how === "under_way"
+    ? work.at === "turn" && Date.parse(work.since) === Date.parse(newest.received)
+    : work.at === "subagents" &&
+        work.turnEnded !== undefined &&
+        Date.parse(work.turnEnded) <= readAt.getTime();
+}
+
+/**
+ * Until when a turn is counted (ADR-0332): to its last event, and one under way to the moment
+ * it goes on to, where the page knows it to, since a long command says nothing while it runs.
+ */
+export const turnUntil = (
+  turn: Pick<RestAgentTurn, "how" | "last">,
+  goesOnTo: number | undefined,
+): number => {
+  const last = Date.parse(turn.last);
+  return turn.how === "under_way" ? Math.max(last, goesOnTo ?? last) : last;
+};
+
 /** How long an account was at work over a stretch, and of how much of it. */
 export interface WorkedTime {
   /** In milliseconds. */
@@ -264,25 +299,33 @@ export interface WorkedTime {
  * sub-agent went on past the turn that started it, each moment once however many ran in it. It
  * is out of the time since the stretch began, or since the figures do where they begin later:
  * where the reader reads less far back (`since`), or where there were more turns than the page
- * reads (`cut`).
+ * reads (`cut`). What the newest turn has at work counts up to `goesOnTo`, where it goes on.
  */
 export function workedTime(
   read: Pick<TurnsRead, "items" | "since" | "cut">,
   period: TurnPeriod,
   now: Date,
+  goesOnTo?: number | undefined,
 ): WorkedTime {
   const steps = turnSteps(period, now);
-  const end = now.getTime();
+  const end = Math.max(now.getTime(), goesOnTo ?? 0);
   const oldest = read.cut ? read.items.at(-1)?.begun : undefined;
   const begins = [periodStart(period, now).getTime(), Date.parse(read.since)];
   const start = Math.max(...begins, ...(oldest === undefined ? [] : [Date.parse(oldest)]));
+  // The sub-agents the newest turn left, from the last that was heard of it on.
+  const newest = read.items[0];
+  const left =
+    goesOnTo === undefined || newest === undefined || newest.how === "under_way"
+      ? []
+      : [[Date.parse(newest.subagentsAfter?.at(-1)?.from ?? newest.last), goesOnTo] as const];
   const spans = read.items
     .flatMap((turn) => [
-      [Date.parse(turn.begun), Date.parse(turn.last)] as const,
+      [Date.parse(turn.begun), turnUntil(turn, goesOnTo)] as const,
       ...(turn.subagentsAfter ?? []).map(
         (after) => [Date.parse(after.from), Date.parse(after.to)] as const,
       ),
     ])
+    .concat(left)
     .map(([from, to]) => [Math.max(from, start), Math.min(to, end)] as const)
     .filter(([from, to]) => to > from)
     .sort(([one], [other]) => one - other);

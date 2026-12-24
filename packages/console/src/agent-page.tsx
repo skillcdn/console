@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { needsLook } from "./agent-state.js";
+import { needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
 import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
 import {
@@ -725,6 +725,8 @@ function AgentTurns(props: {
   readonly administrator: boolean;
   /** Whether the head of the page shows the account's usage. */
   readonly usageShown: boolean;
+  /** The account as the head of the page has it: what goes on now is counted up to now. */
+  readonly agent: RestAgent;
 }) {
   const words = useWords().agents.page.turns;
   const { client, handle } = props;
@@ -759,6 +761,7 @@ function AgentTurns(props: {
           now={value.now}
           asked={value.asked}
           usageShown={props.usageShown}
+          work={shownWork(props.agent)}
         />
       ) : found.failed === undefined ? (
         <div className="sc-loading">
@@ -1532,6 +1535,7 @@ export function AgentPage(props: AgentPageProps) {
           handle={handle}
           administrator={props.administrator === true}
           usageShown={usage.length > 0}
+          agent={agent}
         />
       ) : view === "sessions" ? (
         <AgentSessions

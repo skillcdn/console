@@ -104,6 +104,32 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await page.context().close();
   });
 
+  it("counts a long command under way on its Turns up to now, as the head of the page does", async () => {
+    await events(WOKEN, ["tool_call", { tool: "Bash", id: "b1" }]);
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.clock.install();
+    await page.goto(`${console_.origin}/agents/mira/turns`);
+    await stands(page, "At work");
+    const main = page.locator(".sc-main");
+    await expect.poll(() => main.textContent()).toContain("under way");
+    // Nothing more is said of it, and the page has the time itself.
+    await page.clock.fastForward(40 * 60_000);
+    await expect
+      .poll(() => page.locator(".sc-agent-state").textContent(), { timeout: 15_000 })
+      .toContain("40 min");
+    const figure = page.locator(".sc-stat", { hasText: "At work" }).locator("dd").first();
+    await expect.poll(() => figure.textContent(), { timeout: 15_000 }).toMatch(/^4[01] min$/);
+    const row = page.locator("tr", { hasText: "under way" }).first();
+    expect(await row.textContent()).toMatch(/4[01]:\d\d/);
+    // Over, it stays counted as far as it was seen to go on, and falls back to no less.
+    await events(DONE);
+    await expect
+      .poll(() => page.locator(".sc-agent-state").textContent(), { timeout: 15_000 })
+      .not.toContain("40 min");
+    expect(await figure.textContent()).toMatch(/^4[01] min$/);
+    await page.context().close();
+  });
+
   it("is free on the list a minute after the last of its work, by the page's own clock", async () => {
     await events(WOKEN, DONE);
     const page = await signedIn(BROWSER_ADMIN);

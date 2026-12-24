@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { ShownWork } from "../agent-state.js";
 import type { TurnsRead } from "../agent-turns.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
 import type { RestAgentTurn } from "../schemas.js";
-import { drawn, nothing } from "../testing/drawing.js";
+import { count, drawn, nothing } from "../testing/drawing.js";
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./agent-turns.js";
 
 const at = (day: number, hour: number, minute = 0): string =>
@@ -73,6 +74,8 @@ const html = (props: {
   korean?: boolean;
   period?: "day" | "week";
   usageShown?: boolean;
+  work?: ShownWork;
+  at?: number;
 }) => {
   const view = (
     <AgentTurnsView
@@ -81,6 +84,8 @@ const html = (props: {
       now={now}
       asked={asked}
       usageShown={props.usageShown}
+      work={props.work}
+      at={props.at}
     />
   );
   return drawn(
@@ -141,6 +146,20 @@ describe("an account's turns on its page", () => {
     expect(short).not.toContain("usage above");
     // With nothing at work there is nothing to say of it.
     expect(html({ read: read({ items: [] }), usageShown: true })).not.toContain("subscription");
+  });
+
+  it("counts a turn under way as the head of the page does: up to now, on the figure and on its row (ADR-0332)", () => {
+    // Forty minutes in one command, of which the record says nothing yet.
+    const since = at(7, 17, 20);
+    const items = [turn({ begun: since, how: "under_way" })];
+    const work = { at: "turn", since, by: "board", subagents: 0, quiet: undefined } as const;
+    const seen = html({ read: read({ items }), period: "day", work, at: now.getTime() });
+    expect(seen).toMatch(/At work · 3%<\/dt><dd class="sc-stat-value">40 min</);
+    expect(count(seen, ">40:00<")).toBe(2);
+    // Where the head does not say that it is at work, up to the last that was heard.
+    const silent = html({ read: read({ items }), period: "day", at: now.getTime() });
+    expect(silent).toMatch(/At work · 0%<\/dt><dd class="sc-stat-value">0 min</);
+    expect(silent).not.toContain(">40:00<");
   });
 
   it("says of how many counted turns the output and the cached input are, where a runner of before counted some (ADR-0265)", () => {

@@ -62,7 +62,7 @@ seven days by whoever does not administer the workspace, the account itself amon
   A turn written by a runner before 0.7.0 says `read` and `context` alone.
   A turn stopped for a message is one here with the turn that message began, and `woke` names both: the product counts its tokens until the agent is done with all it was handed.
   `subagentsAfter` is where sub-agents went on after the turn ended and before the next began, `[{ "from", "to" }, ...]`, by the runner's moments, a stretch in which several ran once, and is left out where none did:
-  with the turns' own, they are the time the account was at work ([ADR-0332](../../adr/transcript-and-usage.md)), which its Turns say in hours and as a share of the stretch, each moment counted once.
+  with the turns' own, they are the time the account was at work ([ADR-0332](../../adr/transcript-and-usage.md)), which its Turns say in hours and as a share of the stretch, each moment counted once, and what is under way up to now while the account is shown at work.
   `conversation` is the account's as it stands, `null` before any session:
   `{ "since", "from", "sessions", "last" }`, since when it is counted, `begun`, `compacted` or `kept` (from the oldest of it the database keeps), through how many sessions, the one that began it and those that went on with it (`resumed`), and the last turn the product counted, `{ "at", "read", "context" }`, `null` where none was or none the asker reads.
   How large the conversation is is that turn's `context`, answered where the turn is of the conversation as it stands and `null` where it lies before the session that began the conversation or before its last compaction:

@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { ShownWork } from "../agent-state.js";
 import {
   contextOf,
+  newestGoesOn,
   partlySaid,
   TURN_PERIODS,
   type TurnPeriod,
   type TurnsRead,
   turnDays,
   turnFigures,
+  turnUntil,
   wakersOf,
   workedTime,
 } from "../agent-turns.js";
@@ -15,6 +18,7 @@ import { useLanguage, useWords } from "../i18n/index.js";
 import type { RestAgentTurn } from "../schemas.js";
 import { clockOf } from "./agent-page.js";
 import { Chart, FigureTable, ShareBar, Stat, Stats } from "./charts.js";
+import { useClock } from "./clock.js";
 import { PAGE_SIZE, ShowMore } from "./paged.js";
 import { Badge, EmptyState, Time } from "./ui.js";
 
@@ -55,9 +59,21 @@ export function TurnPeriodPicker(props: {
   );
 }
 
-/** How long a turn ran, from its first event to its last. */
-const tookOf = (turn: Pick<RestAgentTurn, "begun" | "last">): number =>
-  Math.max(0, Date.parse(turn.last) - Date.parse(turn.begun)) / 1000;
+/**
+ * The moment what goes on in turns read at one goes on to: now, turning with the page's clock,
+ * and once it is over the last moment it was seen to, until the turns are read again. Nothing
+ * for what did not go on since they were read.
+ */
+function useGoesOnTo(goesOn: boolean, readAt: Date, at: number | undefined): number | undefined {
+  const [seen, setSeen] = useState<{ readonly readAt: Date; readonly to: number }>();
+  const now = useClock(goesOn ? at : 0);
+  useEffect(() => {
+    if (goesOn) {
+      setSeen({ readAt, to: now });
+    }
+  }, [goesOn, readAt, now]);
+  return goesOn ? now : seen?.readAt === readAt ? seen.to : undefined;
+}
 
 /** A turn's name in its row: when it began, what began it, and how it ended where it did not complete. */
 function TurnName(props: { readonly turn: RestAgentTurn }) {
@@ -97,6 +113,13 @@ export interface AgentTurnsViewProps {
   readonly asked: string;
   /** Whether the page shows the account's usage above them, which the time at work is not. */
   readonly usageShown?: boolean | undefined;
+  /**
+   * What the account is at now, as the head of the page says it: a turn under way is counted up
+   * to now while it is said here, and up to the last that was heard of it where it is not.
+   */
+  readonly work?: ShownWork | undefined;
+  /** The moment what is under way is counted up to; the page's own clock, where none is given. */
+  readonly at?: number | undefined;
 }
 
 /**
@@ -117,7 +140,12 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
   const { read, period, now } = props;
   const [shown, setShown] = useState(PAGE_SIZE);
   const figures = turnFigures(read.items, period, now);
-  const time = workedTime(read, period, now);
+  const seenTo = useGoesOnTo(newestGoesOn(read.items, now, props.work), now, props.at);
+  const goesOnTo = props.work === undefined ? undefined : seenTo;
+  const time = workedTime(read, period, now, goesOnTo);
+  /** How long a turn ran, in seconds, from its first event to where it is counted to. */
+  const tookOf = (turn: RestAgentTurn): number =>
+    Math.max(0, turnUntil(turn, goesOnTo) - Date.parse(turn.begun)) / 1000;
   /** A time in hours and minutes; in hours alone from ten on, where the minutes say nothing. */
   const hours = (ms: number): string => {
     const minutes = Math.round(ms / 60_000);
