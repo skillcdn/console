@@ -59,8 +59,10 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   Where Discord gives no answer that reads, a request that failed, a failure of its own, an answer with no message in it, the source asks once more under the same word.
   It answers `unknown` ([ADR-0200](../../adr/messenger.md)) wherever that second asking does not answer the message: with no answer again, and with a refusal too, a limit say, since a refusal of the second says nothing of what the first made.
   What Discord refused at the first asking is not asked again.
-  Neither is what no request was under way for as the sending ended, before Discord was asked or while Discord had the call wait out a limit, which [the bot's calls](discord.md) say of a call (`unasked`): nothing was sent, and the answer says so, with why and that sending again sends once, and never that the words may stand there:
-  `Nothing was sent (no_answer): that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.`
+  Neither is what no request was under way for as the sending ended, never asked or refused for a limit that was then waited out, which [the bot's calls](discord.md) say of a call (`unasked`): that message was not sent, and the answer says so, with why, and never that the words may stand there.
+  That the same sending again sends it once is said only where nothing of the sending took effect, no thread opened or found hanging and no message standing:
+  `Nothing was sent (no_answer): that is certain, since the sending timed out or was stopped, with no request to Discord under way. Sending it again sends it once.`
+  Beside a thread or a message that stands, the same command again would open a second thread or write the first message twice: the answer says no such thing there, and the command's next line is the one that sends what is left.
 - **Words longer than a message go as several** ([ADR-0326](../../adr/messenger-discord.md)): one sending takes 12,000 characters, as at Slack, and a message of Discord holds 2,000, so they go as ten messages at the most, in order, each sent once the one before stood.
   A message ends at the end of a line where one is within its last five hundred characters, else at a space there, else where it is full; the empty lines between two messages are left out.
   Where it is full, the cut moves back to before what it would cut in two.

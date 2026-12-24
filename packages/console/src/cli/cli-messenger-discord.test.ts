@@ -125,6 +125,29 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         ? refuses(403, 50013)
         : undefined;
   };
+  /** What the source says of a message Discord was never asked for: that nothing was done, and why. */
+  const NEVER_ASKED =
+    "that is certain, since the sending timed out or was stopped, with no request to Discord under way.";
+  /** And beside it, only where nothing of the sending took effect, that the same sending again stands once. */
+  const SENDS_ONCE = "Sending it again sends it once.";
+  /**
+   * The minute the command gives a sending, in the test's hand: `end` ends the one under way,
+   * `anew` gives the next sending a minute of its own, and `restore` puts the clock's own back.
+   */
+  const theMinute = () => {
+    let stop = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) => (ms === 60_000 ? stop.signal : timeout(ms)));
+    return {
+      end: () => stop.abort(),
+      anew: () => {
+        stop = new AbortController();
+      },
+      restore: () => spy.mockRestore(),
+    };
+  };
   const NO_PERMISSION =
     "your bot may not write there: whoever manages the channel gives it Send Messages, and Send Messages in Threads for a thread.";
 
@@ -397,8 +420,8 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const minute = vi
       .spyOn(AbortSignal, "timeout")
       .mockImplementation((ms) => (ms === 60_000 ? stop.signal : timeout(ms)));
-    const NOT_ASKED =
-      "Nothing was sent (no_answer): that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.\n";
+    // Nothing of the sending took effect: sent again, the same command sends it once.
+    const NOT_ASKED = `Nothing was sent (no_answer): ${NEVER_ASKED} ${SENDS_ONCE}\n`;
     try {
       const place = `discord:${CHANNEL}`;
       // Ended just before the first writing: a message, a thread and a post are never asked for.
@@ -452,16 +475,88 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       const first = messages.get(CHANNEL)?.at(-1)?.id;
       expect(stopped.out()).toBe(
         [
-          `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (no_answer): that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.`,
+          `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (no_answer): ${NEVER_ASKED}`,
           "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
           `console agent say ${place} --seen ${first} --again`,
           "",
         ].join("\n"),
       );
+      // A message stands: the same command again would write it twice, and nothing invites it.
+      expect(stopped.out()).not.toContain("again sends");
       expect(posted()).toHaveLength(1);
       expect(keptAt(place)).toBe(LONG.slice(parts[1]?.from));
     } finally {
       minute.mockRestore();
+    }
+  });
+
+  it("never says to send the same again where the minute ended with a thread opened or the first message of an answer standing, and prints the line that sends what is left", async () => {
+    const minute = theMinute();
+    try {
+      const place = `discord:${CHANNEL}`;
+      // The minute ends as the thread is opened: the first message is never asked for.
+      const opening = await asked({
+        rest: (one) => {
+          if (one.method === "POST" && one.path === `/channels/${CHANNEL}/threads`) {
+            minute.end();
+          }
+          return undefined;
+        },
+      });
+      const none = await opening.run(["agent", "say", place, "--thread", "Plan"], "Short.", {
+        exit: EXIT.failed,
+      });
+      const thread = String([...opening.channels.keys()].at(-1));
+      const made = `${place}:${thread}`;
+      expect(none.out()).toBe(
+        [
+          `The thread ${made} was opened, and none of your words stand in it. The first was not sent (no_answer): ${NEVER_ASKED}`,
+          "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+          `console agent say ${made} --seen ${thread} --again`,
+          "",
+        ].join("\n"),
+      );
+      // The same command again would open a second thread: nothing invites it, and the line
+      // printed sends the words into the one that stands.
+      expect(none.out()).not.toContain("again sends");
+      minute.anew();
+      await opening.run(["agent", "say", made, "--seen", thread, "--again"]);
+      expect(opening.stands(thread)).toEqual(["Short."]);
+      expect(
+        opening.asked.filter((one) => one.method === "POST" && one.path.endsWith("/threads")),
+      ).toHaveLength(1);
+
+      // The minute ends as the first message of an answer is made: the next is never asked for.
+      minute.anew();
+      let posts = 0;
+      const answering = await asked({
+        rest: (one) => {
+          if (one.method === "POST" && one.path.endsWith("/messages") && ++posts === 1) {
+            minute.end();
+          }
+          return undefined;
+        },
+      });
+      const question = answering.wrote(CHANNEL, TOM, "What was done?", 600);
+      const reply = `${place}:${question}`;
+      const stopped = await answering.run(["agent", "say", reply], LONG, { exit: EXIT.failed });
+      const first = String(answering.messages.get(CHANNEL)?.at(-1)?.id);
+      const printed = stopped.out().split("\n");
+      expect(printed[0]).toBe(
+        `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (no_answer): ${NEVER_ASKED}`,
+      );
+      // The same command again would answer the message twice: nothing invites it, and the
+      // line printed sends what is left, once.
+      expect(stopped.out()).not.toContain("again sends");
+      expect(printed.slice(-2)).toEqual([`console agent say ${reply} --seen ${first} --again`, ""]);
+      minute.anew();
+      await answering.run(["agent", "say", reply, "--seen", first, "--again"]);
+      expect(answering.stands(CHANNEL).slice(1).join("\n")).toBe(LONG);
+      expect(
+        answering.posted().filter((one) => one.body.message_reference !== undefined),
+      ).toHaveLength(1);
+    } finally {
+      minute.restore();
     }
   });
 
@@ -681,8 +776,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     // Calls that were ended answer by the same short name as an account that keeps no token,
     // with a sentence: nothing was asked, and no secret is missing. The command says of a
     // secret to keep only where the source gave the name alone.
-    const says =
-      "that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.";
+    const says = `${NEVER_ASKED} ${SENDS_ONCE}`;
     const say = vi.spyOn(discord, "say").mockResolvedValue({ sent: false, why: "no_token", says });
     try {
       const { run, asked: ofDiscord } = await asked();
@@ -1520,6 +1614,47 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       expect(said.err() + said.out()).not.toMatch(/Opened|was opened/);
     }
     expect(mute.keptAt(hung)).toBeUndefined();
+  });
+
+  it("says how a thread found hanging is written in, and never to send the same again, where the minute ended as it was found", async () => {
+    const minute = theMinute();
+    try {
+      let hung = false;
+      let question = "";
+      const at = await asked({
+        rest: (one) => {
+          const hangs = hangingAt(at, one);
+          if (hangs !== undefined) {
+            hung = true;
+            return hangs;
+          }
+          if (hung && one.method === "GET" && one.path === `/channels/${question}`) {
+            // The minute ends as the look finds the thread: the first message is never asked for.
+            hung = false;
+            minute.end();
+          }
+          return undefined;
+        },
+      });
+      question = at.wrote(CHANNEL, TOM, "What was done?", 600);
+      const place = `discord:${CHANNEL}:${question}`;
+      const none = await at.run(["agent", "say", place, "--thread", "The write-up"], "I do.", {
+        exit: EXIT.failed,
+      });
+      // The same command again would be refused, a thread hanging there: what is printed is
+      // how the thread is written in, and nothing of sending again.
+      expect(none.err()).toBe(`Nothing was sent (no_answer): ${NEVER_ASKED} ${hangsSaid(place)}\n`);
+      expect(none.err()).not.toContain("again sends");
+      expect(none.out()).toBe("");
+      expect(at.posted()).toEqual([]);
+      expect(at.keptAt(place)).toBeUndefined();
+      // As the line says: the same place without --thread writes in the thread.
+      minute.anew();
+      await at.run(["agent", "say", place], "I do.");
+      expect(at.stands(question)).toEqual(["I do."]);
+    } finally {
+      minute.restore();
+    }
   });
 
   it("sends nothing with --again where the thread was taken away since the refusal, and keeps the words", async () => {

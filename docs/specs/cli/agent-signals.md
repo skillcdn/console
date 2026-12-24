@@ -86,7 +86,8 @@ Some commands need more than their row:
   it fails, exit 1, with `Nothing was sent` and that word, and with the source's own sentence where it gives one (`Nothing was sent (<word>): <sentence>`), which says what the account can do.
   Where the messenger was asked to send and gave no answer that can be read, the words may stand there all the same ([ADR-0200](../../adr/messenger.md)):
   it fails, exit 1, with `It is not known whether it was sent` and the whole line that reads what stands there, `console agent messages <key> [--after <moment>]`, to be run before anything is sent again; where the words were what a reply left, sent with `--again`, the line reads the conversation they went to.
-  A sending that ended with no request of its own under way, before the messenger was asked or while the messenger had it wait, is not that: where the source knows so, nothing was sent, and the command says so, with why and that sending again sends once.
+  A sending that ended with no request of its own under way, never asked or refused for a limit that was then waited out, is not that: where the source knows so, what it had not asked for was not sent, and the command says so, with why.
+  That sending it again sends it once is said only where nothing of the sending took effect: beside a thread it opened or a message that stands, the line printed sends what is left.
   A key that names no source that sends, and no words on standard input, are a misuse, exit 2, with nothing asked.
   `--json` prints the key and `sent`, with `message`, and `crossed` where something was, or with `since` and `seen`;
   with `parts`, `place` and `notes` where a sending went as several, opened a thread or has something to say beside;

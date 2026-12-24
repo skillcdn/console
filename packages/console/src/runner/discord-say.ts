@@ -531,14 +531,21 @@ const SAYS: Readonly<Record<string, string>> = {
 const SHOW_NOTHING =
   "nothing in your words shows. They are blank space and empty lines in a block of code, and no message is made of those. Say it in words that show.";
 /**
- * What is said where a call ended with no request under way (`unasked`): Discord was not asked,
- * or what it answered was a limit, waited out as the time of the sending ended. Nothing was
- * done, which no answer of Discord's is there to say, so the sentence says it, with why and
- * that what is sent again stands once: beside it, the same short name says of an asking under
- * way that nothing tells.
+ * What is said where a call ended with no request under way (`unasked`): the time of the
+ * sending ran out, a caller stopped it or its calls were ended, before Discord was asked or
+ * once a limit it answered with was waited out. Nothing was done by that call, which no answer
+ * of Discord's is there to say, so the sentence says it, with why: beside it, the same short
+ * name says of an asking under way that nothing tells.
  */
 const NOT_ASKED =
-  "that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.";
+  "that is certain, since the sending timed out or was stopped, with no request to Discord under way.";
+/**
+ * And that the same sending again stands once, said only where nothing of the sending took
+ * effect: with a thread opened or a message standing, the same command again would open a
+ * second thread or write the first message twice, and the line that sends what is left is the
+ * command's to print.
+ */
+const SENDS_ONCE = "Sending it again sends it once.";
 
 /**
  * A limit Discord numbers, as the sentence that says for how long begins: every other limit is
@@ -612,9 +619,18 @@ function saysOf(refusal: DiscordRefusal, act: Act): string | undefined {
 /** An answer that nothing was sent, or that nothing says whether it was. */
 type Unsent = Extract<WakeSaid, { readonly why: string }>;
 
-/** That nothing was sent, by a short name, with the source's own sentence for it where it has one. */
-function unsent(refusal: DiscordRefusal, act: Act): Unsent {
-  const says = refusal.unasked === true ? NOT_ASKED : saysOf(refusal, act);
+/**
+ * That nothing was sent, by a short name, with the source's own sentence for it where it has
+ * one. `nothing` says that nothing of the sending took effect, no thread opened and no message
+ * standing: only there is a call that never asked said to send once where it is sent again.
+ */
+function unsent(refusal: DiscordRefusal, act: Act, nothing = true): Unsent {
+  const says =
+    refusal.unasked === true
+      ? nothing
+        ? `${NOT_ASKED} ${SENDS_ONCE}`
+        : NOT_ASKED
+      : saysOf(refusal, act);
   return { sent: false, why: refusal.why, ...(says === undefined ? {} : { says }) };
 }
 
@@ -1239,11 +1255,14 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       }
       // Not sent, and that is known: Discord refused it, or was never asked for it.
       const unmade = sent.refused || sent.unasked === true;
+      // Nothing stands, and no thread was opened or found hanging: nothing of the sending
+      // took effect.
+      const nothing = index === 0 && opened === undefined;
       const why: Unsent = unmade
-        ? unsent(sent, "send")
+        ? unsent(sent, "send", nothing)
         : { sent: false, why: sent.why, unknown: true };
-      // Nothing stands and no thread was opened: nothing was sent, or nothing says.
-      if (index === 0 && opened === undefined) {
+      // Nothing was sent, then, or nothing says.
+      if (nothing) {
         return why;
       }
       // So too in a thread found hanging, which the key the account named is now: the answer

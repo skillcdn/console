@@ -1916,10 +1916,13 @@ describe("words no sending is made of at Discord (ADR-0326)", () => {
 });
 
 describe("a sending at Discord that ends before Discord is asked (ADR-0326)", () => {
+  /** That nothing was done, and why: said wherever a call ended with no request under way. */
   const NOT_ASKED =
-    "that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.";
+    "that is certain, since the sending timed out or was stopped, with no request to Discord under way.";
+  /** And that the same sending again stands once: said only where nothing of the sending took effect. */
+  const NOTHING_DONE = `${NOT_ASKED} Sending it again sends it once.`;
 
-  it("says that the next message was not sent, and never that nothing tells, where the sending ended between two", async () => {
+  it("says that the next message was not sent, and never that nothing tells nor to send the same again, where the sending ended between two", async () => {
     const stop = new AbortController();
     let posts = 0;
     const at = discordPlaces({
@@ -1943,7 +1946,8 @@ describe("a sending at Discord that ends before Discord is asked (ADR-0326)", ()
       stands: { parts: 1, of: 3, rest: words.slice(discordCut(words)?.[1]?.from) },
     });
     expect(said).not.toHaveProperty("unknown");
-    // Discord was asked once, for the message that stands.
+    // Discord was asked once, for the message that stands: the same sending again would write
+    // it twice, and the sentence invites none.
     expect(at.posted()).toHaveLength(1);
     expect(at.stands(CHANNEL)).toHaveLength(1);
   });
@@ -1952,7 +1956,7 @@ describe("a sending at Discord that ends before Discord is asked (ADR-0326)", ()
     const stop = new AbortController();
     stop.abort();
     const at = discordPlaces();
-    const unsent = { sent: false, why: "no_answer", says: NOT_ASKED };
+    const unsent = { sent: false, why: "no_answer", says: NOTHING_DONE };
     expect(await say(at, CHANNEL, "Hello.", { signal: stop.signal })).toEqual(unsent);
     expect(await say(at, CHANNEL, "Hello.", { signal: stop.signal, thread: "Plan" })).toEqual(
       unsent,
@@ -1984,7 +1988,7 @@ describe("a sending at Discord that ends before Discord is asked (ADR-0326)", ()
       signal: stop.signal,
       thread: "The write-up",
     });
-    expect(said).toEqual({ sent: false, why: "no_answer", says: NOT_ASKED });
+    expect(said).toEqual({ sent: false, why: "no_answer", says: NOTHING_DONE });
     expect(at.called().filter((one) => one.startsWith("POST"))).toEqual([]);
   });
 
@@ -2019,16 +2023,50 @@ describe("a sending at Discord that ends before Discord is asked (ADR-0326)", ()
       expect(said, `${channel} ${JSON.stringify(options)}`).toEqual({
         sent: false,
         why: "no_answer",
-        says: NOT_ASKED,
+        says: NOTHING_DONE,
       });
       expect(at.called()).toEqual(whole.called().slice(0, before));
     }
   });
 
+  it("says that a thread hangs from the message, and never to send the same again, where the sending ended as the thread was found", async () => {
+    const stop = new AbortController();
+    let hung: string | undefined;
+    const at = discordPlaces({
+      rest: (asked) => {
+        const from = /^\/channels\/[0-9]+\/messages\/([0-9]+)\/threads$/.exec(asked.path)?.[1];
+        if (asked.method === "POST" && from !== undefined) {
+          // The opening gets no answer, and the thread hangs from the message after it.
+          at.channels.set(from, { id: from, type: 11, guild_id: SERVER, parent_id: CHANNEL });
+          hung = from;
+          return { status: 502 };
+        }
+        if (asked.method === "GET" && hung !== undefined && asked.path === `/channels/${hung}`) {
+          // Ended as the look finds the thread: the first message is never asked for.
+          stop.abort();
+        }
+        return undefined;
+      },
+    });
+    const question = at.wrote(CHANNEL, TOM, "Who writes it up?", 60);
+    const said = await say(at, `${CHANNEL}:${question}`, "I do.", {
+      signal: stop.signal,
+      thread: "The write-up",
+    });
+    // The same command again would be refused, a thread hanging there: what is said is how
+    // the thread is written in, and nothing of sending again.
+    expect(said).toEqual({
+      sent: false,
+      why: "no_answer",
+      says: `${NOT_ASKED} ${FOUND_UNWRITTEN(question)}`,
+    });
+    expect(at.posted()).toEqual([]);
+  });
+
   it("says the same where Discord answered with a limit, waited out as the time of the sending ended", async () => {
     // Asked once, Discord says to wait a second: the wait is over as the sending's time is.
-    // No request is under way then, so nothing was made: the sentence says before Discord was
-    // asked or while it had the sending wait, and is true of this.
+    // No request is under way then, so nothing was made: the sentence says that none was, and
+    // is true of this.
     const stop = new AbortController();
     let posts = 0;
     const at = discordPlaces({
@@ -2053,7 +2091,7 @@ describe("a sending at Discord that ends before Discord is asked (ADR-0326)", ()
       { words: "Hello.", now: at.now(), signal: stop.signal },
     );
     await at.pass(1000);
-    expect(await saying).toEqual({ sent: false, why: "no_answer", says: NOT_ASKED });
+    expect(await saying).toEqual({ sent: false, why: "no_answer", says: NOTHING_DONE });
     // The one asking Discord answered with the limit, and none after the wait.
     expect(at.posted()).toHaveLength(1);
     expect(at.stands(CHANNEL)).toEqual([]);
@@ -2178,7 +2216,8 @@ describe("a private thread at Discord and whom it holds (ADR-0326)", () => {
     expect(said).toEqual({
       sent: false,
       why: "no_answer",
-      says: "that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.",
+      // The thread stands: the same sending again would open a second, and nothing invites it.
+      says: "that is certain, since the sending timed out or was stopped, with no request to Discord under way.",
       stands: {
         parts: 0,
         of: 1,
