@@ -7495,11 +7495,11 @@ function sayLine(command: string, values: Values, opens = true): string {
 }
 
 /**
- * The wake sources at which an answer to a message leaves what follows its first message for
+ * The wake sources at which a reply to a message leaves what follows its first message for
  * the conversation itself, so that the command keeps it marked where the sending stops
- * (ADR-0326): Discord's, where the first message alone answers. Read for one sentence alone,
- * the one that says with nothing kept how such words go, when nothing is left to read a mark
- * from; every rule of the words kept goes by the mark, whichever source wrote it.
+ * (ADR-0326): Discord's, where the first message alone is the reply. Read for one sentence
+ * alone, the one that says with nothing kept how such words go, when nothing is left to read a
+ * mark from; every rule of the words kept goes by the mark, whichever source wrote it.
  */
 const ANSWER_LEAVES_A_REST: ReadonlySet<string> = new Set(["discord"]);
 
@@ -7515,16 +7515,16 @@ const ANSWER_LEAVES_A_REST: ReadonlySet<string> = new Set(["discord"]);
 // Where a messenger takes the words as several messages and stops among them (ADR-0326), the
 // command says how many stand and keeps what is left the same way: under the thread the sending
 // opened, and otherwise under the place named, marked with where it goes where that is another
-// place, the conversation itself after an answer to a message of it, so that nothing kept for
+// place, the conversation itself after a reply to a message of it, so that nothing kept for
 // another place is replaced. Words that come to stand in the place named itself take away what
-// was kept to go there, what is left after an answer to a message of it among it: sent again,
-// it would stand twice. The command cannot tell such words, sent by hand, from other words, so
-// the line of the sending says under which places the words it took away were kept, and under
-// which they are kept still where the machine would not take them away; never the words.
-// A thread is opened by a name (--thread) where the source opens one,
-// and the answer names the place it made; never with what is left after an answer, which goes
-// to the conversation as plain messages.
-
+// was kept to go there, what replies to its messages left among it: sent again, it would stand
+// twice. A sending at a reply's own place, a second reply or a thread from the message, takes
+// away what is kept under that place, what the reply left among it. The command cannot tell
+// what a reply left, sent by hand, from other words, so the line of the sending says under
+// which places the words it took away were kept, and under which they are kept still where
+// the machine would not take them away; never the words. A thread is opened by a name
+// (--thread) where the source opens one, and the answer names the place it made; never with
+// what a reply left, which goes to the conversation as plain messages.
 const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, {
     seen: { type: "string" },
@@ -7559,6 +7559,9 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     );
   }
   const sending = `console agent say ${key}${seen === undefined ? "" : ` --seen ${seen}`}`;
+  /** The conversation the place named is of, named whole: the place itself where it names one alone. */
+  const inside = named[2].indexOf(":");
+  const conversation = `${named[1]}:${inside === -1 ? named[2] : named[2].slice(0, inside)}`;
   // With --again the words are the ones kept, and standard input is read only as far as it is
   // there already: words piped beside it are a mistake, since one of the two would go unsent
   // unseen, and a terminal or a pipe nobody writes to is not waited for.
@@ -7586,29 +7589,28 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   const kept =
     again && store !== undefined && place !== undefined ? await store.load(place) : undefined;
   if (again && kept === undefined) {
-    // What an answer left is taken away by other words sent to its conversation too (ADR-0326):
-    // said where the key names a place inside one, at a source whose answer leaves any, so
-    // that nothing kept is not read as sent.
-    const inside = ANSWER_LEAVES_A_REST.has(named[1]) ? named[2].indexOf(":") : -1;
-    const taken =
-      inside === -1
-        ? ""
-        : `, or, for what an answer left, until other words of yours are sent to ${named[1]}:${named[2].slice(0, inside)} itself`;
+    // What a reply left is taken away by words sent to its conversation too (ADR-0326): said
+    // where the key names a place inside one, at a source whose reply leaves any, so that
+    // nothing kept is not read as sent.
+    const until =
+      ANSWER_LEAVES_A_REST.has(named[1]) && conversation !== key
+        ? `words of yours are sent there or, for what a reply left, to ${conversation} itself`
+        : "they are sent";
     throw misuse(
-      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent${taken}. With your words on standard input: ${sayLine(sending, values)}`,
+      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until ${until}. With your words on standard input: ${sayLine(sending, values)}`,
     );
   }
-  // What is left after an answer goes to the conversation itself as plain messages: a thread
-  // opened with it would hang under the conversation, where the place named says a message.
+  // What a reply left goes to the conversation itself as plain messages: a thread opened with
+  // it would hang under the conversation, where the place named says a message.
   if (kept?.to !== undefined && thread !== undefined) {
     throw misuse(
-      `The words kept under ${key} are what was left after an answer: they go to ${named[1]}:${kept.to} itself as plain messages, and --again there takes neither --thread nor --private. As they are: ${sayLine(`${sending} --again`, values, false)}`,
+      `The words kept under ${key} are what a reply left: they go to ${named[1]}:${kept.to} itself as plain messages, so --again takes neither --thread nor --private with them. As they are: ${sayLine(`${sending} --again`, values, false)}`,
     );
   }
   const words = kept?.words ?? typed;
-  // Words kept after an answer go to the conversation itself, as the mark kept with them says,
-  // which the store holds to the conversation of the place they are kept under: the answer
-  // stands, and they answer nobody a second time.
+  // What a reply left goes to the conversation itself, as the mark kept with it says, which
+  // the store holds to the conversation of the place it is kept under: the reply stands, and
+  // what follows it answers nobody a second time.
   const goes = kept?.to ?? named[2];
   /** The place this sending writes to, named whole. */
   const sentTo = `${named[1]}:${goes}`;
@@ -7623,17 +7625,22 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   /** What the source says beside its answer, a line each. */
   const noted = (notes: readonly string[] | undefined): string =>
     (notes ?? []).map((note) => `\n${note}.`).join("");
-  /** The places other than the one named whose kept words a sending took away: what an answer left, which was to go to the place named (ADR-0326). */
-  const takenOf = (gone: UnsentGone): readonly string[] => gone.took.filter((one) => one !== key);
   /**
-   * That words kept under another place went with this sending, by the place and never by the
-   * words: the command cannot tell what an answer left, sent by hand, from other words, so it
-   * says what is gone and what to do where the two were not the same.
+   * The places whose kept words a sending took away that were what a reply left, to go to the
+   * conversation and not where they were kept (ADR-0326): under another place, or under the
+   * place named itself, but never that one where its kept words are what this sending sent.
+   */
+  const takenOf = (...gone: readonly (readonly string[])[]): readonly string[] =>
+    gone.flat().filter((one) => kept === undefined || one !== key);
+  /**
+   * That what a reply left went with this sending, by the place and never by the words: the
+   * command cannot tell such words, sent by hand, from other words, so it says what is gone
+   * and where what is left of that reply goes where the two were not the same.
    */
   const takenSaid = (taken: readonly string[]): string =>
     taken.length === 0
       ? ""
-      : `The words kept under ${taken.join(" and ")} to go to ${key} are taken away with this sending, and --again there has nothing now: if this sending was not those words, read what stands and send what is left of ${taken.length === 1 ? "that answer" : "those answers"} on standard input.`;
+      : `The words kept under ${taken.join(" and ")} before this sending are taken away: if this sending was other words, send the rest of ${taken.length === 1 ? "that reply" : "those replies"} to ${conversation} on standard input.`;
   /** That words which should be gone are kept still, where the machine would not take them away. */
   const staleSaid = (stale: readonly string[]): string =>
     stale.length === 0
@@ -7644,20 +7651,16 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     ...(taken.length === 0 ? {} : { taken }),
     ...(stale.length === 0 ? {} : { stale }),
   });
-  const NOTHING_GONE: UnsentGone = { took: [], kept: [] };
+  const NOTHING_GONE: UnsentGone = { took: [], kept: [], marked: [] };
   if (said.sent) {
     // Sent: what was kept for the place is of before, whichever words went. Where they went
-    // to the place itself, and into no thread this sending opened under it, so is what was
-    // kept under an answer's place to go there (ADR-0326).
+    // to the place itself, so is what replies left to go there (ADR-0326); where into a thread
+    // this sending opened under it, what is kept under the place alone.
     const gone =
       store === undefined || place === undefined
         ? NOTHING_GONE
-        : thread === undefined
-          ? await store.sent(place)
-          : (await store.remove(place))
-            ? NOTHING_GONE
-            : { took: [], kept: [key] };
-    const taken = takenOf(gone);
+        : await store.sent(place, thread !== undefined);
+    const taken = takenOf(gone.marked);
     const beside = [takenSaid(taken), staleSaid(gone.kept)]
       .filter((line) => line !== "")
       .map((line) => `\n${line}`)
@@ -7703,7 +7706,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     const next = `console agent say ${key} --seen ${said.seen}`;
     answer(io, session, { key, sent: false, since: said.since, seen: said.seen }, () =>
       keeps
-        ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until they are sent, ${kept?.to === undefined ? "or until another sending there is refused" : `another sending there is refused, or other words of yours are sent to ${sentTo} itself`}. To send them after these, as they are:\n${sayLine(`${next} --again`, values)}`
+        ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until ${kept?.to === undefined ? "they are sent, or until another sending there is refused" : `words of yours are sent there or to ${sentTo} itself, or another sending there is refused`}. To send them after these, as they are:\n${sayLine(`${next} --again`, values)}`
         : `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\n${sayLine(next, values)}`,
     );
     return EXIT.failed;
@@ -7713,7 +7716,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // opened a thread, what is left is kept under the thread, a place nothing was kept for.
     // Otherwise it is kept under the place named, in the room of what was kept there, which
     // holds words that stand now: marked with where it goes, where that is another place, the
-    // conversation itself after an answer (ADR-0326), so that nothing kept for that place is
+    // conversation itself after a reply (ADR-0326), so that nothing kept for that place is
     // replaced.
     const stands = said.stands;
     const goesNext = stands.place ?? goes;
@@ -7721,11 +7724,18 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     const under = thread !== undefined && stands.place !== undefined ? there : key;
     const where = placeOf(under);
     // Words of this sending stand in the place named itself: what was kept to go there is of
-    // before, as it is once all of them stand, what is left after an answer among it.
+    // before, as it is once all of them stand, what replies left among it.
     const gone =
       store !== undefined && place !== undefined && thread === undefined && stands.parts > 0
         ? await store.sent(place)
         : NOTHING_GONE;
+    // What a sending that opened a thread finds kept under the place named, where what is
+    // left is kept there too, the thread hanging from the message named: what is left takes
+    // its room, which is said where it was what a reply left.
+    const was =
+      store !== undefined && place !== undefined && thread !== undefined && under === key
+        ? await store.load(place)
+        : undefined;
     const keeps =
       store !== undefined &&
       where !== undefined &&
@@ -7740,19 +7750,24 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // one copy of the words this sending had.
     const stays = under !== key && !keeps && stands.parts === 0;
     const behind =
-      store !== undefined &&
-      place !== undefined &&
-      under !== key &&
-      !stays &&
-      !(await store.remove(place))
-        ? [key]
-        : [];
+      store !== undefined && place !== undefined && under !== key && !stays
+        ? await store.sent(place, true)
+        : NOTHING_GONE;
+    // What is kept where what is left goes, where that could not be kept in its room: it holds
+    // words that stand now, and is taken away.
     const cleared =
-      keeps || (store !== undefined && where !== undefined && (await store.remove(where)));
+      keeps || store === undefined || where === undefined || (await store.remove(where));
     // What should be gone and is kept still: not what is kept now in its room, nor what the
-    // second try took away after all.
-    const stale = [...gone.kept.filter((one) => !(cleared && one === under)), ...behind];
-    const taken = takenOf(gone);
+    // second try took away after all; and what is kept under the place named where neither
+    // came through, whichever sending kept it.
+    const stale = [
+      ...gone.kept.filter((one) => !(cleared && one === under)),
+      ...(cleared || under !== key || gone.kept.includes(key) ? [] : [key]),
+      ...behind.kept,
+    ];
+    // What a reply left under the place named went too, where what is left of this sending
+    // has its room or it was taken away: a thread's place is never one a reply's words are for.
+    const taken = takenOf(gone.marked, was?.to !== undefined && cleared ? [key] : []);
     const beside = [takenSaid(taken), staleSaid(stale)]
       .filter((line) => line !== "")
       .map((line) => `${line}\n`)
@@ -7792,12 +7807,12 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
       said.unknown === true
         ? keeps
           ? marked
-            ? `What was not known to be sent, and what follows it, is kept on this machine, under the place you named, until it is sent, another sending there is refused, or other words of yours are sent to ${there} itself: it follows your answer, which stands. Where it does not stand there, the line below sends it as it is, to ${there} itself:\n${sayLine(`${next} --again`, values, false)}\nWhere it does, send what is left of your words to ${there} on standard input, by the moment of the last message that stands.`
+            ? `What was not known to be sent, and what follows it, goes to ${there} itself, after your reply, which stands. It is kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. Where it does not stand in that conversation, the line below sends it as it is:\n${sayLine(`${next} --again`, values, false)}\nWhere it does, send what is left of your words to that conversation on standard input, by the moment of the last message that stands.`
             : `What was not known to be sent, and what follows it, is kept on this machine. Where it does not stand there, send it as it is:\n${sayLine(`${next} --again`, values, false)}\nWhere it does, send what is left of your words on standard input, by the moment of the last message that stands.`
           : `${still}${cut}Send what is left of your words on standard input, by the moment of the last message that stands:\n${sayLine(`console agent say ${there} --seen <moment>`, values, false)}`
         : keeps
           ? marked
-            ? `The words not sent are kept on this machine, under the place you named, until they are sent, another sending there is refused, or other words of yours are sent to ${there} itself. They follow your answer, which stands: the line below sends them, as they are, to ${there} itself, after what stands:\n${sayLine(`${next} --again`, values, false)}`
+            ? `The words not sent go to ${there} itself, after your reply, which stands. They are kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. The line below sends them as they are:\n${sayLine(`${next} --again`, values, false)}`
             : `The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:\n${sayLine(`${next} --again`, values, false)}`
           : `${still}${cut}To send what is left of your words after what stands, on standard input:\n${sayLine(next, values, false)}`;
     answer(

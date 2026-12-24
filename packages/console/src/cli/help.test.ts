@@ -110,6 +110,8 @@ describe("the help of the command (ADR-0167)", () => {
         "--thread <name>, at Discord, 1 to 100 characters: opens a thread of that name",
         "With --private, under a channel: one only its members read",
         "go as several, in order",
+        "What a reply left at Discord is for its channel, where other words of yours take it away too.",
+        "nothing kept, --thread with what a reply left.",
         "references/slack-sending.md and references/discord-sending.md",
       ],
     ],

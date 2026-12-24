@@ -226,14 +226,16 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
       },
     );
     // The answer says which places' words went, and never the words.
+    // And which of them a reply left for the conversation, which the sending's line names.
     expect(await store.sent(CHANNEL)).toEqual({
       took: [CHANNEL.key, ANSWER.key, OTHER.key],
       kept: [],
+      marked: [ANSWER.key, OTHER.key],
     });
     expect(written).toBe(1);
     expect(keys(entries)).toEqual([THREAD.key, ELSEWHERE.key]);
     // Nothing kept to go there: nothing is written.
-    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [] });
+    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [], marked: [] });
     expect(written).toBe(1);
     // A store that cannot write keeps them, and says under which places.
     const stuck = unsentStoreOver(
@@ -245,8 +247,59 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
     expect(await stuck.sent(CHANNEL)).toEqual({
       took: [],
       kept: [CHANNEL.key, ANSWER.key, OTHER.key],
+      marked: [],
     });
-    expect(await stuck.sent(ANSWER)).toEqual({ took: [], kept: [ANSWER.key] });
+    expect(await stuck.sent(ANSWER)).toEqual({ took: [], kept: [ANSWER.key], marked: [] });
+  });
+
+  it("takes what is kept under the place alone where the words stand in a thread opened under it, and says what a reply left", async () => {
+    let entries = kept();
+    let written = 0;
+    const store = unsentStoreOver(
+      async () => entries,
+      async (next) => {
+        written += 1;
+        entries = next;
+      },
+    );
+    // Under a conversation: what is kept for it goes, and what replies left to go there stays,
+    // since no word stands in the conversation itself.
+    expect(await store.sent(CHANNEL, true)).toEqual({
+      took: [CHANNEL.key],
+      kept: [],
+      marked: [],
+    });
+    expect(keys(entries)).toEqual([ANSWER.key, OTHER.key, THREAD.key, ELSEWHERE.key]);
+    // Under a reply's place, by a thread from the message or by a second reply: what the reply
+    // left goes, and is said to be what a reply left.
+    expect(await store.sent(ANSWER, true)).toEqual({
+      took: [ANSWER.key],
+      kept: [],
+      marked: [ANSWER.key],
+    });
+    expect(await store.sent(OTHER)).toEqual({
+      took: [OTHER.key],
+      kept: [],
+      marked: [OTHER.key],
+    });
+    expect(keys(entries)).toEqual([THREAD.key, ELSEWHERE.key]);
+    expect(written).toBe(3);
+    // Nothing kept under the place: nothing is written, whatever is kept to go there.
+    entries = kept().filter((entry) => entry.key !== CHANNEL.key);
+    expect(await store.sent(CHANNEL, true)).toEqual({ took: [], kept: [], marked: [] });
+    expect(written).toBe(3);
+    // A store that cannot write keeps it, and says the one place.
+    const stuck = unsentStoreOver(
+      async () => kept(),
+      async () => {
+        throw new Error("the disk is full");
+      },
+    );
+    expect(await stuck.sent(CHANNEL, true)).toEqual({
+      took: [],
+      kept: [CHANNEL.key],
+      marked: [],
+    });
   });
 
   it("is kept still, and nothing is written, where what is kept could not be read", async () => {
@@ -270,7 +323,7 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
     // failed, a sending by the one place it can name.
     expect(await store.save(THREAD, { ...KEPT, words: "Newer." })).toBe(false);
     expect(await store.remove(CHANNEL)).toBe(false);
-    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [CHANNEL.key] });
+    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [CHANNEL.key], marked: [] });
     expect(await store.load(CHANNEL)).toBeUndefined();
     expect(written).toBe(0);
     fails = false;
@@ -386,7 +439,8 @@ describe("the file the unsent words are kept in", () => {
       for (const asks of [
         async () => expect(await store.save(third, KEPT)).toBe(false),
         async () => expect(await store.remove(PLACE)).toBe(false),
-        async () => expect(await store.sent(PLACE)).toEqual({ took: [], kept: [PLACE.key] }),
+        async () =>
+          expect(await store.sent(PLACE)).toEqual({ took: [], kept: [PLACE.key], marked: [] }),
         async () => expect(await store.load(PLACE)).toBeUndefined(),
       ]) {
         reading.fails = 1;
@@ -415,7 +469,7 @@ describe("the file the unsent words are kept in", () => {
     expect(await store.load(PLACE)).toBeUndefined();
     // It is read as what it is, no file of the command's, and not as one that could not be
     // read: nothing is kept there, so nothing is said to be kept still.
-    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [] });
+    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [], marked: [] });
     expect(await store.save(PLACE, KEPT)).toBe(false);
     // The draft held the words: it is gone, and nothing else was made.
     expect(await readdir(dir)).toEqual(["unsent.json"]);
@@ -495,7 +549,7 @@ describe("the file the unsent words are kept in", () => {
     expect(await store.save(PLACE, KEPT)).toBe(false);
     expect(await store.load(PLACE)).toBeUndefined();
     expect(await store.remove(PLACE)).toBe(true);
-    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [] });
+    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [], marked: [] });
   });
 
   it("takes away with a sending that stands what was kept to go there, and leaves the rest in the file", async () => {
@@ -510,7 +564,11 @@ describe("the file the unsent words are kept in", () => {
     ] as const) {
       expect(await store.save(place, unsent)).toBe(true);
     }
-    expect(await store.sent(channel)).toEqual({ took: [channel.key, ANSWER.key], kept: [] });
+    expect(await store.sent(channel)).toEqual({
+      took: [channel.key, ANSWER.key],
+      kept: [],
+      marked: [ANSWER.key],
+    });
     expect(await store.load(channel)).toBeUndefined();
     expect(await store.load(ANSWER)).toBeUndefined();
     expect(await store.load(elsewhere)).toEqual(KEPT);

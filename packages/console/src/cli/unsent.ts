@@ -41,9 +41,12 @@ export interface UnsentStore {
   remove(place: UnsentPlace): Promise<boolean>;
   /**
    * Told that words of a sending stand at a place: takes away what was kept to go there, which
-   * is of before whichever words went (`unsentFor`), and answers what became of it.
+   * is of before whichever words went (`unsentFor`), and answers what became of it. With
+   * `alone`, the words stand in a thread the sending opened under the place and not in the
+   * place itself: what is kept under the place goes, and what other places keep to go there
+   * stays.
    */
-  sent(place: UnsentPlace): Promise<UnsentGone>;
+  sent(place: UnsentPlace, alone?: boolean): Promise<UnsentGone>;
 }
 
 /**
@@ -55,6 +58,11 @@ export interface UnsentStore {
 export interface UnsentGone {
   readonly took: readonly string[];
   readonly kept: readonly string[];
+  /**
+   * Those of `took` whose words were marked to go elsewhere than the place they were kept
+   * under: what a reply left for its conversation, which the line of the sending says is gone.
+   */
+  readonly marked: readonly string[];
 }
 
 /** The most places words are kept for at once: past it, the oldest kept goes. */
@@ -229,26 +237,32 @@ export function unsentStoreOver(
         return false;
       }
     },
-    async sent(place) {
+    async sent(place, alone = false) {
       let entries: readonly Entry[];
       try {
         entries = await read();
       } catch {
         // What is kept could not be read: whatever is kept to go to the place is kept still,
         // and the one place that can be named is the place itself.
-        return { took: [], kept: [place.key] };
+        return { took: [], kept: [place.key], marked: [] };
       }
-      const before = unsentFor(entries, place);
+      const before = alone
+        ? entries.filter((entry) => at(entry, place))
+        : unsentFor(entries, place);
       const keys = before.map((entry) => entry.key);
       if (before.length === 0) {
-        return { took: [], kept: [] };
+        return { took: [], kept: [], marked: [] };
       }
       try {
         // In one writing: either all of it is gone, or all of it is said to be kept still.
         await write(entries.filter((entry) => !before.includes(entry)));
-        return { took: keys, kept: [] };
+        return {
+          took: keys,
+          kept: [],
+          marked: before.filter((entry) => entry.to !== undefined).map((entry) => entry.key),
+        };
       } catch {
-        return { took: [], kept: keys };
+        return { took: [], kept: keys, marked: [] };
       }
     },
   };

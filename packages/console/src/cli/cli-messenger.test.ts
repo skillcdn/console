@@ -601,7 +601,7 @@ describe("configuring, as the person", () => {
         mira("Another matter."),
       );
       expect(other.out()).toBe(
-        `Sent to slack:G0TEAM, as the message ${at(0)}.\nThe words kept under slack:G0TEAM:${at(600)} to go to slack:G0TEAM are taken away with this sending, and --again there has nothing now: if this sending was not those words, read what stands and send what is left of that answer on standard input.\n`,
+        `Sent to slack:G0TEAM, as the message ${at(0)}.\nThe words kept under slack:G0TEAM:${at(600)} before this sending are taken away: if this sending was other words, send the rest of that reply to slack:G0TEAM on standard input.\n`,
       );
       expect(unsent.kept.size).toBe(0);
     });
@@ -621,7 +621,10 @@ describe("configuring, as the person", () => {
       const stuck = await cli(
         ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"],
         mira("", {
-          unsent: { ...unsent.store, sent: async (place) => ({ took: [], kept: [place.key] }) },
+          unsent: {
+            ...unsent.store,
+            sent: async (place) => ({ took: [], kept: [place.key], marked: [] }),
+          },
         }),
       );
       expect(stuck.out()).toContain(
