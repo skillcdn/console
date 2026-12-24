@@ -488,6 +488,17 @@ describe("configuring, as the person", () => {
       "workspace edit --service messenger=discord,server=https://discord.com/channels/112233445566778899/223344556677889900 --service messenger=slack,workspace=https://acme.slack.com/archives/C0TEAM",
     );
     expect(sent()).toEqual({ services: { messenger: discord, messengers: [discord, slack] } });
+    // A name and a host are taken in small letters, as the domain is, and `none` in any.
+    await cli(
+      "workspace edit --service git=GitLab,host=Gitlab.acme.example,group=Acme --service messenger=None",
+    );
+    expect(sent()).toEqual({
+      services: {
+        git: { kind: "gitlab", host: "gitlab.acme.example", group: "Acme" },
+        messenger: null,
+        messengers: [],
+      },
+    });
     // A line that names no messenger changes none, and reads nothing before it.
     const read = reads();
     const other = await cli("workspace edit --language ko");

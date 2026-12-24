@@ -135,7 +135,7 @@ import {
   type RestTaskPatch,
   type RestWorkspace,
   type RestWorkspacePatch,
-  serviceOfLinks,
+  serviceAsTyped,
 } from "../schemas.js";
 import { secretOfText } from "../secret-file.js";
 import { secretHostOf } from "../secret-host.js";
@@ -9670,8 +9670,9 @@ const WORKSPACE_FLAGS =
 /**
  * A service as `--service` names one (ADR-0089): `git=github,organization=acme`, or `git=none`
  * to take it away. The role is one of the three; the kind and its parameters are the console's
- * to judge, a value given as a link being what the link holds. A workspace names several messengers (ADR-0324): the ones named in one line are its
- * messengers, in that order (`servicesPatchOf`).
+ * to judge, read of what a person types (`serviceAsTyped`): a link is what it holds, a name and
+ * a host are in small letters. A workspace names several messengers (ADR-0324): the ones named
+ * in one line are its messengers, in that order (`servicesPatchOf`).
  */
 function serviceOf(word: string): {
   readonly role: ServiceRole;
@@ -9686,7 +9687,7 @@ function serviceOf(word: string): {
       `Not a service: ${word}. Say --service <${SERVICE_ROLES.join("|")}>=<kind|none>[,<parameter>=<value>]...`,
     );
   }
-  if (kind === "none") {
+  if (kind.toLowerCase() === "none") {
     return { role: role as ServiceRole, service: null };
   }
   const service: Record<string, string> = { kind };
@@ -9699,7 +9700,7 @@ function serviceOf(word: string): {
     }
     service[name] = value;
   }
-  return { role: role as ServiceRole, service: serviceOfLinks(service) };
+  return { role: role as ServiceRole, service: serviceAsTyped(service) };
 }
 
 /**

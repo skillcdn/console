@@ -35,6 +35,7 @@ Some commands need more than their row:
   A value that is had by copying a link is taken as the link and sent as what it holds: for `discord`, `server=https://discord.com/channels/<server>/<channel>`, the link of any channel or message there, is the server's id;
   for `slack`, `workspace=https://acme.slack.com/archives/<channel>`, any link of the workspace, is `acme.slack.com`.
   A link that holds none, a direct conversation's or one of `app.slack.com`, goes as it is and is refused; the Settings page takes the same links, and the REST API the value alone.
+  A kind and a `host` are taken in small letters, as `--domain` is, there and on the Settings page.
   The command sends the first as `messenger` too.
   Since the line is the whole list, the command reads the workspace before the change, one request more, where a `--service messenger=` is on it, and says on standard error each kind named before and not after: `No longer named as a messenger: discord.`
 - `workspace pack-token --connect`: it ends with `1` when the code expired, the request was declined or SkillCDN refused; for an administrator ([ADR-0036](../../adr/pack.md)).

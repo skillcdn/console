@@ -658,15 +658,28 @@ const SERVICE_LINKS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> 
 };
 
 /**
- * A service as a person named it, with each value that came as a link put as the value the link
- * holds, where it holds one the kind takes; everything else as it came, for `serviceProblemOf`
- * to judge. It is for the edges a person types at, the form and the command: what a program
- * sends is the value itself. Nothing is asked of the service.
+ * A service as a person typed it, read as what is meant: its kind and a host in small letters,
+ * as the workspace's own names are taken, since a phone's keyboard begins with a large one; and
+ * each value that came as a link put as the value the link holds, where it holds one the kind
+ * takes. Everything else stays as it came, for `serviceProblemOf` to judge. It is for the edges
+ * a person types at, the form and the command: what a program sends is the value itself.
+ * Nothing is asked of the service.
  */
-export function serviceOfLinks(service: Readonly<Record<string, string>>): Record<string, string> {
-  const kind = service.kind ?? "";
-  const links = Object.hasOwn(SERVICE_LINKS, kind) ? SERVICE_LINKS[kind] : undefined;
+export function serviceAsTyped(service: Readonly<Record<string, string>>): Record<string, string> {
   const read = { ...service };
+  const small = service.kind?.toLowerCase() ?? "";
+  if (SERVICE_KIND.test(small)) {
+    read.kind = small;
+  }
+  const kind = read.kind ?? "";
+  const shape = Object.hasOwn(SERVICE_SHAPES, kind) ? SERVICE_SHAPES[kind] : undefined;
+  for (const [name, spelled] of Object.entries(shape?.parameters ?? {})) {
+    const host = read[name]?.toLowerCase() ?? "";
+    if (spelled === DOMAIN && DOMAIN.test(host)) {
+      read[name] = host;
+    }
+  }
+  const links = Object.hasOwn(SERVICE_LINKS, kind) ? SERVICE_LINKS[kind] : undefined;
   for (const [name, link] of Object.entries(links ?? {})) {
     const value = link.exec(service[name] ?? "")?.[1]?.toLowerCase();
     if (value !== undefined && SERVICE_SHAPES[kind]?.parameters[name]?.test(value) === true) {

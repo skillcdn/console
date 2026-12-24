@@ -13,7 +13,7 @@ import {
   SERVICE_ROLES,
   type ServiceProblem,
   type ServiceRole,
-  serviceOfLinks,
+  serviceAsTyped,
   serviceProblemOf,
   serviceShapeOf,
   WEEK_STARTS,
@@ -515,7 +515,7 @@ const serviceOf = (draft: ServiceDraft): Record<string, string> | null => {
       service[name] = value.trim();
     }
   }
-  return serviceOfLinks(service);
+  return serviceAsTyped(service);
 };
 
 const same = (a: Record<string, string> | null, b: Record<string, string> | null): boolean =>

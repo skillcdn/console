@@ -8,7 +8,7 @@ import {
   restWorkspaceServicesSchema,
   SERVICE_KINDS,
   serviceAsKept,
-  serviceOfLinks,
+  serviceAsTyped,
   serviceProblem,
   serviceProblemOf,
   serviceShapeOf,
@@ -467,8 +467,8 @@ describe("a service as an administrator names one", () => {
 
   it("keeps of a link the value it holds: a Discord server's id, a Slack workspace's address", () => {
     const id = "112233445566778899";
-    const discord = (server: string) => serviceOfLinks({ kind: "discord", server }).server;
-    const slack = (workspace: string) => serviceOfLinks({ kind: "slack", workspace }).workspace;
+    const discord = (server: string) => serviceAsTyped({ kind: "discord", server }).server;
+    const slack = (workspace: string) => serviceAsTyped({ kind: "slack", workspace }).workspace;
     for (const link of [
       `https://discord.com/channels/${id}/223344556677889900`,
       `https://discord.com/channels/${id}/223344556677889900/334455667788990011`,
@@ -534,15 +534,43 @@ describe("a service as an administrator names one", () => {
     // The rest of a service stands as it came, a kind that is not known among it, and the edge
     // that takes no person's words keeps refusing the link itself.
     const link = `https://discord.com/channels/${id}/1`;
-    expect(serviceOfLinks({ kind: "chat", server: link })).toEqual({ kind: "chat", server: link });
-    expect(serviceOfLinks({ kind: "constructor", server: link }).server).toBe(link);
-    expect(serviceOfLinks({ kind: "discord", guild: link })).toEqual({
+    expect(serviceAsTyped({ kind: "chat", server: link })).toEqual({ kind: "chat", server: link });
+    expect(serviceAsTyped({ kind: "constructor", server: link }).server).toBe(link);
+    expect(serviceAsTyped({ kind: "discord", guild: link })).toEqual({
       kind: "discord",
       guild: link,
     });
     expect(serviceProblem("messenger", { kind: "discord", server: link })).toBe(
       "server is not spelled as one is",
     );
+  });
+
+  it("takes a service's name and a host in small letters, as a phone's keyboard begins with a large one", () => {
+    expect(serviceAsTyped({ kind: "Mattermost", room: "Lobby" })).toEqual({
+      kind: "mattermost",
+      room: "Lobby",
+    });
+    const typed = serviceAsTyped({ kind: "Gitlab", group: "Acme", host: "Gitlab.acme.example" });
+    expect(typed).toEqual({ kind: "gitlab", group: "Acme", host: "gitlab.acme.example" });
+    expect(serviceProblemOf("git", typed)).toBeUndefined();
+    // The kind is read first: what it takes, a link among it, is read by the small name.
+    expect(
+      serviceAsTyped({ kind: "Slack", workspace: "https://Acme.slack.com/archives/C0TEAM" }),
+    ).toEqual({ kind: "slack", workspace: "acme.slack.com" });
+    expect(serviceAsTyped({ kind: "slack", workspace: "Chat.Acme.example" }).workspace).toBe(
+      "chat.acme.example",
+    );
+    // What is no name and no host in any letters stays as it was typed, and is refused.
+    for (const [kind, host] of [
+      ["My Chat", "Acme"],
+      ["GitLab", "Git Lab.example"],
+    ] as const) {
+      const odd = serviceAsTyped({ kind, host });
+      expect(odd.host, host).toBe(host);
+      expect(serviceProblemOf("git", odd), kind).toBeDefined();
+    }
+    expect(serviceAsTyped({ kind: "My Chat" })).toEqual({ kind: "My Chat" });
+    expect(serviceAsTyped({})).toEqual({});
   });
 
   it("reads a kind spelled as something every object has as a kind it does not know", () => {

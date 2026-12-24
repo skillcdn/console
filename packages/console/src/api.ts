@@ -837,7 +837,7 @@ export {
   SERVICE_KINDS,
   type ServiceProblem,
   serviceAsKept,
-  serviceOfLinks,
+  serviceAsTyped,
   serviceProblem,
   serviceProblemOf,
   serviceShapeOf,
