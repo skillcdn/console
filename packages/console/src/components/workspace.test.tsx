@@ -3,12 +3,16 @@ import { KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   deviceTimeZone,
+  messengerSlotsShown,
+  messengerSlotsWith,
   offsetOf,
   timeZoneGroups,
   WorkspaceServicesForm,
   WorkspaceServicesView,
   WorkspaceSettingsForm,
   WorkspaceSettingsView,
+  workspaceServicesHeld,
+  workspaceServicesPatch,
 } from "./workspace.js";
 
 describe("the workspace's settings", () => {
@@ -298,6 +302,77 @@ describe("the workspace's settings", () => {
         />,
       );
       expect(wrong).toContain("Server ID: not written as this service takes it.");
+    });
+
+    it("sends the list anew as the groups stand, without one set to none, and its first beside it", () => {
+      // The form as it is used, by what it holds: the package's tests draw a page and press
+      // nothing, so what a press does is here as the functions the form is made of.
+      let held = workspaceServicesHeld(both);
+      const sent = () => workspaceServicesPatch(both, held);
+      const kinds = () => messengerSlotsShown(held.slots).map((slot) => slot.draft.kind);
+      const set = (at: number, draft: Readonly<Record<string, string>>) => {
+        const slot = messengerSlotsShown(held.slots)[at];
+        if (slot === undefined) {
+          throw new Error(`the form shows no group ${at + 1}`);
+        }
+        held = { ...held, slots: messengerSlotsWith(held.slots, slot.key, draft) };
+      };
+      // As it opens: the two it names and one more to name, and nothing to send.
+      expect(kinds()).toEqual(["slack", "discord", ""]);
+      expect(sent()).toEqual({});
+      // A kind chosen in the open group, another by its name, with what was typed around it
+      // taken off: the list of three, and one more group to name below it.
+      set(2, { kind: "other" });
+      set(2, { kind: " matrix ", room: " lobby " });
+      const matrix = { kind: "matrix", room: "lobby" };
+      expect(kinds()).toEqual(["slack", "discord", " matrix ", ""]);
+      expect(sent()).toEqual({
+        services: { messenger: slack, messengers: [slack, discord, matrix] },
+      });
+      // The middle group set to none: left out of what is sent, the others in their order,
+      // and it is the group still to name, so no other is shown below the last.
+      set(1, { kind: "" });
+      expect(kinds()).toEqual(["slack", "", " matrix "]);
+      expect(sent()).toEqual({ services: { messenger: slack, messengers: [slack, matrix] } });
+      // Named again there, it stands where it stood, not after the last.
+      set(1, discord);
+      expect(sent()).toEqual({
+        services: { messenger: slack, messengers: [slack, discord, matrix] },
+      });
+      // The first set to none: the one after it is the first, for whoever reads one.
+      set(0, { kind: "" });
+      expect(sent()).toEqual({ services: { messenger: discord, messengers: [discord, matrix] } });
+      // Every group set to none: the list of none, and no first.
+      set(1, { kind: "" });
+      set(2, { kind: "" });
+      expect(kinds()).toEqual(["", "", ""]);
+      expect(sent()).toEqual({ services: { messenger: null, messengers: [] } });
+      // Put back as they were, in any order of typing: nothing changed, nothing is sent.
+      set(1, { server: "112233445566778899", kind: "discord" });
+      set(0, slack);
+      expect(sent()).toEqual({});
+      // A parameter of one changed is the list anew; the other services are sent only where
+      // they changed, each alone, and the names as they are kept.
+      set(1, { kind: "discord", server: "998877665544332211" });
+      held = {
+        ...held,
+        handle: " Acme-Labs ",
+        drafts: { ...held.drafts, git: { kind: "github" } },
+      };
+      expect(sent()).toEqual({
+        handle: "acme-labs",
+        services: {
+          git: { kind: "github" },
+          messenger: slack,
+          messengers: [slack, { kind: "discord", server: "998877665544332211" }],
+        },
+      });
+      // No more groups than a workspace names messengers: the fifth is the last.
+      for (const [at, kind] of ["chat2", "chat3", "chat4"].entries()) {
+        set(at + 2, { kind });
+      }
+      expect(kinds()).toHaveLength(5);
+      expect(kinds().at(-1)).toBe("chat4");
     });
   });
 

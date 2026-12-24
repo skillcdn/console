@@ -472,7 +472,7 @@ export interface WorkspaceServicesFormProps {
 }
 
 /** A service as the form holds it: its kind, `""` for none, and its parameters as typed. */
-type ServiceDraft = Readonly<Record<string, string>>;
+export type ServiceDraft = Readonly<Record<string, string>>;
 
 const draftOf = (service: Readonly<Record<string, string>> | undefined): ServiceDraft =>
   service === undefined ? { kind: "" } : { ...service };
@@ -497,9 +497,101 @@ const same = (a: Record<string, string> | null, b: Record<string, string> | null
   JSON.stringify(b === null ? null : Object.entries(b).sort());
 
 /** A messenger of the form's list: its draft, under a number that stays its own while the form is open. */
-interface MessengerSlot {
+export interface MessengerSlot {
   readonly key: number;
   readonly draft: ServiceDraft;
+}
+
+/** What the services form holds while it is open: the names as typed, and each service as a draft. */
+export interface WorkspaceServicesHeld {
+  readonly handle: string;
+  readonly domain: string;
+  readonly drafts: Readonly<Record<(typeof ONE_EACH)[number], ServiceDraft>>;
+  readonly slots: readonly MessengerSlot[];
+}
+
+/** The form as it opens on a workspace: what the workspace names, each messenger in a slot of its own. */
+export function workspaceServicesHeld(workspace: RestWorkspace): WorkspaceServicesHeld {
+  return {
+    handle: workspace.handle ?? "",
+    domain: workspace.domain ?? "",
+    drafts: {
+      identity: draftOf(workspace.services?.identity),
+      git: draftOf(workspace.services?.git),
+    },
+    slots: messengersOf(workspace.services).map((service, key) => ({
+      key,
+      draft: draftOf(service),
+    })),
+  };
+}
+
+/**
+ * The groups of messengers the form shows for the slots it holds (ADR-0324): one more to name
+ * stands below the last, until a workspace names as many as it may. A group set to none is
+ * that one, wherever it stands, and is left out of what is sent.
+ */
+export function messengerSlotsShown(slots: readonly MessengerSlot[]): readonly MessengerSlot[] {
+  const open =
+    slots.length < MAX_MESSENGERS && slots.every((slot) => serviceOf(slot.draft) !== null);
+  return open
+    ? [...slots, { key: Math.max(-1, ...slots.map((slot) => slot.key)) + 1, draft: { kind: "" } }]
+    : slots;
+}
+
+/** The slots once a group shown was changed: its own in its place, or one more where it was the group still to name. */
+export function messengerSlotsWith(
+  slots: readonly MessengerSlot[],
+  key: number,
+  draft: ServiceDraft,
+): readonly MessengerSlot[] {
+  return slots.some((slot) => slot.key === key)
+    ? slots.map((slot) => (slot.key === key ? { key, draft } : slot))
+    : [...slots, { key, draft }];
+}
+
+/**
+ * What the form sends for what it holds: only what changed, and nothing where nothing did. A
+ * service of a role is sent alone, `null` for one taken away. The messengers are sent as the
+ * list anew, in the order of their groups and without a group set to none, with the first of
+ * it by the name a console of before the list reads (ADR-0324).
+ */
+export function workspaceServicesPatch(
+  workspace: RestWorkspace,
+  held: WorkspaceServicesHeld,
+): RestWorkspacePatch {
+  const patch: RestWorkspacePatch = {};
+  const short = held.handle.trim().toLowerCase();
+  const web = held.domain.trim().toLowerCase();
+  if (short !== (workspace.handle ?? "")) {
+    patch.handle = short.length === 0 ? null : short;
+  }
+  if (web !== (workspace.domain ?? "")) {
+    patch.domain = web.length === 0 ? null : web;
+  }
+  const services: NonNullable<RestWorkspacePatch["services"]> = {};
+  for (const role of ONE_EACH) {
+    const next = serviceOf(held.drafts[role]);
+    if (!same(next, workspace.services?.[role] ?? null)) {
+      services[role] = next;
+    }
+  }
+  const messengers = held.slots.flatMap((slot) => {
+    const service = serviceOf(slot.draft);
+    return service === null ? [] : [service];
+  });
+  const kept = messengersOf(workspace.services);
+  if (
+    messengers.length !== kept.length ||
+    messengers.some((one, index) => !same(one, kept[index] ?? null))
+  ) {
+    services.messengers = messengers;
+    services.messenger = messengers[0] ?? null;
+  }
+  if (Object.keys(services).length > 0) {
+    patch.services = services;
+  }
+  return patch;
 }
 
 /**
@@ -624,60 +716,19 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   const all = useWords();
   const words = all.settings.services;
   const { workspace } = props;
-  const [handle, setHandle] = useState(workspace.handle ?? "");
-  const [domain, setDomain] = useState(workspace.domain ?? "");
-  const [drafts, setDrafts] = useState<Readonly<Record<(typeof ONE_EACH)[number], ServiceDraft>>>({
-    identity: draftOf(workspace.services?.identity),
-    git: draftOf(workspace.services?.git),
-  });
-  const [slots, setSlots] = useState<readonly MessengerSlot[]>(() =>
-    messengersOf(workspace.services).map((service, key) => ({ key, draft: draftOf(service) })),
-  );
-  // One more to name stands below the last, until a workspace names as many as it may: a group
-  // set to none is that one, and is left out of what is sent.
-  const open =
-    slots.length < MAX_MESSENGERS && slots.every((slot) => serviceOf(slot.draft) !== null);
-  const shown: readonly MessengerSlot[] = open
-    ? [...slots, { key: Math.max(-1, ...slots.map((slot) => slot.key)) + 1, draft: { kind: "" } }]
-    : slots;
+  // What the form holds and what it sends for it are functions of their own, which the tests
+  // of the form's use call: here they are held as state and called at every drawing.
+  const [opened] = useState(() => workspaceServicesHeld(workspace));
+  const [handle, setHandle] = useState(opened.handle);
+  const [domain, setDomain] = useState(opened.domain);
+  const [drafts, setDrafts] = useState(opened.drafts);
+  const [slots, setSlots] = useState(opened.slots);
+  const shown = messengerSlotsShown(slots);
   const setSlot = (key: number, draft: ServiceDraft) =>
-    setSlots((current) =>
-      current.some((slot) => slot.key === key)
-        ? current.map((slot) => (slot.key === key ? { key, draft } : slot))
-        : [...current, { key, draft }],
-    );
-  const patch: RestWorkspacePatch = {};
+    setSlots((current) => messengerSlotsWith(current, key, draft));
+  const patch = workspaceServicesPatch(workspace, { handle, domain, drafts, slots });
   const short = handle.trim().toLowerCase();
   const web = domain.trim().toLowerCase();
-  if (short !== (workspace.handle ?? "")) {
-    patch.handle = short.length === 0 ? null : short;
-  }
-  if (web !== (workspace.domain ?? "")) {
-    patch.domain = web.length === 0 ? null : web;
-  }
-  const services: NonNullable<RestWorkspacePatch["services"]> = {};
-  for (const role of ONE_EACH) {
-    const next = serviceOf(drafts[role]);
-    if (!same(next, workspace.services?.[role] ?? null)) {
-      services[role] = next;
-    }
-  }
-  const messengers = slots.flatMap((slot) => {
-    const service = serviceOf(slot.draft);
-    return service === null ? [] : [service];
-  });
-  const kept = messengersOf(workspace.services);
-  if (
-    messengers.length !== kept.length ||
-    messengers.some((one, index) => !same(one, kept[index] ?? null))
-  ) {
-    // The list anew, and the first of it by the name a console of before the list reads.
-    services.messengers = messengers;
-    services.messenger = messengers[0] ?? null;
-  }
-  if (Object.keys(services).length > 0) {
-    patch.services = services;
-  }
   const unchanged = Object.keys(patch).length === 0;
   // What keeps the form from saving is said under the field it is about, in the page's words.
   const handleWrong = short.length > 0 && !isHandle(short);
