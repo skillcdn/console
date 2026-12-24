@@ -11,5 +11,4 @@ A channel that answers the bot no message at all though one was written there, w
 A forum the account follows gathers nothing yet: its posts are threads, followed one by one.
 `console agent <handle>` says how the gathering stands, as it does of Slack's.
 The page `references/discord-wakes.md` of the skill `running-an-agent` says what a gathered wake holds.
-A word of a thread that Discord answers with a limit of any name is asked again at the next look, where one Discord numbers, a channel's slow mode say, counted as acted on.
 Written from Discord's documentation and tested against invented events and answers: none of it was seen at Discord.

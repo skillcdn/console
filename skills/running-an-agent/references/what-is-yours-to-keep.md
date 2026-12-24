@@ -11,7 +11,7 @@ A project's repository is cloned under `work/<name>` and worked there by its own
 ## `runner.json`
 
 `runner.json` is yours.
-It names your product's driver, the wake sources, the secrets a session is handed, your browser, the permission mode, the jobs it runs by itself, and how your status at the messenger says that you are at work ([the app](slack-app.md#your-status)).
+It names your product's driver, the wake sources, the secrets a session is handed, your browser, the permission mode, the jobs it runs by itself, and how your status at the messenger says that you are at work (the app, [at Slack](slack-app.md#your-status) and [at Discord](discord-app.md#your-status)).
 The runner takes a change by itself between two turns, with the same conversation ([ADR-0144](/docs/adr/runner.md)); where the file does not read, it tells you what is wrong and goes on with what it had.
 Naming another driver begins a new conversation, since a conversation is a product's own.
 A file that names no browser means `"headless"`, in a desk written before there was such a name too: see that Google Chrome and the program are on the machine (`npm install -g chrome-devtools-mcp@latest`), without which your session starts with no browser and goes on.

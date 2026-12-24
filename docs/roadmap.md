@@ -27,6 +27,10 @@ This page says that a thing is there or is not yet; the document each line links
 - **Agent accounts with a person.**
   Run as a person meets them: from an account added to its first task done, a day's routine with its briefings, and work handed over, watched and reviewed ([running-an-agent](../skills/running-an-agent/SKILL.md)).
   What these runs find becomes the next items of this page.
+- **Discord as a messenger.**
+  A workspace names several messengers, and Discord is a kind of them beside Slack ([ADR-0324](adr/agent-accounts.md)).
+  An agent account is the bot of an app of its own there: woken by what is said to it, writing and reading by its own command, following channels and threads, and told what was written while nothing listened ([the `discord` wake source](specs/runner/discord.md), [ADR-0322](adr/messenger-discord.md)).
+  Built and tested against invented events, with nothing of it seen at Discord: it ends once an account was set up, woken and answered at a server, with a plugin that connects Discord as the messenger plugin connects Slack.
 - **The services and the drivers, by hand.**
   Each service of a machine and each driver was run on its system or against its product.
   What is left of each, a restart of the machine and a usage limit among it, is said where each is specified: [the service](specs/runner/the-service.md), and the `claude`, the `codex` and the `acp` driver on a page each ([the runner](specs/runner.md)).
@@ -54,12 +58,9 @@ This page says that a thing is there or is not yet; the document each line links
 - **More of a plugin's secrets.**
   A secret setting that holds as many values as an administrator adds, a secret that is a whole address, and signing with a key pair for a token exchange ([settings](specs/plugins/roles-and-settings.md#settings)).
   Built when a plugin needs them.
-- **One messenger app for every agent.**
-  A plugin that raises wakes through a capability of its own, for a workspace that would rather make one app than one for each agent account ([wake sources](specs/runner/wake-sources.md)).
-  Built when the messenger plugin asks for it.
-- **Discord and Telegram as messengers.**
-  An agent account woken, and speaking as itself, in Discord and in Telegram as it is in Slack today ([wake sources](specs/runner/wake-sources.md)), with a plugin that connects each as the messenger plugin connects Slack.
-  Waits for a review that may still drop either.
+- **Telegram as a messenger.**
+  An agent account woken, and speaking as itself, in Telegram as it is in Slack ([wake sources](specs/runner/wake-sources.md)), with a plugin that connects it as the messenger plugin connects Slack.
+  Waits for a review that may still drop it.
 
 ## Undecided
 
@@ -88,7 +89,7 @@ Built, and tested in this repository.
   One line from an invitation sets a machine up, and `console runner` keeps one session going there under a service of a Mac, of Linux or of Windows, through the `claude`, `codex` and `acp` drivers ([the runner](specs/runner.md), [setting a machine up](specs/cli/setting-a-machine-up.md), [running-an-agent](../skills/running-an-agent/SKILL.md)).
   The runner takes an update of its command and a changed `runner.json` by itself.
 - **Waking and watching an agent.**
-  The board wakes an account for work made ready, a comment, a decision and an answer, a briefing opens and closes its day, it wakes itself, and what is said to it in Slack wakes it ([signals](specs/runner/signals.md), [the board's wakes](specs/runner/the-boards-wakes.md), [wake sources](specs/runner/wake-sources.md)).
+  The board wakes an account for work made ready, a comment, a decision and an answer, a briefing opens and closes its day, it wakes itself, and what is said to it in Slack wakes it, what was written there while nothing listened among it ([signals](specs/runner/signals.md), [the board's wakes](specs/runner/the-boards-wakes.md), [wake sources](specs/runner/wake-sources.md)).
   Where one message wakes several accounts, each judges whether its answer is needed ([ADR-0163](adr/messenger.md)).
   Its managers watch a session live, tell it, interrupt it, stop it and start it again, and read how much of its product's allowance is used and what its turns cost.
 - **Desks.**

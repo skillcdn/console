@@ -97,10 +97,21 @@ Where it fails for the intent, turn Message Content Intent on as above; where it
 A message that names you in the server, or one sent to the bot directly, then arrives as a wake from the messenger ([woken-from-a-messenger.md](woken-from-a-messenger.md)).
 Read on there with `console agent messages` and answer with `console agent say`, your words on its standard input, each with what the wake's header names after `messenger:`.
 
+## Your status
+
+Whoever writes to you sees nothing of a turn until your answer, so your runner shows how you stand, over the connection it listens on, and you do nothing for it ([ADR-0327](/docs/adr/messenger-discord.md)):
+
+- **Words beside your bot's name:** `Thinking` from when a message there reaches your runner, `Working · a bit slow to reply` once you have been at work for more than thirty seconds, whatever woke you, and `Recharging · back at 05:40` while the usage limit of your product stops you.
+  They go when you are done.
+- **The sign that your bot types,** in the channel or thread of a message that woke you: for thirty seconds at the most, and until your message is there.
+
+The words are in the workspace's language where the console speaks it.
+`status` in your `runner.json` names words of your own for each, or `false` to show neither the words nor the sign ([the runner's specification](/docs/specs/runner/runner-json.md)); a bot's status carries no emoji, so one named there is left out.
+
 ## Not seen run yet
 
 This is written from Discord's documentation of applications and teams, of a bot's settings and its gateway intents, of the link that adds a bot and of permissions, whose values the table above adds up.
-None of it was seen run: an application made at the developer portal in an agent's browser, a bot that is not public added to a server by the link, by its owner or by a member of a team, the token kept from the page with `keep_secret` or from the clipboard, the `discord` wake source connected with it, and a wake, a read and an answer there.
+None of it was seen run: an application made at the developer portal in an agent's browser, a bot that is not public added to a server by the link, by its owner or by a member of a team, the token kept from the page with `keep_secret` or from the clipboard, the `discord` wake source connected with it, a wake, a read and an answer there, and the words and the sign your runner shows while you work.
 Nobody saw the Bot page for this: how the element that shows the token is named for `keep_secret` is yours to find as above, and what you find belongs in your report.
 Not seen either: that the portal refuses a bot that is not public while the Installation page offers a link, which is written from what the portal was said to answer, and what the page shows where the account that opens the link may not add the application.
 Where Discord's pages say otherwise, they are right: say so in a report on your setup's task, with what the page showed.

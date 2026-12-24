@@ -221,7 +221,7 @@ What is read back is held to these shapes before anything is compared with it, a
 | `direct:<channel>` | the last message heard in a direct conversation: Discord lists a bot none of them, so each is kept as it is heard in |
 | `fresh:<channel>` | the first message noted in a followed channel since any was handed over |
 | `gathered` | the moment the source last handed over what it gathered, or first listened, in milliseconds |
-| `refused:<channel>` | the source's short name of why Discord refused the bot the read of a channel it gathers |
+| `refused:<channel>` | the source's short name of why Discord refused the bot the read of a channel it gathers, or `no_messages` for one that answered no message at all |
 | `listened`, `behind` | the moment the source last knew itself to listen, and where a gap began whose read is not through, each in milliseconds ([Wake sources](wake-sources.md)) |
 | `late:<message>` | `woke` for a message that woke while a gap is read: the latest two hundred, let go with the gap |
 
