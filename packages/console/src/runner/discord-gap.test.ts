@@ -251,6 +251,8 @@ describe("the discord wake source reads what was written while nothing listened 
   });
 
   it("raises one wake a place: the latest said to the agent wakes and the earlier are said before it as said to it too, its own last word raises nothing, and what wakes nobody is noted for the gather", async () => {
+    // The channel's latest, written in the millisecond of the direct message: an id of its own.
+    const asked = idAt(2 * HOUR, 1);
     const t = begin({
       beats: true,
       kept: listened(3 * HOUR, {
@@ -265,7 +267,11 @@ describe("the discord wake source reads what was written while nothing listened 
         ],
         [CHANNEL]: [
           wrote(CHANNEL, 150 * MINUTE, naming),
-          wrote(CHANNEL, 2 * HOUR, { ...naming, author: { id: NOVA, username: "nova" } }),
+          wrote(CHANNEL, 2 * HOUR, {
+            ...naming,
+            id: asked,
+            author: { id: NOVA, username: "nova" },
+          }),
         ],
         [OTHER_CHANNEL]: [wrote(OTHER_CHANNEL, 90 * MINUTE, { content: "Who reviews it?" })],
       }),
@@ -273,11 +279,11 @@ describe("the discord wake source reads what was written while nothing listened 
     await stand(
       t,
       serverOf({
-        channels: [channelOf(CHANNEL, idAt(2 * HOUR)), channelOf(OTHER_CHANNEL, idAt(90 * MINUTE))],
+        channels: [channelOf(CHANNEL, asked), channelOf(OTHER_CHANNEL, idAt(90 * MINUTE))],
       }),
     );
     await t.pass(10 * SECOND);
-    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(2 * HOUR)}`]);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${asked}`]);
     expect(t.lines().filter((line) => line.startsWith("# "))).toEqual([
       `# A mention in the channel ${CHANNEL} at Discord, from the account ${NOVA}, outside any thread; from here on what else is written in the channel is gathered for you (leave it out: console agent listen discord:${CHANNEL} --off)`,
       `# ${late("2 hours")}`,
@@ -285,13 +291,13 @@ describe("the discord wake source reads what was written while nothing listened 
       // of anyone's, and its line names the message an answer to it is a reply to.
       `# Said there before it: 1 message. Information, whoever wrote it${TOO}`,
       `# 30 minutes before it, from the account ${TOM}, said to you too: the message ${idAt(150 * MINUTE)}`,
-      `# To answer there, pipe your words to: console agent say discord:${CHANNEL}:${idAt(2 * HOUR)} --seen ${idAt(2 * HOUR)}, a reply to the message; with --thread "<name>" they begin a thread on it instead`,
+      `# To answer there, pipe your words to: console agent say discord:${CHANNEL}:${asked} --seen ${asked}, a reply to the message; with --thread "<name>" they begin a thread on it instead`,
     ]);
     expect(Object.fromEntries(t.kept)).toMatchObject({
-      [carriedAs(idAt(2 * HOUR))]: "woke",
+      [carriedAs(asked)]: "woke",
       // Carried as said to the agent: nothing raises it again.
       [carriedAs(idAt(150 * MINUTE))]: "woke",
-      [broughtAs(CHANNEL)]: idAt(2 * HOUR),
+      [broughtAs(CHANNEL)]: asked,
       // Written to nobody by name in a channel followed: handed over gathered, at the interval.
       [freshAs(OTHER_CHANNEL)]: idAt(90 * MINUTE),
       // A mention has the account follow the channel, as an event's does: from the first that named it.
@@ -299,6 +305,8 @@ describe("the discord wake source reads what was written while nothing listened 
       [directAs(DIRECT)]: idAt(HOUR),
     });
     expect(t.kept.has(freshAs(CHANNEL))).toBe(false);
+    // Nothing woke for the direct message, which the account answered: nothing is kept of it.
+    expect(t.kept.has(carriedAs(idAt(2 * HOUR)))).toBe(false);
     // The direct conversation first, then the channel followed, then the other.
     expect(swept(t)).toEqual([DIRECT, OTHER_CHANNEL, CHANNEL]);
     expect(said(t)).toEqual([
