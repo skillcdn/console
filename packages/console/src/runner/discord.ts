@@ -10,11 +10,13 @@ import {
   discordStateFollows,
   discordStateHeard,
   discordStateTakes,
+  discordStateWrote,
 } from "./discord-event.js";
 import {
   DISCORD_GAP_MESSAGES,
   type DiscordLeft,
   type DiscordRunning,
+  discordFollowsRead,
   discordGapOwes,
   discordGapSaid,
   discordSaidInGap,
@@ -72,11 +74,6 @@ const WORDS_LOOK_MS = 15_000;
  * last, so a look more often would find nothing sooner.
  */
 const TOKEN_LOOK_MS = 30_000;
-/**
- * Of how many places the source remembers the account's own latest message it heard, the latest
- * written in: a place past that whose read comes after is judged by what the read finds alone.
- */
-const OWN_PLACES_MOST = 1000;
 /** The events that say a thread, by its id: one a word of the account's waited for is looked at again. */
 const THREAD_HEARD_OF: ReadonlySet<string> = new Set([
   "THREAD_CREATE",
@@ -268,10 +265,6 @@ export const discord: WakeSource = {
       now,
     });
 
-    // The bot's own latest message of each place, as a session brought it: the read after a gap
-    // is told of it as it comes to the place, which may be long after, its turn waited for say,
-    // and past the moment that read ends at.
-    const wrote = new Map<string, string>();
     /** The threads a read after a gap is at, each with what was nobody's there as the session brought it meanwhile (`DiscordRunning.meanwhile`). */
     const meanwhile = new Map<string, DiscordMessage[]>();
 
@@ -296,7 +289,11 @@ export const discord: WakeSource = {
         }
         return undefined;
       }
-      discordStateFollows(state, meant, message, hears);
+      if (read === undefined) {
+        discordStateFollows(state, meant, message, hears);
+      } else {
+        discordFollowsRead({ host, state }, meant, message, hears);
+      }
       if (meant.what === "noted") {
         heardIn(host.kept, meant.noted.channel);
         // What a read answered is noted by whoever read it, once it knows what the agent has
@@ -321,12 +318,7 @@ export const discord: WakeSource = {
         // What a read after a gap holds of there from before this message is let go, as where
         // the read finds such a message: the account was there since.
         if (read === undefined) {
-          wrote.delete(where.id);
-          wrote.set(where.id, message.id);
-          const [oldest] = wrote.keys();
-          if (oldest !== undefined && wrote.size > OWN_PLACES_MOST) {
-            wrote.delete(oldest);
-          }
+          discordStateWrote(state, where.id, message.id);
           watch.left()?.places.own(where.id, message.id);
         }
         if (where.thread) {
@@ -363,7 +355,6 @@ export const discord: WakeSource = {
       host,
       state,
       client: () => client,
-      wrote: (place) => wrote.get(place),
       met: (message) => hold.met(message),
       awaited: (place) => hold.awaited(place),
       take,
@@ -511,9 +502,6 @@ export const discord: WakeSource = {
           refused: stretch.refused,
           presence: () => discordPresenceOf(host.kept),
           ready: (bot) => {
-            if (state.me !== bot.user) {
-              wrote.clear();
-            }
             discordStateBegins(state, bot.user);
             sessions += 1;
             named = bot.servers;

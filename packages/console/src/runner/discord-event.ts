@@ -57,6 +57,11 @@ const MAX_BEGUN = 1000;
 const JOIN_APART_MS = 60_000;
 /** How many of the apps' answers it met while they were still to come the source remembers, the latest: as many as it waits for at once. */
 const DISCORD_AWAITED_MOST = 200;
+/**
+ * Of how many places the source remembers the account's own latest message it heard, the latest
+ * written in: a place past that whose read comes after is judged by what the read finds alone.
+ */
+const OWN_PLACES_MOST = 1000;
 /** How many servers the source remembers Discord to have said since a session began: one past them counts as said for the first time. */
 const MAX_SERVERS_SAID = 1000;
 /** Discord's number for the kind of message that answers another. */
@@ -195,6 +200,14 @@ export interface DiscordState {
    */
   readonly begun: Map<string, number>;
   /**
+   * The account's own latest message of a place, by the place's id, as a session brought it, of
+   * the latest `OWN_PLACES_MOST` places it wrote in: a read after a gap lets go by it of what
+   * was said to the account there before, however late it comes to the place, and begins by no
+   * such message what was begun as it was heard (`discordFollowsRead`). For as long as the
+   * source runs, and as one bot.
+   */
+  readonly wrote: Map<string, string>;
+  /**
    * How many times the source heard of the bot's membership of a thread, by anything that says
    * one, for as long as the source runs: the order by which what Discord answers is weighed
    * against what the source heard while the question was on its way (`discordStateAsks`).
@@ -227,6 +240,7 @@ export const discordState = (now?: () => number): DiscordState => ({
   threads: new Map(),
   joins: new Map(),
   begun: new Map(),
+  wrote: new Map(),
   sayings: 0,
   listed: new Set(),
   awaited: new Set(),
@@ -311,6 +325,9 @@ export function discordStateBegins(state: DiscordState, me: string): void {
     if (state.me !== me || state.joins.has(thread) || state.threads.get(thread)?.member === true) {
       state.begun.delete(thread);
     }
+  }
+  if (state.me !== me) {
+    state.wrote.clear();
   }
   state.me = me;
   state.servers.clear();
@@ -918,6 +935,16 @@ export function discordStateHeard(state: DiscordState, message: DiscordMessage):
     (place.last === undefined || snowflakeBefore(place.last, message.id))
   ) {
     place.last = message.id;
+  }
+}
+
+/** The account wrote a message in a place, as a session brought it (`DiscordState.wrote`). */
+export function discordStateWrote(state: DiscordState, place: string, message: string): void {
+  state.wrote.delete(place);
+  state.wrote.set(place, message);
+  const [oldest] = state.wrote.keys();
+  if (oldest !== undefined && state.wrote.size > OWN_PLACES_MOST) {
+    state.wrote.delete(oldest);
   }
 }
 

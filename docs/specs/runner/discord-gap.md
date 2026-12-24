@@ -68,6 +68,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Whether the bot is a member of a thread, and whether the account follows a place, is judged as it stands when the place is read, not as it stood when the message was written; what was written in a thread before the bot last joined it is nobody's at the read as at an event ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)).
     But what stands after a message that has the account follow the thread is the agent's at the read as at an event, though the bot joins only then: heard live, that message would have had it join at once.
     So the place's one wake tells of all of it, as in a thread followed since before the gap.
+    A message the source met before, heard in the minute before the gap say, begins nothing again: what Discord said of the bot's membership since stands, and the bot does not join again a thread somebody took it out of after that message.
   - **One wake a place** for the whole sweep, under the key an event's wake has, with the line that says it comes late ([What a wake from Discord says](discord-wake-text.md#the-key-and-the-first-line-of-a-wake-from-discord)):
     for the latest message there that would have woken the agent at once, and where every one would only have waited, a message of a thread followed that names others say, for the latest of those, which waits.
     The latest that is owed a wake still, of the latest twenty held for that: one that woke already, by its own event come after the session stood, leaves the wake to the latest before it that nothing woke for, and where none is owed the place is done.
@@ -78,7 +79,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Where an earlier message of the gap has the account follow the place from there on, the place's one wake says so, whichever message wakes: the message that began it has no wake of its own to say it in.
     In a thread it has the bot join too; and where no wake is owed there, an event's having told of that message, or Discord did not take the join with the wake, the bot joins once the thread was read ([Where the account listens at Discord](discord.md#where-the-account-listens-at-discord)).
     A message that woke already, in the minute before the gap or on the session since, is raised by nothing, and neither is a place where the account wrote after the latest said to it, nor a message whose wake would wait that another wake carried since.
-    What the account wrote there on the session since counts so however late the read comes to the place: the source remembers its own latest message of a thousand places, in memory alone.
+    What the account wrote there on a session counts so however late the read comes to the place: the source remembers its own latest message of a thousand places, in memory alone.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
     The bot is shown as typing in the place only once the wake went up: one that comes back with nothing raised shows nothing.
     Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass.
