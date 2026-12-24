@@ -3197,6 +3197,13 @@ export const en = {
       look: "Needs a look",
       runs: "Runs",
       usage: "Usage",
+      /** The machines the accounts run on, under them, for an administrator. */
+      machines: {
+        title: "Machines",
+        intro: "What is in use of the machines the agent accounts run on.",
+        /** Over the accounts on a machine, each with what it holds of its memory. */
+        byAccount: "Memory by account",
+      },
       invited: "Invited",
       invitedHint: "Nobody has signed in with it yet. Work can be assigned to it already.",
       login: "Signs in as",

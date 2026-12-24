@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { machineMeasured } from "../agent-machines.js";
 import {
   coresWords,
   lengthParts,
@@ -2896,6 +2897,56 @@ export function AgentMachineUseAt(props: { readonly runner: RestAgentRunner | nu
   );
 }
 
+/** A share as the page writes it, in whole hundredths, with a word for one that would read as none. */
+const percentWords = (
+  words: Messages["agents"]["page"]["settings"]["runner"]["use"],
+  share: number,
+) => (share > 0 && share < 0.005 ? words.belowOne : words.percent(Math.round(share * 100)));
+
+/**
+ * A machine as a whole, every account's work on it: its CPU over its memory, as meters against
+ * what it has, then its swap and its load in a line; nothing where nothing of it was measured.
+ */
+export function MachineMeters(props: {
+  readonly machine: NonNullable<NonNullable<RestAgentRunner["load"]>["machine"]>;
+}) {
+  const words = useWords().agents.page.settings.runner.use;
+  const { cores, cpu, free, load, memory, swap } = props.machine;
+  // A count of work is hundredths of one core: against as many hundreds as the machine has cores.
+  const busy = partOf(cpu, cores === null ? null : cores * 100);
+  const used = memory === null || free === null ? undefined : Math.max(0, memory - free);
+  const below = [
+    ...(swap === null ? [] : [swap === 0 ? words.noSwap : words.swap(formatBytes(swap))]),
+    ...(load === null ? [] : [words.loadOf(load)]),
+  ];
+  return (
+    <>
+      {(busy !== undefined || cores !== null) && (
+        <Meter
+          label={words.cpu}
+          note={cores === null ? undefined : words.cores(cores)}
+          share={busy}
+          figure={busy === undefined ? undefined : percentWords(words, busy)}
+          tone={machineUseTone(busy)}
+        />
+      )}
+      {memory !== null && (
+        <Meter
+          label={words.memory}
+          share={partOf(used, memory)}
+          figure={
+            used === undefined
+              ? formatBytes(memory)
+              : words.usedOf(formatBytes(used), formatBytes(memory))
+          }
+          tone={machineUseTone(partOf(used, memory))}
+        />
+      )}
+      {below.length > 0 && <p className="sc-fine">{below.join(" · ")}</p>}
+    </>
+  );
+}
+
 /**
  * What a runner last measured of its machine (ADR-0293, ADR-0298), in two parts told apart:
  * the machine as a whole, every account's work on it, where the reader is answered it, and
@@ -2920,22 +2971,8 @@ export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null
   const { account, machine } = load;
   const cores = machine?.cores ?? null;
   const memory = machine?.memory ?? null;
-  const percent = (share: number): string =>
-    share > 0 && share < 0.005 ? words.belowOne : words.percent(Math.round(share * 100));
+  const whole = machine !== undefined && machineMeasured(machine);
   // A count of work is hundredths of one core: against as many hundreds as the machine has cores.
-  const busy = partOf(machine?.cpu, cores === null ? null : cores * 100);
-  const used =
-    machine === undefined || memory === null || machine.free === null
-      ? undefined
-      : Math.max(0, memory - machine.free);
-  const below = [
-    ...(machine === undefined || machine.swap === null
-      ? []
-      : [machine.swap === 0 ? words.noSwap : words.swap(formatBytes(machine.swap))]),
-    ...(machine === undefined || machine.load === null ? [] : [words.loadOf(machine.load)]),
-  ];
-  const whole =
-    machine !== undefined && (busy !== undefined || memory !== null || below.length > 0);
   const own = partOf(account.cpu, cores === null ? null : cores * 100);
   const held = partOf(account.memory, memory);
   const lasting = account.lasting !== null && account.lasting.count > 0 ? account.lasting : null;
@@ -2947,28 +2984,7 @@ export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null
         {whole && (
           <section className="sc-agent-use-part" aria-label={words.machine}>
             <h3 className="sc-subtitle">{words.machine}</h3>
-            {(busy !== undefined || cores !== null) && (
-              <Meter
-                label={words.cpu}
-                note={cores === null ? undefined : words.cores(cores)}
-                share={busy}
-                figure={busy === undefined ? undefined : percent(busy)}
-                tone={machineUseTone(busy)}
-              />
-            )}
-            {memory !== null && (
-              <Meter
-                label={words.memory}
-                share={partOf(used, memory)}
-                figure={
-                  used === undefined
-                    ? formatBytes(memory)
-                    : words.usedOf(formatBytes(used), formatBytes(memory))
-                }
-                tone={machineUseTone(partOf(used, memory))}
-              />
-            )}
-            {below.length > 0 && <p className="sc-fine">{below.join(" · ")}</p>}
+            <MachineMeters machine={machine} />
           </section>
         )}
         {(account.cpu !== null || account.memory !== null || account.processes !== null) && (
@@ -2984,7 +3000,11 @@ export function AgentMachineUse(props: { readonly runner: RestAgentRunner | null
                 label={words.cpu}
                 note={own === undefined ? undefined : words.coresUsed(coresWords(account.cpu))}
                 share={own}
-                figure={own === undefined ? words.coresUsed(coresWords(account.cpu)) : percent(own)}
+                figure={
+                  own === undefined
+                    ? words.coresUsed(coresWords(account.cpu))
+                    : percentWords(words, own)
+                }
                 tone={machineUseTone(own)}
               />
             )}

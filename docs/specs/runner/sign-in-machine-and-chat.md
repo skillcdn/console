@@ -30,6 +30,8 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   The work of all the cores is read from the times the runtime keeps for each core, what it spent at work against what it spent idle between two looks, with no program run; it is `null` on the first look and where the times do not read.
   Each program is run with no shell, with `LC_ALL=C`, within five seconds and a megabyte, and what it prints is read as text someone else wrote, 5,000 lines at the most, a line that does not read let go.
   On Windows nothing is run: the system's listing of one account's processes takes the better part of a minute there, so the account's figures are `null`, with the load and the swap, and the cores and the memory are the runtime's.
+  An administrator reads the machines on the Agents page, under the accounts, where there is more than one or one is shared:
+  each once, the runners that name it alike on the same system counted to one, by what any of them measured last, with the memory each account of the system on it holds, the most first, and no figure of an account whose runner is not heard from.
   A look that fails says nothing but a line of the runner's log, and one whose figures are outside what the console takes is not said on, since a heartbeat is refused whole.
   The work done is the processor time the account's processes used between two looks, so the first look says none.
   A process lasts where it has run for more than a day, holds 64 MiB or more, is not the runner nor anything its tree started, and is not a program under `/System/`, `/usr/libexec/`, `/usr/sbin/`, `/sbin/` or `/Library/Apple/`.

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { agentMachines } from "../agent-machines.js";
 import type { RestAgent, RestPerson } from "../api.js";
 import { KOREAN } from "../i18n/index.js";
-import { count, drawn, drawnIn, metersOf, nothing } from "../testing/drawing.js";
+import { count, drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
 import { ALICE, agentAccount, aRunner, aStanding, BOB, idOf, person } from "../testing/fixtures.js";
 import { AgentStateBadge, AgentUsage } from "./agent-page.js";
 import {
   AgentAccountCounts,
   AgentAccountForm,
   AgentAccountList,
+  AgentMachineList,
   AgentPictureSave,
   agentAccountGroups,
   memberSignedInAs,
@@ -586,6 +588,58 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(korean).toContain("</time> 초기화");
       expect(korean).toContain("</time> 기준");
     });
+  });
+
+  it("shows a machine once, what is in use of it and what each account on it holds (ADR-0293)", () => {
+    const GIB = 1024 ** 3;
+    const on = (handle: string, user: string, memory: number, over: Partial<RestAgent> = {}) => ({
+      person: { ...mira, id: handle, handle, name: handle },
+      manager: ALICE,
+      supervised: true,
+      state: aStanding("running", "started"),
+      runner: aRunner({
+        machine: { name: "studio-2", os: "macOS 15.1", user },
+        load: {
+          at: "2026-11-10T14:12:00.000Z",
+          account: { processes: 4, memory, cpu: 10, lasting: null },
+          machine: {
+            cores: 8,
+            cpu: 200,
+            load: 1.2,
+            memory: 16 * GIB,
+            free: 2 * GIB,
+            swap: 1.5 * GIB,
+          },
+        },
+      }),
+      ...over,
+    });
+    const machines = agentMachines([
+      on("ivo", "ivo", 8 * GIB),
+      on("nell", "shared", 2 * GIB),
+      on("otis", "shared", 2 * GIB),
+      on("pax", "pax", 3 * GIB, { state: aStanding("unheard", "no_heartbeat") }),
+    ]);
+    const list = (
+      <AgentMachineList machines={machines} href={(agent) => `/agents/${agent.person.handle}`} />
+    );
+    const seen = drawn(list);
+    expect(metersOf(seen)).toEqual([
+      "CPU · 8 cores · 25% [25%]",
+      "Memory · 14 GB of 16 GB [87.5%] near",
+    ]);
+    expect(textOf(seen)).toMatch(
+      /studio-2 +macOS 15\.1 · measured .+swap 1\.5 GB in use · load 1\.2 over a minute +Memory by account +ivo +8\.0 GB +nell, otis +2\.0 GB +pax +Not heard from/,
+    );
+    // An account leads to its page, and two that are measured as one to neither.
+    expect(seen).toContain('<a href="/agents/ivo">ivo</a>');
+    expect(seen).not.toContain('href="/agents/nell"');
+    // The bars are of the machine's memory: half of it, an eighth, and none of one that is quiet.
+    expect([...seen.matchAll(/<svg width="([^"]+)" height="100%"/g)].map(([, at]) => at)).toEqual([
+      "50%",
+      "12.5%",
+    ]);
+    expect(drawnIn(KOREAN, list)).toContain("계정별 메모리");
   });
 
   it("leads from the list of accounts to an account's page, with how it stands beside its name", () => {

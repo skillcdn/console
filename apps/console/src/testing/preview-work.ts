@@ -32,11 +32,13 @@ import {
   HANDBOOK_GOALS,
   HANDBOOK_PAGES,
   HANDBOOK_TASKS,
+  HOLDS,
   JOINING,
   LAB,
   LAPTOP_AGENT,
   LEAVING,
   LISTED_ONLY,
+  MACHINES,
   MEMBERS,
   type Member,
   OPS,
@@ -699,6 +701,16 @@ async function seedAgents(
     }
     const machine = { name: agent.machine, os: MACHINE_OS, user: agent.handle };
     const product = PRODUCTS[agent.product];
+    const holds = HOLDS[agent.handle];
+    // What its runner measured of its machine as it was last heard from (ADR-0293).
+    const load =
+      holds === undefined
+        ? undefined
+        : {
+            at: new Date(now.getTime() - agent.heard * 60_000).toISOString(),
+            account: { ...holds, lasting: null },
+            machine: { ...MACHINES[agent.machine] },
+          };
     const usage = (USAGE[agent.handle]?.windows ?? []).map(([name, used, resets]) => ({
       name,
       used,
@@ -725,6 +737,7 @@ async function seedAgents(
         running: { model: null, effort: null },
         sources: [],
         usage,
+        ...(load === undefined ? {} : { load }),
         reasonAt: new Date().toISOString(),
         signIn: null,
       });
@@ -941,6 +954,7 @@ async function seedAgents(
       },
       running: { model: "opus", effort: "high" },
       usage,
+      ...(load === undefined ? {} : { load }),
       reasonAt: new Date().toISOString(),
       signIn: null,
       // A wake source that listens and one that waits, for the page that shows how each stands.

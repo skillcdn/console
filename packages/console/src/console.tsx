@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { agentMachines, machinesWorthShowing } from "./agent-machines.js";
 import { AgentPage, AgentsNeedingYou } from "./agent-page.js";
 import {
   ApiError,
@@ -63,6 +64,7 @@ import {
   type AgentAccountFormProps,
   AgentAccountList,
   type AgentAccountListProps,
+  AgentMachineList,
   agentAccountGroups,
 } from "./components/agents.js";
 import { Board, BoardFilters, type BoardProps, byDue, filterTasks } from "./components/board.js";
@@ -4886,6 +4888,9 @@ function WorkspacePage(props: {
     // The agent accounts (ADR-0084) whoever is looking manages, theirs to look after, and
     // under them, for an administrator, the ones someone else manages.
     const { managed: mine, others } = agentAccountGroups(data.agents, me, data.people);
+    // The machines under them are an administrator's, whom alone the console answers what a
+    // machine has (ADR-0293).
+    const machines = administrator ? agentMachines(data.agents) : [];
     const views: readonly {
       readonly view: AgentsView;
       readonly label: string;
@@ -4974,6 +4979,19 @@ function WorkspacePage(props: {
                   agents={others}
                   me={me}
                   busy={busy}
+                  href={(agent) => agentHref(agent.person.handle ?? "")}
+                />
+              </section>
+            )}
+            {machinesWorthShowing(machines) && (
+              <section className="sc-people-group" aria-label={accounts.machines.title}>
+                <h2 className="sc-section-title">
+                  {accounts.machines.title}
+                  <Badge kind="count">{machines.length}</Badge>
+                </h2>
+                <p className="sc-lead">{accounts.machines.intro}</p>
+                <AgentMachineList
+                  machines={machines}
                   href={(agent) => agentHref(agent.person.handle ?? "")}
                 />
               </section>

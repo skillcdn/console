@@ -49,7 +49,7 @@ export const AGENTS: readonly {
   /** What one that runs is at, but for the one with a conversation: its script (`AT_WORK`). */
   readonly work?: keyof typeof AT_WORK;
   readonly product: "claude" | "codex";
-  readonly machine: string;
+  readonly machine: keyof typeof MACHINES;
   /** How long ago it came to stand so, and was last heard from, in minutes. */
   readonly since: number;
   readonly heard: number;
@@ -162,6 +162,31 @@ export const AGENTS: readonly {
     heard: 0,
   },
 ];
+
+const gib = (count: number): number => Math.round(count * 1024 ** 3);
+
+/** What the runners last measured of their machines, as a whole: one with room, one with little left, one that rests. */
+export const MACHINES = {
+  "studio-2": { cores: 10, cpu: 310, load: 3.4, memory: gib(32), free: gib(13), swap: 0 },
+  "studio-3": { cores: 8, cpu: 520, load: 6.3, memory: gib(16), free: gib(2), swap: gib(1.5) },
+  "build-1": { cores: 4, cpu: 20, load: 0.2, memory: gib(16), free: gib(11), swap: 0 },
+} as const;
+
+/** What the OS account of each agent account holds there: its processes, their memory and their work. */
+export const HOLDS: Readonly<
+  Partial<
+    Record<Agent, { readonly processes: number; readonly memory: number; readonly cpu: number }>
+  >
+> = {
+  mira: { processes: 41, memory: gib(6.2), cpu: 180 },
+  nell: { processes: 18, memory: gib(2.4), cpu: 4 },
+  juno: { processes: 6, memory: gib(0.3), cpu: 0 },
+  ivo: { processes: 57, memory: gib(7.1), cpu: 410 },
+  tess: { processes: 12, memory: gib(1.6), cpu: 2 },
+  otis: { processes: 9, memory: gib(0.9), cpu: 1 },
+  wren: { processes: 7, memory: gib(0.6), cpu: 1 },
+  pax: { processes: 22, memory: gib(3.1), cpu: 12 },
+};
 
 /** One thing of a session, and how long ago it was, in minutes. */
 interface WorkEvent {

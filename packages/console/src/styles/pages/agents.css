@@ -1243,6 +1243,29 @@
   min-width: 0;
 }
 
+/* The machines under the accounts, a panel each: its name with what it runs, and under that what
+   is in use of it beside what each account holds. */
+.sc-agent-machines {
+  display: grid;
+  gap: var(--sc-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-agent-machine {
+  display: grid;
+  gap: var(--sc-space-3);
+  margin: 0;
+}
+
+.sc-agent-machine-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sc-space-1) var(--sc-space-3);
+}
+
 .sc-agent-use-part {
   display: grid;
   align-content: start;

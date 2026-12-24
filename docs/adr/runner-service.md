@@ -47,9 +47,10 @@ Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service".
 A runner looks at its machine at an interval, waited for by no turn: what its OS account holds, the work of the machine's cores, its memory, and the account's processes that have run long outside the runner's own tree.
 A process is said by its program's name alone, never its arguments.
 The console keeps the last look alone, and answers the account's share to whoever reads the runner's record and the machine's part to an administrator of the workspace alone.
-The account's page says the two apart, as what is in use: to whoever reads the machine's part in meters, which warn from `MACHINE_USE_NEAR` and say full from `MACHINE_USE_FULL`, and else in words.
+The account's page says the two apart, to whoever reads the machine's part in meters, which warn from `MACHINE_USE_NEAR` and say full from `MACHINE_USE_FULL`, else in words.
+Under the list of accounts an administrator reads each machine once, with what each account holds of its memory.
 The runner tells its agent once of a process that runs long, and ends nothing.
-Why: agent accounts share machines, which fill with what an agent started and no longer uses, outside the session its runner ends, and nothing else says whose share a machine's use is; a command line can carry secrets, and a machine holds other accounts' work too.
-Rejected: the processor's work as a percent of one core, which passes a hundred and reads as a fault; the account's share read on Windows, where one account's processes are listed too slowly for this interval; a chart over time, since the console keeps the last look alone.
-Open: whether the console raises an alarm of its own when a machine nears its limits, at what figures and whom it wakes.
+Why: agent accounts share machines, which fill with what an agent started and left running, and nothing else says whose share a machine's use is; a command line can carry secrets, and a machine holds others' work too.
+Rejected: the processor's work as a percent of one core, which passes a hundred and reads as a fault; the account's share read on Windows, where one account's processes are listed too slowly; a chart over time, since the console keeps the last look alone.
+Open: whether the console tells anyone when a machine nears its limits, and at what figures.
 Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "What the machine and its processes use"; [runner/the-heartbeat.md](../specs/runner/the-heartbeat.md), "The heartbeat"; [cli/agent-accounts.md](../specs/cli/agent-accounts.md), "Commands for agent accounts".

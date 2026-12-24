@@ -1,4 +1,5 @@
 import { type FormEvent, useContext, useEffect, useState } from "react";
+import type { AgentMachine } from "../agent-machines.js";
 import { reasonMoment, shownState, shownWork, standingCounts } from "../agent-state.js";
 import {
   hostOfLogin,
@@ -22,7 +23,14 @@ import {
   MAX_PERSON_TITLE_LENGTH,
 } from "../limits.js";
 import { agentLoginOf } from "../services.js";
-import { AgentStateBadge, AgentUsageFact, stateReasonWords, workWords } from "./agent-page.js";
+import {
+  AgentStateBadge,
+  AgentUsageFact,
+  MachineMeters,
+  stateReasonWords,
+  workWords,
+} from "./agent-page.js";
+import { BarList } from "./charts.js";
 import { useClock } from "./clock.js";
 import { supervisedBy } from "./people.js";
 import { Picker } from "./picker.js";
@@ -35,6 +43,7 @@ import {
   Button,
   Callout,
   cx,
+  formatBytes,
   PersonChip,
   PersonOption,
   personName,
@@ -294,6 +303,76 @@ export function AgentAccountList(props: AgentAccountListProps) {
           </li>
         );
       })}
+    </ul>
+  );
+}
+
+/**
+ * The machines the agent accounts run on, for whoever looks after them (ADR-0293): a panel a
+ * machine, what of it is in use as its meters say it, and beside them how much of its memory
+ * each account on it holds, the most first, as bars against the machine's memory too. An
+ * account whose runner is not heard from says that in the place of a figure of before.
+ */
+export function AgentMachineList(props: {
+  readonly machines: readonly AgentMachine[];
+  /** Where an account's own page is. */
+  readonly href: (agent: RestAgent) => string;
+}) {
+  const words = useWords().agents;
+  const { machines } = words.accounts;
+  const { measured } = words.page.settings.runner.use;
+  return (
+    <ul className="sc-agent-machines">
+      {props.machines.map((machine) => (
+        <li key={`${machine.name} ${machine.os}`} className="sc-panel sc-agent-machine">
+          <div className="sc-agent-machine-head">
+            <h3 className="sc-subtitle">{machine.name}</h3>
+            <span className="sc-fine">
+              {machine.os}
+              {machine.at !== undefined && (
+                <>
+                  {" · "}
+                  {measured.before}
+                  <Time iso={machine.at} precision="clock" />
+                  {measured.after}
+                </>
+              )}
+            </span>
+          </div>
+          <div className="sc-agent-use-parts">
+            {machine.load !== undefined && (
+              <div className="sc-agent-use-part">
+                <MachineMeters machine={machine.load} />
+              </div>
+            )}
+            <div className="sc-agent-use-part">
+              <span className="sc-fine">{machines.byAccount}</span>
+              <BarList
+                label={`${machine.name}: ${machines.byAccount}`}
+                whole={machine.load?.memory ?? undefined}
+                rows={machine.users.map(({ user, agents, memory }) => {
+                  const [first] = agents;
+                  const quiet = agents.every((agent) => agent.state?.state === "unheard");
+                  return {
+                    id: user,
+                    label: agents.map((agent) => personName(agent.person)).join(", "),
+                    // Accounts that share an OS account are measured as one, and lead to no one page.
+                    href:
+                      agents.length === 1 && first !== undefined ? props.href(first) : undefined,
+                    value: memory,
+                    words:
+                      memory !== undefined
+                        ? formatBytes(memory)
+                        : quiet
+                          ? words.page.state.unheard
+                          : undefined,
+                  };
+                })}
+              />
+            </div>
+          </div>
+        </li>
+      ))}
     </ul>
   );
 }
