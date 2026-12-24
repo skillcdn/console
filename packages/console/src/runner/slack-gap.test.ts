@@ -5555,6 +5555,22 @@ describe("the slack wake source", () => {
       expect(one.host.kept.get("refused:C0OPS")).toBe("internal_error");
     });
 
+    it("counts a conversation's errors anew after a refusal between two of them", async () => {
+      const again = wrote(at(400), TOM, "Anyone?");
+      for (const [after, raised] of [
+        [3, []],
+        [4, [[FAILING]]],
+      ] as const) {
+        const one = await spells([...errors(3), "missing_scope", ...errors(after)], {
+          written: [again],
+          // Refused so before, and said then: this time nothing says it, and its note goes.
+          kept: { "refused:C0OPS": "missing_scope" },
+          events: { 4: chat(again, "e-1") },
+        });
+        expect(one.raised.map((wake) => textsOf(partsOf(wake)).slice(1))).toEqual(raised);
+      }
+    });
+
     it("reads a conversation said as failing after the others and in no other's place, and names it no more", async () => {
       let now = T0 + 3 * HOUR;
       const asked: string[] = [];
