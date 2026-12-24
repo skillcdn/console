@@ -94,7 +94,8 @@ Spec: [rest/tokens-and-sessions.md](../specs/rest/tokens-and-sessions.md), "`GET
 ## ADR-0334: A page says whom it is shown to, and is answered as nobody else
 
 A browser holds one session for all of its windows, so somebody else who signs in at one of them is who every other window's requests are made as from then on.
-The pages name whoever they are shown to with every request (`console-person`, the person's id), and where the session is another's by now the request is nobody's: it is refused, `auth.another_person`, a read and a write alike.
+The pages' client names whoever they are shown to with every request (`console-person`, the person's id), which the browser's own, the two streams of events and what it opens by an address, cannot.
+Where the session is another's by now the request is nobody's: it is refused, `auth.another_person`, a read and a write alike.
 Who is signed in is asked without it, and a token, which is one person's for good, names nobody.
 A window that learns who is signed in, or that nobody is, says so to the browser's others, which ask the console themselves and take no window's word for it.
 Why: a window left open showed what it had read for one person beside what it went on to read for the other, for up to five minutes, and a form sent from it was written in the other's name; the word between windows makes that quick to end, and the name on the request makes it safe where no word came.

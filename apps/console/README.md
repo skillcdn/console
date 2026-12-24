@@ -248,8 +248,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 
 - Unit tests next to the code: the config module, the client address, the listener and its shutdown, the skills of the board, the deployment's side of the packs, and the packs served from this machine, read from an invented pack in a directory of the run's own.
 - `src/http/app.int.test.ts` runs the app of the `api` role against real PostgreSQL: the probes in every state, the id and the address every request gets, the access log and what it leaves out.
-- `src/every-route.int.test.ts` asks what holds on every route that changes something of the routes as they are registered: a body larger than the route can hold is refused before it is read, and a request that carries a session comes from the console's own pages.
-  A new route is held to both without a line there, or is named there with why it is not.
+- `src/every-route.int.test.ts` asks what holds on every route, of the routes as they are registered: where it changes something, a body larger than the route can hold is refused before it is read, and a request that carries a session comes from the console's own pages; and on all of them, a read as well, a request made for another person than the session's is refused.
+  A new route is held to all three without a line there, or is named there with why it is not.
 - `src/bounds.int.test.ts` covers how many of each thing there may be at a time, and `src/guards.int.test.ts` who may not where a thing is shown to more people than may change it.
 - `src/auth.int.test.ts` covers signing in through fixture providers, a git host and a Workspace:
   the round trip, the sealed cookie, where a browser may be sent back, what did not complete and why, a login nobody let in, an administrator the operator granted, sessions and their end (sign-out from the console's own pages only, time, deactivation, and the way back in by a listing), the past sign-ins a session leaves by how it ended (ADR-0256), and a deployment where nobody signs in.

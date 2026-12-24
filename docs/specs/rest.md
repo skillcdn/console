@@ -43,7 +43,8 @@ Read the conventions below, then the page of the resource at hand.
 - Every answer is `cache-control: no-store`: it is one person's, or it changes.
 - A request that changes something (`POST`, `PATCH`, `DELETE`) on a session must carry the session cookie **and** come from the console's own pages: the browser's `origin` header must be `PUBLIC_URL`.
   The cookie is `SameSite=Lax`, so another site's request does not carry it in the first place; the origin is the second fence.
-- A request on a session may name whom it is made for by their id, `console-person: <id>`, as the console's own pages do with every request but the one that asks who is signed in ([ADR-0334](../adr/sign-in.md)).
+- A request on a session may name whom it is made for by their id, `console-person: <id>`, as the client of the console's own pages does with every request but the one that asks who is signed in ([ADR-0334](../adr/sign-in.md)).
+  The two streams of events, and what a browser opens by its address, a picture or a file, carry no header of a page's and name nobody.
   Where the session is another person's by now, since a browser holds one for all of its windows, nothing is answered or done: `401`, `auth.another_person`.
   Without the header a request is whoever's the session is; beside a token it is not looked at.
 - A token ([`POST /api/v1/tokens`](rest/tokens-and-sessions.md#get-apiv1tokens-and-post-apiv1tokens)) is presented as `Authorization: Bearer <secret>` on any route, by an agent, a script or a console of a person's own.

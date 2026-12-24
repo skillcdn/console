@@ -82,6 +82,7 @@ So a move from one line to the next, from 0.7 to 0.8 say, is made in one sitting
 5. **Each machine's command is updated:** `npm install -g @skillcdn/console@<version>`, or as it was installed.
    A runner installs it itself and its service starts it again, and its account's page then says the new version; one started by hand is started again by hand.
 6. **Every page left open in a browser is loaded again.**
+   A page opened on a version later than 0.8.0 says in its head that there is a new version, and loads it at a press.
    A page of the line before may listen to what the new console no longer answers: a project's page of 0.7 on a console of 0.8 shows nothing that others do, and does not say so.
 
 ## What was kept for a version before
@@ -94,6 +95,6 @@ What the move itself passes through is kept for one line more, with a comment wh
   Where a line cannot, that runner's part of the record is refused and missing, and nothing else breaks.
   A runner reads the version to install off the refusal, installs it and starts again on what the line before wrote to its machine: the credentials, its state, the desk's `runner.json`, and what it had not sent.
   Each of those files is read as that line wrote it; the credentials file, which nothing rewrites until something new is kept, in its first shape too ([cli/signing-in.md](cli/signing-in.md)).
-- **A page left open in a browser** names no version and is not refused: it goes on with the script it was loaded with until someone loads it again.
+- **A page left open in a browser** names no version and is not refused: it goes on with the script it was loaded with until someone loads it again, which one opened on a version later than 0.8.0 asks for in its head.
   So an answer keeps every field that page's schemas ask for (`size` of a plugin's widget), and a request takes what it sends (`deciderId` of a decision asked).
 - **What the database holds** of a version before, an event, a transcript's line, a task's title, is read as it was written for as long as it is kept, whatever the floors.
