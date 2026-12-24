@@ -870,9 +870,11 @@ export async function raiseDiscordWake(
     const { who, joined } = await leading;
     // A thread the account's own word says to follow is one it follows whether Discord took the
     // joining yet or not, and is let go by the same command: but where Discord refused it for good.
+    // Said of a message that woke by that alone: a naming there begins no following of its own.
     const follows =
       joined ||
-      (state?.begun.has(where.id) === true &&
+      (heard.kind === "thread" &&
+        state?.begun.has(where.id) === true &&
         discordHearsOf(host.listens(), host.kept, state).threadWord(where.id)?.off === false);
     return {
       parts: discordWakeOf(heard, who, servers, follows, late, gap.unheard === true),

@@ -287,7 +287,8 @@ export interface Gap<Left> {
    * from that goes by what nothing listened to, whichever places are read back meanwhile. A
    * runner started again reads those places alone too. A read of such places alone costs a few
    * requests: it waits for no read before it but one of the same place, puts off none after it
-   * (`GAP_COOL_MS`), and holds no gathering back (`GapWatch.reads`).
+   * (`GAP_COOL_MS`) but while its own passes are not over, and holds no gathering back
+   * (`GapWatch.reads`).
    */
   readonly alone?: true | undefined;
   /** Keeps a name as the source keeps its own, within its bound. */

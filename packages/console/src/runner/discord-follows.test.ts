@@ -740,8 +740,10 @@ describe("a thread the account follows, by what came last", () => {
   it("is said as one the account follows, and how it is let go, by the wake of a message there while Discord does not take the join for its word", async () => {
     const where = `in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}`;
     const letGo = `(let it go: console agent listen discord:${CHANNEL}:${THREAD} --off)`;
-    for (const [status, json, by, line] of [
+    for (const [status, json, by, line, words = "What do you make of it?"] of [
       [503, {}, "its word", `# A message in a thread you follow ${where} ${letGo}`],
+      // Named there, it has followed the thread since its word, and not from here on.
+      [503, {}, "its word", `# A mention ${where}`, NAMES.content],
       // Of no use to say to an account whose word the thread is not followed by, nor of a thread
       // nothing written in wakes it any more.
       [503, {}, "a naming", `# A message after one of yours or one that names you ${where}`],
@@ -771,7 +773,10 @@ describe("a thread the account follows, by what came last", () => {
       // The source looks at the words, and Discord fails at the join.
       await t.pass(16 * SECOND);
       takes = true;
-      await t.event("MESSAGE_CREATE", there(t, { content: "What do you make of it?" }));
+      await t.event(
+        "MESSAGE_CREATE",
+        there(t, words === NAMES.content ? NAMES : { content: words }),
+      );
       expect(t.lines(t.raised.length - 1)[0], `${by}, ${status}`).toBe(line);
       await over(t);
     }

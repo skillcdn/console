@@ -191,7 +191,7 @@ The connection that stands next finds the gap, and so does the one that slept, w
   The source names the message's place with it, and the read that begins is handed the places of the wakes not taken since the one before it began, twenty at the most (`GAP_MISSED`), and whether nothing else began it.
   A source may keep such a read to those places, or to what it heard there where it holds that, and list and read nothing else: `slack` does, so a console that takes nothing for a while costs it a try a pass, and no read of everything.
   A source that can read a place by itself keeps a beginning for each such place (`behind:<place>`), which moves the beginning of no gap: `discord` does, and reads back alone a thread the account followed before the source knew so, too ([One place alone](discord-gap.md)).
-  A read of such places alone waits for no read before it but one of the same place in the last ten minutes, puts off no read of a gap and holds no gathering back; a runner started again goes on with those places alone.
+  A read of such places alone waits for no read before it but one of the same place in the last ten minutes, puts off a read of a gap only until its own passes are over, and holds no gathering back; a runner started again goes on with those places alone.
   Where a connection found a gap beside them, a wake named no place, or there were more than twenty, everything is read, and those places with it.
   Said once the source's listening has ended, the beginning is kept and nothing begins: the source's next run reads from there.
   A source that kept no moment, at its first run say, reads nothing back, and neither does one whose moment is still to come, of a clock set back.
