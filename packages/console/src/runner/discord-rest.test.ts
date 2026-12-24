@@ -4,6 +4,8 @@ import {
   type DiscordHost,
   discordChannelOf,
   discordClient,
+  discordForNow,
+  discordLasts,
   isDiscordThread,
   isDiscordToken,
   isSnowflake,
@@ -389,6 +391,17 @@ describe("a call of Discord", () => {
       refused: true,
     });
     expect(await refusal(400, 160005)).toEqual({ ok: false, why: "thread_locked", refused: true });
+    // Discord's numbers that refuse whatever is asked, for now.
+    for (const [status, code, why] of [
+      [403, 40333, "request_blocked"],
+      [400, 130000, "overloaded"],
+      [403, 40006, "disabled_for_now"],
+    ] as const) {
+      const passes = await refusal(status, code);
+      expect(passes).toEqual({ ok: false, why, refused: true });
+      expect(!passes.ok && discordForNow(passes), why).toBe(true);
+      expect(discordLasts(why), why).toBe(true);
+    }
     expect(await refusal(400, 987654)).toEqual({
       ok: false,
       why: "discord_987654",

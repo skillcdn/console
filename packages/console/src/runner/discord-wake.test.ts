@@ -900,13 +900,15 @@ describe("a wake from a place the source knows too little of", () => {
     await limited.pass(2000);
     await limited.raise(limited.heard({ id: idAt(-1000) }));
     expect(limited.asks().filter((one) => one === place)).toHaveLength(2);
-    // Nor is a refusal that carries no code of Discord's, which a door before it may answer:
-    // the read after a gap asks again of such a place, and so does the next wake from there.
+    // Nor is a refusal that carries no code of Discord's, which a door before it may answer, or
+    // one of a number that passes: the read after a gap asks again of such a place, and so does
+    // the next wake from there.
     for (const [status, json] of [
       [403, { message: "Forbidden" }],
       [404, { message: "Not Found", code: 0 }],
       [400, { message: "Bad Request" }],
       [407, { message: "Proxy Authentication Required" }],
+      [400, { message: "Try again a little later", code: 130000 }],
     ] as const) {
       const door = unsure(answers(json, status));
       await door.raise(door.heard());

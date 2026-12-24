@@ -251,9 +251,9 @@ export interface DiscordLeft {
 const inTime = (one: string, other: string): number =>
   snowflakeBefore(one, other) ? -1 : snowflakeBefore(other, one) ? 1 : 0;
 
-/** Whether an answer is none of Discord's own, and so may last. */
+/** Whether an answer says nothing of the place and may last. */
 const lasts = discordLasts;
-/** The names a read goes unanswered by, beside what is none of Discord's own answer. */
+/** The names a read goes unanswered by, beside those. */
 const UNANSWERED: readonly string[] = ["failed", "no_answer", "unavailable", LIMITED_LONG];
 /** What a place that Discord says was written in answers where it holds no message for the bot: the name a gathering has for it. */
 const NO_MESSAGES = "no_messages";
@@ -261,10 +261,9 @@ const NO_MESSAGES = "no_messages";
 /**
  * Whether a read came to nothing for now, and may not at the next pass: a limit Discord names,
  * a request that did not go through or was not waited for, a failure of Discord's own, a token
- * Discord takes no more, which the account may replace, and what is not Discord's own answer,
- * a refusal with no code of its and an answer that does not read. Anything else Discord
- * answered is its refusal of the place. A wake that asks Discord of its place goes by the same
- * notion, which is one (`discordForNow`).
+ * Discord takes no more, which the account may replace, and what says nothing of the place
+ * (`lasts`). Anything else Discord answered is its refusal of the place. A wake that asks
+ * Discord of its place goes by the same notion, which is one (`discordForNow`).
  */
 const forNow = discordForNow;
 

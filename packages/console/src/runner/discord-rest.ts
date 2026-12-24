@@ -124,33 +124,35 @@ export interface DiscordRefusal {
 }
 
 /**
- * Whether a refusal carries no code of Discord's, whatever its status: not Discord's own
- * answer, a door before it say.
+ * The names of Discord's numbers that refuse whatever is asked, for now, and say nothing of it:
+ * the door before Discord blocks the request, Discord is overloaded, or it switched a feature
+ * off for a while.
  */
-const discordUnowned = (why: string): boolean => why.startsWith("http_");
+const PASSES: ReadonlySet<string> = new Set(["request_blocked", "overloaded", "disabled_for_now"]);
 
 /**
- * Whether an answer is none of Discord's own: a refusal with no code of its, or an answer that
- * does not read. Unlike what else comes to nothing for now it may last, so whoever asks again
- * for it bounds how often.
+ * Whether an answer says nothing of what was asked and may last all the same: a refusal that
+ * carries no code of Discord's (`http_<status>`), which is none of its own, a door before it
+ * say; an answer that does not read; or a number of Discord's that passes (`PASSES`). Unlike
+ * what else comes to nothing for now it may last, so whoever asks again for it bounds how often.
  */
-export const discordLasts = (why: string): boolean => discordUnowned(why) || why === "unreadable";
+export const discordLasts = (why: string): boolean =>
+  why.startsWith("http_") || why === "unreadable" || PASSES.has(why);
 
 /**
  * Whether what was asked of a place came to nothing for now, and may not the next time: a
  * limit Discord names, a request that did not go through or was not waited for, a failure of
- * Discord's own, a token Discord takes no more, which the account may replace, and what is not
- * Discord's own answer, a refusal with no code of its and an answer that does not read.
- * Anything else Discord answered is its refusal of the place. One notion for whoever asks
- * Discord of a place and then leaves the place alone: a read after a gap, a wake, and a
- * gathering.
+ * Discord's own, a token Discord takes no more, which the account may replace, and what says
+ * nothing of the place (`discordLasts`). Anything else Discord answered is its refusal of the
+ * place. One notion for whoever asks Discord of a place and then leaves the place alone: a
+ * read after a gap, a wake, a gathering, and the joining and the leaving of a thread.
  */
 export const discordForNow = (read: DiscordRefusal): boolean =>
   read.after !== undefined ||
   !read.refused ||
   read.why === "unauthorized" ||
   read.why === "not_a_token" ||
-  discordUnowned(read.why);
+  discordLasts(read.why);
 
 /**
  * Whether a text is a token by its shape: one line of printable characters with no space among
@@ -174,8 +176,10 @@ const CODES: Readonly<Record<number, string>> = {
   30033: "thread_full",
   40003: "direct_conversations_too_fast",
   40005: "too_large",
+  40006: "disabled_for_now",
   40058: "forum_channel",
   40067: "tag_required",
+  40333: "request_blocked",
   50001: "missing_access",
   50006: "empty_message",
   50007: "cannot_message_user",
@@ -185,6 +189,7 @@ const CODES: Readonly<Record<number, string>> = {
   50035: "invalid_form",
   50083: "thread_archived",
   50278: "no_server_in_common",
+  130000: "overloaded",
   160002: "no_history_permission",
   160004: "thread_exists",
   160005: "thread_locked",

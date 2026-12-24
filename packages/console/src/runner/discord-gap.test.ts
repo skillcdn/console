@@ -3339,18 +3339,21 @@ describe("the discord wake source reads what was written while nothing listened 
   });
 
   it("asks of what lasted after the other places a pass has left, and names why in its last line", async () => {
-    // Whichever status a door before Discord refuses by: none carries a code of Discord's.
-    for (const [status, message] of [
-      [403, "Forbidden"],
-      [400, "Bad Request"],
-      [407, "Proxy Authentication Required"],
+    // Whichever status a door before Discord answers by, a redirect too: none carries a code of
+    // Discord's. Nor does a number of Discord's that refuses whatever is asked, for now.
+    for (const [status, message, code, why] of [
+      [403, "Forbidden", undefined, "http_403"],
+      [400, "Bad Request", undefined, "http_400"],
+      [407, "Proxy Authentication Required", undefined, "http_407"],
+      [302, "Found", undefined, "http_302"],
+      [403, "internal network error", 40333, "request_blocked"],
     ] as const) {
       const t = begin({
         beats: true,
         kept: listened(),
         rest: discordOf({}, (asked) =>
           [0, 1, 2].some((n) => asked.path === `/channels/${placeAt(n)}/messages`)
-            ? { status, json: { message } }
+            ? { status, json: { message, code } }
             : undefined,
         ),
       });
@@ -3371,7 +3374,7 @@ describe("the discord wake source reads what was written while nothing listened 
         await t.pass(GAP_AGAIN_MS + 10 * SECOND);
       }
       expect(said(t).at(-1)).toBe(
-        `${LINE}0 direct conversations, 3 channels and 0 threads, 0 wakes raised; not read: 3 Discord did not answer for (http_${status})`,
+        `${LINE}0 direct conversations, 3 channels and 0 threads, 0 wakes raised; not read: 3 Discord did not answer for (${why})`,
       );
       expect(t.kept.has(KEPT_BEHIND), message).toBe(false);
       await over(t);
