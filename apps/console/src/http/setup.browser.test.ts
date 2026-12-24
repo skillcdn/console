@@ -67,6 +67,11 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
     };
     await page.route(/\/api\/v1\/agents(\/[a-z]+)?$/, async (route) => {
       const answered = await route.fetch();
+      if (!answered.ok()) {
+        // Refused, for the page of a person before say, it holds no account.
+        await route.fulfill({ response: answered });
+        return;
+      }
       const said = await answered.json();
       await route.fulfill({
         response: answered,
