@@ -173,7 +173,7 @@ it is tested against invented answers, and was not seen in a workspace.
     So an answer of the account's own in such a thread, or a mention of it, written in the gap has it follow nothing: a reply there after that, which names nobody, wakes nobody either, heard on the socket too.
     Where the account says to follow the thread later, a reply between that mention and its word counts as said to nobody, the word's moment standing for the mention's.
     Not so a reply the source heard, whose wake the console did not take: that one is raised again from what was heard.
-    But for a call of everyone in such a thread of a channel, where the run of the source that heard it ended first, the runner stopped or its socket broken: nothing names the thread to the next.
+    But for a call of everyone in such a thread of a channel or a group conversation, where the run of the source that heard it ended first, the runner stopped or its socket broken: nothing names the thread to the next.
     Of a conversation with more than two hundred messages since, the earlier ones.
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
