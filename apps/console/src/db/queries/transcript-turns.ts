@@ -341,7 +341,9 @@ export async function readAccountTurns(
       .at(-1);
 
   // Where each session's events reach `since` and `before`, and where its turns completed
-  // around those places: a row a session, summed where the events are.
+  // around those places: a row a session, summed where the events are. The events are gone
+  // through once, for what little of each is asked, and that is summed twice: a window over
+  // them sorts every one, which took four fifths of the time of a long conversation's page.
   const marks = await db.execute<{
     session: string;
     x: number | null;
@@ -352,23 +354,24 @@ export async function readAccountTurns(
     firstDone: number | null;
     lastCompacted: number | null;
   }>(sql`
-    select sid as session, min(x) as x, min(y) as y,
+    with marked as materialized (
+      select ${transcriptEvents.sessionId} as sid, ${transcriptEvents.n} as n, ${completed} as done,
+        ${compacted} as cut, ${transcriptEvents.receivedAt} as received
+      from ${transcriptEvents}
+      where ${within(start, origin)}
+    ), reached as (
+      select sid, min(n) filter (where received >= ${page.since}) as x,
+        min(n) filter (where received >= ${page.before ?? null}::timestamptz) as y
+      from marked group by sid
+    )
+    select reached.sid as session, x, y,
       max(n) filter (where done and (x is null or n < x)) as "beforeX",
       count(*) filter (where done and (y is null or n < y)) as "beforeY",
       min(n) filter (where done and n >= y) as "afterY",
       min(n) filter (where done) as "firstDone",
       max(n) filter (where cut) as "lastCompacted"
-    from (
-      select ${transcriptEvents.sessionId} as sid, ${transcriptEvents.n} as n, ${completed} as done,
-        ${compacted} as cut,
-        min(${transcriptEvents.n}) filter (where ${transcriptEvents.receivedAt} >= ${page.since})
-          over (partition by ${transcriptEvents.sessionId}) as x,
-        min(${transcriptEvents.n}) filter (where ${transcriptEvents.receivedAt} >= ${page.before ?? null}::timestamptz)
-          over (partition by ${transcriptEvents.sessionId}) as y
-      from ${transcriptEvents}
-      where ${within(start, origin)}
-    ) as marked
-    group by sid`);
+    from reached left join marked on marked.sid = reached.sid and (done or cut)
+    group by reached.sid, x, y`);
   const markOf = new Map(marks.rows.map((row) => [row.session, row]));
   const mark = (index: number) => markOf.get(start[index]?.id ?? "");
 
