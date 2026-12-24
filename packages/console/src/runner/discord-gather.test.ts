@@ -1337,6 +1337,129 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     await t.ended;
   });
 
+  it("keeps every note where the console does not take the wake of what a hand-over found said to the agent, and raises it an interval on", async () => {
+    const by: Answers = {};
+    const answers = answering(by);
+    const t = await standing({
+      beats: true,
+      listens: follows,
+      // The console takes no wake at first.
+      takes: (before) => before > 0,
+      rest: (asked) => answers(asked),
+    });
+    await t.pass(MINUTE);
+    const first = talk(MINUTE + 1000, "Standup moved to ten.");
+    await t.event("MESSAGE_CREATE", first);
+    // Written a second later with nothing listening: no event of it came.
+    const unheard = {
+      ...talk(MINUTE + 2000, `<@${BOT}> can you look?`),
+      mentions: [{ id: BOT }],
+    };
+    by[CHANNEL] = [unheard, first].map((one) => ({ ...one, guild_id: undefined }));
+    await t.pass(60 * MINUTE);
+    // Raised and not taken: nothing is handed over this time, and the note stays as it was.
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,
+    ]);
+    expect(t.kept.get(freshAs(CHANNEL))).toBe(idAt(-MINUTE - 1000));
+    expect(t.kept.has(carriedAs(idAt(-MINUTE - 2000)))).toBe(false);
+    // An interval on it is raised again, and taken: it carries what was said before it.
+    await t.pass(60 * MINUTE);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,
+      `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,
+    ]);
+    expect(t.lines(1).join("\n")).toContain("> Standup moved to ten.");
+    expect(t.kept.get(carriedAs(idAt(-MINUTE - 2000)))).toBe("woke");
+    expect(discordNotedOf(t.kept).noted).toEqual([]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("raises what a hand-over found said to the agent though Discord refuses the wake's own read of what was said before, with how many were said to it, and hands over as news what woke nobody", async () => {
+    const by: Answers = {};
+    const answers = answering(by);
+    const t = await standing({
+      beats: true,
+      listens: follows,
+      rest: (asked) =>
+        // The hand-over's read asks for the latest; a wake's own names the message to read before.
+        asked.method === "GET" &&
+        asked.path === `/channels/${CHANNEL}/messages` &&
+        asked.query.before !== undefined
+          ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+          : answers(asked),
+    });
+    await t.pass(MINUTE);
+    const first = talk(MINUTE + 1000, "Standup moved to ten.");
+    await t.event("MESSAGE_CREATE", first);
+    // Two that named the account with nothing listening: no event of either came.
+    const naming = (after: number, content: string): Record<string, unknown> => ({
+      ...talk(after, `<@${BOT}> ${content}`),
+      mentions: [{ id: BOT }],
+    });
+    const one = naming(MINUTE + 2000, "can you look?");
+    const other = naming(MINUTE + 3000, "and at this?");
+    by[CHANNEL] = [other, one, first].map((message) => ({ ...message, guild_id: undefined }));
+    await t.pass(60 * MINUTE);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-MINUTE - 3000)}`,
+      KEY,
+    ]);
+    expect(t.lines(0)).toContain(
+      `# What was said there before it could not be read (missing_access). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL}`,
+    );
+    // Nothing of the channel was carried by that wake: what woke nobody there is news still.
+    expect(t.lines(1).join("\n")).toContain("> Standup moved to ten.");
+    expect(t.lines(1).join("\n")).not.toContain("can you look?");
+    expect(discordNotedOf(t.kept).noted).toEqual([]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("raises once a message whose event comes while a hand-over reads its channel, with what was said before it", async () => {
+    const by: Answers = {};
+    const answers = answering(by);
+    let answer = (): void => undefined;
+    const once = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let held = false;
+    const t = await standing({
+      beats: true,
+      listens: follows,
+      rest: (asked) => {
+        const answered = answers(asked);
+        // The hand-over's read of the channel is answered once the event was heard.
+        if (held || answered === undefined) {
+          return answered;
+        }
+        held = true;
+        return { once, ...answered };
+      },
+    });
+    await t.pass(MINUTE);
+    const first = talk(MINUTE + 1000, "Standup moved to ten.");
+    await t.event("MESSAGE_CREATE", first);
+    // Written as the hand-over reads: Discord answers the read with it, and its event comes too.
+    const named = { ...talk(61 * MINUTE, `<@${BOT}> can you look?`), mentions: [{ id: BOT }] };
+    by[CHANNEL] = [named, first].map((message) => ({ ...message, guild_id: undefined }));
+    await t.pass(60 * MINUTE);
+    expect(held).toBe(true);
+    await t.event("MESSAGE_CREATE", named);
+    answer();
+    await t.pass(MINUTE);
+    // One wake of it, whichever raised it, and what was said before it in that wake: no mark
+    // was moved past a message on its way.
+    const key = `discord:${CHANNEL}:${idAt(-61 * MINUTE)}`;
+    expect(t.raised.map((wake) => wake.key).filter((one) => one !== KEY)).toEqual([key]);
+    const at = t.raised.findIndex((wake) => wake.key === key);
+    expect(t.lines(at).join("\n")).toContain("> Standup moved to ten.");
+    expect(t.kept.get(broughtAs(CHANNEL))).toBe(idAt(-61 * MINUTE));
+    t.stop.abort();
+    await t.ended;
+  });
+
   it("ends with nothing raised and the note kept where the source is stopped while a hand-over reads", async () => {
     const t = await standing({
       beats: true,

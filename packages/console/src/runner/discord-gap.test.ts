@@ -1961,6 +1961,40 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("says how many of the messages said before were said to the agent where none of them fits in the wake", async () => {
+    const lines = (count: number, line: string): string =>
+      Array.from({ length: count }, () => line).join("\n");
+    // What the waking message answers, written long before the gap: the wake carries it apart.
+    const answered = typed({ id: idAt(5 * HOUR), content: lines(250, "z") });
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({
+        [CHANNEL]: [
+          // Said to the agent too, and of so many short lines that it fits in no room left.
+          wrote(CHANNEL, 2 * HOUR, { ...naming, content: `${lines(260, "y")}\n<@${BOT}>` }),
+          // A message that names the account, of so many short lines that it and the one it
+          // answers take nearly all a wake holds: each line begins as a line of a signal's
+          // text does.
+          wrote(CHANNEL, HOUR, {
+            ...naming,
+            content: `<@${BOT}>\n${lines(1000, "ab")}`,
+            message_reference: { message_id: idAt(5 * HOUR) },
+            referenced_message: answered,
+          }),
+        ],
+      }),
+    });
+    await stand(t, serverOf({ channels: [channelOf(CHANNEL, idAt(HOUR))] }));
+    await t.pass(10 * SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(HOUR)}`]);
+    expect(t.lines().filter((line) => line.startsWith("# Said there before it"))).toEqual([
+      `# Said there before it: 1 message, none of which fits in this wake, and 1 of those messages was said to you as the one that woke you was: console agent messages discord:${CHANNEL}`,
+    ]);
+    // The room left is some three hundred characters short of that message cut as short as
+    // one is carried.
+    await over(t);
+  });
   it("reads a thread the account follows whose membership nothing said yet before a channel written in later", async () => {
     const t = begin({
       beats: true,
@@ -2389,6 +2423,123 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(t.raised).toHaveLength(2);
     expect(t.lines(1).join("\n")).toContain("> One after.");
     expect(t.lines(1).join("\n")).toContain("> Two after.");
+    await over(t);
+  });
+
+  it("reads a channel for the gather once the last pass let the wake owed it go, and the gathering raises what was said to the agent there", async () => {
+    const t = begin({
+      beats: true,
+      every: MINUTE,
+      listens: () => [place(CHANNEL, undefined, false, AT - DAY)],
+      kept: listened(3 * HOUR, {
+        // Noted in a channel followed, and due to be handed over since before the gap.
+        [KEPT_GATHERED]: String(AT - HOUR),
+        [freshAs(CHANNEL)]: idAt(2 * HOUR),
+      }),
+      // The console takes no wake of the read's four passes.
+      takes: (before) => before >= GAP_PASSES,
+      rest: discordOf({
+        [CHANNEL]: [
+          wrote(CHANNEL, 2 * HOUR, { content: "Standup at ten." }),
+          wrote(CHANNEL, HOUR, naming),
+        ],
+      }),
+    });
+    /** The reads of a hand-over: they ask for the latest, and name no message to read before. */
+    const gathers = (): number =>
+      t.asked.filter(
+        (one) =>
+          one.method === "GET" &&
+          one.path === `/channels/${CHANNEL}/messages` &&
+          one.query.before === undefined,
+      ).length;
+    await stand(t, serverOf({ channels: [channelOf(CHANNEL, idAt(HOUR))] }));
+    await t.pass(2 * GAP_AGAIN_MS + MINUTE);
+    // Three passes, the wake of the mention taken in none: the place is owed it, and no hand-over reads there.
+    expect(t.raised).toHaveLength(GAP_PASSES - 1);
+    expect(gathers()).toBe(0);
+    // The last pass, and the gap is let go with the wake not taken.
+    for (let waited = 0; t.raised.length < GAP_PASSES && waited < GAP_AGAIN_MS; waited += SECOND) {
+      await t.pass(SECOND);
+    }
+    expect(t.raised).toHaveLength(GAP_PASSES);
+    expect(gathers()).toBe(0);
+    // The next hand-over, a minute on at the most, reads the channel, and raises the mention
+    // itself, with what was said before it.
+    await t.pass(30 * MINUTE);
+    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    expect(gathers()).toBeGreaterThan(0);
+    expect(t.raised).toHaveLength(GAP_PASSES + 1);
+    expect(t.raised.at(-1)?.key).toBe(`discord:${CHANNEL}:${idAt(HOUR)}`);
+    expect(t.lines(GAP_PASSES).join("\n")).toContain("> Standup at ten.");
+    expect(t.kept.has(freshAs(CHANNEL))).toBe(false);
+    await over(t);
+  });
+
+  it("leaves a server Discord says after a pass listed its places for the last time to the next pass, and keeps the gap for it", async () => {
+    let reads = 0;
+    let answer = (): void => undefined;
+    const once = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+      rest: discordOf(
+        {
+          [DIRECT]: [wrote(DIRECT, 2 * HOUR)],
+          [OTHER_CHANNEL]: [wrote(OTHER_CHANNEL, HOUR, naming)],
+        },
+        (asked) => {
+          // The read of the direct conversation is refused with no code of Discord's, so that
+          // it lasts and the next pass asks of it after everything else: that read is slow.
+          if (
+            asked.method !== "GET" ||
+            asked.path !== `/channels/${DIRECT}/messages` ||
+            asked.query.limit !== String(DISCORD_READ_MOST)
+          ) {
+            return undefined;
+          }
+          reads += 1;
+          const refused = { status: 403, json: { message: "Forbidden" } };
+          return reads === 2 ? { once, ...refused } : refused;
+        },
+      ),
+    });
+    await t.settle();
+    t.socket().say(hello());
+    // The session names two servers, and Discord says one of them.
+    t.socket().say(
+      ready(1, {
+        guilds: [
+          { id: SERVER, unavailable: true },
+          { id: OTHER_SERVER, unavailable: true },
+        ],
+      }),
+    );
+    t.socket().say(dispatch("GUILD_CREATE", serverOf(), 2));
+    await t.settle();
+    for (let look = 0; look < 600 && reads < 2; look += 1) {
+      await t.pass(SECOND);
+    }
+    expect(reads).toBe(2);
+    // The first pass was not answered for the conversation, and said so; the second asks of it last.
+    expect(said(t)).toHaveLength(1);
+    // Discord says the other server while that last read waits for its answer.
+    await t.event(
+      "GUILD_CREATE",
+      serverOf({ id: OTHER_SERVER, channels: [channelOf(OTHER_CHANNEL, idAt(HOUR))] }),
+    );
+    answer();
+    await t.pass(30 * SECOND);
+    // Not read by this pass, which listed its places before: counted, and the gap is kept.
+    expect(swept(t)).not.toContain(OTHER_CHANNEL);
+    expect(said(t)).toHaveLength(2);
+    expect(said(t)[1]).toContain("1 server Discord did not say yet");
+    expect(t.kept.has(KEPT_BEHIND)).toBe(true);
+    // The next pass reads it.
+    await t.pass(GAP_AGAIN_MS + 30 * SECOND);
+    expect(swept(t)).toContain(OTHER_CHANNEL);
     await over(t);
   });
 
