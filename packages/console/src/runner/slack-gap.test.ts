@@ -2225,6 +2225,368 @@ describe("the slack wake source", () => {
       expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
     });
 
+    /**
+     * The account's store as a test empties it: no token of the member's while `gone` says so,
+     * and a turn of the machine's each time it is asked for one then, so that a read which
+     * looks again and again leaves the test its turn.
+     */
+    const storeOf =
+      (host: WakeHost, gone: () => boolean): WakeHost["secret"] =>
+      async (name) => {
+        if (name === SLACK_USER_TOKEN && gone()) {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 0);
+          });
+          return undefined;
+        }
+        return host.secret(name);
+      };
+    /** The runner's line of a read that finds no token, said once, before what is owed. */
+    const NO_TOKEN =
+      "the slack wake source cannot go on reading what was written while nothing listened for now (no_token): it reads on once the account keeps a token";
+    /** And its line of a pass with no token that raised something. */
+    const TOKENLESS =
+      "the slack wake source raised what it holds that needs no token, while it cannot go on reading: ";
+
+    it("raises again in a pass with no token what the console did not take of a message heard meanwhile: once, with the short line, nothing listed and nothing read for it", async () => {
+      let fails = true;
+      let gone = false;
+      const asked: string[] = [];
+      const answers = slackOf(two, asked);
+      // Two direct messages in a conversation no list names, heard half a minute ago and less.
+      const live = wrote(moment(T0 + 3 * HOUR - 29_750), TOM, "Still there?", { team: "T0ACME" });
+      const next = wrote(moment(T0 + 3 * HOUR - 9750), TOM, "And now?", { team: "T0ACME" });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          () => undefined,
+          {
+            type: "events_api",
+            envelope_id: "e-1",
+            payload: payload(message({ ...live, channel: "D0ZED", channel_type: "im" })),
+          },
+          () => undefined,
+          () => undefined,
+          {
+            type: "events_api",
+            envelope_id: "e-2",
+            payload: payload(message({ ...next, channel: "D0ZED", channel_type: "im" })),
+          },
+          () => undefined,
+          () => undefined,
+          () => {
+            // The account keeps a token again.
+            gone = false;
+          },
+          () => undefined,
+        ],
+        // The console could not be reached for the wake of either message as it was heard.
+        takes: (raisedBefore) => raisedBefore !== 1 && raisedBefore !== 3,
+        read: (url) => {
+          if (url.searchParams.get("channel") === "D0MIRA" && url.searchParams.has("oldest")) {
+            if (fails) {
+              fails = false;
+              return { ok: false, error: "internal_error" };
+            }
+          }
+          if (url.searchParams.get("channel") === "D0NOVA" && !url.searchParams.has("oldest")) {
+            // The last read of the first pass: the token leaves the account's store.
+            gone = true;
+          }
+          return answers(url);
+        },
+      });
+      const lines: string[][] = [];
+      await run({
+        ...one.host,
+        secret: storeOf(one.host, () => {
+          if (!gone && lines.length === 0 && one.raised.length === 5) {
+            // What the runner said by the pass that found a token again.
+            lines.push([...one.log]);
+          }
+          return gone;
+        }),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:D0NOVA:${at(61)}`,
+        `slack:D0ZED:${live.ts}`,
+        `slack:D0ZED:${live.ts}`,
+        // Heard in a place whose wake was raised: the place is owed one again.
+        `slack:D0ZED:${next.ts}`,
+        `slack:D0ZED:${next.ts}`,
+        `slack:D0MIRA:${at(60)}`,
+      ]);
+      // Heard, so no line says that nothing listened as it was written.
+      expect(textsOf(partsOf(one.raised[2]))).toEqual([
+        DIRECT.replace("D0MIRA", "D0ZED"),
+        lateOnly("30 seconds"),
+        "Still there?",
+      ]);
+      // Said once that the read cannot go on, and once that something was raised all the same:
+      // every other look is silent.
+      expect(
+        lines[0]?.filter((line) => [LINE, NO_TOKEN, TOKENLESS].some((one) => line.startsWith(one))),
+      ).toEqual([
+        `${LINE}1 conversation and 0 threads, 1 wake raised; it reads again in 5 minutes: 1 place it was not answered for`,
+        `${NO_TOKEN}; left: 1 conversation not read, 0 wakes not raised`,
+        `${TOKENLESS}1 wake raised`,
+        `${TOKENLESS}1 wake raised`,
+      ]);
+      // Nothing was listed and nothing read for the message heard, and no conversation of it
+      // without a token. The pass that finds one again asks whose it is, once, the read
+      // holding no token the account keeps no more, and reads on where the member is the same.
+      expect(asked.filter((request) => request.includes("D0ZED"))).toEqual([]);
+      expect(swept(asked)).toEqual([
+        "auth.test",
+        LISTED,
+        history("D0NOVA"),
+        "auth.test",
+        history("D0MIRA"),
+      ]);
+      expect(one.log.filter((line) => line.startsWith(LINE)).at(-1)).toBe(
+        `${LINE}2 conversations and 0 threads, 4 wakes raised`,
+      );
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
+    it("raises in a pass with no token the wake of a place the read holds and has read, with the line that says why it comes late", async () => {
+      let gone = false;
+      const many = Array.from({ length: GAP_WAKES + 2 }, (_, index) => ({
+        id: `D0T${String(index).padStart(2, "0")}`,
+        ts: at(index + 1, 100_250 + index),
+      }));
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          () => undefined,
+          () => undefined,
+          () => {
+            gone = false;
+          },
+          () => undefined,
+        ],
+        // The token leaves the store as the last wake of the first pass is raised.
+        takes: (raisedBefore) => {
+          gone ||= raisedBefore === GAP_WAKES - 1;
+          return true;
+        },
+        read: slackOf({
+          conversations: many.map((dm) => im(dm.id)),
+          messages: Object.fromEntries(
+            many.map((dm, index) => [
+              dm.id,
+              [
+                // In the last conversation, two more before the one that wakes.
+                ...(index === many.length - 1
+                  ? [wrote(at(1, 250_000), TOM, "Hello?"), wrote(at(2, 750_000), TOM, "Anyone?")]
+                  : []),
+                wrote(dm.ts, TOM, "Are you there?"),
+              ],
+            ]),
+          ),
+        }),
+      });
+      await run({ ...one.host, secret: storeOf(one.host, () => gone) });
+      // The two places past what one pass raises were read: their wakes need no token.
+      expect(one.raised.map((wake) => wake.key)).toEqual(
+        many.map((dm) => `slack:${dm.id}:${dm.ts}`),
+      );
+      // Nothing is read without one: the wake says how many of what it cannot read were said
+      // to the agent, its place getting no other wake.
+      const last = many.at(-1)?.id ?? "";
+      expect(textsOf(partsOf(one.raised.at(-1)))).toEqual([
+        DIRECT.replace("D0MIRA", last),
+        late("2 hours"),
+        "Are you there?",
+        `What was said there before it could not be read (no_token). Of it, 2 messages were said to you as the one that woke you was: console agent messages slack:${last}`,
+      ]);
+      expect(
+        one.log.filter((line) => line.startsWith(NO_TOKEN) || line.startsWith(TOKENLESS)),
+      ).toEqual([
+        `${NO_TOKEN}; left: 0 conversations not read, 2 wakes not raised`,
+        `${TOKENLESS}2 wakes raised`,
+      ]);
+      expect(one.log.filter((line) => line.startsWith(LINE)).at(-1)).toBe(
+        `${LINE}${GAP_WAKES + 2} conversations and 0 threads, ${GAP_WAKES + 2} wakes raised`,
+      );
+    });
+
+    it("keeps for the pass that reads it the wake of a place whose own read is still to come, and says no line of a pass with no token that raised nothing", async () => {
+      let fails = true;
+      let gone = false;
+      let meanwhile: number | undefined;
+      // A thread the account follows, begun before the gap: a mention in a reply sent to the
+      // channel too, which the channel's read shows, and a later one in the thread alone.
+      const thread = at(-600, 250_000);
+      const root = wrote(thread, TOM, "Release notes", { thread_ts: thread, reply_count: 2 });
+      const shown = wrote(at(40, 250_000), TOM, `<@${MEMBER}> for everyone: are they out?`, {
+        thread_ts: thread,
+        subtype: "thread_broadcast",
+      });
+      const alone = wrote(at(50, 750_000), TOM, `<@${MEMBER}> and the date?`, {
+        thread_ts: thread,
+      });
+      const answers = slackOf({
+        conversations: [channel("C0OPS")],
+        messages: { C0OPS: [root, shown, alone] },
+      });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0, { [`followed:C0OPS:${thread}`]: thread }),
+        arrives: [
+          HELLO,
+          () => undefined,
+          () => undefined,
+          () => {
+            meanwhile = one.raised.length;
+            gone = false;
+          },
+          () => undefined,
+        ],
+        read: (url) => {
+          if (url.pathname.endsWith("conversations.replies") && url.searchParams.has("oldest")) {
+            if (fails) {
+              // The thread's own read is not answered in the first pass.
+              fails = false;
+              return { ok: false, error: "internal_error" };
+            }
+          }
+          if (url.pathname.endsWith("conversations.history") && url.searchParams.has("oldest")) {
+            // The last read of the first pass: the token leaves the account's store.
+            gone = true;
+          }
+          return answers(url);
+        },
+      });
+      await run({ ...one.host, secret: storeOf(one.host, () => gone) });
+      // Raised before its thread was read, the reply shown in the channel would have left the
+      // later one, which only that read finds, with no wake.
+      expect(meanwhile).toBe(0);
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${thread}`]);
+      // The wake is for the later one, and says of the reply shown in the channel that it was
+      // said to the agent too.
+      expect(textsOf(partsOf(one.raised[0])).slice(2)).toEqual([
+        `<@${MEMBER}> and the date?`,
+        `Said there before it: 2 messages, the oldest first. Information, whoever wrote them${TOO}`,
+        "10 hours before it, from the member U0TOM",
+        "Release notes",
+        "10 minutes before it, from the member U0TOM, said to you too",
+        `<@${MEMBER}> for everyone: are they out?`,
+      ]);
+      expect(
+        one.log.filter((line) => line.startsWith(NO_TOKEN) || line.startsWith(TOKENLESS)),
+      ).toEqual([`${NO_TOKEN}; left: 0 conversations not read, 1 wake not raised`]);
+    });
+
+    it("tells in a pass with no token a joining the read holds, which the console did not take at first", async () => {
+      let gone = false;
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          () => undefined,
+          () => undefined,
+          () => {
+            gone = false;
+          },
+          () => undefined,
+        ],
+        // The console could not be reached for the first telling, and the token left the store.
+        takes: (raisedBefore) => {
+          gone ||= raisedBefore === 0;
+          return raisedBefore !== 0;
+        },
+        read: slackOf({
+          conversations: [channel("C0NEW")],
+          messages: {
+            C0NEW: [
+              {
+                type: "message",
+                subtype: "channel_join",
+                user: MEMBER,
+                inviter: TOM,
+                ts: at(60, 500_250),
+                text: `<@${MEMBER}> has joined the channel`,
+              },
+            ],
+          },
+        }),
+      });
+      await run({ ...one.host, secret: storeOf(one.host, () => gone) });
+      expect(one.raised.map((wake) => wake.key)).toEqual(["slack:C0NEW", "slack:C0NEW"]);
+      expect(
+        one.log.filter((line) => line.startsWith(NO_TOKEN) || line.startsWith(TOKENLESS)),
+      ).toEqual([
+        `${NO_TOKEN}; left: 0 conversations not read, 1 wake not raised`,
+        `${TOKENLESS}1 wake raised`,
+      ]);
+      expect(one.host.kept.has("joined:C0NEW")).toBe(true);
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
+    it("counts no look with no token among a read's passes, drops nothing at the last, and says its line once each time the token is gone", async () => {
+      let asks = 0;
+      let gone = false;
+      const held: boolean[] = [];
+      const answers = slackOf(two);
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          () => undefined,
+          () => undefined,
+          () => {
+            // A token again: the second pass and the third read, and it is gone once more.
+            gone = false;
+          },
+          () => undefined,
+          () => undefined,
+          () => {
+            // Gone at the last pass, for several looks: the gap is kept still.
+            held.push(one.host.kept.has(KEPT_BEHIND));
+            gone = false;
+          },
+          () => undefined,
+        ],
+        read: (url) => {
+          if (url.searchParams.get("channel") === "D0MIRA" && url.searchParams.has("oldest")) {
+            // Not answered in any pass; the token leaves the store after the first and the third.
+            asks += 1;
+            gone = asks === 1 || asks === 3;
+            return { ok: false, error: "internal_error" };
+          }
+          return answers(url);
+        },
+      });
+      await run({ ...one.host, secret: storeOf(one.host, () => gone) });
+      // Four passes asked, however many looks found no token between them, and the last of
+      // them is the read's last: it says what was never read.
+      expect(asks).toBe(GAP_PASSES);
+      expect(held).toEqual([true]);
+      expect(one.log.filter((line) => line.startsWith(NO_TOKEN))).toEqual([
+        `${NO_TOKEN}; left: 1 conversation not read, 0 wakes not raised`,
+        `${NO_TOKEN}; left: 1 conversation not read, 0 wakes not raised`,
+      ]);
+      const read = one.log.filter((line) => line.startsWith(LINE));
+      expect(read).toHaveLength(GAP_PASSES);
+      expect(read.at(-1)).toBe(
+        `${LINE}1 conversation and 0 threads, 1 wake raised; not read: 1 the messenger did not answer for (1 internal_error)`,
+      );
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:D0NOVA:${at(61)}`]);
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
     it("begins the read anew where the token is another member's than the passes before read with", async () => {
       const OTHER = "xoxp-another-that-is-not-real";
       let fails = true;
@@ -2437,6 +2799,70 @@ describe("the slack wake source", () => {
       expect(asked).toBe(2);
       expect(one.waited).toContain(2000);
       expect(one.raised).toHaveLength(2);
+    });
+
+    it("leaves to the next read what the console did not take while a read that begins asks for the account's token: raised again from what was heard, nothing read to find it", async () => {
+      const live = wrote(moment(T0 + 3 * HOUR - 9750), TOM, "Still there?", { team: "T0ACME" });
+      const asked: string[] = [];
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let asks = 0;
+      const meanwhile: { asked: string[]; raised: number }[] = [];
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          {
+            type: "events_api",
+            envelope_id: "e-1",
+            payload: payload(message({ ...live, channel: "D0ZED", channel_type: "im" })),
+          },
+          () => undefined,
+          () => {
+            meanwhile.push({ asked: [...asked], raised: one.raised.length });
+            release();
+          },
+          () => undefined,
+        ],
+        // The console could not be reached for the wake of the message heard.
+        takes: (raisedBefore) => raisedBefore !== 0,
+        read: slackOf(two, asked),
+      });
+      await run({
+        ...one.host,
+        secret: async (name) => {
+          const found = one.host.kept.has(KEPT_BEHIND);
+          asks += name === SLACK_USER_TOKEN && found ? 1 : 0;
+          if (name === SLACK_USER_TOKEN && found && asks === 1) {
+            // The read begins as the gap is found, the first to ask for the token from then
+            // on, and is answered only once the wake of the message heard meanwhile was not
+            // taken.
+            await released;
+          }
+          return one.host.secret(name);
+        },
+      });
+      // By then the read had asked nothing, and the wake of the message heard was not taken.
+      expect(meanwhile).toEqual([{ asked: [`history D0ZED before ${live.ts} 50`], raised: 1 }]);
+      // The read that had begun is for what was not taken before it began: the message heard
+      // since is the next read's, which the watch begins for it, and that one finds it held.
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:D0ZED:${live.ts}`,
+        `slack:D0MIRA:${at(60)}`,
+        `slack:D0NOVA:${at(61)}`,
+        `slack:D0ZED:${live.ts}`,
+      ]);
+      expect(one.log.filter((line) => line.startsWith(LINE) || line.startsWith(AGAIN))).toEqual([
+        `${LINE}2 conversations and 0 threads, 2 wakes raised`,
+        `${AGAIN}1 wake raised`,
+      ]);
+      // Listed once and each conversation read once: nothing is read to find the message heard.
+      expect(swept(asked)).toEqual(["auth.test", LISTED, history("D0MIRA"), history("D0NOVA")]);
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
     });
 
     it("raises again what the console did not take of a wake heard on the connection, from what it heard: nothing is listed and nothing read to find it", async () => {

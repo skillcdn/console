@@ -544,7 +544,8 @@ describe("a gap in a messenger's source's listening", () => {
       const sweep = at.sweeps.at(-1);
       expect(sweep?.pass).toMatchObject({ left: "one conversation", last: true });
       sweep?.told.unasked();
-      sweep?.through("one conversation");
+      // Held by the watch itself, whatever such a pass answers: the last look answers nothing.
+      sweep?.through(look === 2 ? undefined : "one conversation");
       await settled();
       expect(at.sweeps).toHaveLength(GAP_PASSES + look);
       expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
@@ -595,6 +596,87 @@ describe("a gap in a messenger's source's listening", () => {
     // None of them was one of the read's passes.
     expect(at.sweeps[3]?.pass).toMatchObject({ left: "held", last: false });
     expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
+  });
+
+  it("lets go of a read held for want of a token once nothing of its gap lies within what a read goes back for, in one line, and begins no pass after", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    // The first pass ends half a minute after the connection stood, so every look comes that
+    // long after a round five minutes: one of them inside the margin.
+    await at.pass(30_000);
+    at.sweeps[0]?.through("held");
+    await at.pass(GAP_AGAIN_MS);
+    // The account keeps no token from here on, and the connection stands: a look every five
+    // minutes that asks nothing, for as long as a pass could still read something of the gap.
+    let looks = 0;
+    for (let passes = 0; passes !== at.sweeps.length && looks < 3000; looks += 1) {
+      passes = at.sweeps.length;
+      const sweep = at.sweeps.at(-1);
+      expect(sweep?.pass).toMatchObject({ left: "held", stood: T0 });
+      // What a pass is asked to read from never lies past the connection the read is for.
+      expect(sweep?.pass.since).toBeLessThanOrEqual(T0 + GAP_MARGIN_MS);
+      sweep?.told.unasked();
+      sweep?.through("held");
+      await at.pass(GAP_AGAIN_MS);
+    }
+    // Seven days after the connection stood, a margin on, and not a look longer: the last pass
+    // that began would have read from half a minute past that moment, within the margin.
+    expect(GAP_MARGIN_MS).toBeGreaterThan(30_000);
+    expect(at.sweeps.at(-1)?.pass.since).toBe(T0 + 30_000);
+    expect(looks).toBe(GAP_MOST_MS / GAP_AGAIN_MS);
+    expect(at.log).toEqual([
+      "what was written at slack while nothing listened was not read through: what is left of it lies further back than a read goes",
+    ]);
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    expect(at.watch.left()).toBeUndefined();
+    const passes = at.sweeps.length;
+    await at.pass(DAY);
+    expect(at.sweeps).toHaveLength(passes);
+    await at.watch.end();
+  });
+
+  it("reads a gap found while a read was held for want of a token anew from its own beginning, once the held read is let go", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    at.sweeps[0]?.through("held");
+    await at.pass(GAP_AGAIN_MS);
+    const look = async (): Promise<void> => {
+      at.sweeps.at(-1)?.told.unasked();
+      at.sweeps.at(-1)?.through("held");
+      await at.pass(GAP_AGAIN_MS);
+    };
+    await look();
+    // The connection breaks and another stands twenty seconds on: a gap of its own, found
+    // while the read is held, which goes on with that connection at once.
+    at.watch.ended(false);
+    await at.pass(20_000);
+    const broke = Number(at.kept.get(KEPT_LISTENED));
+    at.watch.stands();
+    await settled();
+    const stood = Number(at.kept.get(KEPT_LISTENED));
+    expect(stood - broke).toBeGreaterThan(0);
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
+    for (let looks = 0; at.sweeps.at(-1)?.pass.left === "held" && looks < 3000; looks += 1) {
+      await look();
+    }
+    // The held read is let go, and the gap found meanwhile is read from where it began, for the
+    // connection that found it: a first pass that holds nothing.
+    expect(at.log).toEqual([
+      "what was written at slack while nothing listened was not read through: what is left of it lies further back than a read goes",
+    ]);
+    expect(at.sweeps.at(-1)?.pass).toEqual({
+      since: broke - GAP_MARGIN_MS,
+      stood,
+      left: undefined,
+      last: false,
+    });
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(broke));
+    at.sweeps.at(-1)?.through();
+    await settled();
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    await at.watch.end();
   });
 
   it("counts the passes of a read begun anew for another account from the pass that began it", async () => {

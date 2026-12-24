@@ -205,8 +205,10 @@ The connection that stands next finds the gap, and so does the one that slept, w
   The next pass begins five minutes after the one before ended, at a connection that stands then, and reads only what that one could not: what was read, and who was woken for which place, is held in memory for the run.
   Four passes at the most; a pass that could read nothing because no connection stood is none of them.
   Where the messenger names a wait longer than a pass holds for, the next pass begins no sooner than that, thirty minutes at the most (`GAP_LIMITED_MOST_MS`), and a pass that cannot begin for it counts for none.
-  What a pass leaves is the account's it was read as: a pass that can ask nothing for want of a token the messenger takes is none of the four, and what was left stays, at the last pass too, with one line of the runner's that says what is owed.
+  What a pass leaves is the account's it was read as: a pass that could ask nothing more with what its source has to ask with, which each source's page says when, is none of the four, and what was left stays, at the last pass too, with one line of the runner's that says what is owed.
   Such a read goes on at once with the connection that stands next, and while the same connection stands it looks again every five minutes, at no request.
+  It ends once nothing of its gap lies within the seven days a read goes back for, a minute past the moment the connection stood that the read is for: no pass could read anything more then, with whatever it asks.
+  One line of the runner's says so (`what was written at slack while nothing listened was not read through: what is left of it lies further back than a read goes`), and a gap found meanwhile is read from its own beginning, as after any read.
   A token of another account begins the read anew, its passes counted from that one.
   After the last the gap is let go, and the runner's line says in counts what was never read and how many places said to the agent got no wake: those reach the agent with the next message there, as what was said before it.
   A pass the source's end cut short counts for none, and the source's next run goes on from it at once.

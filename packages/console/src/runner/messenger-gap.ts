@@ -178,12 +178,13 @@ export interface GapTold {
    */
   unheard(at: number, ahead?: number): boolean;
   /**
-   * The pass could ask nothing more for want of a token the messenger takes: the account keeps
-   * none, or the messenger refused the one it keeps. Such a pass is none of the read's passes,
-   * and what it answers stays held, at the last pass too: nothing is let go for want of a
-   * token. The read goes on at once where a connection stood while the pass read, with the
+   * The pass could ask nothing more with what the source has to ask with, which each source
+   * says when. Such a pass is none of the read's passes, and what it answers stays held, at
+   * the last pass too: nothing is let go for it while a pass could still read something of
+   * the gap. The read goes on at once where a connection stood while the pass read, with the
    * connection that stands next where none stands, and otherwise looks again `GAP_AGAIN_MS`
-   * on, at no request.
+   * on, at no request. It ends where nothing of the gap lies within what a read goes back for
+   * any more (`gapWatch`).
    */
   unasked(): void;
   /**
@@ -311,8 +312,14 @@ const READINGS = new WeakMap<object, Reading>();
  *   on from what it left at once, and a runner started again reads anew. No pass begins while
  *   no connection stands, nor before the moment a messenger named as the end of a limit
  *   (`GapTold.limited`): the read goes on at the connection that stands next, and a pass that
- *   did not begin is none of its passes. Neither is one that could ask nothing for want of a
- *   token the messenger takes (`GapTold.unasked`): what it held stays, at the last pass too.
+ *   did not begin is none of its passes. Neither is one that could ask nothing more with
+ *   what its source has to ask with (`GapTold.unasked`): what it held stays, at the last
+ *   pass too.
+ * - A read held from a pass before is let go, before a pass begins, once what a pass would
+ *   read from (`gapSince`) lies more than `GAP_MARGIN_MS` past the moment the connection stood
+ *   that the read is for: nothing of its gap lies within `GAP_MOST_MS` then, and no pass could
+ *   read anything, with a token or without. One line says so, and a gap found meanwhile is
+ *   read as after any read.
  * - A read is for the connection its gap was found at, through all its passes: what was
  *   written after that connection stood is the connection's own to bring.
  * - One read begins at most every `GAP_COOL_MS`. A gap found while one runs leaves the earlier
@@ -387,6 +394,23 @@ export function gapWatch<Left>(
     state.passed = undefined;
     state.unheard = [];
     state.heard = [];
+  };
+  /**
+   * A read is over, through or not: where a gap was found while it ran or was held, in places
+   * it had read by then, that gap is read anew from its own beginning, which is the one kept
+   * from here on; otherwise everything is let go. Answers whether another read begins.
+   */
+  const over = (): boolean => {
+    state.left = undefined;
+    if (!state.again) {
+      letGo();
+      return false;
+    }
+    const behind = momentOf(host.kept.get(KEPT_BEHIND));
+    if (state.later !== undefined && behind !== undefined && behind < state.later) {
+      gap.keep(KEPT_BEHIND, String(state.later));
+    }
+    return true;
   };
   /** How long from a moment until so long after another, never longer than that, whatever a clock set back says. */
   const still = (from: number | undefined, ms: number): number =>
@@ -471,6 +495,19 @@ export function gapWatch<Left>(
           letGo();
           return;
         }
+        if (state.left !== undefined && since > (state.stood ?? now()) + GAP_MARGIN_MS) {
+          // Held from a pass before, one that could ask nothing say, until nothing of the gap lies
+          // within what a read goes back for: what was written after the connection stood
+          // that the read is for is that connection's own, so no pass could read anything
+          // more. It is through as a pass that came through leaves it, and the line says so.
+          host.log(
+            `what was written at ${gap.name} while nothing listened was not read through: what is left of it lies further back than a read goes`,
+          );
+          if (over()) {
+            continue;
+          }
+          return;
+        }
         state.passes += 1;
         state.passed = undefined;
         const last = state.passes >= GAP_PASSES;
@@ -507,8 +544,8 @@ export function gapWatch<Left>(
           return;
         }
         if (unasked && !failed) {
-          // For want of a token the messenger takes: none of the read's passes, and what it
-          // held stays, at the last too. The read goes on at once where a connection stood
+          // It could ask nothing more (`GapTold.unasked`): none of the read's passes, and what
+          // it held stays, at the last too. The read goes on at once where a connection stood
           // while the pass read, which has the source's calls of now; with the connection
           // that stands next where none does; and otherwise looks again so long on.
           state.left = left ?? state.left;
@@ -524,18 +561,11 @@ export function gapWatch<Left>(
         }
         // A read begun anew by this pass counts its passes from it (`GapTold.anew`).
         if (through || state.passes >= GAP_PASSES) {
-          state.left = undefined;
-          if (state.again) {
-            // A gap was found while it ran, in places it had read by then: read anew, from
-            // that gap's own beginning, which is the one kept from here on. So it is where
-            // the read failed in a way of its own: the gap found since is none of its failing.
-            const behind = momentOf(host.kept.get(KEPT_BEHIND));
-            if (state.later !== undefined && behind !== undefined && behind < state.later) {
-              gap.keep(KEPT_BEHIND, String(state.later));
-            }
+          // A gap found while it ran is read anew, where the read failed in a way of its own
+          // too: the gap found since is none of its failing.
+          if (over()) {
             continue;
           }
-          letGo();
           return;
         }
         state.left = left;
