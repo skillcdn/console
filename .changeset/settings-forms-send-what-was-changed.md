@@ -13,6 +13,6 @@ On the services form:
 - Taking a messenger off moves the focus to the next one's button, and never drops it.
 - A service to sign in through is chosen among those people sign in through at this console, since it refuses any other. `WorkspaceServicesForm` takes them as `signIn`, and offers every kind the package knows without it.
 - "Another" git host asks for its name, where it began as one called `other`; a name of blanks is said to be none, where it was left out without a word; and another name takes none of the values typed for the one before it.
-- Where an agent's name at a service cannot be put together yet, the form says which of the workspace's names it waits for. A value that is not written as its service takes it is marked at its field.
+- Where an agent's name at a service cannot be put together yet, the form says which of the workspace's names it waits for. A value that is not written as its service takes it is marked at its field, with why right under it.
 
 For whoever builds on the package: `WorkspaceServicesForm` lays what was changed on the `workspace` it was given last, and hands `onSubmit` a patch that names nothing where somebody else made the same change meanwhile: there is nothing to send then, and the console refuses a patch that names nothing. `Callout` takes `intoView`, for a refusal said far from what was pressed, and the language packs hold `accountWaits` and `parameterHints.form` under `settings.services`.

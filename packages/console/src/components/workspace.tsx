@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   isDomain,
   isHandle,
@@ -19,6 +19,7 @@ import {
   WEEK_STARTS,
   type WeekStart,
 } from "../api.js";
+import type { Messages } from "../i18n/en.js";
 import { DEFAULT_LANGUAGES, packFor, useWords } from "../i18n/index.js";
 import {
   messengersOf,
@@ -801,122 +802,191 @@ interface ServiceFields {
   readonly onChange: (held: ServiceHeld) => void;
 }
 
-/** The name of a service the form does not know, asked for as long as the service stands. */
-function ServiceName(props: Omit<ServiceFields, "account">) {
-  const words = useWords().settings.services;
-  const { held, problem } = props;
+/** Why a service will not be kept as it is typed, in the pack's words. */
+function problemWords(
+  words: Messages["settings"]["services"],
+  serves: ServiceRole,
+  problem: HeldProblem,
+): string {
+  switch (problem.what) {
+    case "role":
+      return words.problems.role(words.roles[serves]);
+    case "unknown":
+    case "spelling":
+      return words.problems[problem.what](shownWord(words.parameters, problem.parameter));
+    case "twice":
+      return words.problems.twice(serviceProviderOf(problem.kind).name);
+    default:
+      return words.problems[problem.what];
+  }
+}
+
+/** The field a problem of a service is about: its name, or one of its parameters; none where it is about the whole. */
+const fieldOf = (problem: HeldProblem): string | undefined => {
+  if ("parameter" in problem) {
+    return problem.parameter;
+  }
+  return problem.what === "parameters" ? undefined : "kind";
+};
+
+/**
+ * One value a service is asked for: its label, its field, and right under it what is wrong with
+ * it, which stands before how the value is found: under that, on a phone with its keyboard up,
+ * it was out of the window. Both are told of with the field to whoever hears the page.
+ */
+function ServiceField(props: {
+  readonly label: string;
+  readonly problem: string | undefined;
+  readonly hint?: ReactNode;
+  readonly children: (field: {
+    readonly id: string;
+    readonly "aria-invalid": boolean;
+    readonly "aria-describedby": string | undefined;
+  }) => ReactNode;
+}) {
+  const ids = { field: useId(), problem: useId(), hint: useId() };
+  const { problem, hint } = props;
+  const told = [
+    ...(problem === undefined ? [] : [ids.problem]),
+    ...(hint === undefined ? [] : [ids.hint]),
+  ].join(" ");
   return (
-    <label className="sc-field">
-      <span className="sc-field-label">{words.otherKind}</span>
-      <input
-        className="sc-input"
-        value={held.draft.kind ?? ""}
-        required
-        autoComplete="off"
-        aria-invalid={
-          problem?.what === "kind" || problem?.what === "role" || problem?.what === "twice"
-        }
-        onChange={(event) => props.onChange(serviceNamed(held, event.target.value))}
-      />
-    </label>
+    <div className="sc-field">
+      <label className="sc-field-label" htmlFor={ids.field}>
+        {props.label}
+      </label>
+      {props.children({
+        id: ids.field,
+        "aria-invalid": problem !== undefined,
+        "aria-describedby": told === "" ? undefined : told,
+      })}
+      {problem !== undefined && (
+        <span id={ids.problem} className="sc-form-error" role="alert">
+          {problem}
+        </span>
+      )}
+      {hint !== undefined && (
+        <span id={ids.hint} className="sc-field-hint">
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 
-/** What a kind takes, as its shape among the schemas names it: a field each, and under them why it will not be kept. */
-function ServiceValues(props: ServiceFields & { readonly serves: ServiceRole }) {
+/**
+ * What a service is asked for: its name, for one the form does not know, as long as it stands,
+ * and what its kind takes, as its shape among the schemas names it. Why it will not be kept
+ * stands at the field it is about, and before them all where it is about none of them.
+ */
+function ServiceAsked(props: ServiceFields & { readonly serves: ServiceRole }) {
   const words = useWords().settings.services;
-  const { serves, held, account, problem } = props;
+  const { serves, held, account, problem, onChange } = props;
   const { draft } = held;
-  const typed = (draft.kind ?? "").trim();
+  const typed = kindOf(draft);
   // A kind that is not for this role is asked for nothing: its name is what is wrong.
   const kind = isKnownFor(serves, typed) ? typed : "";
   const template = kind === "" ? undefined : serviceProviderOf(kind).account;
+  const parameters = parametersOf(kind);
+  const fields = [
+    ...(held.other ? ["kind"] : []),
+    ...parameters,
+    ...(template === undefined ? [] : ["account"]),
+  ];
+  const said = problem === undefined ? undefined : problemWords(words, serves, problem);
+  const about = problem === undefined ? undefined : fieldOf(problem);
+  const wrong = (name: string): string | undefined => (name === about ? said : undefined);
   const set = (name: string, value: string) =>
-    props.onChange({ ...held, draft: { ...draft, [name]: value } });
-  const wrong = (name: string): boolean =>
-    problem !== undefined && "parameter" in problem && problem.parameter === name;
-  const problemWords = (): string | undefined => {
-    if (problem === undefined) {
-      return undefined;
-    }
-    switch (problem.what) {
-      case "role":
-        return words.problems.role(words.roles[serves]);
-      case "unknown":
-      case "spelling":
-        return words.problems[problem.what](shownWord(words.parameters, problem.parameter));
-      case "twice":
-        return words.problems.twice(serviceProviderOf(problem.kind).name);
-      default:
-        return words.problems[problem.what];
-    }
-  };
-  const said = problemWords();
+    onChange({ ...held, draft: { ...draft, [name]: value } });
   return (
     <>
-      {parametersOf(kind).map((name) =>
-        name === "form" ? (
-          // One of the forms the host has: left as it is, a person's.
-          <label key={name} className="sc-field">
-            <span className="sc-field-label">{words.parameters.form}</span>
-            <select
-              className="sc-input"
-              value={draft.form ?? ""}
-              onChange={(event) => set("form", event.target.value)}
-            >
-              <option value="">{words.forms.user}</option>
-              {FORMS.filter((form) => form !== "user").map((form) => (
-                <option key={form} value={form}>
-                  {words.forms[form]}
-                </option>
-              ))}
-            </select>
-            <span className="sc-field-hint">{words.parameterHints.form}</span>
-          </label>
-        ) : (
-          <label key={name} className="sc-field">
-            <span className="sc-field-label">{shownWord(words.parameters, name)}</span>
-            <input
-              className="sc-input"
-              value={draft[name] ?? ""}
-              placeholder={LOOKS_LIKE[name]}
-              autoComplete="off"
-              aria-invalid={wrong(name)}
-              onChange={(event) => set(name, event.target.value)}
-            />
-            {Object.hasOwn(words.parameterHints, name) && (
-              <span className="sc-field-hint">{shownWord(words.parameterHints, name)}</span>
-            )}
-          </label>
-        ),
-      )}
-      {template !== undefined && (
-        <label className="sc-field">
-          <span className="sc-field-label">{words.parameters.account}</span>
-          <input
-            className="sc-input"
-            value={draft.account ?? ""}
-            placeholder={template}
-            autoComplete="off"
-            aria-invalid={wrong("account")}
-            onChange={(event) => set("account", event.target.value)}
-          />
-          <span className="sc-field-hint">
-            {account !== undefined && (
-              <>
-                {"called" in account
-                  ? words.example(account.called)
-                  : words.accountWaits[account.waitsFor]}{" "}
-              </>
-            )}
-            {words.accountHint}
-          </span>
-        </label>
-      )}
-      {said !== undefined && (
+      {said !== undefined && (about === undefined || !fields.includes(about)) && (
         <span className="sc-form-error" role="alert">
           {said}
         </span>
+      )}
+      {held.other && (
+        <ServiceField label={words.otherKind} problem={wrong("kind")}>
+          {(field) => (
+            <input
+              {...field}
+              className="sc-input"
+              value={draft.kind ?? ""}
+              required
+              autoComplete="off"
+              onChange={(event) => onChange(serviceNamed(held, event.target.value))}
+            />
+          )}
+        </ServiceField>
+      )}
+      {parameters.map((name) => (
+        <ServiceField
+          key={name}
+          label={shownWord(words.parameters, name)}
+          problem={wrong(name)}
+          hint={
+            Object.hasOwn(words.parameterHints, name)
+              ? shownWord(words.parameterHints, name)
+              : undefined
+          }
+        >
+          {(field) =>
+            name === "form" ? (
+              // One of the forms the host has: left as it is, a person's.
+              <select
+                {...field}
+                className="sc-input"
+                value={draft.form ?? ""}
+                onChange={(event) => set("form", event.target.value)}
+              >
+                <option value="">{words.forms.user}</option>
+                {FORMS.filter((form) => form !== "user").map((form) => (
+                  <option key={form} value={form}>
+                    {words.forms[form]}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                {...field}
+                className="sc-input"
+                value={draft[name] ?? ""}
+                placeholder={LOOKS_LIKE[name]}
+                autoComplete="off"
+                onChange={(event) => set(name, event.target.value)}
+              />
+            )
+          }
+        </ServiceField>
+      ))}
+      {template !== undefined && (
+        <ServiceField
+          label={words.parameters.account}
+          problem={wrong("account")}
+          hint={
+            <>
+              {account !== undefined && (
+                <>
+                  {"called" in account
+                    ? words.example(account.called)
+                    : words.accountWaits[account.waitsFor]}{" "}
+                </>
+              )}
+              {words.accountHint}
+            </>
+          }
+        >
+          {(field) => (
+            <input
+              {...field}
+              className="sc-input"
+              value={draft.account ?? ""}
+              placeholder={template}
+              autoComplete="off"
+              onChange={(event) => set("account", event.target.value)}
+            />
+          )}
+        </ServiceField>
       )}
     </>
   );
@@ -963,8 +1033,7 @@ function ServiceRow(
           ))}
           {props.another && <option value="*">{words.other}</option>}
         </select>
-        {held.other && <ServiceName held={held} problem={props.problem} onChange={onChange} />}
-        <ServiceValues
+        <ServiceAsked
           serves={role}
           held={held}
           account={props.account}
@@ -1014,10 +1083,7 @@ function MessengerCard(
             {all.common.remove}
           </Button>
         </div>
-        {held.other && (
-          <ServiceName held={held} problem={props.problem} onChange={props.onChange} />
-        )}
-        <ServiceValues
+        <ServiceAsked
           serves="messenger"
           held={held}
           account={props.account}
@@ -1111,7 +1177,12 @@ function MessengerAdd(props: {
 export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   const all = useWords();
   const words = all.settings.services;
-  const ids = { handle: useId(), domain: useId() };
+  const ids = {
+    handle: useId(),
+    handleProblem: useId(),
+    domain: useId(),
+    domainProblem: useId(),
+  };
   // The workspace the form opened on, by which what was changed here is known: the page reads
   // the workspace again while the form is open, and against that what somebody else changed
   // meanwhile would read as changed back here.
@@ -1189,10 +1260,11 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
             placeholder="acme"
             autoComplete="off"
             aria-invalid={problems.handle}
+            aria-describedby={problems.handle ? ids.handleProblem : undefined}
             onChange={({ target }) => setHeld((current) => ({ ...current, handle: target.value }))}
           />
           {problems.handle && (
-            <span className="sc-form-error" role="alert">
+            <span id={ids.handleProblem} className="sc-form-error" role="alert">
               {words.problems.handle}
             </span>
           )}
@@ -1213,10 +1285,11 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
             placeholder="acme.example"
             autoComplete="off"
             aria-invalid={problems.domain}
+            aria-describedby={problems.domain ? ids.domainProblem : undefined}
             onChange={({ target }) => setHeld((current) => ({ ...current, domain: target.value }))}
           />
           {problems.domain && (
-            <span className="sc-form-error" role="alert">
+            <span id={ids.domainProblem} className="sc-form-error" role="alert">
               {words.problems.domain}
             </span>
           )}
