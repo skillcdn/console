@@ -946,6 +946,65 @@ describe("a thread to leave that Discord refuses the bot the sight of", () => {
     await again.threads.end();
   });
 
+  it("takes a word that the bot was taken out of a thread it knows nothing of for one of a thread that is not archived: the word that waited is done with as that event is heard", async () => {
+    const out = { id: THREAD, guild_id: SERVER, removed_member_ids: [BOT] };
+    const t = part({ said: [word(THREAD, true)], rest: refuses("GET", 403, DENIED) });
+    await t.look();
+    expect(t.asks()).toEqual([get()]);
+    expect(t.kept.get(unseenAs(THREAD))).toBe(String(AT - 60_000));
+    expect(t.state.threads.has(THREAD)).toBe(false);
+    // Nothing is left to leave, and the word is done with at the event, with no look of the
+    // source's between the two: a record that took the thread for archived would leave that
+    // to the next look.
+    discordStateTakes(t.state, "THREAD_MEMBERS_UPDATE", out);
+    t.threads.heardOf(THREAD);
+    await t.settle();
+    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    expect(t.kept.has(unseenAs(THREAD))).toBe(false);
+    expect(t.asks()).toEqual([get()]);
+    await t.threads.end();
+  });
+
+  it("takes a word that the bot is a member of a thread it knows nothing of the same: the leave that waited is asked as that event is heard", async () => {
+    const t = part({ said: [word(THREAD, true)], rest: refuses("GET", 403, DENIED) });
+    await t.look();
+    expect(t.asks()).toEqual([get()]);
+    expect(t.kept.get(unseenAs(THREAD))).toBe(String(AT - 60_000));
+    // A member since before the word, as the event of the bot's own member says: there is a
+    // thread to leave, and the leave is asked at the event. A record that took the thread
+    // for archived would keep that word waiting at every look after it, and ask it never.
+    discordStateTakes(t.state, "THREAD_MEMBER_UPDATE", memberSince(90_000));
+    t.threads.heardOf(THREAD);
+    await t.settle();
+    expect(t.asks()).toEqual([get(), leave()]);
+    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    expect(t.kept.has(unseenAs(THREAD))).toBe(false);
+    expect(t.state.threads.get(THREAD)).toMatchObject({ member: false, bare: true });
+    await t.threads.end();
+    // Where the thread is archived after all, the word costs that one request, and waits
+    // again however often the source looks.
+    const archived = part({
+      said: [word(THREAD, true)],
+      rest: (asked) =>
+        asked.method === "GET"
+          ? { status: 403, json: DENIED }
+          : asked.method === "DELETE"
+            ? { status: 400, json: ARCHIVED }
+            : undefined,
+    });
+    await archived.look();
+    discordStateTakes(archived.state, "THREAD_MEMBER_UPDATE", memberSince(90_000));
+    archived.threads.heardOf(THREAD);
+    await archived.settle();
+    for (let looks = 0; looks < 5; looks += 1) {
+      await archived.pass(60 * 60_000);
+      await archived.look();
+    }
+    expect(archived.asks()).toEqual([get(), leave()]);
+    expect(archived.kept.has(saidAs(THREAD))).toBe(false);
+    await archived.threads.end();
+  });
+
   it("keeps the wait of a leave refused so: a runner started again asks the leave once where its session names the thread, and nothing where it names none", async () => {
     const said = [word(THREAD, true)];
     const refused = refuses("DELETE", 403, DENIED);
