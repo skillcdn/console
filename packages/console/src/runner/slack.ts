@@ -1790,21 +1790,22 @@ interface Prior {
 }
 
 /**
- * What the read that found a message judged said to the agent there before it, for which nothing
- * woke yet (`Told`): a wake that waits wakes nobody (ADR-0214), and says of none that it was.
+ * Of what was judged said to the agent in a message's place (`Told`), what was written before it
+ * and nothing woke for yet: a wake that waits wakes nobody (ADR-0214), and says of none that it
+ * was.
  */
 const saidBefore = (
   kept: ReadonlyMap<string, string>,
   heard: Pick<Heard, "channel" | "thread" | "ts" | "waits">,
-  told: Told | undefined,
+  said: readonly string[] = [],
 ): Set<string> => {
-  if (heard.waits || told === undefined) {
+  if (heard.waits) {
     return new Set();
   }
   // Nor is one a wake counted already, without carrying it (`toldTo`).
   const spans = toldOf(kept, broughtOf(heard));
   return new Set(
-    told.said.filter(
+    said.filter(
       (ts) => before(ts, heard.ts) && !wokeAlready(kept, heard.channel, ts) && !toldIn(spans, ts),
     ),
   );
@@ -1828,6 +1829,12 @@ const saidOfIt = (said: number, command: string): string =>
  */
 interface Told {
   readonly said: readonly string[];
+  /**
+   * What the console did not take of what was heard there (`heldThere`), counted beside it only
+   * where the place is read and it stands there still: what is held is raised again with its
+   * words, which an agent whose token reads nothing has from nowhere else.
+   */
+  readonly held?: readonly string[] | undefined;
   readonly patient: boolean;
 }
 
@@ -1882,7 +1889,7 @@ async function beforeOf(
     // Nothing is read without the member's token. Where a read found the message with one,
     // which is gone since, the wake says how many of what it cannot read were said to the
     // agent: its place gets no other wake.
-    const said = saidBefore(host.kept, heard, told);
+    const said = saidBefore(host.kept, heard, told?.said);
     return said.size === 0
       ? { parts: [], read: false, carried: [] }
       : {
@@ -1941,7 +1948,7 @@ async function beforeOf(
   const command = readWith(heard.channel, heard.thread);
   // What the read that found the message judged said to the agent there before it, for which
   // nothing woke yet: a wake that waits wakes nobody (ADR-0214), and says of none that it was.
-  const saidToo = saidBefore(host.kept, heard, told);
+  const foundToo = saidBefore(host.kept, heard, told?.said);
   if (!read.ok) {
     // Failed for now, and whoever raises has another try to come: nothing is raised yet.
     if (told?.patient === true && READ_LATER.includes(read.why)) {
@@ -1950,16 +1957,31 @@ async function beforeOf(
     return {
       parts: [
         {
-          says: `What was said there before it could not be read (${read.why})${saidOfIt(saidToo.size, command)}`,
+          says: `What was said there before it could not be read (${read.why})${saidOfIt(foundToo.size, command)}`,
         },
         ...sending,
       ],
       read: false,
       carried: [],
       answered: naming,
-      counted: [...saidToo],
+      counted: [...foundToo],
     };
   }
+  // And, the place being read, what is held of it that the console did not take: what the read
+  // answered, and what lies past either end of it. One it would have answered and did not is
+  // there no more, and is raised again as it was heard.
+  const standing = read.messages.map((message) => message.ts);
+  const beyondIt = (ts: string): boolean => {
+    const from = heard.thread !== undefined ? upTo : read.more ? standing[0] : undefined;
+    const to = heard.thread !== undefined && read.more ? standing.at(-1) : undefined;
+    return (from !== undefined && !before(from, ts)) || (to !== undefined && before(to, ts));
+  };
+  const saidToo = new Set([
+    ...foundToo,
+    ...[...saidBefore(host.kept, heard, told?.held)].filter(
+      (ts) => standing.includes(ts) || beyondIt(ts),
+    ),
+  ]);
   if (heard.thread !== undefined && read.more) {
     // Its latest messages are past what was read. The line says so, with how many of what it
     // does not carry were said to the agent, and the next wake there is carried what was said
@@ -2326,7 +2348,7 @@ async function raiseOf(
       if (told?.patient === true) {
         return { parts: [], read: false, carried: [], unread: true };
       }
-      const said = saidBefore(host.kept, heard, told);
+      const said = saidBefore(host.kept, heard, told?.said);
       return {
         parts: [
           {
@@ -4121,6 +4143,19 @@ function unraisedOf(unraised: Unraised, heard: Heard): string {
 }
 
 /**
+ * The moments of what is held of a place that would have woken the agent at once, and none of
+ * before the account's own word there since (`wrote`): what the wake of the next event there
+ * counts as said to the agent, though its own read reaches less far (`Told.held`). The read
+ * that would have raised it again finds it told.
+ */
+function heldThere(unraised: Unraised, place: string, wrote: string | undefined): string[] {
+  const { ones, past } = unraised.heard.get(place) ?? { ones: [], past: [] };
+  return [...past, ...ones.filter((one) => !one.waits).map((one) => one.ts)].filter(
+    (moment) => wrote === undefined || !before(moment, wrote),
+  );
+}
+
+/**
  * Tells a read all that is held (`held`), as a read of those places would have told it: a read
  * is for every wake the console did not take before it began, whether or not it was handed the
  * place (`GAP_MISSED`). A place told of is owed a wake again, whatever was raised there.
@@ -5080,9 +5115,11 @@ export const slack: WakeSource = {
             // begins at its moment, and the read after it raises it again, from what is held
             // of it here or from what it reads (ADR-0325).
             // It counts what a read of a gap judged said to the agent there, further back
-            // than its own read reaches.
-            const said = watch.left()?.places.woke(broughtOf(heard)) ?? [];
-            if (!(await raiseOf(host, heard, reading, { said, patient: false }))) {
+            // than its own read reaches, and what the console did not take of what was heard.
+            const place = broughtOf(heard);
+            const said = watch.left()?.places.woke(place) ?? [];
+            const held = heldThere(unraised, place, gatherHeld.own.get(place));
+            if (!(await raiseOf(host, heard, reading, { said, held, patient: false }))) {
               watch.missed(Math.floor(Number(heard.ts) * 1000), unraisedOf(unraised, heard));
             }
           } finally {

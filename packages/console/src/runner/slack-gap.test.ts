@@ -6993,6 +6993,102 @@ describe("the slack wake source", () => {
       },
     );
 
+    it("counts in the wake of the next event what the console did not take before it, further back than the wake's own read reaches and before any read raises it again", async () => {
+      const messages = Array.from({ length: 61 }, (_, index) =>
+        wrote(at(3, 100_000 + index * 2), TOM, `Question ${index + 1}`, { team: "T0ACME" }),
+      );
+      const answers = slackOf({ conversations: [im("D0MIRA")], messages: { D0MIRA: messages } });
+      const empty = slackOf({ conversations: [im("D0MIRA")] });
+      for (const [own, counted] of [
+        // Ten of the sixty before it are marked on their lines.
+        [undefined, 50],
+        // The account wrote after the fifth, which no read of fifty finds: it was there since.
+        [5, 45],
+      ] as const) {
+        const word = direct(wrote(at(3, 100_009), MEMBER, "One moment."), "D0MIRA", "e-own");
+        const events = messages.map((message, index) => direct(message, "D0MIRA", `e-${index}`));
+        const cool = cooling();
+        // Nothing was written yet as the read of the gap before the connection read the place.
+        let written = false;
+        const one = fakeHost({
+          member: TOKEN,
+          now: () => T0 + 5 * MINUTE,
+          kept: listened(T0),
+          arrives: [
+            HELLO,
+            () => undefined,
+            () => {
+              written = true;
+            },
+            ...(own === undefined ? events : [...events.slice(0, own), word, ...events.slice(own)]),
+            () => undefined,
+            cool.open,
+          ],
+          takes: (raisedBefore) => raisedBefore >= 60,
+          // A wake reads the last fifty of a conversation, as the messenger answers so many.
+          read: (url) => {
+            const answer = (written ? answers(url) : empty(url)) as {
+              readonly messages?: readonly unknown[];
+            };
+            return answer.messages === undefined || url.searchParams.has("oldest")
+              ? answer
+              : { ok: true, messages: answer.messages.slice(0, 50), has_more: true };
+          },
+        });
+        await run({
+          ...one.host,
+          wait: (ms, signal) => (ms === GAP_COOL_MS ? cool.gate : one.host.wait(ms, signal)),
+        });
+        // The read that raises again what was not taken finds that the agent was told of it.
+        expect(one.raised).toHaveLength(61);
+        expect(one.log).toContain(`${AGAIN}0 wakes raised`);
+        expect(one.raised[60]?.key).toBe(`slack:D0MIRA:${messages[60]?.ts}`);
+        expect(saysOf(partsOf(one.raised[60]))[1]).toBe(
+          `Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0MIRA. Information, whoever wrote them${TOO}. Of the rest, ${counted} were said to you too`,
+        );
+      }
+    });
+
+    it("leaves what the console did not take to the read that raises it again, with its words, where the next event's wake cannot read the place or it stands there no more", async () => {
+      const first = wrote(at(3), TOM, "Are you there?", { team: "T0ACME" });
+      const second = wrote(at(4), TOM, "It is about the release.", { team: "T0ACME" });
+      // No token of the member's, so that no command reads the place either; and the message
+      // removed since.
+      for (const member of [undefined, TOKEN]) {
+        const cool = cooling();
+        const one = fakeHost({
+          member,
+          now: () => T0 + 5 * MINUTE,
+          kept: listened(T0),
+          arrives: [
+            HELLO,
+            () => undefined,
+            direct(first, "D0MIRA", "e-1"),
+            direct(second, "D0MIRA", "e-2"),
+            () => undefined,
+            cool.open,
+          ],
+          takes: (raisedBefore) => raisedBefore > 0,
+          read: slackOf({ conversations: [im("D0MIRA")] }),
+        });
+        await run({
+          ...one.host,
+          wait: (ms, signal) => (ms === GAP_COOL_MS ? cool.gate : one.host.wait(ms, signal)),
+        });
+        expect(one.raised.map((wake) => wake.key)).toEqual(
+          [at(3), at(4), at(3)].map((ts) => `slack:D0MIRA:${ts}`),
+        );
+        expect(saysOf(partsOf(one.raised[1])).some((line) => line.includes("said to you"))).toBe(
+          false,
+        );
+        expect(textsOf(partsOf(one.raised[2]))).toEqual([
+          DIRECT,
+          lateOnly("2 minutes"),
+          "Are you there?",
+        ]);
+      }
+    });
+
     it("lets go of what the console did not take of before the account's own later word there, which the connection heard: nothing of it is raised again, and what was said after it is", async () => {
       const asked = wrote(at(3), TOM, "Are you there?", { team: "T0ACME" });
       const again = wrote(at(4), TOM, "It is about the release.", { team: "T0ACME" });

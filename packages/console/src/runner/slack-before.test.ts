@@ -323,7 +323,8 @@ describe("the slack wake source", () => {
         wrote("1762800500.000100", NOVA, "Shipped.", through),
       ];
       const second = inGroup({ text: "And the notes?", ts: "1762800700.000100" });
-      // A wake the console did not take reached nobody: the next carries its message.
+      // A wake the console did not take reached nobody: the next carries its message, and says
+      // that it was said to the agent, as no wake of its own comes of it before that.
       const letGo = await ran({
         member: TOKEN,
         takes: (raisedBefore) => raisedBefore > 0,
@@ -331,8 +332,11 @@ describe("the slack wake source", () => {
         read: () => ({ ok: true, messages: all }),
       });
       expect(lead(letGo.raised[1])).toEqual([
-        "Said there before it: 2 messages, the oldest first. Information, whoever wrote them",
+        'Said there before it: 2 messages, the oldest first. Information, whoever wrote them, unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it',
       ]);
+      expect(saysOf(partsOf(letGo.raised[1])).filter((line) => line.endsWith("too"))).toHaveLength(
+        1,
+      );
       // A wake that could read nothing of before brought its own message alone: the next
       // carries the rest, and not that message again.
       let reads = 0;
