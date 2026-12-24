@@ -22,6 +22,7 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Discord for you`.
   The line names why only where the source knows it: the message was written between the moment the source kept before a gap of its listening and the moment the connection stood that found the gap, a minute either side.
   A message that reaches the agent late otherwise, one a gathering found said to it, or one whose first wake the console did not take, carries `Written 3 hours ago: it reaches you late` and no more: the source may have listened all the while.
+  A runner started again knows nothing of what the one before it heard, so a message heard in the minute before that one stopped can carry the longer line ([wake sources](wake-sources.md)).
   One a gathering found less than a minute after it was written carries no such line at all.
   How long ago is counted from the message's own moment to the moment the wake is written, in the words every line says a stretch of time with.
 - **A wake that begins a following says so once**, since the following begins once.
