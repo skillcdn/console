@@ -2320,6 +2320,24 @@ describe("no cut calls whom the words did not call (ADR-0326)", () => {
     }
   });
 
+  it("leaves no backtick shown before a block behind, where the block begins the next message", () => {
+    // The backtick left alone at the start would find its fellow in the one behind the
+    // backslash, which a block's fence stood against, and the name between them called nobody.
+    for (const before of [1952, 1958, 1965]) {
+      const words = `a \` b <@${TOM}> ${"あ".repeat(before)}\\\`\`\`\`ts\n${"echo done\n".repeat(40)}\`\`\``;
+      expect(called(words), `${before}`).toEqual([`<@${TOM}>`]);
+      const parts = calls(words, `${before}`);
+      expect(parts[1]?.content.startsWith("\\````"), `${before}`).toBe(true);
+    }
+    // Where a message begins with it, before a block that shows nothing for longer than one
+    // holds, it is a message of its own, and the cut goes on.
+    const first = discordCut(`\\\`\`\`\`ts${"\n".repeat(2100)}done\n\`\`\``) ?? [];
+    expect(first.map((part) => part.content.replaceAll(/\n+/g, "\n"))).toEqual([
+      "\\`",
+      "```ts\ndone\n```",
+    ]);
+  });
+
   it("takes a backtick left alone before a block for no code that runs into it", () => {
     const code = Array.from({ length: 120 }, (_, index) => `echo \`date\` ${index} <@${TOM}>`);
     const words = `Not ' but \` in a shell:\n\`\`\`ts\n${code.join("\n")}\n\`\`\`\nAsk <@${NOVA}>.`;
@@ -2387,7 +2405,10 @@ describe("no cut calls whom the words did not call (ADR-0326)", () => {
           case 6:
             return `\\\\${name()}`;
           case 7:
-            return next(6) === 0 ? `\n\`\`\`ts\n${prose(900)}${name()}\n\`\`\`\n` : "\n";
+            // A block on lines of its own, or directly behind a backtick written to be shown.
+            return next(6) === 0
+              ? `${next(2) === 0 ? "\n" : "\\`"}\`\`\`ts\n${prose(900)}${name()}\n\`\`\`\n`
+              : "\n";
           case 8:
             return next(4) === 0 ? "\\`" : "\\\\";
           case 9:

@@ -369,12 +369,13 @@ export function discordPartsOf(words: string): DiscordPart[] | undefined {
         words.slice(Math.max(begins, code.body), Math.min(end, code.close)).trim() !== "";
       if (!shows && begins < code.start) {
         // Within the line that opens it, or before anything it holds: the code begins the
-        // next message.
-        return {
-          content: `${fence}${words.slice(begins, code.start).trimEnd()}`,
-          next: code.start,
-          reopens: "",
-        };
+        // next message, and with it a backslash directly before its fence with what it shows.
+        // A backtick so shown, left behind with no fence against it, would close a backtick
+        // left alone before it, and take the names between the two for code. Never where the
+        // message begins with it: such a cut would move nothing.
+        const slash = code.start - 2;
+        const next = slash > begins && shown.escapes.includes(slash) ? slash : code.start;
+        return { content: `${fence}${words.slice(begins, next).trimEnd()}`, next, reopens: "" };
       }
       if (end <= code.body) {
         return undefined;

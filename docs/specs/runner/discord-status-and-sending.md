@@ -75,6 +75,7 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   A span runs over the end of a line, and not over a line that begins with three backticks, which is a block whatever stands before it.
   What no rule of these keeps whole is a row of more backticks than the cut backs off, which it may leave as two rows that Discord reads otherwise.
   A block of code (three backticks) that is open where a message ends is closed in it and opened again in the next with the language it named, whether its line ended with a break or with a carriage return before it, so that each message shows as code what was written as code; a block that would only begin or only end there is kept whole on one side.
+  With a block that begins the next message goes a backslash directly before its fence with what it shows: a backtick so shown, left behind with no fence against it, would close a backtick left alone, and the names between the two would call nobody.
   No message is a block with nothing in it: empty lines that would be all a message holds of a block are left out.
   Every message takes some of the words, so the cutting ends whatever they are made of: a glyph longer than a message, which nothing keeps whole, is cut where the message is full.
   The first message alone is the reply.
