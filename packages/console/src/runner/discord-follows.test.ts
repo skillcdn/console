@@ -253,7 +253,7 @@ describe("a thread the account follows, by what came last", () => {
     await over(t);
   });
 
-  it("reads back what was written since the first of two words, where a thread that is archived takes no join until somebody writes there", async () => {
+  it("reads back at once what was written before it knew of a word, where a thread that is archived takes no join until somebody writes there", async () => {
     const said: WakeListen[] = [];
     const page: Record<string, unknown>[] = [];
     let archived = false;
@@ -275,15 +275,23 @@ describe("a thread the account follows, by what came last", () => {
     archived = true;
     await t.event("THREAD_UPDATE", threadOf({ thread_metadata: { archived } }));
     await t.pass(MINUTE);
+    expect(words(t)).toEqual(["> Between the word and the look."]);
+    // Nothing is left to read back: neither once the bot is in the thread, nor of a word more.
     said.splice(0, 1, place(CHANNEL, THREAD, false, t.now()));
     await t.pass(MINUTE);
-    expect(t.raised).toHaveLength(0);
     archived = false;
     await t.event("THREAD_UPDATE", threadOf());
     await t.pass(MINUTE);
-    expect(calls(t)).toEqual([JOIN, JOIN, JOIN]);
-    expect(words(t)).toEqual(["> Between the word and the look."]);
-    // The word said once more has nothing to read back.
+    const read = `GET /channels/${THREAD}/messages`;
+    expect(t.asks().filter((one) => one !== "GET /gateway/bot")).toEqual([
+      JOIN,
+      read,
+      // The wake's own, of the thread and of what was said before it.
+      JOIN,
+      read,
+      JOIN,
+      JOIN,
+    ]);
     const before = t.asks().length;
     said.splice(0, 1, place(CHANNEL, THREAD, false, t.now()));
     await t.pass(MINUTE);
@@ -354,6 +362,8 @@ describe("a thread the account follows, by what came last", () => {
     said.push(place(CHANNEL, THREAD, false, t.now()));
     await t.pass(SECOND);
     await write("After the word.");
+    // Somebody writes in a channel too, which is nobody's reason to read it.
+    await t.event("MESSAGE_CREATE", there(t, { channel_id: CHANNEL, channel_type: 0 }));
     await t.pass(20 * SECOND);
     expect(calls(t).length).toBeGreaterThan(0);
     fails = false;

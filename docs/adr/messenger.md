@@ -66,6 +66,7 @@ Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources";
 A wake source keeps the moment it last knew itself to listen, and once a connection stands a while after it, reads what was written since in the places it can list and hands each message to the rules an event of it meets.
 One wake is raised a place, for the latest that would have woken the account, with a line that says how long ago it was written and why it comes late: the earlier ones are carried as said before it, marked where said to it too, and what would have woken nobody is gathered.
 What a read left is taken up again a few times.
+Where the source listened and the agent may have nothing of a place still, a wake the console did not take or a thread followed before the source knew so, that place is read back and, where a source can, nothing else: no other place owes anybody anything.
 Where a messenger sends again what a connection missed, as Discord does on a connection taken up again, nothing is read.
 Why: a messenger sends nothing again that no connection heard, so a direct message written while a runner was down waited until its writer wrote again; an agent cut at work is brought back the moment its runner is up (ADR-0321), and whoever wrote to it meanwhile is owed as much.
 Rejected: a wake for every message missed, a turn each for what one read says; leaving it to the next message there, which may never come; counting these wakes among what a source lets wait, which raises them with nothing read;

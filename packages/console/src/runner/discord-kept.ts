@@ -4,7 +4,15 @@ import {
   MAX_AGENT_LISTENED,
 } from "../limits.js";
 import { discordFails, isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
-import { GAP_MARKS, gapKept, gapKeptFits, gapMarked, gapWoke } from "./messenger-gap.js";
+import {
+  GAP_MARKS,
+  GAP_MISSED,
+  gapAlone,
+  gapKept,
+  gapKeptFits,
+  gapMarked,
+  gapWoke,
+} from "./messenger-gap.js";
 import { keep as keepLatest, toldBy } from "./messenger-kept.js";
 
 export { toldAs } from "./messenger-kept.js";
@@ -145,6 +153,8 @@ export const DISCORD_FRESH_MOST = 500;
  * held to no bound.
  */
 const KEPT_MARK = { test: gapMarked };
+/** The places read back alone, each by its own beginning: those of the read under way, and those of the next. */
+const KEPT_ALONE = { test: gapAlone };
 
 /**
  * The kinds kept apart from the latest names that hold a name for each place, word or message,
@@ -158,6 +168,7 @@ const APART_MOST: readonly (readonly [{ test(name: string): boolean }, number])[
   [KEPT_UNSEEN, DISCORD_SAID_MOST],
   [KEPT_FRESH, DISCORD_FRESH_MOST],
   [KEPT_MARK, GAP_MARKS],
+  [KEPT_ALONE, 2 * GAP_MISSED],
 ];
 
 /**

@@ -7,7 +7,7 @@ Discord sends again by itself what a session that goes on had missed; after a se
 One wake is raised a place, for the latest message there that would have woken the agent at once, with a line that says how late it comes: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Discord for you`.
 The earlier ones are carried as what was said before it, those said to the agent marked `said to you too`, and what would have woken nobody is noted for the gathered wake.
 What a wake said was said to the agent is raised and counted by nothing after it in the same conversation.
-A wake the console did not take is raised again the same way, where it was lost before.
+A wake the console did not take is raised again, where it was lost before, and what was written in a thread before the runner knew the account's word to follow it is brought too: that place alone is read for it.
 The read is bounded and keeps to Discord's limits on requests: what a pass could not read or raise is taken up again five minutes later, four passes at the most, and a line of the runner's says in counts what was never read.
 Nothing is asked of an account: the first runner of this version reads nothing back, since none before it kept a moment.
 A thread is heard after a gap as it is live: a plain message after one that names the account there, or after one of its own, is said to it.

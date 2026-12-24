@@ -1405,6 +1405,19 @@ export function discordWaitsForThread(
 }
 
 /**
+ * Whether what is written in a thread reaches the source while the bot is no member of it: of a
+ * private thread Discord sends a bot nothing before it is one, and of a thread the source knows
+ * by its id or by a word of the bot's membership alone nothing says which it is.
+ */
+export const discordSentUnjoined = (
+  state: Pick<DiscordState, "threads">,
+  thread: string,
+): boolean => {
+  const known = state.threads.get(thread);
+  return known !== undefined && known.bare !== true && known.type !== DISCORD_CHANNEL.privateThread;
+};
+
+/**
  * What a message means to the agent, or nothing: what Discord notifies a member of wakes it
  * (ADR-0191, ADR-0322), whoever wrote it but the bot itself, a person, another agent's bot or
  * an app.

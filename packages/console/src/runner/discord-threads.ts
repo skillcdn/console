@@ -1,4 +1,5 @@
 import {
+  type DiscordHears,
   type DiscordPlace,
   type DiscordState,
   discordEndedSince,
@@ -34,6 +35,7 @@ import {
   isSnowflake,
   momentOfSnowflake,
 } from "./discord-rest.js";
+import { gapPlaces } from "./messenger-gap.js";
 import { within } from "./messenger-reads.js";
 import type { WakeHost, WakeListen } from "./types.js";
 
@@ -196,10 +198,11 @@ export function discordThreads(options: {
   now(): number;
   /**
    * What was written in a thread from that moment on is the account's, and the source could not
-   * tell so as it was heard: a word to follow it that is brought about by now, or a place that
-   * turned out a thread.
+   * tell so as it was heard: the account's word to follow it, known only now, or a place that
+   * turned out a thread. `joined` once such a word is brought about: the bot may read by then
+   * what it was sent nothing of.
    */
-  late?(thread: string, since: number): void;
+  late?(thread: string, since: number, joined?: boolean): void;
 }): DiscordThreads {
   const { host, state, now } = options;
   const stopping = new AbortController();
@@ -269,12 +272,49 @@ export function discordThreads(options: {
     tried.delete(thread);
   };
 
-  /** A word is brought about. Where one began the following, this one or one before it that was not brought about, what was written there before the source knew that word was nobody's as it was heard. */
-  const brought = (thread: string, word: WakeListen): void => {
-    settle(thread, word);
+  /**
+   * A word the account follows a thread by was tried: what was heard there after it and before
+   * the source knew it was nobody's, and is the account's, whether the bot is in the thread
+   * by now (`joined`) or not. What is heard from then on wakes by its own event.
+   */
+  const reads = (thread: string, joined: boolean): void => {
     const begun = state.begun.get(thread);
     if (begun?.word === true) {
-      options.late?.(thread, begun.at);
+      options.late?.(thread, begun.at, joined);
+    }
+  };
+
+  /** A word is brought about, once: this one, and one before it that was not. */
+  const brought = (thread: string, word: WakeListen): void => {
+    settle(thread, word);
+    reads(thread, true);
+    const begun = state.begun.get(thread);
+    if (begun?.word === true) {
+      state.begun.set(thread, { ...begun, word: undefined });
+    }
+  };
+
+  /**
+   * A thread a run before this one was still to read back, which the bot joined by then: that run
+   * knew from which word or message on the account follows it, and Discord says no more than when
+   * the bot joined. The account's word and the name kept say it again, where that is what it was
+   * to be read back from: anything else there may be from before the bot was taken out.
+   */
+  const followsStill = (heard: DiscordHears): void => {
+    for (const [thread, since] of gapPlaces(host.kept)) {
+      if (!discordMemberOf(state, thread)) {
+        continue;
+      }
+      const word = heard.threadWord(thread);
+      const message = host.kept.get(followedAs(thread));
+      for (const from of [
+        ...(word === undefined ? [] : [word.at]),
+        ...(isSnowflake(message) ? [momentOfSnowflake(message)] : []),
+      ]) {
+        if (from >= since) {
+          discordStateBegan(state, thread, from, heard);
+        }
+      }
     }
   };
 
@@ -554,6 +594,7 @@ export function discordThreads(options: {
       // A call the runner's stop ended says nothing of the word.
       if (!stopping.signal.aborted) {
         failed(thread, deed.does, deed.word, answer);
+        reads(thread, false);
       }
       return;
     }
@@ -648,6 +689,7 @@ export function discordThreads(options: {
       }
     }
     const heard = hears();
+    followsStill(heard);
     // Whether anything was kept since this part last kept a name again: the last name kept is
     // then another than its own.
     const stirred = [...host.kept.keys()].at(-1) !== keptLast;

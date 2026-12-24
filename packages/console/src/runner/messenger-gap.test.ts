@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  behindAs,
   clockAheadOf,
   clocksApart,
   GAP_AGAIN_MS,
@@ -55,14 +56,17 @@ const settled = async (): Promise<void> => {
 };
 
 const T0 = 1_762_800_000_000;
-const DAY = 24 * 60 * 60_000;
+const MINUTE_MS = 60_000;
+const DAY = 24 * 60 * MINUTE_MS;
 
 /**
  * A source's listening as the test watches it: a clock it moves, what is kept, and each pass of
  * a read, ended by the test with what it left. One map kept is one runner: a watch made anew
  * over the same map is the source run again in it, and over a copy, a runner started again.
  */
-function watched(over: { readonly kept?: Map<string, string>; readonly at?: number } = {}) {
+function watched(
+  over: { readonly kept?: Map<string, string>; readonly at?: number; readonly alone?: true } = {},
+) {
   let now = over.at ?? T0;
   const kept = over.kept ?? new Map<string, string>();
   const log: string[] = [];
@@ -88,6 +92,7 @@ function watched(over: { readonly kept?: Map<string, string>; readonly at?: numb
     },
     {
       name: "slack",
+      alone: over.alone,
       keep: (name, value) => {
         kept.set(name, value);
       },
@@ -1139,6 +1144,163 @@ describe("a gap in a messenger's source's listening", () => {
     expect(again.sweeps.map((one) => one.pass.missed)).toEqual([undefined]);
     again.sweeps[0]?.through();
     await again.watch.end();
+  });
+
+  describe("of a source that reads such places alone", () => {
+    const HERE = "710000000000000001";
+    const THERE = "710000000000000002";
+    const only = (...places: string[]) => ({ places, only: true });
+    const begins = (at: { readonly kept: ReadonlyMap<string, string> }) =>
+      Object.fromEntries([...at.kept].filter(([name]) => name.startsWith(KEPT_BEHIND)));
+    const standing = async (kept: Record<string, string> = {}, at = T0) => {
+      const one = watched({
+        alone: true,
+        at,
+        kept: new Map(Object.entries({ [KEPT_LISTENED]: String(T0 - 5000), ...kept })),
+      });
+      one.watch.stands();
+      await settled();
+      return one;
+    };
+
+    it("keeps the beginning of each under its own name, and none of a gap", async () => {
+      const at = await standing();
+      await at.pass(30_000);
+      at.watch.missed(T0 - DAY, HERE);
+      await settled();
+      expect(begins(at)).toEqual({ [behindAs(HERE)]: String(T0 - DAY) });
+      expect(at.sweeps[0]?.pass).toMatchObject({
+        since: T0 - DAY - GAP_MARGIN_MS,
+        missed: only(HERE),
+      });
+      expect(gapSince(at.kept, T0, HERE)).toBe(T0 - DAY - GAP_MARGIN_MS);
+      expect(gapSince(at.kept, T0, THERE)).toBeUndefined();
+      expect(gapSince(at.kept, T0)).toBeUndefined();
+      // A read of a place or two holds no gathering back.
+      expect(at.watch.reads()).toBe(false);
+      // What wakes meanwhile is marked, and the marks go with the read.
+      gapMark(at.kept, "710000000000000009");
+      expect(gapWoke(at.kept, "710000000000000009")).toBe(true);
+      at.sweeps[0]?.through();
+      await settled();
+      expect([...at.kept.keys()]).toEqual([KEPT_LISTENED]);
+      await at.watch.end();
+    });
+
+    it("waits with a read of one for no read before it but one of the same place, and puts no gap off", async () => {
+      const at = await standing({ [KEPT_LISTENED]: String(T0 - DAY) });
+      expect(at.sweeps).toHaveLength(1);
+      at.sweeps[0]?.through();
+      await at.pass(1000);
+      at.watch.missed(T0 + 500, HERE);
+      await settled();
+      expect(at.sweeps[1]?.pass.missed).toEqual(only(HERE));
+      // Not taken again as that read raised it: the place waits, and another does not.
+      at.watch.missed(T0 + 900, HERE);
+      at.watch.missed(T0 + 800, HERE);
+      at.watch.missed(T0 + 950, HERE);
+      at.sweeps[1]?.through();
+      await at.pass(GAP_COOL_MS - 2000);
+      expect(at.sweeps).toHaveLength(2);
+      expect(begins(at)).toEqual({ [behindAs(HERE)]: String(T0 + 800) });
+      at.watch.missed(T0 + 90_000, THERE);
+      await settled();
+      expect(at.sweeps[2]?.pass.missed).toEqual(only(THERE));
+      at.sweeps[2]?.through();
+      await settled();
+      expect(begins(at)).toEqual({ [behindAs(HERE)]: String(T0 + 800) });
+      expect(at.sweeps).toHaveLength(3);
+      await at.pass(2000);
+      expect(at.sweeps[3]?.pass.missed).toEqual(only(HERE));
+      at.sweeps[3]?.through();
+      await settled();
+      expect(begins(at)).toEqual({});
+      // A connection that broke: everything is read, however soon after the places.
+      at.watch.ended(false);
+      await at.pass(1000);
+      at.watch.stands();
+      await settled();
+      expect(at.sweeps[4]?.pass.missed).toBeUndefined();
+      at.sweeps[4]?.through();
+      await at.watch.end();
+    });
+
+    it("reads everything at once where a gap is found while a place waits, and that place with it", async () => {
+      const at = await standing();
+      at.watch.missed(T0, HERE);
+      await settled();
+      at.watch.missed(T0, HERE);
+      at.sweeps[0]?.through();
+      await at.pass(MINUTE_MS);
+      expect(at.sweeps).toHaveLength(1);
+      at.watch.ended(false);
+      await at.pass(1000);
+      at.watch.stands();
+      await settled();
+      expect(at.sweeps[1]?.pass.missed).toEqual({ places: [HERE], only: false });
+      at.sweeps[1]?.through();
+      await settled();
+      expect(begins(at)).toEqual({});
+      await at.watch.end();
+    });
+
+    it("waits after a read of everything as the next one of everything does, with a place found while that read ran", async () => {
+      const at = await standing({ [KEPT_LISTENED]: String(T0 - DAY) });
+      at.watch.missed(T0 - 1000, HERE);
+      at.sweeps[0]?.through();
+      await at.pass(GAP_COOL_MS - 1000);
+      expect(at.sweeps).toHaveLength(1);
+      expect(begins(at)).toEqual({ [behindAs(HERE)]: String(T0 - 1000) });
+      await at.pass(1000);
+      expect(at.sweeps[1]?.pass.missed).toEqual(only(HERE));
+      at.sweeps[1]?.through();
+      await at.watch.end();
+    });
+
+    it("goes on with those alone in a runner started again, each from its own beginning, and beside a gap with everything", async () => {
+      const kept = { [behindAs(HERE)]: String(T0 - DAY), [behindAs(THERE)]: String(T0 - 9000) };
+      const before = watched({ alone: true, kept: new Map(Object.entries(kept)) });
+      expect(before.watch.reads()).toBe(false);
+      const at = await standing(kept);
+      expect(at.sweeps.map((one) => one.pass)).toEqual([
+        {
+          since: T0 - DAY - GAP_MARGIN_MS,
+          stood: T0,
+          left: undefined,
+          last: false,
+          missed: only(HERE, THERE),
+        },
+      ]);
+      expect(gapSince(at.kept, T0, THERE)).toBe(T0 - 9000 - GAP_MARGIN_MS);
+      at.sweeps[0]?.through();
+      await settled();
+      expect(begins(at)).toEqual({});
+      await at.watch.end();
+      const beside = await standing({ ...kept, [KEPT_BEHIND]: String(T0 - 20_000) });
+      expect(beside.sweeps[0]?.pass).toMatchObject({
+        since: T0 - 20_000 - GAP_MARGIN_MS,
+        missed: { places: [HERE, THERE], only: false },
+      });
+      // Of a place the earlier of the two beginnings counts.
+      expect(gapSince(beside.kept, T0, HERE)).toBe(T0 - DAY - GAP_MARGIN_MS);
+      expect(gapSince(beside.kept, T0, THERE)).toBe(T0 - 20_000 - GAP_MARGIN_MS);
+      beside.sweeps[0]?.through();
+      await settled();
+      expect(begins(beside)).toEqual({});
+      await beside.watch.end();
+    });
+
+    it("says of one that failed what was not read, and not that nothing listened", async () => {
+      const at = await standing();
+      at.watch.missed(T0, HERE);
+      await settled();
+      at.sweeps[0]?.fails(new TypeError("of its own"));
+      await settled();
+      expect(at.log).toEqual([
+        "what the agent may have missed at slack was not read through (TypeError)",
+      ]);
+      await at.watch.end();
+    });
   });
 
   it("reads a gap found while a read ran though that read then fails in a way of its own", async () => {

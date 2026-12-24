@@ -11,7 +11,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Only the runner's stop says that the source heard until a connection's end, so only then is the moment kept at an end; every other end leaves the last one kept, up to a minute old.
     A word of Discord's on a session that stands says that its connection lives, and nothing more: where a minute came late on it, of a machine that slept, the gap is found at that word, from the moment kept before the sleep, as [Wake sources](wake-sources.md) has it for every source.
     A frame the machine took in before it slept says nothing of what was written while it slept, so only a session gone on with says that nothing was missed; what the connection brought meanwhile woke already, and is raised by nothing again.
-    A wake of a message heard on the session that the console did not take begins a gap at that message's moment, as [Wake sources](wake-sources.md) has it: the read finds the message and raises it.
+    A wake of a message heard on the session that the console did not take has the message's place read back alone, as below: the read finds the message and raises it.
   - **A sweep and its passes.**
     The whole read of a gap is a sweep, and one go of it a pass: four passes at the most, five minutes apart, each reading only what the one before could not.
     What a sweep read and raised is held in memory for as long as the runner runs.
@@ -36,7 +36,14 @@ Written from Discord's documentation and tested against invented frames and answ
     Forty of the two hundred are held for those last, and what either kind leaves unused goes to the other.
     A forum or a media channel holds threads and no message of its own, and is asked nothing.
     A channel Discord hides from the bot (the flag `1 << 17`, of a channel it may not view) is asked nothing: Discord says nothing to go by of such a channel but its id, and a read there would be refused, which counts toward what Discord shuts a bot out for.
-  - **One thread alone** is read back where its join was answered later than the source holds a message for ([What arrives before the event it is read by](discord.md#which-discord-messages-wake-the-agent)): from the moment the thread is followed from, by a sweep of its own of that one place, and only where something was written there since.
+  - **One place alone** is read back where the source listened all the while and the agent may have nothing of what stands there: Discord is asked of that place, and no other is read, raised in or counted from.
+    It is the place of a wake the console did not take, from that message on; a place that turned out a thread, from the message that had the account follow it on; and a thread the account follows by its word, from the word on.
+    Of such a thread the source knows what it passed over as nobody's before it knew the word and holds no more ([What arrives before the event it is read by](discord.md#which-discord-messages-wake-the-agent)), the latest message of each of a thousand threads.
+    Where that stands after the word, the thread is read as the bot's join was tried, whether or not Discord took it; a message that woke by its own event is no reason to read, and what is heard from then on wakes at once.
+    Once the bot is in the thread it is read too where the source was sent nothing of what was written since the word, of a private thread the bot was no member of or one the source knew nothing of, and where a runner before this one stopped within a minute of the word, by when it may not have known it.
+    Each such place has a beginning of its own, kept as `behind:<place>` until its read is through: a runner started again in the middle reads those places and nothing else.
+    What a wake tells as said to the agent in a gap goes by that beginning in that place, and by none anywhere else; a gathering goes by none of them, and hands over what it would with no such read.
+    The runner's line names no while in which nothing listened: `the discord wake source read the places where the agent may have missed a message (a thread followed before the source knew so, or a wake the console did not take): 0 direct conversations, 0 channels and 1 thread, 1 wake raised`.
   - **The servers** of a session are said one by one after its first word.
     A pass reads the direct conversations first and then waits until each server the session named was said, for as long as a message waits for them: five seconds at the most.
     A server Discord says while a pass reads is read by that pass: the places are listed once more, and nothing read is read again.

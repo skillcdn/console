@@ -1,5 +1,6 @@
 import { type DiscordMeant, type DiscordState, discordWaitsForThread } from "./discord-event.js";
 import { type DiscordMessage, discordToCome } from "./discord-message.js";
+import { momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
 import type { WakeHost } from "./types.js";
 
 // What the `discord` wake source holds for a moment before it takes it (ADR-0322). Discord says
@@ -26,6 +27,8 @@ export const DISCORD_SERVERS_HELD_MOST = 50;
 /** How long a message passed over in a thread waits for the news that the bot is a member of it, and how many do: the latest. */
 export const DISCORD_THREAD_WAIT_MS = 5000;
 export const DISCORD_THREAD_HELD_MOST = 20;
+/** Of how many threads the source remembers the last message it let go of as nobody's: the latest. */
+export const DISCORD_LET_GO_MOST = 1000;
 /** How long after the first such message was let go before its wait was over a line says how many were, all of that while in one count. */
 export const DISCORD_THREAD_SAID_EVERY_MS = 10 * 60_000;
 /** How long the change that ends an answer still to come is taken, which is how long Discord gives an app to end one, and how many such answers are remembered: the latest. */
@@ -78,9 +81,16 @@ export interface DiscordHold {
   awaited(place: string): ReadonlySet<string>;
   /**
    * The source passed a message over: held where it may mean something once more is known of
-   * the thread it was written in (`discordWaitsForThread`), and taken again when it does.
+   * the thread it was written in (`discordWaitsForThread`), and taken again when it does. Not
+   * one a read answered (`waits` false), which waits for no event.
    */
-  passed(message: DiscordMessage, channelType: number | undefined): void;
+  passed(message: DiscordMessage, channelType: number | undefined, waits?: boolean): void;
+  /**
+   * Whether a message written in a thread after a moment was passed over and is held no more:
+   * somebody's words, which only a read brings again where the account turns out to have
+   * followed the thread by then. Answered once: whoever asks has the thread read.
+   */
+  letGo(thread: string, since: number): boolean;
   /** An event that is no message was taken into what the source knows: a server said, or a membership. */
   news(name: string, data: unknown): void;
   /** The source knows more of a thread by an answer of Discord's or a word of the account's: what waits in threads is looked at again. */
@@ -113,6 +123,8 @@ export function discordHold(options: {
   let gaveWay = 0;
   let saying: AbortController | undefined;
   let over = false;
+  /** The last message let go of as nobody's in each thread, or place that may be one. */
+  const gone = new Map<string, string>();
   /** The answers still to come, each with the place it stands in and the moment until which the change that ends it is taken. */
   const loading = new Map<string, { readonly place: string; readonly until: number }>();
 
@@ -126,6 +138,20 @@ export function discordHold(options: {
           `the discord wake source could not take a message it held (${error instanceof Error ? error.name : "error"})`,
         );
       }
+    }
+  };
+
+  /** Remembers that a message was let go of as nobody's, where it was somebody's words and its place is no channel. */
+  const goes = ({ id, channel, words }: DiscordMessage): void => {
+    const was = gone.get(channel);
+    if (!words || state.channels.has(channel) || (was !== undefined && snowflakeBefore(id, was))) {
+      return;
+    }
+    gone.delete(channel);
+    gone.set(channel, id);
+    const [oldest] = gone.keys();
+    if (oldest !== undefined && gone.size > DISCORD_LET_GO_MOST) {
+      gone.delete(oldest);
     }
   };
 
@@ -200,6 +226,7 @@ export function discordHold(options: {
       const unsaid =
         thread?.member === true && thread.joined === undefined && !state.begun.has(message.channel);
       if (one.until <= at) {
+        goes(message);
         continue;
       }
       const meant = unsaid ? undefined : options.means(message, channelType);
@@ -250,11 +277,15 @@ export function discordHold(options: {
     met,
     awaited: (place) =>
       new Set([...loading].flatMap(([id, one]) => (one.place === place ? [id] : []))),
-    passed(message, channelType) {
-      if (!discordWaitsForThread(message, channelType, state)) {
+    passed(message, channelType, waits = true) {
+      if (!waits || !discordWaitsForThread(message, channelType, state)) {
+        goes(message);
         return;
       }
       const at = now();
+      for (const one of passed.filter((one) => one.until <= at)) {
+        goes(one.message);
+      }
       passed = passed.filter((one) => one.until > at && one.message.id !== message.id);
       passed.push({ message, channelType, until: at + DISCORD_THREAD_WAIT_MS });
       if (passed.length <= DISCORD_THREAD_HELD_MOST) {
@@ -263,7 +294,10 @@ export function discordHold(options: {
       // The earliest give way. The log says how many, all of an interval in one count: the
       // line comes once the interval that began with the first of them is over, whether or
       // not any gives way after it, and as the source ends.
-      gaveWay += passed.length - DISCORD_THREAD_HELD_MOST;
+      for (const one of passed.slice(0, -DISCORD_THREAD_HELD_MOST)) {
+        goes(one.message);
+        gaveWay += 1;
+      }
       passed = passed.slice(-DISCORD_THREAD_HELD_MOST);
       if (over) {
         sayGaveWay();
@@ -279,6 +313,10 @@ export function discordHold(options: {
             }
           });
       }
+    },
+    letGo(thread, since) {
+      const last = gone.get(thread);
+      return last !== undefined && momentOfSnowflake(last) > since && gone.delete(thread);
     },
     news(name, data) {
       if (closed && (name === "GUILD_CREATE" || name === "GUILD_DELETE") && isObject(data)) {

@@ -54,14 +54,17 @@ export function begin(over: Parameters<typeof fakeDiscord>[0] = {}) {
   };
 }
 
-/** Discord begins a session of the source, in the one server it says. */
+/** Discord begins a session of the source, in the one server it says of those it names (`named`): that one alone, where nothing says others. */
 export async function stand(
   t: ReturnType<typeof begin>,
   server: Record<string, unknown> = serverOf(),
+  named?: readonly string[],
 ): Promise<void> {
   await t.settle();
   t.socket().say(hello());
-  t.socket().say(ready());
+  t.socket().say(
+    ready(1, named === undefined ? {} : { guilds: named.map((id) => ({ id, unavailable: true })) }),
+  );
   t.socket().say(dispatch("GUILD_CREATE", server, 2));
   await t.settle();
 }

@@ -18,6 +18,15 @@ import type { WakeHost } from "./types.js";
  */
 export const KEPT_LISTENED = "listened";
 export const KEPT_BEHIND = "behind";
+/**
+ * The name under which the beginning of one place is kept that is read back alone
+ * (`Gap.alone`): from when on something was written there that the agent may have nothing of,
+ * while the source listened. It says nothing of any other place.
+ */
+export const behindAs = (place: string): string => `${KEPT_BEHIND}:${place}`;
+const KEPT_ALONE = /^behind:[\x21-\x7e]{1,200}$/;
+/** Whether a name is the beginning of a place read back alone. */
+export const gapAlone = (name: string): boolean => KEPT_ALONE.test(name);
 /** How often the moment a source listened at is kept while a connection stands. */
 export const LISTENED_EVERY_MS = 60_000;
 /**
@@ -98,7 +107,7 @@ export const gapKeptFits = (
   value: string,
   told: (value: string) => boolean = () => true,
 ): boolean | undefined =>
-  name === KEPT_LISTENED || name === KEPT_BEHIND
+  name === KEPT_LISTENED || name === KEPT_BEHIND || gapAlone(name)
     ? MOMENT.test(value)
     : gapMarked(name)
       ? MARK.test(name) &&
@@ -113,16 +122,36 @@ export const gapKeptFits = (
  * so must the marks of what woke in it (`gapMark`), which this part bounds itself.
  */
 export const gapKept = (name: string): boolean =>
-  name === KEPT_LISTENED || name === KEPT_BEHIND || gapMarked(name);
+  name === KEPT_LISTENED || name === KEPT_BEHIND || gapAlone(name) || gapMarked(name);
+
+/** The places whose own beginning is kept (`behindAs`), each with that moment, the earliest kept first. */
+export const gapPlaces = (kept: ReadonlyMap<string, string>): [string, number][] =>
+  [...kept].flatMap(([name, value]) => {
+    const moment = gapAlone(name) ? momentOf(value) : undefined;
+    return moment === undefined ? [] : [[name.slice(KEPT_BEHIND.length + 1), moment]];
+  });
+
+/** Whether a read is not through, of everything or of a place alone. */
+const reading = (kept: ReadonlyMap<string, string>): boolean =>
+  kept.has(KEPT_BEHIND) || [...kept.keys()].some(gapAlone);
 
 /**
  * From where a gap whose read is not through is read, in milliseconds since the epoch: so long
  * before its beginning, and never further back than a read goes. Nothing where no gap is being
- * read.
+ * read. With `place`, from where that place is: from its own beginning, where one is kept that
+ * is before the gap's or where no gap of everything is being read.
  */
-export const gapSince = (kept: ReadonlyMap<string, string>, now: number): number | undefined => {
-  const behind = momentOf(kept.get(KEPT_BEHIND));
-  return behind === undefined ? undefined : Math.max(behind - GAP_MARGIN_MS, now - GAP_MOST_MS, 0);
+export const gapSince = (
+  kept: ReadonlyMap<string, string>,
+  now: number,
+  place?: string,
+): number | undefined => {
+  const begins = [KEPT_BEHIND, ...(place === undefined ? [] : [behindAs(place)])].flatMap(
+    (name) => momentOf(kept.get(name)) ?? [],
+  );
+  return begins.length === 0
+    ? undefined
+    : Math.max(Math.min(...begins) - GAP_MARGIN_MS, now - GAP_MOST_MS, 0);
 };
 
 /**
@@ -134,7 +163,7 @@ export const gapSince = (kept: ReadonlyMap<string, string>, now: number): number
  */
 export function gapMark(kept: Map<string, string>, message: string): void {
   const name = `${MARKED}${message}`;
-  if (!kept.has(KEPT_BEHIND) || !MARK.test(name)) {
+  if (!MARK.test(name) || !reading(kept)) {
     return;
   }
   kept.delete(name);
@@ -163,7 +192,7 @@ export const gapWoke = (kept: ReadonlyMap<string, string>, message: string): boo
  */
 export function gapMarkTold(kept: Map<string, string>, place: string, told: string): void {
   const name = `${MARKED}${TOLD}${place}`;
-  if (!kept.has(KEPT_BEHIND) || !MARK.test(name) || !TOLD_VALUE.test(told)) {
+  if (!MARK.test(name) || !TOLD_VALUE.test(told) || !reading(kept)) {
     return;
   }
   kept.delete(name);
@@ -179,7 +208,11 @@ export const gapTold = (kept: ReadonlyMap<string, string>, place: string): strin
 
 /** One pass of a read of a gap, as a source is asked for it. */
 export interface GapPass<Left> {
-  /** From where to read, in milliseconds since the epoch, the margin and the most a read goes back applied. */
+  /**
+   * From where to read, in milliseconds since the epoch, the margin and the most a read goes back
+   * applied. Of a place with a beginning of its own (`Gap.alone`) that is `gapSince` of the
+   * place; of a read of such places alone this is the earliest of theirs.
+   */
   readonly since: number;
   /**
    * The moment the connection stood that the read is for, by the machine's clock: what was
@@ -195,6 +228,8 @@ export interface GapPass<Left> {
    * them (`GapWatch.missed`), where it is for any. `only` where nothing else began the read: no
    * connection found a gap, and every such wake named its place, so a source that holds what it
    * heard there raises it again and reads nothing else. The same through all the passes of a read.
+   * Of a source that reads such places alone (`Gap.alone`), those it is read back for otherwise
+   * are among them.
    */
   readonly missed?: { readonly places: readonly string[]; readonly only: boolean } | undefined;
 }
@@ -245,6 +280,16 @@ export interface GapTold {
 export interface Gap<Left> {
   /** The source's name, for the runner's line. */
   readonly name: string;
+  /**
+   * Set where the source reads a place named to it (`GapWatch.missed`) by itself, with nothing
+   * else read for it. Such a place has a beginning of its own, kept under its own name
+   * (`behindAs`) until its read is through, and moves the beginning of no gap: whatever counts
+   * from that goes by what nothing listened to, whichever places are read back meanwhile. A
+   * runner started again reads those places alone too. A read of such places alone costs a few
+   * requests: it waits for no read before it but one of the same place, puts off none after it
+   * (`GAP_COOL_MS`), and holds no gathering back (`GapWatch.reads`).
+   */
+  readonly alone?: true | undefined;
   /** Keeps a name as the source keeps its own, within its bound. */
   keep(name: string, value: string): void;
   /**
@@ -284,7 +329,8 @@ export interface GapWatch<Left = unknown> {
    * message as the source names it, which the read is handed (`GapPass.missed`): so many of
    * them, and a read that only such wakes began is for those places alone. Said once the
    * source's listening ended, the gap's beginning is kept and nothing begins: the source's
-   * next run reads it.
+   * next run reads it. A source that reads such places alone (`Gap.alone`) says so of a place
+   * for anything written there while it listened that the agent may have nothing of.
    */
   missed(at: number, place?: string): void;
   /**
@@ -318,8 +364,10 @@ export interface GapWatch<Left = unknown> {
  * the latest `GAP_UNHEARD` of them; `heard` the moments of the messages heard whose wake was
  * not taken, which no such while holds.
  * `places` the places of the wakes not taken since the last read began, for the read that begins
- * next, and `whole` whether that read reads everything, a gap having been found otherwise than
- * by such a wake; `missed` what the read under way was handed of them.
+ * next, each with the moment of the earliest there, and `whole` whether that read reads
+ * everything, a gap having been found otherwise than by such a wake; `read` when the last read
+ * that was handed a place began, for so long as the next read of that place alone waits for it;
+ * `missed` what the read under way was handed of them.
  */
 interface Reading {
   left: unknown;
@@ -335,7 +383,8 @@ interface Reading {
   limited: number | undefined;
   unheard: { readonly from: number; readonly to: number }[];
   heard: number[];
-  places: string[];
+  places: Map<string, number>;
+  read: Map<string, number>;
   whole: boolean;
   missed: { readonly places: readonly string[]; readonly only: boolean } | undefined;
 }
@@ -376,7 +425,8 @@ const READINGS = new WeakMap<object, Reading>();
  *   wait, for the connection that found it, whether the read before it came through or failed
  *   in a way of its own.
  * - A wake of something heard that the console did not take begins a gap at the moment of its
- *   message (`missed`), read as any is.
+ *   message (`missed`), read as any is; or, of a source that reads the place of one alone
+ *   (`Gap.alone`), a read of that place from there, which no read before it puts off.
  * - A source that kept no moment, at its first run say, reads nothing and begins to keep one.
  *   A moment still to come, of a clock set back, says nothing of a gap either. A host that
  *   says no moment (`now`) keeps none.
@@ -407,8 +457,10 @@ export function gapWatch<Left>(
     limited: undefined,
     unheard: [],
     heard: [],
-    places: [],
-    // A beginning a runner before this one kept is a gap of which nothing more is known.
+    // The places a runner before this one was to read alone, and a beginning it kept, which is
+    // a gap of which nothing more is known.
+    places: new Map(gap.alone === true ? gapPlaces(host.kept) : []),
+    read: new Map(),
     whole: host.kept.has(KEPT_BEHIND),
     missed: undefined,
   };
@@ -425,6 +477,8 @@ export function gapWatch<Left>(
   let unasked = false;
   /** Ends the wait of a read whose last pass could ask nothing, where a connection stands meanwhile: the read goes on with it at once. */
   let idle: AbortController | undefined;
+  /** Ends the wait of the places that were read by themselves just before, as another is named or a connection stands. */
+  let cooling: AbortController | undefined;
   const unmark = (): void => {
     for (const name of [...host.kept.keys()]) {
       if (gapMarked(name)) {
@@ -433,11 +487,13 @@ export function gapWatch<Left>(
     }
   };
   // Marks with no gap being read stand for nothing, whatever file they were read back from.
-  if (!host.kept.has(KEPT_BEHIND)) {
+  if (!reading(host.kept)) {
     unmark();
   }
   const letGo = (): void => {
-    host.kept.delete(KEPT_BEHIND);
+    for (const name of [KEPT_BEHIND, ...[...host.kept.keys()].filter(gapAlone)]) {
+      host.kept.delete(name);
+    }
     unmark();
     state.left = undefined;
     state.passes = 0;
@@ -457,14 +513,45 @@ export function gapWatch<Left>(
       return false;
     }
     const behind = momentOf(host.kept.get(KEPT_BEHIND));
-    if (state.later !== undefined && behind !== undefined && behind < state.later) {
+    if (state.later === undefined) {
+      // What was found since is a place alone: of everything nothing is to be read.
+      host.kept.delete(KEPT_BEHIND);
+    } else if (behind !== undefined && behind < state.later) {
       gap.keep(KEPT_BEHIND, String(state.later));
+    }
+    for (const place of gap.alone === true ? (state.missed?.places ?? []) : []) {
+      const later = state.places.get(place);
+      if (later === undefined) {
+        host.kept.delete(behindAs(place));
+      } else {
+        gap.keep(behindAs(place), String(later));
+      }
     }
     return true;
   };
+  /** Whether the read under way, or the one that begins next (`next`), is of places alone, each from its own beginning. */
+  const alone = (next = false): boolean =>
+    gap.alone === true && (next ? !state.whole : state.missed?.only === true);
+  /** From where the read under way reads (`GapPass.since`). */
+  const sinceOf = (): number | undefined => {
+    if (!alone()) {
+      return gapSince(host.kept, now());
+    }
+    const begins = (state.missed?.places ?? []).flatMap(
+      (place) => gapSince(host.kept, now(), place) ?? [],
+    );
+    return begins.length === 0 ? undefined : Math.min(...begins);
+  };
+  /** What a line of the runner's says was read: what nothing listened to, but for places alone. */
+  const what = (): string =>
+    alone()
+      ? `what the agent may have missed at ${gap.name}`
+      : `what was written at ${gap.name} while nothing listened`;
   /** How long from a moment until so long after another, never longer than that, whatever a clock set back says. */
   const still = (from: number | undefined, ms: number): number =>
     from === undefined ? 0 : Math.min(ms, from + ms - now());
+  /** How long until a place named for a read of its own is read again. */
+  const cools = (place: string): number => still(state.read.get(place), GAP_COOL_MS);
   const told: GapTold = {
     limited(seconds) {
       const ms = Math.min(
@@ -501,14 +588,21 @@ export function gapWatch<Left>(
       while (!ending.signal.aborted) {
         // A read begins so long after the one before it began, at the earliest, and a pass that
         // follows another so long after that one ended, whichever run of the source it is in;
-        // and none before the moment the messenger named as the end of a limit.
+        // and none before the moment the messenger named as the end of a limit. A read of
+        // places alone begins with the first of them that was not read just before.
+        const apart = state.left === undefined && alone(true);
         const wait = Math.max(
-          state.left === undefined
-            ? still(state.began, GAP_COOL_MS)
-            : still(state.passed, GAP_AGAIN_MS),
+          state.left !== undefined
+            ? still(state.passed, GAP_AGAIN_MS)
+            : apart
+              ? Math.min(GAP_COOL_MS, ...[...state.places.keys()].map(cools))
+              : still(state.began, GAP_COOL_MS),
           state.limited === undefined ? 0 : Math.min(GAP_LIMITED_MOST_MS, state.limited - now()),
         );
-        const looked = idle;
+        if (apart && wait > 0) {
+          cooling = new AbortController();
+        }
+        const looked = apart ? cooling : idle;
         if (wait > 0) {
           await host.wait(
             wait,
@@ -516,6 +610,10 @@ export function gapWatch<Left>(
           );
           if (ending.signal.aborted) {
             return;
+          }
+          if (apart) {
+            // Looked at anew: what was found meanwhile may be due before what this waited for.
+            continue;
           }
         }
         idle = undefined;
@@ -526,9 +624,8 @@ export function gapWatch<Left>(
         }
         state.limited = undefined;
         if (state.left === undefined) {
-          state.began = now();
+          state.began = apart ? state.began : now();
           state.passes = 0;
-          state.again = false;
           state.later = undefined;
           // A read is for the connection its gap was found at, the last of them where several
           // were found before it began; one kept by a runner before this one, for the first
@@ -536,13 +633,19 @@ export function gapWatch<Left>(
           state.stood = state.found ?? state.stood ?? now();
           state.found = undefined;
           // What this read is for: the places of the wakes not taken since the one before it
-          // began, and those alone where nothing else found a gap.
-          state.missed =
-            state.places.length === 0 ? undefined : { places: state.places, only: !state.whole };
-          state.places = [];
+          // began, and those alone where nothing else found a gap. One read by itself just
+          // before waits for the next.
+          const places = [...state.places.keys()].filter((place) => !apart || cools(place) <= 0);
+          state.missed = places.length === 0 ? undefined : { places, only: !state.whole };
+          state.read = new Map([...state.read].filter(([place]) => cools(place) > 0));
+          for (const place of places) {
+            state.places.delete(place);
+            state.read.set(place, now());
+          }
+          state.again = state.places.size > 0;
           state.whole = false;
         }
-        const since = gapSince(host.kept, now());
+        const since = sinceOf();
         if (since === undefined || since >= now()) {
           // No moment stands there, or one still to come, of a clock set back: nothing was
           // written between it and now, and nothing is kept.
@@ -555,7 +658,7 @@ export function gapWatch<Left>(
           // that the read is for is that connection's own, so no pass could read anything
           // more. It is through as a pass that came through leaves it, and the line says so.
           host.log(
-            `what was written at ${gap.name} while nothing listened was not read through: what is left of it lies further back than a read goes`,
+            `${what()} was not read through: what is left of it lies further back than a read goes`,
           );
           if (over()) {
             continue;
@@ -586,7 +689,7 @@ export function gapWatch<Left>(
           // Said, and not taken up again: what failed once in a way of its own fails again.
           failed = true;
           host.log(
-            `what was written at ${gap.name} while nothing listened was not read through (${error instanceof Error ? error.name : "error"})`,
+            `${what()} was not read through (${error instanceof Error ? error.name : "error"})`,
           );
         }
         passing = undefined;
@@ -670,6 +773,7 @@ export function gapWatch<Left>(
       standing = one;
       connections += 1;
       idle?.abort();
+      cooling?.abort();
       void (async (): Promise<void> => {
         while (!one.minutes.signal.aborted) {
           await host.wait(LISTENED_EVERY_MS, one.minutes.signal);
@@ -685,7 +789,7 @@ export function gapWatch<Left>(
           one.kept = minute;
         }
       })();
-      if (sweeping === undefined && host.kept.has(KEPT_BEHIND)) {
+      if (sweeping === undefined && reading(host.kept)) {
         begin();
       }
     },
@@ -712,23 +816,30 @@ export function gapWatch<Left>(
       state.heard = [...state.heard, Math.floor(at)].slice(-GAP_HEARD);
       // Never a moment still to come: a messenger's clock ahead of the machine's says one.
       const moment = Math.max(0, Math.min(Math.floor(at), now()));
-      const behind = momentOf(host.kept.get(KEPT_BEHIND));
-      gap.keep(KEPT_BEHIND, String(behind !== undefined && behind < moment ? behind : moment));
-      state.found = now();
       // The read that begins next is handed the place, so many of them: a wake that names
       // none, or one more than that, has it read everything.
-      if (place === undefined || !MISSED_PLACE.test(place)) {
+      const named =
+        place !== undefined &&
+        MISSED_PLACE.test(place) &&
+        (state.places.has(place) || state.places.size < GAP_MISSED);
+      if (named) {
+        state.places.set(place, Math.min(state.places.get(place) ?? moment, moment));
+      } else {
         state.whole = true;
-      } else if (!state.places.includes(place)) {
-        if (state.places.length >= GAP_MISSED) {
-          state.whole = true;
-        } else {
-          state.places.push(place);
-        }
       }
+      const own = named && gap.alone === true;
+      const name = own ? behindAs(place) : KEPT_BEHIND;
+      const behind = momentOf(host.kept.get(name));
+      gap.keep(name, String(behind !== undefined && behind < moment ? behind : moment));
+      state.found = now();
       if (sweeping !== undefined || state.left !== undefined) {
         state.again = true;
-        state.later = Math.min(state.later ?? moment, moment);
+        state.later = own ? state.later : Math.min(state.later ?? moment, moment);
+        if (own && state.missed?.only !== true && !state.read.has(place)) {
+          // Found while everything is read: it waits as the read after that one does.
+          state.read.set(place, state.began ?? now());
+        }
+        cooling?.abort();
       } else if (standing !== undefined && !ending.signal.aborted) {
         // Once the listening ended nothing begins: the beginning is kept for the next run.
         begin();
@@ -743,7 +854,7 @@ export function gapWatch<Left>(
       }
       const at = now();
       if (passing !== undefined) {
-        return at - passing < GAP_HELD_MS;
+        return !alone() && at - passing < GAP_HELD_MS;
       }
       if (state.due === undefined || at - state.due >= GAP_HELD_MS) {
         return false;

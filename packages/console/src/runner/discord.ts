@@ -5,6 +5,7 @@ import {
   discordChannelTypeOf,
   discordHearsOf,
   discordMeantOf,
+  discordSentUnjoined,
   discordState,
   discordStateBegins,
   discordStateBrings,
@@ -53,7 +54,7 @@ import {
 } from "./discord-status.js";
 import { discordThreads } from "./discord-threads.js";
 import { raiseDiscordWake } from "./discord-wake.js";
-import { gapWatch } from "./messenger-gap.js";
+import { gapWatch, KEPT_LISTENED } from "./messenger-gap.js";
 import { gatherClock, wakeQueue } from "./messenger-queue.js";
 import type { WakeHost, WakeSource } from "./types.js";
 
@@ -83,6 +84,9 @@ const THREAD_HEARD_OF: ReadonlySet<string> = new Set([
   "THREAD_MEMBERS_UPDATE",
 ]);
 
+/** How long after the account said a word of a thread the source knows it at the latest: the words are asked of the console and looked at that often. */
+const DISCORD_WORD_KNOWN_MS = 60_000;
+
 /** Keeps a place the account follows by itself among the latest names when something is heard in it, with the message it was followed from as it is. */
 function heardIn(kept: Map<string, string>, place: string): void {
   const name = followedAs(place);
@@ -99,6 +103,9 @@ export const discord: WakeSource = {
     // before anything is compared with it.
     discordKeptFits(host.kept, host.now?.());
     const now = (): number => host.now?.() ?? Date.now();
+    /** When this run began, and when the one before it last knew itself to listen. */
+    const began = now();
+    const listened = Number(host.kept.get(KEPT_LISTENED) ?? 0);
     // What the source knows is held against Discord's clock, as Discord's own answers say it: a
     // machine whose clock is behind would take every joining of a thread for one still to come.
     const discordNow = (): number => now() + (client?.ahead() ?? 0);
@@ -153,9 +160,9 @@ export const discord: WakeSource = {
           },
         );
         if (has !== true) {
-          // A wake the console did not take leaves the agent nothing of the message: a gap
-          // begins at its moment, and the read after it finds and raises it (ADR-0325).
-          watch.missed(heard.message.at);
+          // A wake the console did not take leaves the agent nothing of the message: its place
+          // is read back from its moment, and the read finds and raises it (ADR-0325).
+          watch.missed(heard.message.at, heard.where.id);
         }
         if (heard.where.unknown === true && state.threads.has(heard.where.id)) {
           late(heard.where.id, heard.message.at);
@@ -172,6 +179,7 @@ export const discord: WakeSource = {
     // moves no name, and whatever looks for what was kept since finds nothing new in it.
     const watch = gapWatch<DiscordLeft>(host, {
       name: "discord",
+      alone: true,
       keep: (name, value) => {
         if (host.kept.has(name)) {
           host.kept.set(name, value);
@@ -265,20 +273,27 @@ export const discord: WakeSource = {
       state,
       client: () => (discordConnectionOf(host.kept) === undefined ? undefined : client),
       now,
-      late: (thread, since) => late(thread, since),
+      late: (thread, since, joined) => late(thread, since, joined),
     });
 
     /**
      * What was written in a thread since that moment is the account's, and the source could not
-     * tell so as it was heard. What it holds is taken now, and the rest is read, as a read after
-     * a gap reads a thread: not where the source knows that nothing was written there since.
+     * tell so as it was heard. What it holds is taken now, and the thread is read back alone for
+     * what it let go of since: nothing is read where it heard nothing there but what woke. Once
+     * the bot is in the thread (`joined`) it is read for what the source was sent nothing of,
+     * too, and for what a run before this one heard there while it did not know the word yet.
      */
-    const late = (thread: string, since: number): void => {
+    const late = (thread: string, since: number, joined = false): void => {
       hold.look();
-      const known = state.threads.get(thread);
+      const told = state.threads.get(thread)?.told;
+      const before =
+        since < began &&
+        since > listened - DISCORD_WORD_KNOWN_MS &&
+        told !== undefined &&
+        momentOfSnowflake(told) > since;
       if (
-        known === undefined ||
-        (known.last !== undefined && momentOfSnowflake(known.last) > since)
+        hold.letGo(thread, since) ||
+        (joined && (before || !discordSentUnjoined(state, thread)))
       ) {
         watch.missed(since, thread);
       }
@@ -299,8 +314,8 @@ export const discord: WakeSource = {
         // Nobody's as things stand: of a thread the source does not know as the bot's, it is
         // held a moment for the event that says the membership, which may come after it. What
         // a read answered waits for no event.
+        hold.passed(message, channelType, read === undefined);
         if (read === undefined) {
-          hold.passed(message, channelType);
           const beside = meanwhile.get(message.channel);
           if (beside !== undefined && beside.length < DISCORD_GAP_MESSAGES) {
             beside.push(message);

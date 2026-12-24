@@ -16,7 +16,14 @@ import {
   saidAs,
   unseenAs,
 } from "./discord-kept.js";
-import { GAP_MARKS, gapMark, KEPT_BEHIND, KEPT_LISTENED } from "./messenger-gap.js";
+import {
+  behindAs,
+  GAP_MARKS,
+  GAP_MISSED,
+  gapMark,
+  KEPT_BEHIND,
+  KEPT_LISTENED,
+} from "./messenger-gap.js";
 import { MAX_KEPT } from "./messenger-kept.js";
 import { AT, idAt } from "./testing/discord-frames.js";
 
@@ -33,6 +40,7 @@ describe("what the discord wake source keeps, read back from a file of the desk"
     { kind: "direct", named: directAs, value: idAt(), most: DISCORD_DIRECT_MOST },
     { kind: "fresh", named: freshAs, value: idAt(), most: DISCORD_FRESH_MOST },
     { kind: "late", named: (id: string) => `late:${id}`, value: "woke", most: GAP_MARKS },
+    { kind: "behind", named: behindAs, value: String(AT), most: 2 * GAP_MISSED },
   ];
 
   it("holds each kind kept apart to the bound a name of it is kept within", () => {
@@ -42,6 +50,7 @@ describe("what the discord wake source keeps, read back from a file of the desk"
       ["direct", 200],
       ["fresh", 500],
       ["late", 200],
+      ["behind", 40],
     ]);
     // All of them full, and the three names that stand alone: the latest names have room.
     expect(apart.reduce((sum, { most }) => sum + most, 3)).toBeLessThan(MAX_KEPT - 500);

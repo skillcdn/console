@@ -7,6 +7,7 @@ import {
   discordStateTakes,
 } from "./discord-event.js";
 import {
+  DISCORD_LET_GO_MOST,
   DISCORD_LOADING_MOST,
   DISCORD_LOADING_MS,
   DISCORD_SERVERS_HELD_MOST,
@@ -258,6 +259,58 @@ describe("a message of a thread, before the event that says the bot is a member 
     expect(many.taken).toHaveLength(DISCORD_THREAD_HELD_MOST);
     expect(many.taken[0]).toBe(idAt(1000, 5));
     expect(many.taken.at(-1)).toBe(idAt(1000, DISCORD_THREAD_HELD_MOST + 4));
+  });
+
+  it("is remembered once it is held no more, the latest of each thread, and answered for a moment before it, once", async () => {
+    const t = standing(threadOf());
+    t.hold.passed(written(4000), undefined);
+    // Held still: the news of a membership brings it.
+    expect(t.hold.letGo(THREAD, AT - 9000)).toBe(false);
+    await t.pass(DISCORD_THREAD_WAIT_MS);
+    t.hold.look();
+    expect(t.hold.letGo(THREAD, AT - 4000)).toBe(false);
+    expect(t.hold.letGo(THREAD, AT - 4001)).toBe(true);
+    expect(t.hold.letGo(THREAD, AT - 4001)).toBe(false);
+    // What a read answered waits for no event, and an earlier one says nothing of the later.
+    t.hold.passed(written(3000), undefined, false);
+    t.hold.passed(written(8000), undefined, false);
+    t.event("THREAD_MEMBER_UPDATE", { id: THREAD, guild_id: SERVER, join_timestamp: stamp(9000) });
+    expect(t.taken).toEqual([]);
+    expect(t.hold.letGo(THREAD, AT - 5000)).toBe(true);
+  });
+
+  it("is remembered as a later one is passed over, and where it gives way to one", async () => {
+    const place = (n: number): string => String(BigInt(THREAD) + 100n + BigInt(n));
+    const t = standing(threadOf());
+    t.hold.passed(written(4000), undefined);
+    await t.pass(DISCORD_THREAD_WAIT_MS);
+    t.hold.passed(written(1000, { channel_id: place(0) }), undefined);
+    expect(t.hold.letGo(THREAD, 0)).toBe(true);
+    for (let n = 1; n <= DISCORD_THREAD_HELD_MOST; n += 1) {
+      t.hold.passed(written(1000, { id: idAt(1000, n), channel_id: place(n) }), undefined);
+    }
+    expect([0, 1].map((n) => t.hold.letGo(place(n), 0))).toEqual([true, false]);
+  });
+
+  it("is remembered of someone's words alone, in no place known as a channel, and of so many places", () => {
+    const place = (n: number): string => String(BigInt(THREAD) + 100n + BigInt(n));
+    const t = standing(threadOf({ member: { join_timestamp: stamp(90_000) } }));
+    // A line of Discord's own, that somebody was added say.
+    t.hold.passed(written(1000, { type: 1 }), 11);
+    t.hold.passed(written(1000, { channel_id: CHANNEL }), 0);
+    expect([THREAD, CHANNEL].map((id) => t.hold.letGo(id, 0))).toEqual([false, false]);
+    t.hold.passed(written(1000), 11);
+    for (let n = 1; n < DISCORD_LET_GO_MOST; n += 1) {
+      t.hold.passed(written(1000, { channel_id: place(n) }), undefined, false);
+    }
+    expect(t.hold.letGo(THREAD, 0)).toBe(true);
+    t.hold.passed(written(1000), 11);
+    t.hold.passed(written(1000, { channel_id: place(DISCORD_LET_GO_MOST) }), undefined, false);
+    expect([place(1), place(2), THREAD].map((id) => t.hold.letGo(id, 0))).toEqual([
+      false,
+      true,
+      true,
+    ]);
   });
 
   it("says how many gave way to later ones, in counts, once their interval is over with no later one needed, and as the source ends", async () => {

@@ -182,7 +182,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   It is taken again where something says within them that the thread was the account's as the message was written.
   That is an event that says that the bot is a member and was one then, as after the message that brings an archived thread back, whose event may come before the one that says the membership.
   It is Discord's answer to the join for the account's word, where the message stands after that word, or its answer that a place nothing said the kind of is a thread.
-  Where such an answer comes later than the hold lasts, the join tried again or the thread archived until then say, the source reads the thread back from the moment it is followed from, as after a gap ([What was written at Discord while nothing listened](discord-gap.md)).
+  What was let go of by then, the word heard later than the hold lasts say, is read back: the source reads that thread alone, from the moment it is followed from ([One place alone](discord-gap.md)).
   A thread the account did not follow as a message was written raises nothing for it after the fact.
 - **The roles the bot holds** are those of its own member, which Discord sends with the server whatever the intents, and again whenever they change (`GUILD_MEMBER_UPDATE`, sent of the bot's own member without the intent for members).
   So a call of a role is known to call the bot or not, and the line says `a role you hold`; in a server the source was told nothing of, no role is known to be the bot's.
@@ -327,10 +327,11 @@ What is read back is held to these shapes before anything is compared with it, a
 | `gathered` | the moment the source last handed over what it gathered, or first listened, in milliseconds |
 | `refused:<channel>` | the source's short name of why the read of a channel it gathers is not answered: why Discord refused it, `no_messages` for one that answered no message at all, or a failure that passes, by which the channel is read on once a wake told of it |
 | `listened`, `behind` | the moment the source last knew itself to listen, and where a gap began whose read is not through, each in milliseconds ([Wake sources](wake-sources.md)) |
+| `behind:<place>` | from when on a place is read back alone, in milliseconds, until that read is through: the latest forty |
 | `late:<message>`, `late:told:<place>` | `woke` for a message that woke while a gap is read, and what the place was told of in a count meanwhile: the latest two hundred together, let go with the gap |
 
 The names are the latest two thousand, the oldest let go; a channel that waits to be handed over, the moment of the last hand-over, a direct conversation and a word of a thread, done with or waiting for the sight of its thread, are kept apart from that bound.
 Of those are kept the latest two hundred direct conversations, the latest two hundred and fifty words of each kind and the latest five hundred channels noted in: a channel past those waits no more, and is noted again by the next message written there.
-The two moments and the marks a gap is told by are kept apart from the two thousand too: the moment the source listened at is written about once a minute while a session stands, where it stands among the names, so a minute that passes moves no name and lets none go.
+The two moments, the beginnings of the places read back alone and the marks a gap is told by are kept apart from the two thousand too: the moment the source listened at is written about once a minute while a session stands, where it stands among the names, so a minute that passes moves no name and lets none go.
 Each kind kept apart that has a bound is held to it as the file is read back too, the oldest let go: a file full of one of them would leave the latest names no room, and all of them full leave it.
 A followed channel or thread is kept among the latest by each message heard there.

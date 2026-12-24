@@ -190,6 +190,8 @@ The connection that stands next finds the gap, and so does the one that slept, w
   A wake of a message heard on the connection that the console did not take begins one too, at the moment of that message: the agent has nothing of it.
   The source names the message's place with it, and the read that begins is handed the places of the wakes not taken since the one before it began, twenty at the most (`GAP_MISSED`), and whether nothing else began it.
   A source may keep such a read to those places, or to what it heard there where it holds that, and list and read nothing else: `slack` does, so a console that takes nothing for a while costs it a try a pass, and no read of everything.
+  A source that can read a place by itself keeps a beginning for each such place (`behind:<place>`), which moves the beginning of no gap: `discord` does, and reads back alone a thread the account followed before the source knew so, too ([One place alone](discord-gap.md)).
+  A read of such places alone waits for no read before it but one of the same place in the last ten minutes, puts off no read of a gap and holds no gathering back; a runner started again goes on with those places alone.
   Where a connection found a gap beside them, a wake named no place, or there were more than twenty, everything is read, and those places with it.
   Said once the source's listening has ended, the beginning is kept and nothing begins: the source's next run reads from there.
   A source that kept no moment, at its first run say, reads nothing back, and neither does one whose moment is still to come, of a clock set back.
@@ -234,7 +236,7 @@ The connection that stands next finds the gap, and so does the one that slept, w
   After the last the gap is let go, and the runner's line says in counts what was never read and how many places said to the agent got no wake: those reach the agent with the next message there, as what was said before it.
   A pass the source's end cut short counts for none, and the source's next run goes on from it at once.
   A runner started again reads anew from the same beginning: what woke meanwhile is marked apart among what the source keeps (`late:<message>`, the latest two hundred, let go with the gap), and so is what a place was told of in a count where the source keeps that by the place (`late:told:<place>`, one mark a place among them), so nothing wakes twice however many names were kept since.
-  One read begins at most every ten minutes; a gap found while one runs is read from its own beginning once that one is through.
+  One read begins at most every ten minutes, but for one of places with a beginning of their own; a gap found while one runs is read from its own beginning once that one is through.
   A read that fails in a way of its own is said in a line of the runner's and not taken up again.
 - **What can wait holds off.**
   Whoever reads the same messenger for what can wait, a gathering, hands nothing over while a pass reads or is about to, fifteen minutes at the most, so that the two do not share one limit on requests; the interval is counted from the look that hands over.
