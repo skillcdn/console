@@ -232,7 +232,8 @@ export type RestAvatarParts = z.infer<typeof restAvatarPartsSchema>;
 
 /**
  * What `GET /api/v1/plugins/<key>/people/<id>/picture` answers for an agent account, in place of
- * the bytes of a picture (ADR-0063): the parts whoever shows it draws it from.
+ * the bytes of a picture (ADR-0063): the parts whoever shows it draws it from. It is answered to
+ * who names `application/json` in `accept`; to anyone else such an account has no picture.
  */
 export const restDrawnPictureSchema = z.object({ avatarParts: restAvatarPartsSchema });
 export type RestDrawnPicture = z.infer<typeof restDrawnPictureSchema>;

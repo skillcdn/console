@@ -14,7 +14,7 @@ import {
 import { beforeAll, describe, expect, it } from "vitest";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { PluginBoard } from "../plugins/board.js";
-import { apiOf, bearer, errorOf } from "../testing/api.js";
+import { answerOf, apiOf, bearer, errorOf } from "../testing/api.js";
 import { BOARD, leaveBoard, PNG } from "../testing/leave-board.js";
 import { pluginApiOf } from "../testing/plugin-console.js";
 
@@ -159,6 +159,7 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
     expect(seen.status, await seen.clone().text()).toBe(200);
     expect(seen.headers.get("content-type")).toBe("image/png");
     expect(seen.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(seen.headers.get("vary")).toMatch(/\baccept\b/i);
     expect(new Uint8Array(await seen.arrayBuffer())).toEqual(PNG);
     // The console read it from where the person's provider says it is, and from nowhere else.
     expect(pictured).toEqual(["https://avatars.example/alice.png"]);
@@ -538,7 +539,22 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
     const people = await readAs(restPeopleSchema, member, REST_ROUTES.people);
     const avatarParts = people.items.find((person) => person.id === agentId)?.avatarParts;
     const fetched = pictured.length;
-    expect(await readAs(restDrawnPictureSchema, member, at(agentId))).toEqual({ avatarParts });
+    const asking = (accept: string) => get({ cookie: member, accept }, at(agentId));
+    const drawn = await asking("image/*, application/json");
+    expect(drawn.headers.get("vary")).toMatch(/\baccept\b/i);
+    expect(await answerOf(restDrawnPictureSchema, drawn, 200)).toEqual({ avatarParts });
+    // Whoever names no such type would take the parts for a picture, as the pages of 0.8.0 do,
+    // whose request says nothing of what it takes: they are told of none, as they were.
+    for (const other of [
+      await get(member, at(agentId)),
+      await asking("*/*"),
+      await asking("image/*"),
+      await asking("application/jsonish, */*;q=0.8"),
+    ]) {
+      expect(other.status).toBe(404);
+      expect(await errorOf(other)).toBe("plugin.not_found");
+      expect(other.headers.get("vary")).toMatch(/\baccept\b/i);
+    }
     // It is drawn where it is shown: the console fetches nothing for it.
     expect(pictured).toHaveLength(fetched);
 

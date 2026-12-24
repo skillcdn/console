@@ -562,16 +562,19 @@ describe("createClient", () => {
       bytes: new Uint8Array([1, 2]),
     });
     expect(person.asked).toEqual([at]);
-    const reading = (body: unknown) =>
-      createClient({
-        baseUrl: "https://console.test",
-        fetch: fakeFetch({ [`GET ${at}`]: { body } }).send,
-      })
-        .plugin("leave")
-        .personPicture("p1");
+    const reading = (body: unknown) => {
+      const { send, calls } = fakeFetch({ [`GET ${at}`]: { body } });
+      const client = createClient({ baseUrl: "https://console.test", fetch: send });
+      return { read: client.plugin("leave").personPicture("p1"), calls };
+    };
     const avatarParts = rollAvatar("mira");
-    expect(await reading({ avatarParts })).toEqual({ avatarParts });
-    await expect(reading({ avatarParts: { ...avatarParts, set: "1" } })).rejects.toThrow();
+    const drawn = reading({ avatarParts });
+    expect(await drawn.read).toEqual({ avatarParts });
+    // The parts are answered only to who names their type: a client that says nothing of it gets none.
+    expect(new Headers(drawn.calls[0]?.init?.headers).get("accept")).toBe(
+      "image/*, application/json",
+    );
+    await expect(reading({ avatarParts: { ...avatarParts, set: "1" } }).read).rejects.toThrow();
   });
 
   it("says where a file put on a decision is read at the decision's own address, wherever the decision is (ADR-0068)", () => {

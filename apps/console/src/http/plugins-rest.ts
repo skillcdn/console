@@ -128,6 +128,10 @@ const attribute = (value: string): string =>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLUGIN = `${REST_ROUTES.plugins}/:key`;
 
+/** Whether a request names JSON itself among the types it takes; one that takes anything names none. */
+const takesJson = (accept: string | undefined): boolean =>
+  (accept ?? "").split(",").some((type) => /^\s*application\/json\s*(?:;|$)/i.test(type));
+
 const eventsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(EVENTS_PAGE_LIMIT).default(EVENTS_PAGE_LIMIT),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
@@ -782,7 +786,9 @@ export function registerPluginsRest(
 
   // A member's picture, for a frame, which has no way out of its own (ADR-0063). It names the
   // member and never an address: an address would be a way out, through the console. An agent
-  // account has no picture anywhere, and is answered the parts the page draws it from (ADR-0097).
+  // account has no picture anywhere: whoever names JSON among what they take is answered the
+  // parts the page draws it from (ADR-0097), and anyone else, who would take those for a
+  // picture, as the pages of 0.8.0 would, is told there is none.
   app.get(`${PLUGIN}/people/:id/picture`, async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
@@ -793,9 +799,10 @@ export function registerPluginsRest(
     if (key === undefined || !UUID.test(id)) {
       return notFound(c);
     }
+    c.header("vary", "accept", { append: true });
     try {
       const face = await plugins.pictureOf(key, id, caller.person);
-      if (face === undefined) {
+      if (face === undefined || ("avatarParts" in face && !takesJson(c.req.header("accept")))) {
         return c.json(errorBody("plugin.not_found", "The person has no picture."), 404);
       }
       if ("avatarParts" in face) {

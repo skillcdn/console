@@ -1412,12 +1412,15 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     return parsed.data;
   };
 
-  /** The bytes at `url`, with the name and the type the console says, for a file of the project. */
-  /** A file's bytes, with what the console said of a preview asked in its place. */
+  /**
+   * A file's bytes at `url`, with the name and the type the console says, and what it said of a
+   * preview asked in its place. `accept` names the types taken, where the answer goes by them.
+   */
   const readSaid = async (
     url: string,
     fallbackName: string,
     signal?: AbortSignal,
+    accept?: string,
   ): Promise<{
     readonly file: FileRead;
     readonly previewed: string | null;
@@ -1431,6 +1434,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         ...(signal === undefined ? {} : { signal }),
         credentials: token === undefined ? "same-origin" : "omit",
         headers: {
+          ...(accept === undefined ? {} : { accept }),
           ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
           ...said("GET", url),
         },
@@ -1938,10 +1942,16 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       fileUrl: (fileId) => `${base}${at("files", fileId)}`,
       readFile: (fileId, signal) => read(`${base}${at("files", fileId)}`, fileId, signal),
       personPicture: async (personId, signal) => {
-        const answer = await read(`${base}${at("people", personId, "picture")}`, personId, signal);
-        return answer.contentType === "application/json"
-          ? restDrawnPictureSchema.parse(JSON.parse(new TextDecoder().decode(answer.bytes)))
-          : answer;
+        const { file } = await readSaid(
+          `${base}${at("people", personId, "picture")}`,
+          personId,
+          signal,
+          // The parts of an agent account's are answered only to who names their type.
+          "image/*, application/json",
+        );
+        return file.contentType === "application/json"
+          ? restDrawnPictureSchema.parse(JSON.parse(new TextDecoder().decode(file.bytes)))
+          : file;
       },
       frameUrl: (options) =>
         withQuery(at("frame"), {
