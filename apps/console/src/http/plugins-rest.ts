@@ -790,6 +790,7 @@ export function registerPluginsRest(
   // parts the page draws it from (ADR-0097), and anyone else, who would take those for a
   // picture, as the pages of 0.8.0 would, is told there is none.
   app.get(`${PLUGIN}/people/:id/picture`, async (c) => {
+    c.header("vary", "accept", { append: true });
     const caller = await asking(c);
     if (caller instanceof Response) {
       return caller;
@@ -799,7 +800,6 @@ export function registerPluginsRest(
     if (key === undefined || !UUID.test(id)) {
       return notFound(c);
     }
-    c.header("vary", "accept", { append: true });
     try {
       const face = await plugins.pictureOf(key, id, caller.person);
       if (face === undefined || ("avatarParts" in face && !takesJson(c.req.header("accept")))) {

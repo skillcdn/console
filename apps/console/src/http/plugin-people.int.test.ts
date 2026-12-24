@@ -558,7 +558,13 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
     // It is drawn where it is shown: the console fetches nothing for it.
     expect(pictured).toHaveLength(fetched);
 
-    expect((await h.request(at(agentId))).status).toBe(401);
+    const unsigned = await h.request(at(agentId));
+    expect(unsigned.status).toBe(401);
+    const nobody = await get(member, at("nobody"));
+    expect(nobody.status).toBe(404);
+    for (const refusal of [unsigned, nobody]) {
+      expect(refusal.headers.get("vary")).toMatch(/\baccept\b/i);
+    }
     const lacking = await get(member, at(agentId, "audit"));
     expect(lacking.status).toBe(403);
     expect(await errorOf(lacking)).toBe("plugin.forbidden");
