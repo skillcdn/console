@@ -676,8 +676,11 @@ function saysOf(refusal: DiscordRefusal, act: Act): string | undefined {
   // the limit of a channel's among them, so that the agent knows when to send again.
   if (refusal.after !== undefined) {
     const after = Number.isFinite(refusal.after) ? Math.max(1, Math.ceil(refusal.after)) : 1;
+    // Never less than Discord asks for, since a stretch is said in whole minutes and what is
+    // sent again before its time is refused again: up to the next whole minute, then.
+    const wait = after < 60 ? after : Math.ceil(after / 60) * 60;
     const limit = Object.hasOwn(LIMITS, refusal.why) ? LIMITS[refusal.why] : LIMIT_OF_THE_BOT;
-    return `${limit} Again in ${stretchOf(after)}${after >= 3600 ? " or more" : ""}.`;
+    return `${limit} Again in ${stretchOf(wait)}${after >= 3600 ? " or more" : ""}.`;
   }
   // By a name of the source's own alone: a name it has no sentence for says nothing.
   return Object.hasOwn(SAYS, refusal.why) ? SAYS[refusal.why] : undefined;

@@ -579,6 +579,30 @@ describe("words longer than a message of Discord holds (ADR-0326)", () => {
       expect(JSON.stringify(said)).not.toContain("Discord's own words");
       expect(at.posted()).toHaveLength(1);
     }
+    // Never less than Discord asks for: past a minute it is rounded up to whole minutes.
+    for (const [seconds, wait] of [
+      [59, "59 seconds"],
+      [59.4, "1 minute"],
+      [60, "1 minute"],
+      [61, "2 minutes"],
+      [64.57, "2 minutes"],
+      [119, "2 minutes"],
+      [120, "2 minutes"],
+      [3540, "59 minutes"],
+      [3599, "1 hour"],
+      [3600, "1 hour or more"],
+      [3601, "1 hour or more"],
+    ] as const) {
+      const at = discordPlaces({
+        rest: (asked) =>
+          asked.method === "POST"
+            ? { status: 429, json: { code: 20016, retry_after: seconds } }
+            : undefined,
+      });
+      expect(await say(at, CHANNEL, "Hello."), `${seconds}`).toMatchObject({
+        says: `the channel takes one message of an account in a while (slow mode). Again in ${wait}.`,
+      });
+    }
     // A limit Discord numbered and gave no seconds for is waited out a moment and asked once more.
     const unsaid = discordPlaces({
       rest: (asked) =>
