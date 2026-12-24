@@ -261,6 +261,7 @@ that a message is sent for an app's answer still to come, and that the change th
 in which order a message arrives and the events of its thread, for which the source holds a message a moment;
 that the moment Discord says of a thread's member and the moment the console keeps of a word, each by its own clock, are near enough to be compared, as the runner's own clock is for a thread the bot joined by a call of the source's;
 whether a bot joins or leaves an archived thread, of which two of its pages disagree, where the source waits for the thread to be heard of;
+that a word of the bot's membership of a thread, said with nothing of the thread itself, is of a thread that is not archived, where the source looks at once at a word that waited for the thread, at the cost of one request more where the thread is archived after all, after which the word waits again;
 that a 403 at the question of a thread or at the leave says that the bot may not see the thread, and is what a member who lost the sight of the channel and one who is no member of a private thread are answered alike, where the source waits for Discord to say the thread again and asks nothing meanwhile;
 that what Discord sends unasked of a server's threads, the server said again and the threads of channels the bot came to see, is no older than what the gateway sent before it, where the source weighs each as it arrives;
 that an answer to a question of a thread is no older than what the gateway brought before the question was sent, where the source goes by the answer;
@@ -298,6 +299,6 @@ What is read back is held to these shapes before anything is compared with it, a
 
 The names are the latest two thousand, the oldest let go; a channel that waits to be handed over, the moment of the last hand-over, a direct conversation and a word of a thread, done with or waiting for the sight of its thread, are kept apart from that bound.
 Of those are kept the latest two hundred direct conversations, the latest two hundred and fifty words of each kind and the latest five hundred channels noted in: a channel past those waits no more, and is noted again by the next message written there.
-Each of these kinds, and the marks of a gap, is held to its bound as the file is read back too, the oldest let go: a file full of one of them would leave the latest names no room, and all of them full leave it.
-So are the two moments and the marks a gap is told by: the moment the source listened at is written about once a minute while a session stands, where it stands among the names, so a minute that passes moves no name and lets none go.
+The two moments and the marks a gap is told by are kept apart from the two thousand too: the moment the source listened at is written about once a minute while a session stands, where it stands among the names, so a minute that passes moves no name and lets none go.
+Each kind kept apart that has a bound is held to it as the file is read back too, the oldest let go: a file full of one of them would leave the latest names no room, and all of them full leave it.
 A followed channel or thread is kept among the latest by each message heard there.
