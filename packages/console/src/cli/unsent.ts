@@ -45,7 +45,8 @@ export interface UnsentStore {
    * went into a thread the sending opened and not into the place itself: what is kept under the
    * place goes, and what other places keep to go there stays. With `rest`, what is left of the
    * sending is kept in the same writing: both came through, or neither did. What another command
-   * keeps there once the words went stays, but where `rest` has its room, one text a place.
+   * keeps there once the file was first read stays, but where `rest` has its room, one text a
+   * place; what it kept between the sending and that reading is of before too.
    */
   sent(place: UnsentPlace, how?: UnsentSending): Promise<UnsentGone>;
 }
