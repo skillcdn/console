@@ -73,6 +73,7 @@ The runtime is named as the `PATH` names it: by its own name in the first folder
 A runtime kept in a folder of its version behind a link that stays, `~/.local/node` for `~/.local/node-v24.1.0` say, is so written by the link, and both places go on working, untouched, once the runtime is updated and the old folder removed; what the runtime says of itself (`process.execPath`) is that folder.
 Where no folder of the `PATH` leads to it, a command started by a whole path or through a program that stands in for the runtime, the runtime is named by where it is, as it is on a system that keeps it behind no link, where both names are one.
 A folder for temporary files, the system's own or the one `XDG_RUNTIME_DIR` names, is passed over: a link there is one shell's own and gone before the folder it leads to.
+A service that is there goes on with the link its own `PATH` has to the runtime, where it has one, so that a link another shell was given changes nothing in it.
 A machine whose files name the folder of a version is put right by `console agent setup --refresh`, the service and the desk's git alike.
 
 `--refresh` derives a machine again: a desk that is there, with a `runner.json` or an `AGENTS.md`, is left as it is, its `AGENTS.md` too, whatever the template says by now, but for the line of its git a setup wrote (point 3), and one that is not is settled as above;

@@ -24,8 +24,8 @@ interface Service {
    * that puts it there, which a setup says and never runs. Or why it cannot.
    */
   plan(input: { desk: string; home: string; uid: number | undefined; user?: string; program: string[]; path: string | undefined }): ServicePlan | { problem: string };
-  /** The `PATH` in a file it planned before, which a setup that runs again goes on from; without it, the `PATH` that setup runs with is written each time. */
-  pathIn?(text: string): string | undefined;
+  /** The `PATH` in a file it planned before, which a setup that runs again goes on from, nothing where the file says it in a way not known for sure; without it, the `PATH` that setup runs with is written each time. */
+  pathIn?(text: string, home: string): string | undefined;
   /** Whether it keeps the process that asks, by what that process sees of itself, and whether a runner kept so ends with a login session; nothing where it does not keep it. */
   keeping?(seen: { env: Record<string, string | undefined>; parent: number; user: string; home: string; exists(path: string): Promise<boolean> }): Promise<{ login: boolean | null } | undefined>;
 }
@@ -34,17 +34,20 @@ interface Service {
 **The `PATH` a service starts the runner with** goes on from the one it has ([ADR-0335](../../adr/runner-service.md)), under every service alike.
 A first setup writes the `PATH` it is run with.
 A setup or a refresh after it keeps the folders the service's file has, in their order, whatever the `PATH` of that moment lacks, and adds those that are new there, each behind the folder before it in that `PATH`, so that one put in front, a newer runtime's say, is found first.
+One that is new comes in only where it is there now, and leads to no folder the service has already: a link that is made anew for every shell is the same folder by another name.
+Where what starts the runner would so be longer than the system's command line carries, the `PATH` stands as it is.
 An account moved to another service of the platform goes on with the `PATH` of the one it had.
-What does not last is left out, of the file as of the `PATH`, and is said in a line where that wrote the file again:
+What was left out or not added is said in a line, whether or not the file was written.
+What does not last is left out, of the file as of the `PATH`:
 
 - a folder for temporary files: this process's own, the one `XDG_RUNTIME_DIR` names, and the system's (`/tmp`, `/var/tmp`, `/var/folders` on macOS, `/run/user` on Linux, `Temp` of the account and of Windows).
   A link there that leads to a folder that lasts, as what manages a runtime's versions makes for one shell, is written as that folder;
 - a folder a product keeps its own data in (`~/.claude`, `~/.codex`), where it puts what a session is given;
-- a folder within an installed package (`node_modules/<package>/...`), which goes with the package's version; `node_modules/.bin` is none.
+- a folder of installed packages (`node_modules/<package>/...`, `node_modules/.bin`), which goes with the package or the project: npm puts the `.bin` of the folder a command is run in, and of each one above it, ahead of the `PATH` of what it runs.
 
-A folder where a product's program is found, `claude` or `codex`, is never left out.
+A folder where a product's program is found, `claude` or `codex`, is not left out, but for one of `node_modules` at a drive's root of Windows, where any account of the machine may put a program.
 So a refresh the agent runs in its session writes nothing where nothing is new, in that session or the next, and one run in a terminal after it neither.
-A folder that is not there now stays, since a disk that is not mounted looks the same, and so does one the `PATH` no longer names: for a `PATH` begun anew, the service's file in the account's home is removed and the refresh is run from a shell that has the account's whole `PATH`.
+A folder the service has that is not there now stays, since a disk that is not mounted looks the same, and so does one the `PATH` no longer names: for a `PATH` begun anew, the service's file in the account's home is removed and the refresh is run from a shell that has the account's whole `PATH`.
 On Windows the folders Git's shell puts ahead last, so a refresh in a session of a product that runs its commands there takes them in, once.
 
 **A runner says what keeps it** ([ADR-0292](../../adr/runner-service.md)).
@@ -152,6 +155,7 @@ The system answers that request before the account's systemd is there, so the co
 A refresh that wrote the unit again runs `systemctl --user daemon-reload`, which ends nothing that runs: without it the system goes on with the unit it read before.
 What a path or a login holds is written as words of the unit: on one line, quoted, with what the system reads as a specifier or a variable said as itself.
 A dollar sign is a variable to the system in the command line alone, and is said twice there; the desk's directory, which is the rest of its line, and the `PATH` carry one as it is.
+The `PATH` of a unit changed by hand is read as the system reads it, the last one said and `%h` for the home folder; one said with another specifier, or quoted in a way the setup does not know, is not read, and the setup writes its own as if there were none.
 Run on Ubuntu 24.04 with systemd 255 (2026-11-11, under WSL), from the command installed with npm and an invitation's line: the unit loaded, the runner heard from, started again ten seconds after its process was ended from outside, lingering turned on by the account itself, and a unit changed by hand written again and read.
 Not seen there: a restart of the machine, an OS account with no session at all, and a product, none being signed in on that system.
 

@@ -290,7 +290,7 @@ import {
   type RecordsRoot,
   RecordsRootError,
 } from "./serve.js";
-import { keptPath, servicePath } from "./service-path.js";
+import { keptPath, servicePath, serviceRuntime } from "./service-path.js";
 import { type Ran, type SetupMachine, screenOf } from "./setup-machine.js";
 import { skillPathIn } from "./skill-path.js";
 import { SAY_KEY, type UnsentGone, type UnsentStore } from "./unsent.js";
@@ -8624,7 +8624,24 @@ async function settleService(
   // The PATH the service has goes on, its own or that of the one the account is moved from.
   const kept = await keptPath(machine, [service, ...here.filter((one) => one !== service)], input);
   const looked = await servicePath(machine, kept);
-  const plan = service.plan({ ...input, path: looked.path });
+  const [runtime = "", ...command] = input.program;
+  const planned = (path: string | undefined) =>
+    service.plan({
+      ...input,
+      program: [serviceRuntime(machine, runtime, path), ...command],
+      path,
+    });
+  let plan = planned(looked.path);
+  let unfit = "";
+  if ("problem" in plan && looked.added.length > 0) {
+    // What is new in the PATH is what does not fit: the service goes on with the PATH it has.
+    const alone = await servicePath({ ...machine, searchPath: undefined }, kept);
+    const goesOn = planned(alone.path);
+    if (!("problem" in goesOn)) {
+      unfit = `Not added to the PATH the runner is started with, since ${plan.problem}: ${looked.added.join(", ")}.\n`;
+      plan = goesOn;
+    }
+  }
   if ("problem" in plan) {
     throw failed(
       `The ${service.name} service is not written: ${plan.problem}. Start the runner yourself and keep it running: ${byHand}`,
@@ -8637,11 +8654,19 @@ async function settleService(
       changed = true;
     }
   }
-  if (changed && looked.left.length > 0) {
-    io.stdout(
-      `Left out of the PATH the runner is started with, as folders that do not last: ${looked.left.join(", ")}.\n`,
-    );
-  }
+  // Said also where nothing was written: whoever put a tool's folder into the PATH for this reads
+  // why the runner is started without it.
+  io.stdout(
+    [
+      looked.left.length === 0
+        ? ""
+        : `Left out of the PATH the runner is started with, as folders that do not last: ${looked.left.join(", ")}.\n`,
+      looked.absent.length === 0
+        ? ""
+        : `Not added to the PATH the runner is started with, as folders that are not there: ${looked.absent.join(", ")}.\n`,
+      unfit,
+    ].join(""),
+  );
   const where = plan.files.map((file) => file.path).join(", ");
   // What only an administrator writes: in place once the system's file holds what was planned.
   const asks = plan.administrator;

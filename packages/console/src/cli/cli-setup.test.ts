@@ -404,6 +404,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       /** The PATH the command is started with, and the folders whose files do not last. */
       readonly searchPath?: string;
       readonly passing?: readonly string[];
+      /** What this command is started by, and where folders that are links lead. */
+      readonly self?: readonly string[];
+      readonly links?: Readonly<Record<string, string>>;
     } = {},
   ) {
     // A machine that has what a setup looks for (ADR-0140), the browser among it, unless a
@@ -436,10 +439,16 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       user: "mira",
       home: "/Users/mira",
       uid: 502,
-      self: ["/usr/local/bin/node", "/opt/console/dist/cli/main.js"],
+      self: over.self ?? ["/usr/local/bin/node", "/opt/console/dist/cli/main.js"],
       searchPath: over.searchPath ?? "/usr/local/bin:/usr/bin:/bin",
       passing: over.passing ?? [],
-      real: (path) => path,
+      real: (path) => {
+        const [link, leads] =
+          Object.entries(over.links ?? {}).find(
+            ([one]) => path === one || path.startsWith(`${one}/`),
+          ) ?? [];
+        return link === undefined ? path : `${leads}${path.slice(link.length)}`;
+      },
       path: (...parts) => {
         const [first = "", ...rest] = parts;
         const cwd = over.cwd ?? "/Users/mira";
@@ -1425,6 +1434,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         expect(again.out, `${service} ${id}`).toContain(
           service === "launchd-daemon" ? "is not that yet" : "service is as it was",
         );
+        // What was left out is said all the same: whoever ran it reads why a folder is not there.
+        expect(again.out, `${service} ${id}`).toContain(
+          `Left out of the PATH the runner is started with, as folders that do not last: ${guard(id)}, /tmp/${id}/bin.\n`,
+        );
       }
       // A file a session was written into before is put right, with what is left out said once.
       const [path = "", text = ""] =
@@ -1438,10 +1451,99 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(mended.out, service).toContain(
         `Left out of the PATH the runner is started with, as folders that do not last: ${guard("old")}, ${guard("three")}, /tmp/three/bin.\n`,
       );
-      // A folder put into the PATH on purpose afterwards gets in, where it stands there.
-      const more = await refresh(`/opt/tools:${LOGIN}`, first.files);
-      expect(more.unit, service).toContain(spelled(`/opt/tools:${LOGIN}`));
+      // A folder put into the PATH on purpose afterwards gets in, where it stands there, once it
+      // is there.
+      const now = `/opt/tools:${LOGIN}`;
+      const early = await refresh(now, first.files);
+      expect(early.written, service).toEqual([]);
+      expect(early.out, service).toContain(
+        "Not added to the PATH the runner is started with, as folders that are not there: /opt/tools.\n",
+      );
+      const more = await refresh(now, { ...first.files, "/opt/tools/hammer": "" });
+      expect(more.unit, service).toContain(spelled(now));
+      expect(more.out, service).not.toContain("Not added to the PATH");
     }
+  });
+
+  it("takes the PATH along to another service of the platform, whose own file has none yet", async () => {
+    const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
+    const whole = "/Users/mira/.local/bin:/opt/tools:/usr/bin:/bin";
+    const refresh = async (
+      service: string,
+      searchPath: string,
+      files: Readonly<Record<string, string>>,
+    ) => {
+      const at = fakeMachine({ cwd: "/Users/mira/desk", files, searchPath });
+      await consoleOf().cli(`agent setup --refresh --service ${service}`, {
+        env,
+        machine: at.machine,
+      });
+      expect(at.written, service).toHaveLength(1);
+      return { unit: at.files.get(at.written[0]?.path ?? ""), files: Object.fromEntries(at.files) };
+    };
+    const before = await refresh("launchd", whole, { "/Users/mira/desk/runner.json": "{}\n" });
+    const moved = await refresh("launchd-daemon", "/usr/bin:/bin", before.files);
+    expect(moved.unit).toContain("<key>UserName</key>");
+    expect(moved.unit).toContain(`<string>${whole}</string>`);
+  });
+
+  it("goes on with the PATH a service has where a new folder would make its line too long, and says so", async () => {
+    const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
+    const files = { "/Users/mira/desk/runner.json": "{}\n" };
+    const folders = (name: string, count: number) =>
+      Array.from({ length: count }, (_, at) => `C:\\${name}\\${at}${"x".repeat(200)}`).join(";");
+    const refresh = (searchPath: string, before: Readonly<Record<string, string>>) => {
+      const at = fakeMachine({
+        platform: "win32",
+        cwd: "/Users/mira/desk",
+        files: before,
+        searchPath,
+      });
+      const run = consoleOf().cli("agent setup --refresh", { env, machine: at.machine });
+      return { at, run };
+    };
+    const kept = folders("kept", 120);
+    const first = refresh(kept, files);
+    expect((await first.run).out()).toContain("service is written again");
+    const before = Object.fromEntries(first.at.files);
+    // Within the bound both come in, and past it neither does.
+    const one = "C:\\one";
+    const little = refresh(`${one};${kept}`, { ...before, [`${one}/x`]: "" });
+    expect((await little.run).out()).not.toContain("Not added");
+    expect(little.at.written).toHaveLength(1);
+    const more = folders("more", 40);
+    const there = Object.fromEntries(more.split(";").map((folder) => [`${folder}/x`, ""]));
+    const again = refresh(`${more};${kept}`, { ...before, ...there });
+    const said = (await again.run).out();
+    expect(again.at.written).toEqual([]);
+    expect(said).toContain(
+      `Not added to the PATH the runner is started with, since what starts the runner is longer than a task's command line carries: ${more.replaceAll(";", ", ")}.\n`,
+    );
+    expect(said).toContain("service is as it was");
+    // A first setup has none to go on with: it is told what does not fit.
+    await expect(refresh(folders("kept", 200), files).run).rejects.toThrow(
+      "longer than a task's command line carries",
+    );
+  });
+
+  it("names the runtime as the PATH a service has does, whatever link this shell was given", async () => {
+    const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
+    const link = (id: string) => `/Users/mira/.local/state/shells/${id}/bin`;
+    const version = "/Users/mira/.local/share/versions/v24.1.0/bin";
+    const refresh = async (id: string, files: Readonly<Record<string, string>>) => {
+      const at = fakeMachine({
+        cwd: "/Users/mira/desk",
+        files,
+        searchPath: `${link(id)}:/usr/bin:/bin`,
+        self: [`${link(id)}/node`, "/opt/console/dist/cli/main.js"],
+        links: { [link("one")]: version, [link("two")]: version },
+      });
+      await consoleOf().cli("agent setup --refresh", { env, machine: at.machine });
+      return { written: at.written, files: Object.fromEntries(at.files) };
+    };
+    const first = await refresh("one", { "/Users/mira/desk/runner.json": "{}\n" });
+    expect(first.written).toHaveLength(1);
+    expect((await refresh("two", first.files)).written).toEqual([]);
   });
 
   describe("the line of a desk's git that a setup wrote, in a desk that is there", () => {

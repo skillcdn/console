@@ -56,6 +56,48 @@ export function systemdUnit(input: ServiceInput): string {
   ].join("\n");
 }
 
+/**
+ * What a unit's `Environment=` lines say, in their order: those of the service's own section, a
+ * line that ends in a backslash going on in the next one past any remark, as systemd.syntax(7)
+ * has it.
+ */
+function environmentIn(text: string): readonly string[] {
+  const said: string[] = [];
+  let section = "";
+  let begun = "";
+  for (const line of text.split(/\r?\n/).map((one) => one.trimStart())) {
+    if (/^[#;]/.test(line)) {
+      continue;
+    }
+    if (/(?<!\\)(?:\\\\)*\\$/.test(line)) {
+      begun += `${line.slice(0, -1)} `;
+      continue;
+    }
+    const whole = `${begun}${line}`.trim();
+    begun = "";
+    section = /^\[(.*)\]$/.exec(whole)?.[1] ?? section;
+    const value = /^Environment\s*=\s*(.*)$/.exec(whole)?.[1];
+    if (value !== undefined && section === "Service") {
+      said.push(value);
+    }
+  }
+  return said;
+}
+
+/** The words of such a line, each whole in quotes or bare; nothing where one is spelled another way. */
+function wordsOf(value: string): readonly string[] | undefined {
+  const word = /\s*(?:"((?:[^"\\]|\\["'\\])*)"|'((?:[^'\\]|\\["'\\])*)'|([^\s"'\\]+))(?=\s|$)/y;
+  const words: string[] = [];
+  while (word.lastIndex < value.length) {
+    const said = word.exec(value);
+    if (said === null) {
+      return undefined;
+    }
+    words.push(said[3] ?? (said[1] ?? said[2] ?? "").replaceAll(/\\(.)/g, "$1"));
+  }
+  return words;
+}
+
 export const systemdUser: Service = {
   name: "systemd-user",
   platforms: ["linux"],
@@ -103,11 +145,23 @@ export const systemdUser: Service = {
       reload: "when the service is next started.",
     };
   },
-  // As `systemdUnit` quotes it, or bare, as whoever changed the unit by hand may have it.
-  pathIn(text) {
-    const said = /^Environment=(?:"PATH=((?:[^"\\]|\\.)*)"|PATH=(\S*))\s*$/m.exec(text);
-    const quoted = said?.[1]?.replaceAll(/\\(.)/g, "$1");
-    return (quoted ?? said?.[2])?.replaceAll("%%", "%");
+  // As systemd reads it, whoever wrote the unit: the last `PATH` said, an empty line taking back
+  // all that was, with `%h` for the home folder and a sign said twice for itself. Another of
+  // systemd's words, or a line spelled in a way this does not know, leaves the `PATH` unread: a
+  // folder misread is written back as one that is not there.
+  pathIn(text, home) {
+    let path: string | undefined;
+    for (const value of environmentIn(text)) {
+      const words = wordsOf(value);
+      if (words === undefined ? value.includes("PATH=") : words.length === 0) {
+        path = undefined;
+        continue;
+      }
+      path = words?.findLast((word) => word.startsWith("PATH="))?.slice("PATH=".length) ?? path;
+    }
+    return path?.replaceAll(/%[%h]/g, "").includes("%") === true
+      ? undefined
+      : path?.replaceAll(/%([%h])/g, (_, sign: string) => (sign === "h" ? home : "%"));
   },
   // The account's systemd says its own number to what it starts, in `MANAGERPID`
   // (systemd.exec(5)). What that starts is handed the word on, a shell in a terminal of the

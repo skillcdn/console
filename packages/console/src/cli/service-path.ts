@@ -1,15 +1,21 @@
 import { posix, win32 } from "node:path";
 import type { Service, ServiceInput } from "../runner/types.js";
 import { PRODUCTS } from "./machine-check.js";
-import { type SetupMachine, within } from "./setup-machine.js";
+import { namedByPath, type SetupMachine, within } from "./setup-machine.js";
 
 // The `PATH` a setup writes into the runner's service (ADR-0335). A setup is run from wherever
 // it is typed, and a refresh mostly by the agent, within its session: the PATH of that moment
 // holds what the product put there for the session, and may lack what a login has. So it goes on
 // from the PATH the service has, adds what is new, and leaves out what does not last.
 
-/** A folder within an installed package: put into a PATH by what the package runs, and gone with its version. */
-const IN_A_PACKAGE = /[\\/]node_modules[\\/](?!\.bin(?:[\\/]|$))[^\\/]/;
+/**
+ * A folder of installed packages, a package's own or that of their commands (`.bin`): npm puts
+ * these into the PATH of what it runs, that of every folder above among them, there or not.
+ */
+const OF_PACKAGES = /[\\/]node_modules[\\/][^\\/]/;
+
+/** One at a drive's root of Windows, which any account of the machine may make and fill. */
+const OF_ANYONE = /^[a-z]:[\\/]+node_modules[\\/]/i;
 
 const spellingOf = (machine: SetupMachine): typeof posix =>
   machine.platform === "win32" ? win32 : posix;
@@ -30,10 +36,10 @@ async function holdsProduct(machine: SetupMachine, folder: string): Promise<bool
 
 /**
  * A folder of a PATH by the name that lasts, or nothing where it does not last: one for
- * temporary files, one a product keeps its own data in, and one within an installed package.
- * A link in a folder for temporary files, as what manages a runtime's versions makes for one
- * shell, stands for the folder it leads to. Where a product's program is found is never left
- * out, wherever that is.
+ * temporary files, one a product keeps its own data in, and one of installed packages. A link in
+ * a folder for temporary files, as what manages a runtime's versions makes for one shell, stands
+ * for the folder it leads to. Where a product's program is found is not left out, but where
+ * anyone may have put it.
  */
 async function lasting(machine: SetupMachine, folder: string): Promise<string | undefined> {
   const spelled = spellingOf(machine);
@@ -43,9 +49,10 @@ async function lasting(machine: SetupMachine, folder: string): Promise<string | 
   const named = real === undefined || passes(real) ? folder : real;
   const goes =
     passes(named) ||
-    IN_A_PACKAGE.test(named) ||
+    OF_PACKAGES.test(named) ||
     PRODUCTS.some(({ keeps }) => within(spelled, spelled.join(machine.home, keeps), named));
-  return goes && !(await holdsProduct(machine, named)) ? undefined : named;
+  const anyones = machine.platform === "win32" && OF_ANYONE.test(named);
+  return goes && (anyones || !(await holdsProduct(machine, named))) ? undefined : named;
 }
 
 /** The `PATH` in the files a service has in the account's home, the first of `services` that has one. */
@@ -61,7 +68,7 @@ export async function keptPath(
     }
     for (const file of planned.files) {
       const text = await machine.read(file.path);
-      const path = text === undefined ? undefined : service.pathIn?.(text);
+      const path = text === undefined ? undefined : service.pathIn?.(text, machine.home);
       if (path !== undefined) {
         return path;
       }
@@ -70,20 +77,36 @@ export async function keptPath(
   return undefined;
 }
 
+/** The `PATH` to write into a service, and what became of the folders of the one it was asked with. */
+export interface ServicePath {
+  readonly path: string | undefined;
+  /** What came in beside the folders that were kept. */
+  readonly added: readonly string[];
+  /** What was left out, as what does not last. */
+  readonly left: readonly string[];
+  /** What was not added, since it is not there. */
+  readonly absent: readonly string[];
+}
+
 /**
  * The `PATH` to write: the folders `kept` has, in their order, and those of the PATH the command
  * was started with that it lacks, each behind the one before it there, so that a folder put in
- * front, a newer runtime's say, is found first. A folder is written once. `left` is what was
- * left out.
+ * front, a newer runtime's say, is found first. A folder is written once. One comes in beside
+ * those that are kept only where it is there now, and leads where none of them does: a link made
+ * anew for every shell is the same folder by another name.
  */
 export async function servicePath(
   machine: SetupMachine,
   kept: string | undefined,
-): Promise<{ readonly path: string | undefined; readonly left: readonly string[] }> {
+): Promise<ServicePath> {
   const spelled = spellingOf(machine);
   const folders: string[] = [];
+  const added: string[] = [];
   const left = new Set<string>();
-  const add = async (path: string | undefined): Promise<void> => {
+  const absent = new Set<string>();
+  const same = (one: string | undefined, other: string | undefined): boolean =>
+    one !== undefined && other !== undefined && spelled.relative(one, other).length === 0;
+  const add = async (path: string | undefined, beside: boolean): Promise<void> => {
     let at = 0;
     for (const folder of path?.split(spelled.delimiter) ?? []) {
       if (folder.length === 0) {
@@ -94,19 +117,49 @@ export async function servicePath(
         left.add(folder);
         continue;
       }
-      const there = folders.findIndex((one) => spelled.relative(one, named).length === 0);
+      let there = folders.findIndex((one) => same(one, named));
+      if (there === -1 && beside) {
+        if (!(await machine.exists(named))) {
+          absent.add(folder);
+          continue;
+        }
+        const real = machine.real(named);
+        there = folders.findIndex((one) => same(machine.real(one), real));
+      }
       if (there === -1) {
         folders.splice(at, 0, named);
         at += 1;
+        if (beside) {
+          added.push(named);
+        }
       } else {
         at = there + 1;
       }
     }
   };
-  await add(kept);
-  await add(machine.searchPath);
+  await add(kept, false);
+  await add(machine.searchPath, folders.length > 0);
   return {
     path: folders.length === 0 ? undefined : folders.join(spelled.delimiter),
+    added,
     left: [...left],
+    absent: [...absent],
   };
+}
+
+/**
+ * The runtime by the name a service starts it by: that of the link the `PATH` it is written with
+ * has to the very program, so that the link another shell was given is nothing new in it, and
+ * else the name it has here. The folder of a version is no such link: it goes with the version.
+ */
+export function serviceRuntime(
+  machine: SetupMachine,
+  runtime: string,
+  path: string | undefined,
+): string {
+  const spelled = spellingOf(machine);
+  const { real, passing } = machine;
+  const named = namedByPath(runtime, { searchPath: path, paths: spelled, real, passing });
+  const file = real(named);
+  return file !== undefined && spelled.relative(file, named).length === 0 ? runtime : named;
 }
