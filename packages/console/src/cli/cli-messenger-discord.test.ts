@@ -2576,6 +2576,32 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(unsent.kept.size).toBe(0);
   });
 
+  it("prints a thread's name that begins with a dash so that the line runs as it is", async () => {
+    for (const [name, spelled] of [
+      ["-draft", "--thread=-draft"],
+      ["-a plan", "'--thread=-a plan'"],
+      ["--seen", "--thread=--seen"],
+    ] as const) {
+      const at = await asked();
+      const place = `discord:${CHANNEL}`;
+      const seen = at.wrote(CHANNEL, TOM, "What was done?", 600);
+      const next = at.wrote(CHANNEL, TOM, "Anyone?", 30);
+      const refused = await at.run(
+        ["agent", "say", place, "--seen", seen, `--thread=${name}`],
+        "The write-up.",
+        { exit: EXIT.failed },
+      );
+      const line = `agent say ${place} --seen ${next} --again`;
+      expect(refused.out(), name).toContain(`\nconsole ${line} ${spelled}\n`);
+      // As a shell reads it: the one word, its quotes gone.
+      const sent = await at.run([...line.split(" "), spelled.replaceAll("'", "")]);
+      expect(sent.out(), name).toMatch(/^Opened the thread /);
+      expect(
+        at.asked.filter((one) => one.path.endsWith("/threads")).map((one) => one.body),
+      ).toEqual([expect.objectContaining({ name })]);
+    }
+  });
+
   it("prints every line with the console and the account it was given, so that each runs as it is with two logins kept", async () => {
     const two = memoryStore({
       default: ORIGIN,

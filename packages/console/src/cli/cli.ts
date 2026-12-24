@@ -7614,7 +7614,12 @@ function sayLine(command: string, values: Values, opens = true): string {
   const secret = thread !== undefined && on(values, "private");
   const where = whereGiven(values);
   const flags = [
-    ...(thread === undefined ? [] : ["--thread", thread]),
+    // In one word with its flag where it begins with a dash: apart, it reads as a flag itself.
+    ...(thread === undefined
+      ? []
+      : thread.startsWith("-")
+        ? [`--thread=${thread}`]
+        : ["--thread", thread]),
     ...(secret ? ["--private"] : []),
   ];
   const names = [
