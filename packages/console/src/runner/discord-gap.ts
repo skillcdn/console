@@ -899,8 +899,9 @@ export async function sweepDiscordGap(
       left.asked.add(place);
       left.answers.delete(place);
       // What Discord answers of a thread the source knows by a word of the bot's membership
-      // alone is kept whatever was written there: the thread is known as Discord said it from
-      // then on, and costs a later gap no question. Of any other place only what is read is.
+      // alone is kept whatever was written there, where it is a place the source takes: the
+      // thread is known as Discord said it from then on, and costs a later gap no question.
+      // Of any other place only what is read is.
       const kept =
         state.threads.get(place)?.bare === true
           ? discordStateLearns(state, channel, sent)
