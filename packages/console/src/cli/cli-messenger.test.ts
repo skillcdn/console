@@ -386,7 +386,7 @@ describe("configuring, as the person", () => {
         held
           .out()
           .endsWith(
-            `\nJudge again whether your answer is still needed. Your words are kept on this machine until they are sent, or until another sending there is refused. To send them after these, as they are:\nconsole agent say slack:G0TEAM --seen ${at(30)} --again\n`,
+            `\nJudge again whether your answer is still needed. Your words are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after these, as they are:\nconsole agent say slack:G0TEAM --seen ${at(30)} --again\n`,
           ),
       ).toBe(true);
       expect(posts()).toHaveLength(0);
@@ -454,7 +454,7 @@ describe("configuring, as the person", () => {
       // --again with nothing kept is a mistake, answered with the line that sends words.
       await refuses(
         ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"],
-        `Nothing is kept to send to slack:G0TEAM: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent. With your words on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
+        `Nothing is kept to send to slack:G0TEAM: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there. With your words on standard input: console agent say slack:G0TEAM --seen ${at(30)}\n`,
         mira(""),
       );
       expect(posts()).toEqual([]);
@@ -499,6 +499,14 @@ describe("configuring, as the person", () => {
       );
       expect(fresh.out()).toBe(`Sent to slack:G0TEAM, as the message ${at(0)}.\n`);
       expect(unsent.kept.size).toBe(0);
+      // The line of the refusal, run after all, finds nothing, and never says of words that went
+      // nowhere that they were sent: any words of the account's sent there take them away.
+      const none = await cli(["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"], {
+        ...mira("", NOTHING_PIPED),
+        exit: EXIT.usage,
+      });
+      expect(none.err()).toContain("until words of yours are sent there.");
+      expect(none.err()).not.toContain("until they are sent");
     });
 
     it("says nothing of words taken away under another place, which Slack keeps none of: its lines are as they were", async () => {
@@ -522,7 +530,7 @@ describe("configuring, as the person", () => {
       unsent.kept.clear();
       await refuses(
         ["agent", "say", thread, "--seen", at(30), "--again"],
-        `Nothing is kept to send to ${thread}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent. With your words on standard input: console agent say ${thread} --seen ${at(30)}\n`,
+        `Nothing is kept to send to ${thread}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there. With your words on standard input: console agent say ${thread} --seen ${at(30)}\n`,
         mira(""),
       );
     });

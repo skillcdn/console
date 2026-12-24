@@ -393,8 +393,8 @@ export interface CliIo {
   ) => Promise<string>;
   readonly store: CredentialStore;
   /**
-   * The words a sending at the messenger did not send, kept until they are sent (ADR-0218);
-   * left out, the command keeps none, and a refusal asks for the words again.
+   * The words a sending at the messenger did not send, kept until words are sent there
+   * (ADR-0218); left out, the command keeps none, and a refusal asks for the words again.
    */
   readonly unsent?: UnsentStore | undefined;
   /** What the working directory says of the project, and the way to write it. */
@@ -7511,8 +7511,9 @@ const ANSWER_LEAVES_A_REST: ReadonlySet<string> = new Set(["discord"]);
 // printed, with the whole line that sends after it; the command then ends with 1, so that
 // nothing that follows it takes the words for sent. The words are read from standard input and
 // never from an argument, where a shell would read them first. Words so refused are kept on
-// this machine (ADR-0218), for the account and the place, until they are sent: the line printed
-// sends them with --again, under the same check, and nobody writes them out a second time.
+// this machine (ADR-0218), for the account and the place, until words of the account are sent
+// there: the line printed sends the ones kept with --again, under the same check, and nobody
+// writes them out a second time.
 // Where a messenger takes the words as several messages and stops among them (ADR-0326), the
 // command says how many stand and keeps what is left the same way: under the thread the sending
 // opened, and otherwise under the place named, marked with where it goes where that is another
@@ -7590,15 +7591,15 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   const kept =
     again && store !== undefined && place !== undefined ? await store.load(place) : undefined;
   if (again && kept === undefined) {
-    // What a reply left is taken away by words sent to its conversation too (ADR-0326): said
-    // where the key names a place inside one, at a source whose reply leaves any, so that
-    // nothing kept is not read as sent.
-    const until =
+    // Any words of the account's sent there take away what was kept, so nothing kept is never
+    // said to be sent. What a reply left is taken away by words sent to its conversation too
+    // (ADR-0326): said where the key names a place inside one, at a source whose reply leaves any.
+    const orThere =
       ANSWER_LEAVES_A_REST.has(named[1]) && conversation !== key
-        ? `words of yours are sent there or, for what a reply left, to ${conversation} itself`
-        : "they are sent";
+        ? ` or, for what a reply left, to ${conversation} itself`
+        : "";
     throw misuse(
-      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until ${until}. With your words on standard input: ${sayLine(sending, values)}`,
+      `Nothing is kept to send to ${key}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there${orThere}. With your words on standard input: ${sayLine(sending, values)}`,
     );
   }
   // What a reply left goes to the conversation itself as plain messages: a thread opened with
@@ -7697,8 +7698,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     return EXIT.ok;
   }
   if ("since" in said) {
-    // Kept until they are sent, in the room of what was kept for the place: words sent with
-    // --again and refused again are the ones kept already.
+    // Kept in the room of what was kept for the place: words sent with --again and refused
+    // again are the ones kept already.
     const keeps =
       kept !== undefined ||
       (store !== undefined &&
@@ -7707,7 +7708,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     const next = `console agent say ${key} --seen ${said.seen}`;
     answer(io, session, { key, sent: false, since: said.since, seen: said.seen }, () =>
       keeps
-        ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until ${kept?.to === undefined ? "they are sent, or until another sending there is refused" : `words of yours are sent there or to ${sentTo} itself, or another sending there is refused`}. To send them after these, as they are:\n${sayLine(`${next} --again`, values)}`
+        ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until words of yours are sent there${kept?.to === undefined ? "" : ` or to ${sentTo} itself`}, or another sending there is refused. To send them after these, as they are:\n${sayLine(`${next} --again`, values)}`
         : `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\n${sayLine(next, values)}`,
     );
     return EXIT.failed;
@@ -7819,7 +7820,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         : keeps
           ? marked
             ? `The words not sent go to ${there} itself, after your reply, which stands. They are kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. The line below sends them as they are:\n${sayLine(`${next} --again`, values, false)}`
-            : `The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:\n${sayLine(`${next} --again`, values, false)}`
+            : `The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:\n${sayLine(`${next} --again`, values, false)}`
           : `${still}${cut}To send what is left of your words after what stands, on standard input:\n${sayLine(next, values, false)}`;
     answer(
       io,

@@ -286,7 +286,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         `Not sent: since the message ${seen}, another wrote 1 message in the thread ${THREAD} of the conversation ${CHANNEL} at Discord. A line that begins with > is what someone wrote`,
         `30 seconds ago, from the account ${NOVA} through an app, the message ${answered}`,
         "> I answered already.",
-        "Judge again whether your answer is still needed. Your words are kept on this machine until they are sent, or until another sending there is refused. To send them after these, as they are:",
+        "Judge again whether your answer is still needed. Your words are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after these, as they are:",
         `console agent say ${place} --seen ${answered} --again`,
         "",
       ].join("\n"),
@@ -317,7 +317,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(stopped.out()).toBe(
       [
         `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (missing_permissions): your bot may not write there: whoever manages the channel gives it Send Messages, and Send Messages in Threads for a thread.`,
-        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${place} --seen ${first} --again`,
         "",
       ].join("\n"),
@@ -476,7 +476,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       expect(stopped.out()).toBe(
         [
           `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (no_answer): ${NEVER_ASKED}`,
-          "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+          "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
           `console agent say ${place} --seen ${first} --again`,
           "",
         ].join("\n"),
@@ -511,7 +511,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       expect(none.out()).toBe(
         [
           `The thread ${made} was opened, and none of your words stand in it. The first was not sent (no_answer): ${NEVER_ASKED}`,
-          "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+          "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
           `console agent say ${made} --seen ${thread} --again`,
           "",
         ].join("\n"),
@@ -628,7 +628,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(opened.out()).toBe(
       [
         `The thread ${thread} was opened, and none of your words stand in it. The first was not sent (missing_permissions): your bot may not write there: whoever manages the channel gives it Send Messages, and Send Messages in Threads for a thread.`,
-        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         // The line opens no second thread: it sends into the one that stands.
         `console agent say ${thread} --seen ${posted().at(-1)?.channel} --again`,
         "",
@@ -1186,7 +1186,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       [
         `Sent in part: 1 of the 3 messages your words go as stands at ${channel}, the last the message ${stands}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
         `The words kept under ${place} before this sending are taken away: if this sending was other words, send the rest of that reply to ${channel} on standard input.`,
-        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${channel} --seen ${stands} --again`,
         "",
       ].join("\n"),
@@ -1260,12 +1260,12 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(none.err()).toBe(
       `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there or, for what a reply left, to ${channel} itself. With your words on standard input: console agent say ${place} --seen ${sent}\nIts forms and flags: console help agent say\n`,
     );
-    // At a place of a conversation alone, the sentence is as it was.
+    // At a place of a conversation alone, there is one place whose words take them away.
     const alone = await run(["agent", "say", channel, "--seen", sent, "--again"], "", {
       exit: EXIT.usage,
     });
     expect(alone.err()).toBe(
-      `Nothing is kept to send to ${channel}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent. With your words on standard input: console agent say ${channel} --seen ${sent}\nIts forms and flags: console help agent say\n`,
+      `Nothing is kept to send to ${channel}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until words of yours are sent there. With your words on standard input: console agent say ${channel} --seen ${sent}\nIts forms and flags: console help agent say\n`,
     );
   });
 
@@ -1385,7 +1385,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       [
         `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
         `The words kept under ${place} before this sending are taken away: if this sending was other words, send the rest of that reply to ${channel} on standard input.`,
-        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${place} --seen ${first} --again`,
         "",
       ].join("\n"),
@@ -1547,7 +1547,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       [
         `Sent in part: 1 of the 3 messages your words go as stands at ${channel}, the last the message ${first}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
         `The words kept under ${place} could not be taken away on this machine: send none there with --again until another sending there is refused.`,
-        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${channel} --seen ${first} --again`,
         "",
       ].join("\n"),
@@ -1590,7 +1590,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       [
         `Sent in part: 1 of the 3 messages your words go as stands at ${channel}:${second}, the last the message ${stands}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
         stale,
-        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${channel}:${second} --seen ${stands} --again`,
         "",
       ].join("\n"),
@@ -1740,7 +1740,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(none.out()).toBe(
       [
         `The thread ${place} was opened, and none of your words stand in it. The first was not sent (missing_permissions): ${NO_PERMISSION}`,
-        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${place} --seen ${question} --again`,
         "",
       ].join("\n"),
@@ -2009,7 +2009,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       [
         `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
         "Discord gave no answer to read when it was asked to open the thread, and one hangs from the message now, opened by that asking or by someone else meanwhile: this sending writes into it.",
-        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         // The place named is the thread's own now: the line opens none.
         `console agent say ${place} --seen ${first} --again`,
         "",

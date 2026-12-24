@@ -4,9 +4,9 @@ import process from "node:process";
 import * as z from "zod/mini";
 
 // Words `console agent say` did not send because another wrote there since (ADR-0218), kept
-// beside the credentials until they are sent: one text a place, for the account that meant to
-// send it, so that the refusal's own line sends them (`--again`) and nobody writes them out a
-// second time. They are an account's words to a conversation, so the file is the OS account's
+// beside the credentials until words of the account are sent there: one text a place, for the
+// account that meant to send it, so that the refusal's own line sends them (`--again`) and
+// nobody writes them out a second time. They are an account's words to a conversation, so the file is the OS account's
 // alone to read, as the credentials are, and nothing of it is ever printed but by the sending.
 // Keeping them is a convenience: a file that cannot be read or written is as good as none, and
 // the command says then that the words go on standard input again. A file that is there and
