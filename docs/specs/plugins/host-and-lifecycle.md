@@ -16,6 +16,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
 
 A plugin waits for consent in the process that has its new version, while one of the version before may still run it: there no command, hook or job of it runs, and what it said of whose an account at a messenger is does not count.
 Disabling and purging go by the state kept for every process: such a plugin is disabled first, its `onDisable` run, and purged after.
+`enabledAt` of what the console answers of a plugin says so: when it was enabled by that state, `null` where there is nothing to disable; the settings offer to disable by it, and to purge where it is `null`.
 
 Upgrades: the `migrate` role, before the `api` and `worker` roles start on a new image, runs each enabled plugin's SQL migrations and `upgrades` from the installed versions to the manifest's, in a host of its own, under the console's migration lock.
 An upgrade runs as the plugin itself, with every role of its own, and reaches through `ctx` what a job reaches: its records, its SQL, the board within its capabilities, its events and its outbound requests; its secrets only where the role is given the sign-in configuration the `api` role has, which a deployment need not give it.

@@ -1758,6 +1758,8 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
   const enabled = detail.state === "enabled";
   const canEnable =
     detail.state === "installed" || detail.state === "disabled" || detail.state === "needs_consent";
+  // One that waits for consent here, or fails, may still run in a process of the version before.
+  const canDisable = detail.enabledAt !== null;
   return (
     <>
       <div className="sc-page-head">
@@ -1770,7 +1772,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
             <code>{detail.key}</code> {detail.version}
           </span>
         </div>
-        {enabled && (
+        {canDisable && (
           <div className="sc-page-actions">
             <Button size="sm" disabled={busy} onClick={() => change(() => plugin.disable())}>
               {settings.disable}
@@ -1911,7 +1913,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
             <div className="sc-settings-control">
               {purged ? (
                 <p className="sc-settings-hint">{settings.purged}</p>
-              ) : enabled ? (
+              ) : canDisable ? (
                 <p className="sc-settings-hint">{settings.purgeDisabledFirst}</p>
               ) : (
                 <form

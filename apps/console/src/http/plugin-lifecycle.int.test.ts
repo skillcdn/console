@@ -261,6 +261,8 @@ describe("a new version of a plugin that asks more than was consented to", () =>
       key,
       state,
     ]);
+  const enabledAt = async () =>
+    (await api.readAs(restPluginsSchema, admin, REST_ROUTES.plugins)).items[0]?.enabledAt;
   /** Whether a console was told whose Bob's account at the messenger is. */
   const told = async (on: ReturnType<typeof apiOf>) =>
     (
@@ -312,6 +314,8 @@ describe("a new version of a plugin that asks more than was consented to", () =>
     // Here nothing of it does anything: no command, no hook, no job, and no word of its counts.
     expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
     expect(await states(admin)).toEqual([["grows", "needs_consent"]]);
+    // There is something to disable, though not by the state of this console.
+    expect(await enabledAt()).toEqual(expect.any(String));
     expect(await byItself(plugins)).toEqual(still);
     expect(await told(api)).toEqual([false]);
     // And a member is told of none, as of any plugin that is not enabled.
@@ -324,6 +328,7 @@ describe("a new version of a plugin that asks more than was consented to", () =>
     expect(await refused(await purge())).toEqual([409, "plugin.conflict"]);
     expect((await invoked(member, "grows", ["say"])).text).toBe("said");
     expect((await api.send(admin, "POST", at("disable"), {})).status).toBe(200);
+    expect(await enabledAt()).toBeNull();
     expect(await refused(await invoke(member, "grows", ["say"]))).toEqual([409, "plugin.disabled"]);
     await enable(admin, "grows", { consent: before });
     const answer = await get(member, pluginPath("grows", "records", "lines"));

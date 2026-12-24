@@ -45,7 +45,7 @@ Settings are the workspace's; a plugin that needs a value per project keeps a re
 
 ## The settings pages
 
-The Settings page lists the plugins with their state, for an administrator, one that runs with a problem marked beside it, each leading to its own page, and `/settings/plugins` is that list alone; `/settings/plugins/<key>` is one, read at a glance and with as few words as it takes: its name, key, version and state in the head, with the way to disable it;
+The Settings page lists the plugins with their state, for an administrator, one that runs with a problem marked beside it, each leading to its own page, and `/settings/plugins` is that list alone; `/settings/plugins/<key>` is one, read at a glance and with as few words as it takes: its name, key, version and state in the head, with the way to disable it, one that waits for consent or fails too;
 why it cannot run, where it cannot, and its problems where it runs with one, a job that keeps failing ([ADR-0128](../../adr/plugins.md));
 a row each for its board project, the projects it is on, the capabilities it holds, those it can go without each with a box to turn it on or off, its jobs, each with how its last run went, since when it has failed and when it runs next, its commands and queries, and what agents read of it; where it is not enabled, the form that enables it, in three parts:
 the capabilities, each by the name the pages give it in the person's language with one sentence of what it opens (the packs' `plugins.capability`; the catalogue under [Capabilities](capabilities.md) is what they say), in two lists:

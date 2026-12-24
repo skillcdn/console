@@ -156,6 +156,7 @@ export const restPluginSchema = z.object({
   projects: z.nullable(z.union([z.literal("all"), z.array(z.string())])),
   requires: z.record(z.string(), z.string()),
   dataVersion: z.int(),
+  /** When it was enabled, by the state kept for every process of the console; `null` where there is nothing to disable. */
   enabledAt: z.nullable(instant),
 });
 export type RestPlugin = z.infer<typeof restPluginSchema>;

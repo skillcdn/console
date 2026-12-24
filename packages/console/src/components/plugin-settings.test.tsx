@@ -399,6 +399,7 @@ describe("a plugin's settings page", () => {
     const html = render({
       ...DETAIL,
       state: "disabled",
+      enabledAt: null,
       capabilities: ["board:read", "people:read"],
       optionalCapabilities: ["jobs", "files"],
       consent: ["board:read", "files"],
@@ -563,6 +564,10 @@ describe("a plugin's settings page", () => {
       consent: ["board:read"],
     });
     expect(count(waiting, ">새 권한<")).toBe(1);
+    // It may still run by the version before, so it is disabled before it is purged, as an enabled one is.
+    expect(waiting).toContain(">비활성화</button>");
+    expect(waiting).toContain("삭제하려면 먼저 비활성화하세요.");
+    expect(waiting).not.toContain('placeholder="leave 입력"');
     const enabled = render({
       ...DETAIL,
       capabilities: ["board:read"],
@@ -586,6 +591,8 @@ describe("a plugin's settings page", () => {
     expect(html).toContain("the server did not start");
     expect(html).toContain("역할이 없어 모든 멤버가 쓸 수 있습니다.");
     expect(html).not.toContain(">활성화</button>");
+    // One that was enabled is disabled all the same, so that it can be purged.
+    expect(html).toContain(">비활성화</button>");
   });
 
   it("shows each job with how its last run went and when it runs next, and the one that keeps failing as a problem of a plugin that runs (ADR-0128)", () => {

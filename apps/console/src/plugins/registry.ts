@@ -1147,7 +1147,7 @@ export class Plugins {
         : null,
       requires: { ...(manifest?.requires ?? {}) },
       dataVersion: install?.dataVersion ?? manifest?.dataVersion ?? 1,
-      enabledAt: install?.enabledAt?.toISOString() ?? null,
+      enabledAt: install?.state === "disabled" ? null : (install?.enabledAt?.toISOString() ?? null),
     };
   }
 
