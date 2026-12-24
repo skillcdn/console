@@ -3266,9 +3266,11 @@ function heldLatest<Value>(
  * for now leaves its conversation noted for the next time, and where none was answered nothing
  * is raised at all; one the messenger refused is said in the wake, once for the messenger's
  * word, and noted no more, once a wake that says so was taken, until something is written there
- * again. So is one that answered an error of the messenger's own that passes at
- * `MAX_GATHER_PASSING` hand-overs in a row, as a conversation that could not be read. A
- * conversation neither read nor named waits for the next interval. Where the account keeps no
+ * again. One that answered an error of the messenger's own that passes at `MAX_GATHER_PASSING`
+ * hand-overs in a row is said once too, as a conversation that could not be read, and its note
+ * stays: it is read on, after the others and with nothing said, until a read of it is answered
+ * or refused, so that nothing written there meanwhile is lost. A conversation neither read nor
+ * named waits for the next interval. Where the account keeps no
  * token to read with, nothing is gathered at all, and the agent is told so once.
  */
 async function raiseGathered(
@@ -3454,8 +3456,16 @@ async function raiseGathered(
   const inTime = (one: { readonly ts: string }, other: { readonly ts: string }): number =>
     before(one.ts, other.ts) ? -1 : before(other.ts, one.ts) ? 1 : 0;
   noted.sort((one, other) => inTime({ ts: one.since }, { ts: other.since }));
-  const asked = noted.slice(0, MAX_GATHER_READ);
-  const unread = noted.slice(MAX_GATHER_READ);
+  // One the agent was told of as answering errors that pass is read on until a read of it is
+  // answered, after the others and in no other's place, and named no more.
+  const failing = (channel: string): boolean =>
+    SLACK_PASSING.includes(host.kept.get(refusedAs(channel)) ?? "");
+  const others = noted.filter((one) => !failing(one.channel));
+  const asked = [...others, ...noted.filter((one) => failing(one.channel))].slice(
+    0,
+    MAX_GATHER_READ,
+  );
+  const unread = others.slice(MAX_GATHER_READ);
   // From the moment a conversation's read is asked until the hand-over is through, what is
   // noted there is remembered: whoever asks for a hand-over lets go of it all after.
   for (const one of asked) {
@@ -3489,13 +3499,17 @@ async function raiseGathered(
     ]);
   });
   // A conversation that answers an error of the messenger's own that passes, hand-over after
-  // hand-over, would keep its note and take a read each time for good: after so many in a row
-  // it is said as one that could not be read, once, and noted no more.
+  // hand-over, is said after so many in a row as one that could not be read, once: from then
+  // on, whichever of those errors it answers, nothing is said of it and its note stays.
   const count = gatherCount(host.kept);
   const lasting = new Set<string>();
   for (const one of reads) {
     if (!one.read.ok && SLACK_PASSING.includes(one.read.why)) {
-      if (count.passing(one.channel)) {
+      const told = host.kept.get(refusedAs(one.channel));
+      if (told !== undefined && failing(one.channel)) {
+        // Among the latest names for as long as it lasts: it is said once.
+        keep(host.kept, refusedAs(one.channel), told);
+      } else if (count.passing(one.channel)) {
         lasting.add(one.channel);
       }
     } else if (one.read.ok || !READ_LATER.includes(one.read.why)) {
@@ -3701,7 +3715,8 @@ async function raiseGathered(
   }
   // A refusal is said once, by its reason: written in again, the conversation is read again,
   // and said again only where the messenger answers otherwise. One still to be said keeps its
-  // note until a wake that says it is taken: a wake the console did not take says nothing.
+  // note until a wake that says it is taken: a wake the console did not take says nothing. An
+  // error that passes is said once a spell, and keeps its note after it too.
   const refused = gathered.refused.filter(
     (one) => host.kept.get(refusedAs(one.channel)) !== one.why,
   );
@@ -3750,10 +3765,10 @@ async function raiseGathered(
       says: `Written in too, and refused to this account's token by the messenger: ${named_(denied)}`,
     });
   }
-  const failing = refused.filter((one) => one.passing);
-  if (failing.length > 0) {
+  const passing = refused.filter((one) => one.passing);
+  if (passing.length > 0) {
     rest.push({
-      says: `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: ${named_(failing)}. Read one: console agent messages slack:<conversation>`,
+      says: `Written in too, and not read, the messenger having answered an error of its own there ${MAX_GATHER_PASSING} times in a row: ${named_(passing)}. Read one: console agent messages slack:<conversation>`,
     });
   }
   // The conversations a person wrote in first, whole for as many as fit, and a line for each
@@ -3792,7 +3807,9 @@ async function raiseGathered(
   for (const one of refused) {
     keep(host.kept, refusedAs(one.channel), one.why);
     count.anew(one.channel);
-    letGo(one.channel);
+    if (!one.passing) {
+      letGo(one.channel);
+    }
   }
 }
 
