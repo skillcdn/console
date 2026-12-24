@@ -1789,8 +1789,12 @@ interface Prior {
   readonly stood?: readonly string[] | undefined;
   /** Whether the read failed for now where whoever raises has another try to come (`Told.patient`): nothing is raised. */
   readonly unread?: boolean | undefined;
-  /** The moments of the messages of its place that it does not carry and counts as said to the agent (ADR-0325): kept as told, in one name for the place (`toldTo`). */
-  readonly counted?: readonly string[] | undefined;
+  /**
+   * The moments of the messages of its place that it does not carry and counts as said to the
+   * agent (ADR-0325), those apart between which something may have been written that nobody
+   * saw: kept as told, in one name for the place, as so many stretches (`toldTo`).
+   */
+  readonly counted?: readonly (readonly string[])[] | undefined;
   /**
    * And of those of another place it counts so: in a channel's wake the replies sent to the
    * channel too, in a thread's the message it was begun with. Kept each by its own name, as one
@@ -1910,7 +1914,7 @@ async function beforeOf(
           ],
           read: false,
           carried: [],
-          counted: [...said],
+          counted: [[...said]],
         };
   }
   // What was written or brought before the agent's conversation began, that conversation holds
@@ -1974,7 +1978,7 @@ async function beforeOf(
       read: false,
       carried: [],
       answered: naming,
-      counted: [...foundToo],
+      counted: [[...foundToo]],
     };
   }
   // And, the place being read, what is held of it that the console did not take: what the read
@@ -1986,12 +1990,19 @@ async function beforeOf(
     const to = heard.thread !== undefined && read.more ? standing.at(-1) : undefined;
     return (from !== undefined && !before(from, ts)) || (to !== undefined && before(to, ts));
   };
-  const saidToo = new Set([
-    ...foundToo,
-    ...[...saidBefore(host.kept, heard, told?.held)].filter(
-      (ts) => standing.includes(ts) || beyondIt(ts),
-    ),
-  ]);
+  const heldToo = [...saidBefore(host.kept, heard, told?.held)].filter(
+    (ts) => standing.includes(ts) || beyondIt(ts),
+  );
+  const saidToo = new Set([...foundToo, ...heldToo]);
+  /**
+   * What the wake counts, by who saw it: the read that found the message, or the connection
+   * since it stood and this read, which goes back from now as the connection does. What was
+   * written between the two, as the connection before broke say, neither may have seen.
+   */
+  const bySeen = (counted: readonly string[]): string[][] =>
+    [foundToo, new Set([...heldToo, ...standing])].map((seen) =>
+      counted.filter((ts) => seen.has(ts)),
+    );
   if (heard.thread !== undefined && read.more) {
     // Its latest messages are past what was read. The line says so, with how many of what it
     // does not carry were said to the agent, and the next wake there is carried what was said
@@ -2006,7 +2017,7 @@ async function beforeOf(
       read: true,
       carried: [],
       answered: naming,
-      counted: [...saidToo],
+      counted: bySeen([...saidToo]),
     };
   }
   const earlier = read.messages.filter((message) => before(message.ts, heard.ts));
@@ -2229,7 +2240,7 @@ async function beforeOf(
       carried: [],
       judged: saidInFull,
       answered: naming,
-      counted: apart,
+      counted: bySeen(apart),
     };
   }
   // The latest first, for as many as there is room for: within the bounds of what a wake
@@ -2297,11 +2308,11 @@ async function beforeOf(
     judged: saidInFull,
     answered: naming,
     stood,
-    counted: [
+    counted: bySeen([
       ...[...toAgent].filter((ts) => !stood.includes(ts) && !elsewhere.has(ts)),
       ...further,
       ...behind,
-    ],
+    ]),
     elsewhere: [...elsewhere].filter((ts) => !stood.includes(ts)),
   };
 }
@@ -2367,7 +2378,7 @@ async function raiseOf(
         ],
         read: false,
         carried: [],
-        counted: [...said],
+        counted: [[...said]],
       };
     });
     return { parts: heard.saying(await writer), prior };
@@ -2422,7 +2433,9 @@ async function raiseOf(
   // with the command that reads it, and nothing raises it, or counts it again in the same
   // conversation. Kept in one name for the place, whatever the count, and one of another place
   // by its own: nobody told the agent of what else was written there about that time.
-  toldTo(host.kept, broughtOf(heard), prior.counted ?? []);
+  for (const seen of prior.counted ?? []) {
+    toldTo(host.kept, broughtOf(heard), seen);
+  }
   for (const ts of prior.elsewhere ?? []) {
     keep(host.kept, carriedAs(heard.channel, ts), "woke");
     gapMark(host.kept, markedAs(heard.channel, ts));

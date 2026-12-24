@@ -111,6 +111,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   One a wake counts and does not carry is kept as told, and nothing raises it or counts it again in the same conversation: the agent was told of it, with the command that reads it.
   In a conversation begun anew since, which holds nothing of that, a wake may mark or count it once more: nothing raises it.
   That is kept in one name of the place (`told:<conversation>:<thread>`) and not in a name a message: between which moments what was said to the agent there was told so, from the earliest counted to the latest.
+  What the read that found the message saw is a stretch, and what the connection heard since it stood and the wake's own read saw is another, and they become one where they meet: what was written between the two, as the connection before broke say, nobody saw, and a read that finds it raises it.
   Within such a stretch every message said to the agent so as to wake it woke it, stands on a line that says so, was counted, or stands before the account's own later word; what would only have waited is never taken for told, and keeps its wake.
   A place holds four stretches apart at the most, the two oldest becoming one past them, and each is of a wake of that very place.
   What a wake counts of another place, of which it tells nothing else, is kept by its own name, as one that woke: in a channel's wake the replies sent to the channel too, and in a thread's the message it was begun with.

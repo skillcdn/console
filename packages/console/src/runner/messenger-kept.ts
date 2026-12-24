@@ -86,13 +86,16 @@ export interface Told {
    * of them (`TOLD_SPANS`): past those the two oldest become one, with what lies between them.
    * While a gap is read the same is marked, one mark a place (`gapMarkTold`).
    *
-   * What a caller owes it: the messages one wake of that very place counted, all of them in
-   * one call. Of a place's own wakes it holds, in a stretch and between two of them, that every
-   * message said to the agent there so as to wake it woke it already, is marked on a line of a
-   * wake, is counted in one, or stands before the account's own later word. Of a message
-   * another place's wake counted it does not: what was written about it in its own place was
-   * told by nobody, and would be taken for told once two such stretches become one. Such a
-   * message is kept by its own name, as one that woke.
+   * What a caller owes it: the messages one wake of that very place counted, in one call as
+   * far as nothing written between them went unseen. Of those of a call it holds, from the
+   * earliest to the latest, that every message said to the agent there so as to wake it woke
+   * it already, is marked on a line of a wake, is counted in one, or stands before the
+   * account's own later word. Between what a read saw and what a later connection heard may lie
+   * what neither did, written as the one before broke say: nobody told of it, and a read still
+   * to come finds it. That is two calls: two stretches that meet become one here, and two that
+   * do not stay apart. Of a message another place's wake counted none of it holds: what was
+   * written about it in its own place was told by nobody. Such a message is kept by its own
+   * name, as one that woke.
    */
   readonly toldTo: (kept: Map<string, string>, place: string, messages: readonly string[]) => void;
 }

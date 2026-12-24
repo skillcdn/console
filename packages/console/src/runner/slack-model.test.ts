@@ -144,6 +144,60 @@ const SEEDS = {
 } as const satisfies Record<keyof typeof HOURS, readonly number[]>;
 
 describe("the slack wake source, over hours in which anything may happen", () => {
+  /** The hours every one below begins with: a runner stopped for a while, and started again. */
+  const started = async (): Promise<{
+    readonly world: SlackWorld;
+    readonly writes: (channel: string, count: number, every: number) => Promise<void>;
+  }> => {
+    const world = new SlackWorld(slack, PLACES);
+    world.start();
+    await world.pass(5 * MINUTE);
+    await world.stop();
+    await world.pass(10 * MINUTE);
+    world.start();
+    const writes = async (channel: string, count: number, every: number): Promise<void> => {
+      for (let written = 0; written < count; written += 1) {
+        world.write(channel, "U0TOM", `<@${ME}> asks`);
+        await world.pass(every);
+      }
+    };
+    return { world, writes };
+  };
+
+  it("takes nothing for told that nobody read between what a read of the gap knew and what the wake's own read reaches", async () => {
+    const { world, writes } = await started();
+    await world.pass(10);
+    world.takes = false;
+    // The read of the gap finds the first of these. The others are heard, and forgotten with
+    // the connection before the console takes a wake again.
+    await writes("D0TOM", 12, 100);
+    await world.pass(30 * SECOND);
+    await writes("D0TOM", 60, SECOND);
+    world.breaks();
+    await world.pass(10 * SECOND);
+    world.takes = true;
+    await writes("D0TOM", 1, 100 * MINUTE);
+    expect(world.wrongs()).toEqual([]);
+  });
+
+  it("takes nothing for told that was written as the connection broke, between what a read of the gap knew and what the next connection heard", async () => {
+    const { world, writes } = await started();
+    await world.pass(10);
+    world.takes = false;
+    await writes("D0TOM", 12, 100);
+    await world.pass(30 * SECOND);
+    world.breaks();
+    await writes("D0TOM", 4, SECOND);
+    // Not found by the next read before the console takes a wake, which counts what is held.
+    world.fails = () => "internal_error";
+    await world.pass(10 * SECOND);
+    await writes("D0TOM", 60, SECOND);
+    world.fails = undefined;
+    world.takes = true;
+    await writes("D0TOM", 1, 100 * MINUTE);
+    expect(world.wrongs()).toEqual([]);
+  });
+
   it.each(
     (Object.keys(SEEDS) as (keyof typeof SEEDS)[]).flatMap((kind) =>
       SEEDS[kind].map((seed) => [kind, seed] as const),
