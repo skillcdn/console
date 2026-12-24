@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { discord } from "./discord.js";
-import { type DiscordHeard, discordState, discordStateBegins } from "./discord-event.js";
+import {
+  type DiscordHeard,
+  discordState,
+  discordStateAsks,
+  discordStateBegins,
+  discordStateTakes,
+} from "./discord-event.js";
 import {
   DISCORD_GAP_ASKED,
   DISCORD_GAP_DIRECT,
@@ -27,7 +33,12 @@ import {
   toldAs,
 } from "./discord-kept.js";
 import { DISCORD_FLAG } from "./discord-message.js";
-import { DISCORD_READ_MOST, type DiscordClient, snowflakeAt } from "./discord-rest.js";
+import {
+  DISCORD_READ_MOST,
+  type DiscordClient,
+  discordChannelOf,
+  snowflakeAt,
+} from "./discord-rest.js";
 import {
   GAP_AGAIN_MS,
   GAP_COOL_MS,
@@ -2695,6 +2706,30 @@ describe("the discord wake source reads what was written while nothing listened 
       await over(t);
     });
 
+    it("counts none of them where the account wrote there itself after the read and before the event: it was there since", async () => {
+      const own = { author: { id: BOT, username: "bot", bot: true }, content: "On it." };
+      const word = { id: idAt(-15 * SECOND), channel_id: THREAD, ...own };
+      const later = { id: idAt(-20 * SECOND), channel_id: THREAD, content: "Thanks!" };
+      const there = [...talk];
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR),
+        rest: (asked) => discordOf({ [THREAD]: there })(asked),
+        takes: (raisedBefore) => raisedBefore > 0,
+      });
+      await stand(t, server);
+      await t.pass(15 * SECOND);
+      expect(t.raised).toHaveLength(1);
+      there.push(wrote(THREAD, 0, word), wrote(THREAD, 0, later));
+      await t.event("MESSAGE_CREATE", typed(word));
+      await t.pass(5 * SECOND);
+      await t.event("MESSAGE_CREATE", typed(later));
+      await t.pass(SECOND);
+      expect(t.raised).toHaveLength(2);
+      expect(t.lines(1).filter((line) => line.includes("before it"))).toEqual([]);
+      await over(t);
+    });
+
     it("counts them so too where the event was heard before the thread was read, and its wake waited until after", async () => {
       const page = held();
       const other = held();
@@ -2999,6 +3034,53 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(log).toEqual([
       "the discord wake source cannot read what was written while nothing listened for now (not_a_token): it reads on once it can ask again; left: 0 wakes not raised",
     ]);
+  });
+
+  it("keeps what Discord answered of a thread with the count its question was asked at, whatever was heard of the membership before the thread's read was not answered for", async () => {
+    const state = discordState();
+    discordStateBegins(state, BOT);
+    discordStateTakes(state, "GUILD_CREATE", serverOf());
+    const asked: number[] = [];
+    const calls = {
+      ahead: () => undefined,
+      channel: async () => {
+        asked.push(discordStateAsks(state));
+        return { ok: true, channel: discordChannelOf(threadOf({ last_message_id: idAt(HOUR) })) };
+      },
+      messages: async () => {
+        // Someone adds the bot to the thread as its read is on its way.
+        discordStateTakes(state, "THREAD_MEMBERS_UPDATE", added);
+        return { ok: false, why: "unavailable", refused: false };
+      },
+    } as unknown as DiscordClient;
+    const running = {
+      host: {
+        log: () => undefined,
+        kept: new Map([[broughtAs(THREAD), idAt(5 * HOUR)]]),
+        now: () => AT,
+        listens: () => [],
+        wait: (ms: number, signal: AbortSignal) =>
+          new Promise<void>((resolve) => {
+            if (ms <= DISCORD_GAP_PACE_MS) {
+              resolve();
+            }
+            signal.addEventListener("abort", () => resolve(), { once: true });
+          }),
+      },
+      state,
+      client: () => calls,
+      named: () => [SERVER],
+      waits: () => false,
+      sessions: () => 1,
+    } as unknown as DiscordRunning;
+    const left = await sweepDiscordGap(
+      running,
+      { since: AT - 3 * HOUR, stood: AT, left: undefined, last: false },
+      new AbortController().signal,
+      {},
+    );
+    expect(discordStateAsks(state)).toBeGreaterThan(asked[0] ?? Number.NaN);
+    expect(left?.answers.get(THREAD)?.asked).toBe(asked[0]);
   });
 
   it("counts what was said to the agent in the gap that a waiting wake carried as information before the read reached the place, and lets go of what the account wrote after", async () => {
@@ -4248,6 +4330,44 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(t.lines().slice(0, 3)).toEqual([follows, `# ${late("1 hour")}`, "> Shipped."]);
     await over(t);
   });
+
+  it.each([
+    ["added to it", {}, added, 1],
+    ["taken out of it", { member: { id: THREAD, user_id: BOT } }, out, 0],
+  ] as const)(
+    "weighs an answer kept for the next pass, the thread's read not answered for, by when the sweep asked for it: the bot %s on the session begun anew in between stands",
+    async (_what, answered, event, wakes) => {
+      let reads = 0;
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, { [broughtAs(THREAD)]: idAt(5 * HOUR) }),
+        rest: discordOf({ [THREAD]: [wrote(THREAD, HOUR, { content: "Shipped." })] }, (asked) => {
+          if (asked.method === "GET" && asked.path === `/channels/${THREAD}`) {
+            return { json: threadOf({ last_message_id: idAt(HOUR), ...answered }) };
+          }
+          reads += asked.path === `/channels/${THREAD}/messages` ? 1 : 0;
+          return asked.path === `/channels/${THREAD}/messages` && reads === 1
+            ? { status: 503, json: {} }
+            : undefined;
+        }),
+      });
+      await stand(t);
+      await t.pass(10 * SECOND);
+      expect([reads, t.raised.length]).toEqual([1, 0]);
+      // The session names no such thread, and of what it empties says the membership alone.
+      t.socket().say({ op: 9, d: false });
+      await standsAgain(t);
+      await t.event("THREAD_MEMBERS_UPDATE", event);
+      await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+      // Judged by the answer of the pass before, at no second question, and by what was heard since.
+      expect(t.asked.filter((one) => one.path === `/channels/${THREAD}`)).toHaveLength(1);
+      expect(swept(t)).toEqual([THREAD, THREAD]);
+      expect(t.raised.map((wake) => wake.key)).toEqual(
+        Array(wakes).fill(`discord:${CHANNEL}:${THREAD}`),
+      );
+      await over(t);
+    },
+  );
 
   it("weighs an answer taken again, after a session begun anew, by when the sweep asked for it: a join answered since stands", async () => {
     const slow = held();

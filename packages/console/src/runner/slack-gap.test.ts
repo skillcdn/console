@@ -1726,6 +1726,46 @@ describe("the slack wake source", () => {
         expect(one.log).toContain(`${LINE}2 conversations and 0 threads, 0 wakes raised`);
       });
 
+      it("counts none of them where the account wrote there itself after the read and before the event: it was there since", async () => {
+        const word = wrote(at(179, 250_000), MEMBER, "On it.");
+        const written: Record<string, unknown>[] = [];
+        const one = fakeHost({
+          member: TOKEN,
+          now: () => now,
+          kept: listened(T0),
+          arrives: [
+            HELLO,
+            // The first pass reads, and is over; its wake was not taken.
+            () => undefined,
+            () => {
+              written.push(word, heard);
+            },
+            event(heard, "e-1", "D0TOM"),
+          ],
+          takes: (raisedBefore) => raisedBefore > 0,
+          read: (url) => answers(url, written),
+        });
+        const wait = one.host.wait;
+        await run({
+          ...one.host,
+          // The next pass comes once the event was heard.
+          wait: async (ms, signal) => {
+            if (ms === GAP_AGAIN_MS) {
+              await until(() => signal.aborted || one.raised.length > 1);
+            }
+            await wait(ms, signal);
+          },
+        });
+        expect(one.raised.slice(0, 2).map((wake) => wake.key)).toEqual([
+          `slack:D0TOM:${talk[60]?.ts}`,
+          `slack:D0TOM:${heard.ts}`,
+        ]);
+        expect(textsOf(partsOf(one.raised[1])).slice(1)).toEqual(["Anyone here?"]);
+        expect(
+          saysOf(partsOf(one.raised[1])).filter((line) => line.includes("said to you")),
+        ).toEqual([]);
+      });
+
       it("counts them so too where the event was heard before the conversation was read, and its wake waited until after", async () => {
         let read = false;
         const one = fakeHost({
