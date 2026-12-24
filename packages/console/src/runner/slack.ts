@@ -1610,14 +1610,20 @@ function heardIn(kept: Map<string, string>, channel: string, thread: string): vo
 }
 
 /**
- * The thread the account follows from a message of its own (ADR-0191): the one it answered in,
- * or the one its message begins, in a conversation with several in it. Nothing for anything
- * else: another's message, an edit, a direct conversation, where everything wakes, and an
- * event that does not say which member it was delivered for.
+ * A message of the account's own, and the thread it stands in: the one it answered in, or the
+ * one its message begins, which the account follows from it on (ADR-0191) in a conversation
+ * with several in it, and not in a `direct` one, where everything wakes. Nothing for anything
+ * else: another's message, an edit, and an event that does not say which member it was
+ * delivered for.
  */
-function ownOf(
-  payload: unknown,
-): { readonly channel: string; readonly thread: string; readonly ts: string } | undefined {
+function ownOf(payload: unknown):
+  | {
+      readonly channel: string;
+      readonly thread: string;
+      readonly ts: string;
+      readonly direct: boolean;
+    }
+  | undefined {
   const parsed = payloadSchema.safeParse(payload);
   if (!parsed.success) {
     return undefined;
@@ -1630,10 +1636,14 @@ function ownOf(
     event.user !== member ||
     !WORDS_OF_SOMEONE.includes(event.subtype) ||
     event.channel === undefined ||
-    event.ts === undefined ||
-    event.channel_type === "im"
+    event.ts === undefined
     ? undefined
-    : { channel: event.channel, thread: event.thread_ts ?? event.ts, ts: event.ts };
+    : {
+        channel: event.channel,
+        thread: event.thread_ts ?? event.ts,
+        ts: event.ts,
+        direct: event.channel_type === "im",
+      };
 }
 
 /** That the member the app acts for was added to a channel by another, as an event says it. */
@@ -2516,7 +2526,6 @@ function meet(
 ): void {
   const mine = ownOf(payload);
   if (mine !== undefined) {
-    follow(host.kept, host.listens(), mine.channel, mine.thread, mine.ts);
     to.own?.(
       broughtOf({
         channel: mine.channel,
@@ -2524,7 +2533,10 @@ function meet(
       }),
       mine.ts,
     );
-    return;
+    if (!mine.direct) {
+      follow(host.kept, host.listens(), mine.channel, mine.thread, mine.ts);
+      return;
+    }
   }
   const joined = joinedOf(payload);
   if (joined !== undefined) {
@@ -4098,6 +4110,12 @@ function raisesOf(
   const handOver = async (place: string): Promise<void> => {
     if (left.handed.has(place) || unreadNow.has(place) || until.aborted) {
       return;
+    }
+    // Where the account wrote there since, as the connection heard it: what stands before that
+    // is let go, as before a message of its own that the read finds.
+    const wrote = gatherHeldOf(host.kept).own.get(place);
+    if (wrote !== undefined) {
+      left.places.own(place, wrote);
     }
     // The latest there that is owed one: a message that woke already, by an event that came
     // after all say, leaves the wake to the latest before it that nothing woke for.

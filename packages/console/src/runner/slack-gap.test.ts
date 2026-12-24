@@ -5932,6 +5932,59 @@ describe("the slack wake source", () => {
       );
     });
 
+    it("lets go of what the console did not take of before the account's own later word there, which the connection heard: nothing of it is raised again, and what was said after it is", async () => {
+      const asked = wrote(at(3), TOM, "Are you there?", { team: "T0ACME" });
+      const again = wrote(at(4), TOM, "It is about the release.", { team: "T0ACME" });
+      const cases = [
+        // The account answered after it: nothing is owed there.
+        { heard: [asked, wrote(at(3.5), MEMBER, "Yes.")], raised: [at(3)], says: "0 wakes raised" },
+        // It wrote before it: the message is owed its wake still.
+        {
+          heard: [wrote(at(2.5), MEMBER, "Morning."), asked],
+          raised: [at(3), at(3)],
+          says: "1 wake raised",
+        },
+        // It wrote between two: the later one is raised again, and counts nothing of before.
+        {
+          heard: [asked, wrote(at(3.5), MEMBER, "Yes."), again],
+          raised: [at(3), at(4), at(4)],
+          says: "1 wake raised",
+        },
+      ];
+      for (const { heard, raised, says } of cases) {
+        const cool = cooling();
+        const first = heard.filter((message) => message.user === TOM).length;
+        // No token of the member's: nothing is read, so no read finds the account's own word.
+        const one = fakeHost({
+          now: () => T0 + 5 * MINUTE,
+          kept: listened(T0),
+          arrives: [
+            HELLO,
+            ...heard.map((message, index) => direct(message, "D0MIRA", `e-${index}`)),
+            () => undefined,
+            cool.open,
+          ],
+          takes: (raisedBefore) => raisedBefore >= first,
+        });
+        await run({
+          ...one.host,
+          wait: (ms, signal) => (ms === GAP_COOL_MS ? cool.gate : one.host.wait(ms, signal)),
+        });
+        expect(one.raised.map((wake) => wake.key)).toEqual(
+          raised.map((ts) => `slack:D0MIRA:${ts}`),
+        );
+        expect(
+          saysOf(partsOf(one.raised.at(-1))).some((line) => line.includes("said to you")),
+        ).toBe(false);
+        expect(one.log).toContain(`${AGAIN}${says}`);
+        expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+        // The account's own word in a direct conversation follows no thread.
+        expect([...one.host.kept.keys()].filter((name) => name.startsWith("followed:"))).toEqual(
+          [],
+        );
+      }
+    });
+
     it("counts nothing of before the account's own later word in a wake raised again from what was heard, where the wake's own read finds that word", async () => {
       const first = wrote(at(2), TOM, "Are you there?", { team: "T0ACME" });
       const own = wrote(at(3), MEMBER, "Yes, one moment.", { team: "T0ACME" });

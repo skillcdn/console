@@ -92,6 +92,7 @@ it is tested against invented answers, and was not seen in a workspace.
     A wake raised again so carries the line of a message that comes late, the short one that names no cause: the message was heard, so nothing says that nothing listened as it was written.
     It says the message as it was heard: one edited or removed since is not read again, and its wake carries the words as they first came.
     What was heard and not taken is held in memory, for one run of the source: of a hundred places at the most, the latest, the latest twenty messages of each and a joining; a socket that breaks ends the run, and the read after it finds them by reading.
+    The account's own later word in such a place, heard on the socket, lets go of what is held there from before it, as a message of its own that a read finds does: nothing of it is raised again or counted.
   - **The reads** are the member's own, with `slack.user_token`, one after another and a second and a half apart, the pages of one thread among them.
     Whose the token is, with its workspace and its organization (`auth.test`, asked once more in a pass where the messenger did not answer).
     The conversations the member is in (`users.conversations`): direct and group conversations, channels and private channels, archived ones left out, two hundred a page over five pages at the most, each once however often it is listed.
