@@ -1,4 +1,3 @@
-import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { discordGateway } from "./discord-gateway.js";
 import { discordClient } from "./discord-rest.js";
@@ -6,7 +5,6 @@ import {
   DISCORD_PARTS_MOST,
   DISCORD_SAY_MOST,
   type DiscordPart,
-  discordPartsOf,
   readOf,
   sayOf,
 } from "./discord-say.js";
@@ -22,7 +20,14 @@ import {
   TOKEN,
   TOM,
 } from "./testing/discord.js";
-import { discordPlaces, ELSEWHERE, FORUM, NEWS, refuses } from "./testing/discord-places.js";
+import {
+  discordCut,
+  discordPlaces,
+  ELSEWHERE,
+  FORUM,
+  NEWS,
+  refuses,
+} from "./testing/discord-places.js";
 import type { WakeSource } from "./types.js";
 
 // The `discord` wake source: how the account's own command writes at Discord. Discord's side is
@@ -61,33 +66,38 @@ const lines = (count: number): string =>
 const written = (text: string): string => text.replaceAll(/```(?:ts)?/g, "").replaceAll(/\s+/g, "");
 
 /** Each part within what a message holds, saying something, and all of the words in them, in order. */
-function holds(words: string, parts: readonly DiscordPart[] | undefined): readonly DiscordPart[] {
-  expect(parts).toBeDefined();
+function holds(
+  words: string,
+  parts: readonly DiscordPart[] | undefined,
+  which = "",
+): readonly DiscordPart[] {
+  expect(parts, which).toBeDefined();
   const all = parts ?? [];
   for (const part of all) {
-    expect(part.content.length).toBeLessThanOrEqual(2000);
-    expect(part.content.trim()).not.toBe("");
-    expect(part.content.isWellFormed()).toBe(true);
+    expect(part.content.length, which).toBeLessThanOrEqual(2000);
+    expect(part.content.trim(), which).not.toBe("");
+    expect(part.content.isWellFormed(), which).toBe(true);
   }
-  expect(written(all.map((part) => part.content).join("\n"))).toBe(written(words));
-  expect(all.map((part) => part.from)).toEqual(
-    all.map((part) => part.from).toSorted((one, other) => one - other),
-  );
+  expect(written(all.map((part) => part.content).join("\n")), which).toBe(written(words));
+  expect(
+    all.map((part) => part.from),
+    which,
+  ).toEqual(all.map((part) => part.from).toSorted((one, other) => one - other));
   return all;
 }
 
 describe("the words of one sending at Discord, as the messages they go as (ADR-0326)", () => {
   it("leaves words a message holds as they are", () => {
-    expect(discordPartsOf("**Done.** See the board.")).toEqual([
+    expect(discordCut("**Done.** See the board.")).toEqual([
       { content: "**Done.** See the board.", from: 0, opens: "" },
     ]);
     const full = "x".repeat(2000);
-    expect(discordPartsOf(full)).toEqual([{ content: full, from: 0, opens: "" }]);
+    expect(discordCut(full)).toEqual([{ content: full, from: 0, opens: "" }]);
   });
 
   it("cuts at the end of a line where one is near, and leaves the empty lines between two messages out", () => {
     const words = `${lines(19)}\n\n\n${lines(30)}`;
-    const parts = holds(words, discordPartsOf(words));
+    const parts = holds(words, discordCut(words));
     expect(parts).toHaveLength(3);
     // Every message ends with a line whole, and begins with one.
     for (const part of parts) {
@@ -98,14 +108,14 @@ describe("the words of one sending at Discord, as the messages they go as (ADR-0
 
   it("cuts a line longer than a message at a space, and where it has none where the message is full", () => {
     const spaced = "word ".repeat(900).trim();
-    const parts = holds(spaced, discordPartsOf(spaced));
+    const parts = holds(spaced, discordCut(spaced));
     expect(parts).toHaveLength(3);
     for (const part of parts) {
       expect(part.content.startsWith("word")).toBe(true);
       expect(part.content.endsWith("word")).toBe(true);
     }
     const unbroken = "x".repeat(4500);
-    expect(holds(unbroken, discordPartsOf(unbroken)).map((part) => part.content.length)).toEqual([
+    expect(holds(unbroken, discordCut(unbroken)).map((part) => part.content.length)).toEqual([
       1996, 1996, 508,
     ]);
   });
@@ -113,7 +123,7 @@ describe("the words of one sending at Discord, as the messages they go as (ADR-0
   it("never cuts within a character that takes two", () => {
     // The message would be full between the two halves of the first face.
     const words = `${"a".repeat(1995)}${"😀".repeat(10)}`;
-    const parts = holds(words, discordPartsOf(words));
+    const parts = holds(words, discordCut(words));
     expect(parts.map((part) => part.content)).toEqual(["a".repeat(1995), "😀".repeat(10)]);
   });
 
@@ -123,7 +133,7 @@ describe("the words of one sending at Discord, as the messages they go as (ADR-0
       (_, index) => `const value${index} = ${index}; // what it is counted for`,
     ).join("\n");
     const words = `Here it is:\n\`\`\`ts\n${code}\n\`\`\`\nThat is all.`;
-    const parts = holds(words, discordPartsOf(words));
+    const parts = holds(words, discordCut(words));
     expect(parts.length).toBeGreaterThan(2);
     const [first, ...rest] = parts.map((part) => part.content);
     expect(first?.startsWith("Here it is:\n```ts\nconst value0 = 0;")).toBe(true);
@@ -146,7 +156,7 @@ describe("the words of one sending at Discord, as the messages they go as (ADR-0
   it("keeps a block that would only begin, or only end, where a message ends whole on one side", () => {
     // The fence that opens it is the last line the first message has room for.
     const begins = `${"p".repeat(1990)}\n\`\`\`\ncode of ${"y".repeat(300)}\n\`\`\`\nAfter it.`;
-    const began = holds(begins, discordPartsOf(begins));
+    const began = holds(begins, discordCut(begins));
     expect(began.map((part) => part.content)).toEqual([
       "p".repeat(1990),
       `\`\`\`\ncode of ${"y".repeat(300)}\n\`\`\`\nAfter it.`,
@@ -154,30 +164,31 @@ describe("the words of one sending at Discord, as the messages they go as (ADR-0
     expect(began[1]?.opens).toBe("");
     // The fence that closes it is where the first message would be full.
     const ends = `\`\`\`\n${"c".repeat(1989)}\n\`\`\`\n${"After it. ".repeat(60).trim()}`;
-    const ended = holds(ends, discordPartsOf(ends));
+    const ended = holds(ends, discordCut(ends));
     expect(ended[0]?.content).toBe(`\`\`\`\n${"c".repeat(1989)}\n\`\`\``);
     expect(ended[1]?.content.startsWith("After it.")).toBe(true);
     expect(ended[1]?.opens).toBe("");
   });
 
-  it("takes a backtick written to be shown, and three in a line of words, as Discord reads them", () => {
+  it("opens no block at three backticks behind a backslash, and leaves a block nobody closed open in the last message", () => {
     // Three backticks behind a backslash open nothing.
     const shown = `Write \\\`\`\` to open one.\n${lines(30)}`;
-    for (const part of holds(shown, discordPartsOf(shown)).slice(1)) {
+    for (const part of holds(shown, discordCut(shown)).slice(1)) {
       expect(part.opens).toBe("");
     }
-    // A block that nothing closes stays open to the end, as Discord shows it.
+    // A block that nothing closes is taken to run to the end of the words: the last message
+    // leaves it open, as it was written. How Discord shows one is assumed, and seen nowhere.
     const open = `\`\`\`\n${lines(30)}`;
-    const parts = holds(open, discordPartsOf(open));
+    const parts = holds(open, discordCut(open));
     expect(parts.at(-1)?.content.startsWith("```\nLine ")).toBe(true);
     expect(parts.at(-1)?.content.endsWith("```")).toBe(false);
   });
 
   it("takes twelve thousand characters, in fewer messages than a sending goes as, and nothing past them", () => {
     const most = lines(200).slice(0, DISCORD_SAY_MOST);
-    const parts = holds(most, discordPartsOf(most));
+    const parts = holds(most, discordCut(most));
     expect(parts.length).toBeLessThan(DISCORD_PARTS_MOST);
-    expect(discordPartsOf("x".repeat(30_000))).toBeUndefined();
+    expect(discordCut("x".repeat(30_000))).toBeUndefined();
   });
 });
 
@@ -392,7 +403,7 @@ describe("how the account's own command sends at Discord (ADR-0192, ADR-0326)", 
 
 describe("words longer than a message of Discord holds (ADR-0326)", () => {
   const WORDS = lines(50);
-  const PARTS = discordPartsOf(WORDS) ?? [];
+  const PARTS = discordCut(WORDS) ?? [];
   /** A server that answers the message of this number as the test says, counted from one. */
   const refusing = (which: number, answer: Parameters<typeof refuses>[0] | "fails") => {
     let posts = 0;
@@ -450,7 +461,7 @@ describe("words longer than a message of Discord holds (ADR-0326)", () => {
     expect(at.posted()).toHaveLength(2);
     // What is handed back goes as the messages that were left.
     const rest = said.sent || !("stands" in said) ? "" : (said.stands?.rest ?? "");
-    expect(discordPartsOf(rest)?.map((part) => part.content)).toEqual(
+    expect(discordCut(rest)?.map((part) => part.content)).toEqual(
       PARTS.slice(1).map((part) => part.content),
     );
   });
@@ -458,7 +469,7 @@ describe("words longer than a message of Discord holds (ADR-0326)", () => {
   it("hand back a block of code that was open there with its fence", async () => {
     const code = Array.from({ length: 90 }, (_, index) => `step ${index} of the script`).join("\n");
     const words = `\`\`\`ts\n${code}\n${"z".repeat(1900)}\n\`\`\``;
-    const parts = discordPartsOf(words) ?? [];
+    const parts = discordCut(words) ?? [];
     expect(parts).toHaveLength(2);
     const at = refusing(2, 403);
     const said = await say(at, CHANNEL, words);
@@ -1329,7 +1340,7 @@ describe("words that go nowhere but the place named at Discord (ADR-0326)", () =
 
 describe("one message of Discord that got no answer, then a refusal (ADR-0200)", () => {
   const WORDS = lines(50);
-  const PARTS = discordPartsOf(WORDS) ?? [];
+  const PARTS = discordCut(WORDS) ?? [];
   /** A server that takes the message of this number and loses its answer, and refuses the asking after it for a limit. */
   const lost = (which: number) => {
     let posts = 0;
@@ -1405,7 +1416,7 @@ describe("one message of Discord that got no answer, then a refusal (ADR-0200)",
 
 describe("what stands of words sent in part at Discord (ADR-0192, ADR-0326)", () => {
   const WORDS = lines(50);
-  const PARTS = discordPartsOf(WORDS) ?? [];
+  const PARTS = discordCut(WORDS) ?? [];
 
   it("says what another wrote while the first of them were sent", async () => {
     let posts = 0;
@@ -1562,7 +1573,7 @@ describe("where words are cut at Discord, past what the first review held (ADR-0
       "\r\n",
     );
     const words = `Here it is:\r\n\`\`\`ts\r\n${code}\r\n\`\`\`\r\nThat is all.`;
-    const parts = discordPartsOf(words) ?? [];
+    const parts = discordCut(words) ?? [];
     expect(parts.length).toBeGreaterThan(1);
     for (const part of parts.slice(1)) {
       expect(part.opens).toBe("```ts\n");
@@ -1576,7 +1587,7 @@ describe("where words are cut at Discord, past what the first review held (ADR-0
 
   it("closes a block nobody closed in every message it runs through, and takes a fence in a quote as one", () => {
     const open = `\`\`\`\n${lines(40)}`;
-    const parts = discordPartsOf(open) ?? [];
+    const parts = discordCut(open) ?? [];
     expect(parts.length).toBeGreaterThan(1);
     for (const part of parts.slice(0, -1)) {
       expect(part.content.split("```").length % 2).toBe(1);
@@ -1585,15 +1596,15 @@ describe("where words are cut at Discord, past what the first review held (ADR-0
       .split("\n")
       .map((line) => `> ${line}`)
       .join("\n")}\n> \`\`\`\nAfter it.`;
-    const cut = holds(quoted, discordPartsOf(quoted));
-    for (const part of cut) {
+    const fenced = holds(quoted, discordCut(quoted));
+    for (const part of fenced) {
       expect(part.content.split("```").length % 2).toBe(1);
     }
   });
 
   it("keeps a name, a channel and an emoji whole where a message is full with no space near", () => {
     const names = `<@${TOM}><#${CHANNEL}><:done:${SERVER}><@&${SERVER}>`.repeat(60);
-    const parts = holds(names, discordPartsOf(names));
+    const parts = holds(names, discordCut(names));
     expect(parts.length).toBeGreaterThan(1);
     for (const part of parts) {
       expect(part.content).toMatch(/^(?:<[@#:][^<>]+>)+$/);
@@ -1604,30 +1615,28 @@ describe("where words are cut at Discord, past what the first review held (ADR-0
     const mark = "</deploy now:123456789012345678>";
     // The last space before the message is full is the mark's own.
     const words = `${"x".repeat(1980)} ${mark} ${"y".repeat(300)}`;
-    const parts = holds(words, discordPartsOf(words));
+    const parts = holds(words, discordCut(words));
     expect(parts.map((part) => part.content)).toEqual([
       "x".repeat(1980),
       `${mark} ${"y".repeat(300)}`,
     ]);
     // A space after a mark that stands whole is a place to cut as any other.
     const after = `${"x".repeat(1950)} ${mark} ${"y".repeat(300)}`;
-    expect(holds(after, discordPartsOf(after))[0]?.content).toBe(`${"x".repeat(1950)} ${mark}`);
+    expect(holds(after, discordCut(after))[0]?.content).toBe(`${"x".repeat(1950)} ${mark}`);
   });
 
   it("keeps an address whole where it begins near the cut, and cuts one that is longer than it backs off", () => {
     const address = `https://example.test/${"a".repeat(150)}`;
     const words = `${"字".repeat(1900)}${address}${"字".repeat(300)}`;
-    const parts = holds(words, discordPartsOf(words));
+    const parts = holds(words, discordCut(words));
     expect(parts[0]?.content).toBe("字".repeat(1900));
     expect(parts[1]?.content.startsWith(address)).toBe(true);
     // Between angle brackets, as Discord shows an address without its preview, the mark is whole.
     const marked = `${"字".repeat(1900)}<${address}>${"字".repeat(300)}`;
-    expect(holds(marked, discordPartsOf(marked))[1]?.content.startsWith(`<${address}>`)).toBe(true);
+    expect(holds(marked, discordCut(marked))[1]?.content.startsWith(`<${address}>`)).toBe(true);
     // An address that began far before the cut is cut where the message is full, as before.
     const long = `${"字".repeat(1000)}https://example.test/${"b".repeat(1500)}`;
-    expect(holds(long, discordPartsOf(long)).map((part) => part.content.length)).toEqual([
-      1996, 525,
-    ]);
+    expect(holds(long, discordCut(long)).map((part) => part.content.length)).toEqual([1996, 525]);
   });
 
   it("never cuts what one glyph is made of", () => {
@@ -1637,7 +1646,7 @@ describe("where words are cut at Discord, past what the first review held (ADR-0
     for (const glyph of [family, accent, flag]) {
       for (const before of [1990, 1991, 1992, 1993, 1994, 1995]) {
         const words = `${"a".repeat(before)}${glyph.repeat(40)}`;
-        const parts = holds(words, discordPartsOf(words));
+        const parts = holds(words, discordCut(words));
         expect(parts.length).toBeGreaterThan(1);
         for (const part of parts) {
           expect(part.content.replaceAll(glyph, "").replaceAll("a", ""), `${before}`).toBe("");
@@ -1648,20 +1657,12 @@ describe("where words are cut at Discord, past what the first review held (ADR-0
 });
 
 describe("the cut of words at Discord always ends (ADR-0326)", () => {
-  /**
-   * The cut under a bound of the test's own: one that never ends is stopped after two seconds
-   * and fails its test, and holds up no run.
-   */
-  const cut = (words: string): ReturnType<typeof discordPartsOf> =>
-    runInNewContext("cut(words)", { cut: discordPartsOf, words }, { timeout: 2_000 }) as ReturnType<
-      typeof discordPartsOf
-    >;
   /** One glyph longer than a message: a letter with so many marks over it. */
   const glyph = `a${"\u0301".repeat(2100)}`;
 
   it("ends for a block of code whose first glyph is longer than a message", () => {
     const words = `\`\`\`ts\n${glyph}\n\`\`\``;
-    const parts = holds(words, cut(words));
+    const parts = holds(words, discordCut(words));
     // The glyph is cut where a message is full, since nothing keeps it whole.
     expect(parts.map((part) => part.content.length)).toEqual([2000, 121]);
     // Each shows as code, and none is a block with nothing in it.
@@ -1675,7 +1676,7 @@ describe("the cut of words at Discord always ends (ADR-0326)", () => {
 
   it("makes no message of a fence with nothing in it where a block names no language", () => {
     const words = `\`\`\`\n${glyph}\n\`\`\``;
-    const parts = holds(words, cut(words));
+    const parts = holds(words, discordCut(words));
     expect(parts).toHaveLength(2);
     for (const part of parts) {
       expect(part.content).not.toMatch(/^```[^\n]*\s*```$/);
@@ -1686,7 +1687,7 @@ describe("the cut of words at Discord always ends (ADR-0326)", () => {
   it("begins a block in the next message where this one would hold only empty lines of it", () => {
     const code = "const a = 1;\n".repeat(8);
     const words = `${"x".repeat(1985)}\n\`\`\`ts\n\n\n${code}\`\`\``;
-    const parts = holds(words, cut(words));
+    const parts = holds(words, discordCut(words));
     expect(parts.map((part) => part.content)).toEqual([
       "x".repeat(1985),
       `\`\`\`ts\n\n\n${code}\`\`\``,
@@ -1712,20 +1713,284 @@ describe("the cut of words at Discord always ends (ADR-0326)", () => {
       `${fence}${"\u{1F468}\u200D".repeat(1500)}`,
     ];
     for (const [index, words] of hostile.entries()) {
-      const parts = cut(words);
-      expect(parts, `${index}`).toBeDefined();
-      for (const part of parts ?? []) {
-        expect(part.content.length, `${index}`).toBeLessThanOrEqual(2000);
-        expect(part.content.trim(), `${index}`).not.toBe("");
-        expect(part.content.isWellFormed(), `${index}`).toBe(true);
-      }
-      expect((parts ?? []).length, `${index}`).toBeLessThanOrEqual(DISCORD_PARTS_MOST);
+      // Nothing but blank space and fences is left out of these either.
+      const parts = holds(words, discordCut(words), `${index}`);
+      expect(parts.length, `${index}`).toBeLessThanOrEqual(DISCORD_PARTS_MOST);
     }
     // A fence the cut adds never stands around nothing.
     for (const words of hostile.slice(0, 5)) {
-      for (const part of cut(words) ?? []) {
+      for (const part of discordCut(words) ?? []) {
         expect(part.content).not.toMatch(/^```[^\n]*\s*```$/);
       }
+    }
+  });
+});
+
+describe("the cut of words at Discord, where a bound meets what it keeps whole (ADR-0326)", () => {
+  /** A block of code whose first line fills the first message, so that the second opens it again. */
+  const OPENED = `\`\`\`ts\n${"a".repeat(1900)}\n`;
+  /** Each message shows as code what was written as code, and none is a block with nothing in it. */
+  const fenced = (parts: readonly DiscordPart[], which: string): void => {
+    for (const part of parts) {
+      expect(part.content.split("```").length % 2, which).toBe(1);
+      expect(part.content, which).not.toMatch(/^```[^\n]*\s*```$/);
+    }
+  };
+
+  it("ends a block at the bound of a message that opened it again, whichever side of the bound its fence falls on", () => {
+    for (const length of [1984, 1985, 1986, 1987, 1988, 1989, 1990, 1991, 1992, 1993, 1994]) {
+      const words = `${OPENED}${"c".repeat(length)}\n\`\`\`\n${lines(10)}`;
+      const parts = holds(words, discordCut(words), `${length}`);
+      expect(parts[0]?.content, `${length}`).toBe(`\`\`\`ts\n${"a".repeat(1900)}\n\`\`\``);
+      expect(parts[1]?.opens, `${length}`).toBe("```ts\n");
+      expect(parts[1]?.content.startsWith("```ts\ncc"), `${length}`).toBe(true);
+      fenced(parts, `${length}`);
+      // What follows the block is in no block.
+      expect(
+        parts.at(-1)?.opens === "" || parts.at(-1)?.content.includes("```\nLine 000"),
+        `${length}`,
+      ).toBe(true);
+      expect(parts.at(-1)?.content.endsWith("left to do there."), `${length}`).toBe(true);
+    }
+  });
+
+  it("keeps a command's mark whole in a block gone on with, where the last space before the bound is the mark's own", () => {
+    const mark = "</deploy now:123456789012345678>";
+    for (const before of [1957, 1958, 1970, 1981, 1982, 1990]) {
+      const words = `${OPENED}${"x".repeat(before)} ${mark} ${"y".repeat(300)}\n\`\`\``;
+      const parts = holds(words, discordCut(words), `${before}`);
+      expect(
+        parts.filter((part) => part.content.includes(mark)),
+        `${before}`,
+      ).toHaveLength(1);
+      fenced(parts, `${before}`);
+      for (const part of parts) {
+        expect(part.content.startsWith("```ts\n"), `${before}`).toBe(true);
+      }
+    }
+  });
+
+  it("keeps whole only a mark whose id is one as the calls take an id: none past the last id, and none of twenty digits", () => {
+    // The last id there is, and what is no id: one past it, and a number of twenty digits.
+    const marks: readonly (readonly [string, number])[] = [
+      ["<@9223372036854775807>", 1985],
+      ["<@&9223372036854775807>", 1985],
+      ["<@9223372036854775808>", 1996],
+      ["<@10000000000000000000>", 1996],
+      ["<#9223372036854775808>", 1996],
+      ["<:done:9223372036854775808>", 1996],
+      // What is no mark is cut at its space, as any words are.
+      ["</deploy now:9223372036854775808>", 1993],
+    ];
+    for (const [mark, length] of marks) {
+      const words = `${"x".repeat(1985)}${mark}${"y".repeat(300)}`;
+      const parts = holds(words, discordCut(words), mark);
+      expect(parts[0]?.content.length, mark).toBe(length);
+    }
+  });
+
+  it("makes no message of the tabs a block begins with, and none that is a block with nothing in it", () => {
+    const tabbed = [
+      `\`\`\`ts\n${"\t".repeat(2100)}done\n\`\`\``,
+      `${"x".repeat(1990)}\n\`\`\`ts\n${"\t".repeat(300)}done\n\`\`\``,
+      `\`\`\`\n${"\t\n".repeat(1200)}done\n\`\`\`\nAfter it.`,
+      `${OPENED}${"\t".repeat(2100)}done\n\`\`\``,
+    ];
+    for (const [index, words] of tabbed.entries()) {
+      const parts = holds(words, discordCut(words), `${index}`);
+      fenced(parts, `${index}`);
+      expect(
+        parts.filter((part) => part.content.includes("done")),
+        `${index}`,
+      ).toHaveLength(1);
+    }
+  });
+
+  it("cuts words that hold half of a pair alone as it cuts any others, and makes no half of a pair", () => {
+    const high = "\ud83d";
+    const low = "\ude00";
+    /** How many halves stand alone in a text. */
+    const alone = (given: string): number =>
+      [...given].filter((one) => {
+        const code = one.charCodeAt(0);
+        return one.length === 1 && code >= 0xd800 && code <= 0xdfff;
+      }).length;
+    const halved = [
+      `${"a".repeat(1995)}${high}${"b".repeat(300)}`,
+      `${"a".repeat(1996)}${low}${"b".repeat(300)}`,
+      `${"a".repeat(1995)}${high}${high}${low}${"b".repeat(300)}`,
+      `${"a".repeat(1994)}${low}${high}${low}${high}${"b".repeat(300)}`,
+      high.repeat(4100),
+      low.repeat(4100),
+      `\`\`\`ts\n${high.repeat(2100)}`,
+      `${"a".repeat(2500)}${high}`,
+    ];
+    for (const [index, words] of halved.entries()) {
+      const parts = discordCut(words) ?? [];
+      expect(parts.length, `${index}`).toBeGreaterThan(1);
+      for (const part of parts) {
+        expect(part.content.length, `${index}`).toBeLessThanOrEqual(2000);
+        expect(part.content.trim(), `${index}`).not.toBe("");
+      }
+      const sent = parts.map((part) => part.content).join("\n");
+      expect(written(sent), `${index}`).toBe(written(words));
+      expect(alone(sent), `${index}`).toBe(alone(words));
+    }
+  });
+});
+
+describe("words no sending is made of at Discord (ADR-0326)", () => {
+  /** A block of code that holds empty lines alone, longer than a message: no message is made of it. */
+  const BLANK = `\`\`\`${"\n".repeat(3000)}\`\`\``;
+  /**
+   * Six letters, each under so many marks that it is one character short of a message. A message
+   * with room kept for a fence takes all of one but its last three marks, which make the next:
+   * eleven messages.
+   */
+  const MARKED = `b${"\u0301".repeat(1998)}`.repeat(6);
+
+  it("refuses words that show nothing as no words, by a sentence that says so, and asks Discord nothing", async () => {
+    const at = discordPlaces();
+    expect(BLANK.length).toBeLessThan(DISCORD_SAY_MOST);
+    expect(discordCut(BLANK)).toEqual([]);
+    expect(await say(at, CHANNEL, BLANK)).toEqual({
+      sent: false,
+      why: "no_words",
+      says: "nothing in your words shows. They are blank space and empty lines in a block of code, and no message is made of those. Say it in words that show.",
+    });
+    // Words that are none at all are said so alone, as before.
+    expect(await say(at, CHANNEL, " \n\n")).toEqual({ sent: false, why: "no_words" });
+    expect(at.asked).toEqual([]);
+  });
+
+  it("refuses words within the characters of a sending that come to more messages than one goes as, by a name of its own", async () => {
+    const at = discordPlaces();
+    expect(MARKED.length).toBe(11_994);
+    expect(discordCut(MARKED)).toBeUndefined();
+    const said = await say(at, CHANNEL, MARKED);
+    expect(said).toEqual({
+      sent: false,
+      why: "too_many_messages",
+      says: "the words come to more than 10 messages, the most one sending goes as at Discord, though they are within its 12,000 characters. Send them in two sendings, the first half and then the rest.",
+    });
+    // Too long is said of words past the characters alone.
+    expect(await say(at, CHANNEL, "x".repeat(DISCORD_SAY_MOST + 1))).toMatchObject({
+      sent: false,
+      why: "too_long",
+    });
+    // Each half goes, as the sentence says.
+    const half = MARKED.slice(0, MARKED.length / 2);
+    expect(await say(at, CHANNEL, half)).toMatchObject({ sent: true, parts: 5 });
+    expect(at.posted()).toHaveLength(5);
+  });
+});
+
+describe("a sending at Discord that ends before Discord is asked (ADR-0326)", () => {
+  const NOT_ASKED = "the sending ended before Discord was asked.";
+
+  it("says that the next message was not sent, and never that nothing tells, where the sending ended between two", async () => {
+    const stop = new AbortController();
+    let posts = 0;
+    const at = discordPlaces({
+      rest: (asked) => {
+        if (asked.method === "POST" && asked.path.endsWith("/messages")) {
+          posts += 1;
+          if (posts === 1) {
+            // Ended as the first message is made: the next is never asked for.
+            stop.abort();
+          }
+        }
+        return undefined;
+      },
+    });
+    const words = lines(50);
+    const said = await say(at, CHANNEL, words, { signal: stop.signal });
+    expect(said).toMatchObject({
+      sent: false,
+      why: "no_answer",
+      says: NOT_ASKED,
+      stands: { parts: 1, of: 3, rest: words.slice(discordCut(words)?.[1]?.from) },
+    });
+    expect(said).not.toHaveProperty("unknown");
+    // Discord was asked once, for the message that stands.
+    expect(at.posted()).toHaveLength(1);
+    expect(at.stands(CHANNEL)).toHaveLength(1);
+  });
+
+  it("says that nothing was sent where the sending had ended before it began, a thread and a post among it", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const at = discordPlaces();
+    const unsent = { sent: false, why: "no_answer", says: NOT_ASKED };
+    expect(await say(at, CHANNEL, "Hello.", { signal: stop.signal })).toEqual(unsent);
+    expect(await say(at, CHANNEL, "Hello.", { signal: stop.signal, thread: "Plan" })).toEqual(
+      unsent,
+    );
+    expect(await say(at, FORUM, "Hello.", { signal: stop.signal, thread: "Plan" })).toEqual(unsent);
+    const question = at.wrote(CHANNEL, TOM, "Who writes it up?", 60);
+    expect(
+      await say(at, `${CHANNEL}:${question}`, "I do.", {
+        signal: stop.signal,
+        thread: "The write-up",
+      }),
+    ).toEqual(unsent);
+    expect(at.asked).toEqual([]);
+  });
+
+  it("says that no thread was opened where the sending ended as the place was found, and looks for none", async () => {
+    const stop = new AbortController();
+    const at = discordPlaces({
+      rest: (asked) => {
+        if (asked.method === "GET") {
+          // Ended as the message named is read: the opening is never asked for.
+          stop.abort();
+        }
+        return undefined;
+      },
+    });
+    const question = at.wrote(CHANNEL, TOM, "Who writes it up?", 60);
+    const said = await say(at, `${CHANNEL}:${question}`, "I do.", {
+      signal: stop.signal,
+      thread: "The write-up",
+    });
+    expect(said).toEqual({ sent: false, why: "no_answer", says: NOT_ASKED });
+    expect(at.called().filter((one) => one.startsWith("POST"))).toEqual([]);
+  });
+
+  it("says that nothing was sent where the writing itself was never asked for: a message, a thread, a private one, a post", async () => {
+    for (const [channel, options] of [
+      [CHANNEL, {}],
+      [CHANNEL, { thread: "Plan" }],
+      [CHANNEL, { thread: "Plan", private: true }],
+      [FORUM, { thread: "Plan" }],
+    ] as const) {
+      // What is asked before the first writing, by a sending that goes through.
+      const whole = discordPlaces();
+      expect(await say(whole, channel, "Hello.", options)).toMatchObject({ sent: true });
+      const before = whole.called().findIndex((one) => one.startsWith("POST"));
+      expect(before).toBeGreaterThanOrEqual(0);
+      const stop = new AbortController();
+      if (before === 0) {
+        // A channel named alone is written to unasked: ended before the writing, then.
+        stop.abort();
+      }
+      const at = discordPlaces({
+        rest: (_asked, calls) => {
+          if (calls === before) {
+            // Ended as the last answer before the writing is read: the writing is never asked.
+            stop.abort();
+          }
+          return undefined;
+        },
+      });
+      const said = await say(at, channel, "Hello.", { ...options, signal: stop.signal });
+      // Nothing was asked to be made, so nothing may stand: no word of "not known", no look.
+      expect(said, `${channel} ${JSON.stringify(options)}`).toEqual({
+        sent: false,
+        why: "no_answer",
+        says: NOT_ASKED,
+      });
+      expect(at.called()).toEqual(whole.called().slice(0, before));
     }
   });
 });
@@ -1811,6 +2076,78 @@ describe("a private thread at Discord and whom it holds (ADR-0326)", () => {
     const nobody = discordPlaces();
     await say(nobody, CHANNEL, "Notes.", { thread: "Notes", private: true });
     expect(nobody.called()).not.toContain("GET /users/@me");
+  });
+
+  it("adds no account by a name that is no id as the calls take one, and says nothing of it", async () => {
+    const at = discordPlaces();
+    const last = "9223372036854775807";
+    const said = await say(
+      at,
+      CHANNEL,
+      `<@${last}>, <@9223372036854775808> and <@10000000000000000000>: the plan.`,
+      { thread: "Plan", private: true },
+    );
+    expect(said).toMatchObject({ sent: true });
+    // What Discord reads as no name is none to add: no call is made for it, and no line says so.
+    expect(at.added.map((one) => one.account)).toEqual([last]);
+    expect(said).not.toHaveProperty("notes");
+  });
+
+  it("says which accounts Discord was never asked to add, where the sending ended as the thread was opened", async () => {
+    const stop = new AbortController();
+    const at = discordPlaces({
+      rest: (asked) => {
+        if (asked.method === "POST" && asked.path === `/channels/${CHANNEL}/threads`) {
+          stop.abort();
+        }
+        return undefined;
+      },
+    });
+    const said = await say(at, CHANNEL, `<@${TOM}>: the plan.`, {
+      thread: "Plan",
+      private: true,
+      signal: stop.signal,
+    });
+    // The thread Discord made, which the sending opened before it ended.
+    const thread = [...at.channels.keys()].at(-1);
+    expect(said).toEqual({
+      sent: false,
+      why: "no_answer",
+      says: "the sending ended before Discord was asked.",
+      stands: {
+        parts: 0,
+        of: 1,
+        seen: thread,
+        rest: `<@${TOM}>: the plan.`,
+        chars: 0,
+        place: `${CHANNEL}:${thread}`,
+      },
+      notes: [
+        `Not added to the thread, since the sending ended before Discord was asked: the account ${TOM}`,
+      ],
+    });
+    expect(at.added).toEqual([]);
+    // The channel was read for its kind and the thread opened: nothing was asked after that.
+    expect(at.called()).toEqual([`GET /channels/${CHANNEL}`, `POST /channels/${CHANNEL}/threads`]);
+  });
+
+  it("knows the bot under --seen by the check's own answer, and asks who it is no second time", async () => {
+    // A thread answered without whoever opened it: the bot is known already, by the check.
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "POST" && asked.path === `/channels/${CHANNEL}/threads`
+          ? { status: 201, json: { id: THREAD, type: 12, guild_id: SERVER, parent_id: CHANNEL } }
+          : undefined,
+    });
+    const seen = at.wrote(CHANNEL, TOM, "Shall we?", 60);
+    const said = await say(at, CHANNEL, `<@${BOT}> and <@${TOM}>: the plan.`, {
+      thread: "Plan",
+      private: true,
+      seen,
+    });
+    expect(said).toMatchObject({ sent: true, place: `${CHANNEL}:${THREAD}` });
+    expect(at.added.map((one) => one.account)).toEqual([TOM]);
+    expect(at.called().filter((one) => one === "GET /users/@me")).toHaveLength(1);
   });
 
   it("says who was added where the thread stands with none of the words in it", async () => {

@@ -538,6 +538,34 @@ describe("configuring, as the person", () => {
       expect(unsent.kept.size).toBe(0);
     });
 
+    it("sends words a file marks under a reply's place to the conversation, as a mark of any place of a conversation is read", async () => {
+      // The command writes no mark at Slack, where a reply is the thread. One written by another
+      // hand is read by the store's one rule: the words go to the conversation of their place.
+      const { cli, refuses, posts, unsent, mira } = asked();
+      const reply = JSON.stringify([ORIGIN, "acme-mira", `slack:G0TEAM:${at(600)}`]);
+      unsent.kept.set(reply, { words: "I do.", keptAt: KEPT_AT, to: "G0TEAM" });
+      const sent = await cli(
+        ["agent", "say", `slack:G0TEAM:${at(600)}`, "--seen", at(30), "--again"],
+        mira("", NOTHING_PIPED),
+      );
+      expect(sent.out()).toBe(
+        `Sent to slack:G0TEAM the words kept at ${KEPT_AT} under slack:G0TEAM:${at(600)}, as the message ${at(0)}.\n`,
+      );
+      // To the conversation, and under no message of it.
+      expect(posts().map((call) => call.body)).toEqual([
+        { channel: "G0TEAM", markdown_text: "I do." },
+      ]);
+      expect(unsent.kept.size).toBe(0);
+      // Never to another conversation than the place's own.
+      unsent.kept.set(reply, { words: "I do.", keptAt: KEPT_AT, to: "C0ELSE" });
+      await refuses(
+        ["agent", "say", `slack:G0TEAM:${at(600)}`, "--seen", at(30), "--again"],
+        `Nothing is kept to send to slack:G0TEAM:${at(600)}`,
+        mira("", NOTHING_PIPED),
+      );
+      expect(posts()).toHaveLength(1);
+    });
+
     it("says where the machine could not keep the words, or not take them away once sent", async () => {
       const { cli, unsent, mira } = asked();
       // A store that could not keep them says so by the same words.
@@ -552,7 +580,7 @@ describe("configuring, as the person", () => {
       unsent.kept.set(PLACE, { words: "I do.", keptAt: KEPT_AT });
       const stuck = await cli(
         ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"],
-        mira("", { unsent: { ...unsent.store, remove: async () => false } }),
+        mira("", { unsent: { ...unsent.store, sent: async (place) => [place.key] } }),
       );
       expect(stuck.out()).toContain(
         "\nThe words kept for slack:G0TEAM could not be taken away on this machine: send none there with --again until another sending there is refused.\n",

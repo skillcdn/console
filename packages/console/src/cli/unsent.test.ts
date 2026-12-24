@@ -9,7 +9,9 @@ import {
   UNSENT_PLACES_AT_MOST,
   UNSENT_WORDS_AT_MOST,
   unsentAt,
+  unsentFor,
   unsentGoesTo,
+  unsentStoreOver,
   withoutUnsent,
   withUnsent,
 } from "./unsent.js";
@@ -120,6 +122,108 @@ describe("words kept under one place that go to another (ADR-0326)", () => {
   });
 });
 
+describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)", () => {
+  const CHANNEL = { ...PLACE, key: "discord:700000000000000001" };
+  const OTHER = { ...PLACE, key: "discord:700000000000000001:1300000000000000009" };
+  const THREAD = { ...PLACE, key: "discord:700000000000000001:1250000000000000001" };
+  const ELSEWHERE = { ...PLACE, key: "discord:700000000000000005:1300000000000000005" };
+  /** What is kept for a channel, after two answers to messages of it, for a thread of it, and after an answer elsewhere. */
+  const kept = () =>
+    [
+      [CHANNEL, KEPT],
+      [ANSWER, REST],
+      [OTHER, REST],
+      [THREAD, KEPT],
+      [ELSEWHERE, { ...KEPT, to: "700000000000000005" }],
+    ].reduce<ReturnType<typeof withUnsent>>(
+      (entries, [place, unsent]) =>
+        withUnsent(entries, place as typeof PLACE, unsent as typeof KEPT),
+      [],
+    );
+  const keys = (entries: ReturnType<typeof withUnsent>) => entries.map((entry) => entry.key);
+
+  it("is what was kept to go there: under the place, and under an answer's place marked for it", () => {
+    // At the conversation: its own, and what is left after each answer to a message of it.
+    expect(keys(unsentFor(kept(), CHANNEL))).toEqual([CHANNEL.key, ANSWER.key, OTHER.key]);
+    // At an answer's place, a thread's or another conversation's: what is kept under it alone.
+    expect(keys(unsentFor(kept(), ANSWER))).toEqual([ANSWER.key]);
+    expect(keys(unsentFor(kept(), THREAD))).toEqual([THREAD.key]);
+    expect(keys(unsentFor(kept(), { ...PLACE, key: "discord:700000000000000005" }))).toEqual([
+      ELSEWHERE.key,
+    ]);
+    expect(unsentFor(kept(), { ...PLACE, key: "discord:700000000000000009" })).toEqual([]);
+  });
+
+  it("is nothing of another account, another console or another source", () => {
+    for (const other of [
+      { ...CHANNEL, account: "acme-noor" },
+      { ...CHANNEL, url: "https://other.test" },
+      // The same id, as another source names a conversation by it.
+      { ...CHANNEL, key: "slack:700000000000000001" },
+      // No part of an id, and no place a key cannot name.
+      { ...CHANNEL, key: "discord:70000000000000000" },
+      { ...CHANNEL, key: "700000000000000001" },
+      { ...CHANNEL, key: "" },
+    ]) {
+      expect(unsentFor(kept(), other), JSON.stringify(other)).toEqual([]);
+    }
+  });
+
+  it("is taken away in one writing, and said by its places where it could not be", async () => {
+    let entries = kept();
+    let written = 0;
+    const store = unsentStoreOver(
+      async () => entries,
+      async (next) => {
+        written += 1;
+        entries = next;
+      },
+    );
+    expect(await store.sent(CHANNEL)).toEqual([]);
+    expect(written).toBe(1);
+    expect(keys(entries)).toEqual([THREAD.key, ELSEWHERE.key]);
+    // Nothing kept to go there: nothing is written.
+    expect(await store.sent(CHANNEL)).toEqual([]);
+    expect(written).toBe(1);
+    // A store that cannot write keeps them, and says under which places.
+    const stuck = unsentStoreOver(
+      async () => kept(),
+      async () => {
+        throw new Error("the disk is full");
+      },
+    );
+    expect(await stuck.sent(CHANNEL)).toEqual([CHANNEL.key, ANSWER.key, OTHER.key]);
+    expect(await stuck.sent(ANSWER)).toEqual([ANSWER.key]);
+  });
+});
+
+describe("a mark on any place of a conversation (ADR-0326)", () => {
+  it("is read as the command's own is, under a thread's place and under a reply's at Slack", () => {
+    // The command writes a mark only for what is left after an answer at Discord. Nothing
+    // tells a thread's id from a message's without asking the messenger, so the rule is of
+    // the key alone: a mark names the conversation of its place, and nothing else.
+    const thread = { ...PLACE, key: "discord:700000000000000001:1250000000000000001" };
+    const reply = { ...PLACE, key: "slack:C0123ABCD:1762800600.000100" };
+    const entries = [
+      { ...thread, ...KEPT, to: "700000000000000001" },
+      { ...reply, ...KEPT, to: "C0123ABCD" },
+    ];
+    expect(parseUnsent({ unsent: entries })).toEqual(entries);
+    expect(unsentAt(entries, thread)?.to).toBe("700000000000000001");
+    expect(unsentAt(entries, reply)?.to).toBe("C0123ABCD");
+    // And no other conversation, at either.
+    expect(
+      parseUnsent({
+        unsent: [
+          { ...thread, ...KEPT, to: "700000000000000005" },
+          { ...reply, ...KEPT, to: "C0ELSE" },
+          { ...reply, ...KEPT, to: "C0123ABCD:1762800600.000100" },
+        ],
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("the file the unsent words are kept in", () => {
   const made: string[] = [];
   const directory = async () => {
@@ -205,5 +309,28 @@ describe("the file the unsent words are kept in", () => {
     expect(await store.save(PLACE, KEPT)).toBe(false);
     expect(await store.load(PLACE)).toBeUndefined();
     expect(await store.remove(PLACE)).toBe(true);
+    expect(await store.sent(PLACE)).toEqual([]);
+  });
+
+  it("takes away with a sending that stands what was kept to go there, and leaves the rest in the file", async () => {
+    const dir = await directory();
+    const store = createUnsentStore(dir);
+    const channel = { ...PLACE, key: "discord:700000000000000001" };
+    const elsewhere = { ...PLACE, key: "slack:D0456" };
+    for (const [place, unsent] of [
+      [channel, KEPT],
+      [ANSWER, REST],
+      [elsewhere, KEPT],
+    ] as const) {
+      expect(await store.save(place, unsent)).toBe(true);
+    }
+    expect(await store.sent(channel)).toEqual([]);
+    expect(await store.load(channel)).toBeUndefined();
+    expect(await store.load(ANSWER)).toBeUndefined();
+    expect(await store.load(elsewhere)).toEqual(KEPT);
+    expect(
+      (JSON.parse(await readFile(join(dir, "unsent.json"), "utf8")) as { unsent: unknown[] })
+        .unsent,
+    ).toEqual([{ ...elsewhere, ...KEPT }]);
   });
 });

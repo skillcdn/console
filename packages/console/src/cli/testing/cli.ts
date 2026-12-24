@@ -5,7 +5,7 @@ import type { CredentialStore, Credentials } from "../credentials.js";
 import type { DirectorySettings, DirectoryStore } from "../directory.js";
 import type { NoticeStore, VersionNotice } from "../notices.js";
 import type { Listen, ServeHandler } from "../serve.js";
-import type { Unsent, UnsentPlace, UnsentStore } from "../unsent.js";
+import { parseUnsent, type Unsent, unsentStoreOver } from "../unsent.js";
 import { PERSON, WHEN } from "./board.js";
 
 // The command against a console, a machine and stores that are all the test's: nothing here
@@ -251,23 +251,28 @@ export function memoryNotices(initial?: VersionNotice) {
   return { store, kept: () => kept };
 }
 
-/** The words a sending did not send, kept in memory: one text a place, by console, account and place. */
+/**
+ * The words a sending did not send, kept in memory: one text a place, by console, account and
+ * place, under the rules of the command's own file (`unsentStoreOver`), and read as that file is:
+ * a mark a test wrote for another conversation than its place's is nothing kept.
+ */
 export function memoryUnsent() {
   const kept = new Map<string, Unsent>();
-  const of = (place: UnsentPlace): string => JSON.stringify([place.url, place.account, place.key]);
-  const store: UnsentStore = {
-    async load(place) {
-      return kept.get(of(place));
+  const store = unsentStoreOver(
+    async () =>
+      parseUnsent({
+        unsent: [...kept].map(([place, unsent]) => {
+          const [url, account, key] = JSON.parse(place) as string[];
+          return { url, account, key, ...unsent };
+        }),
+      }),
+    async (entries) => {
+      kept.clear();
+      for (const { url, account, key, ...unsent } of entries) {
+        kept.set(JSON.stringify([url, account, key]), unsent);
+      }
     },
-    async save(place, unsent) {
-      kept.set(of(place), unsent);
-      return true;
-    },
-    async remove(place) {
-      kept.delete(of(place));
-      return true;
-    },
-  };
+  );
   return { store, kept };
 }
 

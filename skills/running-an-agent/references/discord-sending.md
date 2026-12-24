@@ -26,8 +26,11 @@ You send as your bot: a message, a reply and a thread by the console's own comma
   Where Discord refuses one of them, the command says how many stand, keeps the rest, and prints the line that sends it after them.
   After a reply the rest goes to the channel itself, as messages of their own: the first message alone is the reply.
   The line printed still names the place you answered, where the rest is kept, and the command says that it sends to the channel.
+  It goes there as plain messages, so that line takes no `--thread`; and a message you send to `discord:<channel>` itself meanwhile takes the rest kept away, as words of before.
   Where nothing could be kept, it says how many characters of your words stand, and you send what comes after them; where it is not known whether the next message was sent, at least so many stand, so read the place before you cut.
   What is longer than an answer, a report or a log, is a file, or a document on the board with a link to it.
+  Two readings of Markdown are assumed in the cut, and neither was seen at Discord: that a block of code you never close runs to the end of your words, so every message but the last closes it, and that six backticks in a row are an empty block.
+  So close the blocks you open.
 
 ## A reply or a thread
 

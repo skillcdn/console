@@ -142,10 +142,21 @@ function blocksOf(text: string): Block[] {
 
 /**
  * What Discord reads as one thing, and as nothing once it is cut in two: the name of an account
- * or a role, a channel, an emoji of a server, a moment, a command.
+ * or a role, a channel, an emoji of a server, a moment, a command. Which digits are the id each
+ * but a moment carries is said by the calls' own rule alone (`markAt`), and by no count here.
  */
 const MARK =
-  /<(?:@[!&]?[0-9]{17,20}|#[0-9]{17,20}|a?:[A-Za-z0-9_]{2,32}:[0-9]{17,20}|t:-?[0-9]{1,13}(?::[tTdDfFR])?|\/[^<>\n]{1,100}:[0-9]{17,20})>/y;
+  /<(?:@[!&]?([0-9]{1,24})|#([0-9]{1,24})|a?:[A-Za-z0-9_]{2,32}:([0-9]{1,24})|t:-?[0-9]{1,13}(?::[tTdDfFR])?|\/[^<>\n]{1,100}:([0-9]{1,24}))>/y;
+/** The mark of Discord's that begins at a place, whole: nothing where none does, or where what it carries is no id (`isSnowflake`), so that nothing is an id here and none to the calls. */
+function markAt(text: string, at: number): string | undefined {
+  MARK.lastIndex = at;
+  const found = MARK.exec(text);
+  if (found === null) {
+    return undefined;
+  }
+  const id = found[1] ?? found[2] ?? found[3] ?? found[4];
+  return id === undefined || isSnowflake(id) ? found[0] : undefined;
+}
 const GLYPHS = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Where a message is full, between two characters: never inside the pair that is one. */
@@ -178,8 +189,7 @@ function fullAt(text: string, from: number, limit: number): number {
   }
   const mark = text.lastIndexOf("<", end - 1);
   if (mark > from && end - mark <= BACK_OFF_MOST) {
-    MARK.lastIndex = mark;
-    const whole = MARK.exec(text)?.[0];
+    const whole = markAt(text, mark);
     if (whole !== undefined && mark + whole.length > end) {
       end = mark;
     }
@@ -216,8 +226,7 @@ function cutAt(text: string, from: number, limit: number): { end: number; next: 
   if (space >= near) {
     const mark = text.lastIndexOf("<", space);
     if (mark > from && space - mark <= BACK_OFF_MOST) {
-      MARK.lastIndex = mark;
-      const whole = MARK.exec(text)?.[0];
+      const whole = markAt(text, mark);
       if (whole !== undefined && mark + whole.length > space) {
         return { end: mark, next: mark };
       }
@@ -499,6 +508,7 @@ const SAYS: Readonly<Record<string, string>> = {
     "what is kept as discord.bot_token is no token by its shape. Keep the bot's token again: console secret discord.bot_token --set.",
   // The source's own refusals, before Discord is asked to write.
   too_long: `the words are more than ${DISCORD_SAY_MOST.toLocaleString("en-US")} characters, the most one sending takes at Discord, where they go as messages of ${DISCORD_MESSAGE_MOST.toLocaleString("en-US")} each. Send them in several, or as a file.`,
+  too_many_messages: `the words come to more than ${DISCORD_PARTS_MOST} messages, the most one sending goes as at Discord, though they are within its ${DISCORD_SAY_MOST.toLocaleString("en-US")} characters. Send them in two sendings, the first half and then the rest.`,
   not_a_name: `a thread's name at Discord is one line of 1 to ${NAME_MOST} characters.`,
   private_without_thread:
     '--private goes with --thread "<name>": it opens a thread only its members read.',
@@ -509,6 +519,12 @@ const SAYS: Readonly<Record<string, string>> = {
   no_threads_there:
     "no thread opens in that kind of conversation, a direct one among them. Send without --thread.",
 };
+
+/** What is said of words no message is made of, which are none (`no_words`): the cut leaves out what shows nothing. */
+const SHOW_NOTHING =
+  "nothing in your words shows. They are blank space and empty lines in a block of code, and no message is made of those. Say it in words that show.";
+/** What is said where Discord was never asked (`unasked`): nothing was done, and no answer of Discord's is there to say. */
+const NOT_ASKED = "the sending ended before Discord was asked.";
 
 /**
  * A limit Discord numbers, as the sentence that says for how long begins: every other limit is
@@ -584,7 +600,7 @@ type Unsent = Extract<WakeSaid, { readonly why: string }>;
 
 /** That nothing was sent, by a short name, with the source's own sentence for it where it has one. */
 function unsent(refusal: DiscordRefusal, act: Act): Unsent {
-  const says = saysOf(refusal, act);
+  const says = refusal.unasked === true ? NOT_ASKED : saysOf(refusal, act);
   return { sent: false, why: refusal.why, ...(says === undefined ? {} : { says }) };
 }
 
@@ -802,8 +818,10 @@ function namedIn(words: string): string[] {
   }
   plain = `${plain}${words.slice(at)}`.replaceAll(/(`{1,2})[^`\n]+\1/g, " ");
   const named = new Set<string>();
-  for (const [, escapes, account] of plain.matchAll(/(\\*)<@!?([0-9]{17,20})>/g)) {
-    if (account !== undefined && (escapes ?? "").length % 2 === 0) {
+  // An id as the calls take one (`isSnowflake`): what is none names nobody, and is asked for
+  // by no call.
+  for (const [, escapes, account] of plain.matchAll(/(\\*)<@!?([0-9]{1,24})>/g)) {
+    if (isSnowflake(account) && (escapes ?? "").length % 2 === 0) {
       named.add(account);
     }
   }
@@ -822,7 +840,8 @@ const threadOf = (made: DiscordChannel, channel: string, id?: string): string | 
  * the first time or makes it now, never a second. An asking that got no answer may have made
  * the message all the same, and a refusal of the second says nothing of the first: so wherever
  * the first went unanswered and the second did not answer the message, nothing says whether it
- * was sent, and the answer is no refusal.
+ * was sent, and the answer is no refusal. An asking that never left (`unasked`) made nothing,
+ * and is answered as it is: only one that left and went unanswered leaves the outcome unknown.
  */
 async function sendOnce(
   client: DiscordClient,
@@ -832,7 +851,8 @@ async function sendOnce(
 ): Promise<{ readonly ok: true; readonly id: string } | DiscordRefusal> {
   const nonce = randomUUID().replaceAll("-", "").slice(0, 25);
   const first = await client.send(target, { ...words, nonce }, ask);
-  if (first.ok || first.refused) {
+  // Refused, or never asked: nothing was made, and a second asking would say no more.
+  if (first.ok || first.refused || first.unasked === true) {
     return first;
   }
   const second = await client.send(target, { ...words, nonce }, ask);
@@ -894,10 +914,18 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
   if (words === "") {
     return { sent: false, why: "no_words" };
   }
-  const parts = words.length > DISCORD_SAY_MOST ? undefined : discordPartsOf(words);
-  const lead = parts?.[0];
-  if (parts === undefined || lead === undefined) {
+  if (words.length > DISCORD_SAY_MOST) {
     return refused("too_long");
+  }
+  const parts = discordPartsOf(words);
+  if (parts === undefined) {
+    // Within the characters of one sending, and more messages than one goes as.
+    return refused("too_many_messages");
+  }
+  const lead = parts[0];
+  if (lead === undefined) {
+    // Words no message is made of are none, whatever their length.
+    return refused("no_words", SHOW_NOTHING);
   }
   const client = await callsOf(host);
   if (client === undefined) {
@@ -1029,7 +1057,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     });
     const made = await client.post(place.channel, { name, content: lead.content }, ask);
     if (!made.ok) {
-      return made.refused ? unsent(made, "post") : unknown(made.why);
+      return made.refused || made.unasked === true ? unsent(made, "post") : unknown(made.why);
     }
     const thread = threadOf(made.channel, place.channel);
     if (thread === undefined) {
@@ -1060,7 +1088,13 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     // Whether Discord answered that no thread hangs from the message, after an opening it gave
     // no answer for.
     let none = false;
-    if (!made.ok && !made.refused && opens === "from" && place.reply !== undefined) {
+    if (
+      !made.ok &&
+      !made.refused &&
+      made.unasked !== true &&
+      opens === "from" &&
+      place.reply !== undefined
+    ) {
       // A thread begun from a message has the message's id: with no answer to read, Discord
       // is asked whether one hangs there now, and the words go into the one that does.
       const hangs = await client.channel(place.reply, ask);
@@ -1072,7 +1106,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       }
     }
     if (!made.ok) {
-      return made.refused
+      return made.refused || made.unasked === true
         ? unsent(made, secret ? "open-private" : "open")
         : { sent: false, why: made.why, says: openUnanswered(place, opens, server, none) };
     }
@@ -1103,10 +1137,14 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
             (await client.me(ask).then((me) => (me.ok ? me.id : undefined))));
       const accounts = all.filter((account) => account !== self);
       const not: string[] = [];
+      /** The accounts Discord was never asked to add: the sending ended first. */
+      const unasked: string[] = [];
       for (const account of accounts.slice(0, MAX_ADDED)) {
         const added = await client.add(thread, account, ask);
         if (added.ok) {
           members.push(account);
+        } else if (added.unasked === true) {
+          unasked.push(account);
         } else {
           not.push(`${account} (${added.why})`);
         }
@@ -1119,6 +1157,11 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       if (not.length > 0) {
         notes.push(
           `Not added to the thread, which Discord refused or did not answer: the account${not.length === 1 ? "" : "s"} ${not.join(", ")}`,
+        );
+      }
+      if (unasked.length > 0) {
+        notes.push(
+          `Not added to the thread, since the sending ended before Discord was asked: the account${unasked.length === 1 ? "" : "s"} ${unasked.join(", ")}`,
         );
       }
       if (accounts.length > MAX_ADDED) {
@@ -1180,7 +1223,9 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
           return refused(UNKNOWN_PLACE, unknownPlaceSaid(named));
         }
       }
-      const why: Unsent = sent.refused
+      // Not sent, and that is known: Discord refused it, or was never asked for it.
+      const unmade = sent.refused || sent.unasked === true;
+      const why: Unsent = unmade
         ? unsent(sent, "send")
         : { sent: false, why: sent.why, unknown: true };
       // Nothing stands and no thread was opened: nothing was sent, or nothing says.
@@ -1199,10 +1244,10 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
         };
       }
       if (index === 0 && members.length > 0) {
-        // That the thread holds none of the words is said where Discord refused the first of
-        // them, and not where nothing says whether it stands.
+        // That the thread holds none of the words is said where the first of them is known
+        // not to stand, and not where nothing says whether it does.
         notes.push(
-          `Added to the thread${sent.refused ? ", which holds none of your words" : ""}: the account${members.length === 1 ? "" : "s"} ${members.join(", ")}`,
+          `Added to the thread${unmade ? ", which holds none of your words" : ""}: the account${members.length === 1 ? "" : "s"} ${members.join(", ")}`,
         );
       }
       const crossed = await crossedOf(last ?? target, false);

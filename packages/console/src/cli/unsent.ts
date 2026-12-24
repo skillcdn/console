@@ -37,6 +37,12 @@ export interface UnsentStore {
   save(place: UnsentPlace, unsent: Unsent): Promise<boolean>;
   /** Takes away what is kept for a place; `false` where it could not be, and is kept still. */
   remove(place: UnsentPlace): Promise<boolean>;
+  /**
+   * Told that words of a sending stand at a place: takes away what was kept to go there, which
+   * is of before whichever words went (`unsentFor`). Answers the places whose words could not
+   * be taken away and are kept still: none where all are gone.
+   */
+  sent(place: UnsentPlace): Promise<readonly string[]>;
 }
 
 /** The most places words are kept for at once: past it, the oldest kept goes. */
@@ -56,7 +62,9 @@ const fileSchema = z.object({
   unsent: z.array(z.unknown()).check(z.maxLength(UNSENT_PLACES_AT_MOST)),
 });
 
-type Entry = z.infer<typeof entrySchema>;
+/** Words kept, with where they are kept: one entry of the file. */
+export type UnsentEntry = z.infer<typeof entrySchema>;
+type Entry = UnsentEntry;
 
 const FILE_NAME = "unsent.json";
 /** The file is read no further than this: every place at its bound, with room for the JSON around it. */
@@ -72,6 +80,23 @@ const at = (entry: Entry, place: UnsentPlace): boolean =>
  */
 export const unsentGoesTo = (key: string, to: string): boolean =>
   key.slice(key.indexOf(":") + 1).startsWith(`${to}:`);
+
+/**
+ * What was kept to go to a place, which a sending that stands there leaves behind it as of
+ * before: what is kept under the place, and what is kept under another place marked for it, the
+ * rest of an answer to a message of a conversation (ADR-0326), for the same account at the same
+ * console and by the same source. Sent again after words went there, it would stand twice. The
+ * look is of the places kept, twenty at the most.
+ */
+export const unsentFor = (entries: readonly Entry[], place: UnsentPlace): readonly Entry[] =>
+  entries.filter(
+    (entry) =>
+      at(entry, place) ||
+      (entry.to !== undefined &&
+        entry.url === place.url &&
+        entry.account === place.account &&
+        `${entry.key.slice(0, entry.key.indexOf(":") + 1)}${entry.to}` === place.key),
+  );
 
 /**
  * What a file of kept words holds, as entries: nothing where it is not one the command wrote.
@@ -118,29 +143,16 @@ export function unsentAt(entries: readonly Entry[], place: UnsentPlace): Unsent 
       };
 }
 
-export function createUnsentStore(directory: string): UnsentStore {
-  const path = join(directory, FILE_NAME);
-  const read = async (): Promise<readonly Entry[]> => {
-    try {
-      if ((await stat(path)).size > MAX_FILE_BYTES) {
-        return [];
-      }
-      return parseUnsent(JSON.parse(await readFile(path, "utf8")));
-    } catch {
-      return [];
-    }
-  };
-  const write = async (entries: readonly Entry[]): Promise<void> => {
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    // Written beside the file and moved over it in one step, under the mode from its first
-    // byte: the words are never in a file others read, and a command that stops half-way
-    // leaves the file as it was.
-    const draft = `${path}.${process.pid}.tmp`;
-    await writeFile(draft, `${JSON.stringify({ unsent: entries }, null, 2)}\n`, { mode: 0o600 });
-    await rename(draft, path);
-    // The mode above applies to a file made now; one that was there keeps its own, so it is set again.
-    await chmod(path, 0o600).catch(() => undefined);
-  };
+/**
+ * A store of kept words over whatever reads and writes its entries, the command's file or a
+ * test's memory: the rules are here, so that they are the same wherever the words are kept.
+ * `read` answers what is kept, and nothing where it cannot be read; `write` keeps the entries
+ * whole, and throws where it cannot.
+ */
+export function unsentStoreOver(
+  read: () => Promise<readonly Entry[]>,
+  write: (entries: readonly Entry[]) => Promise<void>,
+): UnsentStore {
   return {
     async load(place) {
       return unsentAt(await read(), place);
@@ -173,5 +185,45 @@ export function createUnsentStore(directory: string): UnsentStore {
         return false;
       }
     },
+    async sent(place) {
+      const entries = await read();
+      const before = unsentFor(entries, place);
+      if (before.length === 0) {
+        return [];
+      }
+      try {
+        // In one writing: either all of it is gone, or all of it is said to be kept still.
+        await write(entries.filter((entry) => !before.includes(entry)));
+        return [];
+      } catch {
+        return before.map((entry) => entry.key);
+      }
+    },
   };
+}
+
+export function createUnsentStore(directory: string): UnsentStore {
+  const path = join(directory, FILE_NAME);
+  const read = async (): Promise<readonly Entry[]> => {
+    try {
+      if ((await stat(path)).size > MAX_FILE_BYTES) {
+        return [];
+      }
+      return parseUnsent(JSON.parse(await readFile(path, "utf8")));
+    } catch {
+      return [];
+    }
+  };
+  const write = async (entries: readonly Entry[]): Promise<void> => {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    // Written beside the file and moved over it in one step, under the mode from its first
+    // byte: the words are never in a file others read, and a command that stops half-way
+    // leaves the file as it was.
+    const draft = `${path}.${process.pid}.tmp`;
+    await writeFile(draft, `${JSON.stringify({ unsent: entries }, null, 2)}\n`, { mode: 0o600 });
+    await rename(draft, path);
+    // The mode above applies to a file made now; one that was there keeps its own, so it is set again.
+    await chmod(path, 0o600).catch(() => undefined);
+  };
+  return unsentStoreOver(read, write);
 }

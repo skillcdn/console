@@ -1,4 +1,6 @@
+import { runInNewContext } from "node:vm";
 import { snowflakeAt } from "../discord-rest.js";
+import { discordPartsOf } from "../discord-say.js";
 import type { WakeAccount, WakeWriter } from "../types.js";
 import {
   type AskedOfDiscord,
@@ -28,6 +30,15 @@ export const refuses = (status: number, code: number): DiscordAnswer => ({
   status,
   json: { code, message: "Discord's own words <b>of it</b>" },
 });
+
+/**
+ * The cut of words at Discord under a bound of the tests' own: one that never ends is stopped
+ * after two seconds and fails its test, and holds up no run. Every test that cuts, cuts by this.
+ */
+export const discordCut = (words: string): ReturnType<typeof discordPartsOf> =>
+  runInNewContext("cut(words)", { cut: discordPartsOf, words }, { timeout: 2_000 }) as ReturnType<
+    typeof discordPartsOf
+  >;
 
 export function discordPlaces(
   over: {
