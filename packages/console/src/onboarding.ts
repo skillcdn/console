@@ -85,7 +85,7 @@ export function onboardingOf(input: OnboardingInput): {
   ];
   const asked = services.flatMap((one) => one.asks.map((ask) => item(ask.title, ask.body)));
   // How help is asked, a sentence a line here, so that a change to one is a change to that line.
-  const asking = [
+  const sentences = [
     "Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who.",
     `A decision is asked on a task, in a project you are in (\`console projects\` lists them): write one for your setup there and take it in one command, \`console task new "${title}" --project <key> --take\`, and ask on its run.`,
     'Ask it in a line, and say the exact values, what to hand back and how, in its body; offer "Done" and "Not now": `console ask "<question>" --body "<the values, what to hand back>" --option "Done" --option "Not now"`, with `--to <member>` for whom it is asked of and `--project <key>`.',
@@ -93,7 +93,8 @@ export function onboardingOf(input: OnboardingInput): {
     "Where you are in no project yet, say what you need in your answer to this message, which your supervisors read on your page, and ask it as a decision once you are in one.",
     `A secret that is handed back is put in where only you read it, by whoever has it, on your page of the console: give them its address, the console's own and then \`${agentHref(handle, "settings")}\`, with the name to put it in under.`,
     "Go on with the rest meanwhile.",
-  ].join(" ");
+  ];
+  const asking = sentences.join(" ");
   const lists = [
     `This is the console's first message to you, @${handle}: making your account ready to work. It is no task of a board, and you take none to begin: do what it lists in this session and the ones after, until nothing of it waits on anyone. It stays on your record, where \`console agent signals me --json\` reads it whole.`,
     "",
@@ -121,10 +122,23 @@ export function onboardingOf(input: OnboardingInput): {
   if (body.length <= MAX_SIGNAL_LENGTH) {
     return { title, body };
   }
-  const kept = lists.slice(0, Math.max(0, MAX_SIGNAL_LENGTH - CUT.length - done.length));
+  const room = Math.max(0, MAX_SIGNAL_LENGTH - CUT.length - done.length);
+  const kept = lists.slice(0, room);
   const whole = kept.lastIndexOf("\n");
-  return {
-    title,
-    body: `${kept.slice(0, whole < 0 ? kept.length : whole).trimEnd()}${CUT}${done}`,
-  };
+  let cut = whole < 0 ? kept.length : whole;
+  // How help is asked is one line, and the one an account whose list was cut needs most: where
+  // the cut falls in it, it is cut at a sentence's end, the rule first, and not taken whole.
+  const from = lists.indexOf(asking);
+  if (from >= 0 && from < room && room <= from + asking.length) {
+    let fits = 0;
+    for (const sentence of sentences) {
+      const next = fits + (fits === 0 ? 0 : 1) + sentence.length;
+      if (from + next > room) {
+        break;
+      }
+      fits = next;
+    }
+    cut = fits === 0 ? cut : from + fits;
+  }
+  return { title, body: `${lists.slice(0, cut).trimEnd()}${CUT}${done}` };
 }

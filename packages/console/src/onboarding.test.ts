@@ -369,6 +369,88 @@ describe("the onboarding of an agent account", () => {
     expect(far.endsWith(`${CUT_LINE}${DONE}`)).toBe(true);
   });
 
+  it("says how help is asked whatever is cut: whole at five messengers, and from its rule on as far as it fits at the far end of every name", () => {
+    // How help is asked is one line of several sentences, the one rule first (ADR-0152). An
+    // account whose list of what to ask for was cut needs it more than any other.
+    const RULE =
+      "Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who.";
+    const LAST = "Go on with the rest meanwhile.";
+    const asking = (body: string) =>
+      (body.split("## What you ask for\n\n")[1] ?? "").split("\n")[0] ?? "";
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const git = {
+      kind: "gitlab",
+      group: "acme/agents",
+      host: "gitlab.acme.example",
+      form: "service",
+    };
+    // Five messengers under names of ordinary length, and three of them of kinds at the far
+    // end of what a kind may be: the cut takes the last of what is asked for, and the line of
+    // how to ask stands whole above it.
+    for (const others of [
+      ["matrix", "mattermost", "zulip"],
+      [1, 2, 3].map((n) => `${"m".repeat(39)}${n}`),
+    ]) {
+      const { body } = onboardingOf({
+        handle: "mira",
+        workspace: {
+          ...WORKSPACE,
+          services: {
+            identity: { kind: "google-workspace" },
+            git,
+            messengers: [slack, discord, ...others.map((kind) => ({ kind }))],
+          },
+        },
+      });
+      expect(body).toContain("Cut here");
+      expect(asking(body).startsWith(RULE)).toBe(true);
+      expect(asking(body).endsWith(LAST)).toBe(true);
+      expect(body).toContain("- **An invitation for mira to Slack.**");
+    }
+    // Every name at the far end of what it may hold, and five messengers: nothing asked for
+    // fits, and the line of how to ask does not fit whole. It is cut at a sentence's end and
+    // not taken away whole: the rule stands, and as much of how to ask as the message carries.
+    const long = "x".repeat(MAX_SERVICE_VALUE_LENGTH);
+    const handle = "a".repeat(39);
+    const whole = asking(onboardingOf({ handle, workspace: {} }).body);
+    expect(whole.startsWith(RULE)).toBe(true);
+    expect(whole.endsWith(LAST)).toBe(true);
+    const { body } = onboardingOf({
+      handle,
+      login: `${"l".repeat(180)}@${long}.example`,
+      workspace: {
+        handle: long,
+        domain: `${long}.example`,
+        services: {
+          identity: { kind: "google-workspace" },
+          git: { kind: "gitlab", group: long, host: `${long}.example`, form: "service" },
+          messengers: [
+            { kind: "slack", workspace: `${long}.slack.com` },
+            discord,
+            ...[1, 2, 3].map((n) => ({ kind: `${"m".repeat(39)}${n}` })),
+          ],
+        },
+      },
+    });
+    expect(body.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
+    expect(body.endsWith(`${CUT_LINE}${DONE}`)).toBe(true);
+    expect(body.split(CUT_LINE)).toHaveLength(2);
+    const said = asking(body);
+    expect(said.startsWith(RULE)).toBe(true);
+    expect(said.length).toBeLessThan(whole.length);
+    // At a sentence's end: what follows it in the whole line begins the next sentence.
+    expect(whole.startsWith(`${said} `)).toBe(true);
+    expect(said.endsWith(".")).toBe(true);
+    // And no further: the sentence after it would have passed what the message carries.
+    const next = whole.slice(said.length + 1).split(/(?<=\.) (?=[A-Z'])/)[0] ?? "";
+    expect(next.length).toBeGreaterThan(0);
+    expect(body.length + 1 + next.length).toBeGreaterThan(MAX_SIGNAL_LENGTH);
+    // Nothing of what the account does itself was taken for it.
+    expect(body).toContain("- **Introduce yourself to your manager.**");
+    expect(body).not.toContain("- **An invitation");
+  });
+
   it("names the account's own address where it signs in with one, and has it ask for one where it does not", () => {
     // At a Workspace the account signs in with an address, which is its address everywhere.
     const named = onboardingOf({ handle: "mira", workspace: WORKSPACE }).body;
