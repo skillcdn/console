@@ -472,6 +472,61 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
     expect(at.console.ended).toEqual(["exited"]);
   });
 
+  it("hands a message over with its file or not at all, where it is told to stop as the file is read", async ({
+    setup,
+  }) => {
+    const read: string[] = [];
+    const at = setup({
+      ...TIMES,
+      before: ({ client }) => {
+        client.readSignalFile = async (_number, id) => {
+          read.push(id);
+          return new Promise(() => undefined);
+        };
+      },
+    });
+    const plan = { id: "0199c4d8-0000-7000-8000-0000000000a1", name: "plan.pdf", size: 1 };
+    at.console.signal({
+      text: "Read this.",
+      attachments: [{ ...plan, contentType: "application/pdf" }],
+    });
+    const session = await sessionOf(at.product);
+    await until("the file to be asked for", () => read.length === 1);
+    at.runner.stop();
+    await at.done;
+    expect(session.sent).toEqual([]);
+    expect(at.saved.at(-1)?.delivered ?? 0).toBe(0);
+    expect(at.log.join("\n")).not.toContain("a file of signal");
+  });
+
+  it("begins no source again where it gives up waiting for its own loop", async ({ setup }) => {
+    let begun = 0;
+    const at = setup({
+      ...TIMES,
+      sources: [
+        {
+          name: "slack",
+          run: async (_host, signal) => {
+            begun += 1;
+            await new Promise<void>((resolve) => {
+              signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+          },
+        },
+      ],
+      // What the console has of the account, which a silent one never answers.
+      own: () => new Promise(() => undefined),
+    });
+    await until("the source to begin", () => begun === 1);
+    at.console.signal({ text: "Begin." });
+    await sleep(50);
+    at.runner.stop();
+    expect(await at.done).toBe("stopped");
+    await sleep(100);
+    expect(begun).toBe(1);
+    expect(at.log.join("\n")).not.toContain("did not end when it was told to");
+  });
+
   it("ends in its time though something of its own never ends, and says what", async ({
     setup,
   }) => {

@@ -3002,6 +3002,12 @@ export function createRunner(options: RunnerOptions): Runner {
         try {
           bytes = (await client.readSignalFile(signal.number, file.id, abort.signal)).bytes;
         } catch (error) {
+          if (codeOf(error) === "runner.ends") {
+            // Told to stop meanwhile: nothing is handed over without its file, and the next run is
+            // sent all of it again.
+            pending = [...batch, ...pending];
+            return;
+          }
           log(`a file of signal #${signal.number} could not be read (${codeOf(error)})`);
         }
         let path: string | undefined;
@@ -5966,6 +5972,9 @@ export function createRunner(options: RunnerOptions): Runner {
       // Something the end waits for has no time of its own, git in a desk another git holds, or a
       // product that does not say its version. The last of the run is written without it.
       givenUp = true;
+      // The loop may not have come to its own end: no source is begun again, and no job goes on.
+      stopped = true;
+      void jobs?.stop().catch(() => undefined);
       void session?.driver.stop().catch(() => undefined);
       letPushGo.abort();
       abort.abort();

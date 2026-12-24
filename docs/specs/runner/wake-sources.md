@@ -155,6 +155,7 @@ Its log says how many wakes of a source no console took, and names a source that
 An account that keeps no `slack.user_token` reads nothing back at Slack: what no console took by then its agent never hears of, and that line of the log alone says that there was something.
 The rest of the runner's end stands under the same clock, so that one told to stop has written the last of its run within nineteen seconds, before anything that keeps a runner kills it ([The service](the-service.md)).
 What was under way, a heartbeat say, has three seconds for the console's answer; what the end itself asks, the last of the transcript and the session's end, has twelve; and whatever else the end waits for, git in a desk that another git holds say, is let go of after eighteen.
+A message whose file the console had not answered with by then is not handed over without it: the next run is sent both.
 The console may have taken what it did not answer in time, and one line of the log names all that was no longer waited for.
 Where something of a source that goes on still holds the command's process three seconds later, the process ends all the same, so that what keeps the runner starts the next.
 How each stands is said with the heartbeat ([ADR-0144](../../adr/runner.md)): `waiting` before a source has said anything and where it says it waits, `connected` where it says so, `waiting` again once a source that listened has ended with no error, and `failing`, with that short name, where it ended in an error.
