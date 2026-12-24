@@ -295,6 +295,11 @@ export const discord: WakeSource = {
         // thread whatever the account said of it so far: a word that let the thread go before
         // this message is outweighed by it whenever that word reaches the source.
         typing.wrote(where.id);
+        // What a read after a gap holds of there from before this message is let go, as where
+        // the read finds such a message: the account was there since.
+        if (read === undefined) {
+          watch.left()?.places.own(where.id, message.id);
+        }
         if (where.thread) {
           follow(host.kept, where.id, message.id);
           threads.wrote(where.id);

@@ -2706,9 +2706,48 @@ describe("the discord wake source reads what was written while nothing listened 
       await over(t);
     });
 
-    it("counts none of them where the account wrote there itself after the read and before the event: it was there since", async () => {
-      const own = { author: { id: BOT, username: "bot", bot: true }, content: "On it." };
-      const word = { id: idAt(-15 * SECOND), channel_id: THREAD, ...own };
+    it.each([
+      ["reads what was said before it", false],
+      ["cannot read what was said before it for now", true],
+    ])(
+      "counts none of them where the account wrote there itself after the read and before the event, whose wake %s, and raises nothing for them after: it was there since",
+      async (_how, unread) => {
+        let away = false;
+        const own = { author: { id: BOT, username: "bot", bot: true }, content: "On it." };
+        const word = { id: idAt(-15 * SECOND), channel_id: THREAD, ...own };
+        const later = { id: idAt(-20 * SECOND), channel_id: THREAD, content: "Thanks!" };
+        const there = [...talk];
+        const t = begin({
+          beats: true,
+          kept: listened(3 * HOUR),
+          rest: (asked) =>
+            away && asked.path === `/channels/${THREAD}/messages`
+              ? { status: 503, json: {} }
+              : discordOf({ [THREAD]: there })(asked),
+          takes: (raisedBefore) => raisedBefore > 0,
+        });
+        await stand(t, server);
+        await t.pass(15 * SECOND);
+        expect(t.raised).toHaveLength(1);
+        there.push(wrote(THREAD, 0, word), wrote(THREAD, 0, later));
+        await t.event("MESSAGE_CREATE", typed(word));
+        await t.pass(5 * SECOND);
+        away = unread;
+        await t.event("MESSAGE_CREATE", typed(later));
+        await t.pass(SECOND);
+        expect(t.raised).toHaveLength(2);
+        expect(t.lines(1).filter((line) => line.includes("before it"))).toEqual(
+          unread ? ["# What was said there before it could not be read (unavailable)"] : [],
+        );
+        away = false;
+        await t.pass(GAP_AGAIN_MS + 20 * SECOND);
+        expect(t.raised).toHaveLength(2);
+        await over(t);
+      },
+    );
+
+    it("counts none of them where the wake's own read alone finds the account's word there, which no event brought", async () => {
+      const word = { author: { id: BOT, username: "bot", bot: true }, content: "On it." };
       const later = { id: idAt(-20 * SECOND), channel_id: THREAD, content: "Thanks!" };
       const there = [...talk];
       const t = begin({
@@ -2718,11 +2757,9 @@ describe("the discord wake source reads what was written while nothing listened 
         takes: (raisedBefore) => raisedBefore > 0,
       });
       await stand(t, server);
-      await t.pass(15 * SECOND);
+      await t.pass(20 * SECOND);
       expect(t.raised).toHaveLength(1);
-      there.push(wrote(THREAD, 0, word), wrote(THREAD, 0, later));
-      await t.event("MESSAGE_CREATE", typed(word));
-      await t.pass(5 * SECOND);
+      there.push(wrote(THREAD, -15 * SECOND, word), wrote(THREAD, 0, later));
       await t.event("MESSAGE_CREATE", typed(later));
       await t.pass(SECOND);
       expect(t.raised).toHaveLength(2);

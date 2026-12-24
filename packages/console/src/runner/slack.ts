@@ -4917,6 +4917,9 @@ export const slack: WakeSource = {
     const own = (place: string, moment: string): void => {
       const was = gatherHeld.own.get(place);
       heldLatest(gatherHeld.own, place, was !== undefined && before(moment, was) ? was : moment);
+      // What a read after a gap holds of there from before it is let go at once, so that no
+      // wake counts it: the account was there since.
+      watch.left()?.places.own(place, moment);
     };
     const note = (noted: Noted): void => {
       if (!gathers) {
