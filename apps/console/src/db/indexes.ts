@@ -31,6 +31,16 @@ export const BUILT_INDEXES: readonly BuiltIndex[] = [
       "create index concurrently events_task_order_idx on public.events using btree (task_id, id)",
     drop: "drop index concurrently if exists public.events_task_order_idx",
   },
+  {
+    // A project's runs newest first, everybody's or one member's: a page of either sorted every
+    // run they had, and the page of a member's work asks one of each of their projects. The member
+    // comes last, so that somebody who has few runs in a project, or none, is looked for in the
+    // index alone, and a page of everybody's is still its first entries.
+    name: "runs_project_start_idx",
+    create:
+      "create index concurrently runs_project_start_idx on public.runs using btree (project_id, started_at desc, id desc, person_id)",
+    drop: "drop index concurrently if exists public.runs_project_start_idx",
+  },
 ];
 
 /**

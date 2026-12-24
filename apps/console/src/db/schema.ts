@@ -1470,6 +1470,7 @@ export const runs = pgTable(
   (table) => [
     index("runs_task_idx").on(table.taskId),
     index("runs_project_status_idx").on(table.projectId, table.status),
+    // And the newest first of a project, which `migrate` builds (`BUILT_INDEXES`, as below on `events`).
     check("runs_status_check", sql`${table.status} in (${sql.raw(literals(RUN_STATUSES))})`),
     check(
       "runs_task_state_before_check",

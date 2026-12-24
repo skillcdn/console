@@ -322,9 +322,9 @@ pnpm --filter @skillcdn/console-app run generate --name <what-changed>
 ```
 
 Migrations follow expand, then contract, across separate releases: a release never removes what the previous one reads.
-An index on a table the board writes all the time (`events` above all) is never built in a migration, whose transaction would hold every write for the length of the build:
+An index on a table the board writes all the time (`events` above all, and `runs`) is never built in a migration, whose transaction would hold every write for the length of the build:
 it is listed in `src/db/indexes.ts` (`BUILT_INDEXES`), which `migrate` builds concurrently after the migrations, and is left out of `src/db/schema.ts`, so that the generator never writes a migration for it ([ADR-0285](../../docs/adr/deploy.md)).
-The generator does not know such an index: a migration that changes a column one is on, `events.task_id` or `events.id` today, takes the index into account by hand.
+The generator does not know such an index: a migration that changes a column one is on (`events.task_id` and `events.id`; `runs.project_id`, `started_at`, `id` and `person_id`) takes the index into account by hand.
 Integration tests (`*.int.test.ts`) create a database per test file and drop it afterwards.
 It is copied from a template, which the first file to need it makes with the real migrations, once for each set of them (`src/db/testing.ts`); a test of the migrations themselves asks for one that is `empty`.
 They connect to `postgres-tests` of the compose file, a server held in memory on 5434, unless `TEST_DATABASE_URL` points elsewhere, and they fail, not skip, when no server answers.

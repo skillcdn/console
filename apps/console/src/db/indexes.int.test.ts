@@ -9,7 +9,9 @@ import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testi
 // again where a build that ended halfway left one that is not valid; left alone once there.
 
 const ADMIN_URL = process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL;
+/** The one the tests take away and spoil. */
 const NAME = "events_task_order_idx";
+const NAMES = [NAME, "runs_project_start_idx"];
 
 let testDatabase: TestDatabase;
 const opened: Client[] = [];
@@ -22,10 +24,13 @@ async function connect(): Promise<Client> {
 }
 
 /** The index as the catalog has it: its own number, which a build anew changes, and whether it is valid. */
-async function indexOf(client: Client): Promise<{ oid: number; valid: boolean } | undefined> {
+async function indexOf(
+  client: Client,
+  name = NAME,
+): Promise<{ oid: number; valid: boolean } | undefined> {
   const { rows } = await client.query<{ oid: number; valid: boolean }>(
     "select indexrelid::int as oid, indisvalid as valid from pg_index where indexrelid = to_regclass($1)",
-    [`public.${NAME}`],
+    [`public.${name}`],
   );
   return rows[0];
 }
@@ -53,7 +58,7 @@ afterAll(async () => {
 
 describe("the indexes built beside a running console", () => {
   it("are named once each, and built and taken away concurrently", () => {
-    expect(BUILT_INDEXES.map((index) => index.name)).toEqual([NAME]);
+    expect(BUILT_INDEXES.map((index) => index.name)).toEqual(NAMES);
     for (const index of BUILT_INDEXES) {
       expect(index.create).toMatch(/^create index concurrently \w+ on public\.\w+ /);
       expect(index.create).toContain(` ${index.name} `);
@@ -63,11 +68,12 @@ describe("the indexes built beside a running console", () => {
 
   it("are there and valid once the migrations ran, and left alone the next time", async () => {
     const client = await connect();
-    const first = await indexOf(client);
-    expect(first).toMatchObject({ valid: true });
+    const all = async () => await Promise.all(NAMES.map((name) => indexOf(client, name)));
+    const first = await all();
+    expect(first.map((index) => index?.valid)).toEqual([true, true]);
     const again = await migrateDatabase(testDatabase.connectionString);
     expect(again.indexes).toEqual({ built: [], failed: [] });
-    expect(await indexOf(client)).toEqual(first);
+    expect(await all()).toEqual(first);
   });
 
   it("are built again where a build that ended halfway left one that is not valid", async () => {
