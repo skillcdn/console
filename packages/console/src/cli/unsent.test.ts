@@ -559,6 +559,51 @@ describe("the file the unsent words are kept in", () => {
     }
   });
 
+  it("is written once another program lets go of it, within three tries, and not tried again where the failure is another", async () => {
+    // The rename over the file fails as it does on Windows while another command has the file
+    // open. The store is loaded anew over that rename, and the modules are put back.
+    const moving = { fails: 0, code: "", tries: 0 };
+    vi.resetModules();
+    vi.doMock("node:fs/promises", async (original) => {
+      const real = await original<typeof import("node:fs/promises")>();
+      return {
+        ...real,
+        rename: (async (...args: Parameters<typeof real.rename>) => {
+          moving.tries += 1;
+          if (moving.fails > 0) {
+            moving.fails -= 1;
+            throw Object.assign(new Error(moving.code), { code: moving.code });
+          }
+          return real.rename(...args);
+        }) as typeof real.rename,
+      };
+    });
+    try {
+      const { createUnsentStore: storeOverIt } = await import("./unsent.js");
+      const dir = await directory();
+      const store = storeOverIt(dir);
+      const saved = async (words: string, code: string, fails: number) => {
+        Object.assign(moving, { code, fails, tries: 0 });
+        const answered = await store.save(PLACE, { ...KEPT, words });
+        // Whatever came of it, no draft with the words in it is left beside the file.
+        expect((await readdir(dir)).filter((name) => name !== "unsent.json")).toEqual([]);
+        return { answered, tries: moving.tries };
+      };
+      for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+        expect(await saved(`Held twice: ${code}.`, code, 2)).toEqual({ answered: true, tries: 3 });
+        expect((await store.load(PLACE))?.words).toBe(`Held twice: ${code}.`);
+      }
+      // Held for longer it fails, and what was kept is kept as it was.
+      expect(await saved("Held three times.", "EPERM", 3)).toEqual({ answered: false, tries: 3 });
+      // A disk that is full is as full a moment later.
+      expect(await saved("No room.", "ENOSPC", 1)).toEqual({ answered: false, tries: 1 });
+      expect((await store.load(PLACE))?.words).toBe("Held twice: EBUSY.");
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      vi.resetModules();
+    }
+  });
+
   it("leaves no draft beside the file where a writing does not come through", async () => {
     const dir = await directory();
     // A directory where the file belongs: nothing of the command's is read there, and no

@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
+import { setTimeout as after } from "node:timers/promises";
 import * as z from "zod/mini";
 
 // Words `console agent say` did not send because another wrote there since (ADR-0218), kept
@@ -262,13 +263,17 @@ export function unsentStoreOver(
   };
 }
 
+/** The failures that say that nothing is there: no file, or no directory to hold one. */
+const ABSENT: ReadonlySet<unknown> = new Set(["ENOENT", "ENOTDIR"]);
+/** The failures of a rename over a file another program has open, another command of this one say, which Windows refuses. */
+const OPEN_ELSEWHERE: ReadonlySet<unknown> = new Set(["EPERM", "EACCES", "EBUSY"]);
+/** How long each further try of such a rename waits, in milliseconds: a command has the file open for less. */
+const TRIED_AGAIN_AFTER = [30, 70];
+const codeOf = (error: unknown): unknown =>
+  error instanceof Error && "code" in error ? error.code : undefined;
+
 export function createUnsentStore(directory: string): UnsentStore {
   const path = join(directory, FILE_NAME);
-  /** Whether a failure says that nothing is there: no file, or no directory to hold one. */
-  const absent = (error: unknown): boolean =>
-    error instanceof Error &&
-    "code" in error &&
-    (error.code === "ENOENT" || error.code === "ENOTDIR");
   const read = async (): Promise<readonly Entry[]> => {
     let text: string;
     try {
@@ -281,7 +286,7 @@ export function createUnsentStore(directory: string): UnsentStore {
     } catch (error) {
       // Not there is nothing kept. There and not read, held by another program for a moment
       // say, is not known to be nothing: the failure goes on, and nothing is written over it.
-      if (absent(error)) {
+      if (ABSENT.has(codeOf(error))) {
         return [];
       }
       throw error;
@@ -291,6 +296,19 @@ export function createUnsentStore(directory: string): UnsentStore {
     } catch {
       return [];
     }
+  };
+  const moveOver = async (draft: string): Promise<void> => {
+    for (const pause of TRIED_AGAIN_AFTER) {
+      try {
+        return await rename(draft, path);
+      } catch (error) {
+        if (!OPEN_ELSEWHERE.has(codeOf(error))) {
+          throw error;
+        }
+        await after(pause);
+      }
+    }
+    await rename(draft, path);
   };
   const write = async (entries: readonly Entry[]): Promise<void> => {
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -302,7 +320,7 @@ export function createUnsentStore(directory: string): UnsentStore {
       await writeFile(draft, `${JSON.stringify({ unsent: entries }, null, 2)}\n`, {
         mode: 0o600,
       });
-      await rename(draft, path);
+      await moveOver(draft);
     } catch (error) {
       // A writing that did not come through leaves no draft, with the words in it, behind.
       await rm(draft, { force: true }).catch(() => undefined);
