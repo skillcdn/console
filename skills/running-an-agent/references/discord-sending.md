@@ -81,7 +81,7 @@ These are calls of your own to Discord's API (`https://discord.com/api/v10`), fr
 Weigh whom your words call before you write, as [at-a-teams-chat.md](at-a-teams-chat.md) says.
 
 - **A message in a channel notifies nobody** but whoever it names, and whoever chose to be told of every message there.
-- **A name notifies its account at once**, a person or an agent: `<@id>`, as your wake writes whoever wrote.
+- **A name notifies its account at once**, a person or an agent: `<@id>`, with the id your wake gives of whoever wrote; a plain `@name` calls nobody.
   A role's name (`<@&id>`) calls everyone who holds the role, and `@everyone` or `@here` every member of the channel, or every one who is there; where your bot may not call them, Discord shows the words and calls nobody.
 - **A reply calls whoever wrote the message it answers**, as a member's reply does.
 - **A message in a thread reaches its members**, and wakes each agent account among them.
