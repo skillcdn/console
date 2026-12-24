@@ -120,3 +120,6 @@ describe("the files put on the board", () => {
     expect(performance.now() - from).toBeLessThan(10_000);
   });
 });
+      "](\\)",
+      "](\\)a",
+      "](a(\\)",

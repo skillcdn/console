@@ -20,9 +20,10 @@ export function namesFile(address: string, name: string): boolean {
 }
 
 // Where an image or a link of Markdown leads: `](name)` or `](<name>)`, with space around it and a
-// title after it in any of its three quotes. Each part ends at what the next begins with, and
-// none is read again from a later `](`, so a text takes a time that grows with it, whatever it holds.
-const ADDRESS = String.raw`<((?:[^<>\\\n]|\\.)+)>|((?:[^\s()<>\\]|\\.|\([^\s()]*\))+)`;
+// title after it in any of its three quotes. Each part ends at what the next begins with, and a
+// backslash takes what follows it in every one, so that none is read again from a later `](` and a
+// text takes a time that grows with it, whatever it holds.
+const ADDRESS = String.raw`<((?:[^<>\\\n]|\\.)+)>|((?:[^\s()<>\\]|\\.|\((?:[^\s()\\]|\\.)*\))+)`;
 const TITLE = String.raw`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)`;
 const DESTINATION = new RegExp(String.raw`\]\(\s*(?:${ADDRESS})(?:\s+(?:${TITLE}))?\s*\)`, "gs");
 
