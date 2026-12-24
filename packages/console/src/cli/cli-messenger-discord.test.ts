@@ -1694,6 +1694,98 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(entries).toEqual([]);
   });
 
+  it("keeps what is kept under a message's place where a thread opened from the message takes none of the words and they could not be kept anew", async () => {
+    let refusing = true;
+    const { run, wrote, stands } = await asked({
+      rest: (one) =>
+        refusing &&
+        one.method === "POST" &&
+        one.path.endsWith("/messages") &&
+        one.path !== `/channels/${CHANNEL}/messages`
+          ? refuses(403, 50013)
+          : undefined,
+    });
+    const question = wrote(CHANNEL, TOM, "What is the plan?", 600);
+    const place = `discord:${CHANNEL}:${question}`;
+    const entry = (key: string, words: string, to?: string): UnsentEntry => ({
+      url: ORIGIN,
+      account: "acme-nova",
+      key,
+      words,
+      keptAt: WHEN,
+      ...(to === undefined ? {} : { to }),
+    });
+    let entries: readonly UnsentEntry[] = [entry(place, "The only copy of the plan.")];
+    let writings = 0;
+    let full = true;
+    /** A file no writing comes through to while the disk is full. */
+    const store = unsentStoreOver(
+      async () => entries,
+      async (next) => {
+        writings += 1;
+        if (full) {
+          throw new Error("no room");
+        }
+        entries = next;
+      },
+    );
+    const none = await run(
+      ["agent", "say", place, "--seen", question, "--again", "--thread", "Plan"],
+      "",
+      { exit: EXIT.failed, unsent: store },
+    );
+    // The thread has the message's place, the one the words are kept under: none of them
+    // stands, they could not be kept anew, and they are there still, as the line that sends
+    // them says. No word is printed back.
+    expect(none.out()).toBe(
+      [
+        `The thread ${place} was opened, and none of your words stand in it. The first was not sent (missing_permissions): ${NO_PERMISSION}`,
+        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        `console agent say ${place} --seen ${question} --again`,
+        "",
+      ].join("\n"),
+    );
+    expect(none.out()).not.toContain("The only copy");
+    expect(entries).toEqual([entry(place, "The only copy of the plan.")]);
+    // One writing was tried, the keeping: none that would have taken the words away.
+    expect(writings).toBe(1);
+    // As the line says: --again there sends them, into the thread now.
+    refusing = false;
+    full = false;
+    const sent = await run(["agent", "say", place, "--seen", question, "--again"], "", {
+      unsent: store,
+    });
+    expect(sent.out()).toMatch(
+      new RegExp(`^Sent to ${place} the words kept at \\S+, as the message [0-9]+\\.\\n$`),
+    );
+    expect(stands(question)).toEqual(["The only copy of the plan."]);
+    expect(entries).toEqual([]);
+
+    // Other words, on standard input, at a message a reply left a rest for: none of them
+    // stands in the thread and they could not be kept, so what the reply left stays, to go to
+    // the channel, and no line says that anything went or is kept still.
+    const next = wrote(CHANNEL, TOM, "And after that?", 500);
+    const other = `discord:${CHANNEL}:${next}`;
+    entries = [entry(other, "What the reply left.", CHANNEL)];
+    writings = 0;
+    refusing = true;
+    full = true;
+    const details = await run(["agent", "say", other, "--thread", "Details"], "The details.", {
+      exit: EXIT.failed,
+      unsent: store,
+    });
+    expect(details.out()).toBe(
+      [
+        `The thread ${other} was opened, and none of your words stand in it. The first was not sent (missing_permissions): ${NO_PERMISSION}`,
+        "To send what is left of your words after what stands, on standard input:",
+        `console agent say ${other} --seen ${next}`,
+        "",
+      ].join("\n"),
+    );
+    expect(entries).toEqual([entry(other, "What the reply left.", CHANNEL)]);
+    expect(writings).toBe(1);
+  });
+
   it("prints nothing of an entry a file holds under a key that is none of the command's", async () => {
     const { run, messages, unsent, under } = await asked();
     const channel = `discord:${CHANNEL}`;

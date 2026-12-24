@@ -7736,7 +7736,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
       store !== undefined && place !== undefined && thread !== undefined && under === key
         ? await store.load(place)
         : undefined;
-    const keeps =
+    const saved =
       store !== undefined &&
       where !== undefined &&
       (await store.save(where, {
@@ -7744,25 +7744,30 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         keptAt: new Date(io.now()).toISOString(),
         ...(under === there ? {} : { to: goesNext }),
       }));
+    // None of the words stands and what is left, all of them, could not be kept anew: whatever
+    // is kept under the place named stays, since nothing of it stands either. With --again it
+    // is the one copy of the words this sending had.
+    const stays = !saved && stands.parts === 0;
+    // What is left is kept: anew, or still, where the thread has the place named for its own
+    // and the words --again sent are kept there as they were, to go into the thread now.
+    const keeps = saved || (stays && kept !== undefined && under === key);
     // What is kept under the place named, where what is left goes under a thread: of its
-    // words some stand now, or all are kept anew, and sent again they would stand twice. Where
-    // neither is so, none stands and nothing could be kept, it stays: with --again it is the
-    // one copy of the words this sending had.
-    const stays = under !== key && !keeps && stands.parts === 0;
+    // words some stand now, or all are kept anew, and sent again they would stand twice.
     const behind =
       store !== undefined && place !== undefined && under !== key && !stays
         ? await store.sent(place, true)
         : NOTHING_GONE;
-    // What is kept where what is left goes, where that could not be kept in its room: it holds
-    // words that stand now, and is taken away.
+    // What is kept where what is left goes, where that could not be kept in its room and some
+    // of the words stand: it holds words that stand now, and is taken away.
     const cleared =
-      keeps || store === undefined || where === undefined || (await store.remove(where));
+      keeps ||
+      (!stays && (store === undefined || where === undefined || (await store.remove(where))));
     // What should be gone and is kept still: not what is kept now in its room, nor what the
-    // second try took away after all; and what is kept under the place named where neither
-    // came through, whichever sending kept it.
+    // second try took away after all, nor what stays since nothing stands; and what is kept
+    // under the place named where neither came through, whichever sending kept it.
     const stale = [
       ...gone.kept.filter((one) => !(cleared && one === under)),
-      ...(cleared || under !== key || gone.kept.includes(key) ? [] : [key]),
+      ...(cleared || stays || under !== key || gone.kept.includes(key) ? [] : [key]),
       ...behind.kept,
     ];
     // What a reply left under the place named went too, where what is left of this sending
