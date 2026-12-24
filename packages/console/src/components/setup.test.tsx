@@ -378,12 +378,15 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
       "npm i -g @skillcdn/console",
       "console login --url https://console.test",
       "console whoami --url https://console.test",
-      "--url https://console.test",
       "console agent invite mira --out",
     ]) {
       expect(own).toContain(kept);
       expect(korean).toContain(kept);
     }
+    // The invitation is made at the page's console, whichever others the agent is signed in at.
+    expect(korean).toMatch(
+      /console agent invite mira --out <[^>]+> --url https:\/\/console\.test$/m,
+    );
     for (const text of [said, own, korean]) {
       expect(text).not.toMatch(/--code|[A-Z0-9]{4}-[A-Z0-9]{4}/);
       // An address stands apart from the words around it, a particle among them.

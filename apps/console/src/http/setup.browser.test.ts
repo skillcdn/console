@@ -161,11 +161,12 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
   });
 
   it("is said by the invitation its helper made, to whoever opens the page", async () => {
-    const invited = await fetch(`${console_.origin}/api/v1/agents/vera/invitation`, {
-      method: "POST",
-      headers: await commandOf("acme-otis"),
-    });
-    expect(invited.status).toBe(201);
+    const headers = await commandOf("acme-otis");
+    const invitedByOps = async () => {
+      const at = `${console_.origin}/api/v1/agents/vera/invitation`;
+      expect((await fetch(at, { method: "POST", headers })).status).toBe(201);
+    };
+    await invitedByOps();
     const page = await signedIn(BROWSER_ADMIN);
     await heardFrom(page, RUNNING);
     await page.goto(`${console_.origin}/agents/vera`);
@@ -176,6 +177,12 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
     await page.selectOption(".sc-agent-hand-over select", { label: "Lead (@lead)" });
     await pressFor(page, "Lead").click();
     await page.waitForSelector("text=Handed to Lead");
+    // An invitation newer than that press says it over the press, which the window still holds.
+    await invitedByOps();
+    await page.click("text=What Lead is doing");
+    await page.waitForURL((url) => url.pathname === "/agents/lead");
+    await page.goBack();
+    await page.waitForSelector("text=Handed to Ops");
     await done(page);
   });
 

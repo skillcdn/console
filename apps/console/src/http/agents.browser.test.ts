@@ -40,6 +40,8 @@ const DONE = ["status", { turn: "completed" }] as const;
 /** The badge at the head of the account's page, or on its card. */
 const badge = (page: Page) =>
   page.locator(".sc-agent-state .sc-badge, .sc-agent-card-state .sc-badge").first();
+/** How long the list may take to show what a page is told: it is read again half a minute after its last read at the soonest. */
+const LIST_READ_AGAIN = { timeout: 40_000 };
 const stands = async (page: Page, word: string): Promise<void> => {
   await expect.poll(() => badge(page).textContent(), { timeout: 15_000 }).toBe(word);
 };
@@ -154,7 +156,7 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await events(WOKEN, DONE);
     await page.clock.fastForward(31_000);
     const main = page.locator(".sc-main");
-    await expect.poll(() => main.textContent(), { timeout: 15_000 }).toContain("Needs a look 1");
+    await expect.poll(() => main.textContent(), LIST_READ_AGAIN).toContain("Needs a look 1");
     expect(await names()).toEqual(["Mira", "Nell"]);
     await page.mouse.move(2, 2);
     await expect.poll(names).toEqual(["Nell", "Mira"]);
@@ -188,7 +190,7 @@ describe("an agent account at work and free (ADR-0332)", () => {
     left = true;
     await events(WOKEN, DONE);
     await page.clock.fastForward(31_000);
-    await expect.poll(() => cards.allTextContents(), { timeout: 15_000 }).toEqual(["Zed", "Nell"]);
+    await expect.poll(() => cards.allTextContents(), LIST_READ_AGAIN).toEqual(["Zed", "Nell"]);
     await page.context().close();
   });
 
