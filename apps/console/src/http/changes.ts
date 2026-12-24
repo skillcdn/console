@@ -53,7 +53,6 @@ const PLUGINS_FOR_ADMINISTRATORS: readonly EventKind[] = [
 ];
 
 const WHO_MANAGES: readonly EventKind[] = [
-  "person.joined",
   "person.deactivated",
   "person.reactivated",
   "person.manager_changed",
@@ -64,6 +63,7 @@ const WHO_MANAGES: readonly EventKind[] = [
  * hold a role of a plugin by it (ADR-0068). The event names whom the member reports to now and
  * never whom before, who is the one that loses it, so that everyone's list is read. An agent
  * account is made with its manager (ADR-0084): listed with a handle, or of a member there was.
+ * Whoever joins reports to nobody yet, or to whom they did before they first signed in.
  */
 const whoManages = ({ kind, data }: ChangeRecord): boolean =>
   WHO_MANAGES.includes(kind) ||

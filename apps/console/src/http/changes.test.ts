@@ -66,8 +66,8 @@ describe("what an event says changed", () => {
 
   it.each<[string, readonly string[], EventKind, RestEventData]>([
     [
-      "one who came, by whom another may manage somebody now",
-      ["people > whole", "agents > whole", "me > login bob", "plugins > everyone"],
+      "one who came, by whom nobody manages anybody yet",
+      ["people > whole", "agents > whole", "me > login bob"],
       "person.joined",
       { login: "bob" },
     ],
