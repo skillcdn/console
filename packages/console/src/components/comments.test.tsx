@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
-import { ALICE, aComment, aDecision, aRun, aTask, idOf } from "../testing/fixtures.js";
+import { ALICE, aComment, aDecision, aFile, aRun, aTask, idOf } from "../testing/fixtures.js";
 import { CommentCard, CommentForm, TaskThread, threadOf } from "./comments.js";
 
 describe("the discussion on a task", () => {
@@ -65,6 +65,44 @@ describe("the discussion on a task", () => {
     const unlinked = drawn(<CommentCard comment={comment} />);
     expect(unlinked).not.toContain("<img");
     expect(unlinked).toContain("<span>log.txt</span>");
+  });
+
+  it.each([
+    ["a title", "board.png", '![the board](board.png "The board, before")'],
+    ["angle brackets", "board.png", "![the board](<./board.png>)"],
+    ["a name in another script", "화면.png", "![the board](화면.png)"],
+    ["a name with a space", "shot 1.png", "![the board](<shot 1.png>)"],
+  ])(
+    "shows a picture the text names with %s where the text puts it, and there alone",
+    (_, name, body) => {
+      const html = drawn(
+        <CommentCard
+          comment={{ ...comment, body, files: [aFile(71, name)] }}
+          fileHref={(file) => fileHref(file.id)}
+        />,
+      );
+      expect(html).toContain(`<img src="${fileHref(idOf(71))}?preview=1024" alt="the board"`);
+      expect(html).toContain(`aria-label="Open the picture ${name}"`);
+      expect(html.split(fileHref(idOf(71))).length).toBe(2);
+      expect(html).not.toContain("sc-comment-files");
+    },
+  );
+
+  it("leads to a picture the text links to, and lists every other file the text does not show", () => {
+    const html = drawn(
+      <CommentCard
+        comment={{
+          ...comment,
+          body: "[The board](board.png), [the log](log.txt) and ![the log](log.txt).",
+          files: [aFile(71, "board.png"), aFile(73, "log.txt", "text/plain")],
+        }}
+        fileHref={(file) => fileHref(file.id)}
+      />,
+    );
+    expect(html).toContain(`<a href="${fileHref(idOf(71))}" rel="nofollow ugc">The board</a>`);
+    expect(html.split(fileHref(idOf(71))).length).toBe(2);
+    // A picture is all the text can show: another file is opened from under it.
+    expect(html.split(`<a href="${fileHref(idOf(73))}"`).length).toBe(2);
   });
 
   it("reads the comments, the runs and the decisions as one thread in the order they came, with the way to say more", () => {

@@ -40,7 +40,7 @@ Spec: [plugins/board.md](../specs/plugins/board.md), "The board"; [plugins/secur
 
 An event names what it is about by its id, the comment written or given with a verdict (ADR-0215) and the run whose end moved a task, alike for every reader of the feed.
 A plugin reads that one comment whole, and one file put on a decision (ADR-0055), its bytes or its preview (ADR-0287), as it reads any item named by its id: of a project it reaches, in a person's call one the person may read, and as nothing otherwise, so that what is out of reach is not learned of.
-Of the pictures in a comment and in a run's closing words it reads the preview alone, and of what a run handed in only what those words place.
+Of the pictures in a comment and in a run's closing words it reads the preview alone, and of what a run handed in only what those words name, as an image or a link.
 All are read under `board:read`, with no capability of their own.
 Why: the feed's line and a file's name are too little for a plugin that carries the board to where people are; a capability stands for a kind of thing consented to apart, and a comment is part of its task, a file of what was asked, a picture of the words that show it.
 Rejected: the comment's body whole in the event, a feed's line kept and replayed, so the discussion written twice; a listing of a task's comments, read whole for one line told; a capability for either, which opens nothing new; a URL for the file, a credential to hold or an address open to anyone;

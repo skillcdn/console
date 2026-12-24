@@ -12,9 +12,8 @@ import {
   type RestTask,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
-import { placesFile } from "../placed-files.js";
 import { DecidersField } from "./decision-form.js";
-import { isPicture, namedFile } from "./files.js";
+import { isPicture, listedAfter, namedPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Pager, pageOf, RECORD_PAGE_SIZE } from "./paged.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
@@ -409,19 +408,16 @@ export function DecisionCard(props: DecisionCardProps) {
     </Button>
   );
   // The files put on the decision (ADR-0055): a picture the context names by its file name is
-  // shown where the text puts it; the rest follow the context, pictures in place and
-  // everything else as a link.
+  // shown where the text puts it, or led to by a link; the rest follow the context, pictures in
+  // place and everything else as a link.
   const { files } = decision;
   const pictures = usePicture();
   const hrefOf = (file: RestDecisionFile) => props.fileHref?.(file.id);
   const named = (source: string): string | undefined => {
-    const name = namedFile(source);
-    const file = files.find(
-      (candidate) => candidate.file.name === name && isPicture(candidate.file.contentType),
-    );
+    const file = namedPicture(files, source);
     return file === undefined ? undefined : hrefOf(file);
   };
-  const following = files.filter((file) => !placesFile(decision.body, file.file.name));
+  const following = listedAfter(files, decision.body);
 
   return (
     <article

@@ -19,7 +19,7 @@ import {
   type RestVersionSummary,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
-import { isPicture, namedFile, placing, unusedName } from "./files.js";
+import { isPicture, namedPicture, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { afterRecorded, takenBy } from "./taken.js";
 import { Badge, Button, Callout, cx, formatBytes, PersonChip, Time } from "./ui.js";
@@ -541,10 +541,7 @@ export function DocumentView(props: DocumentViewProps) {
   const archived = document.archivedAt !== null;
   // A picture attached to the page is shown where the body names it by its file name, as it is.
   const named = (source: string): string | undefined => {
-    const name = namedFile(source);
-    const attached = document.files.find(
-      (candidate) => candidate.file.name === name && isPicture(candidate.file.contentType),
-    );
+    const attached = namedPicture(document.files, source);
     return attached === undefined ? undefined : props.fileHref(attached);
   };
   const shown = version ?? {

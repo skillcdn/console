@@ -33,7 +33,7 @@ What to say is in the event (`board:read`): `data` is the feed's line, a comment
 A `task.updated` carries `changes`: what each field in `fields` was and became (`{ from, to }`, ids and keys, `null` for none; `workers` as `{ added, removed }`) and for `body` a unified diff of the lines that changed (`diff`, with `cut: true` where its bound cut it), the values of that change where `tasks.get` answers the task as it is now;
 show the diff as text in a block of code.
 A decision's context shows a picture where it names one of its `files`: `ctx.console.decisions.file(decisionId, fileId)` answers that file with its `bytes`, for a plugin that carries the decision elsewhere with its pictures; `get` says each file's size and type first, and the bytes go nowhere without `outbound:<host>`.
-A message that shows a picture asks for its preview, small enough to send: `decisions.file(decisionId, fileId, { preview: 1024 })`, and the same of a comment's picture (`comments.file`) and of one a run's closing words place (`runs.file`), which answer nothing but the preview; `null` is said by the picture's name.
+A message that shows a picture asks for its preview, small enough to send: `decisions.file(decisionId, fileId, { preview: 1024 })`, and the same of a comment's picture (`comments.file`) and of one a run's closing words name (`runs.file`), which answer nothing but the preview; `null` is said by the picture's name.
 
 ## The plugin must call out: secrets, tokens and addresses
 

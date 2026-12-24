@@ -1,6 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { isDocumentPath } from "../documents.js";
+import { nameIn } from "../placed-files.js";
 import { type Picture, PictureThumb, thumbOf } from "./pictures.js";
 import { useRemotePictureSrc } from "./remote-pictures.js";
 
@@ -23,7 +24,7 @@ export interface MarkdownProps {
   /**
    * Where a picture named in the text is read, when the text comes with files: given the
    * source of `![words](source)`, the address of the file it names, or nothing. A picture that
-   * is neither one of those nor over https stays text.
+   * is neither one of those nor over https stays text. A link to such a file leads to it.
    */
   readonly fileSrc?: ((source: string) => string | undefined) | undefined;
   /**
@@ -62,6 +63,14 @@ export function Markdown(props: MarkdownProps) {
                 <a href={`${props.docHref(path)}${hash < 0 ? "" : href.slice(hash)}`}>{children}</a>
               );
             }
+            const file = props.fileSrc?.(href);
+            if (file !== undefined) {
+              return (
+                <a href={file} rel="nofollow ugc">
+                  {children}
+                </a>
+              );
+            }
             if (SAFE_LINK.test(href)) {
               return (
                 <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc">
@@ -94,10 +103,9 @@ export function Markdown(props: MarkdownProps) {
               props.onOpenPicture !== undefined &&
               typeof src === "string"
             ) {
-              const name = src.startsWith("./") ? src.slice(2) : src;
               return (
                 <PictureThumb
-                  picture={{ src: named, thumb: thumbOf(named), alt: alt ?? "", name }}
+                  picture={{ src: named, thumb: thumbOf(named), alt: alt ?? "", name: nameIn(src) }}
                   onOpen={props.onOpenPicture}
                 />
               );

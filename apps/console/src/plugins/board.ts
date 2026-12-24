@@ -666,7 +666,7 @@ export class PluginBoard {
           return run === undefined ? null : restRun(run);
         }
         if (method === "file") {
-          // The preview of a picture the run's closing words place (ADR-0259), for a call that may
+          // The preview of a picture the run's closing words name (ADR-0259), for a call that may
           // read the run: what it handed in besides is the run's work, and no call reads it.
           const edge = previewAsked(args[2]);
           const fileId = text(args[1], "the file's id").toLowerCase();

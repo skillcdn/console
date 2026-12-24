@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { agentLabel, type RestArtifact, type RestRun, type RunStatus } from "../api.js";
 import { useWords } from "../i18n/index.js";
-import { isPicture, namedFile } from "./files.js";
+import { isPicture, namedPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, type Picture, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { Badge, Button, formatBytes, PersonChip, personName, Time } from "./ui.js";
@@ -60,13 +60,7 @@ export function RunCard(props: RunCardProps) {
   const hrefOf = (artifact: RestArtifact) => props.fileHref?.(artifact);
   // A report that names a picture handed in, by its file name, shows it where the words are.
   const named = (source: string): string | undefined => {
-    const name = namedFile(source);
-    const artifact = run.artifacts.find(
-      (candidate) =>
-        candidate.file !== null &&
-        candidate.file.name === name &&
-        isPicture(candidate.file.contentType),
-    );
+    const artifact = namedPicture(run.artifacts, source);
     return artifact === undefined ? undefined : hrefOf(artifact);
   };
   return (

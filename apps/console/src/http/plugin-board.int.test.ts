@@ -753,7 +753,7 @@ describe("a plugin on the board", () => {
       const run = await ended(
         BOARD,
         ["done.jpg", "draft.jpg"],
-        "Drawn: ![the page](./done.jpg). The first try is draft.jpg.",
+        'Drawn: ![the page](./done.jpg "The page, drawn"). The first try is draft.jpg.',
       );
       expect(await read(member, "runs", run.id, run.files[0] ?? "")).not.toBeNull();
       expect(await read(member, "runs", run.id, run.files[1] ?? "")).toBeNull();

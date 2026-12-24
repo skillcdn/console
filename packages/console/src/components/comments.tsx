@@ -19,10 +19,9 @@ import {
   type RestTask,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
-import { placesFile } from "../placed-files.js";
 import { errorWords } from "../use-action.js";
 import { DecisionCard, type DecisionCardProps } from "./decision-list.js";
-import { isPicture, namedFile, placing, unusedName } from "./files.js";
+import { isPicture, listedAfter, namedPicture, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
@@ -47,16 +46,13 @@ export function CommentCard(props: CommentCardProps) {
   const { comment } = props;
   const pictures = usePicture();
   const hrefOf = (file: RestCommentFile) => props.fileHref?.(file);
-  // A picture the text names by its file name is shown where the text puts it; the rest of
-  // the files follow the text, pictures in place and everything else as a link.
+  // A picture the text names by its file name is shown where the text puts it, or led to by a
+  // link; the rest of the files follow the text, pictures in place and everything else as a link.
   const named = (source: string): string | undefined => {
-    const name = namedFile(source);
-    const file = comment.files.find(
-      (candidate) => candidate.file.name === name && isPicture(candidate.file.contentType),
-    );
+    const file = namedPicture(comment.files, source);
     return file === undefined ? undefined : hrefOf(file);
   };
-  const following = comment.files.filter((file) => !placesFile(comment.body, file.file.name));
+  const following = listedAfter(comment.files, comment.body);
   return (
     <article
       className="sc-panel sc-panel-small sc-comment"

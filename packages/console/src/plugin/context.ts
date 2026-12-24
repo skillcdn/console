@@ -563,11 +563,11 @@ export interface PluginConsole {
     list(project: string): Promise<readonly RestRun[]>;
     get(id: string): Promise<RestRun | null>;
     /**
-     * The preview of a picture a run's closing words place, as `![words](its name)`: by the run's
-     * id and the id of one of its `artifacts`, at a size of `PREVIEW_EDGES`, as a decision's
-     * picture is previewed. For a call that may read the run, and `null` otherwise, as for a file
-     * that is not that run's, one its `summary` does not place (`placesFile`) and one no preview
-     * is drawn of. The file itself is read by no call: without `preview`, `plugin.invalid_args`.
+     * The preview of a picture a run's closing words name, as an image or a link: by the run's id
+     * and the id of one of its `artifacts`, at a size of `PREVIEW_EDGES`, as a decision's picture
+     * is previewed. For a call that may read the run, and `null` otherwise, as for a file that is
+     * not that run's, one its `summary` does not name (`placesFile`) and one no preview is drawn
+     * of. The file itself is read by no call: without `preview`, `plugin.invalid_args`.
      */
     file(
       runId: string,
