@@ -69,6 +69,9 @@ export const wakeOf = (
   return wake === undefined ? undefined : { key: wake.key, text: textOf(wake.parts) };
 };
 
+/** How often a source waits in a test at the very most: see `wait` below. */
+const MAX_WAITS = 20_000;
+
 /** A machine the test speaks for: what the source asked, what it was answered, what it raised. */
 export function fakeHost(
   over: {
@@ -243,6 +246,11 @@ export function fakeHost(
         }),
     wait: async (ms, signal) => {
       waited.push(ms);
+      // No test waits so often: a source that looks again without end, where the test's clock
+      // stands still, fails its test here, and holds no run of the tests for good.
+      if (waited.length > MAX_WAITS) {
+        throw new Error(`the source waited more than ${MAX_WAITS} times: it does not end`);
+      }
       // The wait before the source looks again whether it is time lasts until the test's
       // time passes, or the source ends.
       if (ms === SLACK_GATHER_LOOK_MS && over.now !== undefined) {

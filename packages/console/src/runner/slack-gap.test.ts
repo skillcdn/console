@@ -2950,6 +2950,169 @@ describe("the slack wake source", () => {
       expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
     });
 
+    /** The runner's line of a read held for a token the messenger does not take, before what is owed. */
+    const refusedLine = (why: string): string =>
+      `the slack wake source cannot go on reading what was written while nothing listened for now (${why}): it reads on once the account keeps another token`;
+
+    it("asks nothing more with a token the messenger does not take, counts no place as refused for it, and goes on from that place once the account keeps another", async () => {
+      const NEW = "xoxp-a-new-one-that-is-not-real";
+      const five = ["D0AAA", "D0BBB", "D0CCC", "D0DDD", "D0EEE"];
+      const asked: string[] = [];
+      const answers = slackOf(
+        {
+          conversations: five.map(im),
+          messages: Object.fromEntries(
+            five.map((id, index) => [id, [wrote(at(10 + index, 250_000), TOM, "Are you there?")]]),
+          ),
+        },
+        asked,
+      );
+      let current = TOKEN;
+      let revoked = false;
+      /** What was asked with the token after the messenger said that it does not take it. */
+      let after = 0;
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          () => undefined,
+          () => undefined,
+          () => {
+            current = NEW;
+          },
+          () => undefined,
+        ],
+        read: (url) => {
+          if (current === TOKEN && revoked) {
+            after += 1;
+            return { ok: false, error: "token_revoked" };
+          }
+          // Revoked as the third conversation is asked for.
+          if (url.searchParams.get("channel") === "D0CCC" && current === TOKEN) {
+            revoked = true;
+            asked.push("history D0CCC, refused");
+            return { ok: false, error: "token_revoked" };
+          }
+          return answers(url);
+        },
+      });
+      await run({
+        ...one.host,
+        secret: async (name) => {
+          if (name !== SLACK_USER_TOKEN) {
+            return one.host.secret(name);
+          }
+          if (current === TOKEN && revoked) {
+            // A look that asks nothing leaves the test its turn.
+            await new Promise((resolve) => {
+              setTimeout(resolve, 0);
+            });
+          }
+          return current;
+        },
+      });
+      expect(after).toBe(0);
+      expect(swept(asked)).toEqual([
+        "auth.test",
+        LISTED,
+        history("D0AAA"),
+        history("D0BBB"),
+        "history D0CCC, refused",
+        // Another token: whose it is, and on from the place the first was refused at.
+        "auth.test",
+        history("D0CCC"),
+        history("D0DDD"),
+        history("D0EEE"),
+      ]);
+      expect(one.raised.map((wake) => wake.key)).toEqual(
+        five.map((id, index) => `slack:${id}:${at(10 + index, 250_000)}`),
+      );
+      // Said once, however many looks found that token kept still; no place is said refused,
+      // and no look is one of the read's passes.
+      expect(one.log.filter((line) => line.includes("cannot go on reading"))).toEqual([
+        `${refusedLine("token_revoked")}; left: 3 conversations not read, 0 wakes not raised`,
+      ]);
+      expect(one.log.filter((line) => line.startsWith(LINE))).toEqual([
+        `${LINE}5 conversations and 0 threads, 5 wakes raised`,
+      ]);
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
+    it("holds a read that listed its conversations where the token the account keeps now is one the messenger does not take: nothing is dropped, and the token after it reads on", async () => {
+      const BAD = "xoxp-one-slack-does-not-take";
+      const NEW = "xoxp-a-new-one-that-is-not-real";
+      const asked: string[] = [];
+      const answers = slackOf(two, asked);
+      let current = TOKEN;
+      let fails = true;
+      let refusals = 0;
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          () => undefined,
+          () => undefined,
+          () => {
+            current = NEW;
+          },
+          () => undefined,
+        ],
+        // The account keeps another token once the first pass raised its wake.
+        takes: () => {
+          current = current === TOKEN ? BAD : current;
+          return true;
+        },
+        read: (url) => {
+          if (url.searchParams.get("channel") === "D0MIRA" && url.searchParams.has("oldest")) {
+            if (fails) {
+              // Not answered for now: the first pass leaves it to the next.
+              fails = false;
+              return { ok: false, error: "internal_error" };
+            }
+          }
+          return answers(url);
+        },
+      });
+      await run({
+        ...one.host,
+        secret: async (name) => {
+          if (name !== SLACK_USER_TOKEN) {
+            return one.host.secret(name);
+          }
+          if (current === BAD && refusals > 0) {
+            await new Promise((resolve) => {
+              setTimeout(resolve, 0);
+            });
+          }
+          return current;
+        },
+        // The messenger answers by the token a request was asked with.
+        fetch: async (url, init) => {
+          const answered = await one.host.fetch(url, init);
+          if (init.headers.authorization !== `Bearer ${BAD}`) {
+            return answered;
+          }
+          refusals += 1;
+          return { ...answered, json: async () => ({ ok: false, error: "invalid_auth" }) };
+        },
+      });
+      // Asked whose it is once, and nothing after that answer.
+      expect(refusals).toBe(1);
+      expect(one.log.filter((line) => line.includes("cannot go on reading"))).toEqual([
+        `${refusedLine("invalid_auth")}; left: 1 conversation not read, 0 wakes not raised`,
+      ]);
+      expect(one.log.some((line) => line.includes("read nothing more"))).toBe(false);
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:D0NOVA:${at(61)}`,
+        `slack:D0MIRA:${at(60)}`,
+      ]);
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
     it("begins the read anew where the token is another member's than the passes before read with", async () => {
       const OTHER = "xoxp-another-that-is-not-real";
       let fails = true;

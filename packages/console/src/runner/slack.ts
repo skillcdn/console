@@ -3723,6 +3723,20 @@ type Asks = <Answer extends { readonly ok: true }>(
 const UNANSWERED: readonly string[] = ["failed", "no_answer", ...SLACK_PASSING];
 
 /**
+ * The answers by which the messenger says that it does not take the token itself, whatever was
+ * asked with it: the token's and not a place's, so that a read of a gap asks nothing more with
+ * that token and counts no place as refused for it (`sweepOf`). An answer that says what the
+ * token may not do, `missing_scope` say, is none of these: the token is taken.
+ */
+const TOKEN_REFUSED: readonly string[] = [
+  "invalid_auth",
+  "not_authed",
+  "token_revoked",
+  "token_expired",
+  "account_inactive",
+];
+
+/**
  * The reads of one pass of a sweep, one after another and within the messenger's limit on
  * requests (`gapPaced`). Where the messenger names a wait longer than a pass holds for, whoever
  * paces the passes is told (`limited`).
@@ -3849,8 +3863,8 @@ const joinOf = (raw: unknown, where: Swept, me: Installed): unknown =>
       }
     : undefined;
 
-/** What a sweep held as a pass of it found no token, and the runner's line said so: it says so once, until a pass has one again. */
-const TOKENLESS = new WeakSet<object>();
+/** What a sweep held as a pass of it could not ask, and why the runner's line said so (`no_token`, or the messenger's word for a token it does not take): said once for each, until a pass asks again. */
+const TOKENLESS = new WeakMap<object, string>();
 
 /**
  * A message that reaches the agent late as its wake says it (ADR-0325): the line after its first
@@ -3936,6 +3950,12 @@ interface SlackLeft {
    * the source heard (`GapPass.missed`, `Unraised`): nothing is listed and nothing read.
    */
   only: boolean;
+  /**
+   * The token the messenger answered that it does not take, and its word for that
+   * (`TOKEN_REFUSED`), in memory and nowhere else: a pass that finds the account keeping that
+   * one still asks nothing with it, and one that finds another goes on as for a token changed.
+   */
+  barred: { readonly token: string; readonly why: string } | undefined;
 }
 
 /** A sweep that holds nothing yet. */
@@ -3960,6 +3980,7 @@ const leftAnew = (): SlackLeft => ({
   },
   lasting: new Map(),
   only: false,
+  barred: undefined,
 });
 
 /**
@@ -4319,25 +4340,19 @@ async function sweepOf(
     return `; left: ${unread === undefined ? "the conversations, not listed yet" : `${counted(unread, "conversation")} not read`}, ${counted(wakes, "wake")} not raised`;
   };
   const token = await host.secret(SLACK_USER_TOKEN);
-  if (token === undefined) {
-    // An account that keeps no token reads nothing, and nothing is owed. Where a pass before
-    // this one read with one, what it left is owed still: kept for the next pass.
-    if (pass.left === undefined) {
-      return undefined;
-    }
-    // Such a pass is none of the read's passes, at the last either (`GapTold.unasked`): what
-    // was left stays, and the read goes on once the account keeps a token. Said once.
-    const held = pass.left;
+  /**
+   * A pass that cannot ask with what the account keeps: no token, or one the messenger
+   * answered that it does not take (`TOKEN_REFUSED`). Such a pass is none of the read's
+   * passes, at the last either (`GapTold.unasked`): what was left stays, and the read goes on
+   * once the account keeps a token to ask with. Said once for each such word.
+   */
+  const holds = async (held: SlackLeft, why: string): Promise<SlackLeft> => {
     told.unasked();
-    if (!TOKENLESS.has(held)) {
-      TOKENLESS.add(held);
+    if (TOKENLESS.get(held) !== why) {
+      TOKENLESS.set(held, why);
       host.log(
-        `the slack wake source cannot go on reading what was written while nothing listened for now (no_token): it reads on once the account keeps a token${owedBy(held)}`,
+        `the slack wake source cannot go on reading what was written while nothing listened for now (${why}): it reads on once the account keeps ${why === "no_token" ? "a" : "another"} token${owedBy(held)}`,
       );
-    }
-    // The read holds no token the account keeps no more: the pass that finds one asks whose.
-    if (held.listed !== undefined) {
-      held.listed = { ...held.listed, token: undefined };
     }
     // What needs no token is raised all the same, by the rules that stand and patiently, the
     // pass being none of the read's: the telling of a joining, the wake of a place this run
@@ -4370,16 +4385,53 @@ async function sweepOf(
       );
     }
     return held;
+  };
+  if (token === undefined) {
+    // An account that keeps no token reads nothing, and nothing is owed. Where a pass before
+    // this one read with one, what it left is owed still: kept for the next pass.
+    if (pass.left === undefined) {
+      return undefined;
+    }
+    // The read holds no token the account keeps no more: the pass that finds one asks whose.
+    if (pass.left.listed !== undefined) {
+      pass.left.listed = { ...pass.left.listed, token: undefined };
+    }
+    pass.left.barred = undefined;
+    return holds(pass.left, "no_token");
+  }
+  if (pass.left?.barred?.token === token) {
+    // The token the messenger did not take in a pass before this one, kept still: nothing is
+    // asked with it again, a request every look for as long as a read is held otherwise.
+    return holds(pass.left, pass.left.barred.why);
   }
   if (pass.left !== undefined) {
     TOKENLESS.delete(pass.left);
+    pass.left.barred = undefined;
   }
   // When the next pass begins, where this one leaves something: later where the messenger
   // named a wait longer than a pass holds for.
   let again = GAP_AGAIN_MS;
-  const ask = pacedOf(host, until, (seconds) => {
+  const paced = pacedOf(host, until, (seconds) => {
     again = told.limited(seconds);
   });
+  // The messenger's word for a token it does not take, once an answer of this pass said it:
+  // the answer is the token's and not the place's, and nothing more is asked with that token.
+  let barred: string | undefined;
+  const ask: Asks = async (read) => {
+    if (barred !== undefined) {
+      return { ok: false, why: barred, unasked: true };
+    }
+    const answer = await paced(read);
+    if (!answer.ok && TOKEN_REFUSED.includes(answer.why)) {
+      barred = answer.why;
+    }
+    return answer;
+  };
+  /** Holds the read for a token the messenger does not take, as for one gone (`holds`), and remembers which. */
+  const bars = (held: SlackLeft, why: string): Promise<SlackLeft> => {
+    held.barred = { token, why };
+    return holds(held, why);
+  };
   let left: SlackLeft = pass.left ?? leftAnew();
   // What this run heard and the console did not take is told by place as what a read answers
   // is, so that its wake is raised though no list names the place.
@@ -4396,6 +4448,11 @@ async function sweepOf(
   };
   /** The pass could not say whose the token is, or list its conversations: what it leaves, with the runner's line. */
   const unlisted = async (why: string): Promise<SlackLeft | undefined> => {
+    // A read that listed its conversations is held for a token the messenger does not take,
+    // as for one gone; one that listed nothing yet ends, nothing being owed.
+    if (left.listed !== undefined && TOKEN_REFUSED.includes(why)) {
+      return bars(left, why);
+    }
     const owed = left.listed === undefined ? "" : owedBy(left);
     // Not answered for now: the next pass asks again. Refused: no pass is answered otherwise.
     if (READ_LATER.includes(why) && !pass.last) {
@@ -4509,6 +4566,11 @@ async function sweepOf(
   /** The places this pass was not answered for: the next pass's. */
   const pending = new Set<string>();
   const unread = (place: string, read: Unread): void => {
+    if (TOKEN_REFUSED.includes(read.why)) {
+      // The token's answer, and no word on the place: it stands as it stood, neither read
+      // nor refused, for the pass that asks with a token the messenger takes.
+      return;
+    }
     if (READ_LATER.includes(read.why)) {
       pending.add(place);
       // Asked, and not answered for now: the last line says why, and where the messenger or
@@ -4730,6 +4792,11 @@ async function sweepOf(
     for (const one of left.begun) {
       await readThread(one.where.id, one.thread);
     }
+  }
+  if (barred !== undefined && !until.aborted) {
+    // The messenger does not take the token: the read is held as for a token gone, with what
+    // this pass read and raised before that answer kept, and nothing dropped.
+    return bars(left, barred);
   }
   // What was said in a thread this sweep does not read, in a reply sent to its conversation too
   // say; a thread whose own read is the next pass's is handed over after that.
