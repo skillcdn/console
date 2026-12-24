@@ -17,6 +17,8 @@ A page of [the command line's specification](../cli.md), which says what holds f
 | `agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day\|none>]` | `POST /api/v1/agents/<handle>/secret-offers` | that the secret is offered, with the offer's line, and that nothing the account keeps changed; for any member who sees the account. The value is given as `secret --set` takes it. `--note` without `--offer`, and `--offer` with `--remove`, are a mistake, answered with a sentence. |
 | `agent secrets <handle> --offered` | `GET /api/v1/agents/<handle>/secret-offers` | the account's offers a line each, as `secrets --offered` prints one, with how each stands, waiting, taken and under which name, left or run out: all of them for a supervisor, one's own for any other member |
 | `agent secret <handle> <name> [--file <path>] [--expires <day\|none>]`, `agent secret <handle> <name> --remove` | `PUT`, `DELETE /api/v1/agents/<handle>/secrets/<name>` | that the secret is seeded, which only the account reads back, or removed; for a supervisor |
+| `agent secrets <handle> --approved` | `GET /api/v1/agents/<handle>/secret-approvals` | the sign-ins approved for the account's browser, a line each ([ADR-0331](../../adr/agent-browser.md)): the secret, the two hosts, who approved it and when; for a supervisor |
+| `agent secret <handle> <name> --approve\|--revoke --host <host> --within <host>` | `POST /api/v1/agents/<handle>/secret-approvals`, or `DELETE` of the one it finds in the listing | that the account's browser types the secret into a sign-in of `--host` within pages of `--within`, with the line that takes it back; or that it does so no more; for a supervisor |
 
 Some commands need more than their row:
 
@@ -34,3 +36,5 @@ Some commands need more than their row:
 - `agent secret <handle> <name> [--file <path>] [--expires <day|none>]`, `agent secret <handle> <name> --remove`: The console tells the account of either at once, by a wake that names who did it, the secret and the day its value ends on, never the value ([ADR-0196](../../adr/agent-secrets.md)).
   The value is given as `secret --set` takes it, a file's text whole but for the one newline it ends with.
   A person does the same on the account's page, under Settings, and whoever does not supervise the account offers one there, a file's text among what the page takes ([ADR-0184](../../adr/agent-secrets.md)).
+- `agent secret <handle> <name> --approve|--revoke --host <host> --within <host>`: The refusal of the browser's tool gives this line whole, for an agent account that manages the account, beside the link a person opens.
+  Both hosts are said, two different ones, each as a page's address has it or as an address of such a page; anything less, a flag that seeds, offers or removes beside them, or the hosts with neither `--approve` nor `--revoke` is a mistake, answered with a sentence before the console is asked, so that no such line seeds a secret.

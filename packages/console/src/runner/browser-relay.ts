@@ -26,7 +26,8 @@ import type { Child } from "./types.js";
 // other (ADR-0208), and which host a field is at is asked of the page in a way a page cannot
 // answer for another host. It is typed into no page that came by plain http off this machine,
 // and into a frame only where every page around it is of its host or of a domain above it
-// (ADR-0226), or beside it under one domain and named by the frame's own service (ADR-0331,
+// (ADR-0226), or is beside it under one domain and named by the frame's own service, or was
+// approved for this secret and these two hosts by a supervisor of the account (ADR-0331,
 // `framing.ts`): each refusal says what the agent does next. A field that a snapshot gives no uid,
 // one in a frame of the page's own host that the snapshot does not open, is named by CSS
 // selectors, and typed into by keys under the same rule, the page that proved its host being
@@ -43,6 +44,12 @@ type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** A sign-in of the account's: a frame of `host` within a page of `within` (ADR-0331). */
+export interface FramedAt {
+  readonly host: string;
+  readonly within: string;
+}
+
 /** The account's store as the relay needs it; a refusal is a `RelayRefusal`, whose words hold no value. */
 export interface RelayStore {
   /**
@@ -52,6 +59,10 @@ export interface RelayStore {
   read(name: string): Promise<{ readonly value: string; readonly host: string | null }>;
   /** What the account keeps under a name, without its value; nothing where it keeps none. */
   look(name: string): Promise<{ readonly host: string | null } | undefined>;
+  /** The sign-ins a supervisor approved for a secret: into a frame of one host within a page of another. */
+  approved(name: string): Promise<readonly FramedAt[]>;
+  /** How a supervisor of the account is asked to approve one: the console's address of it, and the command. */
+  asks(name: string, at: FramedAt): Promise<{ readonly link: string; readonly command: string }>;
   /** Keeps a value under a name, with the day it ends on where one is said: set anew without, it has none. */
   keep(name: string, value: string, expiresOn?: string): Promise<void>;
   /**
@@ -468,7 +479,13 @@ export const RELAY_WORDS = {
   plain: (host: string): string =>
     `Nothing was typed: this page of ${host} came by plain http, and what is typed into it crosses the network as it is, for anyone on the way to read or change. Open it by https://${host} and fill there. Where ${host} has no https, no way of typing it there is safe: tell your manager that its sign-in is not encrypted, and leave it.`,
   framed: (host: string, around: string): string =>
-    `Nothing was typed: the field is in a frame of ${host} within a page at ${around}, which could take the keys while they are typed. A frame is typed into only within pages of its own host, of a domain its host is under, or of one beside it that ${host} itself answers may hold it, by https. Open the frame's own address, the src of its iframe, as a page of its own (new_page), and fill there. Where ${host} works only inside that page, as a payment form in a shop may, no way of typing it there is safe: ask your manager to do that step themselves, at the page's address.`,
+    `Nothing was typed: the field is in a frame of ${host} within a page at ${around}, which could take the keys while they are typed. A frame is typed into only within pages by https: of its own host, of a domain its host is under, of one beside it that ${host} itself answers may hold it, or of one approved for you. Open the frame's own address, the src of its iframe, as a page of its own (new_page), and fill there. Where ${host} works only inside that page, as a payment form in a shop may, no way of typing it there is safe: ask your manager to do that step themselves, at the page's address.`,
+  /** A page around the frame that a supervisor may approve (ADR-0331), and how they are asked. */
+  unapproved: (
+    { host, within }: FramedAt,
+    asks: { readonly link: string; readonly command: string },
+  ): string =>
+    `Nothing was typed: the field is in a frame of ${host} within a page of ${within}, which could take the keys while they are typed: ${host} is not known to let this page hold it, and no supervisor of yours approved it. Open the frame's own address, the src of its iframe, as a page of its own (new_page), and fill there. Where ${host} works only inside that page, see that you came to ${within} by the service's own address, and send your manager this link, which asks them to approve it:\n${asks.link}\nA manager that is an agent account runs:\n${asks.command}\nYou are woken once it is approved: go on with other work until then, and fill again after it. It is not asked a second time.`,
   elsewhere: (name: string, belongs: string, here: string): string =>
     `Nothing was typed: the secret ${name} belongs to ${belongs}, and this field is in a page of ${here}. A page that asks for it at another host is not its service's, whatever it says, and is given it by no other way. Only ${belongs} itself says that its sign-in moved: open ${belongs} by its address in a page of its own, and only where it sends you on to ${here}, or its own pages say so, run console secret ${name} --host ${here} and fill again.`,
   keptElsewhere: (name: string, belongs: string, here: string): string =>
@@ -634,7 +651,7 @@ export interface RelayOptions {
   readonly nonce: () => string;
   /**
    * Asks a frame's own service who may hold the frame (ADR-0331). Left out, no service is
-   * asked, and a frame is typed into under the rule alone (ADR-0226).
+   * asked, and what the rule alone does not let be (ADR-0226) takes a supervisor's approval.
    */
   readonly framing?: AskFraming | undefined;
   /** How long the program has to answer a call of the relay's own; a test shortens it. */
@@ -1108,34 +1125,74 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
   };
 
   /**
-   * Lets the pages around a frame be there that the rule refuses, where the frame's own service
-   * says so (ADR-0331): each stands under one domain with the frame's host, by https, and the
-   * service, asked by the relay itself and not through any page, names each one's very origin
-   * as one that may hold the frame. Refuses where that is not so, or not known.
+   * The first of some pages around a frame that the frame's own service does not say may hold
+   * it (ADR-0331); nothing where it says so of each. A page may be there by its word where it
+   * stands under one domain with the frame's host, by https, and the service, asked by the
+   * relay itself and not through any page, names its very origin. What is not known is no.
    *
    * It is asked again for each of them, as for a page beside it that is not there
    * (`askedForNobody`): some services write back whichever page asks, or what the frame's address
    * says, which the page around the frame wrote, and one that says anything of the made-up page
    * has said nothing of the other.
    *
-   * The service is asked last. A request goes to nobody but the host the secret belongs to
-   * already, or, at a first use, to the page's own, and none is made where the answer could not
-   * let the field be typed into.
+   * A request goes to nobody but the frame's own host, and none is made where the answer could
+   * not let every one of the pages be there.
    */
-  const admit = async (name: string, host: string, at: Standing): Promise<void> => {
-    const { around, strangers, address } = at;
+  const unnamedOf = async (
+    strangers: readonly string[],
+    host: string,
+    at: Standing,
+  ): Promise<string | undefined> => {
+    const { around, address } = at;
     const [nearest = ""] = around;
-    const refused = (stranger = ""): RelayRefusal =>
-      new RelayRefusal(RELAY_WORDS.framed(host, stranger));
     const outside = strangers.find((origin) => !mayBeNamed(origin, host));
     const frame = address !== undefined && URL.canParse(address) ? new URL(address) : undefined;
+    const { framing } = options;
     if (
-      options.framing === undefined ||
+      framing === undefined ||
       outside !== undefined ||
       frame?.protocol !== "https:" ||
       frame.host !== host
     ) {
-      throw refused(outside ?? strangers[0]);
+      return outside ?? strangers[0];
+    }
+    const asks = [...new Set(strangers)].map((origin) => {
+      const word = options.nonce().toLowerCase();
+      return { origin, word, question: askedForNobody(frame, origin, word) };
+    });
+    const untold = asks.find(({ question }) => question === undefined);
+    if (untold !== undefined) {
+      return untold.origin;
+    }
+    const asked = (address: string, from: string) => framing(address, from).catch(() => undefined);
+    const policies = (await asked(frame.href, nearest)) ?? [];
+    const unnamed = strangers.find((origin) => !namesPage(policies, origin));
+    if (unnamed !== undefined) {
+      return unnamed;
+    }
+    for (const { origin, word, question } of asks) {
+      const again = question && (await asked(question.address, question.around));
+      if (again === undefined || again.some((policy) => policy.toLowerCase().includes(word))) {
+        return origin;
+      }
+    }
+    return undefined;
+  };
+
+  /**
+   * Lets the pages around a frame be there that the rule refuses (ADR-0331): each was approved
+   * by a supervisor of the account, for this very secret, this host and that page's, or is named
+   * by the frame's own service, which is asked only of those not approved. Refuses otherwise,
+   * with how a supervisor is asked for one of them: first for one no service's word would do for.
+   *
+   * No approval and no service lets a page be that anybody on the way could have changed, by
+   * plain http, or one with no address to name; and a secret that belongs to another host is
+   * refused for that alone, with nothing to approve.
+   */
+  const admit = async (name: string, host: string, at: Standing): Promise<void> => {
+    const unsealed = at.strangers.find((origin) => sealedHostOf(origin) === undefined);
+    if (unsealed !== undefined) {
+      throw new RelayRefusal(RELAY_WORDS.framed(host, unsealed));
     }
     const kept = await store.look(name);
     if (kept === undefined) {
@@ -1144,27 +1201,20 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     if (kept.host !== null && kept.host !== host) {
       throw new RelayRefusal(RELAY_WORDS.elsewhere(name, kept.host, host));
     }
-    const asks = [...new Set(strangers)].map((origin) => {
-      const word = options.nonce().toLowerCase();
-      return { origin, word, question: askedForNobody(frame, origin, word) };
-    });
-    const untold = asks.find(({ question }) => question === undefined);
-    if (untold !== undefined) {
-      throw refused(untold.origin);
+    const approved = await store.approved(name);
+    const left = at.strangers.filter(
+      (origin) => !approved.some((one) => one.host === host && one.within === sealedHostOf(origin)),
+    );
+    const refused = left.length === 0 ? undefined : await unnamedOf(left, host, at);
+    if (refused === undefined) {
+      return;
     }
-    const { framing } = options;
-    const asked = (address: string, from: string) => framing(address, from).catch(() => undefined);
-    const policies = (await asked(frame.href, nearest)) ?? [];
-    const unnamed = strangers.find((origin) => !namesPage(policies, origin));
-    if (unnamed !== undefined) {
-      throw refused(unnamed);
+    const within = sealedHostOf(refused);
+    if (within === undefined) {
+      throw new RelayRefusal(RELAY_WORDS.framed(host, refused));
     }
-    for (const { origin, word, question } of asks) {
-      const again = question && (await asked(question.address, question.around));
-      if (again === undefined || again.some((policy) => policy.toLowerCase().includes(word))) {
-        throw refused(origin);
-      }
-    }
+    const pair = { host, within };
+    throw new RelayRefusal(RELAY_WORDS.unapproved(pair, await store.asks(name, pair)));
   };
 
   /**
@@ -1496,7 +1546,7 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
     const beside = field === undefined ? [] : at.strangers;
     if (beside.length > 0) {
       await admit(name, here, at);
-      // The service took a moment to answer: the page is asked again where the field stands.
+      // The answers took a moment: the page is asked again where the field stands.
       at = await standsAt(field, page, here, beside);
     }
     const { most: takes } = heldTo(at, here);

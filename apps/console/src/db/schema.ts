@@ -992,8 +992,9 @@ export const agentSecrets = pgTable(
 
 /**
  * The account's record of its secret store (ADR-0087): every time a secret was set, read or
- * removed, by whom and through which agent, and whether it was seeded; the name, never the
- * value. Read by the account's supervisors. Not an event of the board's feed.
+ * removed, and a sign-in with it approved or that approval taken back (ADR-0331), by whom and
+ * through which agent, and whether it was seeded; the name, never the value. Read by the
+ * account's supervisors. Not an event of the board's feed.
  */
 export const agentSecretAccesses = pgTable(
   "agent_secret_accesses",
@@ -1009,6 +1010,9 @@ export const agentSecretAccesses = pgTable(
     /** The agent a supervisor did it through, when they acted with a token (ADR-0056); null when they did it themselves. */
     agent: text(),
     seeded: boolean().notNull().default(false),
+    /** The sign-in approved or taken back, as its approval says it; null for anything else done. */
+    host: text(),
+    within: text(),
     createdAt: createdAt(),
   },
   (table) => [
@@ -1016,6 +1020,39 @@ export const agentSecretAccesses = pgTable(
     check(
       "agent_secret_accesses_action_check",
       sql`${table.action} in (${sql.raw(literals(SECRET_ACCESSES))})`,
+    ),
+  ],
+);
+
+/**
+ * A sign-in a supervisor approved for an agent account (ADR-0331): the account's browser types
+ * this secret into a frame of `host` within a page of `within`, and nothing wider. It goes with
+ * the secret, stays when the secret's value is set anew, and is deleted when it is taken back.
+ */
+export const agentSecretApprovals = pgTable(
+  "agent_secret_approvals",
+  {
+    id: id(),
+    personId: uuid().notNull(),
+    name: text().notNull(),
+    host: text().notNull(),
+    within: text().notNull(),
+    /** Who approved it, and the agent they did it through when they acted with a token (ADR-0056). */
+    approvedById: uuid().references(() => people.id),
+    agent: text(),
+    createdAt: instant().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "agent_secret_approvals_secret_fk",
+      columns: [table.personId, table.name],
+      foreignColumns: [agentSecrets.personId, agentSecrets.name],
+    }).onDelete("cascade"),
+    uniqueIndex("agent_secret_approvals_sign_in_key").on(
+      table.personId,
+      table.name,
+      table.host,
+      table.within,
     ),
   ],
 );

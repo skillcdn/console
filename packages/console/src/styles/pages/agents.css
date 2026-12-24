@@ -1152,6 +1152,40 @@
   margin-left: auto;
 }
 
+/* A sign-in approved for the agent, and one its link asks for: two addresses, which are read
+   whole whatever their length, so they break where they must and are never cut. */
+.sc-agent-approval,
+.sc-agent-approval-row,
+.sc-agent-approval-pair {
+  overflow-wrap: anywhere;
+}
+
+.sc-agent-approval > p {
+  margin: 0 0 var(--sc-space-3);
+}
+
+.sc-agent-approval > .sc-field-hint {
+  margin: var(--sc-space-3) 0 0;
+}
+
+.sc-agent-approval > .sc-callout {
+  margin-bottom: 0;
+}
+
+.sc-agent-approval-row {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--sc-space-3);
+  padding-block: var(--sc-space-2);
+}
+
+.sc-agent-approval-what {
+  display: grid;
+  gap: var(--sc-space-1);
+  min-width: 0;
+}
+
 /* What is kept of the agent: two columns where there is room, each a stack of sections. */
 .sc-agent-settings {
   display: grid;
@@ -1160,8 +1194,19 @@
   gap: var(--sc-space-4);
 }
 
-.sc-agent-settings > .sc-callout {
+.sc-agent-settings > .sc-callout,
+.sc-agent-approvals {
   grid-column: 1 / -1;
+}
+
+.sc-agent-approvals {
+  display: grid;
+  gap: var(--sc-space-4);
+  min-width: 0;
+}
+
+.sc-agent-approvals > .sc-panel {
+  margin: 0;
 }
 
 .sc-agent-settings-column {

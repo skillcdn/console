@@ -37,6 +37,7 @@ import {
   type RestAgentRunner,
   type RestAgentSecret,
   type RestAgentSecretAccess,
+  type RestAgentSecretApproval,
   type RestAgentSecretOffer,
   type RestAgentSession,
   type RestAgentUsageWindow,
@@ -59,6 +60,7 @@ import {
 import { today } from "../dates.js";
 import { type Messages, useLanguage, useWords } from "../i18n/index.js";
 import { listenPlaceOf, listensInOrder } from "../listen-kind.js";
+import type { SecretApprovalAsked } from "../router.js";
 import { placeHrefOf } from "../services.js";
 import { FigureTable } from "./charts.js";
 import { useClock } from "./clock.js";
@@ -3927,11 +3929,157 @@ export function AgentSecretList(props: AgentSecretListProps) {
   );
 }
 
-/** What was done to a secret, in the tone a badge says it in: a value put in stands out, a reading is the everyday. */
+/**
+ * How what a link asks to be approved stands against what the console keeps (ADR-0331): to be
+ * approved; approved already; or not to be, the account keeping no such secret, or one that
+ * belongs to another host.
+ */
+export function approvalStanding(
+  asked: SecretApprovalAsked,
+  secrets: readonly RestAgentSecret[],
+  approvals: readonly RestAgentSecretApproval[],
+): "asked" | "already" | "missing" | "elsewhere" {
+  const secret = secrets.find((one) => one.name === asked.name);
+  if (secret === undefined) {
+    return "missing";
+  }
+  if (secret.host !== null && secret.host !== asked.host) {
+    return "elsewhere";
+  }
+  return approvals.some(
+    (one) => one.name === asked.name && one.host === asked.host && one.within === asked.within,
+  )
+    ? "already"
+    : "asked";
+}
+
+export interface AgentApprovalProps {
+  /** The agent, as people call it. */
+  readonly account: string;
+  /** What the link asks, or `unread` for one whose values are none. */
+  readonly asked: SecretApprovalAsked | "unread";
+  readonly secrets: readonly RestAgentSecret[];
+  readonly approvals: readonly RestAgentSecretApproval[];
+  /** Whether it was approved here just now, which is said in words of its own. */
+  readonly justNow?: boolean | undefined;
+  readonly busy?: boolean | undefined;
+  readonly onApprove: () => void;
+}
+
+/**
+ * What the link of an agent account asks its supervisor (ADR-0331): to let its browser type a
+ * secret into a sign-in that a page of another address shows. The two addresses stand here
+ * whole, as the browser spells them, since telling them from a look-alike is what the person
+ * is asked for; and nothing else of the link does. The console keeps no request, so the page
+ * asks and says of nobody that they want it: anybody writes such a link. What cannot be approved has no button.
+ */
+export function AgentApproval(props: AgentApprovalProps) {
+  const words = useWords().agents.page.settings.approvals;
+  const { account, asked } = props;
+  const standing =
+    asked === "unread" ? asked : approvalStanding(asked, props.secrets, props.approvals);
+  if (asked !== "unread" && standing === "asked") {
+    return (
+      <section className="sc-panel sc-agent-approval" aria-label={words.title}>
+        <h2 className="sc-section-title">{words.asks(account, asked.within)}</h2>
+        <p>{words.wrote(account)}</p>
+        <p>{words.what(account, asked.host, asked.name)}</p>
+        <p>{words.careful}</p>
+        <div className="sc-form-actions">
+          <Button variant="primary" disabled={props.busy === true} onClick={props.onApprove}>
+            {words.approve}
+          </Button>
+        </div>
+        <p className="sc-field-hint">{words.after}</p>
+      </section>
+    );
+  }
+  const said =
+    asked === "unread"
+      ? words.unread(account)
+      : standing === "missing"
+        ? words.noSecret(account, asked.name)
+        : standing === "elsewhere"
+          ? words.elsewhere(
+              account,
+              asked.name,
+              props.secrets.find((one) => one.name === asked.name)?.host ?? "",
+            )
+          : props.justNow === true
+            ? words.approved(account, asked.within)
+            : words.already;
+  return (
+    <section className="sc-panel sc-agent-approval" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      <Callout tone={standing === "already" ? "info" : "danger"}>{said}</Callout>
+    </section>
+  );
+}
+
+export interface AgentApprovalListProps {
+  readonly approvals: readonly RestAgentSecretApproval[];
+  readonly busy?: boolean | undefined;
+  readonly onRevoke: (approval: RestAgentSecretApproval) => void;
+}
+
+/**
+ * The sign-ins approved for an agent account (ADR-0331), a row each: the site, whose sign-in
+ * box it shows and with which secret, both addresses whole, who approved it and when, and the
+ * way to take it back.
+ */
+export function AgentApprovalList(props: AgentApprovalListProps) {
+  const all = useWords();
+  const words = all.agents.page.settings.approvals;
+  if (props.approvals.length === 0) {
+    return <p className="sc-field-hint">{words.empty}</p>;
+  }
+  return (
+    <ul className="sc-divided sc-agent-secret-list" aria-label={words.list}>
+      {props.approvals.map((one) => (
+        <li key={one.id} className="sc-agent-approval-row">
+          <div className="sc-agent-approval-what">
+            <span className="sc-name">{one.within}</span>
+            <span className="sc-small">
+              {words.box(one.host)} · {one.name}
+            </span>
+            <span className="sc-fine">
+              {one.by === null ? all.agents.page.settings.record.someone : personName(one.by)}
+              {one.agent !== null && (
+                <>
+                  {" "}
+                  <span className="sc-feed-agent" title={one.agent}>
+                    {all.feed.as(agentLabel(one.agent))}
+                  </span>
+                </>
+              )}
+              {" · "}
+              <Time iso={one.at} />
+            </span>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={props.busy === true}
+            onClick={() => props.onRevoke(one)}
+          >
+            {words.revoke}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * What was done to a secret, in the tone a badge says it in: a value put in and a sign-in
+ * approved stand out, a reading is the everyday.
+ */
 const ACCESS_TONES = {
   set: "accent",
   read: "neutral",
   removed: "warning",
+  approved: "accent",
+  revoked: "warning",
 } as const;
 
 export interface AgentSecretAccessListProps {
@@ -3970,6 +4118,11 @@ export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
           {props.accesses.map((line) => (
             <li key={line.id} className="sc-small sc-agent-secret">
               <code>{line.name}</code>
+              {line.host !== null && line.within !== null && (
+                <span className="sc-agent-approval-pair">
+                  {line.within} · {all.agents.page.settings.approvals.box(line.host)}
+                </span>
+              )}
               <span className="sc-muted">
                 {line.by === null ? words.someone : personName(line.by)}
                 {line.agent !== null && (

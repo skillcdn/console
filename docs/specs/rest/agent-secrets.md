@@ -51,7 +51,24 @@ The offerer takes an offer back by no route: one made by mistake waits its days 
   `DELETE /api/v1/agents/me/secret-offers/<id>` leaves one, `204`.
   An offer that is not the account's, or waits no more, is `404 secret.offer_not_found`; a value the deployment's key no longer opens, `409 secret.unreadable`.
 
-`GET /api/v1/agents/<handle>/secret-accesses?before=&limit=` is the account's record of its store, for its supervisors: `{ "items": [{ "id", "name", "action", "by", "agent", "seeded", "at" }, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the line `before` on;
+**A sign-in approved for an account** ([ADR-0331](../../adr/agent-browser.md)), under `/api/v1/agents/<handle>/secret-approvals` and `/api/v1/agents/me/secret-approvals`.
+An approval lets the account's browser type one secret into a sign-in in a frame of one host, `host`, within a page of another, `within`, and nothing wider ([the relay](../runner/the-relay-before-the-browser.md)).
+It is `{ "id", "name", "host", "within", "by", "agent", "at" }`: the secret's name, the two hosts, each spelled as a secret's host is, and who approved it when, through which agent where they acted with a token.
+
+- `POST /api/v1/agents/<handle>/secret-approvals` approves one, for a supervisor of the account, a person or an agent account, with a session or a token; `auth.forbidden` for anyone else, the account itself among them.
+  The body is `{ "name", "host", "within" }`; two hosts that are the same, or one that is no host as it is spelled above, are `400 request.invalid`.
+  Answered `201` with the approval, or `200` with the one that stands where it was approved already, which writes nothing and tells nobody.
+  A name the account keeps no secret under is `404 secret.not_found`; a secret that belongs to another host than `host`, `409 secret.approval_elsewhere`; one more than `MAX_SECRET_APPROVALS`, `409 secret.too_many_approvals`.
+- `GET /api/v1/agents/<handle>/secret-approvals` is `{ "items": [...] }`, the newest first, for a supervisor.
+- `DELETE /api/v1/agents/<handle>/secret-approvals/<id>` takes one back, `204`, for any supervisor; one that is not the account's is `404 secret.approval_not_found`.
+- `GET /api/v1/agents/me/secret-approvals` is the same list for the account itself, on a session of its own as its store is read; it approves nothing there.
+
+The account is sent a wake at once for one approved and for one taken back ([the board's wakes](../runner/the-boards-wakes.md)).
+An approval stays through a new value and another manager, holds for nothing while the secret belongs to another host, and goes with the secret when that is removed: one kept anew under the name has none.
+The account's page asks for one by the address the account hands over, `/agents/<handle>/settings?approve=<name>&host=<host>&within=<within>`:
+it says that the console cannot tell who wrote the link, shows the two hosts whole and the secret's name and for how long an approval holds, says where the three are none it can approve, and approves by a press of its own button and by nothing else; the list of those approved, each with the way to take it back, stands on the same page.
+
+`GET /api/v1/agents/<handle>/secret-accesses?before=&limit=` is the account's record of its store, for its supervisors: `{ "items": [{ "id", "name", "action", "by", "agent", "seeded", "host", "within", "at" }, ...], "more", "total" }`, the newest first, `limit` of them (50 where none is said, 200 at most), from before the line `before` on;
 `total` is how many there are from there on, this page and every one after it ([ADR-0275](../../adr/live-pages.md)).
-A line says what was done to which secret (`set`, `read` or `removed`), by whom, through which agent where they acted with a token, and whether it was a supervisor's doing; never a value.
+A line says what was done to which secret (`set`, `read` or `removed`, or a sign-in with it `approved` or `revoked`), by whom, through which agent where they acted with a token, and whether it was a supervisor's doing, with the two hosts of the sign-in where it is of one and `null` for both otherwise; never a value.
 A rotation of the deployment's secret ([ADR-0127](../../adr/deploy.md)) seals each value again as it was and notes nothing on the record: nobody set, read or removed a value.

@@ -18,7 +18,7 @@ import { CHAT_PLUGIN_DIR } from "../testing/plugins.js";
 // was typed in it. The package's tests draw each of these states; that a page gets into them is
 // seen here, with the console's answer to one request put in its place by the browser.
 
-const { console_, signedIn, commandOf } = browserOn(process.env, {
+const { console_, newPage, signedIn, commandOf } = browserOn(process.env, {
   // The fixture whose secret keeps a value per key, for the form of such a secret.
   plugins: [{ name: "console-plugin-chat", dir: CHAT_PLUGIN_DIR }],
 });
@@ -1052,6 +1052,94 @@ describe("the People page", () => {
     }
     await member.context().close();
     await admin.context().close();
+  });
+});
+
+describe("a sign-in an agent account's link asks its supervisor to approve (ADR-0331)", () => {
+  const LINK =
+    "/agents/mira/settings?approve=shop.password&host=id.example.com&within=store.example.com";
+  const approvals = "/api/v1/agents/mira/secret-approvals";
+  const kept = async (page: Page): Promise<number> =>
+    ((await sent(page, "GET", approvals)) as { readonly items: readonly unknown[] }).items.length;
+
+  it("is approved by a press alone, listed, taken back, and asked again by the same link", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await mira(admin);
+    await sent(admin, "PUT", "/api/v1/agents/mira/secrets/shop.password", {
+      value: randomBytes(12).toString("hex"),
+    });
+
+    // Signed out, the way to sign in leads back to the whole of the link.
+    const out = await newPage();
+    await out.goto(`${console_.origin}${LINK}`);
+    const way = out.locator("a[href^='/auth/gh/login']").first();
+    await way.waitFor();
+    const back = new URL((await way.getAttribute("href")) ?? "", console_.origin);
+    expect(back.searchParams.get("return_to")).toBe(LINK);
+    await out.context().close();
+
+    await admin.goto(`${console_.origin}${LINK}`);
+    const asked = admin.locator('section[aria-label="Sign-in approval"]');
+    const list = admin.locator('section[aria-label="Approved sign-ins"]');
+    await asked.locator("text=Approve a sign-in at store.example.com for Mira?").waitFor();
+    await list.locator("text=No sign-in has been approved yet.").waitFor();
+    // Opened, and nothing is approved by it.
+    expect(await kept(admin)).toBe(0);
+    await asked.locator("button:text-is('Approve')").click();
+    await asked.locator("text=Approved. Mira can now sign in at store.example.com.").waitFor();
+    expect(await asked.locator("button").count()).toBe(0);
+    await list.locator("text=Sign-in box from id.example.com").waitFor();
+    expect(await kept(admin)).toBe(1);
+    // The record under it has the line at once.
+    await admin
+      .locator("ul[aria-label='Secret record'] >> text=Sign-in box from id.example.com")
+      .waitFor();
+
+    // The link opened again says that it was, and the list takes it back, which asks anew.
+    await admin.reload();
+    await asked.locator("text=This sign-in has already been approved.").waitFor();
+    await list.locator("button:text-is('Revoke')").click();
+    await asked.locator("button:text-is('Approve')").waitFor();
+    expect(await kept(admin)).toBe(0);
+    await admin.context().close();
+  });
+
+  it("has no button where it cannot be approved, or by whom", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await mira(admin);
+    const asked = admin.locator('section[aria-label="Sign-in approval"]');
+    for (const [query, words] of [
+      ["approve=shop.password&host=id.example.com&within=<b>store</b>", "This link is not right."],
+      [
+        "approve=never.kept&host=id.example.com&within=store.example.com",
+        "Mira keeps no secret named never.kept.",
+      ],
+    ] as const) {
+      await admin.goto(`${console_.origin}/agents/mira/settings?${query}`);
+      await asked.locator(`text=${words}`).waitFor();
+      expect(await asked.locator("button").count(), query).toBe(0);
+      expect(await asked.textContent(), query).not.toContain("<b>");
+    }
+    // Refused by the console all the same where the page's reading was older than the store.
+    await sent(admin, "PUT", "/api/v1/agents/mira/secrets/shop.password", {
+      value: randomBytes(12).toString("hex"),
+    });
+    await admin.goto(`${console_.origin}${LINK}`);
+    await asked.locator("button:text-is('Approve')").waitFor();
+    await sent(admin, "DELETE", "/api/v1/agents/mira/secrets/shop.password");
+    await asked.locator("button:text-is('Approve')").click();
+    await admin.waitForSelector("text=The account keeps no secret of that name.");
+    expect(await kept(admin)).toBe(0);
+    await admin.context().close();
+
+    const member = await signedIn("bob");
+    await member.goto(`${console_.origin}${LINK}`);
+    await member.waitForSelector(
+      "text=Only its manager, a manager above them or an administrator can approve this sign-in.",
+    );
+    expect(await member.locator("button:text-is('Approve')").count()).toBe(0);
+    expect(await mainOf(member)).not.toContain("store.example.com");
+    await member.context().close();
   });
 });
 

@@ -3,11 +3,24 @@ import { setTimeout as wait } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import type { FetchLike } from "../client.js";
+import { matchRoute } from "../router.js";
 import { linesOf } from "../runner/lines.js";
+import { idOf } from "../testing/fixtures.js";
 import { type CliIo, deskGit, EXIT, keepRunning, runCli } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
-import { fakeConsole, harness, MISSING, NO_LISTENS, refusalOf, SIGNED_IN } from "./testing/cli.js";
+import {
+  fakeConsole,
+  harness,
+  MISSING,
+  NO_LISTENS,
+  ORIGIN,
+  refusalOf,
+  SIGNED_IN,
+} from "./testing/cli.js";
+
+/** Who the console says is signed in, where it is the agent account itself. */
+const MIRAS = { ...ME, person: { ...PERSON, login: "acme-mira", kind: "agent", handle: "mira" } };
 
 // The runner of an account, as the command starts it, and the browser it relays.
 
@@ -773,7 +786,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(unsigned.field()).toBe("");
   });
 
-  it("types into no frame within a page of another site, and into no page by plain http off this machine, telling the console nothing (ADR-0226)", async () => {
+  it("types into no frame within a page by plain http, and into no page by plain http off this machine, telling the console nothing (ADR-0226)", async () => {
     const value = ["kept", "from", "the", "frame", "2"].join("-");
     const kept = { name: "pay.password", setAt: WHEN, seeded: false, expiresOn: null, host: null };
     const { fetch, calls } = fakeConsole({
@@ -781,8 +794,8 @@ describe("the runner on the command line (ADR-0085)", () => {
     });
     for (const [program, words] of [
       [
-        browser("pay.example", undefined, "", { above: ["https://shop.example"] }),
-        "Nothing was typed: the field is in a frame of pay.example within a page at https://shop.example, which could take the keys while they are typed.",
+        browser("pay.example", undefined, "", { above: ["http://shop.example"] }),
+        "Nothing was typed: the field is in a frame of pay.example within a page at http://shop.example, which could take the keys while they are typed.",
       ],
       [
         browser("pay.example", undefined, "", { protocol: "http:" }),
@@ -807,12 +820,15 @@ describe("the runner on the command line (ADR-0085)", () => {
     const value = ["let", "in", "by", "the", "service"].join("-");
     const kept = { name: "id.password", setAt: WHEN, seeded: false, expiresOn: null };
     const { fetch, calls } = fakeConsole({
+      "GET /api/v1/me": { body: MIRAS },
       "GET /api/v1/agents/me/secrets": { body: { items: [{ ...kept, host: "id.example.com" }] } },
+      "GET /api/v1/agents/me/secret-approvals": { body: { items: [] } },
       "GET /api/v1/agents/me/secrets/id.password": {
         body: { ...kept, value, host: "id.example.com" },
       },
     });
     const asked: string[] = [];
+    // Nothing is approved for the account: what follows is by the service's word alone.
     for (const [names, typed] of [
       ["https://store.example.com", true],
       ["https://help.example.com", false],
@@ -859,9 +875,61 @@ describe("the runner on the command line (ADR-0085)", () => {
     // The names are read before the service is asked, and the value once it answered so.
     expect(calls.map((made) => made.key)).toEqual([
       "GET /api/v1/agents/me/secrets",
+      "GET /api/v1/agents/me/secret-approvals",
       "GET /api/v1/agents/me/secrets/id.password",
       "GET /api/v1/agents/me/secrets",
+      "GET /api/v1/agents/me/secret-approvals",
+      // Whose link it is, for the refusal alone.
+      "GET /api/v1/me",
     ]);
+  });
+
+  it("types into a sign-in a supervisor approved, and hands on the link and the command that ask for one that is not (ADR-0331)", async () => {
+    const value = ["let", "in", "by", "a", "supervisor"].join("-");
+    const kept = {
+      name: "pay.password",
+      setAt: WHEN,
+      seeded: false,
+      expiresOn: null,
+      host: "pay.example",
+    };
+    const approved = { host: "pay.example", within: "shop.example", id: idOf(9) };
+    const { fetch } = fakeConsole({
+      "GET /api/v1/me": { body: MIRAS },
+      "GET /api/v1/agents/me/secrets": { body: { items: [kept] } },
+      // Another secret's approval first, which is none of this one's.
+      "GET /api/v1/agents/me/secret-approvals": [
+        { body: { items: [{ ...approved, name: "other", by: PERSON, agent: null, at: WHEN }] } },
+        {
+          body: {
+            items: [{ ...approved, name: "pay.password", by: PERSON, agent: null, at: WHEN }],
+          },
+        },
+      ],
+      "GET /api/v1/agents/me/secrets/pay.password": { body: { ...kept, value } },
+    });
+    const above = { above: ["https://shop.example"] };
+    const program = browser("pay.example", undefined, "", above);
+    const done = await relayed({ fetch }, program, [
+      call(1, "fill_secret", { uid: "1_2", name: "pay.password" }),
+      call(2, "fill_secret", { uid: "1_2", name: "pay.password" }),
+    ]);
+    const refused = done.answer(1)?.content?.[0]?.text ?? "";
+    expect(done.answer(1)?.isError).toBe(true);
+    const link = `${ORIGIN}/agents/mira/settings?approve=pay.password&host=pay.example&within=shop.example`;
+    expect(refused).toContain(`\n${link}\n`);
+    expect(refused).toContain(
+      "\nconsole agent secret mira pay.password --approve --host pay.example --within shop.example\n",
+    );
+    // What the link asks is what the page reads of it.
+    expect(matchRoute("/agents/mira/settings", new URL(link).search)).toMatchObject({
+      approval: { name: "pay.password", host: "pay.example", within: "shop.example" },
+    });
+    expect(done.answer(2)?.content?.[0]?.text).toContain(
+      "typed into the field, at pay.example, in its frame within shop.example.",
+    );
+    expect(program.field()).toBe(value);
+    expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
   });
 
   it("keeps a value a page shows with the day it ends on, sent to the console with the value (ADR-0258)", async () => {

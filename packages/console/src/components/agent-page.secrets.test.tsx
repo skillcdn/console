@@ -125,6 +125,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         by: account,
         agent: null,
         seeded: false,
+        host: null,
+        within: null,
         at: WHEN,
       },
       {
@@ -134,6 +136,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         by: ALICE,
         agent: "claude-code on mac-mini",
         seeded: true,
+        host: null,
+        within: null,
         at: WHEN,
       },
       {
@@ -143,6 +147,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         by: null,
         agent: null,
         seeded: true,
+        host: null,
+        within: null,
         at: WHEN,
       },
     ];

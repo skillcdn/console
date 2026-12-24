@@ -46,6 +46,7 @@ There on 2026-12-23, in a session of Claude Code 2.1.357 with no window: the cod
 Not seen:
 
 - a sign-in finished so with an account of a service that names its field by `selector`, its password's step among it;
+- a password typed into a sign-in's frame within a page beside its host ([ADR-0331](/docs/adr/agent-browser.md)), by the service's word or by an approval, and that sign-in finished: where the `role` attribute comes back between its steps, or the tool asks for an approval at a service you know shows its sign-in so, say so to your manager with the page's address;
 - a value of a hundred characters or more, typed in two parts ([ADR-0254](/docs/adr/agent-browser.md)), taken by a field a page's framework manages: where such a field is empty once its form is sent, or `fill_secret` answers that it typed and the field is empty, say so to your manager with the page's address;
 - a one-time code filled into boxes of a digit each or put on the clipboard by `--copy --code`, and recovery codes kept from a service's own page, a line each;
 - the clipboard on a Mac or on Linux.

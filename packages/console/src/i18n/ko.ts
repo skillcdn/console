@@ -216,6 +216,10 @@ export const ko: Messages = {
     "secret.too_many_offers":
       "이 계정에 대기할 수 있는 만큼의 제안이 이미 있습니다. 하나를 받거나, 받지 않거나, 기한이 지나야 합니다.",
     "secret.offer_own": "계정 자신의 시크릿은 계정이 직접 넣습니다.",
+    "secret.approval_elsewhere": "이 시크릿은 승인하려는 주소가 아닌 다른 주소의 것입니다.",
+    "secret.approval_not_found": "이미 회수된 승인입니다.",
+    "secret.too_many_approvals":
+      "한 계정에 승인할 수 있는 만큼의 로그인이 이미 있습니다. 먼저 하나를 회수하세요.",
     "agent.own_command":
       "계정 자신만 할 수 있는 요청입니다. 계정으로 로그인한 명령의 러너가 요청합니다.",
     "signal.not_offered": "에이전트의 제품이 제공하지 않는 모델 또는 추론 강도입니다.",
@@ -2923,12 +2927,45 @@ export const ko: Messages = {
         record: {
           title: "시크릿 기록",
           intro:
-            "누가 어떤 시크릿을 넣고 읽고 삭제했는지, 어느 에이전트를 통해 했는지 최신순으로 보여 줍니다. 값은 보이지 않습니다.",
+            "누가 어떤 시크릿을 넣고 읽고 삭제했는지, 어떤 로그인을 승인하고 회수했는지, 어느 에이전트를 통해 했는지 최신순으로 보여 줍니다. 값은 보이지 않습니다.",
           empty: "아직 시크릿에 남은 기록이 없습니다.",
           loading: "기록을 불러오는 중",
           couldNotLoad: "기록을 불러오지 못했습니다.",
           someone: "지금은 없는 사람",
-          action: { set: "넣음", read: "읽음", removed: "삭제함" },
+          action: {
+            set: "넣음",
+            read: "읽음",
+            removed: "삭제함",
+            approved: "승인함",
+            revoked: "회수함",
+          },
+        },
+        approvals: {
+          asks: (name, site) => `${name} 계정이 ${site}에 로그인하도록 승인할까요?`,
+          wrote: (name) =>
+            `이 링크를 누가 만들었는지 콘솔은 알 수 없습니다. ${asSubject(name)} 직접 보낸 링크일 때만 승인하세요.`,
+          what: (name, box, secret) =>
+            `이 사이트에서는 ${box}의 로그인 창이 뜹니다. 승인하면 ${asSubject(name)} 그 창에 시크릿 ${asObject(secret)} 입력합니다.`,
+          careful:
+            "두 주소 중 하나라도 가짜 사이트라면 비밀번호가 유출될 수 있습니다. 두 주소가 모두 맞을 때만 승인하세요.",
+          approve: "승인",
+          after:
+            "이 사이트의 모든 페이지에 적용되고, 시크릿 값을 바꿔도 유지됩니다. 아래 목록에서 언제든 회수할 수 있습니다.",
+          title: "로그인 승인",
+          unread: (name) => `링크가 올바르지 않습니다. ${name}에게 새 링크를 요청하세요.`,
+          noSecret: (name, secret) => `${name}에게 시크릿 ${asSubject(secret)} 없습니다.`,
+          elsewhere: (name, secret, belongs) =>
+            `시크릿 ${asTopic(secret)} ${belongs}에서 쓰는 것입니다. ${name}에게 새 링크를 요청하세요.`,
+          already: "이미 승인된 로그인입니다.",
+          approved: (name, site) =>
+            `승인했습니다. 이제 ${asSubject(name)} ${site}에 로그인할 수 있습니다.`,
+          supervisors: "매니저와 그 위의 매니저, 관리자만 이 로그인을 승인할 수 있습니다.",
+          list: "승인한 로그인",
+          empty: "아직 승인한 로그인이 없습니다.",
+          box: (box) => `${box}의 로그인 창`,
+          revoke: "회수",
+          loading: "승인한 로그인을 불러오는 중",
+          couldNotLoad: "승인한 로그인을 불러오지 못했습니다.",
         },
         hours: {
           title: "일과",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MIN_HIDDEN_LENGTH, RELAY_DONE, RELAY_WORDS } from "./browser-relay.js";
 import { oneTimeCode, oneTimeKeyOf } from "./one-time-code.js";
 import {
+  asksOf,
   type Element,
   handed,
   type Json,
@@ -473,8 +474,8 @@ describe("the relay before an agent's browser", () => {
     made.store.set("fresh.password", { value: VALUE, host: null });
     // A page of another site around the frame could take the keys while they are typed:
     // neither the frame's own secret nor one used for the first time goes in, and no host is
-    // said for it.
-    const framed = RELAY_WORDS.framed("pay.example", "https://shop.example");
+    // said for it. A supervisor is asked for the pair by its link (ADR-0331).
+    const at = { host: "pay.example", within: "shop.example" };
     made.elements.set("2_1", {
       page: { host: "pay.example", above: ["https://shop.example"] },
       value: "",
@@ -483,17 +484,30 @@ describe("the relay before an agent's browser", () => {
     for (const name of ["pay.password", "fresh.password"]) {
       expect(await made.call("fill_secret", { uid: "2_1", name }), name).toMatchObject({
         isError: true,
-        text: framed,
+        text: RELAY_WORDS.unapproved(at, asksOf(name, at)),
       });
     }
     expect(made.elements.get("2_1")?.value).toBe("");
     expect(made.store.get("fresh.password")?.host).toBeNull();
-    expect(made.storeCalls).toEqual([]);
+    // Neither value was read, and neither secret was given a host.
+    expect(made.storeCalls).toEqual(
+      ["pay.password", "fresh.password"].flatMap((name) => [
+        `look ${name}`,
+        `approved ${name}`,
+        `asks ${name}`,
+      ]),
+    );
     expect(handed(made, PLAIN)).toBe(false);
     expect(handed(made, VALUE)).toBe(false);
-    // The refusal says what to do: the frame's own address, and a person where it works only so.
-    expect(framed).toContain("Open the frame's own address, the src of its iframe");
-    expect(framed).toContain("ask your manager to do that step themselves");
+    // The refusal says what to do: the frame's own address, and a person where it works only
+    // so. By plain http nobody can approve it.
+    for (const words of [
+      RELAY_WORDS.unapproved(at, asksOf("pay.password", at)),
+      RELAY_WORDS.framed("pay.example", "http://shop.example"),
+    ]) {
+      expect(words).toContain("Open the frame's own address, the src of its iframe");
+      expect(words).toContain("your manager");
+    }
     // Opened as a page of its own, the frame is typed into.
     made.elements.set("3_1", { page: { host: "pay.example" }, value: "" });
     expect((await made.call("fill_secret", { uid: "3_1", name: "pay.password" })).isError).toBe(
@@ -552,12 +566,21 @@ describe("the relay before an agent's browser", () => {
     ];
     for (const [index, [frame, above, named]] of refused.entries()) {
       const uid = `6_${index}`;
+      const name = `refused.${index}`;
       made.elements.set(uid, { page: { host: frame, above }, value: "" });
-      made.store.set(`refused.${index}`, { value: VALUE, host: frame });
+      made.store.set(name, { value: VALUE, host: frame });
+      // By plain http, or with no name, there is no page a supervisor could approve.
+      const nobodys = ["http://pay.example", "null"].includes(named);
+      const pair = { host: frame, within: named.replace(/^https?:\/\//, "") };
       expect(
-        await made.call("fill_secret", { uid, name: `refused.${index}` }),
+        await made.call("fill_secret", { uid, name }),
         `${frame} within ${above.join(" ")}`,
-      ).toMatchObject({ isError: true, text: RELAY_WORDS.framed(frame, named) });
+      ).toMatchObject({
+        isError: true,
+        text: nobodys
+          ? RELAY_WORDS.framed(frame, named)
+          : RELAY_WORDS.unapproved(pair, asksOf(name, pair)),
+      });
       expect(made.elements.get(uid)?.value).toBe("");
     }
     expect(handed(made, VALUE)).toBe(false);
@@ -1364,9 +1387,10 @@ describe("the relay before an agent's browser", () => {
       page: { host: "accounts.example.com", protocol: "http:" },
       value: "",
     });
+    const at = { host: "accounts.example.com", within: "shop.example" };
     for (const [uid, words] of [
       ["2_1", RELAY_WORDS.elsewhere("site.pin", "accounts.example.com", "evil.example")],
-      ["2_2", RELAY_WORDS.framed("accounts.example.com", "https://shop.example")],
+      ["2_2", RELAY_WORDS.unapproved(at, asksOf("site.pin", at))],
       ["2_3", RELAY_WORDS.plain("accounts.example.com")],
     ] as const) {
       expect(await made.call("fill_secret", { uid, name: "site.pin" }), uid).toMatchObject({

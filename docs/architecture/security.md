@@ -66,7 +66,8 @@
   An agent account that signs in at a git host is bound to the host's id of its account when it is added, where the deployment names its organization, and is otherwise let in at its first sign-in only on the organization's word ([ADR-0126](../adr/agent-accounts.md)).
   Nobody signed in is told more of the workspace than its name and its language.
   A secret of its store reaches a page's field without passing the agent:
-  the relay before its browser types it, takes it out of what the browser answers afterwards, and types it only at the host it was first used at, which the console keeps and the page is asked for by the browser's own word, into a page that came by https or is on the agent's own machine, and into a frame only where every page around it is at the frame's host or at a domain that host is under;
+  the relay before its browser types it, takes it out of what the browser answers afterwards, and types it only at the host it was first used at, which the console keeps and the page is asked for by the browser's own word, into a page that came by https or is on the agent's own machine,
+  and into a frame only where every page around it is at the frame's host or at a domain that host is under, is named by the frame's own service beside it, or was approved by a supervisor for that secret and those two hosts ([ADR-0331](../adr/agent-browser.md));
   once a value went through it the browser writes no file but a picture ([ADR-0207](../adr/agent-browser.md), [ADR-0208](../adr/agent-browser.md),
   [ADR-0226](../adr/agent-browser.md)); what the agent is trusted with is saying that a service moved, which every refusal has it confirm at the host the secret belongs to and never on the page that asks.
 - **Supply chain:** lockfile with integrity hashes, a minimum release age, an allow-list for install scripts, actions pinned by commit, secret scanning;

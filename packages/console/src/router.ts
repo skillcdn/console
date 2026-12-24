@@ -1,6 +1,8 @@
 import {
   isFolderPath,
   isHandle,
+  isSecretHost,
+  isSecretName,
   isSignInFailure,
   RESERVED_HANDLES,
   SIGN_IN_PARAM,
@@ -37,6 +39,17 @@ export interface BoardFilter {
   readonly person?: string | undefined;
   readonly mine?: boolean | undefined;
   readonly words?: string | undefined;
+}
+
+/**
+ * What the link an agent account hands its supervisor asks them to approve (ADR-0331): the
+ * secret, by its name, the host of the sign-in it is typed into and the host of the page that
+ * shows the sign-in. Nothing else of such a link is read or shown.
+ */
+export interface SecretApprovalAsked {
+  readonly name: string;
+  readonly host: string;
+  readonly within: string;
 }
 
 /** As much of the words as the address keeps: enough for any search, bounded as every input is. */
@@ -141,6 +154,11 @@ export type Route =
       readonly tab: AgentTab;
       readonly session: string | undefined;
       readonly week: string | undefined;
+      /**
+       * What is asked to be approved, on the settings alone (ADR-0331): nothing where the
+       * address asks nothing, and `unread` where it asks and its values are none.
+       */
+      readonly approval?: SecretApprovalAsked | "unread" | undefined;
     }
   /** What is on the person's plate across their projects. */
   /** What is on the person's plate: a day of the week shown at the top, or today's when the address names none. */
@@ -314,6 +332,22 @@ const docsViewOf = (params: URLSearchParams, path: string): DocsView | undefined
   return { kind: "read" };
 };
 
+/** What an address asks to be approved (ADR-0331), held to the shapes a secret's name and a host have. */
+function approvalAsked(params: URLSearchParams): SecretApprovalAsked | "unread" | undefined {
+  const [name, host, within] = ["approve", "host", "within"].map((key) => params.get(key));
+  if (name === null || name === undefined) {
+    return undefined;
+  }
+  return typeof host === "string" &&
+    typeof within === "string" &&
+    isSecretName(name) &&
+    isSecretHost(host) &&
+    isSecretHost(within) &&
+    host !== within
+    ? { name, host, within }
+    : "unread";
+}
+
 /** The week a plate's address names, or none for this week's; a value that is not a day is nobody's address. */
 function weekShown(params: URLSearchParams): { readonly week: string | undefined } | undefined {
   const week = params.get("week");
@@ -390,7 +424,11 @@ export function matchRoute(pathname: string, search = ""): Route {
       const shown = weekShown(params);
       return shown === undefined ? NOT_FOUND : { ...agent, tab: "work", ...shown };
     }
-    return tab === "settings" || tab === "turns" ? { ...agent, tab } : NOT_FOUND;
+    if (tab === "settings") {
+      const approval = approvalAsked(params);
+      return { ...agent, tab, ...(approval === undefined ? {} : { approval }) };
+    }
+    return tab === "turns" ? { ...agent, tab } : NOT_FOUND;
   }
   if (path === PATHS.categories) {
     return { name: "categories" };
@@ -628,6 +666,13 @@ export function agentHref(handle: string, tab: AgentTab = "live", session?: stri
   return tab === "sessions" && session !== undefined
     ? `${base}/sessions/${session}`
     : `${base}/${tab}`;
+}
+
+/** Where a supervisor of an agent account is asked to approve a sign-in of its (ADR-0331). */
+export function agentApprovalHref(handle: string, asked: SecretApprovalAsked): string {
+  const { name, host, within } = asked;
+  const query = new URLSearchParams({ approve: name, host, within });
+  return `${agentHref(handle, "settings")}?${query.toString()}`;
 }
 
 /** Where an agent account's plate is, with the week of a day at the top, or this week's. */

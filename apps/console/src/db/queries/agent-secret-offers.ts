@@ -3,7 +3,13 @@ import { and, count, desc, eq, gt, inArray, lte, ne, notInArray, sql } from "dri
 import type { Secrets } from "../../auth/secrets.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSecretOffers, people } from "../schema.js";
-import { keepSecret, lockStore, SecretError, type SecretRecord } from "./agent-secrets.js";
+import {
+  keepSecret,
+  lockStore,
+  SecretError,
+  type SecretRecord,
+  type SignInAt,
+} from "./agent-secrets.js";
 import type { Actor } from "./events.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -418,6 +424,10 @@ function known(person: PersonRecord): string {
   return `@${by.replaceAll(/[\s[\]]+/g, "")}`;
 }
 
+/** Who changed something of an account's store, said as a supervisor of it, since nobody else does. */
+const supervisor = (by: PersonRecord): string =>
+  `${by.kind === "agent" ? `The agent account ${known(by)}` : known(by)}, a supervisor of yours,`;
+
 /**
  * What the wake of a secret a supervisor seeded says (ADR-0196): who put it in, said as a
  * supervisor of the account's, since nobody else seeds; under which name; whether it is one put
@@ -428,7 +438,7 @@ function known(person: PersonRecord): string {
  * of it is the console's, a name and a login being held to their shapes, so it has no parts.
  */
 export function secretSeedWake(secret: SecretRecord, by: PersonRecord, replaced: boolean): string {
-  const who = `${by.kind === "agent" ? `The agent account ${known(by)}` : known(by)}, a supervisor of yours,`;
+  const who = supervisor(by);
   const ends = secret.expiresOn === undefined ? "" : `; its value ends on ${secret.expiresOn}`;
   // A value for a page's field is typed by the browser's tool and never read (ADR-0207).
   const page =
@@ -440,8 +450,27 @@ export function secretSeedWake(secret: SecretRecord, by: PersonRecord, replaced:
 
 /** What the wake of a secret a supervisor took out says (ADR-0196): who, and the name. It asks nothing. */
 export function secretRemovedWake(name: string, by: PersonRecord): string {
-  const who = `${by.kind === "agent" ? `The agent account ${known(by)}` : known(by)}, a supervisor of yours,`;
-  return `${who} took your secret ${name} out of your store. console secret ${name} answers none from now on.`;
+  return `${supervisor(by)} took your secret ${name} out of your store. console secret ${name} answers none from now on.`;
+}
+
+/**
+ * What the wake of a sign-in a supervisor approved says (ADR-0331): who, the secret, the two
+ * hosts, and what the account does with it, which is what it was refused before. Every word is
+ * the console's, a name and a host being held to their shapes.
+ */
+export function secretApprovedWake(
+  approval: SignInAt & { readonly name: string },
+  by: PersonRecord,
+): string {
+  return `${supervisor(by)} approved your secret ${approval.name} for the sign-in of ${approval.host} within pages of ${approval.within}. Open that page again, take a snapshot, and fill the field: fill_secret types it there from now on.`;
+}
+
+/** What the wake of an approval taken back says (ADR-0331): the same three, and that it holds no more. */
+export function secretRevokedWake(
+  approval: SignInAt & { readonly name: string },
+  by: PersonRecord,
+): string {
+  return `${supervisor(by)} took back the approval of your secret ${approval.name} for the sign-in of ${approval.host} within pages of ${approval.within}. fill_secret types it there by that approval no more.`;
 }
 
 /**

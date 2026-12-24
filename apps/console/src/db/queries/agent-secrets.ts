@@ -29,6 +29,10 @@ const SECRET_ERROR_WORDS = {
   "secret.offer_not_found": "no such offer waits for the account",
   "secret.too_many_offers":
     "as many offers wait for the account as may; one is taken, left or runs out first",
+  "secret.approval_elsewhere": "the secret belongs to another host than the sign-in's",
+  "secret.approval_not_found": "no such approval stands for the account",
+  "secret.too_many_approvals":
+    "the account has as many sign-ins approved as one may; one is revoked first",
 } as const;
 
 /** A secret as its listing says it: never its value. */
@@ -53,7 +57,15 @@ export interface SecretAccessRecord {
   /** The agent they did it through, when they acted with a token. */
   readonly agent: string | undefined;
   readonly seeded: boolean;
+  /** The sign-in approved or taken back (ADR-0331); none for anything else done. */
+  readonly signIn: SignInAt | undefined;
   readonly at: Date;
+}
+
+/** A sign-in a page of another host shows (ADR-0331): a frame of `host` within a page of `within`. */
+export interface SignInAt {
+  readonly host: string;
+  readonly within: string;
 }
 
 const columns = {
@@ -110,7 +122,8 @@ function opened(
   }
 }
 
-async function note(
+/** Writes a line of the account's record, in the transaction that does what it says. */
+export async function note(
   tx: Transaction,
   access: {
     readonly accountId: string;
@@ -118,6 +131,7 @@ async function note(
     readonly action: SecretAccess;
     readonly actor: Actor;
     readonly seeded: boolean;
+    readonly signIn?: SignInAt | undefined;
     readonly now: Date;
   },
 ): Promise<void> {
@@ -128,6 +142,8 @@ async function note(
     actorId: access.actor.id,
     agent: access.actor.agent ?? null,
     seeded: access.seeded,
+    host: access.signIn?.host ?? null,
+    within: access.signIn?.within ?? null,
     createdAt: access.now,
   });
 }
@@ -384,6 +400,8 @@ export async function listSecretAccesses(
         action: agentSecretAccesses.action,
         agent: agentSecretAccesses.agent,
         seeded: agentSecretAccesses.seeded,
+        host: agentSecretAccesses.host,
+        within: agentSecretAccesses.within,
         createdAt: agentSecretAccesses.createdAt,
         by: personColumns(people),
       })
@@ -402,6 +420,10 @@ export async function listSecretAccesses(
       by: row.by === null ? undefined : toPerson(row.by),
       agent: row.agent ?? undefined,
       seeded: row.seeded,
+      signIn:
+        row.host === null || row.within === null
+          ? undefined
+          : { host: row.host, within: row.within },
       at: row.createdAt,
     })),
     more: rows.length > page.limit,

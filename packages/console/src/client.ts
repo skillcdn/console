@@ -26,6 +26,9 @@ import {
   type RestAgentProposals,
   type RestAgentSecret,
   type RestAgentSecretAccesses,
+  type RestAgentSecretApproval,
+  type RestAgentSecretApprovalInput,
+  type RestAgentSecretApprovals,
   type RestAgentSecretHostInput,
   type RestAgentSecretInput,
   type RestAgentSecretOffer,
@@ -184,6 +187,8 @@ import {
   restAgentProposalsSchema,
   restAgentSchema,
   restAgentSecretAccessesSchema,
+  restAgentSecretApprovalSchema,
+  restAgentSecretApprovalsSchema,
   restAgentSecretOfferSchema,
   restAgentSecretOffersSchema,
   restAgentSecretSchema,
@@ -972,6 +977,19 @@ export interface ConsoleClient {
   revokeAgentInvitation(handle: string): Promise<void>;
   /** What an invitation's code opens, for whoever holds it, signed in or not. */
   agentSetup(code: string, signal?: AbortSignal): Promise<RestAgentSetup>;
+  /**
+   * The sign-ins approved for an agent account (ADR-0331), for a supervisor: a secret of the
+   * account's, typed into a frame of one host within a page of another. One approved, which
+   * answers the one there is where it stood already; one taken back, by its id.
+   */
+  agentSecretApprovals(handle: string, signal?: AbortSignal): Promise<RestAgentSecretApprovals>;
+  approveAgentSecret(
+    handle: string,
+    input: RestAgentSecretApprovalInput,
+  ): Promise<RestAgentSecretApproval>;
+  revokeAgentSecret(handle: string, id: string): Promise<void>;
+  /** The sign-ins approved for the account itself, on a session of its own. */
+  secretApprovals(signal?: AbortSignal): Promise<RestAgentSecretApprovals>;
   /** The account's record of its store, the newest first, for a supervisor. */
   agentSecretAccesses(
     handle: string,
@@ -2131,6 +2149,36 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       ),
     leaveSecretOffer: (id) =>
       request("DELETE", `${base}${agentPath("me", "secret-offers", id)}`, undefined, undefined),
+    agentSecretApprovals: (handle, signal) =>
+      request(
+        "GET",
+        `${base}${agentPath(handle, "secret-approvals")}`,
+        undefined,
+        restAgentSecretApprovalsSchema,
+        signal,
+      ),
+    approveAgentSecret: (handle, input) =>
+      request(
+        "POST",
+        `${base}${agentPath(handle, "secret-approvals")}`,
+        input,
+        restAgentSecretApprovalSchema,
+      ),
+    revokeAgentSecret: (handle, id) =>
+      request(
+        "DELETE",
+        `${base}${agentPath(handle, "secret-approvals", id)}`,
+        undefined,
+        undefined,
+      ),
+    secretApprovals: (signal) =>
+      request(
+        "GET",
+        `${base}${agentPath("me", "secret-approvals")}`,
+        undefined,
+        restAgentSecretApprovalsSchema,
+        signal,
+      ),
     leavePackNote: (input) =>
       request("POST", `${base}${REST_ROUTES.packNotes}`, input, restPackNoteLeftSchema),
     packNotes: (query, signal) =>

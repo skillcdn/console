@@ -267,6 +267,10 @@ export const en = {
     "secret.too_many_offers":
       "As many offers wait for the account as may. One is taken, left or runs out first.",
     "secret.offer_own": "An account sets a secret of its own itself.",
+    "secret.approval_elsewhere": "The secret is for another address than the one to approve.",
+    "secret.approval_not_found": "That approval was revoked already.",
+    "secret.too_many_approvals":
+      "The account has as many approved sign-ins as one may. Revoke one first.",
     "agent.own_command":
       "This is asked by the account itself: its runner, on the command signed in as the account.",
     "signal.not_offered": "The model or the effort is none of those the agent's product offers.",
@@ -3166,12 +3170,50 @@ export const en = {
         record: {
           title: "Secret record",
           intro:
-            "Who put in, read or removed which secret, and through which agent, the newest first; never a value.",
+            "Who put in, read or removed which secret, or approved a sign-in with it, and through which agent, the newest first; never a value.",
           empty: "Nothing was done to its secrets yet.",
           loading: "Reading the record",
           couldNotLoad: "The record could not be read.",
           someone: "Someone who is gone",
-          action: { set: "put in", read: "read", removed: "removed" },
+          action: {
+            set: "put in",
+            read: "read",
+            removed: "removed",
+            approved: "approved",
+            revoked: "revoked",
+          },
+        },
+        /**
+         * A sign-in whose fields a page of another address shows, approved by a supervisor
+         * from the link the agent handed them (ADR-0331). Short and plain: a person reads two
+         * addresses here and decides, so nothing else stands beside them.
+         */
+        approvals: {
+          asks: (name: string, site: string) => `Approve a sign-in at ${site} for ${name}?`,
+          wrote: (name: string) =>
+            `The console cannot tell who wrote this link. Approve only when ${name} sent it to you.`,
+          what: (name: string, box: string, secret: string) =>
+            `This site shows a sign-in box from ${box}. Once approved, ${name} types the secret ${secret} into it.`,
+          careful:
+            "If either address is a fake site, the password can be leaked. Approve only when both addresses are right.",
+          approve: "Approve",
+          after:
+            "It holds for every page of this site, for a new value of the secret too, until you revoke it in the list below.",
+          title: "Sign-in approval",
+          unread: (name: string) => `This link is not right. Ask ${name} for a new one.`,
+          noSecret: (name: string, secret: string) => `${name} keeps no secret named ${secret}.`,
+          elsewhere: (name: string, secret: string, belongs: string) =>
+            `The secret ${secret} is for ${belongs}. Ask ${name} for a new link.`,
+          already: "This sign-in has already been approved.",
+          approved: (name: string, site: string) => `Approved. ${name} can now sign in at ${site}.`,
+          supervisors:
+            "Only its manager, a manager above them or an administrator can approve this sign-in.",
+          list: "Approved sign-ins",
+          empty: "No sign-in has been approved yet.",
+          box: (box: string) => `Sign-in box from ${box}`,
+          revoke: "Revoke",
+          loading: "Reading the approved sign-ins",
+          couldNotLoad: "The approved sign-ins could not be read.",
         },
         hours: {
           title: "Its day",

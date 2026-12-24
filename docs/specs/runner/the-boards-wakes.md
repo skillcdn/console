@@ -156,7 +156,9 @@ When a supervisor seeds a secret in an account's store, by the command or on the
 under which name; whether it is a secret put in or the value of one the account kept that changed; the day the value ends on where one was said; and how it is used:
 into a page's field by `fill_secret`, never read by the agent ([ADR-0207](../../adr/agent-browser.md)), and anywhere else read with `console secret <name>`; never the value.
 One a supervisor takes out is told the same way, with the key `secret-removed:<name>`: who, the name, and that the command answers none from now on; it asks nothing of the account.
-What the account sets and removes itself wakes nobody, and neither does a seeding that was refused or a removal of a secret that was not there.
+A sign-in a supervisor approved for one of its secrets ([ADR-0331](../../adr/agent-browser.md)) is told with the key `secret-approved:<id>`: who, the secret and the two hosts, and to open that page again, take a snapshot and fill the field;
+one taken back, with the key `secret-revoked:<id>`, that `fill_secret` types it there by that approval no more.
+What the account sets and removes itself wakes nobody, and neither does a seeding that was refused, a removal of a secret that was not there or an approval that stood already.
 As with an offer, it is said by its own wake and in no session's first words or desk.
 Every word of the wake is the console's, so it has no parts.
 

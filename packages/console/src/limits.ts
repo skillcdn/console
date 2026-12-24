@@ -101,6 +101,8 @@ export const MAX_SECRET_OFFERS_WAITING = 20;
 export const MAX_SECRET_OFFERS_BY_ONE = 5;
 export const SECRET_OFFER_DAYS = 7;
 export const MAX_SECRET_OFFERS_KEPT = 200;
+/** How many sign-ins one account may have approved at once (ADR-0331). */
+export const MAX_SECRET_APPROVALS = 50;
 /** What a signal says to an agent (ADR-0085): a few paragraphs. */
 export const MAX_SIGNAL_LENGTH = 8000;
 /** What a wake a runner raises itself is about, in a line: a thread at a messenger, say. */

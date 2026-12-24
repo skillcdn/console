@@ -54,6 +54,7 @@ import {
   MAX_RULES_LENGTH,
   MAX_RUNS_PER_TASK,
   MAX_SEARCH_LENGTH,
+  MAX_SECRET_APPROVALS,
   MAX_SECRET_HOST_LENGTH,
   MAX_SECRET_OFFER_NOTE_LENGTH,
   MAX_SECRET_OFFERS_BY_ONE,
@@ -247,15 +248,14 @@ const AGENT_SIGNALS: PageHelp = {
   ],
 };
 
-const AGENT_SECRETS: PageHelp = {
+const AGENT_SECRET: PageHelp = {
   usage:
-    'agent secrets <handle> [--offered]  |  agent secret <handle> <name> [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
-  synopsis:
-    "An account's secret store from outside: a supervisor's names, seeding and removal, any member's offer.",
+    'agent secret <handle> <name> [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
+  synopsis: "Seeds, removes or offers an account's secret.",
   about: [
     "A person puts a secret in on the account's page, <console>/agents/<handle>/settings: hand them that address, never this command (ADR-0184).",
-    "A supervisor's part of the account's secret store (ADR-0087). secrets lists the names it keeps, with when each was set and the day it ends on where one is known. secret seeds one, write-only, so that a person or an agent above hands the account a credential it cannot make for itself: the value typed unseen at the terminal, or read from standard input when piped, or from --file, and never an argument; --expires says the day the value ends on, a product's long-lived token say; --remove takes one away. The console tells the account who seeded, changed or removed one; never a value. Nobody but the account reads a value back, and every setting, reading and removal is on the account's record. The account's own side is console secrets and console secret.",
-    `--offer is any member's, for an account they see (ADR-0169), a person's agent and another agent account among them: the value, given as a seeded one is, is kept sealed apart from the store, where it changes nothing the account keeps and nobody reads it. The account is told at once who offers and under which name, and takes it into its store or leaves it, itself; untaken, it is gone after ${SECRET_OFFER_DAYS} days. --note says what it is for, in a line the account reads as your words. secrets --offered lists what the account was offered and how each stands: all of it for a supervisor, your own offers otherwise.`,
+    "A supervisor's part of the account's secret store (ADR-0087). secret seeds one, write-only, so that a person or an agent above hands the account a credential it cannot make for itself: the value typed unseen at the terminal, or read from standard input when piped, or from --file, and never an argument; --expires says the day the value ends on, a product's long-lived token say; --remove takes one away. The console tells the account who seeded, changed or removed one; never a value. Nobody but the account reads a value back, and every setting, reading and removal is on the account's record. The account's own side is console secrets and console secret.",
+    `--offer is any member's, for an account they see (ADR-0169), a person's agent and another agent account among them: the value, given as a seeded one is, is kept sealed apart from the store, where it changes nothing the account keeps and nobody reads it. The account is told at once who offers and under which name, and takes it into its store or leaves it, itself; untaken, it is gone after ${SECRET_OFFER_DAYS} days. --note says what it is for, in a line the account reads as your words.\nThe names it keeps, its offers, and the sign-ins approved for it, --approve and --revoke: console help agent secrets.`,
   ].join("\n\n"),
   limits: [
     `note: one line, up to ${MAX_SECRET_OFFER_NOTE_LENGTH} characters`,
@@ -263,11 +263,31 @@ const AGENT_SECRETS: PageHelp = {
   ],
   refusals: [
     "agent.not_found: no agent account has that handle, or it is not yours to see",
-    "auth.forbidden: only a supervisor of the account lists its names, seeds a secret or removes one; anyone else offers one",
+    "auth.forbidden: only a supervisor of the account seeds a secret or removes one; anyone else offers one",
     "secret.not_found: the account keeps no secret of that name",
     "secret.too_many: the account keeps as many secrets as one may; secret.too_large: a value is at most 8 KiB",
     "secret.too_many_offers: as many offers wait for the account, or of yours for it, as may; one is taken, left or runs out first",
     "secret.offer_own: an account sets a secret of its own itself, console secret <name> --set",
+  ],
+};
+
+const AGENT_SECRETS: PageHelp = {
+  usage:
+    "agent secrets <handle> [--offered|--approved]  |  agent secret <handle> <name> --approve|--revoke --host <host> --within <host>",
+  synopsis: "Its secrets' names, and the sign-ins approved for it.",
+  about: [
+    "agent secrets lists the names the account keeps secrets under, with when each was set and the day it ends on where one is known; for a supervisor. --offered lists what it was offered and how each stands: all of it for a supervisor, your own offers otherwise. --approved lists the sign-ins approved for its browser, a line each: the secret, the two hosts, who approved it and when.",
+    "--approve and --revoke are a supervisor's (ADR-0331). The account's browser types a secret into a sign-in in a frame of --host, id.example.com, within a page of --within, store.example.com. It does so by itself where both stand under one domain and the frame's service, asked by the runner, names that page, and does not name a made-up one in its place, as a service that writes back whoever asks would. Anywhere else its tool refuses, and gives the account a link for a person and this command for an agent account that manages it.",
+    "Approve only where both hosts are the service's own, read letter by letter, and the account asked for it: a page around a sign-in can take what is typed into it, so that one made to deceive takes the secret. It holds for this secret and these two hosts, for every session of the account's until --revoke takes it back, through a new value too, and goes with the secret when that is removed. The account is told of both. A person does it on the account's page, <console>/agents/<handle>/settings.",
+  ].join("\n\n"),
+  limits: [`approved at once for one account: ${MAX_SECRET_APPROVALS}`],
+  refusals: [
+    "agent.not_found: no agent account has that handle, or it is not yours to see",
+    "auth.forbidden: only a supervisor of the account lists its secrets or approves, and nobody for themselves",
+    "secret.not_found: the account keeps no secret of that name",
+    "secret.approval_elsewhere: the secret belongs to another host than --host",
+    "secret.approval_not_found: nothing approves that secret there",
+    "secret.too_many_approvals: revoke one first",
   ],
 };
 
@@ -293,7 +313,7 @@ const SECRET_HOST: PageHelp = {
   usage: "secret <name> --host <host|none>",
   synopsis: "Says the host a secret belongs to, the one your browser types it at.",
   about: [
-    "A secret belongs to one host (ADR-0208): the host of the page your browser first typed it into, or kept it from, with the port where the address names one. From then on fill_secret types it into a field of that host's pages, by https or on this machine, in a frame only within pages of its host, of a domain its host is under (ADR-0226), or of one beside it that its host itself names (ADR-0331), and refuses any other with a sentence that says what to do; console secrets says where each belongs. A page that asks for a secret at another host is not its service's: read the address before anything else.",
+    "A secret belongs to one host (ADR-0208): the host of the page your browser first typed it into, or kept it from, with the port where the address names one. From then on fill_secret types it into a field of that host's pages, by https or on this machine, in a frame only within pages of its host, of a domain its host is under (ADR-0226), of one beside it that its host itself names, or of one a supervisor of yours approved (ADR-0331), and refuses any other with a sentence that says what to do; console secrets says where each belongs. A page that asks for a secret at another host is not its service's: read the address before anything else.",
     "--host says another host yourself, where the service moved its sign-in, as the host it belonged to says when opened by its address and never the page that asks, or before the first use where you know where it belongs: a host as a page's address has it (github.com, localhost:8080), or a whole address, whose host is taken. --host none takes the host away, and the next use says it again. A new value under the name keeps its host; a secret removed and set again has none.",
     "A service with two hosts has its secret at one (ADR-0258). A key kept from a settings page belongs to that page's host: where your sign-in asks for its code at another, the one console secrets shows for your password, say that host once the settings page took the code it asks for. Where a second host asks for a secret now and then, your password before a change say, and the host it belongs to sends you on to that host or names it, say the second host for the step and the first again after it; or keep the value under a second name for it, console secret <name> | console secret <second> --set, which prints nothing.",
   ].join("\n\n"),
@@ -775,7 +795,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
       secrets: AGENT_SECRETS,
-      secret: AGENT_SECRETS,
+      secret: AGENT_SECRET,
       invite: {
         usage: "agent invite <handle> [--out <path>]  |  agent invite <handle> --revoke",
         synopsis: "Makes the invitation that leads a machine to the account, for a supervisor.",

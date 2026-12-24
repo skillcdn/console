@@ -52,6 +52,7 @@ What it rests on:
   Where a snapshot shows no field to name, a sign-in's fields being in a frame of the page's own host that it does not open, name the field by `selector` and its iframe by `frame`, CSS selectors both, which `evaluate_script` reads off the page; `selector` alone names a field of the page's own document.
   The same rule holds for it as for a uid, and it is typed by keys alone: where the answer says that the page went on before the field could be asked, see what the page shows before you go on.
   Where the frame is of another host, remove the `role` attribute of its iframe by `evaluate_script`, take a snapshot, and use the uid it gives the field.
+  Where the answer is that the page around that frame is not approved, it gives a link: see that you came to the page by the service's own address, send the link whole to your manager, and go on with other work; the console wakes you once it is approved, and then you fill again.
   In `chrome` put the secret on the system's clipboard (`console secret <name> --copy`, and for a second step `--copy --code`, which copies the code of the moment and never the key), click the field and paste with the key through your browser's tool (`Meta+V` on a Mac, `Control+V` elsewhere): it is taken off the clipboard after thirty seconds by itself.
   A clipboard needs a desktop, with its screen not locked on Windows.
   Where `headless` or `window` lists no `fill_secret`, no relay stands before your browser: put no secret into its pages by any other tool, tell your manager, and wait with that sign-in.

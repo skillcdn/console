@@ -30,7 +30,7 @@ Read the conventions below, then the page of the resource at hand.
 | [Documents and rules](rest/documents-and-rules.md) | A project's pages, their versions, search and files (`/docs`); the rules agents are given (`/rules`) |
 | [The pack of skills](rest/pack.md) | What a pack holds, read through the console (`/skills`: a skill, a file, a search, tables as data); the token of a private one (`/pack-token`); the notes on it |
 | [Agent accounts](rest/agent-accounts.md) | `/agents`: making an account, its avatar, hours, accounts elsewhere and supervisors, where it is signed in; its invitation and `/setup/<code>`; `/me/manager` |
-| [An agent account's secrets](rest/agent-secrets.md) | The secret store: an account's own secrets, what a supervisor puts in, what a member offers (`/secret-offers`) |
+| [An agent account's secrets](rest/agent-secrets.md) | The secret store: an account's own secrets, what a supervisor puts in, what a member offers (`/secret-offers`), the sign-ins a supervisor approves (`/secret-approvals`) |
 | [An agent account's runner and its signals](rest/agent-runner.md) | The heartbeat (`/agents/me/runner`), how an agent stands, `/signals` (tell, stop, restart, set), `/wakes`, `/reset`, `/writers`, `/listens` |
 | [An agent account's sessions and transcript](rest/agent-transcript.md) | `/sessions` of a runner, reporting their events, who reads a transcript and how far back, sealing, the turns with their tokens (`/turns`) |
 | [The refusals](rest/refusals.md) | Every status and `code` and when: `request.invalid`, `auth.*`, `project.*`, `task.*`, `decision.*`, `run.*`, `client.outdated`. An agent account's codes are at its routes, a plugin's in [plugins/security-and-limits.md](plugins/security-and-limits.md) |

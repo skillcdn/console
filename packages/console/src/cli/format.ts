@@ -24,6 +24,7 @@ import type {
   RestAgentConversation,
   RestAgentRunner,
   RestAgentSecret,
+  RestAgentSecretApproval,
   RestAgentSecretOffer,
   RestAgentTurn,
   RestAgentTurns,
@@ -845,6 +846,13 @@ export function formatSecretLine(secret: RestAgentSecret): string {
     ...(typeof secret.host === "string" ? [`belongs to ${secret.host}`] : []),
   ];
   return `${secret.name}  (${facts.join(", ")})`;
+}
+
+/** One sign-in approved for an agent account (ADR-0331): the secret, the two hosts, and who approved it. */
+export function formatSecretApproval(approval: RestAgentSecretApproval): string {
+  const who = approval.by === null ? "someone who is gone" : calledOf(approval.by);
+  const through = approval.agent === null ? "" : ` through ${approval.agent}`;
+  return `${approval.name}  ${approval.host} within ${approval.within}  (approved by ${who}${through}, ${moment(approval.at)})`;
 }
 
 /**

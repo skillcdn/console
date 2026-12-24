@@ -9,6 +9,7 @@ import {
   type RestAgentInvitationMade,
   type RestAgentSecret,
   type RestAgentSecretAccess,
+  type RestAgentSecretApproval,
   type RestAgentSession,
   type RestAgentSessions,
   type RestPerson,
@@ -20,6 +21,8 @@ import {
   usageStanding,
 } from "./api.js";
 import {
+  AgentApproval,
+  AgentApprovalList,
   AgentChoice,
   type AgentControl,
   AgentControls,
@@ -77,7 +80,7 @@ import {
 import { useWords } from "./i18n/index.js";
 import { keeperOf } from "./kept.js";
 import { MAX_TURNS_PAGE_LIMIT } from "./limits.js";
-import { type AgentTab, agentHref, PATHS, setupHref } from "./router.js";
+import { type AgentTab, agentHref, PATHS, type SecretApprovalAsked, setupHref } from "./router.js";
 import { saysGone, useAction } from "./use-action.js";
 import { useRead } from "./use-read.js";
 
@@ -863,6 +866,97 @@ function AgentSecretRecord(props: {
   );
 }
 
+/**
+ * The sign-ins approved for the account (ADR-0331), with the way to take one back; and over
+ * them, where the page was opened by the account's own link, what it asks to be approved.
+ * Nothing is approved by opening the link: a press here is, and what is sent is what is shown.
+ */
+function AgentApprovals(props: {
+  readonly client: ConsoleClient;
+  readonly agent: RestAgent;
+  readonly handle: string;
+  readonly asked: SecretApprovalAsked | "unread" | undefined;
+  /** The account's secrets as the page read them; nothing until it has. */
+  readonly secrets: readonly RestAgentSecret[] | undefined;
+  /** Whether they could not be read: nothing is approved then. */
+  readonly unread: boolean;
+  /** Told of an approval given or taken back, which the record under it has a line of. */
+  readonly onStored: () => void;
+}) {
+  const words = useWords().agents.page.settings.approvals;
+  const { client, handle, asked, secrets, onStored } = props;
+  const { busy, error, act } = useAction();
+  const read = useCallback(
+    (signal: AbortSignal) => client.agentSecretApprovals(handle, signal),
+    [client, handle],
+  );
+  const found = useRead(keeperOf(client), read);
+  const listed = found.value?.items;
+  /** The approval given here, with the list it was given over, until it is taken back. */
+  const [given, setGiven] = useState<{
+    readonly approval: RestAgentSecretApproval;
+    readonly over: readonly RestAgentSecretApproval[] | undefined;
+  }>();
+  // What was approved here stands at once; once the list is read again, that says what stands.
+  const approvals =
+    listed !== undefined && given !== undefined && given.over === listed
+      ? [given.approval, ...listed]
+      : listed;
+  const approve = (pair: SecretApprovalAsked) =>
+    void act(async () => {
+      setGiven({ approval: await client.approveAgentSecret(handle, pair), over: listed });
+      found.again();
+      onStored();
+    });
+  const revoke = (one: RestAgentSecretApproval) =>
+    void act(async () => {
+      await client.revokeAgentSecret(handle, one.id);
+      setGiven((current) => (current?.approval.id === one.id ? undefined : current));
+      found.again();
+      onStored();
+    });
+  const reading =
+    found.failed !== undefined || props.unread ? (
+      <p className="sc-field-hint">{words.couldNotLoad}</p>
+    ) : (
+      <Spinner label={words.loading} />
+    );
+  return (
+    <>
+      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      {asked !== undefined &&
+        (approvals === undefined || secrets === undefined ? (
+          <section className="sc-panel" aria-label={words.title}>
+            <h2 className="sc-section-title">{words.title}</h2>
+            {reading}
+          </section>
+        ) : (
+          <AgentApproval
+            account={personName(props.agent.person)}
+            asked={asked}
+            secrets={secrets}
+            approvals={approvals}
+            justNow={given !== undefined}
+            busy={busy}
+            onApprove={() => {
+              if (asked !== "unread") {
+                approve(asked);
+              }
+            }}
+          />
+        ))}
+      <section className="sc-panel" aria-label={words.list}>
+        <h2 className="sc-section-title">{words.list}</h2>
+        {approvals === undefined ? (
+          reading
+        ) : (
+          <AgentApprovalList approvals={approvals} busy={busy} onRevoke={revoke} />
+        )}
+      </section>
+    </>
+  );
+}
+
 /** How many offers that no longer wait a member is shown of their own, beside those that wait. */
 const OFFERS_SHOWN_AFTER = 3;
 
@@ -967,6 +1061,8 @@ function AgentSettings(props: {
   readonly provider: string;
   readonly services: RestWorkspaceServices | undefined;
   readonly handOver: HandOver;
+  /** What the address asks to be approved (ADR-0331). */
+  readonly approval: SecretApprovalAsked | "unread" | undefined;
   readonly onChanged: () => void;
 }) {
   const words = useWords();
@@ -1025,11 +1121,26 @@ function AgentSettings(props: {
   };
   const unchanged =
     name.trim() === (agent.person.name ?? "") && role.trim() === (agent.person.title ?? "");
+  const approvals = (
+    <AgentApprovals
+      // Another link is another question: what was approved by the one before is not said of it.
+      key={JSON.stringify(props.approval ?? null)}
+      client={client}
+      agent={agent}
+      handle={handle}
+      asked={props.approval}
+      secrets={secrets.value?.items}
+      unread={secrets.failed !== undefined}
+      onStored={() => setStored((count) => count + 1)}
+    />
+  );
   // Two columns where there is room: who the agent is, when it works and where it is signed in at
   // the left, how it runs and what it holds at the right; one column, in that order, where not.
   return (
     <div className="sc-agent-settings">
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      {/* What the agent's link asks stands first, over the list it is taken back in. */}
+      {props.approval !== undefined && <div className="sc-agent-approvals">{approvals}</div>}
       <div className="sc-agent-settings-column">
         <section className="sc-panel" aria-label={page.settings.persona.title}>
           <h2 className="sc-section-title">{page.settings.persona.title}</h2>
@@ -1221,6 +1332,7 @@ function AgentSettings(props: {
             }
           />
         </section>
+        {props.approval === undefined && approvals}
         <AgentSecretRecord client={client} handle={handle} turn={stored} />
         {offered.length > 0 && (
           <section className="sc-panel" aria-label={page.offers.title}>
@@ -1257,6 +1369,8 @@ export interface AgentPageProps {
    */
   readonly agents?: readonly RestAgent[] | undefined;
   readonly people?: readonly RestPerson[] | undefined;
+  /** What the address asks to be approved, on the settings (ADR-0331). */
+  readonly approval?: SecretApprovalAsked | "unread" | undefined;
 }
 
 /**
@@ -1384,6 +1498,9 @@ export function AgentPage(props: AgentPageProps) {
       ) : view === "closed" ? (
         <div className="sc-agent-closed">
           <EmptyState title={words.notSupervised.title} body={words.notSupervised.body} />
+          {tab === "settings" && props.approval !== undefined && (
+            <Callout tone="info">{words.settings.approvals.supervisors}</Callout>
+          )}
           {/* Where it listens is the account's own to read too, signed in as itself (ADR-0209). */}
           {tab === "settings" && props.me === person.id && !props.viaToken && (
             <AgentListens client={client} handle={handle} services={props.services} />
@@ -1432,6 +1549,7 @@ export function AgentPage(props: AgentPageProps) {
           provider={provider}
           services={props.services}
           handOver={handOver}
+          approval={props.approval}
           onChanged={found.again}
         />
       )}

@@ -102,7 +102,8 @@ src/
                  routes: agents-rest.ts (the accounts and what their supervisors send them,
                  ADR-0084), agent-runner-rest.ts (what a runner asks and reports,
                  docs/specs/runner.md), agent-transcript-rest.ts (the sessions and their
-                 transcript), agent-secrets-rest.ts (the secret store, ADR-0087),
+                 transcript), agent-secrets-rest.ts (the secret store, ADR-0087,
+                 with what is offered to it and the sign-ins approved, ADR-0331),
                  agent-invitations-rest.ts (the invitation and the setup it opens, ADR-0088) and
                  agent-guards.ts (who may ask what of a runner, its signals and its transcript);
                  pack-notes-rest.ts (the notes on the pack: left by anyone, read and closed by
@@ -284,7 +285,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   the onboarding, the console's first message to an account, ADR-0181), `src/agent-runner.int.test.ts`, `src/runner.int.test.ts` and `src/runner-bounds.int.test.ts` (the runner's routes, a runner and the console together,
   and what a runner writes within an hour, ADR-0085 and ADR-0132), `src/agent-writers.int.test.ts` (who wrote at a messenger, ADR-0164), `src/agent-transcript.int.test.ts` (the sessions and their transcript, ADR-0086),
   `src/agent-work.int.test.ts` (what an account is at, ADR-0332),
-  `src/transcript-age.int.test.ts` (who reads an event by its age, and the months the worker puts away, ADR-0230), `src/agent-secrets.int.test.ts` (the secret store, ADR-0087), `src/board-wakes.int.test.ts` and `src/briefings.int.test.ts` (whom the board wakes, and the briefings), and `src/workspace-services.int.test.ts` (the services a workspace's agents work with, ADR-0089).
+  `src/transcript-age.int.test.ts` (who reads an event by its age, and the months the worker puts away, ADR-0230), `src/agent-secrets.int.test.ts` (the secret store, ADR-0087), `src/agent-secret-approvals.int.test.ts` (the sign-ins approved, ADR-0331),
+  `src/board-wakes.int.test.ts` and `src/briefings.int.test.ts` (whom the board wakes, and the briefings), and `src/workspace-services.int.test.ts` (the services a workspace's agents work with, ADR-0089).
 - The plugins: `src/plugins/*.int.test.ts` cover the host, the record store, the dispatcher, the scheduler and a plugin's schema of its own, as the console's own user and as one that is no superuser;
   `src/http/plugins.int.test.ts` and the `src/http/plugin-*.int.test.ts` beside it cover the plugins' routes: installs with their consent, a command by its words, records, events, the board through a plugin, a secret kept per key, and the headers of the frame;
   `src/http/plugin-roles.int.test.ts` what a role in a plugin opens and what it does not, on every way in, and `src/http/plugin-lifecycle.int.test.ts` a plugin that does not load, one that requires another, and what it runs as it is enabled and disabled.
@@ -349,8 +351,9 @@ Every row that belongs to a board carries `workspace_id` and `project_id`, and e
 | `team_members` | Who is in a team: `team_id` and `person_id`, with `added_at` and `added_by`; rows go with their team or their person. | primary key `(team_id, person_id)`; `person_id` |
 | `listings` | A login an administrator let in ([ADR-0022](../../docs/adr/workspace.md)). | unique `(workspace_id, host, lower(login))`; `person_id` |
 | `agent_secrets` | A secret of an agent account's store ([ADR-0087](../../docs/adr/agent-secrets.md)). | primary key `(person_id, name)` |
+| `agent_secret_approvals` | A sign-in a supervisor approved for an agent account ([ADR-0331](../../docs/adr/agent-browser.md)) | `(person_id, name, host, within)` unique |
 | `agent_secret_offers` | A secret a member offered an agent account ([ADR-0169](../../docs/adr/agent-secrets.md)) | `(person_id, created_at)` |
-| `agent_secret_accesses` | The account's record of its store: `person_id`, the secret's `name`, the `action` (`set`, `read`, `removed`; checked), who did it (`actor_id`) and the `agent` they did it through when with a token, and `seeded`, whether it was a supervisor's doing. The name, never a value. Read by the account's supervisors; not an event of the feed. | `(person_id, id)` |
+| `agent_secret_accesses` | The account's record of its store: `person_id`, the secret's `name`, the `action` (`set`, `read`, `removed`, `approved`, `revoked`; checked), who did it (`actor_id`) and the `agent` they did it through when with a token, `seeded`, whether it was a supervisor's doing, and `host` and `within` of a sign-in. Never a value. Read by the account's supervisors; not an event of the feed. | `(person_id, id)` |
 | `agent_runners` | What the console knows of an agent account's runner ([ADR-0085](../../docs/adr/agent-sessions.md)), a row per account, made by its first heartbeat or its first signal. | primary key `person_id`; `heard_at` |
 | `agent_wakes` | The wakes an agent account keeps for itself for later ([ADR-0145](../../docs/adr/agent-sessions.md)): whose (`person_id`), what it is called (`key`), when it is raised (`at`), its words (`text`) and the agent it was kept through. The worker raises each as a signal when its moment has come, and the row goes with it. | primary key `(person_id, key)`; `at` |
 | `agent_signals` | The account's record of what it was sent. | primary key `(person_id, number)` |
@@ -453,6 +456,8 @@ Some tables need more than their row:
   `warned_on`, the day the account was told that the value's day is near, null until then and again when the value is set anew;
   `host`, the host the secret belongs to ([ADR-0208](../../docs/adr/agent-browser.md)), as a browser says a page's, null until the account's browser first used it at a page or the account said one, and kept through a value set anew.
   Rows go with their account (`on delete cascade`).
+- `agent_secret_approvals`: the account and the secret's `name`, which it goes with (`on delete cascade` of the secret's row); `host`, the sign-in's, and `within`, the page's that shows it, each as a browser says a page's; who approved it (`approved_by_id`) and the `agent` they did it through.
+  One taken back is deleted; the account's record keeps both.
 - `agent_secret_offers`: the account (`person_id`), the `name` proposed, the value `sealed` for that account and that offer while it waits and null from then on (checked against `state`), the `note` of what it is for, `expires_on`, who offered it (`offered_by_id`) and the `agent` they did it through, the `state` (`waiting`, `taken`, `left`, `lapsed`;
   checked), the name it was taken under (`taken_as`), until when it waits (`ends_at`) and when it ended (`decided_at`).
   Dated by the console's clock.

@@ -2041,6 +2041,12 @@ export const restAgentSecretInputSchema = z.object({
 });
 export type RestAgentSecretInput = z.infer<typeof restAgentSecretInputSchema>;
 
+/** A host as the console keeps one (ADR-0208): as a browser says a page's. */
+const secretHost = z.string().check(
+  z.maxLength(MAX_SECRET_HOST_LENGTH),
+  z.refine((value) => isSecretHost(value)),
+);
+
 /**
  * What `PUT .../secrets/<name>/host` is sent (ADR-0208): the host the secret belongs to from
  * now on, as a browser says a page's host (`github.com`, `localhost:8080`), or `null` for none,
@@ -2049,15 +2055,47 @@ export type RestAgentSecretInput = z.infer<typeof restAgentSecretInputSchema>;
  * says where it belongs either way.
  */
 export const restAgentSecretHostInputSchema = z.object({
-  host: z.nullable(
-    z.string().check(
-      z.maxLength(MAX_SECRET_HOST_LENGTH),
-      z.refine((value) => isSecretHost(value)),
-    ),
-  ),
+  host: z.nullable(secretHost),
   first: z.optional(z.boolean()),
 });
 export type RestAgentSecretHostInput = z.infer<typeof restAgentSecretHostInputSchema>;
+
+/**
+ * What `POST /api/v1/agents/<handle>/secret-approvals` is sent (ADR-0331): a secret of the
+ * account's; the host of the sign-in it is typed into, which stands in a frame; and the host of
+ * the page that frame is in, another one.
+ */
+export const restAgentSecretApprovalInputSchema = z
+  .object({ name: z.string().check(z.refine(isSecretName)), host: secretHost, within: secretHost })
+  .check(z.refine(({ host, within }) => host !== within));
+export type RestAgentSecretApprovalInput = z.infer<typeof restAgentSecretApprovalInputSchema>;
+
+/**
+ * A sign-in a supervisor approved for an agent account (ADR-0331): this secret of the
+ * account's, into a frame of this host, within a page of that one, and no other.
+ */
+export const restAgentSecretApprovalSchema = z.object({
+  id: uuid,
+  name: z.string(),
+  host: z.string(),
+  within: z.string(),
+  /** Who approved it; `null` for someone who is no longer there. */
+  by: z.nullable(restPersonSchema),
+  /** The agent they did it through, when they acted with a token; `null` when they did it themselves. */
+  agent: z.nullable(z.string()),
+  at: instant,
+});
+export type RestAgentSecretApproval = z.infer<typeof restAgentSecretApprovalSchema>;
+
+/**
+ * `GET /api/v1/agents/<handle>/secret-approvals` for a supervisor, and
+ * `GET /api/v1/agents/me/secret-approvals` for the account itself: the sign-ins approved, the
+ * newest first.
+ */
+export const restAgentSecretApprovalsSchema = z.object({
+  items: z.array(restAgentSecretApprovalSchema),
+});
+export type RestAgentSecretApprovals = z.infer<typeof restAgentSecretApprovalsSchema>;
 
 /** One line of the account's record of its store (ADR-0087): what was done to which secret, by whom and through which agent; never a value. */
 export const restAgentSecretAccessSchema = z.object({
@@ -2070,6 +2108,9 @@ export const restAgentSecretAccessSchema = z.object({
   agent: z.nullable(z.string()),
   /** Whether a supervisor's doing, where the account's own otherwise. */
   seeded: z.boolean(),
+  /** The sign-in that was approved or taken back, as its approval says it; `null` for anything else done. */
+  host: z.nullable(z.string()),
+  within: z.nullable(z.string()),
   at: instant,
 });
 export type RestAgentSecretAccess = z.infer<typeof restAgentSecretAccessSchema>;

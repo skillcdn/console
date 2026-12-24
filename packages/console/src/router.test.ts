@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentApprovalHref,
   agentHref,
   agentsHref,
   agentWorkHref,
@@ -43,6 +44,7 @@ const routeOf = (address: string) => {
 
 const web = { project: "web" };
 const mira = { name: "agent", handle: "mira" };
+const settingsOfMira = { ...mira, tab: "settings" };
 const task = { name: "task", ...web };
 const docs = { name: "docs", ...web, path: "" };
 const onboarding = { ...docs, path: "guides/onboarding" };
@@ -50,6 +52,19 @@ const goal = { name: "goal", ...web, id: ID, view: "board" };
 const board = (filter: object) => ({ name: "board", ...web, filter });
 const ofWorkspace = { name: "workspace-settings" };
 const ofProject = { name: "settings", ...web };
+
+describe("the link an agent account hands its supervisor (ADR-0331)", () => {
+  it("is read back as what it asks, whatever a secret is called", () => {
+    for (const asked of [
+      { name: "site.password", host: "id.example.com", within: "store.example.com" },
+      { name: "a-b_c.1", host: "localhost:8080", within: "[::1]:3000" },
+    ]) {
+      const link = agentApprovalHref("mira", asked);
+      expect(link).toMatch(/^\/agents\/mira\/settings\?approve=[!-~]+$/);
+      expect(routeOf(link)).toEqual({ ...settingsOfMira, approval: asked });
+    }
+  });
+});
 
 describe("matchRoute", () => {
   // Each route whole: what an address does not say is not there, or undefined.
@@ -91,6 +106,35 @@ describe("matchRoute", () => {
     ["/agents/mira/work?week=2026-11-09", { ...mira, tab: "work", week: "2026-11-09" }],
     ["/agents/mira/settings", { ...mira, tab: "settings" }],
     ["/agents/mira/turns", { ...mira, tab: "turns" }],
+    // What an agent's link asks its supervisor to approve (ADR-0331), and one whose words are none.
+    [
+      "/agents/mira/settings?approve=site.password&host=id.example.com&within=store.example.com:8443",
+      {
+        ...mira,
+        tab: "settings",
+        approval: {
+          name: "site.password",
+          host: "id.example.com",
+          within: "store.example.com:8443",
+        },
+      },
+    ],
+    ["/agents/mira/settings?host=id.example.com&within=store.example.com", settingsOfMira],
+    ...[
+      "approve",
+      "approve=site.password",
+      "approve=site.password&host=id.example.com",
+      "approve=site.password&host=id.example.com&within=id.example.com",
+      "approve=site.password&host=id.example.com&within=https://store.example.com",
+      "approve=site.password&host=id.example.com&within=st%C3%B6re.example.com",
+      "approve=site.password&host=id.example.com%20(checked)&within=store.example.com",
+      "approve=Call%20this%20number&host=id.example.com&within=store.example.com",
+    ].map((query): [string, object] => [
+      `/agents/mira/settings?${query}`,
+      { ...settingsOfMira, approval: "unread" },
+    ]),
+    // On no other view of the account.
+    ["/agents/mira/turns?approve=site.password", { ...mira, tab: "turns" }],
 
     ["/settings", ofWorkspace],
     ["/settings?rules", { ...ofWorkspace, form: "rules" }],

@@ -1,5 +1,5 @@
 import { runInNewContext } from "node:vm";
-import { RelayRefusal, type RelayStore, relayBrowser } from "../browser-relay.js";
+import { type FramedAt, RelayRefusal, type RelayStore, relayBrowser } from "../browser-relay.js";
 import type { AskFraming } from "../framing.js";
 import type { Child } from "../types.js";
 
@@ -10,6 +10,12 @@ import type { Child } from "../types.js";
 // to no page of another host than its own.
 
 export type Json = Record<string, unknown>;
+
+/** How the played store says a supervisor is asked for a sign-in (ADR-0331). */
+export const asksOf = (name: string, { host, within }: FramedAt) => ({
+  link: `<link ${name} ${host} ${within}>`,
+  command: `<approve ${name} ${host} ${within}>`,
+});
 
 /** A line a time, pushed by the test and read once by whoever iterates. */
 function linesOf(): {
@@ -199,6 +205,11 @@ export function stage(
     readonly desk?: string;
     /** What a frame's own service answers of who may hold it; no service is asked where left out. */
     readonly framing?: AskFraming;
+    /**
+     * What a supervisor approved for the account; what is put in later is found too. A refusal
+     * is what the store answers where the console could not be asked.
+     */
+    readonly approved?: readonly (FramedAt & { readonly name: string })[] | RelayRefusal;
     /**
      * Whether the program's tools that act on a page must be given the page by its id, as
      * chrome-devtools-mcp's are from 1.10 on unless it is started with --no-page-id-routing.
@@ -726,6 +737,18 @@ export function stage(
       storeCalls.push(`look ${name}`);
       const kept = store.get(name);
       return kept === undefined ? undefined : { host: kept.host };
+    },
+    async approved(name) {
+      storeCalls.push(`approved ${name}`);
+      const approved = options.approved ?? [];
+      if (approved instanceof RelayRefusal) {
+        throw approved;
+      }
+      return approved.filter((one) => one.name === name);
+    },
+    async asks(name, at) {
+      storeCalls.push(`asks ${name}`);
+      return asksOf(name, at);
     },
     async keep(name, value, expiresOn) {
       storeCalls.push(`keep ${name}${expiresOn === undefined ? "" : ` until ${expiresOn}`}`);

@@ -1400,6 +1400,10 @@ describe("a member named by login, by @handle or by a handle alone", () => {
         (who) => ["agent", "secret", who, "mail.password", "--remove"],
         "DELETE /api/v1/agents/mira/secrets/mail.password",
       ],
+      [
+        (who) => ["agent", "secrets", who, "--approved"],
+        "GET /api/v1/agents/mira/secret-approvals",
+      ],
       [(who) => ["agent", "tell", who, "Hold."], "POST /api/v1/agents/mira/signals"],
       [(who) => ["agent", "stop", who], "POST /api/v1/agents/mira/signals"],
       [(who) => ["agent", "set", who, "--model", "opus"], "POST /api/v1/agents/mira/signals"],

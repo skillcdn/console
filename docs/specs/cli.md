@@ -20,7 +20,7 @@ What holds for every command is below; read it, then the page of the command at 
 | [Plugins](cli/plugins.md) | `plugins`, `plugin <key>` with a plugin's own commands, `records`, `events`, `skills`, `enable`, `settings`, `secret`, `grant` |
 | [The workspace, its people and projects](cli/workspace-people-and-projects.md) | `workspace` and its `pack-token`, `categories`, `people`, `person`, `teams`, `team`, `project` with `new`, `edit`, `icon`, `members`, `member` |
 | [Agent accounts](cli/agent-accounts.md) | `agents`, `agent <handle>`, `agent new`, `agent invite`, `agent setup`, `console runner` |
-| [An agent account's secrets](cli/agent-secrets.md) | `secrets`, `secret` with `--set`, `--copy`, `--code`, `--host`, `--expires`, `--accept`; `agent secret` |
+| [An agent account's secrets](cli/agent-secrets.md) | `secrets`, `secret` with `--set`, `--copy`, `--code`, `--host`, `--expires`, `--accept`; `agent secret` with `--offer`, `--approve` |
 | [An agent account's signals and messages](cli/agent-signals.md) | `agent tell`, `interrupt`, `stop`, `restart`, `reset`, `wake`, `set` (model, effort), `signals`, `turns` (tokens); at a messenger `agent messages`, `say`, `listen` |
 | [Setting a machine up](cli/setting-a-machine-up.md) | What `console agent setup` does in order: the guide, signing in, the desk and its git, the product, the browser, the service, `--refresh` |
 | [A console and a desk of one's own](cli/serve-and-desk.md) | `serve`, with what it carries to the console and refuses; `desk` and `desk check`; `help`, `--version` |

@@ -60,7 +60,14 @@ import { onboardingTitle } from "../onboarding.js";
 import { capabilityWords } from "../plugin/capabilities.js";
 import { PLUGIN_LIST_LIMIT } from "../plugin/limits.js";
 import { checkRecords, RECORDS_DIR, RECORDS_INDEX_FILE, type RecordsFiles } from "../records.js";
-import { agentHref, decisionHref, docHref, myDecisionHref, taskHref } from "../router.js";
+import {
+  agentApprovalHref,
+  agentHref,
+  decisionHref,
+  docHref,
+  myDecisionHref,
+  taskHref,
+} from "../router.js";
 import { fillRules, RULES_PATH, RULES_TITLE } from "../rules.js";
 import {
   browserHomeOf,
@@ -72,6 +79,7 @@ import {
 } from "../runner/browser.js";
 import { downloadsTold, readyBrowserHome } from "../runner/browser-home.js";
 import {
+  type FramedAt,
   RELAY_WORDS,
   RelayRefusal,
   type RelayStore,
@@ -235,6 +243,7 @@ import {
   formatRulesLeftOut,
   formatRun,
   formatRunLine,
+  formatSecretApproval,
   formatSecretLine,
   formatSecretOffer,
   formatSignalLine,
@@ -5988,10 +5997,10 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
   });
   // The store is asked when a tool needs it, so that a browser is there with no sign-in too.
   let opened: Promise<Session> | undefined;
-  const client = async (): Promise<ConsoleClient> => {
+  const session = async (): Promise<Session> => {
     opened ??= open(io, values);
     try {
-      return (await opened).client;
+      return await opened;
     } catch (error) {
       opened = undefined;
       throw error;
@@ -6002,7 +6011,7 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
     ask: (client: ConsoleClient) => Promise<T>,
   ): Promise<T> => {
     try {
-      return await ask(await client());
+      return await ask((await session()).client);
     } catch (error) {
       throw relayWords(error, name);
     }
@@ -6017,6 +6026,21 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
       asking(name, async (console) => {
         const kept = (await console.secrets()).items.find((item) => item.name === name);
         return kept === undefined ? undefined : { host: kept.host };
+      }),
+    approved: (name) =>
+      asking(name, async (console) =>
+        (await console.secretApprovals()).items.filter((item) => item.name === name),
+      ),
+    asks: (name, { host: box, within }) =>
+      asking(name, async (console) => {
+        const handle = (await console.me()).person?.handle;
+        if (typeof handle !== "string") {
+          throw failed("This browser's account is no agent account.");
+        }
+        return {
+          link: `${(await session()).url}${agentApprovalHref(handle, { name, host: box, within })}`,
+          command: approvalLine("--approve", handle, name, { host: box, within }),
+        };
       }),
     keep: (name, value, expiresOn) =>
       asking(name, async (console) => {
@@ -6755,12 +6779,31 @@ const secret: Command = async (args, io) => {
 };
 
 // A supervisor's part of an agent account's store (ADR-0087): the names; a secret seeded,
-// write-only, which only the account reads back; one removed. Never a value.
+// write-only, which only the account reads back; one removed; and the sign-ins one of them is
+// approved for (ADR-0331). Never a value.
 const agentSecrets = async (args: readonly string[], io: CliIo): Promise<number> => {
-  const { values, positionals } = parse(args, { offered: { type: "boolean" } });
-  const given = theOne(positionals, "Say whose: console agent secrets <handle> [--offered]");
+  const { values, positionals } = parse(args, {
+    offered: { type: "boolean" },
+    approved: { type: "boolean" },
+  });
+  const given = theOne(
+    positionals,
+    "Say whose: console agent secrets <handle> [--offered|--approved]",
+  );
+  if (on(values, "offered") && on(values, "approved")) {
+    throw misuse("Say one of --offered and --approved.");
+  }
   const session = await open(io, values);
   const handle = await accountOf(session, given);
+  if (on(values, "approved")) {
+    const approved = await session.client.agentSecretApprovals(handle);
+    answer(io, session, approved, () =>
+      approved.items.length === 0
+        ? `No sign-in is approved for @${handle}.`
+        : approved.items.map((item) => formatSecretApproval(item)).join("\n"),
+    );
+    return EXIT.ok;
+  }
   if (on(values, "offered")) {
     // What the account was offered (ADR-0169): its record whole for a supervisor, and for any
     // other member what they offered it themselves.
@@ -6796,16 +6839,98 @@ const agentSecrets = async (args: readonly string[], io: CliIo): Promise<number>
   return EXIT.ok;
 };
 
+/** The line that approves a sign-in for an account (ADR-0331), or takes the approval back. */
+const approvalLine = (
+  does: "--approve" | "--revoke",
+  handle: string,
+  name: string,
+  { host, within }: FramedAt,
+): string =>
+  commandLine("console agent secret", [handle, name, does, "--host", host, "--within", within]) ??
+  `console agent secret <handle> <name> ${does} --host <host> --within <host>`;
+
+/**
+ * Approves a sign-in for a secret of an account one supervises, or takes the approval back
+ * (ADR-0331): what the link its browser's tool gives asks of a person, for an agent account that
+ * manages it. Both hosts are said by whoever approves, and said back whole.
+ */
+async function approvedSecret(
+  io: CliIo,
+  values: Values,
+  [given, name]: readonly [string, string],
+): Promise<number> {
+  const [approving, revoking] = [on(values, "approve"), on(values, "revoke")];
+  // Without either, what is left of the line seeds a secret, which whoever says a sign-in did
+  // not ask for; and beside either, every other flag asks for something else.
+  const others = ["offer", "remove"].some((flag) => on(values, flag));
+  const besides = ["note", "file", "expires"].some((flag) => text(values, flag) !== undefined);
+  if (approving === revoking || others || besides) {
+    throw misuse(
+      "--host and --within go with one of --approve and --revoke, and with nothing else: console help agent secrets",
+    );
+  }
+  const [host, within] = ["host", "within"].map((flag) => {
+    const said = text(values, flag);
+    return said === undefined ? undefined : secretHostOf(said);
+  });
+  if (host === undefined || within === undefined || host === within) {
+    throw misuse(
+      "--host takes the host of the sign-in and --within the host of the page that shows it, another one, each as an address has it, id.example.com say: console help agent secrets",
+    );
+  }
+  const at = { host, within };
+  const session = await open(io, values);
+  const handle = await accountOf(session, given);
+  const pair = `${name} into a sign-in of ${host} within pages of ${within}`;
+  if (approving) {
+    const kept = await session.client.approveAgentSecret(handle, { name, ...at });
+    answer(io, session, kept, () =>
+      [
+        `Approved: @${handle}'s browser types ${pair}, and @${handle} is told.`,
+        `Take it back: ${lineToRun(approvalLine("--revoke", handle, name, at), values)}`,
+      ].join("\n"),
+    );
+    return EXIT.ok;
+  }
+  const { items } = await session.client.agentSecretApprovals(handle);
+  const one = items.find(
+    (item) => item.name === name && item.host === host && item.within === within,
+  );
+  if (one === undefined) {
+    throw failed(
+      `secret.approval_not_found: nothing approves ${pair}. What is approved: console agent secrets ${handle} --approved`,
+    );
+  }
+  await session.client.revokeAgentSecret(handle, one.id);
+  answer(
+    io,
+    session,
+    { handle, revoked: one.id },
+    () => `Revoked: @${handle}'s browser types ${pair} no more, and @${handle} is told.`,
+  );
+  return EXIT.ok;
+}
+
 const agentSecret = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, {
     ...SECRET_FLAGS,
     offer: { type: "boolean" },
     note: { type: "string" },
+    approve: { type: "boolean" },
+    revoke: { type: "boolean" },
+    host: { type: "string" },
+    within: { type: "string" },
   });
   const [given, name] = theTwo(
     positionals,
     'Say whose and which: console agent secret <handle> <name> [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
   );
+  if (
+    ["approve", "revoke"].some((flag) => on(values, flag)) ||
+    ["host", "within"].some((flag) => text(values, flag) !== undefined)
+  ) {
+    return approvedSecret(io, values, [given, name]);
+  }
   const offering = on(values, "offer");
   const said = text(values, "note")?.trim();
   if (offering && on(values, "remove")) {
