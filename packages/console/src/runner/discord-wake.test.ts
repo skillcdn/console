@@ -579,6 +579,56 @@ describe("a wake from Discord, raised", () => {
     expect(t.kept.get(carriedAs(M))).toBe("woke");
   });
 
+  it("goes as it stands where its read of what was said before fails in a way of its own, with how many of those messages were said to the agent, each kept as one that woke", async () => {
+    const line = "# What was said there before it could not be read (failed)";
+    const read = `console agent messages discord:${CHANNEL}`;
+    for (const [said, says, counted] of [
+      [[], line, []],
+      [
+        [idAt(60_000)],
+        `${line}. Of it, 1 message was said to you as the one that woke you was: ${read}`,
+        [idAt(60_000)],
+      ],
+      // Not one written after the message, nor one that woke already.
+      [
+        [idAt(120_000), idAt(90_000), idAt(60_000), idAt(-1000)],
+        `${line}. Of it, 2 messages were said to you as the one that woke you was: ${read}`,
+        [idAt(120_000), idAt(60_000)],
+      ],
+    ] as const) {
+      const t = machine([], { kept: new Map([[carriedAs(idAt(90_000)), "woke"]]) });
+      const failing = {
+        ...discordClient(t.host, TOKEN),
+        messages: () => Promise.reject(new Error("the read of the test fails")),
+      };
+      const raise = (patient: boolean) =>
+        raiseDiscordWake(
+          t.host,
+          failing,
+          mention(),
+          [SERVER],
+          new AbortController().signal,
+          undefined,
+          { said, patient: () => patient },
+        );
+      // Whoever raises tries again later: nothing is raised, and nothing kept.
+      expect(await raise(true)).toBe("unread");
+      expect(t.raised).toEqual([]);
+      expect(t.kept.has(carriedAs(M))).toBe(false);
+      expect(await raise(false)).toBe(true);
+      expect(t.lines()).toEqual([
+        `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, outside any thread`,
+        `> <@${BOT}> hello`,
+        says,
+      ]);
+      for (const one of counted) {
+        expect(t.kept.get(carriedAs(one)), one).toBe("woke");
+      }
+      expect(t.kept.has(carriedAs(idAt(-1000)))).toBe(false);
+      expect(JSON.stringify(t.log)).not.toContain("the read of the test");
+    }
+  });
+
   it("waits five seconds for all a wake reads, and no longer", async () => {
     const t = machine({ silent: true }, { writers: () => [] });
     const raising = t.raise(mention());

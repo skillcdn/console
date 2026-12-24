@@ -26,6 +26,7 @@ A pass that can ask nothing, the token gone, changed or refused, stops at once, 
 A place that lasted through a pass with an answer that is none of Discord's own is asked of after the others in the next, and the last line names why.
 Of a bot in more than a hundred servers the places of those past the hundred are not read, which the line says.
 A message of the gap said to the agent that a waiting wake carried before as information is counted in the place's wake still, in a line of its own where the wake carries nothing else of what was said before.
+A wake whose read of what was said before fails in a way of its own says that count too, as one Discord refused does.
 A channel Discord says was written in that answers no message at all, which a bot is answered where it may not read a channel's history, is said in that line as not read (`no_messages`).
 Nothing is asked of an account: the first runner of this version reads nothing back, since none before it kept a moment.
 Not found: the first message someone ever wrote the bot directly, where it was written in a gap, since Discord lists a bot none of its direct conversations; and a thread archived in the gap that the source keeps no name of.

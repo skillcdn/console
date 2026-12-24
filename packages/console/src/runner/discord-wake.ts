@@ -235,6 +235,29 @@ export interface DiscordGapTold {
 }
 
 /**
+ * What whoever read the place judged said to the agent there before the message, for which
+ * nothing woke yet: a wake that waits wakes nobody (ADR-0214), and says of none that it was.
+ */
+const saidBefore = (
+  host: Pick<WakeHost, "kept">,
+  heard: DiscordHeard,
+  gap: DiscordGapTold,
+): string[] =>
+  heard.waits
+    ? []
+    : (gap.said ?? []).filter(
+        (id) => snowflakeBefore(id, heard.message.id) && !discordWoke(host.kept, id),
+      );
+
+/**
+ * The line of a wake whose read of what was said before came to nothing, by the source's short
+ * name of why, with how many of those messages were said to the agent (`saidBefore`) and the
+ * command that reads them: the wake is all that tells the agent of them.
+ */
+const unreadOf = (why: string, said: number, command: string): string =>
+  `What was said there before it could not be read (${why})${said === 0 ? "" : `. Of it, ${said} ${said === 1 ? "message was" : "messages were"} said to you as the one that woke you was: ${command}`}`;
+
+/**
  * What a wake carries of the place it was raised in, after the message itself (ADR-0163,
  * ADR-0166), read with the bot's own token:
  *
@@ -324,13 +347,7 @@ async function beforeOf(
     { limit: READ_MESSAGES, before: message.id },
     { until },
   );
-  // What whoever read the place judged said to the agent there before the message, for which
-  // nothing woke yet: a wake that waits wakes nobody (ADR-0214), and says of none that it was.
-  const saidToo = heard.waits
-    ? []
-    : (gap.said ?? []).filter(
-        (id) => snowflakeBefore(id, message.id) && !discordWoke(host.kept, id),
-      );
+  const saidToo = saidBefore(host, heard, gap);
   if (!read.ok) {
     if (gap.patient?.(read) === true) {
       return { parts: [], read: false, carried: [], unread: true };
@@ -341,9 +358,7 @@ async function beforeOf(
         ...(answer === undefined
           ? []
           : earlierOf(answer, heard, who, servers, MAX_BEFORE_TEXT, true)),
-        {
-          says: `What was said there before it could not be read (${read.why})${saidToo.length === 0 ? "" : `. Of it, ${saidToo.length} ${saidToo.length === 1 ? "message was" : "messages were"} said to you as the one that woke you was: ${command}`}`,
-        },
+        { says: unreadOf(read.why, saidToo.length, command) },
         ...sending,
       ],
       read: false,
@@ -678,16 +693,23 @@ export async function raiseDiscordWake(
         })
       : Promise.resolve(true);
     const leading = Promise.all([writer, joining]).then(([who, joined]) => ({ who, joined }));
-    // A read that fails in a way of its own costs the wake nothing: it goes as it stands.
+    // A read that fails in a way of its own costs the wake nothing: it goes as it stands, and
+    // says how many of the messages it could not read were said to the agent, as one Discord
+    // refused does.
     const prior = await beforeOf(host, client, heard, servers, leading, until, gap, late).catch(
-      (): Prior =>
-        gap.patient?.({ ok: false, why: "failed", refused: false }) === true
-          ? { parts: [], read: false, carried: [], unread: true }
-          : {
-              parts: [{ says: "What was said there before it could not be read (failed)" }],
-              read: false,
-              carried: [],
-            },
+      (): Prior => {
+        if (gap.patient?.({ ok: false, why: "failed", refused: false }) === true) {
+          return { parts: [], read: false, carried: [], unread: true };
+        }
+        const said = saidBefore(host, heard, gap);
+        const command = `console agent messages ${discordPlaceNamed(heard.where)}`;
+        return {
+          parts: [{ says: unreadOf("failed", said.length, command) }],
+          read: false,
+          carried: [],
+          counted: said,
+        };
+      },
     );
     const { who, joined } = await leading;
     return {
