@@ -201,7 +201,11 @@ function fullAt(text: string, from: number, limit: number): number {
   return hardAt(text, limit);
 }
 
-/** Where a message ends and the next begins: at the end of a line where one is near, else at a space, else where the message is full (`fullAt`). */
+/**
+ * Where a message ends and the next begins: at the end of a line where one is near, else at a
+ * space, else where the message is full (`fullAt`). A space within a mark of Discord's, which
+ * a command's name may hold, is no place to cut: the mark goes whole into the next message.
+ */
 function cutAt(text: string, from: number, limit: number): { end: number; next: number } {
   const near = Math.max(from + 1, limit - CUT_NEAR);
   const line = text.lastIndexOf("\n", limit);
@@ -210,6 +214,14 @@ function cutAt(text: string, from: number, limit: number): { end: number; next: 
   }
   const space = text.lastIndexOf(" ", limit);
   if (space >= near) {
+    const mark = text.lastIndexOf("<", space);
+    if (mark > from && space - mark <= BACK_OFF_MOST) {
+      MARK.lastIndex = mark;
+      const whole = MARK.exec(text)?.[0];
+      if (whole !== undefined && mark + whole.length > space) {
+        return { end: mark, next: mark };
+      }
+    }
     return { end: space, next: space + 1 };
   }
   const end = fullAt(text, from, limit);
@@ -515,15 +527,30 @@ const LIMIT_OF_THE_BOT = "Discord takes no more of your bot's requests for now."
 const lookSaid = (server: string | undefined): string =>
   `a call of your own to Discord, GET /guilds/${server ?? "<the server's id>"}/threads/active with your bot's token, lists the server's open threads, each with its name and the channel it is under (parent_id); references/discord-sending.md of the skill running-an-agent says how such a call is made`;
 
-/** What is said where a thread was asked for and nothing says whether it was opened, by how it was to open. */
+/**
+ * What is said where a thread was asked for and nothing says whether it was opened, by how it
+ * was to open. From a message, that none hangs from it yet is said on Discord's answer alone
+ * (`none`): a look that failed, or an answer that is no thread of the message, says nothing of it.
+ */
 const openUnanswered = (
   place: Place,
   opens: "from" | "under" | "post",
   server: string | undefined,
+  none = false,
 ): string =>
   opens === "from"
-    ? `Discord gave no answer to read when it was asked to open the thread, and none hangs from the message yet: one may come to with none of your words in it. Look before you open another: console agent messages discord:${place.channel}:${place.reply ?? ""} reads the thread once it is there, and its first line says a thread.`
+    ? `Discord gave no answer to read when it was asked to open the thread, and ${none ? "none hangs from the message yet: one may come to" : "whether one hangs from the message now is not known: one may,"} with none of your words in it. Look before you open another: console agent messages discord:${place.channel}:${place.reply ?? ""} reads the thread once it is there, and its first line says a thread.`
     : `Discord gave no answer to read when it was asked to open the thread: one may stand under the channel with none of your words in it. Look before you open another: ${lookSaid(server)}. One that stands is written in as discord:${place.channel}:<its id>, without --thread.`;
+
+/**
+ * What is said where an opening from a message got no answer and a thread hangs from the
+ * message after it: whose asking opened it nothing says, so no answer says the account's did.
+ */
+const FOUND =
+  "Discord gave no answer to read when it was asked to open the thread, and one hangs from the message now, opened by that asking or by someone else meanwhile: this sending writes into it";
+/** And where the first of the words did not come to stand in it: the key the account named is the thread's own now. */
+const foundSaid = (place: Place): string =>
+  `A thread hangs from the message now, opened by the asking Discord gave no answer to read for or by someone else meanwhile: it is written in as discord:${place.channel}:${place.reply ?? ""}, without --thread.`;
 
 /** What is said beside "not known whether it was sent" for a post of a forum, which no command reads. */
 const postUnanswered = (forum: string, server: string | undefined): string =>
@@ -976,6 +1003,8 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
 
   let target = place.target;
   let opened: string | undefined;
+  /** Whether the thread written into was found hanging, after an opening nothing answered: no answer says this sending opened it. */
+  let hanging = false;
   let stood = 0;
   let last: string | undefined;
   /** The accounts added to a private thread. */
@@ -1028,18 +1057,24 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
             },
             ask,
           );
+    // Whether Discord answered that no thread hangs from the message, after an opening it gave
+    // no answer for.
+    let none = false;
     if (!made.ok && !made.refused && opens === "from" && place.reply !== undefined) {
       // A thread begun from a message has the message's id: with no answer to read, Discord
       // is asked whether one hangs there now, and the words go into the one that does.
       const hangs = await client.channel(place.reply, ask);
       if (hangs.ok) {
         made = hangs;
+        hanging = true;
+      } else {
+        none = hangs.refused && hangs.why === "unknown_channel";
       }
     }
     if (!made.ok) {
       return made.refused
         ? unsent(made, secret ? "open-private" : "open")
-        : { sent: false, why: made.why, says: openUnanswered(place, opens, server) };
+        : { sent: false, why: made.why, says: openUnanswered(place, opens, server, none) };
     }
     const thread = threadOf(
       made.channel,
@@ -1051,9 +1086,22 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     }
     target = thread;
     opened = `${place.channel}:${thread}`;
+    if (hanging) {
+      notes.push(FOUND);
+    }
     if (secret) {
-      // Added before the words are sent, so that whoever they name is there to be called.
-      const accounts = namedIn(words);
+      // Added before the words are sent, so that whoever they name is there to be called. The
+      // bot is the thread's member already: it is told from the others by the thread's own
+      // answer, which names whoever opened it, or by asking who the bot is, and where neither
+      // says, nobody is left out.
+      const all = namedIn(words);
+      const self =
+        all.length === 0
+          ? undefined
+          : (own ??
+            made.channel.owner ??
+            (await client.me(ask).then((me) => (me.ok ? me.id : undefined))));
+      const accounts = all.filter((account) => account !== self);
       const not: string[] = [];
       for (const account of accounts.slice(0, MAX_ADDED)) {
         const added = await client.add(thread, account, ask);
@@ -1065,7 +1113,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       }
       if (accounts.length === 0) {
         notes.push(
-          "Nobody was added to the thread: your words name no account (<@id>) outside code. Your bot is its one member, and whoever manages threads in the channel reads it",
+          `Nobody was added to the thread: your words name no account ${all.length === 0 ? "(<@id>) outside code" : "but your bot's own"}. Your bot is its one member, and whoever manages threads in the channel reads it`,
         );
       }
       if (not.length > 0) {
@@ -1105,6 +1153,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     );
   };
 
+  // In a thread, opened or found, a message answers nobody: the thread hangs from the message.
   const reply = opened === undefined ? place.reply : undefined;
   for (let index = stood; index < parts.length; index += 1) {
     const part = parts[index];
@@ -1138,9 +1187,22 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       if (index === 0 && opened === undefined) {
         return why;
       }
+      // So too in a thread found hanging, which the key the account named is now: the answer
+      // says that it hangs there, and never that this sending opened it.
+      if (index === 0 && hanging) {
+        return {
+          ...why,
+          says:
+            why.unknown === true
+              ? `${foundSaid(place)} Read what stands in it before you send again: console agent messages discord:${place.channel}:${place.reply ?? ""}`
+              : `${why.says === undefined ? "" : `${why.says} `}${foundSaid(place)}`,
+        };
+      }
       if (index === 0 && members.length > 0) {
+        // That the thread holds none of the words is said where Discord refused the first of
+        // them, and not where nothing says whether it stands.
         notes.push(
-          `Added to the thread, which holds none of your words: the account${members.length === 1 ? "" : "s"} ${members.join(", ")}`,
+          `Added to the thread${sent.refused ? ", which holds none of your words" : ""}: the account${members.length === 1 ? "" : "s"} ${members.join(", ")}`,
         );
       }
       const crossed = await crossedOf(last ?? target, false);
@@ -1156,9 +1218,12 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
           // says where it begins.
           chars: options.words.length - given.length + part.from,
           // Where the rest goes: into the thread that was opened, and after a reply into the
-          // channel itself, since the first message alone answers.
+          // channel itself, since the first message alone answers. A thread found hanging is
+          // the place the key names.
           ...(opened !== undefined
-            ? { place: opened }
+            ? hanging
+              ? {}
+              : { place: opened }
             : place.reply !== undefined
               ? { place: place.channel }
               : {}),
@@ -1180,7 +1245,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     sent: true,
     message: last,
     ...(parts.length > 1 ? { parts: parts.length } : {}),
-    ...(opened === undefined ? {} : { place: opened }),
+    ...(opened === undefined || hanging ? {} : { place: opened }),
     ...(notes.length === 0 ? {} : { notes }),
     ...(crossed === undefined ? {} : { crossed }),
   };

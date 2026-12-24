@@ -22,6 +22,13 @@ export interface Unsent {
   readonly words: string;
   /** When they were kept, which the word that they were sent says. */
   readonly keptAt: string;
+  /**
+   * Where the words go, where that is not the place they are kept under: the conversation
+   * itself, for what follows an answer to a message of it (ADR-0326). The answer stands, and
+   * what is left of the words answers nobody a second time; it is kept under the answer's own
+   * place, so that nothing kept for the conversation is replaced by it.
+   */
+  readonly to?: string | undefined;
 }
 
 export interface UnsentStore {
@@ -43,6 +50,7 @@ const entrySchema = z.object({
   key: z.string().check(z.maxLength(300)),
   words: z.string().check(z.maxLength(UNSENT_WORDS_AT_MOST)),
   keptAt: z.string().check(z.maxLength(40)),
+  to: z.optional(z.string().check(z.minLength(1), z.maxLength(300))),
 });
 const fileSchema = z.object({
   unsent: z.array(z.unknown()).check(z.maxLength(UNSENT_PLACES_AT_MOST)),
@@ -58,6 +66,14 @@ const at = (entry: Entry, place: UnsentPlace): boolean =>
   entry.url === place.url && entry.account === place.account && entry.key === place.key;
 
 /**
+ * Whether words kept under a place may go where they are marked for: to the conversation the
+ * place is of, as a wake's key names one after the source's name, and nowhere else. Words are
+ * never sent anywhere a file says and the place does not.
+ */
+export const unsentGoesTo = (key: string, to: string): boolean =>
+  key.slice(key.indexOf(":") + 1).startsWith(`${to}:`);
+
+/**
  * What a file of kept words holds, as entries: nothing where it is not one the command wrote.
  * An entry that is not one the command wrote is left out alone, so that the next save, which
  * writes the file anew, keeps what was kept for the other places.
@@ -69,7 +85,9 @@ export function parseUnsent(json: unknown): readonly Entry[] {
   }
   return parsed.data.unsent.flatMap((entry) => {
     const one = entrySchema.safeParse(entry);
-    return one.success ? [one.data] : [];
+    return one.success && (one.data.to === undefined || unsentGoesTo(one.data.key, one.data.to))
+      ? [one.data]
+      : [];
   });
 }
 
@@ -91,7 +109,13 @@ export const withoutUnsent = (entries: readonly Entry[], place: UnsentPlace): re
 /** What is kept for a place, if anything. */
 export function unsentAt(entries: readonly Entry[], place: UnsentPlace): Unsent | undefined {
   const found = entries.find((entry) => at(entry, place));
-  return found === undefined ? undefined : { words: found.words, keptAt: found.keptAt };
+  return found === undefined
+    ? undefined
+    : {
+        words: found.words,
+        keptAt: found.keptAt,
+        ...(found.to === undefined ? {} : { to: found.to }),
+      };
 }
 
 export function createUnsentStore(directory: string): UnsentStore {
@@ -122,7 +146,12 @@ export function createUnsentStore(directory: string): UnsentStore {
       return unsentAt(await read(), place);
     },
     async save(place, unsent) {
-      if (unsent.words.length > UNSENT_WORDS_AT_MOST) {
+      // Nor words marked for anywhere but the conversation of their place: they would not be
+      // read back, and the command would say they are kept.
+      if (
+        unsent.words.length > UNSENT_WORDS_AT_MOST ||
+        (unsent.to !== undefined && !unsentGoesTo(place.key, unsent.to))
+      ) {
         return false;
       }
       try {

@@ -171,8 +171,8 @@ export function discordPlaces(
       return one === undefined ? refuses(404, 10008) : { json: one };
     }
     if (kind === "messages" && message !== undefined && under === "threads") {
-      // A thread begun from a message has the message's id.
-      const thread = { id: message, type: 11, guild_id: SERVER, parent_id: id };
+      // A thread begun from a message has the message's id, and names whoever opened it.
+      const thread = { id: message, type: 11, guild_id: SERVER, parent_id: id, owner_id: BOT };
       channels.set(message, thread);
       return { status: 201, json: thread };
     }
@@ -183,6 +183,7 @@ export function discordPlaces(
         type: body.message === undefined ? body.type : 11,
         guild_id: SERVER,
         parent_id: id,
+        owner_id: BOT,
       };
       channels.set(thread, one);
       if (body.message === undefined) {

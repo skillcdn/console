@@ -9,12 +9,16 @@ import {
   UNSENT_PLACES_AT_MOST,
   UNSENT_WORDS_AT_MOST,
   unsentAt,
+  unsentGoesTo,
   withoutUnsent,
   withUnsent,
 } from "./unsent.js";
 
 const PLACE = { url: "https://console.test", account: "acme-mira", key: "slack:C0123ABCD:1.2" };
 const KEPT = { words: "On it: the fix is in review.\n", keptAt: "2026-12-06T09:00:00.000Z" };
+/** An answer to a message of a channel at Discord, and what is left of its words, which goes to the channel itself. */
+const ANSWER = { ...PLACE, key: "discord:700000000000000001:1300000000000000005" };
+const REST = { ...KEPT, to: "700000000000000001" };
 
 describe("the words a sending did not send (ADR-0218)", () => {
   it("are kept one text a place, for the account at the console that meant to send them", () => {
@@ -73,6 +77,43 @@ describe("the words a sending did not send (ADR-0218)", () => {
           { ...PLACE, ...KEPT, words: 7 },
           { ...elsewhere, ...KEPT },
           { ...PLACE, ...KEPT, key: { key: { key: {} } } },
+        ],
+      }),
+    ).toEqual([{ ...elsewhere, ...KEPT }]);
+  });
+});
+
+describe("words kept under one place that go to another (ADR-0326)", () => {
+  it("are kept with where they go, and replace nothing kept for that place", () => {
+    const channel = { ...PLACE, key: "discord:700000000000000001" };
+    const entries = withUnsent(withUnsent([], channel, KEPT), ANSWER, REST);
+    expect(unsentAt(entries, ANSWER)).toEqual(REST);
+    expect(unsentAt(entries, channel)).toEqual(KEPT);
+    expect(parseUnsent({ unsent: entries })).toEqual(entries);
+  });
+
+  it("go nowhere but the conversation of the place they are kept under, whatever a file says", () => {
+    expect(unsentGoesTo(ANSWER.key, "700000000000000001")).toBe(true);
+    for (const to of [
+      // Another conversation, the place itself, a part of an id, and what is no place at all.
+      "700000000000000005",
+      "700000000000000001:1300000000000000005",
+      "70000000000000000",
+      "discord",
+      "",
+    ]) {
+      expect(unsentGoesTo(ANSWER.key, to), to).toBe(false);
+    }
+    const elsewhere = { ...PLACE, key: "slack:D0456" };
+    expect(
+      parseUnsent({
+        unsent: [
+          { ...ANSWER, ...KEPT, to: "700000000000000005" },
+          { ...ANSWER, ...KEPT, to: "" },
+          { ...ANSWER, ...KEPT, to: 7 },
+          { ...ANSWER, ...KEPT, to: { to: { to: {} } } },
+          { ...ANSWER, ...KEPT, to: "7".repeat(301) },
+          { ...elsewhere, ...KEPT },
         ],
       }),
     ).toEqual([{ ...elsewhere, ...KEPT }]);
@@ -139,6 +180,21 @@ describe("the file the unsent words are kept in", () => {
     // Kept over it all the same: the file is the command's own, and holds nothing else.
     expect(await store.save(PLACE, KEPT)).toBe(true);
     expect(await store.load(PLACE)).toEqual(KEPT);
+  });
+
+  it("keeps where words go with them, and nothing marked for another conversation than its place's", async () => {
+    const dir = await directory();
+    const store = createUnsentStore(dir);
+    expect(await store.save(ANSWER, REST)).toBe(true);
+    expect(await store.load(ANSWER)).toEqual(REST);
+    expect(await store.save(PLACE, { ...KEPT, to: "700000000000000001" })).toBe(false);
+    expect(await store.load(PLACE)).toBeUndefined();
+    // A mark written into the file by another hand names no place the words go to.
+    await writeFile(
+      join(dir, "unsent.json"),
+      JSON.stringify({ unsent: [{ ...ANSWER, ...KEPT, to: "700000000000000005" }] }),
+    );
+    expect(await store.load(ANSWER)).toBeUndefined();
   });
 
   it("says that it kept nothing where the directory cannot be written", async () => {

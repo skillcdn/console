@@ -498,6 +498,32 @@ describe("configuring, as the person", () => {
     );
   });
 
+  it("changes nothing where the workspace could not be read before its messengers are named anew, and says what was taken away beside a program's answer", async () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const both = { ...ME.workspace, services: { messenger: slack, messengers: [slack, discord] } };
+    const one = { ...ME.workspace, services: { messenger: discord, messengers: [discord] } };
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/me": [
+        refusalOf(403, "forbidden", "Not yours to read."),
+        { body: { ...ME, workspace: both } },
+      ],
+      "PATCH /api/v1/workspace": { body: one },
+    });
+    const line = "workspace edit --service messenger=discord,server=112233445566778899";
+    // The read that says which messengers the line takes away failed: no change is sent.
+    const unread = await cli(line, { exit: EXIT.failed });
+    expect(unread.out()).toBe("");
+    expect(unread.err()).toContain("Not yours to read.");
+    expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
+    // A program reads one document on standard output: the line of what was taken away is on
+    // standard error, beside it.
+    const json = await cli(`${line} --json`);
+    expect(JSON.parse(json.out())).toMatchObject({ services: { messengers: [discord] } });
+    expect(json.err()).toBe("No longer named as a messenger: slack.\n");
+    expect(calls.filter((call) => call.key === "PATCH /api/v1/workspace")).toHaveLength(1);
+  });
+
   it("sets, connects and removes the workspace's SkillCDN token for an administrator, and shows it to nobody", async () => {
     const held = {
       ...ME.workspace,

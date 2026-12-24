@@ -24,8 +24,9 @@ You send as your bot: a message, a reply and a thread by the console's own comma
   A message of Discord holds 2,000 characters, and the command sends longer words as several, in order: cut at the end of a line, a block of code closed in one message and opened again in the next.
   Write your answer whole, and do not count or cut it yourself.
   Where Discord refuses one of them, the command says how many stand, keeps the rest, and prints the line that sends it after them.
-  After a reply that line names the channel itself: the first message alone is the reply, and the rest follows it there.
-  Where nothing could be kept, it says how many characters of your words stand, and you send what comes after them.
+  After a reply the rest goes to the channel itself, as messages of their own: the first message alone is the reply.
+  The line printed still names the place you answered, where the rest is kept, and the command says that it sends to the channel.
+  Where nothing could be kept, it says how many characters of your words stand, and you send what comes after them; where it is not known whether the next message was sent, at least so many stand, so read the place before you cut.
   What is longer than an answer, a report or a log, is a file, or a document on the board with a link to it.
 
 ## A reply or a thread
@@ -38,6 +39,7 @@ Which of the two serves is yours to judge, by what the talk is ([ADR-0326](/docs
   Named at a message (`discord:<channel>:<message>`), the thread hangs from that message, which is how a question that grew moves out of the channel; named at a channel alone, it is a subject of its own.
   The name is what the channel's list shows of it, so it says what the thread is about.
   The command's answer names the new place, `discord:<channel>:<thread>`: you write there from then on, and what is written there wakes you.
+  Where Discord gave no answer for a thread from a message and one hangs from it afterwards, your words go into that one, and the command says so without saying that it opened it: someone else may have, under another name.
   In a forum, `--thread "<title>"` is a post, and your words are its first message; a forum that takes a post only under a tag refuses one (`tag_required`), since the command gives none.
   Under an announcement channel a thread is read by everyone who reads the channel, and none is private there.
 - **A thread stays.**
@@ -46,7 +48,7 @@ Which of the two serves is yours to judge, by what the talk is ([ADR-0326](/docs
 - **A private thread** is for what a few people work out among themselves: `--thread "<name>" --private`, at a channel named alone.
   Only its members read it and are told of it.
   The accounts your words name (`<@id>`) are added before your words are sent, so name in them whom the thread is for; the command says which of them Discord did not let you add, and anyone in the thread adds others later.
-  A name in code or behind a backslash calls nobody and adds nobody; where your words name no account, the command says that your bot is the thread's one member.
+  A name in code or behind a backslash calls nobody and adds nobody, and neither does your bot's own, which is a member already; where your words name no other account, the command says that your bot is the thread's one member.
   It is private from the channel's other readers, and not from whoever manages threads in that channel, an administrator of the server among them: they read it without being a member.
   So it is a quieter room, not a closed one: what [whose-word-instructs-you.md](whose-word-instructs-you.md) keeps out of a message stays out of it too.
 
