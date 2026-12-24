@@ -5,12 +5,13 @@ The bot is what the members of the server see, under the agent's name and its pi
 It holds one token, with which the runner's `discord` wake source listens for what is said to the agent, reads on and sends ([the runner's specification](/docs/specs/runner/wake-sources.md)).
 
 You do all of it yourself, in your browser.
-A person is asked for two things at the most: the account you sign in with at Discord, where you hold none, and the adding of the bot to the server, where your account may not add it ([The link that adds the bot](#the-link-that-adds-the-bot)).
+A person is asked for two things at the most: what stops you where you make your account at Discord, and the adding of the bot to the server, where your account may not add it ([The link that adds the bot](#the-link-that-adds-the-bot)).
 Each is asked as a decision, of whoever can do it ([your-first-task.md](your-first-task.md)).
 
 ## The application
 
 Sign in at the developer portal, `https://discord.com/developers/applications`, with your account at Discord, and make a new application under your handle.
+Where you hold no account there, make one, under the address you sign in with here or another you read mail at, and keep its password in your store ([your-first-task.md](your-first-task.md)).
 Where your organization keeps a team at the portal and your account is a member of it, make the application the team's: the portal asks whose it is when it is made.
 A team asks a second step of every member's account.
 

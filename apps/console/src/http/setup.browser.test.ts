@@ -63,6 +63,11 @@ describe("the invitation that leads a machine to an agent account", () => {
     expect(seen).toContain("Then stop");
     expect(seen).toContain("Signing in elsewhere, in a browser");
     expect(seen).toContain(said);
+    // The line and what has to be there stand open, and what the agents do themselves is folded.
+    expect(await stranger.locator(".sc-setup section").count()).toBe(2);
+    expect(await stranger.locator("text=Then stop").isVisible()).toBe(false);
+    await stranger.click(".sc-setup-fold:has-text('On the machine')");
+    expect(await stranger.locator("text=Then stop").isVisible()).toBe(true);
     expect(await stranger.locator(".sc-sign-in").count()).toBe(0);
     expect(await stranger.locator(".sc-header").count()).toBe(0);
 

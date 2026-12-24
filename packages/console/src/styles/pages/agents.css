@@ -1577,6 +1577,23 @@
   gap: var(--sc-space-2);
 }
 
+.sc-setup-section > .sc-copyable {
+  margin-top: var(--sc-space-3);
+}
+
+/* The parts that are folded stand close, each title beside the mark the browser folds it by. */
+details.sc-setup-section {
+  margin-bottom: 0;
+}
+
+.sc-setup-fold {
+  cursor: pointer;
+}
+
+.sc-setup-fold .sc-section-title {
+  display: inline;
+}
+
 .sc-setup-steps {
   display: grid;
   gap: var(--sc-space-3);

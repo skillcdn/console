@@ -185,10 +185,10 @@ describe("the onboarding of an agent account", () => {
     expect(asked).toContain("of your manager where you do not know who");
     expect(asked.split("\n").filter((line) => line.startsWith("- **"))).toEqual([
       expect.stringContaining(
-        "- **The account `acme-mira` at GitHub.** Where you cannot sign in at GitHub as `acme-mira`: that the account is made",
+        "- **The account `acme-mira` at GitHub.** Where you cannot sign in at GitHub as `acme-mira`, nor sign up as it: that the account is made",
       ),
       expect.stringContaining(
-        "- **An invitation for mira to Slack.** Where none has come to `mira@acme.example`, the address you sign in with",
+        "- **An invitation for mira to Slack.** Where none has come to `mira@acme.example` and you cannot sign up there with it: an invitation",
       ),
     ]);
   });
@@ -426,7 +426,7 @@ describe("the onboarding of an agent account", () => {
     // with, said once above the line, is a character longer each time: the cut moves back
     // through the line a character at a time, from past its end to before its heading.
     const long = "x".repeat(MAX_SERVICE_VALUE_LENGTH);
-    const handle = "a".repeat(39);
+    const handle = "a".repeat(25);
     const whole = asking(onboardingOf({ handle, workspace: {} }).body);
     expect(whole.startsWith(RULE)).toBe(true);
     expect(whole.endsWith(LAST)).toBe(true);
@@ -501,7 +501,7 @@ describe("the onboarding of an agent account", () => {
       "Accept the invitation to `acme.slack.com` that came to `mira@acme.example`, the address you sign in with, and set your name",
     );
     expect(named).toContain(
-      "Where none has come to `mira@acme.example`, the address you sign in with: an invitation to `acme.slack.com` as a member, sent there",
+      "Where none has come to `mira@acme.example` and you cannot sign up there with it: an invitation to `acme.slack.com` as a member, sent there",
     );
     // The login the account was made with is the one that counts, where it is known.
     const given = onboardingOf({

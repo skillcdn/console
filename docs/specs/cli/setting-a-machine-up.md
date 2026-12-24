@@ -3,7 +3,7 @@
 A page of [the command line's specification](../cli.md), which says what holds for every command.
 
 `console agent setup --console <origin> --code <code>` makes a machine an agent account's ([ADR-0088](../../adr/agent-accounts.md)), from the line of its invitation, in the agent's own OS account and with no administrator's rights.
-It prints the guide first, the part of whoever prepares the machine and no more: what the agent does when it starts is its first task, read in its own session, and is whole on the guide's page and in `--json`.
+It prints the guide first, the part of whoever prepares the machine and no more, without the line it was run from: what the agent does when it starts is its first task, read in its own session, and is whole on the guide's page and in `--json`.
 After the guide:
 
 1. **It looks at the machine** ([ADR-0140](../../adr/agent-accounts.md)), before anyone is asked to sign in: git, asked for its version, on macOS only once `xcode-select -p` says the Command Line Tools are there, since without them `git` opens a window;

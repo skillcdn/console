@@ -85,10 +85,11 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
 
   describe("its parts", () => {
     const guide = setupGuideOf(SETUP, CODE);
-    const [before, machine, start, browser, asked] = guide.sections;
+    const [line, before, machine, start, browser, asked] = guide.sections;
 
     it("says each part in its order, and whose it is", () => {
       expect(guide.sections.map((section) => [section.key, section.who])).toEqual([
+        ["line", "operator"],
         ["before", "operator"],
         ["machine", "operator"],
         ["start", "agent"],
@@ -97,21 +98,36 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       ]);
     });
 
-    it("says before the line what a person does: the services, the machine, the product and the line itself", () => {
-      // Before the line: the services in the words of their modules, with the names put together
-      // for this account, then the machine, the product and the line itself.
+    it("leads with the line, which hands the setup to the session on the machine", () => {
+      expect(line?.title).toBe("The one line");
+      expect(line?.line).toBe(setupSentenceOf(COMMAND));
+      expect(line?.steps).toEqual([]);
+      expect(line?.about).toContain(
+        "The session sets the machine up, and asks for a sign-in or an administrator's password alone.",
+      );
+      // It is said once, and no other section is a line to say.
+      expect(guide.sections.filter((section) => section.line !== undefined)).toEqual([line]);
+    });
+
+    it("says next what has to be there for it, and asks for no messenger ahead", () => {
+      // The services the setup itself needs, in the words of their modules, with the names put
+      // together for this account, then the machine and the product. A messenger is asked for by
+      // the agent when it comes to it.
+      expect(before?.title).toBe("What has to be there");
       expect(before?.steps.map((step) => step.title)).toEqual([
         "Google Workspace, where the account signs in",
         "GitHub, the git host",
-        "Slack, the messenger",
         "An OS account of its own",
         "Its product, signed in",
-        "The one line",
       ]);
-      // A person's part is what only a person does: the machine stays on, the product is signed
-      // in, and everything else the session that is given the line installs.
-      expect(before?.steps[3]?.body).toContain("On a machine that stays on and awake");
-      expect(before?.steps[4]?.body).toContain(
+      expect(JSON.stringify(before)).not.toContain("Slack");
+      // An agent that may make each does: nothing is set aside as a person's.
+      expect(before?.about).toBe(
+        "Made ahead of the line, by an agent that holds the standing for it or by a person it asks.",
+      );
+      expect(JSON.stringify(guide)).not.toMatch(/only a person/i);
+      expect(before?.steps[2]?.body).toContain("On a machine that stays on and awake");
+      expect(before?.steps[3]?.body).toContain(
         "Whatever else the machine needs, the session that is given the line installs itself.",
       );
       // What has to be there, and never who makes it or what a provider's terms ask (ADR-0094).
@@ -123,8 +139,6 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       );
       expect(setupGuideText(guide)).not.toMatch(/a person makes|person's to make|terms/i);
       expect(before?.steps[1]?.body).toContain("`acme-mira`");
-      expect(before?.steps[4]?.line).toBeUndefined();
-      expect(before?.steps[5]?.line).toBe(setupSentenceOf(COMMAND));
     });
 
     it("has the session on the machine install what is missing, and the person sign in themselves (ADR-0140)", () => {
@@ -141,7 +155,11 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       );
       // The person signs in themselves, at this console and as nobody else; a password that lasts
       // is written in no chat, which leaves a first one that the sign-in changes to go the way its
-      // holder chose (ADR-0198), and a secret is seeded from the person's own machine.
+      // holder chose (ADR-0198), and a secret is seeded from the person's own machine. A session
+      // that made the identity holds that first one, and calls nobody for it.
+      expect(machine?.steps[1]?.body).toContain(
+        "Where you hold the account's first password, which the agent changes, sign in there yourself. Else say to the person at the machine:",
+      );
       expect(machine?.steps[1]?.body).toContain(
         '"Sign in there through Google as `mira@acme.example`, check that the page shows this code, and say that it is you."',
       );
@@ -204,7 +222,7 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       },
       CODE,
     );
-    const [before, , start] = guide.sections;
+    const [, before, , start] = guide.sections;
     const asked = guide.sections.find((section) => section.key === "asked");
     expect(before?.steps[0]?.title).toBe("GitHub, where the account signs in and the git host");
     // What either role says, each sentence once.
@@ -229,6 +247,7 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     // came before the line.
     expect(asked).toBeUndefined();
     expect(guide.sections.map((section) => section.key)).toEqual([
+      "line",
       "before",
       "machine",
       "start",
@@ -248,13 +267,13 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       },
       CODE,
     );
-    expect(apart.sections[0]?.steps.slice(0, 2).map((step) => step.title)).toEqual([
+    expect(apart.sections[1]?.steps.slice(0, 2).map((step) => step.title)).toEqual([
       "GitHub, where the account signs in",
       "GitHub, the git host",
     ]);
   });
 
-  it("says each messenger of a workspace that names several, as a messenger among them (ADR-0324)", () => {
+  it("says each messenger of a workspace that names several, in the agent's own part (ADR-0324)", () => {
     const slack = { kind: "slack", workspace: "acme.slack.com" };
     const discord = { kind: "discord", server: "112233445566778899" };
     const guideOf = (messengers: readonly Record<string, string>[]) =>
@@ -274,19 +293,15 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
         CODE,
       );
     const guide = guideOf([slack, discord]);
-    const [before, , start] = guide.sections;
+    const [, before, , start] = guide.sections;
     const asked = guide.sections.find((section) => section.key === "asked");
-    expect(before?.steps.slice(0, 4).map((step) => step.title)).toEqual([
+    // None of them has to be there for the setup.
+    expect(before?.steps.map((step) => step.title)).toEqual([
       "Google Workspace, where the account signs in",
       "GitHub, the git host",
-      "Slack, a messenger",
-      "Discord, a messenger",
+      "An OS account of its own",
+      "Its product, signed in",
     ]);
-    // What has to be there at Discord is an account the agent signs in with, and no more: no
-    // word of who makes it or of what a service's terms ask (ADR-0094).
-    expect(before?.steps[3]?.body).toBe(
-      "An account at Discord for the agent to sign in with, made if it is not there yet, under `mira@acme.example`, the address the agent signs in with: with it the agent makes an application of its own at Discord's developer portal, whose bot is what it is in the Discord server `112233445566778899`, called by its name.",
-    );
     expect(setupGuideText(guide)).not.toMatch(/a person makes|person's to make|terms/i);
     expect(start?.steps.map((step) => step.title)).toEqual([
       "Make the account your own",
@@ -303,9 +318,8 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       "An account at Discord for mira",
       "The bot of mira added to the Discord server",
     ]);
-    // The only one is the messenger, as it was, in a list as in the one a console of before names.
-    expect(guideOf([discord]).sections[0]?.steps[2]?.title).toBe("Discord, the messenger");
-    expect(setupGuideText(guideOf([slack]))).toBe(setupGuideText(setupGuideOf(SETUP, CODE)));
+    // The one a console of before names reads as a list of it.
+    expect(guideOf([slack])).toEqual(setupGuideOf(SETUP, CODE));
   });
 
   it("says the least of a workspace that names no service", () => {
@@ -317,8 +331,13 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       },
       CODE,
     );
-    expect(guide.sections.map((section) => section.key)).toEqual(["before", "machine", "browser"]);
-    expect(guide.sections[0]?.steps[0]).toEqual({
+    expect(guide.sections.map((section) => section.key)).toEqual([
+      "line",
+      "before",
+      "machine",
+      "browser",
+    ]);
+    expect(guide.sections[1]?.steps[0]).toEqual({
       title: "GitHub, where the account signs in",
       body: "The account `carol` at GitHub. It has to be the organization's own there already, from before the agent account was added here: that is when the console asks the host which account the login is, and a login nobody holds is whoever registers it first. Where nobody holds it yet, register it before anything else. What it signs in with is at hand when the machine is set up: the setup signs in with it once, in the machine's browser.",
     });
@@ -331,23 +350,25 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       },
       CODE,
     );
-    expect(workspace.sections[0]?.steps[0]?.body).toContain("made if it is not there yet");
-    expect(workspace.sections[0]?.steps[0]?.body).not.toContain("whoever registers it first");
+    expect(workspace.sections[1]?.steps[0]?.body).toContain("made if it is not there yet");
+    expect(workspace.sections[1]?.steps[0]?.body).not.toContain("whoever registers it first");
     // A kind the package does not know is still named.
     const other = setupGuideOf(
       { ...SETUP, workspace: { ...SETUP.workspace, services: { git: { kind: "forge" } } } },
       CODE,
     );
-    expect(other.sections[0]?.steps.map((step) => step.title)).toContain("forge, the git host");
+    expect(other.sections[1]?.steps.map((step) => step.title)).toContain("forge, the git host");
   });
 
-  it("prints as the command prints it, every line to run on a line of its own", () => {
+  it("prints as the command prints it, for the session that was given the line", () => {
     const text = setupGuideText(setupGuideOf(SETUP, CODE), (iso) => `<${iso}>`);
     const lines = text.split("\n");
     expect(lines[0]).toBe("# Setting up @mira (Mira, Release engineer)");
     expect(text).toContain("The invitation is good until <2026-11-17T09:00:00.000Z>.");
-    expect(lines).toContain("## 1. Before the line (whoever prepares the machine)");
-    expect(lines).toContain("## 2. On the machine (whoever prepares the machine)");
+    expect(lines.filter((line) => line.startsWith("## "))).toEqual([
+      "## 1. What has to be there",
+      "## 2. On the machine",
+    ]);
     // The command prints the part of whoever prepares the machine and no more (ADR-0140): what
     // the agent does when it starts is the console's first message to it, read by the agent in
     // its own session.
@@ -355,7 +376,9 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     expect(text).not.toContain("Signing in elsewhere, in a browser");
     expect(text).not.toContain("What the agent asks for");
     expect(text).not.toContain("Make your desk there and push it");
-    expect(lines).toContain(`      ${setupSentenceOf(COMMAND)}`);
+    // Whoever reads it was just given the line: it is not said to them again.
+    expect(text).not.toContain(setupSentenceOf(COMMAND));
+    expect(text).not.toContain("The one line");
     expect(text.endsWith("\n")).toBe(false);
     // As the API gives the day, where nothing says how to print a moment.
     expect(setupGuideText(setupGuideOf(SETUP, CODE))).toContain(
@@ -377,9 +400,8 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
     );
     // Words in a title, and never a line to run: the lines are the guide's own.
     expect(hostile.title).toContain('<script>alert("x")</script>');
-    const lines = hostile.sections.flatMap((section) =>
-      section.steps.flatMap((step) => (step.line === undefined ? [] : [step.line])),
-    );
+    const lines = hostile.sections.flatMap((section) => section.line ?? []);
+    expect(lines).toHaveLength(1);
     expect(lines.join("\n")).not.toContain("rm -rf");
     expect(lines.join("\n")).not.toContain("script");
   });

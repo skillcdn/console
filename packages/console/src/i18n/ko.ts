@@ -3071,8 +3071,9 @@ export const ko: Messages = {
   setup: {
     goodUntil: "초대 유효 기한:",
     inEnglish: "가이드 본문은 에이전트가 읽는 그대로 영어입니다",
+    rest: "나머지는 에이전트가 스스로 합니다. 펼치면 무엇을 하는지 볼 수 있습니다.",
     who: {
-      operator: "머신을 준비하는 사람",
+      operator: "머신 준비 담당",
       agent: "에이전트",
       manager: "매니저",
     },

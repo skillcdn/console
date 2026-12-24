@@ -224,7 +224,7 @@ describe("configuring, as the person", () => {
     // The part of whoever prepares the machine, and no more (ADR-0140): what the agent does
     // when it starts is the console's first message to it, and is printed to no session at
     // the machine.
-    expect(read.out()).toContain("## 2. On the machine (whoever prepares the machine)");
+    expect(read.out()).toContain("## 2. On the machine\n");
     expect(read.out()).toContain("- Then stop. That is the machine prepared.");
     expect(read.out()).not.toContain("When the agent starts");
     expect(read.out()).not.toContain("What the agent asks for");
@@ -242,6 +242,7 @@ describe("configuring, as the person", () => {
     };
     expect(said.setup).toEqual(setup);
     expect(said.guide.sections.map((section) => section.key)).toEqual([
+      "line",
       "before",
       "machine",
       "start",

@@ -5,7 +5,6 @@ import {
   agentAddressOf,
   describeService,
   HELD_BEFORE_ADDED,
-  messengersOf,
   namedServicesOf,
   type ServiceItem,
   serviceNamesOf,
@@ -13,12 +12,13 @@ import {
 import type { ProviderKey, ServiceRole } from "./vocabulary.js";
 
 // The guide an invitation's code opens (ADR-0088): what setting a machine up for one agent
-// account takes, written for that account and the services of its workspace, in the order it is
-// done and by whom. `/setup/<code>` shows it whole to a person; `console agent setup --code`
-// prints the part of whoever prepares the machine, a person or the session that was given the
-// line, and no more (ADR-0140): the machine is given its least there, and everything after is
-// the agent's own, in its own session. It is written in English, as a skill is, for an agent to
-// read as it is, and says nothing secret.
+// account takes, written for that account and the services of its workspace. It leads with the
+// one line said to a session on the agent's machine, which does the rest; then what has to be
+// there for it; then what the agents do themselves. `/setup/<code>` shows it whole to a person;
+// `console agent setup --code` prints the part of the session that was given the line, and no
+// more (ADR-0140): the machine is given its least there, and everything after is the agent's
+// own, in its own session. It is written in English, as a skill is, for an agent to read as it
+// is, and says nothing secret.
 
 /** How the console's command gets onto a machine. */
 export const SETUP_INSTALL = "npm i -g @skillcdn/console";
@@ -38,6 +38,18 @@ export function setupSentenceOf(command: string): string {
   return en.agents.page.settings.machine.made.line(command, SETUP_INSTALL);
 }
 
+/** An agent account as a sentence names it: by its handle, with its name and what it does where it has them. */
+export function accountCalled(account: {
+  readonly handle: string;
+  readonly name: string | null;
+  readonly title: string | null;
+}): string {
+  const { handle, name, title } = account;
+  return name === null || name.length === 0
+    ? `@${handle}`
+    : `@${handle} (${[name, title].filter((part) => part !== null && part.length > 0).join(", ")})`;
+}
+
 /**
  * The browsers an agent's `runner.json` names (ADR-0151), as the agent is told of them where it
  * is told to sign in at pages: what each is, and that which of them it uses is its own to
@@ -53,15 +65,15 @@ export interface SetupGuideStep {
   /** What the step is about. */
   readonly title: string;
   readonly body: string;
-  /** What to run or to say, as written, where the step has such a line. */
-  readonly line?: string;
 }
 
 export interface SetupGuideSection {
-  readonly key: "before" | "machine" | "start" | "browser" | "asked";
+  readonly key: "line" | "before" | "machine" | "start" | "browser" | "asked";
   readonly who: SetupRole;
   readonly title: string;
   readonly about: string;
+  /** What to say, as written, where the section is such a line. */
+  readonly line?: string;
   readonly steps: readonly SetupGuideStep[];
 }
 
@@ -79,7 +91,7 @@ const SIGNS_IN_AT: Readonly<Record<ProviderKey, string>> = { gh: "GitHub", googl
 const ROLE_WORDS: Readonly<Record<ServiceRole, string>> = {
   identity: "where the account signs in",
   git: "the git host",
-  messenger: "the messenger",
+  messenger: "a messenger",
 };
 
 /** A service of the workspace as the guide says it: once, whatever roles it has. */
@@ -158,18 +170,13 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
   const { account, workspace } = setup;
   const provider = SIGNS_IN_AT[account.host];
   const command = setupCommandOf(setup.console.url, code);
-  const called =
-    account.name === null || account.name.length === 0
-      ? `@${account.handle}`
-      : `@${account.handle} (${[account.name, account.title].filter((part) => part !== null && part.length > 0).join(", ")})`;
+  const called = accountCalled(account);
   const described = guideServicesOf(workspace, account.handle, account.login);
-  // One of several messengers is a messenger, and the only one is the messenger.
-  const several = messengersOf(workspace.services).length > 1;
   const serviceTitle = (one: GuideService): string =>
-    `${one.name}, ${one.roles
-      .map((role) => (role === "messenger" && several ? "a messenger" : ROLE_WORDS[role]))
-      .join(" and ")}`;
+    `${one.name}, ${one.roles.map((role) => ROLE_WORDS[role]).join(" and ")}`;
 
+  // What the setup itself needs: a messenger is come to by the agent, in its own session, which
+  // asks there for what it cannot do.
   const before: SetupGuideStep[] = [
     ...described
       .filter((one) => one.guide.length > 0)
@@ -194,11 +201,6 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
       title: "Its product, signed in",
       body: "In that OS account, the agent's product (Claude Code, Codex or another), signed in with the agent's own subscription. Whatever else the machine needs, the session that is given the line installs itself.",
     },
-    {
-      title: "The one line",
-      body: "Open a session of the product there and say this to it. You act as yourself in the console, and never sign in to it on the agent's machine.",
-      line: setupSentenceOf(command),
-    },
   ];
 
   const machine: SetupGuideStep[] = [
@@ -208,7 +210,7 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
     },
     {
       title: "The sign-in",
-      body: `Then the command opens an address in the machine's browser, prints it with a code, and waits. Say to the person at the machine: "Sign in there through ${provider} as \`${account.login}\`, check that the page shows this code, and say that it is you." They sign in themselves, and a password that lasts is written in no chat: a secret the agent is to hold, they put in on the agent's page of the console, ${setup.console.url}${agentHref(account.handle, "settings")}. Nobody else's sign-in answers for the account; where the page shows another member, they sign out there first.`,
+      body: `Then the command opens an address in the machine's browser, prints it with a code, and waits. Where you hold the account's first password, which the agent changes, sign in there yourself. Else say to the person at the machine: "Sign in there through ${provider} as \`${account.login}\`, check that the page shows this code, and say that it is you." They sign in themselves, and a password that lasts is written in no chat: a secret the agent is to hold, they put in on the agent's page of the console, ${setup.console.url}${agentHref(account.handle, "settings")}. Nobody else's sign-in answers for the account; where the page shows another member, they sign out there first.`,
     },
     {
       title: "What the command does then",
@@ -243,10 +245,20 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
 
   const sections: SetupGuideSection[] = [
     {
+      key: "line",
+      who: "operator",
+      title: "The one line",
+      about:
+        "On the agent's machine, in its own OS account, say this to a session of its product. The session sets the machine up, and asks for a sign-in or an administrator's password alone. What has to be there for it is next, and the rest is the agents' own.",
+      line: setupSentenceOf(command),
+      steps: [],
+    },
+    {
       key: "before",
       who: "operator",
-      title: "Before the line",
-      about: "For the person who has the machine prepared: what only a person does.",
+      title: "What has to be there",
+      about:
+        "Made ahead of the line, by an agent that holds the standing for it or by a person it asks.",
       steps: before,
     },
     {
@@ -302,19 +314,13 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
   };
 }
 
-const WHO: Readonly<Record<SetupRole, string>> = {
-  operator: "whoever prepares the machine",
-  agent: "the agent",
-  manager: "its manager",
-};
-
 /**
- * The guide as the command prints it (ADR-0140): Markdown, every line to run on a line of its
- * own, and of its sections only those of whoever prepares the machine, since the command is run
- * by them. What the agent does when it starts and what it asks for are the console's first
- * message to the agent (ADR-0181), read by the agent in its own session: a session at the machine that read them took them for
- * its own work. `moment` says the invitation's day as the command says a moment; left out, as
- * the API gives it.
+ * The guide as the command prints it (ADR-0140): Markdown, and of its sections only those of
+ * whoever prepares the machine, since the command is run by them, without the line itself, which
+ * they were just given. What the agent does when it starts and what it asks for are the
+ * console's first message to the agent (ADR-0181), read by the agent in its own session: a
+ * session at the machine that read them took them for its own work. `moment` says the
+ * invitation's day as the command says a moment; left out, as the API gives it.
  */
 export function setupGuideText(
   guide: SetupGuide,
@@ -327,14 +333,13 @@ export function setupGuideText(
     `The invitation is good until ${moment(guide.expiresAt)}.`,
     "",
   ];
-  const own = guide.sections.filter((section) => section.who === "operator");
+  const own = guide.sections.filter(
+    (section) => section.who === "operator" && section.line === undefined,
+  );
   for (const [index, section] of own.entries()) {
-    lines.push(`## ${index + 1}. ${section.title} (${WHO[section.who]})`, "", section.about, "");
+    lines.push(`## ${index + 1}. ${section.title}`, "", section.about, "");
     for (const step of section.steps) {
       lines.push(`- ${step.title}. ${step.body}`);
-      if (step.line !== undefined) {
-        lines.push(`      ${step.line}`);
-      }
     }
     lines.push("");
   }

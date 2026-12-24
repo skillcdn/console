@@ -64,7 +64,10 @@ export interface ServiceProvider {
   readonly signsInThrough: ProviderKey | undefined;
   /** The wake source its events reach an agent through, for a messenger that has one. */
   readonly wakeSource: string | undefined;
-  /** What has to be there at the service before the agent starts, in order: what, never who. */
+  /**
+   * What has to be there at the service before the agent starts, in order: what, never who.
+   * Nothing for a messenger, where the agent comes to it itself and asks for what it cannot do.
+   */
   guide(context: ServiceContext): readonly string[];
   /** What the agent itself does at the service when it starts: items of its onboarding. */
   onboarding(context: ServiceContext): readonly ServiceItem[];
@@ -163,7 +166,7 @@ const github: ServiceModule = {
   asks: ({ service, account }) => [
     {
       title: `The account ${called(account, "of the agent")} at GitHub`,
-      body: `Where you cannot sign in at GitHub as ${called(account, "your account")}: that the account is made${service.organization === undefined ? "" : `, invited to \`${service.organization}\``}, and what it signs in with seeded where only you read it.`,
+      body: `Where you cannot sign in at GitHub as ${called(account, "your account")}, nor sign up as it: that the account is made${service.organization === undefined ? "" : `, invited to \`${service.organization}\``}, and what it signs in with seeded where only you read it.`,
     },
   ],
   deskRemote: ({ role, account }) =>
@@ -238,7 +241,7 @@ const gitlab: ServiceModule = {
       : [
           {
             title: `The account ${called(account, "of the agent")} at GitLab`,
-            body: `Where you cannot sign in at ${gitlabHost(service)} as ${called(account, "your account")}: that the account is made${service.group === undefined ? "" : `, invited to \`${service.group}\``}, and what it signs in with seeded where only you read it.`,
+            body: `Where you cannot sign in at ${gitlabHost(service)} as ${called(account, "your account")}, nor sign up as it: that the account is made${service.group === undefined ? "" : `, invited to \`${service.group}\``}, and what it signs in with seeded where only you read it.`,
           },
         ],
   deskRemote: ({ role, service, names, account }) => {
@@ -290,9 +293,7 @@ const slack: ServiceModule = {
   account: undefined,
   signsInThrough: undefined,
   wakeSource: "slack",
-  guide: ({ service, address }) => [
-    `An invitation to ${slackPlace(service)} as a member, sent to ${address === undefined ? "an address the agent reads" : `\`${address}\`, the address the agent signs in with`}: it is a member there as a person is, called by its name.`,
-  ],
+  guide: () => [],
   onboarding: ({ service, address }) => [
     {
       title: "Join Slack and set your profile",
@@ -309,7 +310,7 @@ const slack: ServiceModule = {
       body:
         address === undefined
           ? `Where you hold none: ask which address an invitation to ${slackPlace(service)} is to be sent to, and name none yourself, since an address put together from your names is nobody's. Then an invitation there as a member, and the approval of the app you ask to install for yourself.`
-          : `Where none has come to \`${address}\`, the address you sign in with: an invitation to ${slackPlace(service)} as a member, sent there, and the approval of the app you ask to install for yourself.`,
+          : `Where none has come to \`${address}\` and you cannot sign up there with it: an invitation to ${slackPlace(service)} as a member, sent there, and approval of the app you ask to install.`,
     },
   ],
   deskRemote: () => undefined,
@@ -337,8 +338,8 @@ const DISCORD_PORTAL = "https://discord.com/developers/applications";
 
 /**
  * Discord, as a messenger. An agent account is there as the bot of an application of its own,
- * which the agent makes itself, signed in at the developer portal with an account of its own:
- * that account is what has to be there, and the rest is the agent's.
+ * which the agent makes itself, signed in at the developer portal with an account of its own,
+ * which it makes itself too, and asks for only where the sign-up stops it.
  */
 const discord: ServiceModule = {
   kind: "discord",
@@ -346,13 +347,11 @@ const discord: ServiceModule = {
   account: undefined,
   signsInThrough: undefined,
   wakeSource: "discord",
-  guide: ({ service, address }) => [
-    `An account at Discord for the agent to sign in with, made if it is not there yet, under ${address === undefined ? "an address the agent reads" : `\`${address}\`, the address the agent signs in with`}: with it the agent makes an application of its own at Discord's developer portal, whose bot is what it is in ${discordPlace(service)}, called by its name.`,
-  ],
-  onboarding: ({ service }) => [
+  guide: () => [],
+  onboarding: ({ service, address }) => [
     {
       title: "Make your app at Discord and add its bot to the server",
-      body: `Sign in at Discord's developer portal (${DISCORD_PORTAL}) in your browser and make an application of your own, as the page of your skill says (running-an-agent, references/discord-app.md): its bot, under your name and your picture, is what you are in ${discordPlace(service)}. Add it there by the link that page has you put together${service.server === undefined ? "" : `, with guild_id=${service.server}`}.`,
+      body: `Sign in at Discord's developer portal (${DISCORD_PORTAL}), with an account you make there under ${address === undefined ? "an address you read mail at" : "the address you sign in with"} if you hold none, and make an application, as your skill says (running-an-agent, references/discord-app.md): its bot, under your name and your picture, is what you are in ${discordPlace(service)}. Add it there by the link that page has you put together${service.server === undefined ? "" : `, with guild_id=${service.server}`}.`,
     },
     {
       title: "Be woken by Discord, and read and send there as yourself",
@@ -364,8 +363,8 @@ const discord: ServiceModule = {
       title: `An account at Discord for ${names.agent}`,
       body:
         address === undefined
-          ? "Where you hold none: ask which address an account at Discord is to be made under, and name none yourself, since an address put together from your names is nobody's. Then the account, and what it signs in with seeded where only you read it."
-          : `Where you cannot sign in at Discord: that the account is made under \`${address}\`, the address you sign in with, and what it signs in with seeded where only you read it.`,
+          ? "Where you read mail at no address: ask which one an account at Discord is to be made under, and name none yourself, since an address put together from your names is nobody's. Where the sign-up stops you: what it stops at, or the account made and what it signs in with seeded where only you read it."
+          : `Where the sign-up stops you: what it stops at, or the account made for you and what it signs in with seeded where only you read it.`,
     },
     {
       title: `The bot of ${names.agent} added to the Discord server`,
@@ -406,13 +405,16 @@ function generic(kind: string): ServiceProvider {
     account: undefined,
     signsInThrough: undefined,
     wakeSource: undefined,
-    guide: () => [
-      `An account of the agent's own at ${kind}, made if it is not there yet, and what it signs in with at hand when its machine is set up.`,
-    ],
+    guide: ({ role }) =>
+      role === "messenger"
+        ? []
+        : [
+            `An account of the agent's own at ${kind}, made if it is not there yet, and what it signs in with at hand when its machine is set up.`,
+          ],
     onboarding: () => [
       {
         title: `Sign in at ${kind}`,
-        body: `Sign in at ${kind} with your own account and keep what you sign in with in your store.`,
+        body: `Sign in at ${kind} with your own account, or sign up there, and keep what you sign in with in your store.`,
       },
     ],
     asks: () => [],

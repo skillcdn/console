@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   type FirstSignIn,
   hostOfLogin,
@@ -7,7 +7,7 @@ import {
   type RestAgentSetup,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
-import { SETUP_INSTALL, type SetupGuide } from "../setup-guide.js";
+import { SETUP_INSTALL, type SetupGuide, type SetupGuideSection } from "../setup-guide.js";
 import { AvatarPicture, Badge, Button, Callout, CopyButton, cx, personName, Time } from "./ui.js";
 
 // The way a machine is led to an agent account (ADR-0088): the invitation as a supervisor sees
@@ -38,10 +38,17 @@ export interface SetupGuideViewProps {
   readonly account: RestAgentSetup["account"];
 }
 
-/** The guide of one agent account's setup, in the order it is done and by whom. */
+/** The parts of a guide a person acts on: the line, and what has to be there for it. */
+const OPEN_PARTS: readonly SetupGuideSection["key"][] = ["line", "before"];
+
+/**
+ * The guide of one agent account's setup: the line and what has to be there for it, which a
+ * person acts on, and then, each folded, what the agents do themselves.
+ */
 export function SetupGuideView(props: SetupGuideViewProps) {
   const words = useWords().setup;
   const { guide, account } = props;
+  const folded = guide.sections.findIndex((section) => !OPEN_PARTS.includes(section.key));
   return (
     <article className="sc-setup">
       <header className="sc-setup-head">
@@ -57,23 +64,45 @@ export function SetupGuideView(props: SetupGuideViewProps) {
         {words.goodUntil} <Time iso={guide.expiresAt} />
         {words.inEnglish.length > 0 && ` · ${words.inEnglish}`}
       </p>
-      {guide.sections.map((section, index) => (
-        <section key={section.key} className="sc-panel sc-setup-section" aria-label={section.title}>
+      {guide.sections.map((section, index) => {
+        const title = (
           <h2 className="sc-section-title">
             {index + 1}. {section.title} <Badge>{words.who[section.who]}</Badge>
           </h2>
-          <p className="sc-field-hint">{section.about}</p>
-          <ol className="sc-setup-steps">
-            {section.steps.map((step) => (
-              <li key={step.title}>
-                <strong>{withCode(step.title)}</strong>
-                <p>{withCode(step.body)}</p>
-                {step.line !== undefined && <Line text={step.line} />}
-              </li>
-            ))}
-          </ol>
-        </section>
-      ))}
+        );
+        const body = (
+          <>
+            <p className="sc-field-hint">{section.about}</p>
+            {section.line !== undefined && <Line text={section.line} />}
+            {section.steps.length > 0 && (
+              <ol className="sc-setup-steps">
+                {section.steps.map((step) => (
+                  <li key={step.title}>
+                    <strong>{withCode(step.title)}</strong>
+                    <p>{withCode(step.body)}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </>
+        );
+        return (
+          <Fragment key={section.key}>
+            {index === folded && <p className="sc-muted">{words.rest}</p>}
+            {OPEN_PARTS.includes(section.key) ? (
+              <section className="sc-panel sc-setup-section" aria-label={section.title}>
+                {title}
+                {body}
+              </section>
+            ) : (
+              <details className="sc-panel sc-setup-section">
+                <summary className="sc-setup-fold">{title}</summary>
+                {body}
+              </details>
+            )}
+          </Fragment>
+        );
+      })}
     </article>
   );
 }

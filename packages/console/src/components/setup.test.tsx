@@ -167,10 +167,17 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).not.toContain("<b>Mira</b>");
     expect(seen).toContain("signs in there as <code>carol</code> through GitHub");
     expect(seen).toContain("The invitation is good until");
-    expect(seen).toContain("1. Before the line");
-    expect(seen).toContain("Whoever prepares the machine");
-    expect(seen).toContain("2. On the machine");
-    // A person reads the guide whole: the machine's part, and what the agent does after it.
+    // The line first, then what has to be there: what a person acts on stands open.
+    const open = seen.slice(0, seen.indexOf("<details"));
+    expect(open).toContain("1. The one line");
+    expect(open).toContain('<pre class="sc-code">Set this machine up for an agent account.');
+    expect(open).toContain("2. What has to be there");
+    expect(open).toContain("Whoever prepares the machine");
+    expect(open.trimEnd().endsWith("Open a part to read what they do.</p>")).toBe(true);
+    // The rest is there whole, folded: the machine's part, and what the agent does after it.
+    expect(seen.match(/<details class="sc-panel sc-setup-section"><summary/g)).toHaveLength(4);
+    expect(seen).not.toContain("<details open");
+    expect(seen).toContain("3. On the machine");
     expect(seen).toContain("Then stop");
     expect(seen).toContain("Signing in elsewhere, in a browser");
     expect(seen).toContain(
@@ -179,8 +186,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // English says nothing of the guide's language; another language says the guide is English.
     expect(seen).not.toContain(" · </p>");
     const korean = drawnIn(KOREAN, <SetupGuideView guide={guide} account={setup.account} />);
-    expect(korean).toContain("머신을 준비하는 사람");
+    expect(korean).toContain("머신 준비 담당");
+    expect(korean).toContain("나머지는 에이전트가 스스로 합니다.");
     expect(korean).toContain("가이드 본문은 에이전트가 읽는 그대로 영어입니다");
-    expect(korean).toContain("1. Before the line");
+    expect(korean).toContain("1. The one line");
   });
 });

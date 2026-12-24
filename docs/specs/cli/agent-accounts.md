@@ -83,7 +83,7 @@ Some commands need more than their row:
   For a supervisor ([ADR-0088](../../adr/agent-accounts.md), [rest/agent-accounts.md](../rest/agent-accounts.md#the-invitation-apiv1agentshandleinvitation-and-get-apiv1setupcode)).
   The code is no credential.
 - `agent setup --console <origin> --code <code>`:
-  the guide says the account and how it signs in, then what has to be there before the line, what the agent asks the person at the machine for and what the command does, what the agent does when it starts, how it signs in elsewhere in a browser, and what it asks for where it cannot, in the words of the services its workspace names ([ADR-0094](../../adr/agent-accounts.md));
+  the guide says the account and how it signs in, then what has to be there, what the agent asks the person at the machine for and what the command does, what the agent does when it starts, how it signs in elsewhere in a browser, and what it asks for where it cannot, in the words of the services its workspace names ([ADR-0094](../../adr/agent-accounts.md));
   `--guide` stops there, and `--json` prints what the code opened and the guide in its parts.
   Otherwise the command goes on, as [Setting a machine up](setting-a-machine-up.md) says.
   Run in the agent's OS account on the machine being set up, signed in nowhere yet; `--url` is read as `--console`, and the code as a person types one.
