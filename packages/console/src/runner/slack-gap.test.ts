@@ -5946,6 +5946,15 @@ describe("the slack wake source", () => {
       }
     });
 
+    it("says nothing more of a conversation that was said to fail, for as long as another passing error of the messenger's lasts there", async () => {
+      const one = await spells(
+        [...errors(4), ...Array.from({ length: 5 }, () => "fatal_error"), "service_unavailable"],
+        { written: [] },
+      );
+      expect(one.raised.map((wake) => textsOf(partsOf(wake)).slice(1))).toEqual([[FAILING]]);
+      expect(one.host.kept.get("fresh:C0OPS")).toBe(at(-30, 0));
+    });
+
     it("reads a conversation said as failing after the others and in no other's place, and names it no more", async () => {
       let now = T0 + 3 * HOUR;
       const asked: string[] = [];
