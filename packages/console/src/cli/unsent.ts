@@ -79,22 +79,17 @@ export const UNSENT_PLACES_AT_MOST = 20;
 /** The most characters kept for one place: more than any messenger's one message carries. */
 export const UNSENT_WORDS_AT_MOST = 40_000;
 
-/**
- * A wake's key as `console agent say` reads one from its argument: the name of a wake source,
- * and what it names there. The command reads its argument by this, so that no key it keeps
- * words under is one the file does not hold.
- */
+/** A wake's key as `console agent say` reads one from its argument: the name of a wake source, and what it names there. */
 export const SAY_KEY = /^([a-z][a-z0-9-]{0,39}):(.+)$/;
-/** What a terminal acts on, or draws nothing for: a control or a format character. The end of a line is in no key as the command reads one. */
-const UNPRINTED = /[\p{Cc}\p{Cf}]/u;
+/** What a key of the file is written in: the characters of ASCII that are seen, and so many at the most. */
+const SEEN = /^[!-~]{1,300}$/;
 /**
- * Whether words are kept under a key: one the command reads as a wake's key, of the length a
- * file holds, with nothing in it that a terminal acts on. A file's keys are printed, in the
- * line that says under which places a sending took words away, so a key of a file is held to
- * what the command writes.
+ * Whether words are kept under a key: one the command reads as a wake's key, written as every
+ * wake source of the package names a place, with no space and nothing that is not seen. A
+ * file's keys are printed, in the line that says under which places a sending took words away:
+ * a key a hand wrote into the file is no sentence there, and nothing a terminal acts on.
  */
-export const isUnsentKey = (key: string): boolean =>
-  key.length <= 300 && SAY_KEY.test(key) && !UNPRINTED.test(key);
+export const isUnsentKey = (key: string): boolean => SEEN.test(key) && SAY_KEY.test(key);
 /** The moment words were kept, as the command writes one: it is printed too, with the word that they were sent. */
 const KEPT_AT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/;
 
