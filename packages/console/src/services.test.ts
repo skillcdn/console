@@ -7,6 +7,7 @@ import {
   restWorkspacePatchSchema,
   restWorkspaceServicesSchema,
   SERVICE_KINDS,
+  SLACK_OWN_HOSTS,
   serviceAsKept,
   serviceAsTyped,
   serviceProblem,
@@ -518,7 +519,9 @@ describe("a service as an administrator names one", () => {
     for (const said of [
       "https://app.slack.com/client/T0ACME/C0TEAM",
       "https://join.slack.com/t/acme/shared_invite/zt-x",
-      "https://api.slack.com/apps",
+      "https://hooks.slack.com/services/T0ACME/B0ACME/x",
+      ...SLACK_OWN_HOSTS.map((name) => `https://${name}.slack.com/`),
+      "https://API.slack.com/apps",
       "https://slack.com/signin",
       "https://acme.slack.com.evil.example/archives/C0TEAM",
       "https://acme.slack.com@evil.example/archives/C0TEAM",

@@ -640,16 +640,36 @@ export function serviceAsKept(service: Readonly<Record<string, string>>): Record
   );
 }
 
+/** What Slack keeps for itself under slack.com, pages and services of its own: no workspace is there. */
+export const SLACK_OWN_HOSTS: readonly string[] = [
+  "api",
+  "app",
+  "blog",
+  "edgeapi",
+  "email",
+  "files",
+  "help",
+  "hooks",
+  "join",
+  "my",
+  "oauth",
+  "status",
+  "wss-primary",
+  "www",
+];
+
 /**
  * The links a value is had from by copying one, by the kind and the parameter: the first group
  * is the value. A link of any channel or message of a Discord server holds the server's id,
  * which Discord shows only to who turns its developer mode on; one of a Slack workspace begins
- * with its address, unless it is of Slack's own pages, which are no workspace's.
+ * with its address, unless what it begins with is Slack's own (`SLACK_OWN_HOSTS`).
  */
 const SERVICE_LINKS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
   slack: {
-    workspace:
-      /^(?:https?:\/\/)?((?!(?:api|app|files|join|www)\.)[a-z0-9-]+(?:\.enterprise)?\.slack\.com)(?:[/?#].*)?$/i,
+    workspace: new RegExp(
+      `^(?:https?://)?((?!(?:${SLACK_OWN_HOSTS.join("|")})\\.)[a-z0-9-]+(?:\\.enterprise)?\\.slack\\.com)(?:[/?#].*)?$`,
+      "i",
+    ),
   },
   discord: {
     server:
