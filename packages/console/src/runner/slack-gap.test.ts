@@ -6466,12 +6466,14 @@ describe("the slack wake source", () => {
         }),
       });
       // One wake, the mention's, and the two replies of the gap on lines that say they were
-      // said to the account: a later message that would have had it follow moves nothing.
+      // said to the account: a later message that has it follow leaves the first moment as it is.
       expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${thread}`]);
       expect(
         saysOf(partsOf(one.raised[0])).filter((line) => line.endsWith(", said to you too")),
       ).toHaveLength(2);
-      expect(one.host.kept.get(`followed:C0OPS:${thread}`)).toBe(at(-50, 250_000));
+      expect(one.host.kept.get(`followed:C0OPS:${thread}`)).toBe(
+        `${at(-50, 250_000)} ${moment(T0 + 3 * HOUR + 250)}`,
+      );
       expect(one.host.kept.get(`carried:C0OPS:${at(20, 250_000)}`)).toBe("woke");
     });
 
@@ -6578,7 +6580,9 @@ describe("the slack wake source", () => {
         history("C0OPS"),
         `replies C0OPS:${at(10)} after ${FROM}`,
       ]);
-      expect(one.host.kept.get(`followed:C0OPS:${at(10)}`)).toBe(at(10));
+      expect(one.host.kept.get(`followed:C0OPS:${at(10)}`)).toBe(
+        `${at(10)} ${moment(T0 + 3 * HOUR + 250)}`,
+      );
       // The event's wake went before the channel was read, and carries the last of them as
       // information. The read then says of every one that it was said to the agent.
       expect(one.raised.map((wake) => textsOf(partsOf(wake)).slice(1, 3))).toEqual([
@@ -6849,7 +6853,9 @@ describe("the slack wake source", () => {
       });
       expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered"]);
       expect(textsOf(partsOf(one.raised[0]))).toContain("Who reviews the parser?");
-      expect(one.host.kept.get(`followed:C0OPS:${thread}`)).toBe(at(-50, 250_000));
+      expect(one.host.kept.get(`followed:C0OPS:${thread}`)).toBe(
+        `${at(-50, 250_000)} ${at(-20, 500_000)}`,
+      );
     });
 
     // What a gather judged said to the agent and did not get raised is held by place, and

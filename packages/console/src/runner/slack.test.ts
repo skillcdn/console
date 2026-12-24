@@ -195,6 +195,74 @@ describe("the slack wake source", () => {
     }
   });
 
+  it("follows a thread by the naming after the account's word to let it go, whenever it hears of that word", async () => {
+    const T0 = 1_762_800_000_000;
+    const THREAD = "1762799000.000100";
+    const name = `followed:C0ELSE:${THREAD}`;
+    const said = (at: string, text: string) =>
+      payload(message({ channel: "C0ELSE", text, ts: at, thread_ts: THREAD }));
+    const NAMES = `<@${MEMBER}> can you look?`;
+    // Named, let go half a minute after, named again ten seconds after that, and answered.
+    const off: WakeListen = { conversation: "C0ELSE", thread: THREAD, off: true, at: T0 + 30_000 };
+    const [first, again, last] = ["1762800010.000100", "1762800040.000100", "1762800070.000100"];
+    for (const [heard, kept, over] of [
+      [30_000, [], again],
+      [60_000, [], again],
+      // Named once more before the word is heard: the following is as of the latest then.
+      [80_000, [said(last, NAMES)], last],
+    ] as const) {
+      let now = T0;
+      let listens: WakeListen[] = [];
+      let events = 0;
+      const arrives = (...payloads: readonly unknown[]) =>
+        payloads.map((one) => ({
+          type: "events_api",
+          envelope_id: `e-${events++}`,
+          payload: one,
+        }));
+      const at = (moment: number, then?: () => void) => () => {
+        now = T0 + moment;
+        then?.();
+      };
+      const knows = at(heard, () => {
+        listens = [off];
+      });
+      const one = await ran({
+        now: () => now,
+        listens: () => listens,
+        arrives: [
+          at(10_000),
+          ...arrives(said(first, NAMES)),
+          ...(heard < 40_000 ? [knows] : []),
+          at(40_000),
+          ...arrives(said(again, NAMES)),
+          ...(heard < 40_000 ? [] : [...arrives(...kept), knows]),
+          at(90_000),
+          ...arrives(said("1762800090.000100", "And the notes?")),
+        ],
+      });
+      expect(one.raised, `heard at ${heard}`).toHaveLength(3 + kept.length);
+      expect(one.host.kept.get(name)).toBe(heard < 40_000 ? again : `${first} ${over}`);
+      // By a read, what stands before the naming the following is as of was said to nobody.
+      const reply = (ts: string) => slackWakeOf(said(ts, "And the notes?"), [off], one.host.kept);
+      expect(reply("1762800100.000100")).toBeDefined();
+    }
+    // Let go after the latest too, it is followed no more; and by the first where nothing is.
+    const both = new Map([[name, `${first} ${again}`]]);
+    const reply = said("1762800090.000100", "And the notes?");
+    expect(slackWakeOf(reply, [{ ...off, at: T0 + 50_000 }], both)).toBeUndefined();
+    expect(slackWakeOf(reply, [], both)).toBeDefined();
+    // Two moments, the earlier first, and nothing else.
+    for (const none of [
+      `${again} ${first}`,
+      `${first} ${first}`,
+      `${first} ${again} ${last}`,
+      `${first} `,
+    ]) {
+      expect(slackWakeOf(reply, [], new Map([[name, none]])), none).toBeUndefined();
+    }
+  });
+
   it("keeps a thread it follows while it is heard in it, whatever else it keeps since (ADR-0191)", async () => {
     // The names kept are the latest so many, and a thread followed was kept as of the day the
     // account wrote there: a thread still answered was let go for the wakes raised since, the

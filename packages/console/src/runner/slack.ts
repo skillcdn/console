@@ -1492,6 +1492,26 @@ const KEPT_MESSAGE = /^carried:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
 const KEPT_MOMENT = /^[0-9]{1,12}\.[0-9]{1,9}$/;
 
 /**
+ * Between which moments messages had the account follow a thread, in the following as it stands
+ * (`follow`): the first and the latest of them, kept as the two behind one another, the earlier
+ * first, and as one where they are the same. The first is what a read judges a reply by; the
+ * latest is what a word that lets the thread go is weighed against, whenever it is heard.
+ */
+interface Following {
+  readonly first: string;
+  readonly latest: string;
+}
+const followingOf = (value: string | undefined): Following | undefined => {
+  const [first = "", latest = first, ...more] = (value ?? "").split(" ");
+  return KEPT_MOMENT.test(first) &&
+    KEPT_MOMENT.test(latest) &&
+    more.length === 0 &&
+    (value === first || before(first, latest))
+    ? { first, latest }
+    : undefined;
+};
+
+/**
  * Holds what the source kept to its own shapes (ADR-0166): a moment of the messenger's under a
  * place, under a thread followed and under a channel the agent was added to (ADR-0191), `woke`
  * or `said` under a message, a few stretches between two such moments under a place told of
@@ -1514,16 +1534,17 @@ function ownShapes(kept: Map<string, string>, now: number | undefined): void {
         ? keptStatusFits(value)
         : KEPT_REFUSED.test(name)
           ? KEPT_WHY.test(value)
-          : KEPT_TOLD.test(name)
-            ? toldThen(value)
-            : KEPT_PLACE.test(name) ||
-                KEPT_FOLLOWED.test(name) ||
-                KEPT_JOINED.test(name) ||
-                KEPT_FRESH.test(name) ||
-                name === KEPT_GATHERED ||
-                name === KEPT_TOKENLESS
-              ? KEPT_MOMENT.test(value)
-              : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said"));
+          : KEPT_FOLLOWED.test(name)
+            ? followingOf(value) !== undefined
+            : KEPT_TOLD.test(name)
+              ? toldThen(value)
+              : KEPT_PLACE.test(name) ||
+                  KEPT_JOINED.test(name) ||
+                  KEPT_FRESH.test(name) ||
+                  name === KEPT_GATHERED ||
+                  name === KEPT_TOKENLESS
+                ? KEPT_MOMENT.test(value)
+                : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said"));
     if (!fits) {
       kept.delete(name);
     }
@@ -1564,37 +1585,41 @@ interface Hears {
   readonly follows: (channel: string, thread: string, written?: string) => boolean;
 }
 
+/** Whether a message of that moment has the account follow a thread still, by its last word of the thread. */
+const stands = (word: WakeListen | undefined, moment: string): boolean =>
+  word === undefined || !word.off || Number(moment) * 1000 > word.at;
+
 function hearsOf(listens: readonly WakeListen[], kept: ReadonlyMap<string, string>): Hears {
   return {
     leftOut: (channel) =>
       listens.some((one) => one.conversation === channel && one.thread === undefined && one.off),
     follows: (channel, thread, written) => {
       const word = listens.find((one) => one.conversation === channel && one.thread === thread);
-      const was = kept.get(followedAs(channel, thread));
-      const since = was !== undefined && KEPT_MOMENT.test(was) ? was : undefined;
+      const itself = followingOf(kept.get(followedAs(channel, thread)));
       if (word !== undefined && !word.off) {
         return (
           written === undefined ||
           Number(written) * 1000 > word.at ||
-          (since !== undefined && before(since, written))
+          (itself !== undefined && before(itself.first, written))
         );
       }
-      return (
-        since !== undefined &&
-        (word === undefined || Number(since) * 1000 > word.at) &&
-        (written === undefined || before(since, written))
-      );
+      // Of the two moments the first the account's word did not let go of.
+      const since =
+        itself === undefined
+          ? undefined
+          : [itself.first, itself.latest].find((one) => stands(word, one));
+      return since !== undefined && (written === undefined || before(since, written));
     },
   };
 }
 
 /**
- * Has the account follow a thread from a message of that moment. The moment kept is the first
- * that had it follow in the following as it stands: a later message that would have had it
- * follow changes nothing, so that a read judges every reply written since the first as said to
- * the account, and an earlier one a read finds moves the moment back to its own. A moment of
- * before the account's word to let the thread go has it follow no more: the first after the
- * word begins the following anew.
+ * Has the account follow a thread from a message of that moment. Kept are the first moment that
+ * had it follow in the following as it stands, so that a read judges every reply written since
+ * as said to the account, and the latest: the account's word to let the thread go may be heard
+ * only after a message that had it follow again, and counts for what is from before it alone.
+ * A moment of before that word has it follow no more: the first after it begins the following
+ * anew. Where none is after it, the latest is kept, which another word may be weighed against.
  */
 function follow(
   kept: Map<string, string>,
@@ -1604,21 +1629,14 @@ function follow(
   ts: string,
 ): void {
   const name = followedAs(channel, thread);
-  const was = kept.get(name);
+  const was = followingOf(kept.get(name));
   const word = listens.find((one) => one.conversation === channel && one.thread === thread);
-  const stands = (moment: string): boolean =>
-    word === undefined || !word.off || Number(moment) * 1000 > word.at;
-  const first =
-    was === undefined || !KEPT_MOMENT.test(was)
-      ? ts
-      : stands(was)
-        ? stands(ts) && before(ts, was)
-          ? ts
-          : was
-        : stands(ts) || before(was, ts)
-          ? ts
-          : was;
-  keep(kept, name, first);
+  const moments = [...(was === undefined ? [] : [was.first, was.latest]), ts].sort((one, other) =>
+    before(one, other) ? -1 : before(other, one) ? 1 : 0,
+  );
+  const latest = moments.at(-1) ?? ts;
+  const first = moments.find((moment) => stands(word, moment)) ?? latest;
+  keep(kept, name, first === latest ? first : `${first} ${latest}`);
 }
 
 /**
@@ -4995,7 +5013,7 @@ async function sweepOf(
     left.moves.set(where.id, movesOf(page.messages));
     const messages = inOrder(page.messages);
     const followedFrom = (thread: string): string | undefined =>
-      host.kept.get(followedAs(where.id, thread));
+      followingOf(host.kept.get(followedAs(where.id, thread)))?.first;
     const threads = messages.toReversed().map((message) => {
       const thread = message.thread_ts ?? message.ts;
       return { message, thread, was: followedFrom(thread) };
