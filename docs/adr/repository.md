@@ -30,6 +30,7 @@ Spec: [operating-model.md](../architecture/operating-model.md), "What the consol
 
 This repository is under the Apache License 2.0, unmodified, and the published package, the image and the bundle of a release carry its text and the notice; the versions released under the MIT License stay under it.
 The example plugin and the template a plugin is written from are under the MIT License, so a plugin begins under it, and its author changes that to the license they choose.
+What a plugin's bundles hold of the console's code, or of anyone's, stays under its own license: the template's build writes whose it is beside them, with each license, and the authoring command warns where that is missing.
 Names and logos are not licensed with the code: the main repository's trademark policy governs them.
 Contributions come under the repository's license, with no separate contributor agreement, and dependencies are permissively licensed, the package of the marks alone excepted (ADR-0013).
 Why: the console is an example to start from (ADR-0001), and a restriction on it would protect nothing and make it a worse starting point; the license states the patent grant and where it ends, and it is the license of the packages the console is built on, so the whole is permissive under one license; a plugin begun from the template is its author's.

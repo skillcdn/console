@@ -12,7 +12,7 @@ The contract is `docs/specs/plugins.md` of the console's repository, shipped in 
 | `src/server/index.ts` | The server module: collections, commands, queries; `definePlugin` is its default export |
 | `src/web/index.ts`, `src/web/index.css` | The web bundle: the page and the widget, speaking to the console through the bridge |
 | `skills/`, `SKILLCDN.md` | The skills an agent reads, in the SkillCDN Format |
-| `build.mjs` | The build: two bundles into `dist/` |
+| `build.mjs` | The build: two bundles into `dist/`, and beside them whose code they hold, with its licenses (`THIRD-PARTY-NOTICES.txt`) |
 
 ## Working on it
 

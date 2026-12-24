@@ -14,6 +14,7 @@ import {
   type PluginManifest,
   parsePluginManifest,
 } from "../plugin/manifest.js";
+import { NOTICES_FILE } from "../plugin/notices.js";
 import { forbiddenImportsIn, removedGlobalsIn } from "../plugin/sandbox.js";
 import {
   admitsBelow,
@@ -764,6 +765,17 @@ export async function checkPlugin(
         );
       }
     }
+  }
+
+  // A bundle passes on the code it holds, the console's own among it, and its license with it.
+  if (
+    server !== "missing" &&
+    (await exists(join(root, "dist", NOTICES_FILE))) !== "file" &&
+    (await exists(join(root, NOTICES_FILE))) !== "file"
+  ) {
+    warnings.push(
+      `nothing says whose code the bundles hold, and under which license: have the build write dist/${NOTICES_FILE}, with writeNotices of @skillcdn/console/plugin/build`,
+    );
   }
 
   if (manifest.web !== undefined) {

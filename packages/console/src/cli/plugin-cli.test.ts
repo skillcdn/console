@@ -357,6 +357,7 @@ describe("console-plugin check", () => {
       "const root = document.getElementById('root');\n",
     );
     await writeFile(join(root, "dist", "web", "index.css"), css);
+    await writeFile(join(root, "dist", "THIRD-PARTY-NOTICES.txt"), "Third-party notices\n");
   }
 
   /** Writes over what a JSON file of the plugin holds; a value left undefined is taken out. */
@@ -390,6 +391,19 @@ describe("console-plugin check", () => {
     expect(out()).toMatch(
       /^ok: hello 0.1.0: 1 collections, 1 commands, 1 queries, 0 endpoints, 0 hooks, 0 jobs, 1 pages, 1 widgets, 1 settings, 1 roles, 1 skills$/m,
     );
+  });
+
+  it("warns of a package that says nothing of whose code its bundles hold, beside them or at its root", async () => {
+    const root = await pluginDir();
+    await built(root);
+    const said = "nothing says whose code the bundles hold";
+    expect((await checked(root)).out).not.toContain(said);
+    await rm(join(root, "dist", "THIRD-PARTY-NOTICES.txt"));
+    const without = await checked(root);
+    expect(without.code).toBe(0);
+    expect(without.out).toContain(`warning: ${said}`);
+    await writeFile(join(root, "THIRD-PARTY-NOTICES.txt"), "Third-party notices\n");
+    expect((await checked(root)).out).not.toContain(said);
   });
 
   it("names a server module that does not load, and one that names what the manifest lacks", async () => {

@@ -270,7 +270,7 @@ The SkillCDN name and marks are trademarks of KDX Labs, under the main repositor
 
 The console is licensed under the [Apache License 2.0](LICENSE) ([ADR-0003](docs/adr/repository.md)): use it, change it, ship it, as a whole or in parts, and pass the license and the [notice](NOTICE) on with it.
 Versions 0.7.4 and earlier were released under the MIT License and stay under it.
-The example plugin in `examples/plugin-hello` and the template `console-plugin init` writes a plugin from are under the MIT License, so a plugin begun from either starts under it, and its author changes that to the license they choose.
+The example plugin in `examples/plugin-hello` and the template `console-plugin init` writes a plugin from are under the MIT License, so a plugin begun from either starts under it, and its author changes that to the license they choose; the console's code in its bundles stays under the Apache License 2.0, which the plugin's build writes beside them.
 The `@skillcdn/*` packages it is built on are the main repository's and under its license, the Apache License 2.0.
 "SkillCDN" and its logos are trademarks of KDX Labs Corp. and are not licensed with the code; the main repository's [TRADEMARKS.md](https://github.com/skillcdn/skillcdn/blob/main/TRADEMARKS.md) says what is allowed.
 To report a vulnerability, see [SECURITY.md](SECURITY.md).

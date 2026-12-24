@@ -67,6 +67,10 @@
       "types": "./dist/plugin-web-react.d.ts",
       "default": "./dist/plugin-web-react.js"
     },
+    "./plugin/build": {
+      "types": "./dist/plugin-build.d.ts",
+      "default": "./dist/plugin-build.js"
+    },
     "./plugin/testing": {
       "types": "./dist/plugin-testing.d.ts",
       "default": "./dist/plugin-testing.js"
