@@ -42,7 +42,7 @@ What it rests on:
   The command says when a value does not look like what its name holds, which a password, having no shape, never does: say `console secrets` afterwards and see the name with its moment.
   A token whose value was lost is regenerated where it was made, not deleted.
   A second step you can answer yourself, a one-time-code key, is a secret of your store too.
-  Where your organization's pack has a page on an agent account's own sign-in (`console skills --search "agent account sign-in" --limit 3`), it says each way in full.
+  Where your organization's pack has a page on an agent account's own sign-in (`console skills --search "agent account sign-in" --limit 3`), it says what a sign-in takes there beside what this page says.
 - **A secret that goes into a page's field, your password at a sign-in above all, is typed by your browser's own tool and never through your own words** (ADR-0207).
   A value you read in order to type it stands in your session's record.
   In `headless` and `window`, take a snapshot and call `fill_secret` with the field's uid and the secret's name: the value goes from your store into the field, and what the page shows of it afterwards reaches you as `[secret <name>]`;

@@ -42,11 +42,12 @@ Not seen: any of it on Linux, and a sign-in that a service stops without a windo
 **A secret typed or kept** ([ADR-0208](/docs/adr/agent-browser.md)) was seen before the browser's own program.
 On Windows 11, in sessions of Claude Code 2.1.337 and by a script: a sign-in with `fill_secret`, a one-time code typed, a token kept with `keep_secret`, each read back as its mark, a field at another host or in another host's frame refused, and a picture refused while a code showed; and the clipboard's two forms, `--copy` and `--set --from-clipboard`.
 On a Mac on 2026-12-22, at the sign-in pages of real services and with secrets made for the trial: a field a snapshot gives no uid, named by `frame` and `selector` as a fresh agent read them off the tool's own words, and values of 22 and of 120 characters by uid, none of them readable in what the browser answered next.
+There on 2026-12-23, in a session of Claude Code 2.1.357 with no window: the code of a git host's second step typed with `code: true` into its one field, and the sign-in finished.
 Not seen:
 
 - a sign-in finished so with an account of a service that names its field by `selector`, its password's step among it;
 - a value of a hundred characters or more, typed in two parts ([ADR-0254](/docs/adr/agent-browser.md)), taken by a field a page's framework manages: where such a field is empty once its form is sent, or `fill_secret` answers that it typed and the field is empty, say so to your manager with the page's address;
-- a one-time code taken by a service, typed, put on the clipboard by `--copy --code` or filled into boxes of a digit each, and recovery codes kept from a service's own page, a line each;
+- a one-time code filled into boxes of a digit each or put on the clipboard by `--copy --code`, and recovery codes kept from a service's own page, a line each;
 - the clipboard on a Mac or on Linux.
 
 Where a tool of the two fails in a way its sentence does not explain, say so to your manager with the sentence, and go on with what needs no secret typed.
