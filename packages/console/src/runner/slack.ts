@@ -4408,6 +4408,9 @@ async function sweepOf(
     TOKENLESS.delete(pass.left);
     pass.left.barred = undefined;
   }
+  // Whether this pass is the read's last: not where it begins the read anew, for another
+  // member's token (below), since that read has its passes from this one.
+  let last = pass.last;
   // When the next pass begins, where this one leaves something: later where the messenger
   // named a wait longer than a pass holds for.
   let again = GAP_AGAIN_MS;
@@ -4455,7 +4458,7 @@ async function sweepOf(
     }
     const owed = left.listed === undefined ? "" : owedBy(left);
     // Not answered for now: the next pass asks again. Refused: no pass is answered otherwise.
-    if (READ_LATER.includes(why) && !pass.last) {
+    if (READ_LATER.includes(why) && !last) {
       host.log(
         `the slack wake source could not read what was written while nothing listened (${why}): it reads again in ${stretchOf(again / 1000)}${owed}`,
       );
@@ -4468,7 +4471,7 @@ async function sweepOf(
     // take needs no read: it is raised again all the same, as for an account with no token.
     if (left.listed === undefined && left.places.places().length + left.joined.size > 0) {
       left.only = true;
-      return raisedAgain(host, pass, left, queue, until);
+      return raisedAgain(host, { last }, left, queue, until);
     }
     return undefined;
   };
@@ -4494,6 +4497,10 @@ async function sweepOf(
         "the slack wake source reads what was written while nothing listened anew: the token the account keeps is another member's than the read began with",
       );
       left = leftAnew();
+      // The read begun anew counts its passes from this one (`GapTold.anew`), which is its
+      // first whatever the count before said: patient, and dropping nothing it cannot read.
+      told.anew();
+      last = false;
     }
   }
   const counts = left.counts;
@@ -4599,7 +4606,14 @@ async function sweepOf(
     putOff.push({ times: lasting.times, read });
     return true;
   };
-  const { handOver, tellJoined } = raisesOf(host, pass, queue, until, left, unheardBy(told, left));
+  const { handOver, tellJoined } = raisesOf(
+    host,
+    { last },
+    queue,
+    until,
+    left,
+    unheardBy(told, left),
+  );
   /** What a read answered of one place, or of a conversation and the threads shown in it: met as events are, and what is said to the agent told by place. */
   const take = (
     where: Swept,
@@ -4801,7 +4815,7 @@ async function sweepOf(
   // What was said in a thread this sweep does not read, in a reply sent to its conversation too
   // say; a thread whose own read is the next pass's is handed over after that.
   for (const place of left.places.places()) {
-    if (pass.last || !pending.has(place)) {
+    if (last || !pending.has(place)) {
       await handOver(place);
     }
   }
@@ -4812,7 +4826,7 @@ async function sweepOf(
   const wakeless = owed.filter((place) => !pending.has(place)).length;
   const untold = left.joined.size;
   const through = pending.size === 0 && owed.length === 0 && untold === 0;
-  const more = !through && !pass.last;
+  const more = !through && !last;
   const refused = [...counts.refused.values()].reduce((sum, count) => sum + count, 0);
   const past = counts.past + left.past.size;
   // Why, for the last line: each place by the short name of the last answer it was given, in
