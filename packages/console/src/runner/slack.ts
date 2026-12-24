@@ -2280,9 +2280,9 @@ async function raiseOf(
     }
   }
   // What the wake counted as said to the agent and did not carry: the agent was told of it,
-  // with the command that reads it, and nothing raises or counts it again. Kept in one name
-  // for the place, whatever the count, and one of another place by its own: nobody told the
-  // agent of what else was written there about that time.
+  // with the command that reads it, and nothing raises it, or counts it again in the same
+  // conversation. Kept in one name for the place, whatever the count, and one of another place
+  // by its own: nobody told the agent of what else was written there about that time.
   toldTo(host.kept, broughtOf(heard), prior.counted ?? []);
   for (const ts of prior.elsewhere ?? []) {
     keep(host.kept, carriedAs(heard.channel, ts), "woke");

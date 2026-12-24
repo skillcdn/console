@@ -108,7 +108,8 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   The read that found the message, a read of a gap or a gather's, says it of all it read in the place: so a wake a gather raises marks and counts them though no gap is read.
   The wake's own read says it while a gap is read, of what was written in the gap, and only where the event says which member it was delivered for.
   A message carried so is kept as one that woke, and nothing raises it again; so it is where a wake of the socket's carries it while the gap is read.
-  One a wake counts and does not carry is kept as told, and nothing raises or counts it again: the agent was told of it, with the command that reads it.
+  One a wake counts and does not carry is kept as told, and nothing raises it or counts it again in the same conversation: the agent was told of it, with the command that reads it.
+  In a conversation begun anew since, which holds nothing of that, a wake may mark or count it once more: nothing raises it.
   That is kept in one name of the place (`told:<conversation>:<thread>`) and not in a name a message: between which moments what was said to the agent there was told so, from the earliest counted to the latest.
   Within such a stretch every message said to the agent so as to wake it woke it, stands on a line that says so, was counted, or stands before the account's own later word; what would only have waited is never taken for told, and keeps its wake.
   A place holds four stretches apart at the most, the two oldest becoming one past them, and each is of a wake of that very place.

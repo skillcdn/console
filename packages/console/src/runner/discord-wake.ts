@@ -820,9 +820,9 @@ export async function raiseDiscordWake(
     }
   }
   // What the wake counted as said to the agent and did not carry: the agent was told of it,
-  // with the command that reads it, and nothing raises or counts it again. Kept by the place,
-  // in one name whatever the count, and the one of another place by its own: nobody told the
-  // agent of what else was written there about that time.
+  // with the command that reads it, and nothing raises it, or counts it again in the same
+  // conversation. Kept by the place, in one name whatever the count, and the one of another
+  // place by its own: nobody told the agent of what else was written there about that time.
   discordToldTo(host.kept, where.id, prior.counted ?? []);
   for (const one of prior.counted ?? []) {
     // An app's answer that ended before this wake was counted with its words.
