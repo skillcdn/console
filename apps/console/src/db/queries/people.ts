@@ -657,6 +657,16 @@ export async function savePerson(
         now,
       });
     }
+    // One deactivated before they ever signed in is back as well, by the organization's word.
+    if (reactivated) {
+      await recordEvent(tx, {
+        workspaceId,
+        kind: "person.reactivated",
+        actor: undefined,
+        data: { login: person.login },
+        now,
+      });
+    }
     // The first sign-in is the joining: of a row written now, or of an agent account's, written
     // when an administrator made it.
     if (first) {
@@ -668,15 +678,6 @@ export async function savePerson(
         now,
       });
     } else {
-      if (reactivated) {
-        await recordEvent(tx, {
-          workspaceId,
-          kind: "person.reactivated",
-          actor: undefined,
-          data: { login: person.login },
-          now,
-        });
-      }
       // What the provider calls them by, which the pages show wherever they stand: said once it
       // is another, since a page that is told of nothing goes on showing what they were called.
       const fields = [

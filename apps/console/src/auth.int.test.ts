@@ -1,7 +1,9 @@
 import {
   AUTH_ROUTES,
   REST_ROUTES,
+  restAgentSchema,
   restErrorSchema,
+  restEventsSchema,
   restMeSchema,
   restPeopleSchema,
   restPersonSchema,
@@ -1067,6 +1069,43 @@ describe("a person an administrator deactivated, who signs in again (ADR-0022)",
       status: "active",
       source: "organization",
     });
+  });
+
+  it("is said to be back and to have joined, where an agent account was deactivated before it ever signed in", async () => {
+    const h = harness({
+      organization: createFixtureOrganization({ "acme-nell": "1106" }),
+      listed: [],
+      admins: ["alice"],
+    });
+    const admin = await h.signIn("alice");
+    const made = await apiOf(h).sendAs(
+      restAgentSchema,
+      admin,
+      "POST",
+      REST_ROUTES.agents,
+      { host: "gh", login: "acme-nell", handle: "nell", name: "Nell" },
+      201,
+    );
+    await setStatus(h, admin, made.person.id, "deactivated");
+    const { items: before } = await apiOf(h).readAs(
+      restEventsSchema,
+      admin,
+      `${REST_ROUTES.events}?after=0`,
+    );
+    expect((await me(h, await h.signIn("acme-nell"))).person).toMatchObject({
+      id: made.person.id,
+      status: "active",
+    });
+    const { items } = await apiOf(h).readAs(
+      restEventsSchema,
+      admin,
+      `${REST_ROUTES.events}?after=0`,
+    );
+    // The first is what tells whoever manages it that its roles are theirs again (ADR-0068).
+    expect(items.slice(before.length).map((event) => event.kind)).toEqual([
+      "person.reactivated",
+      "person.joined",
+    ]);
   });
 });
 
