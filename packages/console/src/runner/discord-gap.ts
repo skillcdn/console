@@ -104,6 +104,8 @@ export interface DiscordRunning {
   readonly state: DiscordState;
   /** The calls of the bot, by the token the account keeps now; nothing while it keeps none. */
   client(): DiscordClient | undefined;
+  /** The account's own latest message in a place, as the source heard it on a session; nothing where it heard none. */
+  wrote(place: string): string | undefined;
   /**
    * Takes a message by the rules an event of one meets, whoever read it: it wakes, is noted, or
    * is nobody's. Answers what it meant. With `read`, the message is one a read answered: where
@@ -729,6 +731,11 @@ export async function sweepDiscordGap(
     left.lasting.delete(place.id);
     counts[place.kind] += 1;
     counts.longer += more ? 1 : 0;
+    // What the account wrote there on a session since: no page of the read may hold it.
+    const wrote = running.wrote(place.id);
+    if (wrote !== undefined) {
+      left.places.own(place.id, wrote);
+    }
     const noted: DiscordNoted[] = [];
     for (const message of [...found.values()].sort((one, other) => inTime(one.id, other.id))) {
       const meant = running.take(message, place.type, (heard) => {

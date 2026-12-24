@@ -70,6 +70,11 @@ const WORDS_LOOK_MS = 15_000;
  * last, so a look more often would find nothing sooner.
  */
 const TOKEN_LOOK_MS = 30_000;
+/**
+ * Of how many places the source remembers the account's own latest message it heard, the latest
+ * written in: a place past that whose read comes after is judged by what the read finds alone.
+ */
+const OWN_PLACES_MOST = 1000;
 /** The events that say a thread, by its id: one a word of the account's waited for is looked at again. */
 const THREAD_HEARD_OF: ReadonlySet<string> = new Set([
   "THREAD_CREATE",
@@ -257,6 +262,11 @@ export const discord: WakeSource = {
       now,
     });
 
+    // The bot's own latest message of each place, as a session brought it: the read after a gap
+    // is told of it as it comes to the place, which may be long after, its turn waited for say,
+    // and past the moment that read ends at.
+    const wrote = new Map<string, string>();
+
     const take = (
       message: DiscordMessage,
       channelType: number | undefined,
@@ -298,6 +308,12 @@ export const discord: WakeSource = {
         // What a read after a gap holds of there from before this message is let go, as where
         // the read finds such a message: the account was there since.
         if (read === undefined) {
+          wrote.delete(where.id);
+          wrote.set(where.id, message.id);
+          const [oldest] = wrote.keys();
+          if (oldest !== undefined && wrote.size > OWN_PLACES_MOST) {
+            wrote.delete(oldest);
+          }
           watch.left()?.places.own(where.id, message.id);
         }
         if (where.thread) {
@@ -330,6 +346,7 @@ export const discord: WakeSource = {
       host,
       state,
       client: () => client,
+      wrote: (place) => wrote.get(place),
       take,
       hear,
       note,
@@ -473,6 +490,9 @@ export const discord: WakeSource = {
           refused: stretch.refused,
           presence: () => discordPresenceOf(host.kept),
           ready: (bot) => {
+            if (state.me !== bot.user) {
+              wrote.clear();
+            }
             discordStateBegins(state, bot.user);
             sessions += 1;
             named = bot.servers;

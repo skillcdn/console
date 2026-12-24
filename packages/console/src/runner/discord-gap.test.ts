@@ -4895,4 +4895,79 @@ describe("the discord wake source reads what was written while nothing listened 
     ]);
     await over(t);
   });
+
+  it("raises nothing for a message the account answered on the session while a second read waited for its turn", async () => {
+    const written: Record<string, Record<string, unknown>[]> = { [DIRECT]: [] };
+    const t = begin({
+      beats: true,
+      kept: listened(30 * SECOND, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+      rest: (asked) => discordOf(written)(asked),
+    });
+    await stand(t);
+    await t.pass(MINUTE);
+    // The session is taken no more, and a message is written before the next stands: the read
+    // after it comes no sooner than ten minutes after the first.
+    t.socket().say({ op: 9, d: false });
+    await t.pass(2 * SECOND);
+    written[DIRECT]?.push(
+      typed({ id: snowflakeAt(t.now()), channel_id: DIRECT, guild_id: undefined }),
+    );
+    await standsAgain(t);
+    await t.pass(3 * MINUTE);
+    const answer = typed({
+      id: snowflakeAt(t.now()),
+      channel_id: DIRECT,
+      guild_id: undefined,
+      author: { id: BOT, bot: true },
+      content: "Here I am.",
+    });
+    // Two minutes past the moment the session stood: no page of the read holds it.
+    written[DIRECT]?.push(answer);
+    await t.event("MESSAGE_CREATE", answer);
+    await t.pass(GAP_COOL_MS + MINUTE);
+    expect(swept(t)).toEqual([DIRECT, DIRECT]);
+    expect(t.raised).toHaveLength(0);
+    await over(t);
+  });
+
+  it("lets nothing said to a bot go by what the bot before it wrote, where the account keeps another bot's token since", async () => {
+    let token = TOKEN;
+    const asked = typed({
+      id: idAt(-50 * SECOND),
+      content: `<@${APP}> can you look?`,
+      mentions: [{ id: APP }],
+    });
+    const answer = typed({
+      id: idAt(-MINUTE),
+      author: { id: BOT, bot: true },
+      content: "Not me.",
+    });
+    const t = begin({
+      beats: true,
+      secret: () => token,
+      kept: listened(5 * SECOND),
+      rest: discordOf({ [CHANNEL]: [asked, answer] }),
+    });
+    await stand(t);
+    await t.pass(MINUTE);
+    await t.event("MESSAGE_CREATE", answer);
+    expect(t.raised).toHaveLength(0);
+    token = OTHER_TOKEN;
+    await connected(t, 2);
+    t.socket().say(hello());
+    t.socket().say(ready(1, { user: { id: APP, bot: true, username: "other" } }));
+    t.socket().say(
+      dispatch(
+        "GUILD_CREATE",
+        serverOf({
+          channels: [channelOf(CHANNEL, idAt(-MINUTE))],
+          members: [{ user: { id: APP }, roles: [] }],
+        }),
+        2,
+      ),
+    );
+    await t.pass(GAP_COOL_MS + MINUTE);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(-50 * SECOND)}`]);
+    await over(t);
+  });
 });

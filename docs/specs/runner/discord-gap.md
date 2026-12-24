@@ -69,6 +69,7 @@ Written from Discord's documentation and tested against invented frames and answ
     What stands before the account's own later message there is neither marked nor counted: the account was there since.
     Where an earlier message of the gap has the account follow the place from there on, the place's one wake says so, whichever message wakes: the message that began it has no wake of its own to say it in.
     A message that woke already, in the minute before the gap or on the session since, is raised by nothing, and neither is a place where the account wrote after the latest said to it, nor a message whose wake would wait that another wake carried since.
+    What the account wrote there on the session since counts so however late the read comes to the place: the source remembers its own latest message of a thousand places, in memory alone.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
     The bot is shown as typing in the place only once the wake went up: one that comes back with nothing raised shows nothing.
     Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass.
