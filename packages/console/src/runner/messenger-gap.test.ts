@@ -753,6 +753,9 @@ describe("a gap in a messenger's source's listening", () => {
     // By the machine's clock: a messenger's clock two minutes ahead says a moment two minutes on.
     expect(told?.unheard(T0 + 3 * GAP_MARGIN_MS, 2 * GAP_MARGIN_MS)).toBe(true);
     expect(told?.unheard(T0 + 3 * GAP_MARGIN_MS)).toBe(false);
+    // A clock said to be further from the machine's than any is, is none known.
+    expect(told?.unheard(T0 + GAP_CLOCKS_MOST_MS, GAP_CLOCKS_MOST_MS)).toBe(true);
+    expect(told?.unheard(T0 + GAP_CLOCKS_MOST_MS + 1, GAP_CLOCKS_MOST_MS + 1)).toBe(false);
     at.sweeps[0]?.through();
     await settled();
     // Let go with the gap.

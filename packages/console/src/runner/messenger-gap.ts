@@ -459,8 +459,9 @@ export function gapWatch<Left>(
       return Math.max(GAP_AGAIN_MS, ms);
     },
     unheard(at, ahead = 0) {
-      // A message's moment is the messenger's, and the watch's are the machine's.
-      const then = at - ahead;
+      // A message's moment is the messenger's, and the watch's are the machine's. A clock
+      // said to be further from the machine's than any is (`GAP_CLOCKS_MOST_MS`) is none known.
+      const then = at - (Math.abs(ahead) <= GAP_CLOCKS_MOST_MS ? ahead : 0);
       return (
         Number.isFinite(then) &&
         !state.heard.includes(Math.floor(at)) &&
