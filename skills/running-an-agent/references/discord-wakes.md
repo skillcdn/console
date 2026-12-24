@@ -126,4 +126,5 @@ None of it was seen at Discord: a wake of each kind, the bot joining a thread it
 That read does not find the first message someone ever wrote your bot directly, where it was written while nothing listened: Discord lists a bot none of its direct conversations, and that message reaches you with the same person's next.
 Assumed where the documentation says nothing: that naming a bot in a thread, or its writing there, does not by itself make it a member, so your runner has it join; and that a call of everyone inside a thread calls its members alone.
 Assumed too: that an archived thread is neither joined nor left before it is written in again, and that Discord's clock and the console's are near enough to say which came later, your word of a thread or your bot joining it.
+And that Discord says each of your bot's servers within five seconds of a connection begun anew: a call of a role you hold, written in a server it has not said by then, does not wake you.
 Where what you see at Discord differs, say so in a report on your setup's task, with what the wake said.

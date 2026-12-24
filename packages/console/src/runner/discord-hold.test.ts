@@ -251,7 +251,7 @@ describe("a message of a thread, before the event that says the bot is a member 
     expect(many.taken.at(-1)).toBe(idAt(1000, DISCORD_THREAD_HELD_MOST + 4));
   });
 
-  it("says how many gave way to later ones, in counts and no oftener than its interval", async () => {
+  it("says how many gave way to later ones, in counts, once their interval is over with no later one needed, and as the source ends", async () => {
     const line = (count: number): string =>
       `the discord wake source held more than ${DISCORD_THREAD_HELD_MOST} messages of threads at once for the news of a membership, and let go of ${count} before it came: one of a thread the account follows wakes nobody then`;
     const t = standing(threadOf());
@@ -262,16 +262,37 @@ describe("a message of a thread, before the event that says the bot is a member 
     };
     pass(0, DISCORD_THREAD_HELD_MOST);
     expect(t.log).toEqual([]);
-    // The first that gives way is said, and those after it within the interval are counted.
-    pass(DISCORD_THREAD_HELD_MOST, 5);
-    expect(t.log).toEqual([line(1)]);
+    // A burst gives way: no line yet, and all of the interval that began with its first in one.
+    pass(DISCORD_THREAD_HELD_MOST, 500);
+    expect(t.log).toEqual([]);
     await t.pass(DISCORD_THREAD_SAID_EVERY_MS - 1);
-    pass(100, DISCORD_THREAD_HELD_MOST + 1);
-    expect(t.log).toEqual([line(1)]);
+    // What was held then waited its five seconds out: as many again are held before any gives way.
+    pass(1000, DISCORD_THREAD_HELD_MOST + 3);
+    expect(t.log).toEqual([]);
+    // The interval is over: said, though nothing gives way at that moment or after it.
     await t.pass(1);
-    pass(200, 1);
-    expect(t.log).toEqual([line(1), line(4 + 1 + 1)]);
+    expect(t.log).toEqual([line(503)]);
+    await t.pass(DISCORD_THREAD_SAID_EVERY_MS * 3);
+    expect(t.log).toEqual([line(503)]);
+    // The next that gives way begins an interval of its own.
+    pass(2000, DISCORD_THREAD_HELD_MOST + 2);
+    await t.pass(DISCORD_THREAD_SAID_EVERY_MS - 1);
+    expect(t.log).toEqual([line(503)]);
+    await t.pass(1);
+    expect(t.log).toEqual([line(503), line(2)]);
+    // What no line said yet as the source ends is said then, once.
+    pass(3000, DISCORD_THREAD_HELD_MOST + 7);
+    t.hold.end();
+    expect(t.log).toEqual([line(503), line(2), line(7)]);
+    await t.pass(DISCORD_THREAD_SAID_EVERY_MS);
+    t.hold.end();
+    expect(t.log).toHaveLength(3);
     expect(t.log.join("\n")).not.toContain("words");
+    // A source that ends with nothing let go says nothing.
+    const quiet = standing(threadOf());
+    quiet.hold.passed(written(1000), 11);
+    quiet.hold.end();
+    expect(quiet.log).toEqual([]);
   });
 
   it("holds nothing that the news of a membership could not change", () => {

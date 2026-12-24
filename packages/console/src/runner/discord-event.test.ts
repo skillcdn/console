@@ -859,6 +859,150 @@ describe("when the bot's membership of a thread began", () => {
     expect(discordJoinedSince({ member: true, joined: undefined, made: undefined }, 0)).toBe(false);
     expect(discordJoinedSince({ member: false, joined: AT, made: undefined }, 0)).toBe(false);
   });
+
+  it("ends where what says the membership names the thread without the bot's member", () => {
+    const mine = { member: { join_timestamp: stamp(90_000) } };
+    // The answer to a question of a thread names the bot's member where it is one.
+    const asked = known({ threads: [threadOf(mine)] });
+    const answer = discordChannelOf(threadOf());
+    expect(answer !== undefined && discordStateLearns(asked, answer)).toBe(true);
+    expect(asked.threads.get(THREAD)).toMatchObject({ member: false, joined: undefined });
+    expect(asked.threads.get(THREAD)?.unsure).toBeUndefined();
+    // So do the threads of channels the bot came to see: one of a channel the source does not
+    // know is not forgotten first, and is none of the bot's where no member of it is named.
+    const far = { parent_id: OTHER_CHANNEL };
+    const synced = known({ threads: [threadOf({ ...mine, ...far })] });
+    discordStateTakes(synced, "THREAD_LIST_SYNC", {
+      guild_id: SERVER,
+      channel_ids: [OTHER_CHANNEL],
+      threads: [threadOf(far)],
+    });
+    expect(synced.threads.get(THREAD)).toMatchObject({ member: false, joined: undefined });
+    // Named with its member, it stays the bot's, since the moment that reads.
+    for (const [join_timestamp, joined] of [
+      [stamp(30_000), AT - 30_000],
+      ["yesterday", AT - 90_000],
+    ] as const) {
+      const still = known({ threads: [threadOf({ ...mine, ...far })] });
+      discordStateTakes(still, "THREAD_LIST_SYNC", {
+        guild_id: SERVER,
+        channel_ids: [OTHER_CHANNEL],
+        threads: [threadOf(far)],
+        members: [{ id: THREAD, user_id: BOT, join_timestamp }],
+      });
+      expect(still.threads.get(THREAD), join_timestamp).toMatchObject({ member: true, joined });
+    }
+    // A member named of a thread the list does not carry says the membership of one the source knows.
+    const beside = known({ threads: [threadOf(far)] });
+    discordStateTakes(beside, "THREAD_LIST_SYNC", {
+      guild_id: SERVER,
+      channel_ids: [OTHER_CHANNEL],
+      threads: [],
+      members: [{ id: THREAD, user_id: BOT, join_timestamp: stamp(30_000) }],
+    });
+    expect(beside.threads.get(THREAD)).toMatchObject({ member: true, joined: AT - 30_000 });
+    // What says nothing of the membership ends none.
+    const unsaid = known({ threads: [threadOf(mine)] });
+    discordStateTakes(unsaid, "THREAD_UPDATE", threadOf());
+    expect(unsaid.threads.get(THREAD)).toMatchObject({ member: true, joined: AT - 90_000 });
+  });
+
+  it("keeps what the source joined a thread for by the thread's id, whatever it knows of the thread", () => {
+    const off = [word(CHANNEL, THREAD, true, AT - 30_000)];
+    const follows = (state: DiscordState): boolean =>
+      discordHearsOf(off, new Map(), state).followsThread(THREAD);
+    const echo = { id: THREAD, guild_id: SERVER, join_timestamp: stamp(-200) };
+    // A thread the source knows nothing of as Discord answers its join, for something of a
+    // minute ago: the event that names the thread later is weighed by it.
+    const unknown = known();
+    discordStateJoined(unknown, THREAD, AT, AT - 60_000);
+    expect(unknown.threads.has(THREAD)).toBe(false);
+    discordStateTakes(unknown, "THREAD_MEMBER_UPDATE", echo);
+    expect(unknown.threads.get(THREAD)).toMatchObject({ joined: AT + 200, made: AT - 60_000 });
+    expect(follows(unknown)).toBe(false);
+    // And so is the server said after it, with its threads.
+    const late = discordState();
+    discordStateBegins(late, BOT);
+    discordStateJoined(late, THREAD, AT, AT - 60_000);
+    discordStateTakes(
+      late,
+      "GUILD_CREATE",
+      serverOf({ threads: [threadOf({ member: { join_timestamp: stamp(-200) } })] }),
+    );
+    expect(late.threads.get(THREAD)).toMatchObject({ joined: AT + 200, made: AT - 60_000 });
+    expect(follows(late)).toBe(false);
+    // Discord says the thread again, with the threads of channels the bot came to see or with
+    // its server: what the join was made for stands through it.
+    for (const [name, data] of [
+      [
+        "THREAD_LIST_SYNC",
+        { guild_id: SERVER, channel_ids: [CHANNEL], threads: [threadOf()], members: [echo] },
+      ],
+      [
+        "GUILD_CREATE",
+        serverOf({ threads: [threadOf({ member: { join_timestamp: stamp(-200) } })] }),
+      ],
+    ] as const) {
+      const again = known({ threads: [threadOf()] });
+      discordStateJoined(again, THREAD, AT, AT - 60_000);
+      discordStateTakes(again, name, data);
+      expect(again.threads.get(THREAD), name).toMatchObject({ member: true, made: AT - 60_000 });
+      expect(follows(again), name).toBe(false);
+    }
+    // A membership Discord says began well after the source's own join is another, which
+    // someone gave the bot since: nothing of the source's stands behind it.
+    const given = known({ threads: [threadOf()] });
+    discordStateJoined(given, THREAD, AT - 3_600_000, AT - 3_660_000);
+    discordStateTakes(given, "THREAD_LIST_SYNC", {
+      guild_id: SERVER,
+      channel_ids: [CHANNEL],
+      threads: [threadOf()],
+      members: [{ id: THREAD, user_id: BOT, join_timestamp: stamp(10_000) }],
+    });
+    expect(given.threads.get(THREAD)).toMatchObject({ member: true, joined: AT - 10_000 });
+    expect(given.threads.get(THREAD)?.made).toBeUndefined();
+    expect(follows(given)).toBe(true);
+    // A membership that ended took what it was made for with it, heard of a thread the source
+    // knows nothing of too, by an event, by a list that names no member, or by the bot leaving.
+    const gone: readonly ((state: DiscordState) => void)[] = [
+      (state) =>
+        discordStateTakes(state, "THREAD_MEMBERS_UPDATE", {
+          id: THREAD,
+          guild_id: SERVER,
+          removed_member_ids: [BOT],
+        }),
+      (state) => discordStateTakes(state, "GUILD_CREATE", serverOf({ threads: [threadOf()] })),
+      (state) => discordStateLeft(state, THREAD),
+      (state) => discordStateTakes(state, "THREAD_DELETE", threadOf()),
+      // A session begun anew knows nothing of what the one before it joined.
+      (state) => {
+        discordStateBegins(state, BOT);
+        discordStateTakes(state, "GUILD_CREATE", serverOf());
+      },
+    ];
+    for (const [nth, ends] of gone.entries()) {
+      const ended = known();
+      discordStateJoined(ended, THREAD, AT, AT - 60_000);
+      ends(ended);
+      discordStateTakes(ended, "THREAD_MEMBER_UPDATE", echo);
+      expect(ended.threads.get(THREAD)?.member, String(nth)).toBe(true);
+      expect(ended.threads.get(THREAD)?.made, String(nth)).toBeUndefined();
+      expect(follows(ended), String(nth)).toBe(true);
+    }
+    // So many joins are remembered and no more, the latest.
+    const many = known();
+    for (let n = 0; n <= 1000; n += 1) {
+      discordStateJoined(many, String(720_000_000_000_000_000n + BigInt(n)), AT, AT - 60_000);
+    }
+    const said = (n: number): number | undefined => {
+      const thread = String(720_000_000_000_000_000n + BigInt(n));
+      discordStateTakes(many, "THREAD_MEMBER_UPDATE", { ...echo, id: thread });
+      return many.threads.get(thread)?.made;
+    };
+    expect(said(0)).toBeUndefined();
+    expect(said(1)).toBe(AT - 60_000);
+    expect(said(1000)).toBe(AT - 60_000);
+  });
 });
 
 describe("a thread let go by word, and what Discord says of the membership", () => {

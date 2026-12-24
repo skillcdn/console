@@ -247,7 +247,8 @@ describe("the discord wake source", () => {
     t.stop.abort();
     await t.ended;
 
-    // Where Discord refuses the joining, the runner's lines say why, and it is asked once.
+    // Where Discord refuses the joining, the runner's lines say why once, and it is asked again
+    // only where the account writes there again, a try a message.
     const refused = await standing(
       {
         rest: (asked) =>
@@ -258,8 +259,10 @@ describe("the discord wake source", () => {
       serverOf({ threads: [threadOf()] }),
     );
     await refused.event("MESSAGE_CREATE", own(9000));
-    await refused.event("MESSAGE_CREATE", own(8000));
+    await refused.pass(16_000);
     expect(refused.asks().filter((one) => one === join)).toHaveLength(1);
+    await refused.event("MESSAGE_CREATE", own(8000));
+    expect(refused.asks().filter((one) => one === join)).toHaveLength(2);
     expect(refused.log.filter((line) => line.includes("thread"))).toEqual([
       "the discord wake source could not join a thread the account wrote in (missing_access)",
     ]);
