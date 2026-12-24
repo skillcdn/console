@@ -24,8 +24,8 @@ interface Service {
    * that puts it there, which a setup says and never runs. Or why it cannot.
    */
   plan(input: { desk: string; home: string; uid: number | undefined; user?: string; program: string[]; path: string | undefined }): ServicePlan | { problem: string };
-  /** The `PATH` in a file it planned before, which a setup that runs again goes on from, nothing where the file says it in a way not known for sure; without it, the `PATH` that setup runs with is written each time. */
-  pathIn?(text: string, home: string): string | undefined;
+  /** The `PATH` in a file it planned before, which a setup that runs again goes on from: `null` where the file says it in a way not known for sure, nothing where it says none; without it, the `PATH` that setup runs with is written each time. */
+  pathIn?(text: string, home: string): string | null | undefined;
   /** Whether it keeps the process that asks, by what that process sees of itself, and whether a runner kept so ends with a login session; nothing where it does not keep it. */
   keeping?(seen: { env: Record<string, string | undefined>; parent: number; user: string; home: string; exists(path: string): Promise<boolean> }): Promise<{ login: boolean | null } | undefined>;
 }
