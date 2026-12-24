@@ -34,7 +34,7 @@ Where that documentation says nothing, the source takes the careful side, and th
   `unauthorized` for a token it refuses, which the status of an answer says (`401`), whatever is said with it, and nothing else does: Discord's own number for it (`40001`) under any other status is read as any number the source has no name for (`discord_40001`), one call's refusal that nothing remembers;
   `unavailable` for a failure of Discord's own, `unreadable` for an answer that does not read, `failed` where the request did not go through, and `no_answer` where it was given up.
   With it the call says whether Discord refused it: of an answer that never came or of a failure of Discord's own, nothing says that what was asked was not done.
-  A call that ended before Discord was asked says that too (`unasked`), and one that ended while it waited a limit out answers as the limit refused it: nothing that was never sent is said to have perhaps been done.
+  A call that ended with no request of its own under way, never asked or refused for a limit that was then waited out, says that too (`unasked`), and one that ended while it waited a limit out answers as the limit refused it: nothing that was never sent is said to have perhaps been done.
 - **The limits on requests are kept to**, by what Discord says of them.
   Where an answer says that it was the last a route takes for now (`x-ratelimit-remaining: 0`), the next call of that route waits until Discord takes one again (`x-ratelimit-reset-after`).
   Where Discord refuses one for a limit (`429`), that route is held for the seconds it names (`retry_after`), or every call where it says the limit is on the whole bot (`global`): an hour at the most, and a second where it names none.
