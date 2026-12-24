@@ -578,9 +578,10 @@ export interface WakeHost {
    * Raises a wake: the console records it, and it reaches the agent in order, the source's own
    * lines under the session's mark and everything else as someone else's words. Answers
    * whether the console took it: a wake raised past what the console takes within an hour is
-   * not taken, nor is one the console could not be reached for, and reaches nobody by that
-   * raise. A source that reads back what was written while nothing listened raises it again
-   * (ADR-0325), in four passes at the most, and lets it go then; any other lets it go at once.
+   * not taken, and reaches nobody by that raise. Where the console could not be reached at
+   * all it rejects: each source catches that and takes the wake as not taken. A source that
+   * reads back what was written while nothing listened raises it again (ADR-0325), in four
+   * passes at the most, and lets it go then; any other lets it go at once.
    */
   raise(wake: RaisedWake): Promise<boolean>;
   /**

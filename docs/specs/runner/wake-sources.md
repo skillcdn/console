@@ -150,6 +150,7 @@ How each stands is said with the heartbeat ([ADR-0144](../../adr/runner.md)): `w
 A source tells the agent nothing itself: what it raises goes to the console, `POST /api/v1/agents/me/signals`, which records it as a `wake` from the `messenger`, by nobody, and it comes back on the runner's stream in order, each an entry of its own.
 The console takes 600 wakes a runner raises itself within an hour ([ADR-0132](../../adr/runner.md)): past that it answers `signal.too_many`, and the runner lets go of what its sources raise for a minute, then for twice as long each time it is refused again, a quarter of an hour at most, saying so once.
 What a source heard on its connection and the console did not take, so or because it could not be reached, is not lost where the source reads a gap back: it is raised again as below, in four passes at the most, and let go then.
+Where the console took no wake, `raise` answers so; where it could not be reached at all, `raise` rejects, and each source catches that and takes the wake as not taken.
 
 **What is said to the agent wakes it, and a source may gather the rest** ([ADR-0216](../../adr/messenger.md)).
 What is said to the agent a source raises at once.

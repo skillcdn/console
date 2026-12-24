@@ -1006,7 +1006,8 @@ export function sharedOut<One>(
  * wake does not carry were (`rest`). Nothing where none was. Of a message the wake carries it
  * says that no wake of its own brings it, which holds once the wake is taken: it is kept as one
  * that woke. Of the rest it says what is known, that they were said to the agent, and nothing
- * of a wake to come: one may bring such a message still.
+ * of a wake to come: whether one brings such a message still is the source's, which may keep
+ * what a wake counted as told (`gapMarkTold`) and raise nothing for it again.
  */
 export const saidTooOf = (marked: number, rest: number): string =>
   `${marked === 0 ? "" : ', unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it'}${

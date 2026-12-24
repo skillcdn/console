@@ -63,6 +63,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     So does one the messenger answers an error of its own for (`internal_error`, `fatal_error`, `service_unavailable`, `request_timeout`), for three hand-overs: at the fourth in a row it is said once, as a refused one is and under the same name kept,
     in a line of its own (`Written in too, and not read, the messenger having answered an error of its own there 4 times in a row: C0123ABCD (internal_error). Read one: console agent messages slack:<conversation>`), and noted no more until something is written there again.
     The hand-overs are counted in memory, across a socket that breaks, so only a runner started again counts anew.
+    A conversation said so that is written in again is noted and read again, its count begun anew: where the messenger answers the same error at four hand-overs in a row once more, its note is let go and nothing is said, the agent having been told; from then on that happens at the first such answer, until a read of it is answered or refused otherwise.
     Where no read was answered at all, nothing is raised and every note stays, however many conversations wait and whether or not some would only have been named.
   - **A restart loses nothing that was noted.**
     The notes and the moment of the last hand-over are among what the source keeps from one runner to the next, so a runner started after the interval passed hands over within a minute.

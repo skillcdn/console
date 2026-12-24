@@ -17,8 +17,10 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you`.
   The line names why only where the source knows it: the message was written between the moment the source kept before a gap of its listening and the moment the connection stood that found the gap, a minute either side.
   A message that reaches the agent late otherwise, one a gathering found said to it, or one whose first wake the console did not take, carries `Written 3 hours ago: it reaches you late` and no more: the source may have listened all the while.
+  A joining told late, read in a gap or told again after a wake the console did not take, carries neither line: its wake says where the account was added and by whom, which holds whenever it is told.
   How long ago is counted from the message's own moment to the moment the wake is written, in the words every line says a stretch of time with.
-  It says no more than is known: the moment the source kept is up to a minute older than the end of its listening, so nothing says that the message was written after that end.
+  It says no more than is known: the long line is said only of a message whose moment lies in a while the source knows that nothing listened in, by the messenger's clock, and never of one it heard itself.
+  The minute either side is for the two clocks, so a message written within it, just before the listening ended or just after it began again, may carry the long line.
   The line is about a hundred characters, in a wake of such a message alone.
   Where such a wake carries earlier messages of the gap that were said to the agent as well, it says so of each ([What was said before a message at Slack](#what-was-said-before-a-message-at-slack)); a wake of an event is as it was, to the character, but for one that carries such a message while the gap is still being read.
 
