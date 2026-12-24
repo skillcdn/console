@@ -87,39 +87,50 @@ async function callsOf(host: Host): Promise<DiscordClient | undefined> {
   return token === undefined ? undefined : discordClient(host, token);
 }
 
-/** A block of code in the words, as Discord reads one: from three backticks to the next three. */
-interface Block {
-  /** Where the fence that opens it begins, where what it holds begins, and where the fence that closes it begins and ends: the end of the words where none closes it. */
+/** Code in the words, as Discord reads it: a block, from three backticks to the next three, or a span, from one or two to as many again. */
+interface Code {
+  /** Where what opens it begins, where what it holds begins, and where what closes it begins and ends: the end of the words for a block nothing closes. */
   readonly start: number;
   readonly body: number;
   readonly close: number;
   readonly end: number;
-  /** What opens it again in the next message: the fence, with the language it named. */
+  /** What opens it again in the next message: a block's fence with the language it named, or a span's backticks. */
   readonly opens: string;
+  readonly span: boolean;
+}
+
+/** What of the words is shown as it is written, so that no name in it calls anyone: code, and what stands behind a backslash, by where the backslash is. */
+interface Shown {
+  readonly code: readonly Code[];
+  readonly escapes: readonly number[];
 }
 
 /**
- * The blocks of code in the words, in order. Outside a block a backslash takes the character
- * after it, so that a backtick written to be shown opens nothing; inside one nothing does, and
- * the next three backticks close it. A word directly after the fence, alone on its line, is the
- * language Discord colours the block by.
+ * What of the words is shown as it is written, in one reading from their start, by which they
+ * are cut and by which a private thread's members are found. Outside code a backslash takes the
+ * character after it, so that a backtick written to be shown opens nothing; inside code nothing
+ * does. Three backticks open a block, which the next three close, and a word directly after
+ * them, alone on its line, is the language Discord colours the block by. One or two open a span
+ * where as many stand again, over a line's end too, but not over a line that begins with three,
+ * which is a block whatever stands before it: a backtick left alone before a block is a
+ * character like any other, and never the beginning of code that takes the block's fence in.
  */
-function blocksOf(text: string): Block[] {
-  const blocks: Block[] = [];
-  let at = 0;
-  for (;;) {
-    let start = -1;
-    for (let index = at; index < text.length; index += 1) {
-      const code = text.charCodeAt(index);
-      if (code === 0x5c) {
-        index += 1;
-      } else if (code === 0x60 && text.startsWith(FENCE, index)) {
-        start = index;
-        break;
-      }
+function asWrittenIn(text: string): Shown {
+  const code: Code[] = [];
+  const escapes: number[] = [];
+  const reading = /\\\S|```|(`{1,2})(?:(?!\n[ \t>]*```)[\s\S])*?[^`]\1(?!`)/g;
+  for (let found = reading.exec(text); found !== null; found = reading.exec(text)) {
+    const start = found.index;
+    const ticks = found[1];
+    if (ticks !== undefined) {
+      const end = reading.lastIndex;
+      const body = start + ticks.length;
+      code.push({ start, body, close: end - ticks.length, end, opens: ticks, span: true });
+      continue;
     }
-    if (start === -1) {
-      return blocks;
+    if (found[0] !== FENCE) {
+      escapes.push(start);
+      continue;
     }
     const inside = start + FENCE.length;
     // A line of a pipe may end with a carriage return before its break: the language is the
@@ -129,15 +140,13 @@ function blocksOf(text: string): Block[] {
       language === undefined
         ? inside
         : inside + language.length + (text.charCodeAt(inside + language.length) === 0x0d ? 2 : 1);
-    const found = text.indexOf(FENCE, body);
-    const close = found === -1 ? text.length : found;
-    const end = found === -1 ? text.length : found + FENCE.length;
-    blocks.push({ start, body, close, end, opens: `${FENCE}${language ?? ""}\n` });
-    if (found === -1) {
-      return blocks;
-    }
-    at = end;
+    const next = text.indexOf(FENCE, body);
+    const close = next === -1 ? text.length : next;
+    const end = next === -1 ? text.length : next + FENCE.length;
+    code.push({ start, body, close, end, opens: `${FENCE}${language ?? ""}\n`, span: false });
+    reading.lastIndex = end;
   }
+  return { code, escapes };
 }
 
 /**
@@ -157,7 +166,42 @@ function markAt(text: string, at: number): string | undefined {
   const id = found[1] ?? found[2] ?? found[3] ?? found[4];
   return id === undefined || isSnowflake(id) ? found[0] : undefined;
 }
+/** The names that call without an id: everyone of the channel, and everyone who is there. */
+const EVERYONE = ["@everyone", "@here"];
 const GLYPHS = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/**
+ * Where what a cut at a place would break begins, for each thing it would: a span of code, a
+ * backslash with what it shows, a mark of Discord's, a name that calls everyone, and backticks
+ * in a row, which are read by how many they are. Broken, the first two let a name in them call,
+ * and the others call nobody they were written to call.
+ */
+function brokenAt(text: string, shown: Shown, at: number): number[] {
+  const starts = shown.code
+    .filter((one) => one.span && one.start < at && at < one.end)
+    .map((one) => one.start);
+  if (shown.escapes.includes(at - 1)) {
+    starts.push(at - 1);
+  }
+  const mark = text.lastIndexOf("<", at - 1);
+  if (mark !== -1 && mark + (markAt(text, mark)?.length ?? 0) > at) {
+    starts.push(mark);
+  }
+  for (const name of EVERYONE) {
+    const start = text.lastIndexOf(name, at - 1);
+    if (start !== -1 && start + name.length > at) {
+      starts.push(start);
+    }
+  }
+  if (text.charCodeAt(at) === 0x60 && text.charCodeAt(at - 1) === 0x60) {
+    let start = at - 1;
+    while (text.charCodeAt(start - 1) === 0x60) {
+      start -= 1;
+    }
+    starts.push(start);
+  }
+  return starts;
+}
 
 /** Where a message is full, between two characters: never inside the pair that is one. */
 function hardAt(text: string, limit: number): number {
@@ -167,12 +211,12 @@ function hardAt(text: string, limit: number): number {
 
 /**
  * Where a message that is full ends, with no line's end and no space near: at the place it is
- * full, moved back to before whatever would be cut in two there. A mark of Discord's is kept
- * whole, since half of one calls nobody; an address is, where it began within what the cut
- * backs off, since half of one leads elsewhere; and what one glyph is made of is, a face with
- * its colour or a letter with its accent. Never back to where the message began.
+ * full, moved back to before whatever would be cut in two there (`brokenAt`), where that began
+ * within what the cut backs off. An address is kept whole so too, since half of one leads
+ * elsewhere; and so is what one glyph is made of, a face with its colour or a letter with its
+ * accent. Never back to where the message began.
  */
-function fullAt(text: string, from: number, limit: number): number {
+function fullAt(text: string, shown: Shown, from: number, limit: number): number {
   let end = limit;
   const address = Math.max(
     text.lastIndexOf("https://", end - 1),
@@ -187,54 +231,68 @@ function fullAt(text: string, from: number, limit: number): number {
     // With the angle bracket before it, where one keeps Discord from previewing the address.
     end = address - 1 > from && text.charCodeAt(address - 1) === 0x3c ? address - 1 : address;
   }
-  const mark = text.lastIndexOf("<", end - 1);
-  if (mark > from && end - mark <= BACK_OFF_MOST) {
-    const whole = markAt(text, mark);
-    if (whole !== undefined && mark + whole.length > end) {
-      end = mark;
+  // Before one thing may be within another, a name behind a backslash say: until nothing moves.
+  for (let last = -1; last !== end; ) {
+    last = end;
+    end = Math.min(
+      end,
+      ...brokenAt(text, shown, end).filter(
+        (start) => start > from && last - start <= BACK_OFF_MOST,
+      ),
+    );
+    let glyph = from;
+    for (const { index, segment } of GLYPHS.segment(
+      text.slice(from, Math.min(text.length, end + 64)),
+    )) {
+      const stop = from + index + segment.length;
+      if (stop > end) {
+        break;
+      }
+      glyph = stop;
     }
-  }
-  let glyph = from;
-  for (const { index, segment } of GLYPHS.segment(
-    text.slice(from, Math.min(text.length, end + 64)),
-  )) {
-    const stop = from + index + segment.length;
-    if (stop > end) {
-      break;
+    if (glyph === from) {
+      // One glyph longer than a message: cut where the message is full, between two characters.
+      return hardAt(text, limit);
     }
-    glyph = stop;
+    end = glyph;
   }
-  if (glyph > from) {
-    return glyph;
-  }
-  // One glyph longer than a message: cut where the message is full, between two characters.
-  return hardAt(text, limit);
+  return end;
 }
 
 /**
  * Where a message ends and the next begins: at the end of a line where one is near, else at a
- * space, else where the message is full (`fullAt`). A space within a mark of Discord's, which
- * a command's name may hold, is no place to cut: the mark goes whole into the next message.
+ * space, neither within anything a cut would break (`brokenAt`); else where the message is
+ * full (`fullAt`). Where that is within a span of code too long to be kept whole, at a line's
+ * end or a space of the span, where one is near: the span is closed there, and opened again.
  */
-function cutAt(text: string, from: number, limit: number): { end: number; next: number } {
+function cutAt(
+  text: string,
+  shown: Shown,
+  from: number,
+  limit: number,
+): { end: number; next: number } {
   const near = Math.max(from + 1, limit - CUT_NEAR);
-  const line = text.lastIndexOf("\n", limit);
-  if (line >= near) {
-    return { end: line, next: line + 1 };
-  }
-  const space = text.lastIndexOf(" ", limit);
-  if (space >= near) {
-    const mark = text.lastIndexOf("<", space);
-    if (mark > from && space - mark <= BACK_OFF_MOST) {
-      const whole = markAt(text, mark);
-      if (whole !== undefined && mark + whole.length > space) {
-        return { end: mark, next: mark };
+  /** The last such place from one on, with nothing broken there but, where one is named, the span that begins there. */
+  const blankAt = (least: number, span?: number): number | undefined => {
+    for (const blank of ["\n", " "]) {
+      let at = text.lastIndexOf(blank, limit);
+      while (at >= least) {
+        if (brokenAt(text, shown, at).every((start) => start === span)) {
+          return at;
+        }
+        at = text.lastIndexOf(blank, at - 1);
       }
     }
-    return { end: space, next: space + 1 };
+    return undefined;
+  };
+  let blank = blankAt(near);
+  let end = limit;
+  if (blank === undefined) {
+    end = fullAt(text, shown, from, limit);
+    const span = shown.code.find((one) => one.span && one.start < end && end < one.end);
+    blank = span === undefined ? undefined : blankAt(near, span.start);
   }
-  const end = fullAt(text, from, limit);
-  return { end, next: end };
+  return blank === undefined ? { end, next: end } : { end: blank, next: blank + 1 };
 }
 
 /** One of the messages the words of a sending go as. */
@@ -252,15 +310,17 @@ export interface DiscordPart {
  * Discord counts. A message ends at the end of a line where one is within the last quarter of
  * it, else at a space there, else where it is full. A block of code open where a message ends
  * is closed in it and opened again in the next with its language, so that each message shows
- * as code what was written as code; one that would only begin or only end there is kept whole
- * on one side, and no message is a block with nothing in it. Every message takes some of the
+ * as code what was written as code, and so is a span of code too long to be kept whole; one
+ * that would only begin or only end there is kept whole on one side, and no message is code
+ * with nothing in it. A name calls in the messages where it calls in the words, and nowhere
+ * else: Discord calls whoever a message names outside code. Every message takes some of the
  * words, so the cutting ends whatever they are made of: where keeping something whole would
  * leave a message nothing, a glyph longer than a message behind the line that opens a block,
  * the words are cut where the message is full. Nothing for words that come to more messages
  * than one sending goes as.
  */
 export function discordPartsOf(words: string): DiscordPart[] | undefined {
-  const blocks = blocksOf(words);
+  const shown = asWrittenIn(words);
   const parts: DiscordPart[] = [];
   let from = 0;
   let opens = "";
@@ -282,49 +342,56 @@ export function discordPartsOf(words: string): DiscordPart[] | undefined {
       end: number,
       after: number,
     ): { content: string; next: number; reopens: string } | undefined => {
-      const block = blocks.find((one) => one.start < end && end < one.end);
-      if (block === undefined) {
+      const code = shown.code.find((one) => one.start < end && end < one.end);
+      if (code === undefined) {
         return {
           content: `${fence}${words.slice(begins, end).trimEnd()}`,
           next: after,
           reopens: "",
         };
       }
+      /**
+       * What the message holds, closed: a block by a fence on a line of its own, a span by its
+       * backticks, with a space where a backtick of what it holds would stand against them.
+       */
+      const closed = (kept: string): string => {
+        if (!code.span) {
+          return kept.endsWith("\n") ? `${kept}${FENCE}` : `${kept}\n${FENCE}`;
+        }
+        const held = kept.trimEnd();
+        return `${held}${held.endsWith("`") ? " " : ""}${code.opens}`;
+      };
+      const reopens = code.span && words.charCodeAt(after) === 0x60 ? `${code.opens} ` : code.opens;
       const shows =
-        words.slice(Math.max(begins, block.body), Math.min(end, block.close)).trim() !== "";
-      if (!shows && begins < block.start) {
-        // Within the line that opens it, or before anything it holds: the block begins the
+        words.slice(Math.max(begins, code.body), Math.min(end, code.close)).trim() !== "";
+      if (!shows && begins < code.start) {
+        // Within the line that opens it, or before anything it holds: the code begins the
         // next message.
         return {
-          content: `${fence}${words.slice(begins, block.start).trimEnd()}`,
-          next: block.start,
+          content: `${fence}${words.slice(begins, code.start).trimEnd()}`,
+          next: code.start,
           reopens: "",
         };
       }
-      if (end <= block.body) {
+      if (end <= code.body) {
         return undefined;
       }
-      const left = end <= block.close && words.slice(after, block.close).trim() !== "";
+      const left = end <= code.close && words.slice(after, code.close).trim() !== "";
       if (!shows) {
-        // Empty lines of the block alone: they make no message, and no fence stands around
-        // nothing.
+        // Empty lines of the code alone: they make no message, and nothing opens and closes
+        // around nothing.
         return left
-          ? { content: "", next: after, reopens: block.opens }
-          : { content: "", next: block.end, reopens: "" };
+          ? { content: "", next: after, reopens }
+          : { content: "", next: code.end, reopens: "" };
       }
-      const kept = words.slice(begins, Math.min(end, block.close));
-      if (!left) {
-        // Nothing of the block is left for the next message: it ends here, by a fence in
-        // place of its own.
-        return { content: `${fence}${kept.trimEnd()}\n${FENCE}`, next: block.end, reopens: "" };
-      }
-      return {
-        content: kept.endsWith("\n") ? `${fence}${kept}${FENCE}` : `${fence}${kept}\n${FENCE}`,
-        next: after,
-        reopens: block.opens,
-      };
+      const kept = words.slice(begins, Math.min(end, code.close));
+      // Where nothing of it is left for the next message it ends here, by a close in place of
+      // its own.
+      return left
+        ? { content: `${fence}${closed(kept)}`, next: after, reopens }
+        : { content: `${fence}${closed(kept.trimEnd())}`, next: code.end, reopens: "" };
     };
-    const near = cutAt(words, from, limit);
+    const near = cutAt(words, shown, from, limit);
     const full = hardAt(words, limit);
     // A cut that moves nothing gives way to the place the message is full, which is past the
     // line that opens any block: every turn takes some of the words. That place always
@@ -842,7 +909,7 @@ const countedSaid = (place: Place): string =>
 function namedIn(words: string): string[] {
   let plain = "";
   let at = 0;
-  for (const block of blocksOf(words)) {
+  for (const block of asWrittenIn(words).code.filter((one) => !one.span)) {
     plain += `${words.slice(at, block.start)} `;
     at = block.end;
   }

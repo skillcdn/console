@@ -66,9 +66,14 @@ Written from Discord's documentation of a message, of a thread, of the limits on
 - **Words longer than a message go as several** ([ADR-0326](../../adr/messenger-discord.md)): one sending takes 12,000 characters, as at Slack, and a message of Discord holds 2,000, so they go as ten messages at the most, in order, each sent once the one before stood.
   A message ends at the end of a line where one is within its last five hundred characters, else at a space there, else where it is full; the empty lines between two messages are left out.
   Where it is full, the cut moves back to before what it would cut in two.
-  That is a mark Discord reads as one thing (`<@id>`, `<@&id>`, `<#id>`, an emoji of a server, a moment, a command), since half of one calls nobody; an address that began within the three hundred characters before it, with the angle bracket before it where one is; and what one glyph is made of, a face with its colour, a letter with its accent, a flag.
+  That is a mark Discord reads as one thing (`<@id>`, `<@&id>`, `<#id>`, an emoji of a server, a moment, a command) and `@everyone` and `@here`, since half of one calls nobody; an address that began within the three hundred characters before it, with the angle bracket before it where one is; and what one glyph is made of, a face with its colour, a letter with its accent, a flag.
   A space within such a mark, which a command's name may hold, is no place to cut either: the mark goes whole into the next message.
   A mark is one where its id is one as [the bot's calls](discord.md) spell an id, and by the same rule: angle brackets around any other number are words like the rest.
+  A cut never makes a name call that the words had as code: whom the messages call together is whom the words call as one.
+  So a span of code, between one or two backticks and as many again, and a backslash with what it shows are no place to cut either, at a line's end, at a space or where the message is full: the cut is before them.
+  A span that began further back than that, and has no place to cut before it, is closed where the message ends, at a line's end or a space of its own where one is near, and opened again in the next.
+  A span runs over the end of a line, and not over a line that begins with three backticks, which is a block whatever stands before it.
+  What no rule of these keeps whole is a row of more backticks than the cut backs off, which it may leave as two rows that Discord reads otherwise.
   A block of code (three backticks) that is open where a message ends is closed in it and opened again in the next with the language it named, whether its line ended with a break or with a carriage return before it, so that each message shows as code what was written as code; a block that would only begin or only end there is kept whole on one side.
   No message is a block with nothing in it: empty lines that would be all a message holds of a block are left out.
   Every message takes some of the words, so the cutting ends whatever they are made of: a glyph longer than a message, which nothing keeps whole, is cut where the message is full.
@@ -78,7 +83,7 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   Within them, words no sending is made of are refused before anything is sent too, each by what is so.
   Words of which no message comes, blank space and empty lines in a block of code longer than a message, are words that are none (`no_words`), with a sentence that says that nothing in them shows.
   Words that come to more than ten messages, glyphs of nearly two thousand characters one after another say, are refused under a name of their own (`too_many_messages`), with what to do: send them in two sendings.
-- **Where one of them is not sent**, the source answers how many stand, the id of the last that does, why the next was not sent, and the words from there on, with the block of code that was open there opened again.
+- **Where one of them is not sent**, the source answers how many stand, the id of the last that does, why the next was not sent, and the words from there on, with the code that was open there opened again.
   The command keeps those words as it keeps words a check refused ([ADR-0218](../../adr/cli.md)) and prints the line that sends them after what stands, `console agent say <place> --seen <the last message that stands> --again`.
   After a reply the rest goes to the channel itself, `discord:<channel>`, as messages of their own: the first message alone answered, and the rest answers nobody a second time.
   It is kept under the place the account named, the reply's own, marked with where it goes, so that nothing kept for the channel is replaced: the line printed names the reply's place, and `--again` there sends what is kept to the channel, which the command says (`Sent to discord:<channel> the words kept at <moment> under discord:<channel>:<message>`; with `--json`, `stands.under` and `to`).
@@ -157,6 +162,7 @@ that a thread without a message opens under an announcement channel at all, as t
 that a name in a block of code, between backticks or behind a backslash calls nobody;
 that a block of code nobody closes runs to the end of the words, by which the cut closes it in every message but the last;
 that six backticks in a row are a block with nothing in it;
+that a span of code runs over the end of a line, and ends before a line that begins with three backticks;
 that a thread's own answer names its server;
 that Discord counts a message's two thousand characters no stricter than a text's length;
 that the word a message is sent under holds across a failure of Discord's own;

@@ -2098,6 +2098,212 @@ describe("a sending at Discord that ends before Discord is asked (ADR-0326)", ()
   });
 });
 
+describe("no cut calls whom the words did not call (ADR-0326)", () => {
+  /**
+   * Whom a message calls, in order, by one reading of it from its start, as Discord reads
+   * Markdown: a backslash shows the mark after it as it is, three backticks hold a block of
+   * code until the next three, one or two hold code until as many again with no block's line
+   * between, and a name in none of them calls. The reading is the tests' own, and the source's
+   * is none of it.
+   */
+  const called = (message: string): string[] =>
+    [
+      ...message.matchAll(
+        /\\[^0-9A-Za-z\s]|```[\s\S]*?(?:```|$)|(`{1,2})(?:(?!\n[ \t>]*```)[\s\S])*?[^`]\1(?!`)|<@[!&]?[0-9]{17,19}>|@everyone|@here/g,
+      ),
+    ]
+      .map(([found]) => found)
+      .filter((found) => /^<?@/.test(found));
+  /** Cut, with everything written in it, and calling whom the words call as one message, no more and no fewer. */
+  const calls = (words: string, which = ""): readonly DiscordPart[] => {
+    const parts = discordCut(words) ?? [];
+    expect(parts.length, which).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(part.content.length, which).toBeLessThanOrEqual(2000);
+      expect(part.content.trim(), which).not.toBe("");
+    }
+    // Every character but the backticks and the blanks a cut adds or leaves out, in order.
+    const bare = (text: string): string => text.replaceAll(/`+(?:ts)?|\s+/g, "");
+    expect(bare(parts.map((part) => part.content).join("\n")), which).toBe(bare(words));
+    expect(
+      parts.flatMap((part) => called(part.content)),
+      which,
+    ).toEqual(called(words));
+    // And so do the words from any message on, as they are handed back where one is not sent.
+    for (const [index, part] of parts.entries()) {
+      expect(called(`${part.opens}${words.slice(part.from)}`), which).toEqual(
+        parts.slice(index).flatMap((one) => called(one.content)),
+      );
+    }
+    return parts;
+  };
+
+  it("cuts before a span of code that a message would end in, and calls nobody the span names", () => {
+    const span = `\`to call them write @everyone or <@${TOM}> in a message, and <@&${SERVER}> for a role\``;
+    const words = `${"word ".repeat(390)}${span} and that is all there is to it.`;
+    expect(called(words)).toEqual([]);
+    expect(calls(words).map((part) => part.content)).toEqual([
+      "word ".repeat(390).trimEnd(),
+      `${span} and that is all there is to it.`,
+    ]);
+    // So with no space near, and with a span between two backticks that holds one.
+    for (const one of [span, `\`\`say \` <@${TOM}> or @here\`\``]) {
+      const full = `${"字".repeat(1980)}${one}${"字".repeat(200)}`;
+      expect(calls(full).map((part) => part.content)).toEqual([
+        "字".repeat(1980),
+        `${one}${"字".repeat(200)}`,
+      ]);
+    }
+  });
+
+  it("cuts before a span of code over a line's end, where the line's end is within it", () => {
+    const span = `\`one line of it\nand <@${TOM}> on the next\``;
+    const words = `${"word ".repeat(392)}${span}${" and more".repeat(30)}`;
+    const parts = calls(words);
+    expect(parts[0]?.content).toBe("word ".repeat(392).trimEnd());
+    expect(parts[1]?.content.startsWith(span)).toBe(true);
+  });
+
+  it("cuts before a backslash, never between it and what it shows as it is", () => {
+    for (const [shown, before] of [
+      [`\\<@${TOM}>`, 1986],
+      [`\\<@${TOM}>`, 1995],
+      ["\\@everyone", 1995],
+      ["\\@everyone", 1990],
+      [`\\\`<@${TOM}>\\\``, 1995],
+    ] as const) {
+      const words = `${"あ".repeat(before)}${shown}${"あ".repeat(200)}`;
+      const parts = calls(words, `${before} ${shown}`);
+      expect(parts[0]?.content, `${before} ${shown}`).toBe("あ".repeat(before));
+    }
+    // A backslash that is itself shown shows nothing after it: the name calls, whole.
+    const live = `${"あ".repeat(1995)}\\\\<@${TOM}>${"あ".repeat(200)}`;
+    expect(called(live)).toEqual([`<@${TOM}>`]);
+    calls(live);
+  });
+
+  it("calls everyone the words call, whole, where a message is full within the word", () => {
+    for (const before of [1987, 1990, 1995]) {
+      calls(`${"あ".repeat(before)}@everyone${"あ".repeat(200)}`, `${before}`);
+      calls(`${"あ".repeat(before)}@here${"あ".repeat(200)}`, `${before}`);
+    }
+  });
+
+  it("closes a span of code longer than the cut backs off, and opens it again in the next message", () => {
+    const names = Array.from({ length: 160 }, (_, index) => `<@${TOM}> ${index}`).join(" and ");
+    const parts = calls(`Whom it names: \`${names}\`, and <@${NOVA}> is told.`);
+    for (const part of parts.slice(1)) {
+      expect(part.opens).toBe("`");
+      expect(part.content.startsWith("`")).toBe(true);
+    }
+    for (const part of parts) {
+      expect(part.content.split("`").length % 2).toBe(1);
+    }
+    // Between two backticks, with one in it, beside which the cut may fall: a space keeps them
+    // apart, as Markdown is written.
+    for (let before = 1945; before < 1980; before += 1) {
+      for (const inner of ["`", "```"]) {
+        const long = `\`\`<@${TOM}>${"あ".repeat(before)}${inner}<@${TOM}>${"あ".repeat(400)}\`\` <@${NOVA}>`;
+        const cut = calls(long, `${before} ${inner}`);
+        expect(cut[1]?.opens.trimEnd(), `${before} ${inner}`).toBe("``");
+      }
+    }
+    // A mark whose name holds a space is whole in one too.
+    const marked = `\`${"あ".repeat(1980)}</deploy now:${SERVER}>${"あ".repeat(400)}\``;
+    expect(calls(marked)[1]?.content.startsWith(`\`</deploy now:${SERVER}>`)).toBe(true);
+    // What fits no message whole is cut at a line's end within it where one is near.
+    const lined = `\`${lines(60)}\``;
+    for (const part of calls(lined)) {
+      expect(part.content.endsWith("left to do there.`")).toBe(true);
+    }
+  });
+
+  it("takes a backtick left alone before a block for no code that runs into it", () => {
+    const code = Array.from({ length: 120 }, (_, index) => `echo \`date\` ${index} <@${TOM}>`);
+    const words = `Not ' but \` in a shell:\n\`\`\`ts\n${code.join("\n")}\n\`\`\`\nAsk <@${NOVA}>.`;
+    expect(called(words)).toEqual([`<@${NOVA}>`]);
+    const parts = calls(words);
+    for (const part of parts.slice(1)) {
+      expect(part.opens).toBe("```ts\n");
+    }
+    // Three that begin no line are held by a span as any others are.
+    const shown = `Write \` \`\`\` \` to open one, and ask <@${NOVA}>. ${lines(30)}`;
+    expect(called(shown)).toEqual([`<@${NOVA}>`]);
+    for (const part of calls(shown)) {
+      expect(part.opens).toBe("");
+    }
+  });
+
+  it("makes no message of the blanks a span begins or ends with", () => {
+    for (const words of [
+      `\`${" ".repeat(2100)}done ${"x".repeat(1990)}\` <@${TOM}>`,
+      `\`done${" ".repeat(2100)}\` <@${TOM}>`,
+      `${"x".repeat(1990)}\`${" ".repeat(700)}done\``,
+    ]) {
+      for (const part of calls(words)) {
+        expect(part.content).not.toMatch(/^`\s*`$/);
+      }
+    }
+  });
+
+  it("calls whom the words call and nobody else, whatever they are made of", () => {
+    // A row of numbers that is the same in every run, from the count of the words.
+    const chance = (seed: number) => {
+      let state = seed;
+      return (below: number): number => {
+        state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
+        return (state >>> 8) % below;
+      };
+    };
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const next = chance(seed);
+      const name = (): string => {
+        const id = `6${String(next(1_000_000)).padStart(17, "0")}`;
+        return [`<@${id}>`, `<@!${id}>`, `<@&${id}>`, "@everyone", "@here"][next(5)] ?? "";
+      };
+      // Of every second words the prose has no space, so that they are cut where a message is full.
+      const prose = (most: number): string => {
+        const count = next(most);
+        return seed % 2 === 0 || next(2) === 0
+          ? "あ".repeat(count)
+          : "to do ".repeat(Math.ceil(count / 6));
+      };
+      const piece = (): string => {
+        switch (next(12)) {
+          case 0:
+            return `\`${prose(60)}x${name()}${prose(60)}x\``;
+          case 1:
+            return `\`\`${prose(60)}x\`${name()}${prose(60)}x\`\``;
+          case 2:
+            return `\`${prose(900)}x${name()}x${prose(900)}${name()}x\``;
+          case 3:
+            return `\`\`x${prose(900)}\`${name()}\n${prose(900)}${name()}x\`\``;
+          case 4:
+            return `\`x${prose(40)}\n${name()}${prose(40)}x\``;
+          case 5:
+            return `\\${name()}`;
+          case 6:
+            return `\\\\${name()}`;
+          case 7:
+            return next(6) === 0 ? `\n\`\`\`ts\n${prose(900)}${name()}\n\`\`\`\n` : "\n";
+          case 8:
+            return next(4) === 0 ? "\\`" : "\\\\";
+          case 9:
+            return next(8) === 0 ? "`" : " ";
+          default:
+            return name();
+        }
+      };
+      const length = 2100 + next(8000);
+      let words = "x";
+      while (words.length < length) {
+        words += `${piece()}${prose(300)}`;
+      }
+      calls(`${words}x`, `${seed}`);
+    }
+  });
+});
+
 describe("a private thread at Discord and whom it holds (ADR-0326)", () => {
   it("says so where the words name nobody to add", async () => {
     const at = discordPlaces();
