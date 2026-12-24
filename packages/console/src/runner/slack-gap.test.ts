@@ -305,7 +305,9 @@ describe("the slack wake source", () => {
         replies("D0MIRA", talked),
         replies("C0OPS", followed),
         history("C0OPS"),
-        replies("C0OPS", begun),
+        // Up to now: the account did not follow it as the gap began, so what the connection
+        // heard there before the read was judged as said to nobody.
+        `replies C0OPS:${begun} after ${FROM}`,
       ]);
       expect(one.raised.map((wake) => wake.key)).toEqual([
         `slack:D0MIRA:${talked}`,
@@ -1452,13 +1454,13 @@ describe("the slack wake source", () => {
           member: TOKEN,
           now: () => T0 + 3 * HOUR,
           kept: listened(T0, before),
-          // Followed by the account's word before the gap is read: read ahead of the channel.
+          // By the account's word, of before the gap began: read ahead of the channel.
           listens: () =>
             begun.map(([root]) => ({
               conversation: "C0OPS",
               thread: String(root?.ts),
               off: false,
-              at: T0,
+              at: T0 - HOUR,
             })),
           arrives: [HELLO],
           read: slackOf({ conversations: [channel("C0OPS")], messages: { C0OPS: all } }),
@@ -3709,9 +3711,10 @@ describe("the slack wake source", () => {
           messages: { D0MIRA: two.messages?.D0MIRA ?? [], C0OPS: [root, shown] },
         },
         (url, pass) =>
+          // The read's own, which goes up to now, and not a wake's of what was said before.
           pass <= GAP_PASSES &&
           url.pathname.endsWith("conversations.replies") &&
-          url.searchParams.has("latest")
+          url.searchParams.has("oldest")
             ? "internal_error"
             : undefined,
       );
@@ -4379,16 +4382,15 @@ describe("the slack wake source", () => {
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
         "What was said there before it could not be read (internal_error). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
       );
-      // A mention has the account follow the thread its message begins, which the passes
-      // after the first read too.
+      // A mention has the account follow the thread its message begins: nobody answered in
+      // either, and no pass reads them.
       expect(one.log.filter((line) => line.startsWith(LINE))).toEqual([
-        `${LINE}1 conversation and 0 threads, 0 wakes raised; it reads again in 5 minutes: 1 wake not raised yet`,
         ...Array.from(
-          { length: GAP_PASSES - 2 },
+          { length: GAP_PASSES - 1 },
           () =>
-            `${LINE}1 conversation and 2 threads, 0 wakes raised; it reads again in 5 minutes: 1 wake not raised yet`,
+            `${LINE}1 conversation and 0 threads, 0 wakes raised; it reads again in 5 minutes: 1 wake not raised yet`,
         ),
-        `${LINE}1 conversation and 2 threads, 1 wake raised`,
+        `${LINE}1 conversation and 0 threads, 1 wake raised`,
       ]);
     });
 
@@ -5460,6 +5462,257 @@ describe("the slack wake source", () => {
       expect(one.host.kept.get(`carried:C0OPS:${at(20, 250_000)}`)).toBe("woke");
     });
 
+    /** Of a wake, the words of each line that says a message was said to the account too. */
+    const toldToo = (parts: ReturnType<typeof partsOf>): string[] =>
+      textsOf(parts).filter((_line, index, lines) =>
+        /, said to you too/.test(lines[index - 1] ?? ""),
+      );
+    /** Waits until something is so, for as long as a test may. */
+    const untilSo = async (so: () => boolean): Promise<void> => {
+      for (let turn = 0; turn < 500 && !so(); turn += 1) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+    };
+
+    it("reads the rest of an old thread where a reply of it that was sent to the conversation too has the account follow it, and of a direct conversation always", async () => {
+      const [old, other, talked] = [at(-300), at(-290), at(-280)];
+      const asked: string[] = [];
+      const shown = (ts: string, text: string, thread: string) =>
+        wrote(ts, TOM, text, { thread_ts: thread, subtype: "thread_broadcast" });
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: slackOf(
+          {
+            conversations: [im("D0TOM"), channel("C0OPS")],
+            messages: {
+              D0TOM: [
+                wrote(talked, TOM, "About the plan", { thread_ts: talked }),
+                shown(at(20), "Seen this?", talked),
+                wrote(at(21), TOM, "It is due today.", { thread_ts: talked }),
+              ],
+              C0OPS: [
+                wrote(old, TOM, "Release notes", { thread_ts: old }),
+                wrote(other, TOM, "Lunch?", { thread_ts: other }),
+                wrote(at(9), TOM, "Draft is up.", { thread_ts: old }),
+                shown(at(10), `<@${MEMBER}> can you look?`, old),
+                wrote(at(11), TOM, "By noon, please.", { thread_ts: old }),
+                wrote(at(12), TOM, "The draft moved.", { thread_ts: old }),
+                shown(at(13), "Pizza it is.", other),
+              ],
+            },
+          },
+          asked,
+        ),
+      });
+      // The page names the two threads by a reply alone. The one the account follows by that
+      // reply is read, and the one that says nothing to it is not.
+      expect(swept(asked)).toEqual([
+        "auth.test",
+        LISTED,
+        history("D0TOM"),
+        replies("D0TOM", talked),
+        history("C0OPS"),
+        `replies C0OPS:${old} after ${FROM}`,
+      ]);
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:D0TOM:${talked}`,
+        `slack:C0OPS:${old}`,
+      ]);
+      expect(textsOf(partsOf(one.raised[0]))[2]).toBe("It is due today.");
+      expect(toldToo(partsOf(one.raised[0]))).toEqual(["Seen this?"]);
+      expect(textsOf(partsOf(one.raised[1]))[2]).toBe("The draft moved.");
+      expect(toldToo(partsOf(one.raised[1]))).toEqual([
+        `<@${MEMBER}> can you look?`,
+        "By noon, please.",
+      ]);
+    });
+
+    it("reads a thread the account follows from a moment in the gap only after the channels, whose page may say that it followed it before: the replies between are said to it", async () => {
+      const root = wrote(at(10), TOM, `<@${MEMBER}> can you take the release?`, {
+        thread_ts: at(10),
+        reply_count: 14,
+        latest_reply: at(24),
+      });
+      const between = Array.from({ length: 14 }, (_, index) =>
+        wrote(at(11 + index), TOM, `Step ${index + 1}`, { thread_ts: at(10) }),
+      );
+      // Heard on the connection before the read reaches the channel: by it alone the account
+      // would follow the thread from here on.
+      const again = wrote(moment(T0 + 3 * HOUR + 250), TOM, `<@${MEMBER}> back?`, {
+        thread_ts: at(10),
+      });
+      const asked: string[] = [];
+      const answers = slackOf(
+        {
+          conversations: [im("D0TOM"), channel("C0OPS")],
+          messages: { C0OPS: [root, ...between, again] },
+        },
+        asked,
+      );
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO, inOps(again, "e-1")],
+        read: async (url) => {
+          if (url.searchParams.get("channel") === "D0TOM") {
+            await untilSo(() => one.host.kept.has(`followed:C0OPS:${at(10)}`));
+          }
+          return answers(url);
+        },
+      });
+      await run(one.host);
+      expect(swept(asked)).toEqual([
+        "auth.test",
+        LISTED,
+        history("D0TOM"),
+        history("C0OPS"),
+        `replies C0OPS:${at(10)} after ${FROM}`,
+      ]);
+      expect(one.host.kept.get(`followed:C0OPS:${at(10)}`)).toBe(at(10));
+      // The event's wake went before the channel was read, and carries the last of them as
+      // information. The read then says of every one that it was said to the agent.
+      expect(one.raised.map((wake) => textsOf(partsOf(wake)).slice(1, 3))).toEqual([
+        [`<@${MEMBER}> back?`, expect.stringContaining("Said there before it: 15 messages")],
+        [late("2 hours"), "Step 14"],
+      ]);
+      expect(saysOf(partsOf(one.raised[1]))).toContain(
+        `Of what was said there earlier, 13 messages were said to you as the one that woke you was: console agent messages slack:C0OPS:${at(10)}`,
+      );
+    });
+
+    it("reads a thread found in the gap up to now: a reply heard before the read reached its channel, which nobody knew the account to follow then, is said to it", async () => {
+      const root = wrote(at(60), TOM, `<@${MEMBER}> look at this, please`, {
+        thread_ts: at(60),
+        reply_count: 1,
+        latest_reply: at(183),
+      });
+      // Three minutes after the connection stood, while the read is at the direct conversation.
+      const reply = wrote(at(183), TOM, "And by noon, please.", { thread_ts: at(60) });
+      let clock = T0 + 3 * HOUR;
+      const answers = slackOf({
+        conversations: [im("D0TOM"), channel("C0OPS")],
+        messages: { C0OPS: [root, reply] },
+      });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => clock,
+        kept: listened(T0),
+        arrives: [HELLO, inOps(reply, "e-1")],
+        read: async (url) => {
+          if (url.searchParams.get("channel") === "D0TOM") {
+            await untilSo(() => one.sent.length > 0);
+            clock = T0 + 184 * MINUTE;
+          }
+          return answers(url);
+        },
+      });
+      await run(one.host);
+      expect(one.raised.map((wake) => [wake.key, textsOf(partsOf(wake)).slice(1, 3)])).toEqual([
+        [`slack:C0OPS:${at(60)}`, [late("2 hours"), `<@${MEMBER}> look at this, please`]],
+        // The source listened as it was written, so its line names no cause.
+        [`slack:C0OPS:${at(60)}`, [lateOnly("1 minute"), "And by noon, please."]],
+      ]);
+    });
+
+    it("reads a thread again whose channel is read after it, where the channel's page has the account follow it from an earlier moment", async () => {
+      const root = wrote(at(10), TOM, `<@${MEMBER}> can you take the release?`, {
+        thread_ts: at(10),
+        reply_count: 3,
+        latest_reply: at(12),
+      });
+      const again = wrote(moment(T0 + 3 * HOUR + 250), TOM, `<@${MEMBER}> back?`, {
+        thread_ts: at(10),
+      });
+      const asked: string[] = [];
+      const answers = slackOf(
+        {
+          conversations: [im("D0TOM"), channel("C0OPS")],
+          messages: {
+            C0OPS: [
+              root,
+              wrote(at(11), TOM, "Step 1", { thread_ts: at(10) }),
+              wrote(at(12), TOM, "Step 2", { thread_ts: at(10) }),
+              again,
+            ],
+          },
+        },
+        asked,
+      );
+      let refused = 0;
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO, inOps(again, "e-1")],
+        read: async (url) => {
+          if (url.searchParams.get("channel") === "D0TOM") {
+            await untilSo(() => one.raised.length > 0);
+          }
+          const answer = answers(url);
+          if (url.pathname.endsWith("history") && url.searchParams.get("channel") === "C0OPS") {
+            refused += 1;
+            return refused === 1 ? { ok: false, error: "internal_error" } : answer;
+          }
+          return answer;
+        },
+      });
+      await run(one.host);
+      const thread = `replies C0OPS:${at(10)} after ${FROM}`;
+      expect(swept(asked).slice(2)).toEqual([
+        history("D0TOM"),
+        history("C0OPS"),
+        thread,
+        history("C0OPS"),
+        thread,
+      ]);
+      // Read the first time, the two between were judged as written before the account
+      // followed the thread, by the mention heard on the connection alone.
+      expect(one.raised.map((wake) => textsOf(partsOf(wake)).slice(1, 3))).toEqual([
+        [`<@${MEMBER}> back?`, expect.stringContaining("Said there before it: 3 messages")],
+        [late("2 hours"), "Step 2"],
+      ]);
+      expect(saysOf(partsOf(one.raised[1]))).toContain(
+        `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${at(10)}`,
+      );
+    });
+
+    it("asks for no thread of a message nobody answered, though a pass before found that the account follows it", async () => {
+      const asked: string[] = [];
+      const answers = slackOf(
+        {
+          conversations: [channel("C0OPS")],
+          messages: {
+            C0OPS: [
+              wrote(at(10), TOM, `<@${MEMBER}> can you look?`),
+              wrote(at(20), TOM, `<@${MEMBER}> and at this?`),
+            ],
+          },
+        },
+        asked,
+      );
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        // The console does not take the first pass's wake: there is a second.
+        takes: (raisedBefore) => raisedBefore > 0,
+        read: answers,
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:C0OPS:${at(20)}`,
+        `slack:C0OPS:${at(20)}`,
+      ]);
+      expect(one.host.kept.get(`followed:C0OPS:${at(10)}`)).toBe(at(10));
+      expect(swept(asked)).toEqual(["auth.test", LISTED, history("C0OPS")]);
+    });
+
     it("follows a thread again from the account's own reply after its word to let the thread go, and takes nothing of before that reply for said to it", async () => {
       const thread = at(-60);
       const between = wrote(at(-25, 250_000), TOM, "For everyone: the notes are up", {
@@ -6251,7 +6504,8 @@ describe("the slack wake source", () => {
         LISTED,
         history("C0OPS"),
         history("C0OPS"),
-        replies("C0OPS", root),
+        // Up to now, as every thread the account did not follow as the gap began.
+        `replies C0OPS:${root} after ${FROM}`,
       ]);
       expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${root}`]);
       expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);

@@ -99,6 +99,8 @@ it is tested against invented answers, and was not seen in a workspace.
     Both once a sweep: the passes after the one that was answered ask neither again.
     Of each conversation the latest two hundred messages written since (`conversations.history`), and of a thread the replies written since (`conversations.replies`, two hundred a page and five pages at the most), each up to a minute past the moment the socket stood (`latest`):
     what was written after is the socket's own to bring, and a message the messenger answers past that moment is none of the sweep's.
+    A thread the account did not follow as the gap began, as far as the source knew, is read up to now instead, but in a direct conversation:
+    a reply heard there before the sweep came to the mention that has the account follow it was judged as said to nobody, and no wake of the socket's brings it.
     That moment is the messenger's: its clock is read off the `Date` of its answer to `auth.test`, and the read is widened by what it differs from the machine's; where it says none, no `latest` is asked.
     Where the two differ by more than a day, no read corrects for it: the source goes by the machine's clock alone, asks no `latest`, and says so once a sweep in a line of the runner's (`the slack wake source finds the machine's clock and Slack's more than 1 day apart: it reads what was written while nothing listened by the machine's clock alone, and may not find it`).
     A `Date` that something on the way wrote in the messenger's place only widens the read.
@@ -110,9 +112,12 @@ it is tested against invented answers, and was not seen in a workspace.
     A conversation or a thread the messenger was not there for, by no answer or an error of its own, is asked after the others in the passes that follow, the ones that failed least often first: three such answers in a row end a pass's asking, and a few places that keep failing would otherwise keep those behind them from ever being asked.
   - **The order** is what is said to the agent first.
     Direct conversations, then group conversations.
-    Then threads: those of a direct conversation a wake brought the agent from and those begun there since, those of the messages heard whose wake the console did not take, those the account follows by its word, and those the source follows by itself, the latest heard in first.
+    Then threads: those of a direct conversation a wake brought the agent from and those its page names, those of the messages heard whose wake the console did not take, and those the account followed as the gap began, by its word and then by itself, the latest heard in first.
     Then channels, the ones the account left out of what is gathered last.
-    Then the threads begun since in a group conversation or a channel that have answers written since, the ones the account follows by then first.
+    Then the threads the page of a group conversation or a channel names that the account follows by then, the others it follows, from a moment in the gap or after it, and last those named that it does not follow.
+    A page names a thread begun since that has answers written since, and an older one by a reply of it that was sent to the conversation too, which is read where the account follows it.
+    A thread followed from a moment in the gap alone waits so for its channel, whose page may say that the account followed it before.
+    Where that page is read after the thread all the same, the messenger not having answered for it, the thread is read once more.
   - **Each message is met as its event would have been**, by the one code an event meets.
     The source writes of it what the event said: the conversation and its kind as the list names them, whether it is shared with another organization where the list says either way, and in place of the event's `authorizations` the member, the workspace and the organization the token is of.
     The rules of [which messages wake](#which-slack-messages-wake-the-agent) say the rest: a direct message, a mention, a call of everyone, a message of a group conversation and a reply in a thread followed are said to the agent;
@@ -159,7 +164,7 @@ it is tested against invented answers, and was not seen in a workspace.
     A pass that could not ask whose the token is says `the slack wake source could not read what was written while nothing listened (no_answer): it reads again in 5 minutes`.
     None of it is said to the agent, and nothing is kept of a refusal: a conversation refused to the token is said by [what is gathered](slack-gathering.md) once something is noted there.
   - **What it does not find.**
-    A reply in a thread whose first message is older than the gap, where the account does not follow the thread and, in a direct conversation, no wake brought the agent from it: no list names such a thread, and it reaches the agent with the next message there.
+    A reply in a thread whose first message is older than the gap, where the account does not follow the thread and, in a direct conversation, no wake brought the agent from it: no list names such a thread but by a reply that was sent to its conversation too, and it reaches the agent with the next message there.
     Not so a reply the source heard, whose wake the console did not take: that one is raised again from what was heard.
     Of a conversation with more than two hundred messages since, the earlier ones.
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.

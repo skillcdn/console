@@ -3865,8 +3865,12 @@ interface SlackLeft {
   /** The threads taken among those one sweep reads, and those past that. */
   readonly threads: Set<string>;
   readonly past: Set<string>;
-  /** The threads begun in the gap in the conversations read, which have answers. */
-  readonly begun: { readonly where: Swept; readonly thread: string }[];
+  /**
+   * The threads the conversations read named: those begun in the gap that have answers, and
+   * those a reply of which was sent to the conversation too, where what is said there is said
+   * to the agent by then.
+   */
+  readonly found: { readonly where: Swept; readonly thread: string }[];
   /** What was said to the agent, by place (`saidLatest`), and the places that are owed no wake any more: raised, or nothing to raise. */
   readonly places: ReturnType<typeof saidLatest<Heard>>;
   readonly handed: Set<string>;
@@ -3913,7 +3917,7 @@ const leftAnew = (kept: ReadonlyMap<string, string>): SlackLeft => ({
   done: new Set(),
   threads: new Set(),
   past: new Set(),
-  begun: [],
+  found: [],
   places: saidLatest<Heard>(before, (one) => toldAlready(kept, one)),
   handed: new Set(),
   heard: new Set(),
@@ -4203,9 +4207,13 @@ async function raisedAgain(
  *   said to the account there wakes it all the same. So many in all, each kind its share
  *   (`sharedOut`).
  * - Threads: after the direct and group conversations, the threads of a direct conversation a
- *   wake brought the agent from and those begun there in the gap, then the threads the account
- *   follows, the latest kept first; after the channels, the threads begun in the gap in a group
- *   conversation or a channel that have answers, the ones the account follows by then first.
+ *   wake brought the agent from and those found there, then the threads the account followed as
+ *   the gap began, the latest kept first; after the channels, the threads found in a group
+ *   conversation or a channel (`SlackLeft.found`) that the account follows by then, the others
+ *   it follows, and those found that it does not follow. One it follows from a later moment
+ *   alone waits for its channel, whose page may say that it followed it before.
+ * - A thread the account did not follow as the gap began, as far as the source knew, is read up
+ *   to now: the connection judged a reply there by what was known then, and woke for none.
  * - In each place where something was said to the agent, one message is raised for the whole
  *   sweep (`saidLatest`), in its turn among the wakes and one at a time (`raisedInTurn`), with
  *   the line that says it comes late: once the place was read, and for a thread this sweep
@@ -4575,11 +4583,15 @@ async function sweepOf(
     left,
     unheardBy(told, left),
   );
-  /** What a read answered of one place, or of a conversation and the threads shown in it: met as events are, and what is said to the agent told by place. */
+  /** Whether the account follows a thread by now, or did by a moment. */
+  const follows = (channel: string, thread: string, by?: string): boolean =>
+    hearsOf(host.listens(), host.kept).follows(channel, thread, by);
+  /** What a read answered of one place, or of a conversation and the threads shown in it, before the moment it was asked up to: met as events are, and what is said to the agent told by place. */
   const take = (
     where: Swept,
     messages: readonly HeardMessage[],
     thread: string | undefined,
+    latest: string | undefined,
   ): void => {
     for (const message of messages) {
       const replied =
@@ -4590,7 +4602,7 @@ async function sweepOf(
       // thread begins with is its conversation's, and read there.
       if (
         !before(from, message.ts) ||
-        (upTo !== undefined && !before(message.ts, upTo)) ||
+        (latest !== undefined && !before(message.ts, latest)) ||
         (thread !== undefined && replied !== thread)
       ) {
         continue;
@@ -4632,12 +4644,16 @@ async function sweepOf(
       }
       left.threads.add(place);
     }
+    // What was written after the connection stood is its own to bring, but in a thread it did
+    // not know the account to follow: a reply heard there before the read came to the mention
+    // that has the account follow it woke for nothing.
+    const latest = where.kind === "im" || follows(channel, thread, from) ? upTo : undefined;
     const read = await threadOf(
       host,
       token,
       channel,
       thread,
-      { after: from, before: upTo },
+      { after: from, before: latest },
       until,
       ask,
     );
@@ -4649,7 +4665,7 @@ async function sweepOf(
     left.lasting.delete(place);
     counts.threads += 1;
     counts.longer += read.more ? 1 : 0;
-    take(where, read.messages, thread);
+    take(where, read.messages, thread, latest);
     await handOver(place);
   };
   const readConversation = async (where: Swept): Promise<void> => {
@@ -4695,12 +4711,33 @@ async function sweepOf(
     }
     await tellJoined(where.id);
     const messages = inOrder(page.messages);
-    for (const message of messages.toReversed()) {
-      if (message.latest_reply !== undefined && before(from, message.latest_reply)) {
-        left.begun.push({ where, thread: message.ts });
+    const followedFrom = (thread: string): string | undefined =>
+      host.kept.get(followedAs(where.id, thread));
+    const threads = messages.toReversed().map((message) => {
+      const thread = message.thread_ts ?? message.ts;
+      return { message, thread, was: followedFrom(thread) };
+    });
+    take(where, messages, undefined, upTo);
+    for (const { message, thread, was } of threads) {
+      const its = broughtOf({ channel: where.id, thread });
+      if (followedFrom(thread) !== was) {
+        // Followed from an earlier moment than was known. Read before this page, which the
+        // messenger did not answer for then, the thread is read again and judged by that one.
+        left.done.delete(its);
+      }
+      if (message.thread_ts === undefined) {
+        // Nobody answered it: followed or not, there is no thread to read.
+        left.done.add(its);
+      } else if (
+        message.ts === thread
+          ? message.latest_reply !== undefined && before(from, message.latest_reply)
+          : // A reply that was sent here too, which may be all the page shows of its thread:
+            // read where what is said there is said to the agent, and for no other reason.
+            where.kind === "im" || follows(where.id, thread)
+      ) {
+        left.found.push({ where, thread });
       }
     }
-    take(where, messages, undefined);
     await handOver(place);
   };
   // What an earlier pass read and could not raise goes first.
@@ -4726,7 +4763,7 @@ async function sweepOf(
       }
     }
   }
-  for (const one of left.begun.filter((one) => one.where.kind === "im")) {
+  for (const one of left.found.filter((one) => one.where.kind === "im")) {
     await readThread(one.where.id, one.thread);
   }
   // The threads of the wakes the console did not take that this read is for: by their own
@@ -4737,39 +4774,46 @@ async function sweepOf(
       await readThread(missed[1], missed[2]);
     }
   }
-  for (const one of host.listens()) {
-    if (one.thread !== undefined && !one.off) {
-      await readThread(one.conversation, one.thread);
-    }
-  }
-  for (const name of names) {
-    const followed = KEPT_FOLLOWED_THREAD.exec(name);
-    if (followed?.[1] !== undefined && followed[2] !== undefined) {
-      if (hearsOf(host.listens(), host.kept).follows(followed[1], followed[2])) {
-        await readThread(followed[1], followed[2]);
+  /** Reads the threads the account follows, by its word and by itself: those it followed as the gap began, or the others. */
+  const readFollowed = async (sinceBefore: boolean): Promise<void> => {
+    const threads = [
+      ...host.listens().map((one) => [one.conversation, one.thread]),
+      ...names.map((name) => KEPT_FOLLOWED_THREAD.exec(name)?.slice(1) ?? []),
+    ];
+    for (const [channel, thread] of threads) {
+      if (
+        channel !== undefined &&
+        thread !== undefined &&
+        follows(channel, thread) &&
+        follows(channel, thread, from) === sinceBefore
+      ) {
+        await readThread(channel, thread);
       }
     }
-  }
+  };
+  await readFollowed(true);
   for (const where of conversations.filter((one) => !direct(one))) {
     await readConversation(where);
   }
-  // What was said in a thread begun in the gap wakes where the account follows the thread,
-  // which a mention of it in the message that began it brought about, or where a reply names it.
-  const follows = hearsOf(host.listens(), host.kept).follows;
-  for (const one of [
-    ...left.begun.filter((one) => follows(one.where.id, one.thread)),
-    ...left.begun.filter((one) => !follows(one.where.id, one.thread)),
-  ]) {
+  // What was said in a thread found in the gap wakes where the account follows the thread,
+  // which a mention of it in the message that began it brought about, or where a reply names
+  // it. One it follows from a moment in the gap alone, by a mention heard since say, is read
+  // no sooner than here: the page of its channel may say that it followed it before.
+  for (const one of left.found.filter((one) => follows(one.where.id, one.thread))) {
+    await readThread(one.where.id, one.thread);
+  }
+  await readFollowed(false);
+  for (const one of left.found) {
     await readThread(one.where.id, one.thread);
   }
   // What the messenger was not there for in a pass before this one is asked now, the places it
-  // failed for least often first, and then the threads begun in a conversation read so late.
+  // failed for least often first, and then the threads found in a conversation read so late.
   asksLast = true;
   for (const one of putOff.toSorted((one, other) => one.times - other.times)) {
     await one.read();
   }
   if (putOff.length > 0) {
-    for (const one of left.begun) {
+    for (const one of left.found) {
       await readThread(one.where.id, one.thread);
     }
   }
