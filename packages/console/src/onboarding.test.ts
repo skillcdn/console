@@ -490,7 +490,7 @@ describe("the onboarding of an agent account", () => {
     expect(lengths[0]).toBe(whole.length);
     expect(lengths.at(-2)).toBe(RULE.length);
     expect(lengths.at(-1)).toBe(0);
-    expect(lengths.length).toBeGreaterThan(4);
+    expect(lengths.length).toBe(8);
     expect(gone).toBe(300);
   });
 

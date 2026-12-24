@@ -341,28 +341,53 @@ describe("a service as an administrator names one", () => {
       serviceProblem("messenger", { kind: "discord", server: "112233445566778899" }),
     ).toBeUndefined();
     // A server's id at Discord is an id of Discord's: seventeen to nineteen digits, and no
-    // greater than 2^63 - 1. At the edge both ways, and as the wake source takes one, which
-    // matches a server by nothing else.
-    for (const [id, reads] of [
+    // greater than 2^63 - 1. The schemas keep a copy of the rule the runner holds every id to
+    // (`isSnowflake`), and the two are held together here: at the edge both ways, and on what
+    // a rule written a little otherwise lets through.
+    const id = "112233445566778899";
+    // The digit one as two other scripts write it: fullwidth, and Arabic-Indic.
+    const fullwidthOne = "\uFF11";
+    const arabicIndicOne = "\u0661";
+    for (const [server, reads] of [
       ["1".padEnd(17, "0"), true],
       ["9".repeat(17), true],
       ["9".repeat(18), true],
       ["1".padEnd(19, "0"), true],
       ["9223372036854775806", true],
+      // 2^63 - 1 is the last id, and 2^63 is none.
       ["9223372036854775807", true],
       ["9223372036854775808", false],
       ["9300000000000000000", false],
       ["9".repeat(19), false],
-      ["11223344556677889900", false],
+      // Sixteen digits and twenty.
       ["1".padEnd(16, "0"), false],
+      ["11223344556677889900", false],
+      // A zero in front is a digit as any: of nineteen, it is below the last id as text too.
       ["0".repeat(18), true],
+      ["0".padEnd(19, "9"), true],
+      // The end of a line after the digits or before them, a sign, a space either side.
+      [`${id}\n`, false],
+      [`\n${id}`, false],
+      [`+${id}`, false],
+      [`-${id}`, false],
+      [` ${id}`, false],
+      [`${id} `, false],
+      [` ${id} `, false],
+      // A digit of another script, first and last, and nothing at all.
+      [`${fullwidthOne}${id.slice(1)}`, false],
+      [`${id.slice(1)}${fullwidthOne}`, false],
+      [`${arabicIndicOne}${id.slice(1)}`, false],
+      [`${id.slice(1)}${arabicIndicOne}`, false],
+      ["", false],
     ] as const) {
-      expect(serviceProblem("messenger", { kind: "discord", server: id }), id).toBe(
-        reads ? undefined : "server is not spelled as one is",
-      );
-      expect(isSnowflake(id), id).toBe(reads);
-      expect(serviceAsKept({ kind: "discord", server: id }), id).toEqual(
-        reads ? { kind: "discord", server: id } : { kind: "discord" },
+      const said = JSON.stringify(server);
+      const problem = serviceProblem("messenger", { kind: "discord", server });
+      // The two rules say the same of it, and what they say is what is expected of it.
+      expect(problem === undefined, said).toBe(isSnowflake(server));
+      expect(problem, said).toBe(reads ? undefined : "server is not spelled as one is");
+      expect(isSnowflake(server), said).toBe(reads);
+      expect(serviceAsKept({ kind: "discord", server }), said).toEqual(
+        reads ? { kind: "discord", server } : { kind: "discord" },
       );
     }
     expect(serviceProblem("git", { kind: "gitlab" })).toBeUndefined();
@@ -639,6 +664,12 @@ describe("the messengers of a workspace", () => {
         messengers: [DISCORD, SLACK],
       }),
     ).toEqual([{ kind: "discord", server: "998877665544332211" }]);
+    // And so is one with a parameter fewer than the list's first, or one more: a `messenger`
+    // written again without its server is the one a workspace names, alone, and the list's
+    // first is not read in its place; nor is a server it names where the list's first has none.
+    const bare = { kind: "discord" };
+    expect(messengersOf({ messenger: bare, messengers: [DISCORD, SLACK] })).toEqual([bare]);
+    expect(messengersOf({ messenger: DISCORD, messengers: [bare, SLACK] })).toEqual([DISCORD]);
     // Of a kind the package does not know, every parameter is the service's own.
     const matrix = { kind: "matrix", room: "acme" };
     expect(messengersOf({ messenger: matrix, messengers: [{ ...matrix }, SLACK] })).toEqual([

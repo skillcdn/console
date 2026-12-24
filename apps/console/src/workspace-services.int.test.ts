@@ -403,6 +403,15 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     const other = { kind: "discord", server: "998877665544332211" };
     await kept({ identity, messenger: other, messengers: [discord, slack] });
     expect(await read()).toEqual({ identity, messenger: other, messengers: [other] });
+    // And so is one with a parameter fewer than the list's first, or one more: a `messenger`
+    // written again there without its server is the one the workspace names, alone, and the
+    // list's first is not answered in its place; nor is a server it names where the list's
+    // first has none.
+    const bare = { kind: "discord" };
+    await kept({ identity, messenger: bare, messengers: [discord, slack] });
+    expect(await read()).toEqual({ identity, messenger: bare, messengers: [bare] });
+    await kept({ identity, messenger: discord, messengers: [bare, slack] });
+    expect(await read()).toEqual({ identity, messenger: discord, messengers: [discord] });
     // Taken away: the workspace names none, and what the list kept comes back to nobody.
     const said = (await changes()).length;
     await kept({ identity, messengers: [slack, discord] });
