@@ -903,22 +903,20 @@ const countedSaid = (place: Place): string =>
 
 /**
  * The accounts the words name, each once, as Discord writes a name and calls by one: a name in
- * a block of code, between two backticks or behind a backslash is shown as it is written, and
- * calls nobody.
+ * code or behind a backslash is shown as it is written, and calls nobody. The words are read as
+ * they are for the cut (`asWrittenIn`), so nobody is added whom no message of them calls.
  */
 function namedIn(words: string): string[] {
-  let plain = "";
-  let at = 0;
-  for (const block of asWrittenIn(words).code.filter((one) => !one.span)) {
-    plain += `${words.slice(at, block.start)} `;
-    at = block.end;
-  }
-  plain = `${plain}${words.slice(at)}`.replaceAll(/(`{1,2})[^`\n]+\1/g, " ");
+  const shown = asWrittenIn(words);
   const named = new Set<string>();
   // An id as the calls take one (`isSnowflake`): what is none names nobody, and is asked for
   // by no call.
-  for (const [, escapes, account] of plain.matchAll(/(\\*)<@!?([0-9]{1,24})>/g)) {
-    if (isSnowflake(account) && (escapes ?? "").length % 2 === 0) {
+  for (const { 1: account, index } of words.matchAll(/<@!?([0-9]{1,24})>/g)) {
+    if (
+      isSnowflake(account) &&
+      !shown.escapes.includes(index - 1) &&
+      !shown.code.some((one) => one.start < index && index < one.end)
+    ) {
       named.add(account);
     }
   }

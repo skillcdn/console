@@ -114,7 +114,7 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   The answer names the new place whole, `discord:<channel>:<thread>`, which is where the agent writes next.
   A thread begun from a message is held to the message's id, and whatever else Discord answers, a channel that is no thread or a thread of another channel, is written into by nobody.
 - **A private thread's members** are the accounts the words name (`<@id>`), the first twenty: each is added (`PUT /channels/{thread}/thread-members/{account}`) before the words are sent, so that whoever they name is there to be called.
-  A name in a block of code, between backticks or behind a backslash is taken for none Discord calls by, and is not added.
+  A name in a block of code, between backticks or behind a backslash is taken for none Discord calls by, and is not added: the words are read for it as they are for the cut above, a span over a line's end and one that holds a backtick among them.
   An account's id is held to the rule of the calls too: a name around any other number is nobody's, and is not added.
   The bot itself is the thread's member already, and is neither added nor counted: it is known by the check's own answer where one was asked for (`--seen`), else by the thread's own answer, which names whoever opened it (`owner_id`), or else by asking who the bot is.
   Where none of the three says, no check, an answer without `owner_id` and an asking that failed, nobody is left out: the bot's own name is added as the others are, which Discord answers for a member who is one already as for one it added.

@@ -2333,6 +2333,32 @@ describe("a private thread at Discord and whom it holds (ADR-0326)", () => {
     expect(said).not.toHaveProperty("notes");
   });
 
+  it("adds nobody named in code that holds a backtick, or that runs over a line's end", async () => {
+    for (const shown of [
+      `\`\`say \` <@${NOVA}>\`\``,
+      `\`one line of it\nand <@${NOVA}> on the next\``,
+      `\\\\\\<@${NOVA}>`,
+    ]) {
+      const at = discordPlaces();
+      const said = await say(at, CHANNEL, `For <@${TOM}>: ${shown} names an account.`, {
+        thread: "How to name",
+        private: true,
+      });
+      expect(said, shown).toMatchObject({ sent: true });
+      expect(
+        at.added.map((one) => one.account),
+        shown,
+      ).toEqual([TOM]);
+    }
+    // A backslash that is itself shown shows nothing after it, and a backtick alone opens nothing.
+    const at = discordPlaces();
+    await say(at, CHANNEL, `A \` for \\\\<@${TOM}> and <@${NOVA}>.`, {
+      thread: "Plan",
+      private: true,
+    });
+    expect(at.added.map((one) => one.account)).toEqual([TOM, NOVA]);
+  });
+
   it("adds no role, and never the bot itself, which is the thread's member already", async () => {
     const at = discordPlaces();
     const said = await say(at, CHANNEL, `<@${BOT}> keeps this for <@&${SERVER}>.`, {
