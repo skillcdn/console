@@ -518,6 +518,69 @@ describe("a word Discord did not bring about", () => {
     await limited.threads.end();
   });
 
+  it("asks again of what no answer of Discord's own refused, a join, a leave and the question alike: a door before Discord takes no word for good", async () => {
+    for (const [status, json, why] of [
+      [407, { message: "Proxy Authentication Required" }, "http_407"],
+      [400, { message: "Bad Request" }, "http_400"],
+      [404, { message: "404: Not Found", code: 0 }, "http_404"],
+      [302, undefined, "http_302"],
+      [400, { message: "Try again a little later", code: 130000 }, "overloaded"],
+    ] as const) {
+      for (const [method, off, threads, does, asks] of [
+        ["PUT", false, [threadOf()], "join a thread as the account said", [join(), join()]],
+        ["DELETE", true, [since(90_000)], "leave a thread as the account said", [leave(), leave()]],
+        [
+          "GET",
+          true,
+          [],
+          "ask Discord of a thread the account let go",
+          // Answered then, it names the bot a member since before the word, and the bot leaves.
+          [get(), get(), leave()],
+        ],
+      ] as const) {
+        const name = `${method} ${why}`;
+        let shut = true;
+        const t = part({
+          said: [word(THREAD, off)],
+          threads,
+          rest: (asked) =>
+            asked.method !== method
+              ? undefined
+              : shut
+                ? { status, json }
+                : method === "GET"
+                  ? { status: 200, json: since(90_000) }
+                  : undefined,
+        });
+        await t.look();
+        // Neither done with nor waiting for the thread to be heard of.
+        expect(t.kept.size, name).toBe(0);
+        expect(t.log, name).toEqual([`the discord wake source could not ${does} (${why})`]);
+        shut = false;
+        await t.pass(DISCORD_WORD_WAIT_MS);
+        await t.look();
+        expect(t.asks(), name).toEqual(asks);
+        expect(t.kept.get(saidAs(THREAD)), name).toBe(String(AT - 60_000));
+        expect(t.state.threads.get(THREAD)?.member, name).toBe(!off);
+        await t.threads.end();
+      }
+    }
+    // A 403 with no code is the sight of a thread refused only where there is one to leave.
+    let shut = true;
+    const t = part({
+      said: [word(THREAD, false)],
+      threads: [threadOf()],
+      rest: (asked) =>
+        asked.method === "PUT" && shut ? { status: 403, json: { message: "No" } } : undefined,
+    });
+    await t.look();
+    shut = false;
+    await t.pass(DISCORD_WORD_WAIT_MS);
+    await t.look();
+    expect(t.asks()).toEqual([join(), join()]);
+    await t.threads.end();
+  });
+
   it("asks nothing while the account keeps no token", async () => {
     const t = part({ said: [word(THREAD, false)], threads: [threadOf()] });
     t.drop();
@@ -1569,6 +1632,74 @@ describe("a word that waits for its thread", () => {
     expect(t.kept.has(unseenAs(THREAD))).toBe(false);
     expect(t.log).toEqual([line]);
     await t.threads.end();
+  });
+
+  it("asks of a thread let go by its own id where the account says that word again though no session lists the thread, since one was begun anew or the runner started again", async () => {
+    const own = (at: number): WakeListen => ({ conversation: THREAD, off: true, at });
+    for (const restarted of [false, true]) {
+      const name = restarted ? "a runner started again" : "a session begun anew";
+      let sees = false;
+      const said = [own(AT - 60_000)];
+      const rest = (asked: AskedOfDiscord): DiscordAnswer | undefined =>
+        !sees
+          ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+          : asked.method === "GET"
+            ? { status: 200, json: since(90_000) }
+            : undefined;
+      const first = part({ said, threads: [since(90_000)], rest });
+      await first.look();
+      expect(first.asks(), name).toEqual([leave()]);
+      expect(first.kept.get(unseenAs(THREAD)), name).toBe(String(AT - 60_000));
+      // The bot may not see the thread, so no session begun after that lists it.
+      let t = first;
+      if (restarted) {
+        await first.threads.end();
+        t = part({ said, kept: first.kept, rest });
+      } else {
+        discordStateBegins(t.state, BOT);
+        discordStateTakes(t.state, "GUILD_CREATE", serverOf());
+        t.threads.anew();
+      }
+      const before = t.asked.length;
+      await t.look();
+      await t.pass(60 * 60_000);
+      await t.look();
+      expect(t.asks().slice(before), name).toEqual([]);
+      // Said again while Discord refuses the sight still: asked once of that word.
+      said.splice(0, 1, own(AT + 5000));
+      await t.look();
+      await t.look();
+      expect(t.asks().slice(before), name).toEqual([get()]);
+      expect(t.kept.get(unseenAs(THREAD)), name).toBe(String(AT + 5000));
+      // And once more as the bot sees it: a member since before the word, it leaves.
+      sees = true;
+      said.splice(0, 1, own(AT + 9000));
+      await t.look();
+      expect(t.asks().slice(before), name).toEqual([get(), get(), leave()]);
+      expect(t.kept.get(saidAs(THREAD)), name).toBe(String(AT + 9000));
+      expect(t.kept.has(unseenAs(THREAD)), name).toBe(false);
+      await t.threads.end();
+      // Brought about, and said once more where someone took the bot in again meanwhile, with
+      // no session that lists the thread: what is kept of the word names the thread still.
+      const later = part({ said, kept: t.kept, rest });
+      await later.look();
+      expect(later.asks(), name).toEqual([]);
+      said.splice(0, 1, own(AT + 12_000));
+      await later.look();
+      expect(later.asks(), name).toEqual([get(), leave()]);
+      await later.threads.end();
+    }
+    // What the source knows as a channel is none, whatever was kept under its id.
+    const channel = part({
+      said: [{ conversation: CHANNEL, off: true, at: AT }],
+      kept: new Map([
+        [saidAs(CHANNEL), String(AT - 60_000)],
+        [unseenAs(CHANNEL), String(AT - 60_000)],
+      ]),
+    });
+    await channel.look();
+    expect(channel.asks()).toEqual([]);
+    await channel.threads.end();
   });
 });
 

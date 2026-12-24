@@ -204,6 +204,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   The source looks at what the account said once the servers of a session begun anew were said, when a session is gone on with, and every fifteen seconds while a connection stands.
   A word reaches the runner with its heartbeat, so it is brought about within three quarters of a minute.
   A thread named by its own id, as one whose channel the source does not know is, is the same place as that thread named under its channel wherever the source knows it as a thread: the last word of either spelling is the word.
+  It knows one by what Discord says, and, of an id it does not know as a channel, by what it keeps of an earlier word (`said:<thread>`, `unseen:<thread>`): so a thread let go by its own id is let go anew where the account says so again, though no session lists it.
   The calls go one after another in an order of their own, beside the wakes and holding none of them, each within the five seconds a wake's reads have.
   What a call is to do is asked again when its turn comes, by what the account says and what the source knows at that moment.
 - **No thread is left on what the source merely does not know.**
@@ -228,6 +229,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   A word of the bot's membership of a thread the source knew nothing of takes the thread for one that is not archived, and where it says the bot taken out the word is done with at once.
   Sessions that begin meanwhile and name no such thread ask nothing of it.
   A call that got no answer, met a limit on requests, whichever Discord names, failed at Discord, or went with a token Discord refuses settles nothing.
+  Nor does one answered by a number of Discord's that passes, or by no code of Discord's at all (`http_<status>`), as a door before Discord answers: but for that 403 where there is a thread to leave.
   That word is asked again after fifteen seconds, then after twice as long each time and no sooner than Discord names, eight times in all, with a line at the first and at the last: the last is asked a little over half an hour after the first, and later where Discord names a longer wait.
   A session begun anew, or the account saying the word again, has it asked afresh.
   A join the source makes for what the account follows by itself, a thread it wrote in or one it followed again while the bot was leaving it, is tried again by the same waits and as many times where it got no answer, with a line at the first and at the last, and given up at once where Discord refuses it for good.

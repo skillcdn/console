@@ -21,6 +21,7 @@ import {
 import {
   type DiscordClient,
   type DiscordRefusal,
+  discordForNow,
   isDiscordThread,
   isSnowflake,
   momentOfSnowflake,
@@ -128,12 +129,12 @@ const NO_SIGHT: ReadonlySet<string> = new Set([
   "http_403",
 ]);
 
-/** Whether Discord refused a call for good, for a reason no waiting mends and that is not the token's. */
-const forGood = (answer: DiscordRefusal): boolean =>
-  answer.refused &&
-  answer.after === undefined &&
-  answer.why !== "unauthorized" &&
-  answer.why !== "not_a_token";
+/**
+ * Whether Discord refused a call for good, for a reason of the thread's own that no waiting
+ * mends: by the one notion of what comes to nothing for now (`discordForNow`), so that nothing
+ * a door before Discord answers has a word done with.
+ */
+const forGood = (answer: DiscordRefusal): boolean => !discordForNow(answer);
 
 /** The joining and the leaving of threads as the account said, and as it wrote. */
 export interface DiscordThreads {
@@ -340,14 +341,14 @@ export function discordThreads(options: {
       does === "ask"
         ? `the discord wake source could not ask Discord of a thread the account let go (${answer.why})`
         : `the discord wake source could not ${does} a thread as the account said (${answer.why})`;
-    if (forGood(answer)) {
+    const unseen = does !== "join" && NO_SIGHT.has(answer.why);
+    if (unseen || forGood(answer)) {
       tried.delete(thread);
       // An archived thread is neither joined nor left, and a thread to follow may hang from no
       // message yet: the word stands, and is asked once the thread is heard of. So does the
       // word of a thread to leave that the bot may not see, at the question or at the leave:
       // it may be a member still, and leaves once Discord says the thread again. A thread to
       // leave that Discord does not know is none the bot is in.
-      const unseen = does !== "join" && NO_SIGHT.has(answer.why);
       if (
         unseen ||
         answer.why === "thread_archived" ||
@@ -360,8 +361,9 @@ export function discordThreads(options: {
       host.log(line);
       return;
     }
-    // No answer, a limit on requests, a failure of Discord's own or a token it refuses: asked
-    // again after a wait that doubles, and no sooner than Discord asks to be left alone.
+    // No answer, a limit on requests, a failure of Discord's own, what is no answer of Discord's
+    // or a token it refuses: asked again after a wait that doubles, and no sooner than Discord
+    // asks to be left alone.
     const was = tried.get(thread);
     const count = (was?.at === word.at ? was.count : 0) + 1;
     tried.set(thread, { at: word.at, count, next: now() + waitOf(count, answer) });
@@ -497,8 +499,12 @@ export function discordThreads(options: {
       return;
     }
     // A thread is named under its channel, or by its own id, which the source tells from a
-    // channel's by knowing the thread: both spellings are one place, and the last word of
-    // either is the word (`DiscordHears.threadWord`).
+    // channel's by knowing the thread, or by what it keeps of an earlier word of it, where no
+    // session names the thread: both spellings are one place, and the last word of either is
+    // the word (`DiscordHears.threadWord`).
+    const isThread = (id: string): boolean =>
+      state.threads.has(id) ||
+      (!state.channels.has(id) && (host.kept.has(unseenAs(id)) || host.kept.has(saidAs(id))));
     const threads = new Set<string>();
     /** Every id a word names, as a thread or as a conversation: what was kept of a word stays while any names its thread. */
     const named = new Set<string>();
@@ -508,8 +514,7 @@ export function discordThreads(options: {
       if (word.thread !== undefined) {
         named.add(word.thread);
       }
-      const thread =
-        word.thread ?? (state.threads.has(word.conversation) ? word.conversation : undefined);
+      const thread = word.thread ?? (isThread(word.conversation) ? word.conversation : undefined);
       if (isSnowflake(thread)) {
         threads.add(thread);
       }
