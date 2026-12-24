@@ -407,6 +407,10 @@ describe("what the account said of where it listens", () => {
     expect(
       discordHearsOf(off, new Map([[followedAs(THREAD), idAt(10)]])).followsThread(THREAD),
     ).toBe(true);
+    // A word is said of what was written before it: one of the same moment has the last say.
+    expect(
+      discordHearsOf(off, new Map([[followedAs(THREAD), idAt(1000)]])).followsThread(THREAD),
+    ).toBe(false);
     // What is kept under the name counts only where it is an id.
     expect(
       discordHearsOf(off, new Map([[followedAs(THREAD), "99999999999999999999999"]])).followsThread(
@@ -1358,6 +1362,25 @@ describe("a thread let go by word, and what Discord says of the membership", () 
 });
 
 describe("the threads the source knows, at the most it knows", () => {
+  it("knows so many channels and no more, and goes on hearing of those it knows", () => {
+    const state = known();
+    const channel = (n: number): string => String(710_000_000_000_000_000n + BigInt(n));
+    const said = (n: number, over: Record<string, unknown> = {}): void =>
+      discordStateTakes(state, "CHANNEL_CREATE", {
+        id: channel(n),
+        type: 0,
+        guild_id: SERVER,
+        ...over,
+      });
+    for (let n = 1; n <= 20_001; n += 1) {
+      said(n);
+    }
+    expect(state.channels.size).toBe(20_000);
+    expect(state.channels.has(channel(20_001))).toBe(false);
+    said(1, { last_message_id: idAt(1000) });
+    expect(state.channels.get(channel(1))?.last).toBe(idAt(1000));
+  });
+
   it("makes room by what it needs least, and never leaves out a thread the bot is a member of", () => {
     const state = known();
     const thread = (n: number): string => String(710_000_000_000_000_000n + BigInt(n));

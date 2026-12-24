@@ -29,7 +29,15 @@ import {
   TOKEN,
   TOM,
 } from "./testing/discord.js";
-import { AT, idAt, ROLE, serverOf, threadOf, typed } from "./testing/discord-frames.js";
+import {
+  AT,
+  idAt,
+  OTHER_CHANNEL,
+  ROLE,
+  serverOf,
+  threadOf,
+  typed,
+} from "./testing/discord-frames.js";
 import { begin, place, stand, standing } from "./testing/discord-source.js";
 import type { WakeListen } from "./types.js";
 
@@ -584,6 +592,22 @@ describe("the discord wake source", () => {
       typed({ ...own, id: idAt(4000), channel_id: DIRECT, guild_id: undefined }),
     );
     expect(t.kept.get(directAs(DIRECT))).toBe(idAt(4000));
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("keeps the channel something was written in last among the latest names, and never as followed from an earlier message", async () => {
+    const t = await standing();
+    const own = { author: { id: BOT, bot: true } };
+    const followed = () => [...t.kept.keys()].filter((name) => name.startsWith("followed:"));
+    await t.event("MESSAGE_CREATE", typed({ ...own, id: idAt(9000) }));
+    await t.event("MESSAGE_CREATE", typed({ ...own, id: idAt(8000), channel_id: OTHER_CHANNEL }));
+    expect(followed()).toEqual([followedAs(CHANNEL), followedAs(OTHER_CHANNEL)]);
+    // What wakes nobody there says as well that the channel is one of the latest.
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(7000) }));
+    expect(followed()).toEqual([followedAs(OTHER_CHANNEL), followedAs(CHANNEL)]);
+    await t.event("MESSAGE_CREATE", typed({ ...own, id: idAt(9500) }));
+    expect(t.kept.get(followedAs(CHANNEL))).toBe(idAt(9000));
     t.stop.abort();
     await t.ended;
   });
@@ -1519,6 +1543,26 @@ describe("the discord wake source, through sessions and refusals", () => {
     expect(t.asks().filter((one) => one.includes("thread-members"))).toEqual([
       `PUT /channels/${other}/thread-members/@me`,
     ]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("begins no gap by what is sent again before a session is gone on with, however long that takes", async () => {
+    const t = await standing({ beats: true }, serverOf({ threads: [threadOf()] }));
+    await t.pass(2 * 60_000);
+    t.socket().end(4000);
+    await t.pass(6000);
+    t.socket().say(hello());
+    await t.settle();
+    const direct = typed({ id: idAt(-125_000), channel_id: DIRECT, guild_id: undefined });
+    t.socket().say(dispatch("MESSAGE_CREATE", { ...direct, channel_type: 1 }, 40));
+    await t.pass(20_000);
+    t.socket().say(dispatch("RESUMED", {}, 41));
+    const asked = t.asks().length;
+    await t.pass(5 * 60_000);
+    expect(t.raised).toHaveLength(1);
+    expect(t.asks().slice(asked)).toEqual([]);
+    expect(t.log.filter((line) => line.includes("nothing listened"))).toEqual([]);
     t.stop.abort();
     await t.ended;
   });

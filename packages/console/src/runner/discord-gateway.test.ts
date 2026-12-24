@@ -394,6 +394,28 @@ describe("discordGateway: a session begun", () => {
     expect(await t.ended).toBe("stopped");
   });
 
+  it("counts a session begun by a clock that was ahead from the moment the clock was set right", async () => {
+    const t = begin();
+    await t.settle();
+    for (let session = 1; session <= 20; session += 1) {
+      t.socket().say(hello());
+      t.socket().say(ready(1, { session_id: `session-${session}` }));
+      await t.pass(61_000);
+      if (session === 20) {
+        // Set back by a day while the last of them stands.
+        t.sleeps(-24 * 60 * 60_000);
+      }
+      t.socket().say({ op: 9, d: false });
+      await t.pass(3000);
+    }
+    expect(t.sockets).toHaveLength(20);
+    // An hour on, and not a day and an hour, none of the twenty was begun within the hour.
+    await t.pass(60 * 60_000);
+    expect(t.sockets).toHaveLength(21);
+    t.stop.abort();
+    await t.ended;
+  });
+
   /** The source started on a machine, as the runner starts one again that ended. */
   const startedOn = (machine: ReturnType<typeof fakeDiscord>) => {
     const stop = new AbortController();

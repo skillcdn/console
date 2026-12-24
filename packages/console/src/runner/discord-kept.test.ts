@@ -71,6 +71,19 @@ describe("what the discord wake source keeps, read back from a file of the desk"
     },
   );
 
+  it.each(apart)(
+    "keeps a $kind name through however many names of the kinds not kept apart",
+    ({ named, value }) => {
+      const kept = new Map<string, string>();
+      keepDiscord(kept, named(placeAt(0)), value);
+      for (let n = 1; n <= MAX_KEPT + 1; n += 1) {
+        keepDiscord(kept, broughtAs(placeAt(n)), idAt());
+      }
+      expect(kept.get(named(placeAt(0)))).toBe(value);
+      expect(kept.has(broughtAs(placeAt(1)))).toBe(false);
+    },
+  );
+
   it("brings a place never back to a message before the last it was brought to", () => {
     const kept = new Map([[broughtAs(placeAt(1)), "no id"]]);
     for (const [message, stands] of [

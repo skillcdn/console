@@ -340,6 +340,47 @@ describe("a wake from Discord, raised", () => {
     expect(t.raised[0]).toMatchObject({ waits: true });
   });
 
+  it("says in a wake that waits of no message before it that it was said to the agent", async () => {
+    const said = { said: [idAt(60_000)] };
+    for (const [heard, lines] of [
+      [heardOf({ channel_id: THREAD }, { member: true }), 1],
+      [heardOf({ channel_id: THREAD, mentions: [{ id: NOVA }] }, { member: true }), 0],
+    ] as const) {
+      const t = machine({ status: 503, json: {} });
+      await raiseDiscordWake(
+        t.host,
+        discordClient(t.host, TOKEN),
+        heard,
+        [SERVER],
+        new AbortController().signal,
+        undefined,
+        said,
+      );
+      expect(t.lines().join("\n")).toContain("could not be read (unavailable)");
+      expect(t.lines().filter((line) => line.includes("said to you"))).toHaveLength(lines);
+    }
+  });
+
+  it("names among the others that write through an app neither a webhook nor the one that wrote the message", async () => {
+    const hook = "400000000000000001";
+    const t = machine([
+      typed({ id: idAt(60_000), author: NOVAS, content: "Deploying" }),
+      typed({ id: idAt(120_000), webhook_id: hook, author: { id: hook, bot: true } }),
+      typed({ id: idAt(180_000), content: "Ready?" }),
+    ]);
+    await t.raise(mention({ author: NOVAS }));
+    expect(t.lines()).toContain("> Deploying");
+    expect(t.lines().filter((line) => line.startsWith("# Others here"))).toEqual([]);
+  });
+
+  it("brings a place no further back where the message that wakes is from before the last it brought", async () => {
+    const t = machine();
+    await t.raise(mention());
+    await t.raise(mention({ id: idAt(5000) }));
+    expect(t.raised).toHaveLength(2);
+    expect(t.kept.get(broughtAs(CHANNEL))).toBe(M);
+  });
+
   it("carries the ten latest of many, each within its share, and says how many there were", async () => {
     const many = (count: number) =>
       Array.from({ length: count }, (_, n) =>
