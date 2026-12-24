@@ -85,6 +85,7 @@ The head says one thing at a time, the session's end before a new version; a con
 Where who is signed in answers another person than the one before, who signed in over them in another window of the browser, everything kept is let be, the pages go and the console opens anew, so that nothing of the person before stays on the page.
 A window hears of it at once: whichever window learns who is signed in, or that nobody is, says so to the browser's others, and each asks the console itself ([ADR-0334](../adr/sign-in.md)).
 Where no word came, the first request does it: every request names whom the pages are shown to, and one the session would answer as somebody else is refused, done as nobody and followed by asking who is signed in.
+That is asked once until it is answered, however many requests are refused meanwhile: a proxy in front of the console that refuses all of them is asked no faster than by the beat.
 A page of a console of one's own keeps what it reads by itself the same way (`data.actions.keep`), and says which list of the workspace it shows (`data.actions.shows`).
 What grows with every day the project lives is read by the page that shows it, a page at a time, and again on what happened to what it shows ([ADR-0271](../adr/live-pages.md)):
 the record of the decisions twenty to a page, an answered decision by itself, and the runs on a task and the decisions about it with its discussion.

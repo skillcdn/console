@@ -538,7 +538,11 @@ export interface WorkspaceKept {
    * at once who it is, where the pages are shown to somebody else.
    */
   heard(personId: string | null): void;
-  /** Told that a request was refused because whoever the pages are shown to is signed in no more: asks at once who is. */
+  /**
+   * Told that a request was refused because whoever the pages are shown to is signed in no more:
+   * asks at once who is, and once, until that is answered. A read that fails is the keeper's to
+   * try again, after its own pause, however many more are refused meanwhile.
+   */
   doubted(): void;
   /** Lets everything be, until it is asked for again: the console is left, or is read anew. */
   rest(): void;
@@ -568,6 +572,8 @@ export function keepWorkspace(
    */
   let shownTo: string | undefined;
   let over = false;
+  /** Whether a request that was refused had who is signed in asked, and no answer came since. */
+  let asking = false;
   const show = (to: string | undefined): void => {
     shownTo = to;
     over = false;
@@ -663,12 +669,14 @@ export function keepWorkspace(
     person = undefined;
     byToken = false;
     stood = false;
+    asking = false;
   };
   const me = keeper.keep({
     again: "told",
     on: ["me"],
     read: (signal) => client.me(signal),
     take: (answer) => {
+      asking = false;
       if (answer.person !== null && shownTo !== undefined && shownTo !== answer.person.id) {
         // Another person than the one every piece was read for, whose session may have ended
         // before: nothing of it is theirs. All of it is let be, what the pages keep by
@@ -713,7 +721,7 @@ export function keepWorkspace(
     },
   });
   /** Asks who is signed in, where the pages are shown to somebody: a read that fails is tried again by the keeper. */
-  const doubted = (): void => {
+  const ask = (): void => {
     if (shownTo !== undefined) {
       me.again().catch(() => undefined);
     }
@@ -727,10 +735,15 @@ export function keepWorkspace(
     heard(personId) {
       // That nobody is, where the session is known to have ended, says nothing new.
       if (personId !== shownTo && !(over && personId === null)) {
-        doubted();
+        ask();
       }
     },
-    doubted,
+    doubted() {
+      if (!asking && shownTo !== undefined) {
+        asking = true;
+        ask();
+      }
+    },
     // Whom the pages are shown to stays: read anew, they are still that person's, and whoever
     // else answers by then has them begun anew.
     rest,

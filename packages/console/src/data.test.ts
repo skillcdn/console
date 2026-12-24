@@ -678,6 +678,56 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     }
   });
 
+  it("ask who is signed in once, and no more until it is answered, where what stands in front refuses it", async () => {
+    for (const refused of ["who is signed in", "everything", "nothing, out of reach"] as const) {
+      for (const inView of [true, false]) {
+        const said = `${refused}, ${inView ? "in view" : "out of view"}`;
+        const console_ = fakeConsole();
+        const page = windowOn(console_.client);
+        await page.open();
+        if (!inView) {
+          page.hide();
+        }
+        const who = "GET /api/v1/me";
+        const others = ["projects", "people", "teams", "agents", "decisions"].map(
+          (list) => `GET /api/v1/${list}`,
+        );
+        if (refused === "nothing, out of reach") {
+          console_.fail(who, Number.POSITIVE_INFINITY);
+        } else {
+          console_.refuse(who, 401, "proxy.sign_in");
+        }
+        if (refused !== "who is signed in") {
+          for (const list of others) {
+            console_.refuse(list, 401, "proxy.sign_in");
+          }
+        }
+        const before = console_.count(who);
+        // A minute in which something is refused every second: a frame that asks by itself, a
+        // person who presses again.
+        for (let second = 0; second < 60; second += 1) {
+          await console_.client.projects().catch(() => undefined);
+          await page.pass(1_000);
+        }
+        // Once by the beat and once for the doubt; one that could not be reached is tried
+        // again after the keeper's own pause, which doubles.
+        const most = refused === "nothing, out of reach" ? 6 : 2;
+        expect(console_.count(who) - before, said).toBeLessThanOrEqual(most);
+        // What stood in front lets go, and the next answer is taken: a doubt is heard again.
+        console_.fail(who, 0);
+        console_.allow(who);
+        for (const list of others) {
+          console_.allow(list);
+        }
+        await page.workspace.me.again();
+        console_.so.who = BEN;
+        await console_.client.projects().catch(() => undefined);
+        await settled();
+        expect(page.shown.me?.person?.login, said).toBe("ben");
+      }
+    }
+  });
+
   it("begin anew where another person answers as the console is read again, and as whoever signs in once the person left", async () => {
     const console_ = fakeConsole();
     const page = windowOn(console_.client);

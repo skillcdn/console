@@ -869,7 +869,8 @@ export interface ConsoleClient {
   readonly shownTo?: ((personId: string | undefined) => void) | undefined;
   /**
    * Hears of every request that was refused because whoever it was for is signed in no more, by
-   * nobody or by another person than it was asked for, until what is answered is called.
+   * nobody or by another person than it was asked for, until what is answered is called. Not of
+   * who is signed in (`me`), whose refusal is the answer to that.
    */
   readonly onSignedOut?: ((hear: () => void) => () => void) | undefined;
   me(signal?: AbortSignal): Promise<RestMe>;
@@ -1276,11 +1277,12 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
   const named: Record<string, string> = userAgent === undefined ? {} : { "user-agent": userAgent };
   /** Whom the pages are shown to, which a request says that a session lets in: nobody until it is told. */
   let person: string | undefined;
-  /** What every request carries, but for who is signed in, which is asked as whoever it is. */
+  /** Whether a request asks who is signed in, which it does as whoever it is. */
+  const asksWho = (method: string, url: string): boolean =>
+    method === "GET" && url === `${base}${REST_ROUTES.me}`;
+  /** What every request carries, but for who is signed in. */
   const said = (method: string, url: string): Record<string, string> =>
-    token !== undefined ||
-    person === undefined ||
-    (method === "GET" && url === `${base}${REST_ROUTES.me}`)
+    token !== undefined || person === undefined || asksWho(method, url)
       ? named
       : { ...named, [PERSON_HEADER]: person };
 
@@ -1331,10 +1333,14 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     };
   };
 
-  /** What a response says when it is not what was asked for. */
-  const failure = async (response: Response): Promise<ApiError> => {
+  /**
+   * What a response says when it is not what was asked for. `ofWho` where it was who is signed
+   * in: refused, by something in front of the console, it is the answer to that, and heard of
+   * as a reason to ask it, it would be asked again without end.
+   */
+  const failure = async (response: Response, ofWho = false): Promise<ApiError> => {
     const parsed = restErrorSchema.safeParse(await response.json().catch(() => undefined));
-    if (response.status === 401) {
+    if (response.status === 401 && !ofWho) {
       tell(signedOut, undefined);
     }
     return parsed.success
@@ -1397,7 +1403,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       wrote(method, url);
     }
     if (!response.ok) {
-      throw await failure(response);
+      throw await failure(response, asksWho(method, url));
     }
     if (schema === undefined) {
       return undefined as T;

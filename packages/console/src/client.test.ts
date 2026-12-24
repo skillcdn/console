@@ -806,6 +806,10 @@ describe("whom a client says its requests are made for (ADR-0334)", () => {
 
   it("tells whoever hears of it that a request was refused for whoever is signed in, and of no other refusal", async () => {
     const { client, ask } = speaking(undefined, {
+      // What answers in front of a console, a sign-in of its own: it is the answer to who is
+      // signed in, and no reason to ask that again.
+      "GET /api/v1/me": 401,
+      "PATCH /api/v1/me": 401,
       "GET /api/v1/projects": 401,
       "GET /api/v1/people": 403,
       "GET /api/v1/projects/web/files/a-file": 401,
@@ -822,11 +826,12 @@ describe("whom a client says its requests are made for (ADR-0334)", () => {
     await ask(
       () => client.projects(),
       () => client.project("web").readFile("a-file"),
+      () => client.updateMe({ language: "ko" }),
     );
-    expect(heard).toBe(2);
+    expect(heard).toBe(3);
     leave?.();
     await ask(() => client.projects());
-    expect(heard).toBe(2);
+    expect(heard).toBe(3);
   });
 });
 
