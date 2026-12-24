@@ -368,8 +368,9 @@ describe("a transaction of a plugin's past its time", () => {
   it("is rolled back where it runs nothing, and its connection kept", async () => {
     const key = keyOf("idle");
     // Time enough for the two statements below on a machine at work: one sent past the
-    // transaction's time is refused, which is not what this test holds.
-    const api = processOf({ transactionMs: 1_500 });
+    // transaction's time is refused, which is not what this test holds. And the session is
+    // looked at after it was handed back, for longer than one at rest is kept.
+    const api = processOf({ transactionMs: 1_500, idleSessionMs: 60_000 });
     await api.provision(key);
     await api.query(key, "create table things (id int)", []);
     const tx = await api.begin(key);
