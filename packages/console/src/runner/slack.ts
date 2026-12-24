@@ -4241,13 +4241,10 @@ function heardInto(left: SlackLeft, held: Unraised, from?: Unraised): void {
     if (from === undefined) {
       continue;
     }
-    const now = from.heard.get(place);
-    const since = (now?.ones ?? []).filter((one) => !ones.includes(one));
-    if (since.length === 0) {
+    // Where something was heard there since, all of the place stays held beside it: what was
+    // told by then is raised and counted once.
+    if (from.heard.get(place) === held.heard.get(place)) {
       from.heard.delete(place);
-    } else {
-      // The moments of those before stay beside them: what was told is counted once (`toldTo`).
-      from.heard.set(place, { ones: since, past: now?.past ?? [] });
     }
     if (from.joined.get(place) === joined) {
       from.joined.delete(place);

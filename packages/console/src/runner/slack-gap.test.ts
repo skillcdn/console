@@ -5,6 +5,7 @@ import {
   GAP_AGAIN_MS,
   GAP_COOL_MS,
   GAP_LIMITED_MOST_MS,
+  GAP_MISSED,
   GAP_PASSES,
   GAP_WAKES,
   KEPT_BEHIND,
@@ -4597,6 +4598,92 @@ describe("the slack wake source", () => {
         tokenless.asked.filter((request) => !request.url.includes("apps.connections.open")),
       ).toEqual([]);
       expect(tokenless.log).toContain(`${AGAIN}1 wake raised`);
+    });
+
+    /** A direct message of a second of the fourth minute, as the connection brings it. */
+    const asksAt = (channel: string, second: number) => ({
+      type: "events_api",
+      envelope_id: `e-${channel}-${second}`,
+      payload: payload(
+        message({
+          ...wrote(at(4, second), TOM, "Are you there?", { team: "T0ACME" }),
+          channel,
+          channel_type: "im",
+        }),
+      ),
+    });
+
+    it("lets go of what the console did not take after the last pass: no read for another place raises it", async () => {
+      const one = await ran({
+        now: () => T0 + 5 * MINUTE,
+        kept: listened(T0 + 5 * MINUTE - 5000),
+        arrives: [
+          HELLO,
+          asksAt("D0MIRA", 1),
+          () => undefined,
+          asksAt("D0NOVA", 2),
+          () => undefined,
+        ],
+        // None of the first through all its passes, nor the second at first.
+        takes: (raisedBefore) => raisedBefore > 1 + GAP_PASSES,
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        ...Array.from({ length: 1 + GAP_PASSES }, () => `slack:D0MIRA:${at(4, 1)}`),
+        `slack:D0NOVA:${at(4, 2)}`,
+        `slack:D0NOVA:${at(4, 2)}`,
+      ]);
+    });
+
+    it("holds for the next read what the console did not take in a place as the read for that place began", async () => {
+      // More places than a read is handed by name: it asks for the account's token first.
+      const places = Array.from({ length: GAP_MISSED + 2 }, (_, index) => `D0P${10 + index}`);
+      let takes = false;
+      let open = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const took: number[] = [];
+      const one = fakeHost({
+        now: () => T0 + 5 * MINUTE,
+        kept: listened(T0 + 5 * MINUTE - 5000),
+        arrives: [
+          HELLO,
+          ...places.map((place) => asksAt(place, 1)),
+          () => undefined,
+          // The read for the first place ends, and the one for the others begins.
+          () => {
+            takes = true;
+            open();
+          },
+          asksAt("D0P11", 2),
+          ...hours(6, () => undefined),
+        ],
+        takes: (raisedBefore) => {
+          took.push(...(takes ? [raisedBefore] : []));
+          return takes;
+        },
+      });
+      const heard = () => one.raised.some((wake) => wake.key === `slack:D0P11:${at(4, 2)}`);
+      let asked = false;
+      await run({
+        ...one.host,
+        wait: (ms, signal) => (ms === GAP_AGAIN_MS ? gate : one.host.wait(ms, signal)),
+        secret: async (name) => {
+          if (name === SLACK_USER_TOKEN && took.length === 1 && !asked) {
+            asked = true;
+            takes = false;
+            await untilSo(heard);
+            takes = true;
+          }
+          return one.host.secret(name);
+        },
+      });
+      expect(took.map((index) => one.raised[index]?.key).toSorted()).toEqual(
+        [
+          ...places.map((place) => `slack:${place}:${at(4, 1)}`),
+          `slack:D0P11:${at(4, 2)}`,
+        ].toSorted(),
+      );
     });
 
     it("tells again a joining heard on the connection that the console did not take, with nothing listed and nothing read", async () => {
