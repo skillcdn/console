@@ -22,3 +22,5 @@ For whoever changes this package: read the root [`AGENTS.md`](../../AGENTS.md) f
 ## Gotchas
 
 - A stream is read a line at a time through `linesOf` (`src/runner/lines.ts`), never through a `node:readline` interface of its own: one iterated late lets go, without a word, of every line that came before. The relay of the agent's browser lost its product's first message so while it made the browser's home ready, and the browser tool never answered (0.7.2).
+- A test outside `src/runner/` replaces a module inside the test alone, with what reads it loaded anew and all of it put back after (`vi.resetModules`, `vi.doMock`, a dynamic `import`), as `src/cli/cli-no-library.test.ts` does.
+  A worker loads the modules once for all of its files, so a `vi.mock` at the top of a file reaches only what that file is the first to load: such a test passed alone and in a whole check here, and failed in CI, where the files fell otherwise.

@@ -16,23 +16,6 @@ import {
   withUnsent,
 } from "./unsent.js";
 
-// The file's own reading, which a test has fail as a file held by another program does: every
-// other reading goes through as it is.
-const reading = vi.hoisted(() => ({ fails: 0 }));
-vi.mock("node:fs/promises", async (original) => {
-  const real = await original<typeof import("node:fs/promises")>();
-  return {
-    ...real,
-    readFile: (async (...args: Parameters<typeof real.readFile>) => {
-      if (reading.fails > 0) {
-        reading.fails -= 1;
-        throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
-      }
-      return real.readFile(...args);
-    }) as typeof real.readFile,
-  };
-});
-
 const PLACE = { url: "https://console.test", account: "acme-mira", key: "slack:C0123ABCD:1.2" };
 const KEPT = { words: "On it: the fix is in review.\n", keptAt: "2026-12-06T09:00:00.000Z" };
 /** An answer to a message of a channel at Discord, and what is left of its words, which goes to the channel itself. */
@@ -367,37 +350,60 @@ describe("the file the unsent words are kept in", () => {
     return path;
   };
   afterEach(async () => {
-    reading.fails = 0;
     await Promise.all(made.splice(0).map((path) => rm(path, { recursive: true, force: true })));
   });
 
   it("is never written over where it is there and could not be read, and keeps again once it reads", async () => {
-    const dir = await directory();
-    const store = createUnsentStore(dir);
-    const elsewhere = { ...PLACE, key: "slack:D0456" };
-    const third = { ...PLACE, key: "slack:C0789" };
-    expect(await store.save(PLACE, KEPT)).toBe(true);
-    expect(await store.save(elsewhere, KEPT)).toBe(true);
-    const before = await readFile(join(dir, "unsent.json"), "utf8");
-    // Held by another program for a moment: it is not known to keep nothing, so nothing is
-    // kept over it, and each asking answers as where the writing failed.
-    for (const asks of [
-      async () => expect(await store.save(third, KEPT)).toBe(false),
-      async () => expect(await store.remove(PLACE)).toBe(false),
-      async () => expect(await store.sent(PLACE)).toEqual({ took: [], kept: [PLACE.key] }),
-      async () => expect(await store.load(PLACE)).toBeUndefined(),
-    ]) {
-      reading.fails = 1;
-      await asks();
-      expect(reading.fails).toBe(0);
-      expect(await readFile(join(dir, "unsent.json"), "utf8")).toBe(before);
-      expect(await readdir(dir)).toEqual(["unsent.json"]);
+    // The file's own reading fails as that of a file held by another program does, and every
+    // other reading goes through as it is. A worker loads the modules once for all of its
+    // files, so the store is loaded anew here, over that reading, and the modules are put back.
+    const reading = { fails: 0 };
+    vi.resetModules();
+    vi.doMock("node:fs/promises", async (original) => {
+      const real = await original<typeof import("node:fs/promises")>();
+      return {
+        ...real,
+        readFile: (async (...args: Parameters<typeof real.readFile>) => {
+          if (reading.fails > 0) {
+            reading.fails -= 1;
+            throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+          }
+          return real.readFile(...args);
+        }) as typeof real.readFile,
+      };
+    });
+    try {
+      const { createUnsentStore: storeOverIt } = await import("./unsent.js");
+      const dir = await directory();
+      const store = storeOverIt(dir);
+      const elsewhere = { ...PLACE, key: "slack:D0456" };
+      const third = { ...PLACE, key: "slack:C0789" };
+      expect(await store.save(PLACE, KEPT)).toBe(true);
+      expect(await store.save(elsewhere, KEPT)).toBe(true);
+      const before = await readFile(join(dir, "unsent.json"), "utf8");
+      // Held by another program for a moment: it is not known to keep nothing, so nothing is
+      // kept over it, and each asking answers as where the writing failed.
+      for (const asks of [
+        async () => expect(await store.save(third, KEPT)).toBe(false),
+        async () => expect(await store.remove(PLACE)).toBe(false),
+        async () => expect(await store.sent(PLACE)).toEqual({ took: [], kept: [PLACE.key] }),
+        async () => expect(await store.load(PLACE)).toBeUndefined(),
+      ]) {
+        reading.fails = 1;
+        await asks();
+        expect(reading.fails).toBe(0);
+        expect(await readFile(join(dir, "unsent.json"), "utf8")).toBe(before);
+        expect(await readdir(dir)).toEqual(["unsent.json"]);
+      }
+      // Read again, it keeps what it kept, and takes the next.
+      expect(await store.load(elsewhere)).toEqual(KEPT);
+      expect(await store.save(third, KEPT)).toBe(true);
+      expect(await store.load(PLACE)).toEqual(KEPT);
+      expect(await store.load(elsewhere)).toEqual(KEPT);
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      vi.resetModules();
     }
-    // Read again, it keeps what it kept, and takes the next.
-    expect(await store.load(elsewhere)).toEqual(KEPT);
-    expect(await store.save(third, KEPT)).toBe(true);
-    expect(await store.load(PLACE)).toEqual(KEPT);
-    expect(await store.load(elsewhere)).toEqual(KEPT);
   });
 
   it("leaves no draft beside the file where a writing does not come through", async () => {
