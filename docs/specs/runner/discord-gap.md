@@ -122,7 +122,7 @@ Written from Discord's documentation and tested against invented frames and answ
     None of it is said to the agent, and nothing is kept of a refusal.
   - **What it does not find.**
     The first message ever from someone in a direct conversation, written in a gap: Discord lists a bot none of its direct conversations, so the source knows one only once it heard a message there, and this one reaches the agent with that person's next message, as what was said before it.
-    A thread archived in the gap that the source keeps no name of: one the bot is a member of in which no wake brought the agent, the account never wrote and nobody named it.
+    A thread archived in the gap that the source keeps no name of: one the bot is a member of in which no wake brought the agent, the account never wrote and nobody named it as far as the source heard, a mention written in the gap itself among what it did not.
     One in which the account wrote for the first time in the gap itself is such a thread too, and its join is asked with its next message there.
     What was written in a thread, or in a server, during an earlier membership of the bot's, read after the bot left it and was added again: Discord says the latest joining alone (`join_timestamp`, `joined_at`), and what was written before that is nobody's, but for what names the account.
     What was written in a channel Discord hides from the bot, which an event would not have brought either.
@@ -131,7 +131,8 @@ Written from Discord's documentation and tested against invented frames and answ
     Of a place with more than two hundred messages since, the earlier ones.
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
-    An app's answer posted more than a minute before the gap began, still to come as the runner stopped, that ended before the read that follows met it: the answers still to come are remembered in memory alone, and nothing says of such a message when its words were written.
+    An app's answer posted more than a minute before the gap began, still to come as the runner stopped or as far as it had heard by then, that ended before the read that follows met it: the answers still to come are remembered in memory alone, and nothing says of such a message when its words were written.
+    An app's answer that stands among what a wake counted, where it had not ended as the runner stopped, or its own wake was not taken by then: what was counted is kept as told, the answer with it.
     An app's answer in a thread that does not name the account, still to come as a session began anew and ended on that session, where that session names the thread no more, archived since, or says that the bot joined it after the answer was posted: what the session says of the thread is all there is to go by then.
   - **What is assumed of Discord**, where its documentation says nothing.
     That a read `before` an id answers the latest messages before it, as a wake's read of what was said before a message assumes already.

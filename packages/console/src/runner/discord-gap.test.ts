@@ -5745,6 +5745,41 @@ describe("the discord wake source reads what was written while nothing listened 
       },
     );
 
+    it("raises one heard in a thread before a gap that ended in it, where the thread was archived after that", async () => {
+      const written: Record<string, Record<string, unknown>[]> = { [THREAD]: [] };
+      const last = idAt(-30 * SECOND);
+      const t = begin({
+        beats: true,
+        // A wake brought the agent from the thread, by which the source knows its name.
+        kept: listened(5 * SECOND, { [broughtAs(THREAD)]: idAt(5 * HOUR) }),
+        rest: discordOf(written, (one) =>
+          one.method === "GET" && one.path === `/channels/${THREAD}`
+            ? {
+                json: threadOf({
+                  member,
+                  last_message_id: last,
+                  thread_metadata: { archived: true, locked: false },
+                }),
+              }
+            : undefined,
+        ),
+      });
+      await stand(t, serverWith(THREAD, idAt(5 * HOUR)));
+      await t.pass(30 * SECOND);
+      const heard = toCome(THREAD, -30 * SECOND);
+      written[THREAD] = [heard];
+      await t.event("MESSAGE_CREATE", { ...heard, guild_id: SERVER });
+      await t.pass(3 * MINUTE);
+      t.socket().say({ op: 9, d: false });
+      written[THREAD] = [ended(THREAD, -30 * SECOND)];
+      // The server is said again, and no thread of it.
+      await standsAgain(t, serverOf({ channels: [channelOf(CHANNEL, null)] }));
+      await t.pass(GAP_COOL_MS + MINUTE);
+      expect(t.raised.map((wake) => wake.key)).toEqual([keyOf(THREAD, -30 * SECOND)]);
+      expect(t.lines()).toContain(`> <@${BOT}> the export is ready`);
+      await over(t);
+    });
+
     it("raises one posted long before the gap that no run heard to its end, once the change that ends it is heard", async () => {
       const written = { [DIRECT]: [toCome(DIRECT, 10 * MINUTE)] };
       const t = begin({

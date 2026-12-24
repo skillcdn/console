@@ -1098,8 +1098,9 @@ export async function sweepDiscordGap(
           : undefined;
       if (
         isDiscordThread(channel.type) &&
-        channel.last !== undefined &&
-        snowflakeBefore(from, channel.last) &&
+        // As of a place the session names: written in since, or with an app's answer to come.
+        ((channel.last !== undefined && snowflakeBefore(from, channel.last)) ||
+          running.awaited(place).size > 0) &&
         (kept ?? discordStateLearns(state, channel, sent)) &&
         within(place)
       ) {
