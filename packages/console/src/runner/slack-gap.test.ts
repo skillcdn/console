@@ -2588,8 +2588,22 @@ describe("the slack wake source", () => {
         { member: undefined, refused: false },
         // A token the messenger refuses, where it is asked whose it is.
         { member: TOKEN, refused: true },
+        // A reply whose moment is no whole second, as the messenger's are: heard all the same.
+        { member: TOKEN, refused: false, counter: 123_456 },
       ];
-      for (const { member, refused } of cases) {
+      for (const { member, refused, counter } of cases) {
+        const reply =
+          counter === undefined
+            ? old.reply
+            : wrote(at(4, counter), TOM, "Still on?", { thread_ts: THREAD });
+        const heard =
+          counter === undefined
+            ? replied
+            : {
+                type: "events_api",
+                envelope_id: "e-1",
+                payload: payload(message({ ...reply, channel: "D0MIRA", channel_type: "im" })),
+              };
         let now = T0 + 5 * MINUTE;
         let open = (): void => undefined;
         const gate = new Promise<void>((resolve) => {
@@ -2602,7 +2616,7 @@ describe("the slack wake source", () => {
           kept: listened(now - 5000),
           // The messenger asks for a new connection while the wake of the reply is on its way
           // to the console, and the next one stands a minute later: a gap.
-          arrives: [HELLO, replied, { type: "disconnect", reason: "refresh_requested" }],
+          arrives: [HELLO, heard, { type: "disconnect", reason: "refresh_requested" }],
           next: [
             [
               () => {
@@ -2617,7 +2631,7 @@ describe("the slack wake source", () => {
           read: slackOf(
             {
               conversations: [],
-              messages: { D0MIRA: [old.root, old.reply] },
+              messages: { D0MIRA: [old.root, reply] },
               ...(refused ? { whose: { ok: false, error: "invalid_auth" } } : {}),
             },
             asked,
@@ -2646,7 +2660,8 @@ describe("the slack wake source", () => {
         expect(one.log.at(-1)).toBe(
           member === undefined || refused
             ? `${AGAIN}1 wake raised`
-            : "the slack wake source read what was written in the last 3 minutes, after nothing listened for a while: 0 conversations and 0 threads, 1 wake raised",
+            : // The read begins a minute before the reply: thousandths short of three minutes, where the reply's moment has them.
+              `the slack wake source read what was written in the last ${counter === undefined ? 3 : 2} minutes, after nothing listened for a while: 0 conversations and 0 threads, 1 wake raised`,
         );
         expect(
           one.log.includes(

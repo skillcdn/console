@@ -3726,7 +3726,9 @@ function raisesOf(
         // With what this sweep judged said to the agent there, which the wake's own read may
         // not reach; and patient while a pass is to come, so that a read of what was said
         // before which fails for now raises nothing yet.
-        const written = secondsOf(heard.ts) * 1000;
+        // The message's moment to the thousandth, as the watch is told it of a wake the
+        // console did not take (`GapWatch.missed`): a message heard is known by it.
+        const written = Math.floor(Number(heard.ts) * 1000);
         outcome.late = await raiseOf(host, lateOf(host, heard, unheard(written)), reading, {
           said: left.places.woke(place),
           patient: !pass.last,
