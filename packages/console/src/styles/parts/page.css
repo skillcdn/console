@@ -157,6 +157,7 @@
 
   .sc-page-heading {
     display: grid;
+    justify-items: start;
     row-gap: var(--sc-space-1);
   }
 
