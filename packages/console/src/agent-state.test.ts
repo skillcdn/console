@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  inOrder,
   lengthParts,
   MACHINE_USE_FULL,
   MACHINE_USE_NEAR,
@@ -153,7 +154,7 @@ describe("how an agent account is shown to stand", () => {
       expect(shownWork(agent({ lastAt: ago(7_200) }), NOW)).not.toHaveProperty("quiet");
     });
 
-    it("counts how many stand how, those that are out in none", () => {
+    it("counts each account once, under the word its card says, so that the line adds up", () => {
       const person = { status: "active" } as const;
       const at = (state: string, reason: string | null = null) => ({
         ...running,
@@ -168,18 +169,70 @@ describe("how an agent account is shown to stand", () => {
             { person, state: running, work: none },
             { person, state: running, work: none },
             { person, state: at("running", "was_cut"), work: turn },
-            { person, state: at("stopped") },
+            // Its runner runs it, and the console does not know what it is at.
+            { person, state: running },
+            { person, state: at("failed") },
             { person, state: at("unheard") },
+            { person, state: at("stopped", "stop") },
+            { person, state: null },
             { person, state: null },
             { person: { status: "deactivated" }, state: running, work: turn },
             { person: { status: "deactivated" }, state: at("failed") },
           ],
           NOW,
         ),
-      ).toEqual({ atWork: 1, free: 2, cut: 1, look: 2 });
-      expect(needsLook({ state: at("refused") })).toBe(true);
-      expect(needsLook({ state: at("running", "was_cut") })).toBe(false);
+      ).toEqual({
+        at_work: 1,
+        free: 2,
+        running: 1,
+        cut: 1,
+        look: 2,
+        stopped: 1,
+        unset: 2,
+        deactivated: 2,
+      });
+    });
+
+    it("needs a look where it does not run, and not where a supervisor stopped it, who knows", () => {
+      const at = (state: string, reason: string | null = null) => ({
+        state: { ...running, state: state as "running", reason },
+      });
+      for (const state of ["refused", "failed", "unheard"]) {
+        expect(needsLook(at(state)), state).toBe(true);
+      }
+      expect(needsLook(at("stopped", "stop"))).toBe(false);
+      expect(needsLook(at("running", "was_cut"))).toBe(false);
       expect(needsLook({ state: null })).toBe(false);
+    });
+
+    it("stands first in a list where it needs a look, the rest by name, and those that are out last", () => {
+      const one = (name: string, state: string | null, status = "active") => ({
+        person: { name, login: name.toLowerCase(), handle: name.toLowerCase(), status },
+        state: state === null ? null : { ...running, state },
+      });
+      const list = [
+        one("Zoe", "running"),
+        one("Abe", "deactivated", "deactivated"),
+        one("Yan", "failed"),
+        one("bea", "stopped"),
+        one("Cleo", null),
+        one("Dex", "unheard"),
+        one("Old", "failed", "deactivated"),
+      ] as unknown as Parameters<typeof inOrder>[0];
+      expect(inOrder(list).map((agent) => agent.person.name)).toEqual([
+        "Dex",
+        "Yan",
+        "bea",
+        "Cleo",
+        "Zoe",
+        "Abe",
+        "Old",
+      ]);
+      // What an account is at moves none.
+      const works = list.map((agent) => ({ ...agent, work: { ...none, lastAt: ago(1) } }));
+      expect(inOrder(works).map((agent) => agent.person.name)).toEqual(
+        inOrder(list).map((agent) => agent.person.name),
+      );
     });
   });
 

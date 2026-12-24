@@ -3244,7 +3244,7 @@ export const en = {
     },
     needYou: {
       title: "Agents that need you",
-      intro: "Agents that report to you and have stopped, failed or gone quiet.",
+      intro: "Agents that report to you and have failed, been refused or gone quiet.",
     },
     // What an account's product last said of what its subscription allows (ADR-0156). A window
     // is named as its driver calls it; the two every product has are said in the person's words.
@@ -3275,7 +3275,7 @@ export const en = {
         body: "An account whose manager you are, or whose manager reports to you, is listed here. Every agent account of the workspace is among the people.",
       },
       now: "Now",
-      /** Over the list, how many someone has to look at, beside how many are at work and free (ADR-0332). */
+      /** Over the list, how many someone has to look at, beside how many stand otherwise (ADR-0332). */
       look: "Needs a look",
       runs: "Runs",
       usage: "Usage",

@@ -1,6 +1,14 @@
-import { type FormEvent, useContext, useEffect, useState } from "react";
+import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
 import type { AgentMachine } from "../agent-machines.js";
-import { reasonMoment, shownState, shownWork, standingCounts } from "../agent-state.js";
+import {
+  type AgentStanding,
+  inOrder,
+  reasonMoment,
+  STANDINGS,
+  shownState,
+  shownWork,
+  standingCounts,
+} from "../agent-state.js";
 import {
   hostOfLogin,
   isHandle,
@@ -98,7 +106,7 @@ function saveBlob(blob: Blob, name: string): void {
  * or through someone who reports to them, and the others of the workspace, which only an
  * administrator is shown. An administrator supervises every account, so which they manage is
  * read off the reporting line; for anyone else the console has said which are theirs, and the
- * rest are not theirs to list.
+ * rest are not theirs to list. In either, those that need a look stand first.
  */
 export function agentAccountGroups(
   agents: readonly RestAgent[],
@@ -106,12 +114,43 @@ export function agentAccountGroups(
   people: readonly RestPerson[],
 ): { readonly managed: readonly RestAgent[]; readonly others: readonly RestAgent[] } {
   const administrator = me?.role === "admin";
-  const managed = agents.filter((agent) =>
+  const all = inOrder(agents);
+  const managed = all.filter((agent) =>
     administrator ? supervisedBy(me, agent.person, people) : agent.supervised,
   );
   return {
     managed,
-    others: administrator ? agents.filter((agent) => !managed.includes(agent)) : [],
+    others: administrator ? all.filter((agent) => !managed.includes(agent)) : [],
+  };
+}
+
+/**
+ * The order of a list that others change, held as it stood while the pointer or the focus is in
+ * it, so that no card moves from under a press; what is new in it meanwhile stands last.
+ */
+function useHeldOrder(agents: readonly RestAgent[]) {
+  const [order, setOrder] = useState<readonly string[]>();
+  const inside = useRef({ pointer: false, focus: false });
+  const hold = (by: "pointer" | "focus", is: boolean): void => {
+    inside.current[by] = is;
+    const { pointer, focus } = inside.current;
+    setOrder((held) =>
+      pointer || focus ? (held ?? agents.map((agent) => agent.person.id)) : undefined,
+    );
+  };
+  const place = (agent: RestAgent): number => {
+    const at = order?.indexOf(agent.person.id) ?? 0;
+    return at === -1 ? agents.length : at;
+  };
+  return {
+    agents: order === undefined ? agents : [...agents].sort((a, b) => place(a) - place(b)),
+    holds: {
+      onPointerEnter: () => hold("pointer", true),
+      onPointerLeave: () => hold("pointer", false),
+      onFocus: () => hold("focus", true),
+      onBlur: (event: React.FocusEvent<HTMLElement>) =>
+        hold("focus", event.currentTarget.contains(event.relatedTarget)),
+    },
   };
 }
 
@@ -134,28 +173,33 @@ export interface AgentAccountListProps {
 
 /**
  * How the agent accounts of a list stand, in one line over it (ADR-0332): how many are at work
- * and how many are free, and, only where there are any, those whose work was cut and those
- * someone has to look at. Nothing for one account, whose card says it, and nothing where no
- * runner was heard from yet.
+ * and how many are free, and, only where there are any, how many stand otherwise, each by the
+ * word of its card, those someone has to look at under one: the line adds up to the list.
+ * Nothing for one account, whose card says it, and nothing where no runner was heard from yet.
  */
 export function AgentAccountCounts(props: {
   readonly agents: readonly RestAgent[];
   readonly now?: number | undefined;
 }) {
-  const words = useWords().agents;
-  const states = words.page.state;
+  const words = useWords();
   const now = useClock(props.now);
   const counts = standingCounts(props.agents, now);
-  if (props.agents.length < 2 || Object.values(counts).every((count) => count === 0)) {
+  if (props.agents.length < 2 || counts.unset + counts.deactivated === props.agents.length) {
     return null;
   }
-  const said: readonly (readonly [string, number])[] = [
-    [states.at_work, counts.atWork],
-    [states.free, counts.free],
-    ...(counts.cut === 0 ? [] : [[states.cut, counts.cut] as const]),
-    ...(counts.look === 0 ? [] : [[words.accounts.look, counts.look] as const]),
-  ];
-  return <p className="sc-note">{said.map(([word, count]) => `${word} ${count}`).join(" · ")}</p>;
+  const named: Readonly<Record<AgentStanding, string>> = {
+    ...words.agents.page.state,
+    look: words.agents.accounts.look,
+    deactivated: words.people.deactivated,
+  };
+  const said = STANDINGS.filter(
+    (standing) => standing === "at_work" || standing === "free" || counts[standing] > 0,
+  );
+  return (
+    <p className="sc-note">
+      {said.map((standing) => `${named[standing]} ${counts[standing]}`).join(" · ")}
+    </p>
+  );
 }
 
 /**
@@ -172,12 +216,13 @@ export function AgentAccountList(props: AgentAccountListProps) {
   const accounts = words.agents.accounts;
   const states = words.agents.page.state;
   const now = useClock(props.now);
+  const { agents, holds } = useHeldOrder(props.agents);
   if (props.agents.length === 0) {
     return <>{props.empty ?? null}</>;
   }
   return (
-    <ul className="sc-people" aria-label={accounts.list}>
-      {props.agents.map((agent) => {
+    <ul className="sc-people" aria-label={accounts.list} {...holds}>
+      {agents.map((agent) => {
         const { person, manager } = agent;
         const name = personName(person);
         const out = person.status !== "active";
@@ -238,7 +283,9 @@ export function AgentAccountList(props: AgentAccountListProps) {
                 <dt>{accounts.now}</dt>
                 <dd>
                   {state === null ? (
-                    <span className="sc-muted">{invited ? accounts.invitedHint : states.none}</span>
+                    <span className="sc-agent-card-now sc-muted">
+                      {invited ? accounts.invitedHint : states.none}
+                    </span>
                   ) : at !== undefined ? (
                     <span className="sc-agent-card-now">
                       <span>{at.said}</span>

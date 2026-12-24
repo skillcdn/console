@@ -83,15 +83,24 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         supervised: true,
         ...UNHEARD,
       },
+      {
+        person: { ...mira, id: idOf("b"), handle: "rest", name: "Resting" },
+        manager: ALICE,
+        supervised: true,
+        ...UNHEARD,
+        state: standing("stopped", "stop"),
+      },
     ];
     const seen = drawn(<AgentsNeedingYou agents={agents} me={ALICE.id} />);
     expect(seen).toContain("Agents that need you");
     expect(seen).toContain('href="/agents/mira"');
     expect(seen).toContain(">Refused<");
-    // One that runs, one that reports to someone else, and one no runner said anything of yet.
+    // One that runs, one that reports to someone else, one no runner said anything of yet, and
+    // one a supervisor stopped.
     expect(seen).not.toContain("Dex");
     expect(seen).not.toContain("Noor");
     expect(seen).not.toContain("Newcomer");
+    expect(seen).not.toContain("Resting");
     expect(drawn(<AgentsNeedingYou agents={agents} me={STRANGER} />)).toBe("");
     expect(drawn(<AgentsNeedingYou agents={agents} me={undefined} />)).toBe("");
     const korean = drawnIn(KOREAN, <AgentsNeedingYou agents={agents} me={ALICE.id} />);

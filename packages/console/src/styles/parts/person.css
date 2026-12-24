@@ -136,12 +136,14 @@
 }
 
 /* A person's facts: a column of names and a column of values, every value starting on one line
-   down the card, so that the cards read alike. A fact changed in place is a quiet field whose
+   down the card, so that the cards read alike. The column of names is as wide as the longest of
+   an agent account's card at the least, whichever of them a card has, so that the values of the
+   cards beside it start where its own do. A fact changed in place is a quiet field whose
    words stand where a value's words stand, its box drawn out into the gap while the pointer or
    the focus is on it. */
 .sc-person-facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(4rem, max-content) minmax(0, 1fr);
   gap: var(--sc-space-1) var(--sc-space-4);
   margin: 0;
   padding-top: var(--sc-space-3);

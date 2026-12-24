@@ -4982,7 +4982,8 @@ function WorkspacePage(props: {
               </a>
             ))}
           </nav>
-          {view !== "connected" && <AgentAccountCounts agents={[...mine, ...others]} />}
+          {/* Of those the view beside it counts; the others have their own at their heading. */}
+          {view !== "connected" && <AgentAccountCounts agents={mine} />}
         </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         {view !== "connected" ? (
@@ -5013,10 +5014,13 @@ function WorkspacePage(props: {
             </section>
             {others.length > 0 && (
               <section className="sc-people-group" aria-label={accounts.others}>
-                <h2 className="sc-section-title">
-                  {accounts.others}
-                  <Badge kind="count">{others.length}</Badge>
-                </h2>
+                <div className="sc-section-head">
+                  <h2 className="sc-section-title">
+                    {accounts.others}
+                    <Badge kind="count">{others.length}</Badge>
+                  </h2>
+                  <AgentAccountCounts agents={others} />
+                </div>
                 <p className="sc-lead">{accounts.othersIntro}</p>
                 <components.AgentAccountList
                   agents={others}

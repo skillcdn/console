@@ -130,6 +130,34 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await page.context().close();
   });
 
+  it("stands first on the list once it needs a look, and moves from under no pointer", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.goto(`${console_.origin}/agents`);
+    const names = () => page.locator(".sc-agent-card-link").allTextContents();
+    await expect.poll(names).toEqual(["Mira", "Nell"]);
+    await page.locator(".sc-person-card").first().hover();
+    // Nell's runner is refused meanwhile, which the page reads with whatever it is told next.
+    await page.route("**/api/v1/agents", async (route) => {
+      const response = await route.fetch();
+      const read = (await response.json()) as { items: { person: { handle: string } }[] };
+      const since = new Date().toISOString();
+      const state = { state: "refused", reason: "model_refused", since, reasonAt: since };
+      const items = read.items.map((one) =>
+        one.person.handle === "nell"
+          ? { ...one, state: { ...state, heardAt: since, until: null } }
+          : one,
+      );
+      await route.fulfill({ response, json: { ...read, items } });
+    });
+    await events(WOKEN, DONE);
+    const main = page.locator(".sc-main");
+    await expect.poll(() => main.textContent(), { timeout: 15_000 }).toContain("Needs a look 1");
+    expect(await names()).toEqual(["Mira", "Nell"]);
+    await page.mouse.move(2, 2);
+    await expect.poll(names).toEqual(["Nell", "Mira"]);
+    await page.context().close();
+  });
+
   it("is free on the list a minute after the last of its work, by the page's own clock", async () => {
     await events(WOKEN, DONE);
     const page = await signedIn(BROWSER_ADMIN);
@@ -137,14 +165,14 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await page.goto(`${console_.origin}/agents`);
     await stands(page, "At work");
     const main = page.locator(".sc-main");
-    expect(await main.textContent()).toContain("At work 1 · Free 0");
+    expect(await main.textContent()).toContain("At work 1 · Free 0 · Not set up 1");
     // From here on the console answers nothing of the accounts: the page has the time itself.
     await page.route("**/api/v1/agents", (route) => route.abort());
     await page.clock.fastForward(30_000);
     await stands(page, "At work");
     await page.clock.fastForward(35_000);
     await stands(page, "Free");
-    expect(await main.textContent()).toContain("At work 0 · Free 1");
+    expect(await main.textContent()).toContain("At work 0 · Free 1 · Not set up 1");
     await page.context().close();
   });
 });

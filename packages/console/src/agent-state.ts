@@ -88,12 +88,33 @@ export function shownState(agent: Standing, now: number = Date.now()): ShownStat
   return { ...state, state: atWork ? "at_work" : "free" };
 }
 
+const LOOKED_AT: ReadonlySet<AgentState | undefined> = new Set(["refused", "failed", "unheard"]);
+
 /**
  * Whether an account waits for someone to look at it: its runner said, or the console noted,
- * that it does not run. One no runner was ever heard from is not set up yet, which its card says.
+ * that it does not run. One a supervisor stopped stands as it was meant to until one starts it
+ * again, and one no runner was ever heard from is not set up yet, which its card says.
  */
 export const needsLook = (agent: Pick<RestAgent, "state">): boolean =>
-  agent.state !== null && agent.state !== undefined && agent.state.state !== "running";
+  LOOKED_AT.has(agent.state?.state);
+
+type Listed = Pick<RestAgent, "state"> & {
+  readonly person: Pick<RestAgent["person"], "name" | "login" | "handle" | "status">;
+};
+
+/**
+ * Agent accounts as a list of them stands (ADR-0332): those that need a look first, then the
+ * rest, those that are out last, and by name within each. What an account is at has no part in
+ * it, so that a card moves where its account needs a look, or none any more, and not with a turn.
+ */
+export function inOrder<Agent extends Listed>(agents: readonly Agent[]): readonly Agent[] {
+  const place = (agent: Agent): number =>
+    agent.person.status !== "active" ? 2 : needsLook(agent) ? 0 : 1;
+  const nameOf = ({ person }: Agent): string => person.name ?? person.handle ?? person.login;
+  return [...agents].sort(
+    (one, other) => place(one) - place(other) || nameOf(one).localeCompare(nameOf(other)),
+  );
+}
 
 /** What an account its runner runs is at, as a row of two lines says it (ADR-0332). */
 export type ShownWork =
@@ -168,32 +189,40 @@ export function lengthParts(
   };
 }
 
-/** How many of some accounts stand how: what a line over a list of them says. */
-export interface StandingCounts {
-  readonly atWork: number;
-  readonly free: number;
-  readonly cut: number;
-  readonly look: number;
-}
+/**
+ * How the accounts of a list stand, in the words a line over it counts them by, in its order:
+ * each account under one of them, which its card says too, so that the line adds up to the list.
+ * `look` is those that need one, by whatever state; `unset`, no runner heard from yet.
+ */
+export const STANDINGS = [
+  "at_work",
+  "free",
+  "running",
+  "cut",
+  "look",
+  "stopped",
+  "unset",
+  "deactivated",
+] as const;
+export type AgentStanding = (typeof STANDINGS)[number];
 
+/** How many of some accounts stand how. */
 export function standingCounts(
   agents: readonly (Standing & { readonly person: Pick<RestAgent["person"], "status"> })[],
   now: number = Date.now(),
-): StandingCounts {
-  const counts = { atWork: 0, free: 0, cut: 0, look: 0 };
+): Readonly<Record<AgentStanding, number>> {
+  const counts = Object.fromEntries(STANDINGS.map((one) => [one, 0])) as Record<
+    AgentStanding,
+    number
+  >;
   for (const agent of agents) {
+    const state = shownState(agent, now)?.state ?? "unset";
     if (agent.person.status !== "active") {
-      continue;
-    }
-    const state = shownState(agent, now)?.state;
-    if (state === "at_work") {
-      counts.atWork += 1;
-    } else if (state === "free") {
-      counts.free += 1;
-    } else if (state === "cut") {
-      counts.cut += 1;
-    } else if (needsLook(agent)) {
+      counts.deactivated += 1;
+    } else if (state === "refused" || state === "failed" || state === "unheard") {
       counts.look += 1;
+    } else {
+      counts[state] += 1;
     }
   }
   return counts;

@@ -2419,7 +2419,7 @@ export const ko: Messages = {
         going: (length) => `${length}째`,
         subagents: (count) => `서브 에이전트 ${count}개`,
         started: { before: "", after: " 시작" },
-        turnEnded: { before: "턴은 ", after: "에 마쳤습니다" },
+        turnEnded: { before: "턴은 ", after: "에 끝났습니다" },
         ended: "방금 마쳤습니다",
         free: (length) => `${length}째 일이 없습니다`,
         freeNow: "하는 일이 없습니다",
@@ -2996,7 +2996,7 @@ export const ko: Messages = {
     },
     needYou: {
       title: "확인이 필요한 에이전트",
-      intro: "나에게 보고하는 에이전트 중 멈췄거나 실패했거나 응답이 없는 에이전트입니다.",
+      intro: "나에게 보고하는 에이전트 중 실패했거나 거절됐거나 응답이 없는 에이전트입니다.",
     },
     usage: {
       near: "한도에 가까움",

@@ -24,6 +24,7 @@ A turn and a sub-agent are under way only in the open session its runner names, 
 What was cut ended when its runner says it was and not when it was back to say so: a moment between the last the console heard of it and that word, or the last it heard where the runner says none.
 A turn an error ended, a usage limit say, ended with the last that was heard of it, and not when the agent was back.
 The pages and the command show an account as at work from the first of its work until a minute after `endedAt`, and as free from then on: that minute is counted where it is shown, and no answer says it.
+Each list of the Agents page has first the accounts that need a look, refused, failed or not heard from, then the others, those that are out last, each by name, and a line over it that says how many stand how.
 `usage` is what its product last said of what its subscription allows ([ADR-0156](../../adr/transcript-and-usage.md)), a window each, `{ "name", "used", "resetsAt", "near"?, "at" }`:
 the name its driver gives the window, the share used from 0 to 1 and the moment it resets, `null` each where the product does not say, whether the product calls it near its limit, and when the product said so.
 It is answered to whoever sees the account, and left out where its runner has said none; a window whose reset has passed is of a window that is over, and the pages and the command leave it out, as they do one that names no reset once it was last said more than eight days ago.

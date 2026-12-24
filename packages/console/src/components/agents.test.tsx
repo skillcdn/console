@@ -171,7 +171,7 @@ describe("the agent accounts (ADR-0084)", () => {
         expect(waits).toContain("<span>42분째 일이 없습니다</span>");
       });
 
-      it("counts over the list how many stand how, naming only what there is to look at", () => {
+      it("counts over the list how many stand how, naming what there is, so that the line adds up", () => {
         const agents = [
           row({ state, work }),
           row({ state, work: free }),
@@ -179,16 +179,23 @@ describe("the agent accounts (ADR-0084)", () => {
           row(),
         ];
         const counts = (of: readonly RestAgent[]) => <AgentAccountCounts agents={of} now={now} />;
-        expect(drawn(counts(agents))).toBe('<p class="sc-note">At work 1 · Free 2</p>');
+        expect(drawn(counts(agents))).toBe(
+          '<p class="sc-note">At work 1 · Free 2 · Not set up 1</p>',
+        );
+        expect(drawn(counts(agents.slice(1, 3)))).toBe('<p class="sc-note">At work 0 · Free 2</p>');
         const cut = row({ state: { ...state, reason: "was_cut" } });
         const failed = row({ state: { ...state, state: "failed" } });
-        expect(drawnIn(KOREAN, counts([...agents, cut, failed, failed]))).toBe(
-          '<p class="sc-note">작업 중 1 · 대기 중 2 · 잠시 끊김 1 · 확인 필요 2</p>',
+        const stopped = row({ state: { ...state, state: "stopped", reason: "stop" } });
+        const out = row({ person: { ...joined, status: "deactivated" }, state, work });
+        const all = [...agents, cut, failed, failed, row({ state }), stopped, out];
+        expect(drawnIn(KOREAN, counts(all))).toBe(
+          '<p class="sc-note">작업 중 1 · 대기 중 2 · 실행 중 1 · 잠시 끊김 1 · 확인 필요 2 · 멈춤 1 · 연결 전 1 · 비활성화됨 1</p>',
         );
         // One account says it on its card.
         expect(drawn(counts([row({ state, work })]))).toBe("");
         // Nor is there anything to count where no runner was heard from yet.
         expect(drawn(counts([row(UNHEARD), row(UNHEARD)]))).toBe("");
+        expect(drawn(counts([row(UNHEARD), out]))).toBe("");
       });
     });
 
@@ -261,6 +268,15 @@ describe("the agent accounts (ADR-0084)", () => {
     );
     expect(member.managed.map((one) => one.person.handle)).toEqual(["ines"]);
     expect(member.others).toEqual([]);
+    // Those that need a look stand first in either.
+    const looked = agentAccountGroups(
+      accounts.map((one) =>
+        one.person.handle === "ines" ? { ...one, state: aStanding("failed", "crashed") } : one,
+      ),
+      { ...ALICE, role: "admin" },
+      people.map((one) => (one.id === BOB.id ? { ...one, managerId: ALICE.id } : one)),
+    );
+    expect(looked.managed.map((one) => one.person.handle)).toEqual(["ines", "mira"]);
     expect(agentAccountGroups(accounts, undefined, people).others).toEqual([]);
   });
 
