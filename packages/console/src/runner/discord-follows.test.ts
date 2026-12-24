@@ -253,6 +253,72 @@ describe("a thread the account follows, by what came last", () => {
     await over(t);
   });
 
+  it.each(["while Discord is asked for that join", "after it"])(
+    "is let go by a word said before the message whose wake joined it, heard %s",
+    async (heard) => {
+      // A message of its own has it follow the thread, and Discord takes no join. It lets the
+      // thread go, and before its runner hears of that somebody writes there: the wake of that
+      // message has the bot join, for the message of its own and not for this one.
+      const said: WakeListen[] = [];
+      let answers = (): void => {};
+      const once = new Promise<void>((resolve) => {
+        answers = resolve;
+      });
+      let fails = true;
+      const t = await standing(
+        {
+          beats: true,
+          listens: () => said,
+          rest: (asked) =>
+            asked.method !== "PUT"
+              ? undefined
+              : fails
+                ? { status: 503, json: {} }
+                : { status: 204, once },
+        },
+        APART,
+      );
+      await t.pass(5 * SECOND);
+      await t.event("MESSAGE_CREATE", own(t));
+      await t.pass(10 * SECOND);
+      const word = place(CHANNEL, THREAD, true, t.now());
+      // A second before the source looks at the account's words again.
+      await t.pass(14 * SECOND);
+      fails = false;
+      await t.event("MESSAGE_CREATE", there(t, { content: "One more." }));
+      const joins = async (): Promise<void> => {
+        answers();
+        await t.event("THREAD_MEMBERS_UPDATE", added(t));
+      };
+      if (heard === "after it") {
+        await joins();
+      }
+      said.push(word);
+      await t.pass(2 * SECOND);
+      if (heard !== "after it") {
+        await joins();
+      }
+      expect(words(t)).toEqual(["> One more."]);
+      await t.pass(2 * MINUTE);
+      expect(calls(t).filter((one) => one === LEAVE)).toHaveLength(heard === "after it" ? 1 : 0);
+      await t.event("MESSAGE_CREATE", there(t, { content: "Two minutes later." }));
+      expect(t.raised).toHaveLength(1);
+      await over(t);
+    },
+  );
+
+  it("wakes for no call of everyone written there just before the naming whose wake joined it", async () => {
+    const t = await standing({ beats: true }, APART);
+    // Held for as long as the news of a membership may take, and judged again once the bot is in.
+    await t.event("MESSAGE_CREATE", there(t, { mention_everyone: true, content: "All of you." }));
+    await t.pass(SECOND);
+    await t.event("MESSAGE_CREATE", there(t, NAMES));
+    await t.event("THREAD_MEMBERS_UPDATE", added(t));
+    await t.pass(MINUTE);
+    expect(words(t)).toEqual([`> <@${BOT}> can you look?`]);
+    await over(t);
+  });
+
   it("reads back at once what was written before it knew of a word, where a thread that is archived takes no join until somebody writes there", async () => {
     const said: WakeListen[] = [];
     const page: Record<string, unknown>[] = [];

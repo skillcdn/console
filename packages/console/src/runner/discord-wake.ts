@@ -787,12 +787,16 @@ export async function raiseDiscordWake(
       (heard.joins ||
         (state?.begun.has(where.id) === true &&
           discordHearsOf(host.listens(), host.kept, state).followsThread(where.id)));
+    // From when on the account follows it, which this message may stand long after: a word that
+    // lets the thread go is weighed against that. As it is known now and not as Discord answers,
+    // since the word may be heard between the two.
+    const made = state?.begun.get(where.id)?.at ?? message.at;
     const joining = joins
       ? client.join(where.id, { until }).then((answer) => {
           if (answer.ok) {
             // Known from the answer, before the event that says it too.
             if (state !== undefined) {
-              discordStateJoined(state, where.id, host.now?.() ?? Date.now(), message.at);
+              discordStateJoined(state, where.id, host.now?.() ?? Date.now(), made);
             }
           } else {
             if (state !== undefined) {
