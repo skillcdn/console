@@ -2945,7 +2945,7 @@ export const ko: Messages = {
           wrote: (name) =>
             `이 링크를 누가 만들었는지 콘솔은 알 수 없습니다. ${asSubject(name)} 직접 보낸 링크일 때만 승인하세요.`,
           what: (name, box, secret) =>
-            `이 사이트에서는 ${box}의 로그인 창이 뜹니다. 승인하면 ${asSubject(name)} 그 창에 시크릿 ${asObject(secret)} 입력합니다.`,
+            `링크에 적힌 대로라면 이 사이트에서는 ${box}의 로그인 창이 뜹니다. 승인하면 ${asSubject(name)} 그 창에 시크릿 ${asObject(secret)} 입력합니다.`,
           careful:
             "두 주소 중 하나라도 가짜 사이트라면 비밀번호가 유출될 수 있습니다. 두 주소가 모두 맞을 때만 승인하세요.",
           approve: "승인",

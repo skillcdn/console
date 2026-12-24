@@ -54,7 +54,8 @@ describe("a sign-in to approve (ADR-0331)", () => {
     const said = [
       ">Approve a sign-in at store.example.com for Mira?</h2>",
       "The console cannot tell who wrote this link. Approve only when Mira sent it to you.",
-      "This site shows a sign-in box from id.example.com. Once approved, Mira types the secret site.password into it.",
+      // Nor does the console know which page shows what: the link says so.
+      "According to the link, this site shows a sign-in box from id.example.com. Once approved, Mira types the secret site.password into it.",
       "Approve only when both addresses are right.",
       ">Approve</button>",
       "It holds for every page of this site, for a new value of the secret too, until you revoke it in the list below.",
@@ -75,7 +76,7 @@ describe("a sign-in to approve (ADR-0331)", () => {
       "이 링크를 누가 만들었는지 콘솔은 알 수 없습니다. 미라가 직접 보낸 링크일 때만 승인하세요.",
     );
     expect(korean).toContain(
-      "이 사이트에서는 id.example.com의 로그인 창이 뜹니다. 승인하면 미라가 그 창에 시크릿 site.password를 입력합니다.",
+      "링크에 적힌 대로라면 이 사이트에서는 id.example.com의 로그인 창이 뜹니다. 승인하면 미라가 그 창에 시크릿 site.password를 입력합니다.",
     );
     expect(korean).toContain(
       "이 사이트의 모든 페이지에 적용되고, 시크릿 값을 바꿔도 유지됩니다. 아래 목록에서 언제든 회수할 수 있습니다.",

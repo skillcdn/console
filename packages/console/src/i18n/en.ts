@@ -3193,7 +3193,7 @@ export const en = {
           wrote: (name: string) =>
             `The console cannot tell who wrote this link. Approve only when ${name} sent it to you.`,
           what: (name: string, box: string, secret: string) =>
-            `This site shows a sign-in box from ${box}. Once approved, ${name} types the secret ${secret} into it.`,
+            `According to the link, this site shows a sign-in box from ${box}. Once approved, ${name} types the secret ${secret} into it.`,
           careful:
             "If either address is a fake site, the password can be leaked. Approve only when both addresses are right.",
           approve: "Approve",
