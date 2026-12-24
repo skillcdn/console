@@ -101,8 +101,8 @@ describe("the machines the agent accounts run on (ADR-0293)", () => {
     expect(worth(mira)).toBe(false);
     expect(worth(mira, on("nell", {}))).toBe(true);
     expect(worth(mira, on("wren", { name: "build-1" }))).toBe(true);
-    // Two accounts in one account of the system are measured as one, and their pages say it.
-    expect(worth(on("nell", { user: "mira" }), mira)).toBe(false);
+    // Two accounts in one account of the system share its machine as two of their own do.
+    expect(worth(on("nell", { user: "mira" }), mira)).toBe(true);
     // Whoever is no administrator is answered an account's share alone.
     const { machine: _, ...share } = measured(GIB, GIB);
     const seen = (handle: string): RestAgent => {

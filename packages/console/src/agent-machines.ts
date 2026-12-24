@@ -80,9 +80,9 @@ const heldBy = (agents: readonly RestAgent[]): number | undefined =>
   newestOf(agents.filter((agent) => agent.state?.state !== "unheard"))?.account.memory ?? undefined;
 
 /**
- * Whether the machines say anything the accounts' own pages do not: which accounts share one, or
- * how several stand beside each other. A workspace of one account on one machine has its page.
+ * Whether the machines say anything the accounts' own pages do not: which agent accounts share
+ * one, by one account of the system or by several, or how several stand beside each other. A workspace of one account on one machine has its page.
  */
 export const machinesWorthShowing = (machines: readonly AgentMachine[]): boolean =>
   machines.some((machine) => machine.load !== undefined) &&
-  (machines.length > 1 || (machines[0]?.users.length ?? 0) > 1);
+  (machines.length > 1 || (machines[0]?.users.flatMap((user) => user.agents).length ?? 0) > 1);
