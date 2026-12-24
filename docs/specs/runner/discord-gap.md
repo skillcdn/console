@@ -101,11 +101,12 @@ Written from Discord's documentation and tested against invented frames and answ
     It says `the discord wake source cannot read what was written while nothing listened for now (no_token): it reads on once it can ask again`, with the source's short name of why (`no_token`, `unauthorized`, `not_a_token`) and what is owed where a pass before it read (`; left: 1 wake not raised`), once, until a pass is answered again.
     The read goes on at once with the session that stands next, and while the same session stands it looks again every five minutes, at no request.
     What a pass leaves is the bot's it was read as: where the token is another bot's by the next pass the read begins anew, its four passes counted from that one, which a line says.
-    What stays meanwhile is bounded as ever: the places of one sweep in memory, and the gap's beginning kept seven days at the most.
+    What stays meanwhile is bounded as ever: the places of one sweep in memory, and the gap's beginning, kept until its read is through and read no further back than seven days.
     None of it is said to the agent, and nothing is kept of a refusal.
   - **What it does not find.**
     The first message ever from someone in a direct conversation, written in a gap: Discord lists a bot none of its direct conversations, so the source knows one only once it heard a message there, and this one reaches the agent with that person's next message, as what was said before it.
     A thread archived in the gap that the source keeps no name of: one the bot is a member of in which no wake brought the agent, the account never wrote and nobody named it.
+    What was written in a thread during an earlier membership of the bot's, read after the bot left the thread and was added again: Discord says the latest joining alone (`join_timestamp`), and what was written before that is nobody's.
     What was written in a channel Discord hides from the bot, which an event would not have brought either.
     What was written in a channel the bot may view and not read the history of, which answers no message at all (`no_messages`).
     The places of the servers past the hundred the source keeps, for a bot in more than that.
@@ -116,5 +117,5 @@ Written from Discord's documentation and tested against invented frames and answ
     That a read `before` an id answers the latest messages before it, as a wake's read of what was said before a message assumes already.
     That `GET /channels/<id>` answers, for an archived thread the bot may view, its last message, and that its messages can be read while it is archived.
     That the moment an answer says it was sent at (`Date`) is, to within the minute the read allows either side, the clock Discord makes a message's id by.
-    That the moment Discord says the bot joined a thread (`join_timestamp`) is since when the thread's messages were the bot's to hear, the latest joining where it left and came back.
+    That the moment Discord says the bot joined a thread (`join_timestamp`) is since when the thread's messages were the bot's to hear.
     That the answer carries the bot's own thread member where the bot is one is what Discord's page says, and nothing assumed.

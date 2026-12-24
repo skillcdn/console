@@ -50,6 +50,7 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   Where more were said to the agent than the wake carries, the heading ends `. Of the rest, 2 were said to you too`, and where it carries none of them, `. Of the rest, 1 was said to you as the one that woke you was`: the command the heading names reads them.
   Where no message fits in the wake at all, the heading says the count before the command (`..., none of which fits in this wake, and 2 of those messages were said to you as the one that woke you was: console agent messages ...`),
   and so does the line of a read that failed (`What was said there before it could not be read (unavailable). Of it, 1 message was said to you as the one that woke you was: console agent messages ...`).
+  Where the wake carries nothing of what was said before, a wake before it having brought the agent all of it as information, a line of its own stands in the heading's place and says the count (`Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages ...`).
   A wake that waits marks none and counts none: it wakes nobody, and such a message keeps the wake of its own.
   Such a message is kept as one that woke, so nothing raises it again; a wake of an event raised while the gap is read marks what it carries of the gap the same way, and no other wake is changed by this.
 - **A message is carried once.**
