@@ -31,7 +31,7 @@ import {
   momentOfSnowflake,
   snowflakeBefore,
 } from "./discord-rest.js";
-import { gapMark, lateLine, saidTooOf, saidTooUnfit } from "./messenger-gap.js";
+import { gapMark, lateLine, saidTooAlone, saidTooOf, saidTooUnfit } from "./messenger-gap.js";
 import { within } from "./messenger-reads.js";
 import {
   carriedOf,
@@ -248,7 +248,10 @@ export interface DiscordGapTold {
  *   agent, and no event of it comes. Its line says so, with its id in a channel outside any
  *   thread, where an answer to it is a reply to it and not to the message that woke, and the
  *   heading says once what the words mean and how many of the messages it does not carry are
- *   such. No other wake is changed by this.
+ *   such: every one whoever raises the wake judged said to the agent (`DiscordGapTold.said`)
+ *   that nothing woke for and the account did not write after, whatever wake brought the agent
+ *   past it as information. Where the wake carries nothing of what was said before, a line of
+ *   its own says how many. No other wake is changed by this.
  *
  * Where Discord refuses the read or does not answer, a line says so, with why in a short name.
  */
@@ -390,18 +393,15 @@ async function beforeOf(
   const toAgent = new Set(
     (heard.waits ? [] : since).filter((one) => gap.toAgent?.(one) === true).map((one) => one.id),
   );
-  // What whoever read the place found said to the agent further back than this read reaches:
-  // counted among the rest said to the agent, where no wake brought the agent as far.
-  const reached = new Set(earlier.map((one) => one.id));
-  const beyond =
-    last !== -1
-      ? 0
-      : saidToo.filter(
-          (id) =>
-            !reached.has(id) &&
-            (mark === undefined || snowflakeBefore(mark, id)) &&
-            !(held(id) && host.kept.has(carriedAs(id))),
-        ).length;
+  // What whoever read the place judged said to the agent that no line of this wake marks:
+  // counted among the rest said to the agent, whatever a mark says and whichever wake carried
+  // it before as information, since nothing woke for it (`saidToo`). So it is further back
+  // than this read reaches. What stands before the account's own later message there is let
+  // go: the account was there since.
+  const wroteAt = wrote === -1 ? undefined : earlier[wrote]?.id;
+  const beyond = saidToo.filter(
+    (id) => !toAgent.has(id) && (wroteAt === undefined || snowflakeBefore(wroteAt, id)),
+  ).length;
   const tooOf = (one: DiscordMessage): string =>
     !toAgent.has(one.id)
       ? ""
@@ -458,7 +458,12 @@ async function beforeOf(
   const apart = answers === undefined ? [] : [answers.id];
   if (since.length === 0) {
     return {
-      parts: [...answered, ...answering],
+      parts: [
+        ...answered,
+        // Nothing to carry, and still something said to the agent that nothing woke for.
+        ...(beyond === 0 ? [] : [{ says: `${saidTooAlone(beyond)}: ${command}` }]),
+        ...answering,
+      ],
       read: true,
       carried: apart,
       judged: saidInFull,

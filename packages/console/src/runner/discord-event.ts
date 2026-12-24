@@ -56,7 +56,8 @@ const MAX_SERVERS_SAID = 1000;
 /** Discord's number for the kind of message that answers another. */
 const REPLY = 19;
 
-const id = z.string().check(z.regex(/^[0-9]{17,20}$/));
+// An id as every part of the source takes one (`isSnowflake`): an event that names another does not read.
+const id = z.string().check(z.refine(isSnowflake));
 
 const serverSchema = z.object({
   id,
@@ -98,6 +99,12 @@ export interface DiscordPlace {
   readonly parent: string | undefined;
   /** The id of the last message written there, as far as the source was told: what a read after a gap goes by. */
   last: string | undefined;
+  /**
+   * What Discord said of the last message there as it first named the place to the session,
+   * apart from what was heard on the session since, which moves `last`: what a read after a
+   * gap takes for Discord's word that something was written in the gap.
+   */
+  told?: string | undefined;
   /** For a thread: whether the bot is a member of it, which is how one is followed, and whether it is archived. */
   member: boolean;
   archived: boolean;
@@ -318,6 +325,7 @@ function channelTaken(
     // What Discord says of a channel the bot may not view is not gone by: nothing says that
     // anything was written there, and nothing is read there after a gap.
     last: channel.hidden ? undefined : (channel.last ?? was?.last),
+    told: channel.hidden ? undefined : (was?.told ?? channel.last),
     member: false,
     archived: false,
   });
@@ -398,6 +406,7 @@ function threadTaken(
     type: thread.type,
     parent: parent ?? was?.parent,
     last: thread.last ?? was?.last,
+    told: was?.told ?? thread.last,
     member,
     archived: thread.archived,
     joined,

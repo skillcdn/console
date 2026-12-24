@@ -531,6 +531,98 @@ describe("a gap in a messenger's source's listening", () => {
     await at.watch.end();
   });
 
+  it("counts no pass that could ask nothing for want of a token, keeps what it held at the last pass too, and looks again five minutes on while the connection stands", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    for (let pass = 0; pass < GAP_PASSES - 1; pass += 1) {
+      at.sweeps[pass]?.through("one conversation");
+      await at.pass(GAP_AGAIN_MS);
+    }
+    // The last pass, and the account keeps no token: nothing is let go, and no pass is spent.
+    for (let look = 0; look < 3; look += 1) {
+      const sweep = at.sweeps.at(-1);
+      expect(sweep?.pass).toMatchObject({ left: "one conversation", last: true });
+      sweep?.told.unasked();
+      sweep?.through("one conversation");
+      await settled();
+      expect(at.sweeps).toHaveLength(GAP_PASSES + look);
+      expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
+      expect(at.watch.left()).toBe("one conversation");
+      await at.pass(GAP_AGAIN_MS - 1);
+      expect(at.sweeps).toHaveLength(GAP_PASSES + look);
+      await at.pass(1);
+      expect(at.sweeps).toHaveLength(GAP_PASSES + look + 1);
+    }
+    // A token again: the last pass is the last, and the gap is let go after it.
+    at.sweeps.at(-1)?.through("one conversation");
+    await settled();
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    expect(at.log).toEqual([]);
+  });
+
+  it("goes on from a pass that could ask nothing with the connection that stands next, at once, whether it stands after the pass or while it read or while it waits to look again", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    // The connection ended under the pass, and nothing stands as it says that it could ask nothing.
+    at.watch.ended(true);
+    at.sweeps[0]?.told.unasked();
+    at.sweeps[0]?.through("held");
+    await at.pass(DAY);
+    expect(at.sweeps).toHaveLength(1);
+    at.watch.stands();
+    await settled();
+    expect(at.sweeps).toHaveLength(2);
+    expect(at.sweeps[1]?.pass).toMatchObject({ left: "held", last: false });
+    // A connection that stood while the pass read: the pass after it begins at once.
+    at.watch.ended(true);
+    at.watch.stands();
+    at.sweeps[1]?.told.unasked();
+    at.sweeps[1]?.through("held");
+    await settled();
+    expect(at.sweeps).toHaveLength(3);
+    expect(at.sweeps[2]?.pass).toMatchObject({ left: "held", last: false });
+    // And one that stands while the read waits to look again.
+    at.sweeps[2]?.told.unasked();
+    at.sweeps[2]?.through("held");
+    await at.pass(1000);
+    expect(at.sweeps).toHaveLength(3);
+    at.watch.ended(true);
+    at.watch.stands();
+    await settled();
+    expect(at.sweeps).toHaveLength(4);
+    // None of them was one of the read's passes.
+    expect(at.sweeps[3]?.pass).toMatchObject({ left: "held", last: false });
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
+  });
+
+  it("counts the passes of a read begun anew for another account from the pass that began it", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    for (let pass = 0; pass < GAP_PASSES - 1; pass += 1) {
+      at.sweeps[pass]?.through("the first account's");
+      await at.pass(GAP_AGAIN_MS);
+    }
+    // The last pass of the first account's read finds another's token: that one's read begins here.
+    expect(at.sweeps[GAP_PASSES - 1]?.pass.last).toBe(true);
+    at.sweeps[GAP_PASSES - 1]?.told.anew();
+    at.sweeps[GAP_PASSES - 1]?.through("the second account's");
+    await at.pass(GAP_AGAIN_MS);
+    for (let pass = GAP_PASSES; pass < 2 * GAP_PASSES - 1; pass += 1) {
+      expect(at.sweeps).toHaveLength(pass + 1);
+      expect(at.sweeps[pass]?.pass).toMatchObject({
+        left: "the second account's",
+        last: pass === 2 * GAP_PASSES - 2,
+      });
+      at.sweeps[pass]?.through("the second account's");
+      await at.pass(GAP_AGAIN_MS);
+    }
+    expect(at.sweeps).toHaveLength(2 * GAP_PASSES - 1);
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+  });
+
   it("begins the next pass no sooner than the moment the messenger named, thirty minutes on at the most, and five as ever for a shorter wait", async () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     at.watch.stands();

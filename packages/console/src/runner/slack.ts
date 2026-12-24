@@ -3509,6 +3509,9 @@ const joinOf = (raw: unknown, where: Swept, me: Installed): unknown =>
       }
     : undefined;
 
+/** What a sweep held as a pass of it found no token, and the runner's line said so: it says so once, until a pass has one again. */
+const TOKENLESS = new WeakSet<object>();
+
 /** A message of a gap as its wake says it (ADR-0325): the line after its first says how long ago it was written, and why it comes late. */
 const lateOf = (host: Pick<WakeHost, "now">, heard: Heard): Heard => ({
   ...heard,
@@ -3928,10 +3931,19 @@ async function sweepOf(
     if (pass.left === undefined) {
       return undefined;
     }
-    host.log(
-      `the slack wake source could not go on reading what was written while nothing listened (no_token)${pass.last ? "" : `: it reads again in ${stretchOf(GAP_AGAIN_MS / 1000)}`}${owedBy(pass.left)}`,
-    );
-    return pass.last ? undefined : pass.left;
+    // Such a pass is none of the read's passes, at the last either (`GapTold.unasked`): what
+    // was left stays, and the read goes on once the account keeps a token. Said once.
+    told.unasked();
+    if (!TOKENLESS.has(pass.left)) {
+      TOKENLESS.add(pass.left);
+      host.log(
+        `the slack wake source cannot go on reading what was written while nothing listened for now (no_token): it reads on once the account keeps a token${owedBy(pass.left)}`,
+      );
+    }
+    return pass.left;
+  }
+  if (pass.left !== undefined) {
+    TOKENLESS.delete(pass.left);
   }
   // When the next pass begins, where this one leaves something: later where the messenger
   // named a wait longer than a pass holds for.

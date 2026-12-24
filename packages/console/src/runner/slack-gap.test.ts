@@ -2210,7 +2210,7 @@ describe("the slack wake source", () => {
         },
       });
       expect(one.log).toContain(
-        "the slack wake source could not go on reading what was written while nothing listened (no_token): it reads again in 5 minutes; left: 1 conversation not read, 0 wakes not raised",
+        "the slack wake source cannot go on reading what was written while nothing listened for now (no_token): it reads on once the account keeps a token; left: 1 conversation not read, 0 wakes not raised",
       );
       expect(one.raised.map((wake) => wake.key)).toEqual([
         `slack:D0NOVA:${at(61)}`,

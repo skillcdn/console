@@ -162,6 +162,20 @@ export interface GapTold {
    * earliest, in milliseconds.
    */
   limited(seconds: number): number;
+  /**
+   * The pass could ask nothing more for want of a token the messenger takes: the account keeps
+   * none, or the messenger refused the one it keeps. Such a pass is none of the read's passes,
+   * and what it answers stays held, at the last pass too: nothing is let go for want of a
+   * token. The read goes on at once where a connection stood while the pass read, with the
+   * connection that stands next where none stands, and otherwise looks again `GAP_AGAIN_MS`
+   * on, at no request.
+   */
+  unasked(): void;
+  /**
+   * The pass began the read anew, for another account of the messenger's than it was read as
+   * so far: the read's passes are counted from this one, which is not its last.
+   */
+  anew(): void;
 }
 
 /** What a source says of itself, for its listening to be watched. */
@@ -277,7 +291,8 @@ const READINGS = new WeakMap<object, Reading>();
  *   on from what it left at once, and a runner started again reads anew. No pass begins while
  *   no connection stands, nor before the moment a messenger named as the end of a limit
  *   (`GapTold.limited`): the read goes on at the connection that stands next, and a pass that
- *   did not begin is none of its passes.
+ *   did not begin is none of its passes. Neither is one that could ask nothing for want of a
+ *   token the messenger takes (`GapTold.unasked`): what it held stays, at the last pass too.
  * - A read is for the connection its gap was found at, through all its passes: what was
  *   written after that connection stood is the connection's own to bring.
  * - One read begins at most every `GAP_COOL_MS`. A gap found while one runs leaves the earlier
@@ -326,6 +341,11 @@ export function gapWatch<Left>(
   let sweeping: Promise<void> | undefined;
   /** When the pass under way began. */
   let passing: number | undefined;
+  /** How many connections stood so far, and whether the pass under way said that it could ask nothing (`GapTold.unasked`). */
+  let connections = 0;
+  let unasked = false;
+  /** Ends the wait of a read whose last pass could ask nothing, where a connection stands meanwhile: the read goes on with it at once. */
+  let idle: AbortController | undefined;
   const unmark = (): void => {
     for (const name of [...host.kept.keys()]) {
       if (name.startsWith(MARKED)) {
@@ -356,6 +376,12 @@ export function gapWatch<Left>(
       state.limited = now() + ms;
       return Math.max(GAP_AGAIN_MS, ms);
     },
+    unasked() {
+      unasked = true;
+    },
+    anew() {
+      state.passes = 1;
+    },
   };
   const begin = (): void => {
     sweeping = (async (): Promise<void> => {
@@ -369,12 +395,17 @@ export function gapWatch<Left>(
             : still(state.passed, GAP_AGAIN_MS),
           state.limited === undefined ? 0 : Math.min(GAP_LIMITED_MOST_MS, state.limited - now()),
         );
+        const looked = idle;
         if (wait > 0) {
-          await host.wait(wait, ending.signal);
+          await host.wait(
+            wait,
+            looked === undefined ? ending.signal : AbortSignal.any([ending.signal, looked.signal]),
+          );
           if (ending.signal.aborted) {
             return;
           }
         }
+        idle = undefined;
         if (standing === undefined) {
           // Nothing stands: no pass begins, and none is counted. The connection that stands
           // next takes the read up from here.
@@ -411,6 +442,8 @@ export function gapWatch<Left>(
         let left: Left | undefined;
         let failed = false;
         passing = now();
+        unasked = false;
+        const connection = connections;
         try {
           left = await gap.sweep(
             {
@@ -438,7 +471,24 @@ export function gapWatch<Left>(
           state.passes -= 1;
           return;
         }
-        if (through || last) {
+        if (unasked && !failed) {
+          // For want of a token the messenger takes: none of the read's passes, and what it
+          // held stays, at the last too. The read goes on at once where a connection stood
+          // while the pass read, which has the source's calls of now; with the connection
+          // that stands next where none does; and otherwise looks again so long on.
+          state.left = left ?? state.left;
+          state.passes -= 1;
+          if (standing === undefined) {
+            return;
+          }
+          if (connections === connection) {
+            state.passed = now();
+            idle = new AbortController();
+          }
+          continue;
+        }
+        // A read begun anew by this pass counts its passes from it (`GapTold.anew`).
+        if (through || state.passes >= GAP_PASSES) {
           state.left = undefined;
           if (state.again) {
             // A gap was found while it ran, in places it had read by then: read anew, from
@@ -494,6 +544,8 @@ export function gapWatch<Left>(
       gap.keep(KEPT_LISTENED, String(at));
       const one = { minutes: new AbortController(), kept: at, doubted: false };
       standing = one;
+      connections += 1;
+      idle?.abort();
       void (async (): Promise<void> => {
         while (!one.minutes.signal.aborted) {
           await host.wait(LISTENED_EVERY_MS, one.minutes.signal);
@@ -867,6 +919,15 @@ export const saidTooUnfit = (said: number): string =>
   said === 0
     ? ""
     : `, and ${said} of those messages ${said === 1 ? "was" : "were"} said to you as the one that woke you was`;
+
+/**
+ * The line a wake carries in place of that heading where it carries nothing of what was said
+ * before, a wake having brought the agent all of it as information, and `said` of those
+ * messages were said to the agent with nothing woken for them (ADR-0325): before the command
+ * that reads them.
+ */
+export const saidTooAlone = (said: number): string =>
+  `Of what was said there before it, ${said} ${said === 1 ? "message was" : "messages were"} said to you as the one that woke you was`;
 
 /** The moment an answer says it was sent at, as HTTP writes one (`Date`): read as that and as nothing else. */
 const HTTP_DATE =

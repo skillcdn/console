@@ -246,6 +246,7 @@ export async function raiseDiscordGathered(
       );
       const refused: { readonly channel: string; readonly why: string }[] = [];
       const said: { readonly message: DiscordMessage; readonly type: number }[] = [];
+      const own: { readonly channel: string; readonly message: string }[] = [];
       const news = reads.flatMap((one) => {
         if (!one.read.ok) {
           if (!forNow(one.read)) {
@@ -282,13 +283,17 @@ export async function raiseDiscordGathered(
         const type = known?.type ?? DISCORD_CHANNEL.text;
         const fresh: DiscordMessage[] = [];
         for (const message of read) {
+          if (mine(message, me)) {
+            // The account wrote there: what was said to it before that raises nothing.
+            own.push({ channel: one.channel, message: message.id });
+            continue;
+          }
           if (
             // After the last a wake brought, or from the first message noted, itself too.
             !(one.mark === undefined
               ? !snowflakeBefore(message.id, from)
               : snowflakeBefore(from, message.id)) ||
             !message.words ||
-            mine(message, me) ||
             (held(message.id) && host.kept.has(carriedAs(message.id)))
           ) {
             continue;
@@ -317,6 +322,7 @@ export async function raiseDiscordGathered(
         news,
         refused,
         said: said.sort((one, other) => inTime(one.message.id, other.message.id)),
+        own,
         // Whether Discord answered any read at all, with messages or with its refusal.
         answered: reads.some((one) => one.read.ok || !forNow(one.read)),
       };
@@ -330,6 +336,11 @@ export async function raiseDiscordGathered(
       take(one.message, one.type, (heard) =>
         saidTo.said(heard.where.id, one.message.id, heard, heard.waits),
       );
+    }
+    // As the read after a gap holds it: the account's own later message in a channel lets go
+    // of what was said to it there before.
+    for (const one of gathered.own) {
+      saidTo.own(one.channel, one.message);
     }
     for (const place of saidTo.places()) {
       const heard = saidTo.of(place);

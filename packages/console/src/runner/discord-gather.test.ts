@@ -1235,6 +1235,35 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     await t.ended;
   });
 
+  it("raises nothing for what named the account before its own later message in the channel, as the read after a gap does", async () => {
+    const by: Answers = {};
+    const answers = answering(by);
+    const t = await standing({ beats: true, listens: follows, rest: (asked) => answers(asked) });
+    await t.pass(MINUTE);
+    const first = talk(MINUTE + 1000, "Standup moved to ten.");
+    await t.event("MESSAGE_CREATE", first);
+    // Written with nothing listening, and answered by the account since: no event of either came.
+    const unheard = {
+      ...talk(MINUTE + 2000, `<@${BOT}> can you look?`),
+      mentions: [{ id: BOT }],
+    };
+    const answered = { ...talk(MINUTE + 3000, "Looking."), author: OWN };
+    by[CHANNEL] = [answered, unheard, first].map((one) => ({ ...one, guild_id: undefined }));
+    await t.pass(60 * MINUTE);
+    // The account was there since: no wake of the mention's own, and the news of the channel.
+    expect(t.raised.map((wake) => wake.key)).not.toContain(
+      `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,
+    );
+    expect(t.raised).toHaveLength(1);
+    expect(t.lines(0).join("\n")).toContain("> Standup moved to ten.");
+    expect(t.lines(0).join("\n")).not.toContain("can you look?");
+    expect(discordNotedOf(t.kept).noted).toEqual([]);
+    await t.pass(HOUR);
+    expect(t.raised).toHaveLength(1);
+    t.stop.abort();
+    await t.ended;
+  });
+
   it("ends with nothing raised and the note kept where the source is stopped while a hand-over reads", async () => {
     const t = await standing({
       beats: true,

@@ -10,7 +10,7 @@ import {
   discordStateLearns,
   MAX_SERVERS,
 } from "./discord-event.js";
-import { carriedAs, directAs, discordKeptPlaces, discordWoke } from "./discord-kept.js";
+import { broughtAs, carriedAs, directAs, discordKeptPlaces, discordWoke } from "./discord-kept.js";
 import { type DiscordMessage, discordMessageOf } from "./discord-message.js";
 import {
   DISCORD_CHANNEL,
@@ -20,6 +20,7 @@ import {
   type DiscordRefusal,
   isDiscordThread,
   isSnowflake,
+  momentOfSnowflake,
   snowflakeAt,
   snowflakeBefore,
 } from "./discord-rest.js";
@@ -29,6 +30,7 @@ import {
   GAP_HOLD_MOST_S,
   GAP_WAKES,
   type GapPass,
+  type GapTold,
   gapPaced,
   gapSince,
   gapSpan,
@@ -102,8 +104,8 @@ export interface DiscordRunning {
   /**
    * Takes a message by the rules an event of one meets, whoever read it: it wakes, is noted, or
    * is nobody's. Answers what it meant. With `read`, the message is one a read answered: where
-   * it wakes, it is handed to `read` and not to its turn among the wakes, and it waits for no
-   * event to come after it.
+   * it wakes, it is handed to `read` and not to its turn among the wakes, it waits for no
+   * event to come after it, and where it wakes nobody whoever read it notes it (`note`).
    */
   take(
     message: DiscordMessage,
@@ -116,8 +118,14 @@ export interface DiscordRunning {
   note(noted: DiscordNoted): void;
   /** The one order of the source's wakes. */
   readonly queue: Pick<WakeQueue, "after">;
-  /** Whether whoever wrote a message sees that the agent has it, asked as its wake is on its way: the bot is shown as typing where it was said to the agent itself. */
-  shows(heard: DiscordHeard): boolean;
+  /**
+   * Whether whoever wrote a message sees that the agent has it, asked as its wake is on its
+   * way: the bot is shown as typing where it was said to the agent itself, unless `typed` is
+   * false, for a wake that may come back with nothing raised.
+   */
+  shows(heard: DiscordHeard, typed?: boolean): boolean;
+  /** Shows the bot as typing where a message was said to the agent itself: for a wake that went up. */
+  types(heard: DiscordHeard): void;
   /** The servers the session named as the bot's, and whether they are waited for still. */
   named(): readonly string[];
   waits(): boolean;
@@ -169,6 +177,8 @@ interface Swept {
   readonly kind: "direct" | "channel" | "thread";
   /** The last message Discord says was written there, where the place is read for it. */
   readonly last?: string | undefined;
+  /** What Discord said of its last message as it named the place to the session (`DiscordPlace.told`). */
+  readonly told?: string | undefined;
   /** What Discord answered of it, where no session names it and the pass asked: what the source knows it by. */
   readonly answered?: DiscordChannel | undefined;
   /** The source's count as that question was sent (`discordStateAsks`): what the answer is weighed by where it is taken again. */
@@ -183,6 +193,8 @@ interface Swept {
 export interface DiscordLeft {
   /** The bot the sweep was read as: what a pass leaves is that bot's, and another bot's token begins the read anew. */
   me: string | undefined;
+  /** Whether the pass before could ask nothing for want of a token Discord takes, and the runner's line said so: it says so once. */
+  unasked: boolean;
   /**
    * How far Discord's clock was ahead of the machine's as the first pass that could tell began,
    * by the latest answer of Discord's that said its moment (`DiscordClient.ahead`): every pass
@@ -196,6 +208,18 @@ export interface DiscordLeft {
   readonly done: Set<string>;
   /** The places Discord was asked of, which the session did not name, and answered or refused. */
   readonly asked: Set<string>;
+  /**
+   * What Discord answered of such a place where the pass could not judge it yet: of a server
+   * the session named and Discord did not say, or emptied by a session begun anew. The next
+   * pass judges it by this, with no second question and no second place among those asked of,
+   * weighed by the source's count as the question was sent (`discordStateAsks`).
+   */
+  readonly answers: Map<string, { readonly channel: DiscordChannel; readonly asked: number }>;
+  /**
+   * The places whose last answer was none of Discord's own (`LASTING`), each with the source's
+   * short name of why: a pass asks of them after the other places, and the last line names why.
+   */
+  readonly lasting: Map<string, string>;
   /** What was said to the agent, by place (`saidLatest`), and the places that are owed no wake any more: raised, or nothing to raise. */
   readonly places: ReturnType<typeof saidLatest<DiscordHeard>>;
   readonly handed: Set<string>;
@@ -213,6 +237,8 @@ export interface DiscordLeft {
     raised: number;
     /** Places of which there was more than a sweep reads of one. */
     longer: number;
+    /** Places the source keeps a name of and the session names not, past those a sweep asks Discord of. */
+    unnamed: number;
     /** Places refused, by the source's word of why. */
     readonly refused: Map<string, number>;
   };
@@ -223,6 +249,8 @@ const inTime = (one: string, other: string): number =>
 
 /** A refusal that carries no code of Discord's: not Discord's own answer, a door before it say. */
 const UNOWNED: readonly string[] = ["http_403", "http_404"];
+/** What is none of Discord's own answer: a refusal with no code of its, and an answer that does not read. It may last. */
+const LASTING: readonly string[] = [...UNOWNED, "unreadable"];
 /** What a place that Discord says was written in answers where it holds no message for the bot: the name a gathering has for it. */
 const NO_MESSAGES = "no_messages";
 
@@ -283,45 +311,78 @@ export const discordGapOwes = (left: DiscordLeft | undefined, place: string): bo
  * that place alone, for the whole sweep; one it did not answer for is the next pass's, and so
  * is a server the session named and Discord did not say yet. What a pass left is said in one
  * line of the runner's, in counts, and never to the agent.
+ *
+ * A pass that can ask nothing for want of a token Discord takes stops at once: the account
+ * keeps none as it begins, the calls it began with were ended under it, since the account
+ * keeps that token no more, or Discord refused the token. It tells whoever counts the passes
+ * (`GapTold.unasked`) and answers what it held, at the last pass too, and its line says so
+ * once, until a pass is answered again.
  */
 export async function sweepDiscordGap(
   running: DiscordRunning,
   pass: GapPass<DiscordLeft>,
-  until: AbortSignal,
+  ending: AbortSignal,
+  told: Partial<Pick<GapTold, "unasked" | "anew">> = {},
 ): Promise<DiscordLeft | undefined> {
   const { host, state } = running;
+  // What ends the pass: the source's end, and an answer that says no token of the account's is
+  // taken (`tokenless`).
+  const stopping = new AbortController();
+  const until = AbortSignal.any([ending, stopping.signal]);
   const anew = (): DiscordLeft => ({
     me: undefined,
+    unasked: false,
     ahead: undefined,
     taken: new Set(),
     past: new Set(),
     done: new Set(),
     asked: new Set(),
+    answers: new Map(),
+    lasting: new Map(),
     places: saidLatest<DiscordHeard>(snowflakeBefore),
     handed: new Set(),
     begun: new Map(),
-    counts: { direct: 0, channel: 0, thread: 0, raised: 0, longer: 0, refused: new Map() },
+    counts: {
+      direct: 0,
+      channel: 0,
+      thread: 0,
+      raised: 0,
+      longer: 0,
+      unnamed: 0,
+      refused: new Map(),
+    },
   });
   let left: DiscordLeft = pass.left ?? anew();
+  let last = pass.last;
+  /**
+   * Nothing can be asked for want of a token Discord takes, by the source's short name of why:
+   * the pass stops, counts for none, and answers what it held. Where a pass before this one
+   * read, the line says what is owed still.
+   */
+  const tokenless = (why: string): DiscordLeft => {
+    stopping.abort();
+    told.unasked?.();
+    if (!left.unasked) {
+      left.unasked = true;
+      const owed = left.places.places().filter((place) => !left.handed.has(place)).length;
+      host.log(
+        `the discord wake source cannot read what was written while nothing listened for now (${why}): it reads on once it has a token Discord takes${left.me === undefined ? "" : `; left: ${owed} ${owed === 1 ? "wake" : "wakes"} not raised`}`,
+      );
+    }
+    return left;
+  };
   const client = running.client();
   if (client === undefined || state.me === undefined) {
-    // The account keeps no token for now, so nothing can be asked: the next pass looks again.
-    // Where a pass before this one read, the line says what is owed still.
-    const owed = left.places.places().filter((place) => !left.handed.has(place)).length;
-    const said =
-      left.me === undefined ? "" : `; left: ${owed} ${owed === 1 ? "wake" : "wakes"} not raised`;
-    host.log(
-      pass.last
-        ? `the discord wake source read nothing of what was written while nothing listened (no_token)${said}`
-        : `the discord wake source could not read what was written while nothing listened (no_token): it reads again in ${stretchOf(GAP_AGAIN_MS / 1000)}${said}`,
-    );
-    return pass.last ? undefined : left;
+    return tokenless("no_token");
   }
   if (left.me !== undefined && left.me !== state.me) {
     host.log(
       "the discord wake source reads what was written while nothing listened anew: the token the account keeps is another bot's than the read began with",
     );
     left = anew();
+    // Another bot's read: its passes are counted from this one.
+    told.anew?.();
+    last = false;
   }
   left.me = state.me;
   const counts = left.counts;
@@ -342,7 +403,8 @@ export async function sweepDiscordGap(
     unasked: (why) => ({ ok: false, why, refused: false }),
   });
   // A token Discord takes no more is asked nothing else with: every such answer counts toward
-  // what Discord shuts a bot out for.
+  // what Discord shuts a bot out for. Neither is anything asked with calls that were ended,
+  // which answer at no request: the pass stops (`tokenless`).
   let barred: DiscordRefusal | undefined;
   const ask = async <Answer extends { readonly ok: true }>(
     read: (signal: AbortSignal) => Promise<Answer | DiscordRefusal>,
@@ -356,8 +418,15 @@ export async function sweepDiscordGap(
         ? { ...one, why: LIMITED_LONG }
         : one;
     });
-    if (!answer.ok && (answer.why === "unauthorized" || answer.why === "not_a_token")) {
+    if (answer.ok) {
+      left.unasked = false;
+    } else if (
+      answer.why === "unauthorized" ||
+      answer.why === "not_a_token" ||
+      (answer.why === "no_token" && answer.unasked === true)
+    ) {
       barred = answer;
+      stopping.abort();
     }
     return answer;
   };
@@ -366,10 +435,25 @@ export async function sweepDiscordGap(
   const unread = (place: string, read: DiscordRefusal): void => {
     if (forNow(read)) {
       pending.add(place);
+      if (LASTING.includes(read.why)) {
+        left.lasting.set(place, read.why);
+      }
     } else {
       left.done.add(place);
+      left.lasting.delete(place);
       counts.refused.set(read.why, (counts.refused.get(read.why) ?? 0) + 1);
     }
+  };
+  /** Whether the agent's conversation holds a message of a place: a wake carried it, or brought the agent as far there. */
+  const brought = (place: string, message: string): boolean => {
+    const began = host.began?.() ?? 0;
+    const held = (id: string): boolean => momentOfSnowflake(id) >= began;
+    const mark = host.kept.get(broughtAs(place));
+    return (
+      held(message) &&
+      (host.kept.has(carriedAs(message)) ||
+        (isSnowflake(mark) && held(mark) && !snowflakeBefore(mark, message)))
+    );
   };
   /** Takes a place among those one sweep reads, where there is room for it still. */
   const within = (place: string): boolean => {
@@ -437,7 +521,7 @@ export async function sweepDiscordGap(
             said: [...judged],
             // While a pass is to come, a read of what was said before that fails for now
             // raises nothing yet.
-            patient: (read) => !pass.last && forNow(read),
+            patient: (read) => !last && forNow(read),
             toAgent: (message) =>
               judged.has(message.id) ||
               discordSaidInGap(running, message, heard.where.direct, left.ahead),
@@ -445,11 +529,15 @@ export async function sweepDiscordGap(
         );
         return outcome.late === true;
       },
-      () => running.shows(heard),
+      // The bot is shown as typing once the wake went up, never for one that comes back unread.
+      () => running.shows(heard, false),
     );
     if (has) {
       left.handed.add(place);
-      counts.raised += outcome.late === true ? 1 : 0;
+      if (outcome.late === true) {
+        counts.raised += 1;
+        running.types(heard);
+      }
     } else if (outcome.late === "unread") {
       // What was said before it could not be read for now: owed still, and the next pass's.
     } else if (!until.aborted) {
@@ -487,9 +575,19 @@ export async function sweepDiscordGap(
         state.threads.get(place.id)?.server === place.server ||
         (place.answered !== undefined &&
           discordStateLearns(state, place.answered, place.asked ?? 0))));
+  /** The places whose last answer lasted (`DiscordLeft.lasting`), in the order the pass came to them, and whether it is at them. */
+  const lasted: Swept[] = [];
+  let lastly = false;
   /** Reads a place, the latest of the gap first and a page at a time back to its beginning, and hands what it read over. */
   const read = async (place: Swept): Promise<void> => {
     if (left.done.has(place.id) || pending.has(place.id)) {
+      return;
+    }
+    if (!lastly && left.lasting.has(place.id)) {
+      // What lasted is asked of after whatever else the pass reads, which may answer.
+      if (!lasted.some((one) => one.id === place.id)) {
+        lasted.push(place);
+      }
       return;
     }
     const found = new Map<string, DiscordMessage>();
@@ -544,10 +642,14 @@ export async function sweepDiscordGap(
       }
       before = oldest;
     }
+    // By what Discord said of the place as it named it, where that is of the gap: a message
+    // heard on the session since moves the last id the source keeps, and says nothing of the gap.
+    const told =
+      place.told !== undefined && snowflakeBefore(from, place.told) ? place.told : place.last;
     if (
       empty &&
       place.kind !== "direct" &&
-      (upTo === undefined || place.last === undefined || snowflakeBefore(place.last, upTo))
+      (upTo === undefined || told === undefined || snowflakeBefore(told, upTo))
     ) {
       // Discord says something was written there since the gap began, before the moment the
       // read is asked from where it is asked from one, and answers no message at all: a
@@ -563,13 +665,18 @@ export async function sweepDiscordGap(
       await said();
       if (until.aborted || !known(place)) {
         pending.add(place.id);
-        left.asked.delete(place.id);
+        if (place.answered !== undefined) {
+          // Asked of Discord by the pass itself: judged by that answer again, at no question.
+          left.answers.set(place.id, { channel: place.answered, asked: place.asked ?? 0 });
+        }
         return;
       }
     }
     left.done.add(place.id);
+    left.lasting.delete(place.id);
     counts[place.kind] += 1;
     counts.longer += more ? 1 : 0;
+    const noted: DiscordNoted[] = [];
     for (const message of [...found.values()].sort((one, other) => inTime(one.id, other.id))) {
       const meant = running.take(message, place.type, (heard) => {
         left.places.said(place.id, message.id, heard, heard.waits);
@@ -579,9 +686,19 @@ export async function sweepDiscordGap(
       });
       if (meant?.what === "own") {
         left.places.own(place.id, message.id);
+      } else if (meant?.what === "noted") {
+        noted.push(meant.noted);
       }
     }
     await handOver(place.id);
+    // What wakes nobody is noted for the gather as an event of it is, but for what the agent
+    // has by now, which a wake brought it, this place's own among them: a gathering would read
+    // the channel for it and find nothing new.
+    for (const one of noted) {
+      if (!brought(one.channel, one.message)) {
+        running.note(one);
+      }
+    }
   };
 
   // What an earlier pass read and could not raise goes first.
@@ -630,6 +747,7 @@ export async function sweepDiscordGap(
                 type: place.type,
                 kind,
                 last: place.last,
+                told: place.told,
                 // A thread whose membership nothing said yet, one that came back during the
                 // gap say, ranks as followed where the account follows it by a name or a word.
                 followed:
@@ -667,13 +785,17 @@ export async function sweepDiscordGap(
     // What the source keeps a name of and the session names not: a thread archived since the
     // agent was brought from it or the account wrote in it, or one the account said to follow.
     // Discord is asked what it is: so many places a sweep, one it did not answer for again.
+    // The account's own words first, the latest said first, then what it follows by itself,
+    // then where a wake brought the agent from, each the latest kept first: a thread archived
+    // long ago takes no place before one the account said to follow.
     const unnamed = [
-      ...discordKeptPlaces(host.kept, "brought"),
-      ...discordKeptPlaces(host.kept, "followed"),
       ...host
         .listens()
         .filter((word) => !word.off)
+        .toSorted((one, other) => other.at - one.at)
         .map((word) => word.thread ?? word.conversation),
+      ...discordKeptPlaces(host.kept, "followed"),
+      ...discordKeptPlaces(host.kept, "brought"),
     ].filter(
       (place, at, places) =>
         isSnowflake(place) &&
@@ -681,16 +803,27 @@ export async function sweepDiscordGap(
         !state.channels.has(place) &&
         !state.threads.has(place) &&
         !host.kept.has(directAs(place)) &&
-        !left.asked.has(place) &&
+        (!left.asked.has(place) || left.answers.has(place)) &&
         // Not answered for in this pass: asked again by the next, and not twice by this one.
         !pending.has(place),
     );
-    for (const place of unnamed.slice(0, Math.max(0, DISCORD_GAP_ASKED - left.asked.size))) {
+    // Those Discord answered of already are judged by that answer; of the others, so many as
+    // a sweep has left to ask of, and what is past that is said in the runner's line.
+    const answered = unnamed.filter((place) => left.answers.has(place));
+    const unasked = unnamed.filter((place) => !left.answers.has(place));
+    const open = Math.max(0, DISCORD_GAP_ASKED - left.asked.size);
+    counts.unnamed = Math.max(0, unasked.length - open);
+    for (const place of [...answered, ...unasked.slice(0, open)]) {
       if (until.aborted) {
         break;
       }
-      const sent = discordStateAsks(state);
-      const answer = await ask((signal) => client.channel(place, { until: signal }));
+      const was = left.answers.get(place);
+      // The source's count as the question is sent, or as it was for an answer kept.
+      const sent = was?.asked ?? discordStateAsks(state);
+      const answer =
+        was === undefined
+          ? await ask((signal) => client.channel(place, { until: signal }))
+          : { ok: true as const, channel: was.channel };
       if (!answer.ok) {
         // Not answered for now: asked again by the next pass. Refused: not a place of the bot's.
         if (forNow(answer)) {
@@ -708,10 +841,15 @@ export async function sweepDiscordGap(
         !state.servers.has(channel.server) &&
         running.named().includes(channel.server)
       ) {
-        // Of a server the session named and Discord did not say yet: asked again once it did.
+        // Of a server the session named and Discord did not say yet: judged once it did, by
+        // the answer kept, which costs the next pass no question.
+        left.asked.add(place);
+        left.answers.set(place, { channel, asked: sent });
+        pending.add(place);
         continue;
       }
       left.asked.add(place);
+      left.answers.delete(place);
       if (
         isDiscordThread(channel.type) &&
         channel.last !== undefined &&
@@ -741,9 +879,17 @@ export async function sweepDiscordGap(
   do {
     await readServers();
   } while (!until.aborted && [...state.servers.keys()].some((server) => !listed.has(server)));
+  // What lasted through the pass before: asked of now, after everything that may answer.
+  lastly = true;
+  for (const place of lasted) {
+    await read(place);
+  }
   // A place past what one pass raises, or after a wake the console did not take.
   for (const place of left.places.places()) {
     await handOver(place);
+  }
+  if (barred !== undefined) {
+    return tokenless(barred.why);
   }
   if (until.aborted) {
     return left;
@@ -755,13 +901,22 @@ export async function sweepDiscordGap(
   const missing = unsaid - beyond;
   const wakeless = left.places.places().filter((place) => !left.handed.has(place)).length;
   const through = pending.size === 0 && wakeless === 0 && missing === 0;
-  const again = !through && !pass.last;
+  const again = !through && !last;
   const counted = (count: number, one: string, many = `${one}s`): string =>
     `${count} ${count === 1 ? one : many}`;
   const refused = [...counts.refused.values()].reduce((sum, count) => sum + count, 0);
+  /** Why the places left unanswered lasted, by the source's short names: never a word of Discord's. */
+  const lasting = [
+    ...new Set([...pending].flatMap((place) => left.lasting.get(place) ?? [])),
+  ].slice(0, MAX_WHYS);
   const leftovers = [
     ...(left.past.size > 0 ? [`${left.past.size} past what one sweep reads`] : []),
-    ...(pending.size > 0 && !again ? [`${pending.size} Discord did not answer for`] : []),
+    ...(pending.size > 0 && !again
+      ? [
+          `${pending.size} Discord did not answer for${lasting.length === 0 ? "" : ` (${lasting.join(", ")})`}`,
+        ]
+      : []),
+    ...(counts.unnamed > 0 ? [`${counts.unnamed} past what one sweep asks Discord of`] : []),
     ...(missing > 0 && !again ? [`${counted(missing, "server")} Discord did not say`] : []),
     ...(beyond > 0 ? [`${counted(beyond, "server")} past what the source keeps`] : []),
     ...(refused > 0

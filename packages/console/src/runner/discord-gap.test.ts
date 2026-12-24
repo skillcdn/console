@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { discord } from "./discord.js";
 import { type DiscordHeard, discordState, discordStateBegins } from "./discord-event.js";
 import {
   DISCORD_GAP_ASKED,
@@ -19,6 +20,7 @@ import {
   carriedAs,
   directAs,
   discordKeptFits,
+  discordKeptPlaces,
   followedAs,
   freshAs,
   KEPT_GATHERED,
@@ -33,6 +35,7 @@ import {
   saidLatest,
 } from "./messenger-gap.js";
 import {
+  APP,
   type AskedOfDiscord,
   BOT,
   CHANNEL,
@@ -72,6 +75,13 @@ const TOO =
   ', unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it';
 const LINE =
   "the discord wake source read what was written in the last 3 hours, after nothing listened for a while: ";
+/** Another token that is none, put together here so that no scan reads a secret in it. */
+const OTHER_TOKEN = ["not-a-real-token", "of-another", "bot-either"].join(".");
+/** What Discord answers a token it takes no more. */
+const UNAUTHORIZED: DiscordAnswer = {
+  status: 401,
+  json: { message: "401: Unauthorized", code: 0 },
+};
 
 /** A message as a read answers one: of a place, written so long before the tests' moment, and named by no server. */
 const wrote = (
@@ -159,6 +169,12 @@ const said = (t: Running): string[] => t.log.filter((line) => line.includes("not
 const over = async (t: Running): Promise<void> => {
   t.stop.abort();
   await t.ended;
+};
+/** Passes time until the source opened so many connections: a session is begun some seconds after the one before, and a token looked at every half minute. */
+const connected = async (t: Running, sockets: number): Promise<void> => {
+  for (let look = 0; look < 90 && t.sockets.length < sockets; look += 1) {
+    await t.pass(SECOND);
+  }
 };
 /**
  * Direct conversations enough to keep a pass at its reads for seven seconds before it comes to
@@ -993,11 +1009,10 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
-  it("asks a Discord that answers nothing so many times a pass and no more, and nothing more with a token it takes no more", async () => {
+  it("asks a Discord that answers nothing so many times a pass and no more", async () => {
     for (const [answer, asks] of [
       [{ status: 503 }, DISCORD_GAP_UNANSWERED],
       [{ fails: true }, DISCORD_GAP_UNANSWERED],
-      [{ status: 401, json: { message: "401: Unauthorized", code: 0 } }, 1],
     ] as const) {
       const t = begin({
         beats: true,
@@ -1017,6 +1032,148 @@ describe("the discord wake source reads what was written while nothing listened 
       ]);
       await over(t);
     }
+  });
+
+  it("stops a pass at the first answer that says Discord takes the token no more, and counts none such: the gap stays, said once, however long the token is refused", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({}, (asked) => (asked.path.endsWith("/messages") ? UNAUTHORIZED : undefined)),
+    });
+    await stand(
+      t,
+      serverOf({
+        channels: Array.from({ length: 6 }, (_, n) => channelOf(placeAt(n), idAt(HOUR + n))),
+      }),
+    );
+    // Longer than four passes take: none of them was one.
+    await t.pass(2 * GAP_PASSES * GAP_AGAIN_MS);
+    expect(swept(t)).toHaveLength(1);
+    expect(said(t)).toEqual([
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it has a token Discord takes; left: 0 wakes not raised",
+    ]);
+    expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
+    await over(t);
+  });
+
+  it("stops a pass at once where the account keeps another token in the middle of it, and reads on with the calls of the session that stands next: nothing read is read again, and no wake is raised twice", async () => {
+    let token = TOKEN;
+    const t = begin({
+      beats: true,
+      secret: () => token,
+      // The conversation something was written in is the last of fifteen to be read.
+      kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR), ...busy }),
+      rest: discordOf({ [DIRECT]: [wrote(DIRECT, 2 * HOUR)] }, (asked) =>
+        // Discord takes the first token no more, from the moment the account keeps another.
+        token !== TOKEN && asked.headers.authorization === `Bot ${TOKEN}`
+          ? UNAUTHORIZED
+          : undefined,
+      ),
+    });
+    await stand(t);
+    await t.pass(2 * SECOND);
+    const before = swept(t).length;
+    expect(before).toBeGreaterThan(2);
+    expect(before).toBeLessThan(BUSY);
+    token = OTHER_TOKEN;
+    await t.pass(2 * SECOND);
+    // One read was refused, and nothing was asked after it: not a place every half second.
+    expect(swept(t)).toHaveLength(before + 1);
+    expect(said(t)).toEqual([
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it has a token Discord takes; left: 0 wakes not raised",
+    ]);
+    expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
+    // The session of the token the account keeps now stands: the read goes on from what was left.
+    await connected(t, 2);
+    expect(t.sockets).toHaveLength(2);
+    await stand(t);
+    await t.pass(20 * SECOND);
+    const places = swept(t);
+    // Only the place whose read was refused is asked of again.
+    expect(places.filter((one, at) => places.indexOf(one) !== at)).toEqual([places[before]]);
+    expect(new Set(places).size).toBe(BUSY + 1);
+    expect(
+      t.asked
+        .filter((one) => one.query.limit === String(DISCORD_READ_MOST))
+        .slice(before + 1)
+        .every((one) => one.headers.authorization === `Bot ${OTHER_TOKEN}`),
+    ).toBe(true);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
+    await t.pass(HOUR);
+    expect(t.raised).toHaveLength(1);
+    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    expect(JSON.stringify([t.log, t.raised])).not.toContain(OTHER_TOKEN);
+    await over(t);
+  });
+
+  it("waits where the account keeps the token no more in the middle of a pass: it says so once, lets nothing go, and reads on once a session stands again", async () => {
+    let token: string | undefined = TOKEN;
+    const t = begin({
+      beats: true,
+      secret: () => token,
+      kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR), ...busy }),
+      rest: discordOf({ [DIRECT]: [wrote(DIRECT, 2 * HOUR)] }, (asked) =>
+        token !== TOKEN && asked.headers.authorization === `Bot ${TOKEN}`
+          ? UNAUTHORIZED
+          : undefined,
+      ),
+    });
+    await stand(t);
+    await t.pass(2 * SECOND);
+    const before = swept(t).length;
+    token = undefined;
+    // Longer than four passes take: nothing is asked, nothing let go, and one line says so.
+    await t.pass(HOUR);
+    expect(swept(t)).toHaveLength(before + 1);
+    expect(said(t)).toEqual([
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it has a token Discord takes; left: 0 wakes not raised",
+    ]);
+    expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
+    expect(t.raised).toHaveLength(0);
+    // The account keeps a token again, and its session stands.
+    token = TOKEN;
+    await connected(t, 2);
+    expect(t.sockets).toHaveLength(2);
+    await stand(t);
+    await t.pass(MINUTE);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
+    expect(t.lines()[1]).toMatch(/^# Written 3 hours ago: it reaches you late/);
+    await t.pass(HOUR);
+    expect(t.raised).toHaveLength(1);
+    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    await over(t);
+  });
+
+  it("reads anew as another bot where the session that stands next is another bot's: what a pass left is the bot's it was read as", async () => {
+    let token = TOKEN;
+    const t = begin({
+      beats: true,
+      secret: () => token,
+      kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR), ...busy }),
+      rest: discordOf({ [DIRECT]: [wrote(DIRECT, 2 * HOUR)] }, (asked) =>
+        token !== TOKEN && asked.headers.authorization === `Bot ${TOKEN}`
+          ? UNAUTHORIZED
+          : undefined,
+      ),
+    });
+    await stand(t);
+    await t.pass(2 * SECOND);
+    const before = swept(t).length;
+    token = OTHER_TOKEN;
+    await connected(t, 2);
+    expect(t.sockets).toHaveLength(2);
+    t.socket().say(hello());
+    t.socket().say(ready(1, { user: { id: APP, bot: true, username: "other" } }));
+    t.socket().say(
+      dispatch("GUILD_CREATE", serverOf({ members: [{ user: { id: APP }, roles: [] }] }), 2),
+    );
+    await t.pass(20 * SECOND);
+    expect(t.log).toContain(
+      "the discord wake source reads what was written while nothing listened anew: the token the account keeps is another bot's than the read began with",
+    );
+    // Every conversation, those the first bot's pass read too.
+    expect(new Set(swept(t).slice(before + 1)).size).toBe(BUSY + 1);
+    await over(t);
   });
 
   it("counts no wake the console did not take, keeps nothing of it, and raises it again in the next pass, the gap kept until then", async () => {
@@ -1248,8 +1405,9 @@ describe("the discord wake source reads what was written while nothing listened 
       `# ${late("1 hour")}`,
       "> Shipped.",
     ]);
+    // Twenty of the twenty-six were asked of, and the line says how many were not.
     expect(said(t)).toEqual([
-      `${LINE}0 direct conversations, 0 channels and 1 thread, 1 wake raised`,
+      `${LINE}0 direct conversations, 0 channels and 1 thread, 1 wake raised; not read: 6 past what one sweep asks Discord of`,
     ]);
     await over(t);
   });
@@ -1473,18 +1631,325 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(await sweepDiscordGap(running(undefined), pass, until)).toBe(left);
     expect(discordGapOwes(left, DIRECT)).toBe(true);
     expect(discordGapOwes(left, CHANNEL)).toBe(false);
-    expect(log).toEqual([
-      "the discord wake source could not read what was written while nothing listened (no_token): it reads again in 5 minutes; left: 1 wake not raised",
-    ]);
+    const line =
+      "the discord wake source cannot read what was written while nothing listened for now (no_token): it reads on once it has a token Discord takes; left: 1 wake not raised";
+    expect(log).toEqual([line]);
+    // At the last pass too, and said once: nothing is let go for want of a token, and whoever
+    // counts the passes is told that this was none.
+    const told = { unasked: 0, anew: 0 };
+    const tells = {
+      unasked: () => {
+        told.unasked += 1;
+      },
+      anew: () => {
+        told.anew += 1;
+      },
+    };
+    expect(await sweepDiscordGap(running(undefined), { ...pass, last: true }, until, tells)).toBe(
+      left,
+    );
+    expect(log).toEqual([line]);
+    expect(told).toEqual({ unasked: 1, anew: 0 });
     // Another bot's token: nothing the first left is its own.
     discordStateBegins(state, NOVA);
     const calls = { ahead: () => undefined } as unknown as DiscordClient;
-    const anew = await sweepDiscordGap(running(calls), pass, until);
+    const anew = await sweepDiscordGap(running(calls), { ...pass, last: true }, until, tells);
+    // Its passes are counted from this one, which is not its last: it says that it reads again.
+    expect(told).toEqual({ unasked: 1, anew: 1 });
     expect(log[1]).toBe(
       "the discord wake source reads what was written while nothing listened anew: the token the account keeps is another bot's than the read began with",
     );
     expect(anew).not.toBe(left);
     expect(left.me).toBe(BOT);
+  });
+
+  it("counts what was said to the agent in the gap that a waiting wake carried as information before the read reached the place, and lets go of what the account wrote after", async () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    const others = { content: `<@${NOVA}> and you?`, mentions: [{ id: NOVA }] };
+    for (const answered of [false, true]) {
+      const t = begin({
+        beats: true,
+        // A direct conversation read first holds the read of the thread back.
+        kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+        rest: discordOf({
+          [DIRECT]: [],
+          [THREAD]: [
+            wrote(THREAD, 2 * HOUR, naming),
+            ...(answered
+              ? [wrote(THREAD, 100 * MINUTE, { author: { id: BOT, bot: true }, content: "On it." })]
+              : []),
+            wrote(THREAD, HOUR, { ...naming, author: { id: NOVA, username: "nova" } }),
+            wrote(THREAD, -200, others),
+          ],
+        }),
+      });
+      await stand(t, serverOf({ threads: [threadOf({ member, last_message_id: idAt(HOUR) })] }));
+      // Heard on the session before the read reaches the thread, and said to another: its wake
+      // waits, carries both mentions as information, and is the last a wake brought from there.
+      await t.event("MESSAGE_CREATE", typed({ id: idAt(-200), channel_id: THREAD, ...others }));
+      expect(
+        t.raised.map((wake) => "waits" in wake && wake.waits),
+        String(answered),
+      ).toEqual([true]);
+      expect(t.kept.get(broughtAs(THREAD))).toBe(idAt(-200));
+      await t.pass(10 * SECOND);
+      // The later mention wakes, and nothing before it is left to carry.
+      expect(t.raised.map((wake) => wake.key)).toEqual([
+        `discord:${CHANNEL}:${THREAD}`,
+        `discord:${CHANNEL}:${THREAD}`,
+      ]);
+      expect(t.lines(1).join("\n")).not.toContain("Said there before it");
+      expect(
+        t.lines(1).filter((line) => line.startsWith("# Of what was said there before it")),
+        String(answered),
+      ).toEqual(
+        answered
+          ? []
+          : [
+              `# Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages discord:${CHANNEL}:${THREAD}`,
+            ],
+      );
+      await over(t);
+    }
+  });
+
+  it("shows the bot as typing for no late wake that was not raised, and for one from the moment it went up", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+      rest: discordOf(
+        { [DIRECT]: [wrote(DIRECT, 2 * HOUR), wrote(DIRECT, HOUR)] },
+        // The sweep's own pages are answered, and never the read a wake makes of what was said before.
+        (asked) =>
+          asked.method === "GET" &&
+          asked.path === `/channels/${DIRECT}/messages` &&
+          asked.query.limit !== String(DISCORD_READ_MOST)
+            ? { status: 503, json: {} }
+            : undefined,
+      ),
+    });
+    /** The agent is at a turn: the bot is shown as typing wherever something was said to it. */
+    const typing = async (): Promise<string[]> => {
+      const shown = new AbortController();
+      void discord.show?.(
+        t.host,
+        { state: "thinking" },
+        { words: {}, now: t.now, time: () => "", signal: shown.signal },
+      );
+      await t.settle();
+      shown.abort();
+      await t.settle();
+      return t.asks().filter((one) => one.endsWith("/typing"));
+    };
+    await stand(t);
+    await t.pass(10 * SECOND);
+    // Its own read failed for now, and a pass is to come: nothing was raised, and nothing is shown.
+    expect(t.raised).toHaveLength(0);
+    expect(await typing()).toEqual([]);
+    // The last pass raises it whatever its own read answers: looked at right after, since the
+    // bot is shown as typing for so long from that moment and no longer.
+    for (let look = 0; look < 400 && t.raised.length === 0; look += 1) {
+      await t.pass(5 * SECOND);
+    }
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
+    expect(await typing()).toEqual([`POST /channels/${DIRECT}/typing`]);
+    await over(t);
+  });
+
+  it("notes for the gather nothing of a channel that the channel's wake brought the agent, and what was written after it still", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, {
+        [followedAs(CHANNEL)]: idAt(5 * HOUR),
+        [followedAs(OTHER_CHANNEL)]: idAt(5 * HOUR),
+      }),
+      rest: discordOf({
+        [CHANNEL]: [
+          wrote(CHANNEL, 2 * HOUR, { content: "Standup at ten." }),
+          wrote(CHANNEL, HOUR, naming),
+        ],
+        [OTHER_CHANNEL]: [
+          wrote(OTHER_CHANNEL, 2 * HOUR - MINUTE, { content: "Standup at ten." }),
+          wrote(OTHER_CHANNEL, HOUR - MINUTE, naming),
+          wrote(OTHER_CHANNEL, 30 * MINUTE, { content: "Moved to eleven." }),
+        ],
+      }),
+    });
+    await stand(
+      t,
+      serverOf({
+        channels: [channelOf(CHANNEL, idAt(HOUR)), channelOf(OTHER_CHANNEL, idAt(30 * MINUTE))],
+      }),
+    );
+    for (let look = 0; look < 60 && t.raised.length < 2; look += 1) {
+      await t.pass(5 * SECOND);
+    }
+    expect(t.raised).toHaveLength(2);
+    expect(t.lines(0).join("\n") + t.lines(1).join("\n")).toContain("> Standup at ten.");
+    // Carried by the wake of the mention: a gathering would read the channel for nothing.
+    expect(t.kept.has(freshAs(CHANNEL))).toBe(false);
+    // Written after the mention, which no wake brought: noted, from that message.
+    expect(t.kept.get(freshAs(OTHER_CHANNEL))).toBe(idAt(30 * MINUTE));
+    await over(t);
+  });
+
+  it("takes for unread a channel that answers no message though Discord named one of the gap as its last, whatever was heard there since the session stood", async () => {
+    const t = begin({
+      beats: true,
+      // Direct conversations read first hold the listing of the channel back.
+      kept: listened(3 * HOUR, busy),
+      rest: discordOf({ [CHANNEL]: [] }),
+    });
+    await stand(t, serverOf({ channels: [channelOf(CHANNEL, idAt(HOUR))] }));
+    // Written in again two minutes after the session stood, by Discord's clock: the last message
+    // the source keeps of the channel is past the moment the read is asked from.
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-2 * MINUTE), content: "Anyone?" }));
+    await t.pass(10 * SECOND);
+    expect(swept(t).at(-1)).toBe(CHANNEL);
+    expect(said(t)).toEqual([
+      `${LINE}${BUSY} direct conversations, 0 channels and 0 threads, 0 wakes raised; not read: 1 it refused (no_messages)`,
+    ]);
+    await over(t);
+  });
+
+  it("takes for unread a thread no session names that Discord says was written in and answers no message for", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, { [broughtAs(THREAD)]: idAt(5 * HOUR) }),
+      rest: discordOf({ [THREAD]: [] }, (one) =>
+        one.method === "GET" && one.path === `/channels/${THREAD}`
+          ? {
+              json: threadOf({
+                last_message_id: idAt(HOUR),
+                thread_metadata: { archived: true, locked: false },
+                member: { id: THREAD, user_id: BOT },
+              }),
+            }
+          : undefined,
+      ),
+    });
+    await stand(t);
+    await t.pass(10 * SECOND);
+    expect(swept(t)).toEqual([THREAD]);
+    expect(said(t)).toEqual([
+      `${LINE}0 direct conversations, 0 channels and 0 threads, 0 wakes raised; not read: 1 it refused (no_messages)`,
+    ]);
+    await over(t);
+  });
+
+  it("asks of what lasted after the other places a pass has left, and names why in its last line", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({}, (asked) =>
+        // A door before Discord refuses the first three, with no code of Discord's.
+        [0, 1, 2].some((n) => asked.path === `/channels/${placeAt(n)}/messages`)
+          ? { status: 403, json: { message: "Forbidden" } }
+          : undefined,
+      ),
+    });
+    await stand(
+      t,
+      serverOf({
+        channels: Array.from({ length: 6 }, (_, n) => channelOf(placeAt(n), idAt(HOUR + n))),
+      }),
+    );
+    await t.pass(10 * SECOND);
+    // So many in a row end the pass: the three behind them were not asked of.
+    expect(DISCORD_GAP_UNANSWERED).toBe(3);
+    expect(swept(t)).toEqual([0, 1, 2].map(placeAt));
+    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+    // The next pass asks of those first, and of what lasted after them.
+    expect(swept(t).slice(3)).toEqual([3, 4, 5, 0, 1, 2].map(placeAt));
+    for (let pass = 2; pass < GAP_PASSES; pass += 1) {
+      await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+    }
+    expect(said(t).at(-1)).toBe(
+      `${LINE}0 direct conversations, 3 channels and 0 threads, 0 wakes raised; not read: 3 Discord did not answer for (http_403)`,
+    );
+    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    await over(t);
+  });
+
+  it("keeps what Discord answered of a place whose server it did not say yet, and judges it by that once it did: no second question", async () => {
+    const asked: string[] = [];
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, { [broughtAs(THREAD)]: idAt(5 * HOUR) }),
+      rest: discordOf({ [THREAD]: [wrote(THREAD, HOUR, { content: "Shipped." })] }, (one) => {
+        if (one.method !== "GET" || one.path !== `/channels/${THREAD}`) {
+          return undefined;
+        }
+        asked.push(one.path);
+        return {
+          json: threadOf({
+            guild_id: OTHER_SERVER,
+            parent_id: OTHER_CHANNEL,
+            last_message_id: idAt(HOUR),
+            thread_metadata: { archived: true, locked: false },
+            member: { id: THREAD, user_id: BOT },
+          }),
+        };
+      }),
+    });
+    await t.settle();
+    t.socket().say(hello());
+    t.socket().say(
+      ready(1, {
+        guilds: [
+          { id: SERVER, unavailable: true },
+          { id: OTHER_SERVER, unavailable: true },
+        ],
+      }),
+    );
+    t.socket().say(dispatch("GUILD_CREATE", serverOf(), 2));
+    await t.pass(DISCORD_SERVERS_WAIT_MS + 5 * SECOND);
+    expect(asked).toHaveLength(1);
+    expect(swept(t)).toEqual([]);
+    expect(said(t)).toEqual([
+      `${LINE}0 direct conversations, 0 channels and 0 threads, 0 wakes raised; it reads again in 5 minutes: 1 place it was not answered for, 1 server Discord did not say yet`,
+    ]);
+    await t.event(
+      "GUILD_CREATE",
+      serverOf({ id: OTHER_SERVER, channels: [channelOf(OTHER_CHANNEL, null)] }),
+    );
+    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+    // Judged by the answer kept: the thread is read, and Discord was asked of it once.
+    expect(asked).toHaveLength(1);
+    expect(swept(t)).toEqual([THREAD]);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${OTHER_CHANNEL}:${THREAD}`]);
+    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    await over(t);
+  });
+
+  it("asks Discord first of the places the account said to follow, the latest said first, then of those it follows by itself, then of where a wake brought it from", async () => {
+    const asked: string[] = [];
+    const t = begin({
+      beats: true,
+      listens: () => [
+        place(CHANNEL, placeAt(1), false, AT - 2 * DAY),
+        place(CHANNEL, placeAt(2), false, AT - DAY),
+        // Let go by the account's word: the sweep asks nothing of it.
+        place(placeAt(3), undefined, true, AT - HOUR),
+      ],
+      kept: listened(3 * HOUR, {
+        [broughtAs(placeAt(4))]: idAt(5 * HOUR),
+        [followedAs(placeAt(5))]: idAt(6 * HOUR),
+        [broughtAs(placeAt(6))]: idAt(4 * HOUR),
+      }),
+      rest: discordOf({}, (one) => {
+        const of = /^\/channels\/([0-9]+)$/.exec(one.path)?.[1];
+        if (one.method !== "GET" || of === undefined) {
+          return undefined;
+        }
+        asked.push(of);
+        return { status: 404, json: { code: 10003, message: "Unknown Channel" } };
+      }),
+    });
+    await stand(t);
+    await t.pass(10 * SECOND);
+    expect(asked).toEqual([2, 1, 5, 6, 4].map(placeAt));
+    await over(t);
   });
 
   it("reads no channel for the gather while the read of a gap owes a place there its wake, and keeps its note", async () => {
@@ -1578,6 +2043,33 @@ describe("the discord wake source reads what was written while nothing listened 
       discordKeptFits(other);
       expect(other.size, none).toBe(0);
     }
+  });
+
+  it("holds an id under a name a runner before it kept to what an id of Discord's is: a number of twenty digits, or past the last id there is, is none", () => {
+    const last = "9223372036854775807";
+    const kept = new Map([
+      [broughtAs(last), idAt(HOUR)],
+      [carriedAs(last), "woke"],
+      [directAs(CHANNEL), last],
+      // Twenty digits, and nineteen past the last id there is.
+      [broughtAs("10000000000000000000"), idAt(HOUR)],
+      [broughtAs("9223372036854775808"), idAt(HOUR)],
+      [carriedAs("10000000000000000000"), "woke"],
+      [followedAs(CHANNEL), "10000000000000000000"],
+      [directAs("99999999999999999999"), idAt(HOUR)],
+      [freshAs(OTHER_CHANNEL), "9223372036854775808"],
+      ["refused:10000000000000000000", "missing_access"],
+      ["said:10000000000000000000", String(AT)],
+      ["brought:", idAt(HOUR)],
+      [`:${last}`, idAt(HOUR)],
+    ]);
+    discordKeptFits(kept);
+    expect(Object.fromEntries(kept)).toEqual({
+      [broughtAs(last)]: idAt(HOUR),
+      [carriedAs(last)]: "woke",
+      [directAs(CHANNEL)]: last,
+    });
+    expect(discordKeptPlaces(kept, "brought")).toEqual([last]);
   });
 
   it("hands over what was gathered only once a pass is over: the two do not ask Discord at once", async () => {

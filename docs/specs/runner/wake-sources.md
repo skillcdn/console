@@ -203,7 +203,9 @@ The connection that stands next finds the gap, and so does the one that slept, w
   The next pass begins five minutes after the one before ended, at a connection that stands then, and reads only what that one could not: what was read, and who was woken for which place, is held in memory for the run.
   Four passes at the most; a pass that could read nothing because no connection stood is none of them.
   Where the messenger names a wait longer than a pass holds for, the next pass begins no sooner than that, thirty minutes at the most (`GAP_LIMITED_MOST_MS`), and a pass that cannot begin for it counts for none.
-  What a pass leaves is the account's it was read as: where the account keeps no token by the next pass it stays, and the runner's line says what is owed; a token of another account begins the read anew.
+  What a pass leaves is the account's it was read as: a pass that can ask nothing for want of a token the messenger takes is none of the four, and what was left stays, at the last pass too, with one line of the runner's that says what is owed.
+  Such a read goes on at once with the connection that stands next, and while the same connection stands it looks again every five minutes, at no request.
+  A token of another account begins the read anew, its passes counted from that one.
   After the last the gap is let go, and the runner's line says in counts what was never read and how many places said to the agent got no wake: those reach the agent with the next message there, as what was said before it.
   A pass the source's end cut short counts for none, and the source's next run goes on from it at once.
   A runner started again reads anew from the same beginning: what woke meanwhile is marked apart among what the source keeps (`late:<message>`, the latest two hundred, let go with the gap), so nothing wakes twice however many names were kept since.

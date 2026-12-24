@@ -3,6 +3,7 @@ import {
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
 } from "../limits.js";
+import { isSnowflake } from "./discord-rest.js";
 import { gapKept, gapKeptFits, gapWoke } from "./messenger-gap.js";
 import { keep as keepLatest } from "./messenger-kept.js";
 
@@ -57,16 +58,26 @@ export const KEPT_GATHERED = "gathered";
  */
 export const refusedAs = (channel: string): string => `refused:${channel}`;
 
-const ID = "[0-9]{17,20}";
-const KEPT_ID = new RegExp(`^(?:brought|judged|answered|followed|direct|fresh):${ID}$`);
-const KEPT_MESSAGE = new RegExp(`^carried:${ID}$`);
-const KEPT_SAID = new RegExp(`^said:${ID}$`);
-const KEPT_UNSEEN = new RegExp(`^unseen:${ID}$`);
-const KEPT_DIRECT = new RegExp(`^direct:${ID}$`);
-const KEPT_FRESH = new RegExp(`^fresh:${ID}$`);
-const KEPT_REFUSED = new RegExp(`^refused:${ID}$`);
+/**
+ * Whether a name is of one of so many kinds with an id of Discord's under it, by the one rule
+ * of what an id is (`isSnowflake`): a number of twenty digits, or past the last id there is,
+ * is none, and what stands under such a name is nothing kept.
+ */
+const idUnder = (...kinds: readonly string[]) => ({
+  test: (name: string): boolean => {
+    const at = name.indexOf(":");
+    return at > 0 && kinds.includes(name.slice(0, at)) && isSnowflake(name.slice(at + 1));
+  },
+});
+const KEPT_ID = idUnder("brought", "judged", "answered", "followed", "direct", "fresh");
+const KEPT_MESSAGE = idUnder("carried");
+const KEPT_SAID = idUnder("said");
+const KEPT_UNSEEN = idUnder("unseen");
+const KEPT_DIRECT = idUnder("direct");
+const KEPT_FRESH = idUnder("fresh");
+const KEPT_REFUSED = idUnder("refused");
 const KEPT_WHY = /^[a-z0-9_]{1,60}$/;
-const SNOWFLAKE = new RegExp(`^${ID}$`);
+const SNOWFLAKE = { test: (value: string): boolean => isSnowflake(value) };
 const MOMENT = /^[0-9]{1,16}$/;
 
 /** How many direct conversations are kept by name, the latest heard in: they are kept apart from the latest names of every other kind. */

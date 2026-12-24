@@ -12,11 +12,15 @@ The earlier ones are carried as what was said before it, and one of them that wa
 What would have woken nobody in a channel followed is noted for the gathered wake, which hands nothing over while a pass reads and reads no channel a read still owes its wake; a wake of an event is as it was, but that a wake that waits marks nothing as said to the agent.
 A wake the console did not take of a message heard on the session begins such a read at that message's moment, where the message was lost before.
 What a gathered wake's own read finds that was said to the agent is raised the same way, one wake a place before the news, where each such message had a wake of its own after it.
-A read is bounded: two hundred places, the latest two hundred messages of each, twenty wakes a pass, one request after another half a second apart and Discord's limits on requests kept to, 420 requests a pass at the most.
+A read is bounded: two hundred places, the latest two hundred messages of each, twenty wakes a pass, one request after another half a second apart and Discord's limits on requests kept to, 420 requests a pass at the most where each is answered, a read asked again after a limit and each wake's own read beside them.
 The read goes by Discord's clock, read off its answers, and puts no upper moment on itself where none said one.
 What a pass could not read or raise, a server Discord had not said yet among it, is taken up again five minutes later, four passes at the most; what was never read is said in a line of the runner's, in counts.
 A session begun anew while a pass reads has the pass wait for its servers before it judges what it read, and leave a place of a server not said by then to the next pass.
 So is what is none of Discord's own answer, a refusal with no code of its or an answer that does not read, and a wake whose own read of what was said before fails for now, raised at the last pass with how many of those messages were said to the agent.
+A pass that can ask nothing for want of a token Discord takes, the account keeping none or another by then, stops at once and is none of the four: what it held stays and one line of the runner's says so, and the read goes on with the session that stands next; what a pass leaves is one bot's, and another bot's token begins the read anew.
+A place that lasted through a pass with an answer that is none of Discord's own is asked of after the others in the next, and the last line names why.
+Of a bot in more than a hundred servers the places of those past the hundred are not read, which the line says.
+A message of the gap said to the agent that a waiting wake carried before as information is counted in the place's wake still, in a line of its own where the wake carries nothing else of what was said before.
 A channel Discord says was written in that answers no message at all, which a bot is answered where it may not read a channel's history, is said in that line as not read (`no_messages`).
 Nothing is asked of an account: the first runner of this version reads nothing back, since none before it kept a moment.
 Not found: the first message someone ever wrote the bot directly, where it was written in a gap, since Discord lists a bot none of its direct conversations; and a thread archived in the gap that the source keeps no name of.

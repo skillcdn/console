@@ -305,6 +305,18 @@ describe("what the source knows of where its bot is", () => {
     ).toBe(`discord:${THREAD}`);
   });
 
+  it("reads no event that names an id of twenty digits, or one past the last id there is", () => {
+    for (const none of ["10000000000000000000", "9223372036854775808"]) {
+      const state = known();
+      discordStateTakes(state, "GUILD_CREATE", serverOf({ id: none }));
+      expect([...state.servers.keys()], none).toEqual([SERVER]);
+    }
+    // The last id there is reads.
+    const state = known();
+    discordStateTakes(state, "GUILD_CREATE", serverOf({ id: "9223372036854775807" }));
+    expect(state.servers.has("9223372036854775807")).toBe(true);
+  });
+
   it("passes over an event that does not read, whatever its name", () => {
     const state = known({ threads: [threadOf({ member: {} })] });
     const before = JSON.stringify([...state.threads]);

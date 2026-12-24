@@ -17,7 +17,7 @@ What a pass could not read or raise, the messenger or the console failing in pas
 An error of the messenger's own (`internal_error`, `fatal_error`, `service_unavailable`, `request_timeout`) is such a failing and no refusal; a wait it names for longer than a minute holds the next pass back for as long, thirty minutes at the most; and a wake whose own read of what was said before fails for now is raised in a later pass, at the last with how many of those messages were said to the agent.
 The read goes by the messenger's clock, read off its answers, and puts no upper moment on itself where it says none; where the two clocks are more than a day apart, a line of the runner's says that it goes by the machine's alone.
 A place the messenger was not there for is asked after the others in the passes that follow, and the runner's last line says why in counts (`3 the messenger did not answer for (3 fatal_error)`).
-Where the token is gone between passes, what was left stays and the runner's line says what is owed; another member's token begins the read anew.
+Where the token is gone between passes, what was left stays, at the last pass too, such a pass being none of the four, and the runner's line says once what is owed; another member's token begins the read anew.
 What it did not read is said in a line of the runner's, in counts, and so is a read the messenger refused whole, where the app lacks a scope that lists the member's conversations (`channels:read`, `groups:read`, `im:read`, `mpim:read`, which the manifest of the skill `running-an-agent` has).
 Nothing is asked of an account: the first runner of this version reads nothing back, since none before it kept a moment.
 Not found: a reply in a thread the account does not follow that was begun before the gap.

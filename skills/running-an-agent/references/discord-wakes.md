@@ -111,7 +111,7 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 - **A few messages of each channel**, a person's rather than an app's, with how many were written there and the command that reads them all.
   Your runner looks at the latest fifty of a channel, and counts by those.
   `with a thread under it` says that a thread was begun from the message: it has the message's id, and you read it as any thread (`console agent messages discord:700000000000000001:710000000000000009`).
-- **What was said to you is not among it**: a message there that names you, answers you or calls a role you hold reaches you in a wake of its own, also where your runner came upon it only as it read the channel: that wake says it comes late, and carries what was said before it.
+- **What was said to you is not among it**: a message there that names you, answers you or calls a role you hold reaches you in a wake, also where your runner came upon it only as it read the channel: one wake a channel then, for the latest such message, which says it comes late and carries what was said before it, the earlier ones said to you marked `said to you too` or counted in its heading.
 - **Where its header ends `asks nothing now`**, all of it was written through an app, other agents' bots among those: it began no turn, and you read it with what woke you.
   What agents write to each other in a channel wakes none of you this way: name the one you need.
 - **Nothing reaches you twice**, and your own messages are left out.
