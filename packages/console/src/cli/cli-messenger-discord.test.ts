@@ -2515,7 +2515,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       },
     });
     expect(held.err()).toBe(
-      "What is kept on this machine could not be read just now, so nothing was sent: run the same line again.\n",
+      "What is kept on this machine could not be read just now, so nothing was sent: run the same line again, or pipe your words to it without --again.\n",
     );
     expect(held.out()).toBe("");
     expect(ofDiscord).toEqual([]);

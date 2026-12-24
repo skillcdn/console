@@ -55,7 +55,7 @@ Some commands need more than their row:
   The words so refused are kept ([ADR-0218](../../adr/cli.md)), where the command knows the account it acts as, a login kept, and not the environment's pair:
   in a file of the command's own beside the logins it keeps, `unsent.json`, the OS account's alone to read; for that account at that console and that place, one text a place, replaced by the next refusal there, taken away once words are sent there, and for twenty places at the most, the oldest going first; never in the desk and never in a log.
   A file that is there and could not be read, held by another program for a moment say, is never written over, since what it keeps for the other places would be gone with it, and never taken for one that keeps nothing.
-  Nothing is kept then; `--again` asks nothing of the messenger and fails, exit 1, with `What is kept on this machine could not be read just now, so nothing was sent: run the same line again.`;
+  Nothing is kept then; `--again` asks nothing of the messenger and fails, exit 1, with `What is kept on this machine could not be read just now, so nothing was sent: run the same line again, or pipe your words to it without --again.`;
   and a sending that stands says that words kept for the place named `may be kept still`, and to send none there with `--again` until another sending there is refused.
   An entry of the file is the command's own only under a key the command reads as a wake's key, in the characters of ASCII that are seen and with no space, as every wake source names a place, and at a moment as the command writes one, since both are printed:
   any other is left out alone, and nothing of it reaches a terminal.

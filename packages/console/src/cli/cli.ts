@@ -7595,7 +7595,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
           // Not known to be nothing, so never said to be: held by another program for a moment,
           // the words are there when it is asked again.
           throw failed(
-            "What is kept on this machine could not be read just now, so nothing was sent: run the same line again.",
+            "What is kept on this machine could not be read just now, so nothing was sent: run the same line again, or pipe your words to it without --again.",
           );
         })
       : undefined;
