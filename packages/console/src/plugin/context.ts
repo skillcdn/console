@@ -551,7 +551,8 @@ export interface PluginConsole {
     /**
      * Under `plugins/<key>/`; anywhere else is `plugin.forbidden`. With `baseVersion`, the version
      * the page was read at, or `0` where no page may stand there yet, a write over a page that
-     * moved on is refused as `plugin.invalid_args`, `document.conflict` first in its message.
+     * moved on is refused as `plugin.invalid_args`, `document.conflict` first in its message; over
+     * one that was put away, whatever version is named, `document.archived` is.
      */
     write(
       project: string,
