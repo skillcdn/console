@@ -12,6 +12,7 @@ import {
   capabilitiesAsked,
   PLUGIN_API_MAJORS,
   type PluginManifest,
+  type PluginWidget,
   parsePluginManifest,
   widgetSizesOf,
 } from "../plugin/manifest.js";
@@ -583,6 +584,17 @@ export interface CheckOptions {
   readonly consoleClasses?: ConsoleClasses | undefined;
 }
 
+/** What a widget that says its `size` in the words of before writes instead, to stay as it is. */
+function sizesInstead(widget: PluginWidget): string {
+  if (widget.sizes !== undefined) {
+    return "it names its sizes too, and those alone are read: take size out";
+  }
+  const { sizes, defaultSize } = widgetSizesOf(widget);
+  // The first of the sizes is where a widget starts, so it is said only of one that starts at another.
+  const starts = defaultSize === sizes[0] ? "" : `, "defaultSize": ${JSON.stringify(defaultSize)}`;
+  return `write "sizes": ${JSON.stringify(sizes)}${starts} in its place, which keeps the widget as it is`;
+}
+
 /** Reads the plugin at `root` as a console would, and says what it would refuse. */
 export async function checkPlugin(
   root: string,
@@ -622,7 +634,7 @@ export async function checkPlugin(
   for (const widget of manifest.widgets) {
     if (widget.size !== undefined) {
       warnings.push(
-        `console-plugin.json: the widget ${widget.key} says its size in the words of before (size): name the sizes it comes in, as "sizes": ${JSON.stringify(widgetSizesOf(widget).sizes)}`,
+        `console-plugin.json: the widget ${widget.key} says its size in the words of before (size): ${sizesInstead(widget)}`,
       );
     }
   }
@@ -782,7 +794,7 @@ export async function checkPlugin(
     (await exists(join(root, NOTICES_FILE))) !== "file"
   ) {
     warnings.push(
-      `nothing says whose code the bundles hold, and under which license: have the build write dist/${NOTICES_FILE}, with writeNotices of @skillcdn/console/plugin/build`,
+      `nothing says whose code the bundles hold, if they hold any, and under which license: have the build write dist/${NOTICES_FILE}, with writeNotices of @skillcdn/console/plugin/build`,
     );
   }
 

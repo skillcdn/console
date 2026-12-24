@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginDescription } from "../plugin/define.js";
 import type { ServerLoad } from "../plugin/load.js";
+import { PLUGIN_WIDGET_SIZES, type PluginWidget, widgetSizesOf } from "../plugin/manifest.js";
 import { forbiddenImportsIn, removedGlobalsIn } from "../plugin/sandbox.js";
 import { NO_LINE_TO_RUN } from "./line.js";
 import {
@@ -396,7 +397,7 @@ describe("console-plugin check", () => {
   it("warns of a package that says nothing of whose code its bundles hold, beside them or at its root", async () => {
     const root = await pluginDir();
     await built(root);
-    const said = "nothing says whose code the bundles hold";
+    const said = "nothing says whose code the bundles hold, if they hold any";
     expect((await checked(root)).out).not.toContain(said);
     await rm(join(root, "dist", "THIRD-PARTY-NOTICES.txt"));
     const without = await checked(root);
@@ -406,18 +407,35 @@ describe("console-plugin check", () => {
     expect((await checked(root)).out).not.toContain(said);
   });
 
-  it("warns of a widget's size in the words of before, and says the sizes it means", async () => {
-    const root = await pluginDir();
-    await built(root);
-    await changed(root, "console-plugin.json", {
-      widgets: [{ key: "latest", name: { en: "Latest" }, place: "home:top", size: "full" }],
-    });
-    const { code, out } = await checked(root);
-    expect(code).toBe(0);
-    expect(out).toContain(
-      'warning: console-plugin.json: the widget latest says its size in the words of before (size): name the sizes it comes in, as "sizes": ["medium","wide"]',
-    );
-  });
+  it.each(
+    PLUGIN_WIDGET_SIZES.flatMap((size): Pick<PluginWidget, "size" | "sizes" | "defaultSize">[] => [
+      { size },
+      // One that names both is read by its sizes alone.
+      { size, sizes: ["large", "wide"] },
+      { size, sizes: ["large", "wide"], defaultSize: "wide" },
+    ]),
+  )(
+    "warns of a widget's size in the words of before, in words that keep the widget: %j",
+    async (sized) => {
+      const root = await pluginDir();
+      await built(root);
+      const widget = { key: "latest", name: { en: "Latest" }, place: "home:top" };
+      await changed(root, "console-plugin.json", { widgets: [{ ...widget, ...sized }] });
+      const { code, out } = await checked(root);
+      expect(code).toBe(0);
+      const said = /warning: .*: the widget latest says its size .*\(size\).*/.exec(out)?.[0];
+      expect(said).toBeDefined();
+      // What the warning says to write goes into the manifest, and the word of before out of it.
+      const [written = ""] = /"sizes": \[[^\]]*\](, "defaultSize": "\w+")?/.exec(said ?? "") ?? [];
+      const { size: _, ...kept } = sized;
+      const after = { ...kept, ...JSON.parse(`{${written}}`) };
+      expect(widgetSizesOf(after)).toEqual(widgetSizesOf(sized));
+      await changed(root, "console-plugin.json", { widgets: [{ ...widget, ...after }] });
+      const mended = await checked(root);
+      expect(mended.code).toBe(0);
+      expect(mended.out).not.toContain("the widget latest");
+    },
+  );
 
   it("names a server module that does not load, and one that names what the manifest lacks", async () => {
     const root = await pluginDir();
