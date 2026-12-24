@@ -187,7 +187,14 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(open).toContain('<pre class="sc-code">Set this machine up for an agent account.');
     expect(open).toContain("2. What has to be there");
     expect(open).toContain("Whoever prepares the machine");
-    expect(open.trimEnd().endsWith("Open a part to read what they do.</p>")).toBe(true);
+    // What stands folded is not all the agents' own: they ask for what they cannot do.
+    expect(
+      open
+        .trimEnd()
+        .endsWith(
+          "The agents do the rest, and ask for what they cannot. Open a part to read it.</p>",
+        ),
+    ).toBe(true);
     // The rest is there whole, folded: the machine's part, and what the agent does after it.
     expect(seen.match(/<details class="sc-panel sc-setup-section"><summary/g)).toHaveLength(4);
     expect(seen).not.toContain("<details open");
@@ -201,7 +208,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).not.toContain(" · </p>");
     const korean = drawnIn(KOREAN, <SetupGuideView guide={guide} account={setup.account} />);
     expect(korean).toContain("머신 준비 담당");
-    expect(korean).toContain("나머지는 에이전트가 스스로 합니다.");
+    expect(korean).toContain("나머지는 에이전트가 진행하고, 할 수 없는 일은 물어봅니다.");
     expect(korean).toContain("가이드 본문은 에이전트가 읽는 그대로 영어입니다");
     expect(korean).toContain("1. The one line");
   });

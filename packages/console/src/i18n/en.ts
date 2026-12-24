@@ -3415,7 +3415,7 @@ export const en = {
     /** What a language other than English says of the guide's own words; nothing in English. */
     inEnglish: "",
     /** Over the parts of the guide that are folded. */
-    rest: "The agents do the rest themselves. Open a part to read what they do.",
+    rest: "The agents do the rest, and ask for what they cannot. Open a part to read it.",
     who: {
       operator: "Whoever prepares the machine",
       agent: "The agent",
