@@ -28,10 +28,16 @@ Written from Discord's documentation and tested against invented frames and answ
   - **The servers** of a session are said one by one after its first word.
     A pass reads the direct conversations first and then waits until each server the session named was said, for as long as a message waits for them: five seconds at the most.
     A server Discord says while a pass reads is read by that pass: the places are listed once more, and nothing read is read again.
+    A session begun anew while a pass reads empties what the source knows, and Discord says every server again: the pass judges nothing it read against that.
+    Before it hands the messages of a place to the rules it waits as at its beginning, five seconds at the most, and lists the places once more by what the new session said.
+    A place whose server the source does not hold then, or a thread it does not, is not counted as read and is the next pass's (`1 place it was not answered for`); a thread the pass asked Discord of itself is known again by that answer.
     A server Discord has not said by the end of a pass, one that was unavailable, leaves the pass something, counted against the servers whose places the pass listed: the next pass reads its places where Discord said it since, and after the last pass the runner's line says how many it never said.
     The source keeps a hundred servers and no more (`MAX_SERVERS`): those a session named past that are never said to it, and the line counts them apart, at every pass (`2 servers past what the source keeps`).
   - **The read of a place** is of its latest hundred messages before a minute past the moment the session stood (`GET /channels/<id>/messages`, `before`), and of the hundred before those where the first hundred were all of the gap: two hundred messages a place.
     Of them the sweep takes those written since a minute before the gap began, never further back than seven days, and before that minute past the moment the session stood: what was written after it is the session's own to bring.
+    Both moments are Discord's, as a message's is: the machine's clock is set against Discord's by the moment the latest answer of Discord's said it was sent at (`Date`) as the sweep's first pass began, which after a session begun anew is its answer to where to connect.
+    The read begins earlier by what Discord's clock is behind the machine's and ends later by what it is ahead, and so does what a wake heard meanwhile tells as written in the gap.
+    Where no answer said a moment, or one further than a day from the machine's, no upper moment is put on the read: a place is read from its latest message, and what the session brought already is told apart by what woke.
     Discord's documentation says that a read answers the newest first, and not which messages a read `after` an id answers where there are more than were asked for; so the sweep reads back from the end, as a wake reads what was said before a message.
     A message Discord answers of another place, or one that does not read, is none of the place's.
     A channel or a thread that Discord says was written in before that moment and that answers no message at all is not read, and the line names it (`no_messages`): Discord answers so where a bot may view a channel and not read its history.

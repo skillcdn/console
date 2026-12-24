@@ -539,6 +539,47 @@ describe("a call of Discord", () => {
       after: 3,
     });
   });
+
+  it("says how far Discord's clock is ahead of the machine's by the latest answer that said its moment, whatever else it answered", async () => {
+    const AT = 1_800_000_000_000;
+    const sent = (ahead: number): Record<string, string> => ({
+      date: new Date(AT + ahead).toUTCString(),
+    });
+    const at = fakeHost([
+      { json: { id: CHANNEL, type: 0 } },
+      { json: { id: CHANNEL, type: 0 }, headers: sent(120_000) },
+      // A refusal says its moment as any answer does.
+      { status: 404, json: { code: 10003, message: "Unknown Channel" }, headers: sent(-90_000) },
+      // What reads as no moment of HTTP's, and one further from the machine's than a day, say nothing.
+      { json: { id: CHANNEL, type: 0 }, headers: { date: "2027-01-15T08:00:00Z" } },
+      { json: { id: CHANNEL, type: 0 }, headers: { date: "tomorrow" } },
+      { json: { id: CHANNEL, type: 0 }, headers: { date: `${"9".repeat(4000)}` } },
+      { json: { id: CHANNEL, type: 0 }, headers: sent(2 * 24 * 3_600_000) },
+      { fails: true },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    const said: (number | undefined)[] = [client.ahead()];
+    for (let call = 0; call < 8; call += 1) {
+      await client.channel(CHANNEL, { until: until() });
+      said.push(client.ahead());
+    }
+    expect(said).toEqual([
+      undefined,
+      undefined,
+      120_000,
+      -90_000,
+      -90_000,
+      -90_000,
+      -90_000,
+      -90_000,
+      -90_000,
+    ]);
+    // A host that hands over no headers says none.
+    const bare = fakeHost([{ json: { id: CHANNEL, type: 0 } }], { status: false });
+    const other = discordClient(bare.host, TOKEN);
+    await other.channel(CHANNEL, { until: until() });
+    expect(other.ahead()).toBeUndefined();
+  });
 });
 
 describe("Discord's limit on requests", () => {

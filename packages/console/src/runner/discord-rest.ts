@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { clockAheadOf } from "./messenger-gap.js";
 import { ENDED, endedBy, unlessEnded } from "./messenger-reads.js";
 import type { WakeHost } from "./types.js";
 
@@ -472,6 +473,12 @@ export interface DiscordClient {
     | DiscordRefusal
   >;
   /**
+   * How far Discord's clock is ahead of the machine's, in milliseconds, by the latest answer of
+   * its that said the moment it was sent at (`clockAheadOf`): what a read between two moments
+   * sets them by (ADR-0325). Nothing while no answer said one.
+   */
+  ahead(): number | undefined;
+  /**
    * Has the calls ask nothing more: the account keeps their token no more. Every call from then
    * on, one that waits a limit out among them, answers `no_token` with no request made.
    */
@@ -539,6 +546,8 @@ export function discordClient(
   };
   /** Why the calls ask nothing more, once they do not: Discord refused the token, or the account keeps it no more. */
   let over: DiscordRefusal | undefined;
+  /** How far Discord's clock was ahead of the machine's at the latest answer that said its moment. */
+  let ahead: number | undefined;
 
   const call = async (asked: Call): Promise<Taken | DiscordRefusal> => {
     const { until } = asked;
@@ -620,6 +629,8 @@ export function discordClient(
         return { ok: false, why: endedBy(until), refused: false };
       }
       const { status, headers, json } = answered;
+      // Whatever it answered, it said when: the latest such moment is what the clocks are told apart by.
+      ahead = clockAheadOf(headers, now()) ?? ahead;
       const error = errorSchema.safeParse(json);
       const said = error.success ? error.data : {};
       const code =
@@ -728,6 +739,7 @@ export function discordClient(
   };
 
   return {
+    ahead: () => ahead,
     end() {
       over ??= { ok: false, why: "no_token", refused: false, unasked: true };
     },

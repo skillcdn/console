@@ -44,6 +44,8 @@ export interface DiscordAnswer {
   readonly fails?: boolean;
   /** Discord gives no answer: the call ends when whoever asked gives it up. */
   readonly silent?: boolean;
+  /** Discord answers once this is over, and not before: for what a test has happen while a call waits for its answer. */
+  readonly once?: Promise<void>;
 }
 
 /** A socket as the test sees it: what the source sent, how it closed it, and Discord's side of it. */
@@ -109,6 +111,12 @@ export function fakeDiscord(
     readonly unsaid?: boolean;
     /** Discord answers every heartbeat, as it does while a connection lives: for a test in which more time passes than one is waited for. */
     readonly beats?: boolean;
+    /**
+     * How far Discord's clock is ahead of the machine's, in milliseconds: its answers say the
+     * moment they were sent at (`Date`) by it, but for one a test gives a moment of its own.
+     * `null` for a Discord that says none, as what stands before it may.
+     */
+    readonly ahead?: number | null;
   } = {},
 ) {
   const token = "token" in over ? over.token : TOKEN;
@@ -204,7 +212,13 @@ export function fakeDiscord(
         });
         throw new Error("aborted");
       }
+      if (answer.once !== undefined) {
+        await answer.once;
+      }
       const headers = new Map(Object.entries(answer.headers ?? {}));
+      if (over.ahead !== null && !headers.has("date")) {
+        headers.set("date", new Date(clock + (over.ahead ?? 0)).toUTCString());
+      }
       return {
         status: answer.status ?? 200,
         headers: { get: (name: string) => headers.get(name.toLowerCase()) ?? null },

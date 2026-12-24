@@ -13,7 +13,9 @@ What would have woken nobody in a channel followed is noted for the gathered wak
 A wake the console did not take of a message heard on the session begins such a read at that message's moment, where the message was lost before.
 What a gathered wake's own read finds that was said to the agent is raised the same way, one wake a place before the news, where each such message had a wake of its own after it.
 A read is bounded: two hundred places, the latest two hundred messages of each, twenty wakes a pass, one request after another half a second apart and Discord's limits on requests kept to, 420 requests a pass at the most.
+The read goes by Discord's clock, read off its answers, and puts no upper moment on itself where none said one.
 What a pass could not read or raise, a server Discord had not said yet among it, is taken up again five minutes later, four passes at the most; what was never read is said in a line of the runner's, in counts.
+A session begun anew while a pass reads has the pass wait for its servers before it judges what it read, and leave a place of a server not said by then to the next pass.
 So is what is none of Discord's own answer, a refusal with no code of its or an answer that does not read, and a wake whose own read of what was said before fails for now, raised at the last pass with how many of those messages were said to the agent.
 A channel Discord says was written in that answers no message at all, which a bot is answered where it may not read a channel's history, is said in that line as not read (`no_messages`).
 Nothing is asked of an account: the first runner of this version reads nothing back, since none before it kept a moment.

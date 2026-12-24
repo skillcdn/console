@@ -14,6 +14,7 @@ import { type DiscordMessage, discordMessageOf } from "./discord-message.js";
 import {
   DISCORD_CHANNEL,
   DISCORD_READ_MOST,
+  type DiscordChannel,
   type DiscordClient,
   type DiscordRefusal,
   isDiscordThread,
@@ -25,11 +26,11 @@ import { raiseDiscordWake } from "./discord-wake.js";
 import {
   GAP_AGAIN_MS,
   GAP_HOLD_MOST_S,
-  GAP_MARGIN_MS,
   GAP_WAKES,
   type GapPass,
   gapPaced,
   gapSince,
+  gapSpan,
   raisedInTurn,
   saidLatest,
   sharedOut,
@@ -119,22 +120,35 @@ export interface DiscordRunning {
   /** The servers the session named as the bot's, and whether they are waited for still. */
   named(): readonly string[];
   waits(): boolean;
+  /**
+   * How many sessions were begun anew since the source ran. Each empties what the source knows
+   * and has Discord say every server again: a pass that sees the count move judges nothing
+   * against what was emptied, and lists the places once more.
+   */
+  sessions(): number;
 }
 
 /**
  * While a gap is read: whether a message read among what was said before another was written in
  * it and would itself have woken the agent at once, by the rules an event of it meets. Such a
  * message is said to the agent and no event of it comes, so the wake that carries it says so
- * (`raiseDiscordWake`). `direct` says that it was read in a direct conversation.
+ * (`raiseDiscordWake`). `direct` says that it was read in a direct conversation. The gap's
+ * beginning is a moment of the machine's and a message's is Discord's: `ahead` is how far
+ * Discord's clock is ahead of the machine's where an answer of its said (`DiscordClient.ahead`),
+ * and the gap begins earlier by what it is behind, as the read of the gap does (`gapSpan`).
  */
 export function discordSaidInGap(
   running: Pick<DiscordRunning, "host" | "state">,
   message: DiscordMessage,
   direct: boolean,
+  ahead?: number,
 ): boolean {
   const { host, state } = running;
   const since = gapSince(host.kept, host.now?.() ?? 0);
-  if (since === undefined || !snowflakeBefore(snowflakeAt(since), message.id)) {
+  if (
+    since === undefined ||
+    !snowflakeBefore(snowflakeAt(gapSpan({ since, stood: since }, ahead).from), message.id)
+  ) {
     return false;
   }
   const meant = discordMeantOf(
@@ -154,6 +168,8 @@ interface Swept {
   readonly kind: "direct" | "channel" | "thread";
   /** The last message Discord says was written there, where the place is read for it. */
   readonly last?: string | undefined;
+  /** What Discord answered of it, where no session names it and the pass asked: what the source knows it by. */
+  readonly answered?: DiscordChannel | undefined;
 }
 
 /**
@@ -164,6 +180,12 @@ interface Swept {
 export interface DiscordLeft {
   /** The bot the sweep was read as: what a pass leaves is that bot's, and another bot's token begins the read anew. */
   me: string | undefined;
+  /**
+   * How far Discord's clock was ahead of the machine's as the first pass that could tell began,
+   * by the latest answer of Discord's that said its moment (`DiscordClient.ahead`): every pass
+   * of the sweep reads between the same two moments of Discord's by it. Nothing while none did.
+   */
+  ahead: number | undefined;
   /** The places taken among those one sweep reads, and those past that. */
   readonly taken: Set<string>;
   readonly past: Set<string>;
@@ -229,15 +251,23 @@ export const discordGapOwes = (left: DiscordLeft | undefined, place: string): bo
  *   lists a bot none of them, so one nobody wrote in before the gap is not found.
  * - Once the servers the session named were said, or were waited for as long as they are, the
  *   channels and threads of those said in which Discord says something was written since the
- *   gap began (`last_message_id`), listed again where Discord says a server while the pass
- *   reads, so that a pass reads the places of every server said by its end: first the threads the
- *   bot is a member of and the channels the account follows, then the places the source keeps
- *   a name of and the session names not, a thread archived since say, then every other channel
- *   and thread, where a message that names the account or calls it would have woken it. A
- *   channel Discord hides from the bot is asked nothing.
+ *   gap began (`last_message_id`): first the threads the bot is a member of and the channels
+ *   the account follows, then the places the source keeps a name of and the session names not,
+ *   a thread archived since say, then every other channel and thread, where a message that
+ *   names the account or calls it would have woken it. A channel Discord hides from the bot is
+ *   asked nothing. The places are listed again where Discord says a server while the pass
+ *   reads, so that a pass reads the places of every server said by its end.
+ * - A session begun anew while a pass reads empties what the source knows and has every server
+ *   said again: the pass hands the messages of a place to the rules only once those servers
+ *   were said, or were waited for as long as they are, lists the places once more by what that
+ *   session said, and leaves a place the source does not hold then to the next pass.
  * - Of each place the latest messages before the moment the session stood, a page at a time
  *   back to the gap's beginning: what Discord's page says of a read is that it answers the
  *   newest first, and a wake reads what was said before a message the same way.
+ * - Between two moments of Discord's (`gapSpan`): its clock is measured against the machine's
+ *   by the moment the latest answer of its said it was sent at as the sweep's first pass began
+ *   (`DiscordClient.ahead`), the one that said where to connect for a session begun anew. Where
+ *   none said one, no upper moment is put on the read: a place is read from its latest message.
  * - In each place where something was said to the agent, one message is raised for the whole
  *   sweep (`saidLatest`), in its turn among the wakes and one at a time (`raisedInTurn`), with
  *   the line that says it comes late. A message that woke already is raised by nothing here,
@@ -259,6 +289,7 @@ export async function sweepDiscordGap(
   const { host, state } = running;
   const anew = (): DiscordLeft => ({
     me: undefined,
+    ahead: undefined,
     taken: new Set(),
     past: new Set(),
     done: new Set(),
@@ -291,10 +322,14 @@ export async function sweepDiscordGap(
   }
   left.me = state.me;
   const counts = left.counts;
-  const from = snowflakeAt(pass.since);
-  // What was written after the session stood is that session's own to bring: read for as long
-  // past that moment as the two clocks may differ, and no further.
-  const upTo = snowflakeAt(pass.stood + GAP_MARGIN_MS);
+  // Between which moments of Discord's the pass reads (`gapSpan`): what was written after the
+  // session stood is that session's own to bring, so the read ends a margin past that moment by
+  // Discord's clock, where an answer of its said how the clocks stand. Before a session is
+  // begun anew Discord is asked where to connect, so one did by then.
+  left.ahead ??= client.ahead();
+  const span = gapSpan(pass, left.ahead);
+  const from = snowflakeAt(span.from);
+  const upTo = span.upTo === undefined ? undefined : snowflakeAt(span.upTo);
   const paced = gapPaced<DiscordRefusal>(host, until, {
     apart: DISCORD_GAP_PACE_MS,
     holds: DISCORD_GAP_HOLDS,
@@ -401,7 +436,8 @@ export async function sweepDiscordGap(
             // raises nothing yet.
             patient: (read) => !pass.last && forNow(read),
             toAgent: (message) =>
-              judged.has(message.id) || discordSaidInGap(running, message, heard.where.direct),
+              judged.has(message.id) ||
+              discordSaidInGap(running, message, heard.where.direct, left.ahead),
           },
         );
         return outcome.late === true;
@@ -418,6 +454,35 @@ export async function sweepDiscordGap(
       untaken = true;
     }
   };
+  /** The servers whose places this pass listed: one Discord says after that has them listed again. */
+  const listed = new Set<string>();
+  let session = running.sessions();
+  /**
+   * Waits until the servers a session named were said, or were waited for as long as they are.
+   * A session begun anew since the pass last looked emptied what the source knows and has
+   * every server said again: the places are listed once more, by what that session says.
+   */
+  const said = async (): Promise<void> => {
+    while (running.waits() && !until.aborted) {
+      await host.wait(SERVERS_LOOK_MS, until);
+    }
+    if (running.sessions() !== session) {
+      session = running.sessions();
+      listed.clear();
+    }
+  };
+  /**
+   * Whether the source holds what a place's messages are judged by: the server, with the roles
+   * the bot holds there, and for a thread the thread, with whether the bot is a member of it.
+   * A thread the pass asked Discord of itself is known by that answer, taken again where a
+   * session begun anew emptied it.
+   */
+  const known = (place: Swept): boolean =>
+    place.server === undefined ||
+    (state.servers.has(place.server) &&
+      (place.kind !== "thread" ||
+        state.threads.get(place.id)?.server === place.server ||
+        (place.answered !== undefined && discordStateLearns(state, place.answered))));
   /** Reads a place, the latest of the gap first and a page at a time back to its beginning, and hands what it read over. */
   const read = async (place: Swept): Promise<void> => {
     if (left.done.has(place.id) || pending.has(place.id)) {
@@ -451,7 +516,10 @@ export async function sweepDiscordGap(
         if (oldest === undefined || snowflakeBefore(message.id, oldest)) {
           oldest = message.id;
         }
-        if (snowflakeBefore(from, message.id) && snowflakeBefore(message.id, upTo)) {
+        if (
+          snowflakeBefore(from, message.id) &&
+          (upTo === undefined || snowflakeBefore(message.id, upTo))
+        ) {
           found.set(message.id, message);
         }
       }
@@ -466,7 +534,7 @@ export async function sweepDiscordGap(
         answer.messages.length >= DISCORD_READ_MOST &&
         oldest !== undefined &&
         snowflakeBefore(from, oldest) &&
-        snowflakeBefore(oldest, at);
+        (at === undefined || snowflakeBefore(oldest, at));
       if (!more || oldest === undefined) {
         break;
       }
@@ -475,13 +543,25 @@ export async function sweepDiscordGap(
     if (
       empty &&
       place.kind !== "direct" &&
-      (place.last === undefined || snowflakeBefore(place.last, upTo))
+      (upTo === undefined || place.last === undefined || snowflakeBefore(place.last, upTo))
     ) {
       // Discord says something was written there since the gap began, before the moment the
-      // read is asked from, and answers no message at all: a channel the bot may view and
-      // not read the history of. Not read.
+      // read is asked from where it is asked from one, and answers no message at all: a
+      // channel the bot may view and not read the history of. Not read.
       unread(place.id, { ok: false, why: NO_MESSAGES, refused: true });
       return;
+    }
+    if (place.server !== undefined) {
+      // A session begun anew while the place was read emptied what the source knows, and
+      // Discord says each server again in an event of its own: nothing is judged against
+      // that. The pass waits as at its beginning, and a place the source does not hold then
+      // is the next pass's, one Discord was asked of to be asked of again.
+      await said();
+      if (until.aborted || !known(place)) {
+        pending.add(place.id);
+        left.asked.delete(place.id);
+        return;
+      }
     }
     left.done.add(place.id);
     counts[place.kind] += 1;
@@ -519,11 +599,7 @@ export async function sweepDiscordGap(
   }
   // Discord says each server of a session in an event of its own after the session's first
   // word: their places are read once it said them, or was waited for as long as it is.
-  while (running.waits() && !until.aborted) {
-    await host.wait(SERVERS_LOOK_MS, until);
-  }
-  /** The servers whose places this pass listed: one Discord says after that has them listed again. */
-  const listed = new Set<string>();
+  await said();
   /** Lists the places of the servers said by now and reads them, and the places the source keeps a name of. */
   const readServers = async (): Promise<void> => {
     for (const server of state.servers.keys()) {
@@ -620,6 +696,8 @@ export async function sweepDiscordGap(
         continue;
       }
       const { channel } = answer;
+      // Judged against a session whose servers were said, as a place read is.
+      await said();
       if (
         channel.server !== undefined &&
         !state.servers.has(channel.server) &&
@@ -636,7 +714,13 @@ export async function sweepDiscordGap(
         discordStateLearns(state, channel) &&
         within(place)
       ) {
-        await read({ id: place, server: channel.server, type: channel.type, kind: "thread" });
+        await read({
+          id: place,
+          server: channel.server,
+          type: channel.type,
+          kind: "thread",
+          answered: channel,
+        });
       }
     }
     for (const one of others) {

@@ -136,8 +136,10 @@ export const discord: WakeSource = {
           reading,
           state,
           {
-            // While a gap is read, what the wake carries of it that was said to the agent says so.
-            toAgent: (message) => discordSaidInGap({ host, state }, message, heard.where.direct),
+            // While a gap is read, what the wake carries of it that was said to the agent says
+            // so: told by Discord's clock, as its answers to these calls say it.
+            toAgent: (message) =>
+              discordSaidInGap({ host, state }, message, heard.where.direct, calls.ahead()),
           },
         );
         if (has !== true) {
@@ -164,9 +166,10 @@ export const discord: WakeSource = {
       },
       sweep: (pass, until) => sweepDiscordGap(running, pass, until),
     });
-    /** Whether a session stands on a connection, and the servers the last one begun anew named. */
+    /** Whether a session stands on a connection, the servers the last one begun anew named, and how many were begun anew. */
     let up = false;
     let named: readonly string[] = [];
+    let sessions = 0;
 
     // What wakes nobody in a channel the account follows is noted by its channel, with the first
     // such message since the last hand-over (ADR-0216), and handed over gathered at an interval,
@@ -307,6 +310,7 @@ export const discord: WakeSource = {
       shows,
       named: () => named,
       waits: () => hold.waits(),
+      sessions: () => sessions,
     };
     const hold = discordHold({
       host,
@@ -414,6 +418,7 @@ export const discord: WakeSource = {
           presence: () => discordPresenceOf(host.kept),
           ready: (bot) => {
             discordStateBegins(state, bot.user);
+            sessions += 1;
             named = bot.servers;
             hold.begins(bot.servers);
             stood("anew");
