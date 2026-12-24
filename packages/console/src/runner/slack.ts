@@ -1699,8 +1699,12 @@ interface Prior {
   readonly unread?: boolean | undefined;
   /** The moments of the messages of its place that it does not carry and counts as said to the agent (ADR-0325): kept as told, in one name for the place (`toldTo`). */
   readonly counted?: readonly string[] | undefined;
-  /** And of those of another place it counts so, a reply sent to the channel too, each with its place: kept as told there. */
-  readonly elsewhere?: readonly (readonly [ts: string, place: string])[] | undefined;
+  /**
+   * And of those of another place it counts so: in a channel's wake the replies sent to the
+   * channel too, in a thread's the message it was begun with. Kept each by its own name, as one
+   * that woke; no more of them than a wake reads messages (`READ_MESSAGES`).
+   */
+  readonly elsewhere?: readonly string[] | undefined;
 }
 
 /**
@@ -1977,8 +1981,8 @@ async function beforeOf(
   const gap =
     heard.member === undefined || heard.waits ? undefined : gapSince(host.kept, host.now?.() ?? 0);
   const toAgent = new Set(since.map((message) => message.ts).filter((ts) => saidToo.has(ts)));
-  /** Of them, the ones of another place than the wake's, each with its place: a reply sent to the channel too is of its thread. */
-  const elsewhere = new Map<string, string>();
+  /** Of them, the ones of another place than the wake's: a reply sent to the channel too is of its thread, and the message a thread was begun with of its channel. */
+  const elsewhere = new Set<string>();
   if (gap !== undefined) {
     const here = broughtOf(heard);
     for (const message of since) {
@@ -1986,7 +1990,7 @@ async function beforeOf(
       if (one !== undefined) {
         toAgent.add(message.ts);
         if (broughtOf(one) !== here) {
-          elsewhere.set(message.ts, broughtOf(one));
+          elsewhere.add(message.ts);
         }
       }
     }
@@ -2167,7 +2171,7 @@ async function beforeOf(
       ...further,
       ...behind,
     ],
-    elsewhere: [...elsewhere].filter(([ts]) => !stood.includes(ts)),
+    elsewhere: [...elsewhere].filter((ts) => !stood.includes(ts)),
   };
 }
 
@@ -2182,7 +2186,8 @@ async function beforeOf(
  *   said to the agent instructs it only where it is what woke it. One the wake carried as said
  *   to the agent too (`beforeOf`, ADR-0325) is kept as one that woke: nothing raises it again.
  *   So is one the wake does not carry and counts as said to the agent, with the command that
- *   reads it: the agent was told of it;
+ *   reads it: the agent was told of it. That is kept by the place, in one name whatever the
+ *   count (`toldTo`), and one of another place than the wake's as one that woke;
  * - the moment of the message, as far as the agent was brought what is said there: only where
  *   what was said before it was read, so that a wake that carried nothing of it leaves the next
  *   to;
@@ -2276,10 +2281,12 @@ async function raiseOf(
   }
   // What the wake counted as said to the agent and did not carry: the agent was told of it,
   // with the command that reads it, and nothing raises or counts it again. Kept in one name
-  // for the place, whatever the count; a reply sent to the channel too, in its thread's.
+  // for the place, whatever the count, and one of another place by its own: nobody told the
+  // agent of what else was written there about that time.
   toldTo(host.kept, broughtOf(heard), prior.counted ?? []);
-  for (const [ts, place] of prior.elsewhere ?? []) {
-    toldTo(host.kept, place, [ts]);
+  for (const ts of prior.elsewhere ?? []) {
+    keep(host.kept, carriedAs(heard.channel, ts), "woke");
+    gapMark(host.kept, markedAs(heard.channel, ts));
   }
   keep(host.kept, message, "woke");
   gapMark(host.kept, markedAs(heard.channel, heard.ts));

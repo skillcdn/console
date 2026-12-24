@@ -1370,7 +1370,7 @@ describe("the slack wake source", () => {
       ]);
     });
 
-    it("keeps a reply sent to the channel too that the channel's wake counted as told in its thread, at its own moment alone: an earlier mention in the thread alone is owed its wake still", async () => {
+    it("keeps a reply sent to the channel too that the channel's wake counted by its own name as one that woke, and tells its thread of nothing: an earlier mention in the thread alone is owed its wake still", async () => {
       const thread = at(1, 250_000);
       const alone = wrote(at(5, 250_000), TOM, `<@${MEMBER}> one for you`, { thread_ts: thread });
       const shown = wrote(at(6, 750_000), TOM, `<@${MEMBER}> for everyone: are they out?`, {
@@ -1410,10 +1410,122 @@ describe("the slack wake source", () => {
       expect(saysOf(partsOf(one.raised[1])).some((line) => line.includes("said to you"))).toBe(
         false,
       );
-      // Told in its thread, which is its place, at its own moment and no other; the channel
-      // holds nothing as told.
-      expect(one.host.kept.get(`told:C0OPS:${thread}`)).toBe(`${shown.ts}-${shown.ts}`);
-      expect(one.host.kept.has("told:C0OPS:")).toBe(false);
+      // Kept by its own name; neither its thread, which is its place, nor the channel holds
+      // anything as told.
+      expect(one.host.kept.get(`carried:C0OPS:${shown.ts}`)).toBe("woke");
+      expect([...one.host.kept.keys()].filter((name) => name.startsWith("told:"))).toEqual([]);
+    });
+
+    it.each([
+      ["five threads", 5, {}],
+      [
+        "four threads, and a stretch told of the day before",
+        4,
+        { "told:C0OPS:": `${at(-1500, 250_000)}-${at(-1440, 250_000)}` },
+      ],
+    ])(
+      "wakes for a mention written in a channel between messages that threads were begun with, each of which its thread's wake counted: of what lies between them no wake told (%s)",
+      async (_, threads, before) => {
+        // Each thread's eleven since are past the ten lines of its wake with the message it was
+        // begun with, which names the account in the channel and is counted.
+        const begun = Array.from({ length: threads }, (_, n) => {
+          const thread = at(10 + 20 * n, 250_000);
+          return [
+            wrote(thread, TOM, `<@${MEMBER}> request ${n + 1}`, {
+              thread_ts: thread,
+              reply_count: 12,
+              latest_reply: at(22 + 20 * n, 250_000),
+            }),
+            ...Array.from({ length: 12 }, (_, index) =>
+              wrote(at(11 + 20 * n + index, 250_000), TOM, `Note ${index + 1}`, {
+                thread_ts: thread,
+              }),
+            ),
+          ];
+        });
+        // One before the first of those messages, and one between it and the next.
+        const lost = [5, 20].map((minutes) =>
+          wrote(at(minutes, 750_000), TOM, `<@${MEMBER}> and at ${minutes}?`),
+        );
+        const all = [...begun.flat(), ...lost].sort((one, other) => (one.ts < other.ts ? -1 : 1));
+        const one = await ran({
+          member: TOKEN,
+          now: () => T0 + 3 * HOUR,
+          kept: listened(T0, before),
+          // Followed by the account's word before the gap is read: read ahead of the channel.
+          listens: () =>
+            begun.map(([root]) => ({
+              conversation: "C0OPS",
+              thread: String(root?.ts),
+              off: false,
+              at: T0,
+            })),
+          arrives: [HELLO],
+          read: slackOf({ conversations: [channel("C0OPS")], messages: { C0OPS: all } }),
+        });
+        // Each thread's wake, and then the channel's, for the latest there that no wake told of.
+        expect(one.raised.map((wake) => wake.key)).toEqual([
+          ...begun.map(([root]) => `slack:C0OPS:${root?.ts}`),
+          `slack:C0OPS:${lost[1]?.ts}`,
+        ]);
+        for (const wake of one.raised.slice(0, threads)) {
+          expect(
+            saysOf(partsOf(wake)).find((line) => line.startsWith("Said there before it")),
+          ).toContain("Of the rest, 2 were said to you too");
+        }
+        expect(textsOf(partsOf(one.raised[threads]))).toContain(`<@${MEMBER}> and at 20?`);
+        expect(textsOf(partsOf(one.raised[threads]))).toContain(`<@${MEMBER}> and at 5?`);
+        // The messages the threads were begun with are kept each by its own name; the channel is
+        // told of nothing between them.
+        for (const [root] of begun) {
+          expect(one.host.kept.get(`carried:C0OPS:${root?.ts}`)).toBe("woke");
+        }
+        expect(one.host.kept.get("told:C0OPS:")).toBe(
+          (before as Record<string, string | undefined>)["told:C0OPS:"],
+        );
+      },
+    );
+
+    it("wakes for a mention in a thread between the replies sent to the channel too that the channel's wake counted: of what lies between them it told nothing", async () => {
+      const thread = at(1, 250_000);
+      const shown = Array.from({ length: 6 }, (_, index) =>
+        wrote(at(5 + 5 * index, 750_000), TOM, `<@${MEMBER}> for everyone ${index + 1}`, {
+          thread_ts: thread,
+          subtype: "thread_broadcast",
+        }),
+      );
+      // In the thread alone, between the first two of them.
+      const alone = wrote(at(8, 250_000), TOM, `<@${MEMBER}> one for you`, { thread_ts: thread });
+      const root = wrote(thread, TOM, "Release notes", {
+        thread_ts: thread,
+        reply_count: 7,
+        latest_reply: String(shown.at(-1)?.ts),
+      });
+      const chatter = Array.from({ length: 11 }, (_, index) =>
+        wrote(at(index + 40, 250_000), "U0NOVA", `Note ${index + 1}`),
+      );
+      const last = wrote(at(60, 750_000), TOM, `<@${MEMBER}> and you?`);
+      const [first, ...rest] = shown;
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: { C0OPS: [root, first ?? {}, alone, ...rest, ...chatter, last] },
+        }),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:C0OPS:${last.ts}`,
+        `slack:C0OPS:${thread}`,
+      ]);
+      expect(saysOf(partsOf(one.raised[0]))[2]).toContain("Of the rest, 6 were said to you");
+      expect(textsOf(partsOf(one.raised[1]))).toContain(`<@${MEMBER}> one for you`);
+      for (const { ts } of shown) {
+        expect(one.host.kept.get(`carried:C0OPS:${ts}`)).toBe("woke");
+      }
+      expect([...one.host.kept.keys()].filter((name) => name.startsWith("told:"))).toEqual([]);
     });
 
     it("raises nothing for an event of a message a wake counted, and shows nobody that it is on its way: what only waits there, and what is said after it, is raised as any is", async () => {

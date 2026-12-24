@@ -2463,7 +2463,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
-  it("keeps the message a thread was begun from, where the thread's wake counted it, as told in the channel it was written in: the channel's read raises nothing for it", async () => {
+  it("keeps the message a thread was begun from, where the thread's wake counted it, by its own name as one that woke, and tells the channel it was written in of nothing: the channel's read raises nothing for it", async () => {
     const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
     const root = wrote(CHANNEL, 170 * MINUTE, { ...naming, content: `<@${BOT}> can you look?` });
     // Twelve since in the thread, the last of which wakes: the first message, which names the
@@ -2494,11 +2494,95 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(t.lines().find((line) => line.startsWith("# Said there before it"))).toContain(
       "Of the rest, 2 were said to you too",
     );
-    // Each in its own place, at its own moment alone.
-    expect(t.kept.get(toldAs(CHANNEL))).toBe(`${idAt(170 * MINUTE)}-${idAt(170 * MINUTE)}`);
+    // The one of its own place as told there, and the one of the channel by its own name.
+    expect(t.kept.get(carriedAs(idAt(170 * MINUTE)))).toBe("woke");
+    expect(t.kept.has(toldAs(CHANNEL))).toBe(false);
     expect(t.kept.get(toldAs(THREAD))).toBe(`${idAt(160 * MINUTE)}-${idAt(160 * MINUTE)}`);
     await over(t);
   });
+
+  it.each([
+    ["five threads", 5, {}],
+    [
+      "four threads, and a stretch told of the day before",
+      4,
+      { [toldAs(CHANNEL)]: `${idAt(30 * HOUR)}-${idAt(29 * HOUR)}` },
+    ],
+  ])(
+    "wakes for a mention written in a channel between messages that threads were begun from, each of which its thread's wake counted: of what lies between them no wake told (%s)",
+    async (_, threads, before) => {
+      const member = { user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+      // Each thread's twelve since are past the ten lines of its wake with the message it was
+      // begun from, which names the account in the channel and is counted.
+      const begun = Array.from({ length: threads }, (_, n) => {
+        const id = placeAt(n);
+        const at = (170 - 20 * n) * MINUTE;
+        const root = wrote(CHANNEL, at, { ...naming, content: `<@${BOT}> request ${n + 1}` });
+        return {
+          id,
+          root,
+          talk: [
+            wrote(id, at - MINUTE, { type: 21, content: "", referenced_message: root }),
+            ...Array.from({ length: 12 }, (_, index) =>
+              wrote(id, at - (index + 2) * MINUTE, { content: `Note ${index + 1}` }),
+            ),
+          ],
+          last: idAt(at - 13 * MINUTE),
+        };
+      });
+      // One before the first of those messages, and one between it and the next.
+      const lost = [175, 160].map((minutes) =>
+        wrote(CHANNEL, minutes * MINUTE, {
+          ...naming,
+          id: idAt(minutes * MINUTE, 7),
+          content: `<@${BOT}> and at ${minutes}?`,
+        }),
+      );
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, before),
+        rest: discordOf({
+          [CHANNEL]: [...begun.map((one) => one.root), ...lost],
+          ...Object.fromEntries(begun.map((one) => [one.id, one.talk])),
+        }),
+      });
+      await stand(
+        t,
+        serverOf({
+          channels: [channelOf(CHANNEL, begun.at(-1)?.root.id)],
+          threads: begun.map((one) =>
+            threadOf({
+              id: one.id,
+              member: { ...member, id: one.id },
+              last_message_id: one.last,
+            }),
+          ),
+        }),
+      );
+      await t.pass(20 * SECOND);
+      // Each thread's wake, and then the channel's, for the latest there that no wake told of.
+      expect(t.raised.map((wake) => wake.key)).toEqual([
+        ...begun.map((one) => `discord:${CHANNEL}:${one.id}`).toReversed(),
+        `discord:${CHANNEL}:${String(lost[1]?.id)}`,
+      ]);
+      for (const [index] of begun.entries()) {
+        expect(t.lines(index).find((line) => line.startsWith("# Said there before it"))).toContain(
+          "Of the rest, 2 were said to you too",
+        );
+      }
+      const own = t.lines(threads).filter((line) => line.startsWith("> "));
+      expect(own).toEqual([`> <@${BOT}> and at 160?`, `> <@${BOT}> and at 175?`]);
+      // The messages the threads were begun from are kept each by its own name; the channel is
+      // told of nothing between them.
+      for (const { root } of begun) {
+        expect(t.kept.get(carriedAs(String(root.id)))).toBe("woke");
+      }
+      expect(t.kept.get(toldAs(CHANNEL))).toBe(
+        (before as Record<string, string | undefined>)[toldAs(CHANNEL)],
+      );
+      await over(t);
+    },
+  );
 
   it("carries no message a thread was begun from in the thread's wake where a wake of its channel counted it", async () => {
     const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };

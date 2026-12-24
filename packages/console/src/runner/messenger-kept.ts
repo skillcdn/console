@@ -73,12 +73,18 @@ export interface Told {
    * Keeps that these messages of a place were told to the agent in a count (ADR-0325): a wake
    * counted them as said to it without carrying them, with the command that reads them. One
    * name for the place, whatever the count, so that a wake keeps no more names than it carries
-   * lines and a few: the stretch from the earliest of them to the latest, in which every
-   * message said to the agent there so as to wake it woke it already, is marked on a line of
-   * the wake, is counted in it, or stands before the account's own later word. A stretch kept
+   * lines and a few: the stretch from the earliest of them to the latest. A stretch kept
    * before that lies within it becomes one with it, and it is kept beside the others, so many
    * of them (`TOLD_SPANS`): past those the two oldest become one, with what lies between them.
    * While a gap is read the same is marked, one mark a place (`gapMarkTold`).
+   *
+   * What a caller owes it: the messages one wake of that very place counted, all of them in
+   * one call. Of a place's own wakes it holds, in a stretch and between two of them, that every
+   * message said to the agent there so as to wake it woke it already, is marked on a line of a
+   * wake, is counted in one, or stands before the account's own later word. Of a message
+   * another place's wake counted it does not: what was written about it in its own place was
+   * told by nobody, and would be taken for told once two such stretches become one. Such a
+   * message is kept by its own name, as one that woke.
    */
   readonly toldTo: (kept: Map<string, string>, place: string, messages: readonly string[]) => void;
 }

@@ -111,7 +111,9 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   One a wake counts and does not carry is kept as told, and nothing raises or counts it again: the agent was told of it, with the command that reads it.
   That is kept in one name of the place (`told:<conversation>:<thread>`) and not in a name a message: between which moments what was said to the agent there was told so, from the earliest counted to the latest.
   Within such a stretch every message said to the agent so as to wake it woke it, stands on a line that says so, was counted, or stands before the account's own later word; what would only have waited is never taken for told, and keeps its wake.
-  A place holds four stretches apart at the most, the two oldest becoming one past them, and a reply sent to the channel too is told in its thread, at its own moment.
+  A place holds four stretches apart at the most, the two oldest becoming one past them, and each is of a wake of that very place.
+  What a wake counts of another place, of which it tells nothing else, is kept by its own name, as one that woke: in a channel's wake the replies sent to the channel too, and in a thread's the message it was begun with.
+  Those are fifty names of one wake at the most, as many messages as it reads.
   So a wake keeps no more names than it carries lines and a few, however many messages it counts.
   A message is carried once: the source keeps, for each conversation outside its threads and for each thread, the moment of the last message a wake brought, once the console took that wake and where what was said before it was read,
   and the next wake carries what was said since that message or since the agent's own last one, whichever is later, its line saying which (`Said there before it, since the last message a wake brought you from there: 1 message`).
