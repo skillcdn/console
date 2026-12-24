@@ -119,7 +119,8 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
  * source's own, with what the console says of who wrote (`who`, asked of `discordAccountsOf`
  * with the same servers), then the message's words, then what hangs under it, each thing behind
  * a line that says what it is. `joined` says that the bot joined the thread the message has the
- * account follow, or was a member of it already. `late` is how many seconds ago the message
+ * account follow, or was a member of it already, or that the account's own word has it follow
+ * the thread. `late` is how many seconds ago the message
  * was written, where it reaches the agent late (ADR-0325): the line after the first says so,
  * and names why only where `unheard` says that nothing listened as it was written.
  */
@@ -860,8 +861,14 @@ export async function raiseDiscordWake(
       };
     });
     const { who, joined } = await leading;
+    // A thread the account's own word says to follow is one it follows whether Discord took the
+    // joining yet or not, and is let go by the same command: but where Discord refused it for good.
+    const follows =
+      joined ||
+      (state?.begun.has(where.id) === true &&
+        discordHearsOf(host.listens(), host.kept, state).threadWord(where.id)?.off === false);
     return {
-      parts: discordWakeOf(heard, who, servers, joined, late, gap.unheard === true),
+      parts: discordWakeOf(heard, who, servers, follows, late, gap.unheard === true),
       prior,
       heard,
     };

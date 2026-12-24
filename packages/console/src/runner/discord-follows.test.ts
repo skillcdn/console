@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { followedAs, owedAs } from "./discord-kept.js";
 import { KEPT_LISTENED } from "./messenger-gap.js";
-import { BOT, CHANNEL, dispatch, hello, ready, SERVER, THREAD } from "./testing/discord.js";
+import { BOT, CHANNEL, dispatch, hello, ready, SERVER, THREAD, TOM } from "./testing/discord.js";
 import { AT, idAt, ROLE, serverOf, threadOf, typed } from "./testing/discord-frames.js";
 import { begin, place, stand, standing } from "./testing/discord-source.js";
 import type { WakeListen } from "./types.js";
@@ -695,6 +695,46 @@ describe("a thread the account follows, by what came last", () => {
       await over(t);
     },
   );
+
+  it("is said as one the account follows, and how it is let go, by the wake of a message there while Discord does not take the join for its word", async () => {
+    const where = `in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}`;
+    const letGo = `(let it go: console agent listen discord:${CHANNEL}:${THREAD} --off)`;
+    for (const [status, json, by, line] of [
+      [503, {}, "its word", `# A message in a thread you follow ${where} ${letGo}`],
+      // Of no use to say to an account whose word the thread is not followed by, nor of a thread
+      // nothing written in wakes it any more.
+      [503, {}, "a naming", `# A message after one of yours or one that names you ${where}`],
+      [
+        403,
+        { code: 50001, message: "Missing Access" },
+        "its word",
+        `# A message after one of yours or one that names you ${where}`,
+      ],
+    ] as const) {
+      const said: WakeListen[] = [];
+      let takes = false;
+      const t = await standing(
+        {
+          beats: true,
+          listens: () => said,
+          rest: (asked) =>
+            asked.method === "PUT" ? { status: takes ? status : 503, json } : undefined,
+        },
+        APART,
+      );
+      if (by === "a naming") {
+        await t.event("MESSAGE_CREATE", there(t, NAMES));
+      } else {
+        said.push(place(CHANNEL, THREAD, false, t.now()));
+      }
+      // The source looks at the words, and Discord fails at the join.
+      await t.pass(16 * SECOND);
+      takes = true;
+      await t.event("MESSAGE_CREATE", there(t, { content: "What do you make of it?" }));
+      expect(t.lines(t.raised.length - 1)[0], `${by}, ${status}`).toBe(line);
+      await over(t);
+    }
+  });
 
   it("is followed by no word whose join Discord refuses for good", async () => {
     const said: WakeListen[] = [];
