@@ -43,18 +43,6 @@ export function loginCommandOf(origin: string): string {
   return `console login --url ${origin}`;
 }
 
-/** An agent account as a sentence names it: by its handle, with its name and what it does where it has them. */
-export function accountCalled(account: {
-  readonly handle: string;
-  readonly name: string | null;
-  readonly title: string | null;
-}): string {
-  const { handle, name, title } = account;
-  return name === null || name.length === 0
-    ? `@${handle}`
-    : `@${handle} (${[name, title].filter((part) => part !== null && part.length > 0).join(", ")})`;
-}
-
 /**
  * The browsers an agent's `runner.json` names (ADR-0151), as the agent is told of them where it
  * is told to sign in at pages: what each is, and that which of them it uses is its own to
@@ -170,12 +158,16 @@ export function guideServicesOf(
   return services;
 }
 
-/** The guide of one setup: the account it is for, the services of its workspace, and the code that opened it. */
+/**
+ * The guide of one setup: the account it is for, the services of its workspace, and the code
+ * that opened it. It names the account by its handle alone: a session on the machine is told to
+ * do what the guide says, and a name and a title are the words of whoever manages the account,
+ * who may administer nothing.
+ */
 export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
   const { account, workspace } = setup;
   const provider = SIGNS_IN_AT[account.host];
   const command = setupCommandOf(setup.console.url, code);
-  const called = accountCalled(account);
   const described = guideServicesOf(workspace, account.handle, account.login);
   const serviceTitle = (one: GuideService): string =>
     `${one.name}, ${one.roles.map((role) => ROLE_WORDS[role]).join(" and ")}`;
@@ -309,9 +301,9 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
   ];
 
   return {
-    title: `Setting up ${called}`,
+    title: `Setting up @${account.handle}`,
     about: [
-      `This guide sets a machine up for the agent account ${called} of ${workspace.name}, whose console is at ${setup.console.url}. The account signs in there as \`${account.login}\` through ${provider}.`,
+      `This guide sets a machine up for the agent account @${account.handle} of ${workspace.name}, whose console is at ${setup.console.url}. The account signs in there as \`${account.login}\` through ${provider}.`,
       `The code that opened this guide is an invitation and no credential: it says which account the setup is for, and gives nobody the account. It ends on its day, or when the account's command has signed in.`,
     ],
     expiresAt: setup.expiresAt,

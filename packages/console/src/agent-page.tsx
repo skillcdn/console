@@ -377,7 +377,7 @@ function AgentStart(props: {
     <div className="sc-agent-start">
       {problem}
       <AgentHandOver
-        account={agent.person}
+        handle={agent.person.handle ?? handle}
         to={handOver.to}
         origin={typeof window === "undefined" ? "" : window.location.origin}
         handed={handOver.handed}

@@ -79,6 +79,7 @@ Spec: [cli/setting-a-machine-up.md](../specs/cli/setting-a-machine-up.md), "Sett
 Until an account's runner is heard from, its page leads with handing its setup to an agent; the steps stand behind that, as how far it is and as the way by hand, and what a person does is what an agent asks for.
 It goes to an agent account that the reader supervises and that supervises the new account itself (ADR-0180), as a tell in the reader's name, and always as words to say to an agent of the reader's own.
 The words carry no invitation code: whoever is told makes the invitation itself, by its own standing.
+They name the account by its handle alone, as the guide does: a name and a title are whoever manages the account's words, who may administer nothing, and what goes out as a person's word holds nobody else's.
 Why: an agent account that administers a console does all of a setup but a few steps, and a page that opens with what a person prepares has them do by hand what an agent would.
 Rejected: a kind of signal, a route or a job of the console's own, a second way to say what a supervisor's word says already; an invitation made by the press with its line in the tell, a code in a transcript for what its reader can make;
 offering every agent account, which may neither make the invitation nor answer for the account; the page keeping whom it was handed to, which the steps show as they are done.

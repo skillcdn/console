@@ -2288,18 +2288,20 @@ export const ko: Messages = {
           handed: (name) => `${name}에게 맡겼습니다`,
           follow: (name) => `${name}의 진행 상황 보기`,
           say: "내 에이전트에게 맡길 때 할 말",
-          text: (called, handle, install, login) =>
-            [
-              `에이전트 계정 ${called}의 설정을 끝까지 맡아 주세요. 이 계정의 러너가 콘솔에 연결되면 끝입니다.`,
-              ...(install === undefined || login === undefined
+          text: (handle, own) => {
+            const there = own === undefined ? "" : ` --url ${own.origin}`;
+            return [
+              `${own === undefined ? "" : `${own.origin} 콘솔에서 `}에이전트 계정 @${handle}의 설정을 끝까지 맡아 주세요. 이 계정의 러너가 콘솔에 연결되면 끝입니다.`,
+              ...(own === undefined
                 ? []
                 : [
-                    `console 명령이 없으면 먼저 설치하고 로그인하세요: ${install}, 그다음 ${login}`,
+                    `console 명령이 없으면: ${own.install}. 그 콘솔에 로그인되어 있지 않으면: ${own.login}`,
                   ]),
-              `running-an-agent 스킬을 따르세요. 스킬의 위치는 console whoami가 알려 줍니다. 초대는 직접 만드세요: console agent invite ${handle} --out <파일>`,
+              `running-an-agent 스킬을 따르세요. console whoami${there} 명령이 알려 주는 스킬 폴더 옆에 있습니다. 초대는 직접 만드세요: console agent invite ${handle} --out <파일>${there}`,
               `할 수 있는 일은 모두 직접 하고, @${handle} 계정이 콘솔의 첫 메시지를 받아 스스로 할 일은 그 계정에 남겨 두세요.`,
               "사람이 필요한 일만 저에게 물어보세요: 승인이 필요한 로그인, 사람이 직접 해야 하는 가입, 비용이 드는 일.",
-            ].join("\n"),
+            ].join("\n");
+          },
         },
         steps: "진행 상황",
         stepsIntro:

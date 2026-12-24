@@ -350,7 +350,7 @@ describe("the invitation that leads a machine to an agent account (ADR-0088)", (
     const done = runCli(line, own.io);
     await send(carol, "POST", connectPath(await own.shown(), "approve"));
     expect(await done, own.err.join("")).toBe(EXIT.ok);
-    expect(own.out.join("")).toContain("# Setting up @mira (Mira, Release engineer)");
+    expect(own.out.join("")).toContain("# Setting up @mira\n");
     expect(own.out.join("")).toContain("Signed in as @mira");
     expect(own.kept()).toMatchObject({
       default: SIGN_IN_URL,

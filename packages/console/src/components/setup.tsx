@@ -11,7 +11,6 @@ import {
 import { useWords } from "../i18n/index.js";
 import { agentHref } from "../router.js";
 import {
-  accountCalled,
   loginCommandOf,
   SETUP_INSTALL,
   type SetupGuide,
@@ -59,6 +58,8 @@ const OPEN_PARTS: readonly SetupGuideSection["key"][] = ["line", "before"];
 export function SetupGuideView(props: SetupGuideViewProps) {
   const words = useWords().setup;
   const { guide, account } = props;
+  // For the person who reads the page alone: the guide itself names the account by its handle.
+  const called = [account.name, account.title].filter((part) => (part ?? "") !== "");
   const folded = guide.sections.findIndex((section) => !OPEN_PARTS.includes(section.key));
   return (
     <article className="sc-setup">
@@ -68,6 +69,7 @@ export function SetupGuideView(props: SetupGuideViewProps) {
         )}
         <h1 className="sc-page-title">{guide.title}</h1>
       </header>
+      {called.length > 0 && <p className="sc-lead">{called.join(", ")}</p>}
       {guide.about.map((paragraph) => (
         <p key={paragraph}>{withCode(paragraph)}</p>
       ))}
@@ -148,11 +150,14 @@ export function handOverTo(
 }
 
 export interface AgentHandOverProps {
-  /** The account to be set up. */
-  readonly account: RestPerson;
+  /**
+   * The account to be set up, by its handle alone: what is said here is said in the reader's
+   * name, and its name and its title are the words of whoever manages it.
+   */
+  readonly handle: string;
   /** The agent accounts it can be handed to, the one proposed first; none, and none is offered. */
   readonly to: readonly RestPerson[];
-  /** The console's origin, which an agent of the reader's own signs in to. */
+  /** The console's origin, which an agent of the reader's own is named, and signs in to. */
   readonly origin: string;
   /** Whom it was handed to on this page, which then stands in the press's place. */
   readonly handed?: RestPerson | undefined;
@@ -168,13 +173,13 @@ export interface AgentHandOverProps {
  */
 export function AgentHandOver(props: AgentHandOverProps) {
   const words = useWords().agents.page.start.handOver;
-  const { account, to, handed } = props;
+  const { handle, to, origin, handed } = props;
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const one = to.find((person) => person.id === chosen) ?? to[0];
-  const handle = account.handle ?? account.login;
-  const called = accountCalled({ handle, name: account.name, title: account.title });
   const own = (
-    <Line text={words.text(called, handle, SETUP_INSTALL, loginCommandOf(props.origin))} />
+    <Line
+      text={words.text(handle, { origin, install: SETUP_INSTALL, login: loginCommandOf(origin) })}
+    />
   );
   return (
     <div className="sc-agent-hand-over">
@@ -203,7 +208,7 @@ export function AgentHandOver(props: AgentHandOverProps) {
             <Button
               variant="primary"
               disabled={props.busy === true}
-              onClick={() => props.onHandOver(one, words.text(called, handle))}
+              onClick={() => props.onHandOver(one, words.text(handle))}
             >
               {words.press(personName(one))}
             </Button>

@@ -4,7 +4,7 @@ import { en } from "../i18n/en.js";
 import { KOREAN } from "../i18n/index.js";
 import { ko } from "../i18n/ko.js";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
-import { setupGuideOf } from "../setup-guide.js";
+import { loginCommandOf, SETUP_INSTALL, setupGuideOf } from "../setup-guide.js";
 import { drawer, drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { ALICE, agentAccount, aStanding, BOB, HEARD, idOf } from "../testing/fixtures.js";
 import {
@@ -174,8 +174,10 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     };
     const guide = setupGuideOf(setup, "ABCD-EFGH");
     const seen = drawn(<SetupGuideView guide={guide} account={setup.account} />);
-    // What the account is called is words, never markup.
-    expect(seen).toContain("Setting up @mira (&lt;b&gt;Mira&lt;/b&gt;, Release engineer)");
+    // The guide names the account by its handle, and the page says to a person what it is
+    // called: words, never markup.
+    expect(seen).toContain(">Setting up @mira</h1>");
+    expect(seen).toContain(">&lt;b&gt;Mira&lt;/b&gt;, Release engineer</p>");
     expect(seen).not.toContain("<b>Mira</b>");
     expect(seen).toContain("signs in there as <code>carol</code> through GitHub");
     expect(seen).toContain("The invitation is good until");
@@ -272,7 +274,7 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
   });
 
   const handOver = drawer(AgentHandOver, {
-    account: mira,
+    handle: "mira",
     to: [],
     origin: "https://console.test",
     onHandOver: nothing,
@@ -303,41 +305,50 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
     const none = handOver({});
     expect(none).not.toMatch(/Hand it to|<details|<select/);
     expect(none).toContain("<p>What to say to an agent of your own</p>");
-    expect(none).toContain(
-      "npm i -g @skillcdn/console, then console login --url https://console.test",
-    );
+    expect(none).toContain("on the console at https://console.test, to the end");
   });
 
   it("says in the words what is asked, by which skill and what a person is asked for, and no code", () => {
     const words = en.agents.page.start.handOver;
-    const said = words.text("@mira (Mira, Release engineer)", "mira");
+    const said = words.text("mira");
     expect(said.split("\n")).toEqual([
-      "Set up the agent account @mira (Mira, Release engineer) on the console, to the end: until its runner is heard from.",
-      "Go by the skill running-an-agent; console whoami says where it is. Make the invitation yourself: console agent invite mira --out <file>",
+      "Set up the agent account @mira on the console, to the end: until its runner is heard from.",
+      "Go by the skill running-an-agent, beside the one console whoami names. Make the invitation yourself: console agent invite mira --out <file>",
       "Do everything you can yourself, and leave to @mira what its first message from the console has it do.",
       "Ask me only for what takes a person: a sign-in to approve, a sign-up that asks for a person, something that costs.",
     ]);
-    // An agent account has the command; the reader's own agent is told how it is had.
-    expect(said).not.toContain("npm i");
-    const own = words.text(
-      "@mira",
-      "mira",
-      "npm i -g x",
+    // An agent account has the command, signed in at the console that tells it. The reader's own
+    // agent is told how it is had, and acts at this console whichever its command goes to.
+    expect(said).not.toMatch(/npm i|--url/);
+    const at = {
+      origin: "https://console.test",
+      install: SETUP_INSTALL,
+      login: loginCommandOf("https://console.test"),
+    };
+    const own = words.text("mira", at);
+    expect(own.split("\n").slice(0, 3)).toEqual([
+      "Set up the agent account @mira on the console at https://console.test, to the end: until its runner is heard from.",
+      "Where the console command is missing: npm i -g @skillcdn/console. Where it is not signed in there: console login --url https://console.test",
+      "Go by the skill running-an-agent, beside the one console whoami --url https://console.test names. Make the invitation yourself: console agent invite mira --out <file> --url https://console.test",
+    ]);
+    expect(own.split("\n").slice(3)).toEqual(said.split("\n").slice(2));
+    const korean = ko.agents.page.start.handOver.text("mira", at);
+    expect(ko.agents.page.start.handOver.text("mira")).not.toMatch(/npm i|--url/);
+    for (const kept of [
+      "https://console.test",
+      "npm i -g @skillcdn/console",
       "console login --url https://console.test",
-    );
-    expect(own.split("\n")).toHaveLength(5);
-    const korean = ko.agents.page.start.handOver.text(
-      "@mira",
-      "mira",
-      "npm i -g x",
-      "console login",
-    );
-    for (const kept of ["console whoami", "console agent invite mira --out", "npm i -g x"]) {
+      "console whoami --url https://console.test",
+      "--url https://console.test",
+      "console agent invite mira --out",
+    ]) {
       expect(own).toContain(kept);
       expect(korean).toContain(kept);
     }
     for (const text of [said, own, korean]) {
       expect(text).not.toMatch(/--code|[A-Z0-9]{4}-[A-Z0-9]{4}/);
+      // An address stands apart from the words around it, a particle among them.
+      expect(text).not.toMatch(/https:\/\/console\.test[^\s,]/);
       expect(text.length).toBeLessThan(MAX_SIGNAL_LENGTH / 4);
     }
   });

@@ -220,7 +220,7 @@ describe("configuring, as the person", () => {
     const read = await cli(`agent setup --console ${ORIGIN} --code abcdefgh --guide`, { env: {} });
     expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/setup/ABCD-EFGH"]);
     expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBeNull();
-    expect(read.out()).toContain("# Setting up @mira (Mira, Release engineer)");
+    expect(read.out()).toContain("# Setting up @mira\n");
     expect(read.out()).toContain("The invitation is good until 2026-10-16T10:00:00.000Z.");
     // The part of whoever prepares the machine, and no more (ADR-0140): what the agent does
     // when it starts is the console's first message to it, and is printed to no session at
@@ -493,7 +493,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const run = await cli(LINE, { machine: at.machine, store: store.store, hostname: "mac-mini" });
     const out = run.out();
     // The guide first, for whoever reads the command's words; then the machine.
-    expect(out).toContain("# Setting up @mira (Mira, Release engineer)");
+    expect(out).toContain("# Setting up @mira\n");
     expect(out).toContain("Setting this machine up for @mira, in the OS account mira on mac-mini.");
     // It asks to be the account itself, named by the OS account and the machine, and opens the
     // console's own page in the machine's browser.

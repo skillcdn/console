@@ -2444,19 +2444,28 @@ export const en = {
           follow: (name: string) => `What ${name} is doing`,
           say: "What to say to an agent of your own",
           /**
-           * What whoever is handed it is told; to an agent of the reader's own, with how the
-           * command is had where it is missing. It names no invitation's code.
+           * What whoever is handed it is told, in the reader's name: no invitation's code, and of
+           * the account its handle alone, since its name and its title are somebody else's words.
+           * An agent of the reader's own is named the console at every step, since its command may
+           * go to another one, and is told how the command is had and signed in there.
            */
-          text: (called: string, handle: string, install?: string, login?: string) =>
-            [
-              `Set up the agent account ${called} on the console, to the end: until its runner is heard from.`,
-              ...(install === undefined || login === undefined
+          text: (
+            handle: string,
+            own?: { readonly origin: string; readonly install: string; readonly login: string },
+          ) => {
+            const there = own === undefined ? "" : ` --url ${own.origin}`;
+            return [
+              `Set up the agent account @${handle} on the console${own === undefined ? "" : ` at ${own.origin}`}, to the end: until its runner is heard from.`,
+              ...(own === undefined
                 ? []
-                : [`Where the console command is missing: ${install}, then ${login}`]),
-              `Go by the skill running-an-agent; console whoami says where it is. Make the invitation yourself: console agent invite ${handle} --out <file>`,
+                : [
+                    `Where the console command is missing: ${own.install}. Where it is not signed in there: ${own.login}`,
+                  ]),
+              `Go by the skill running-an-agent, beside the one console whoami${there} names. Make the invitation yourself: console agent invite ${handle} --out <file>${there}`,
               `Do everything you can yourself, and leave to @${handle} what its first message from the console has it do.`,
               "Ask me only for what takes a person: a sign-in to approve, a sign-up that asks for a person, something that costs.",
-            ].join("\n"),
+            ].join("\n");
+          },
         },
         steps: "How far it is",
         stepsIntro:
