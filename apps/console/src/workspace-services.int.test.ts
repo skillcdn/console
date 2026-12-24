@@ -63,7 +63,8 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
       },
     });
     expect(named.status).toBe(200);
-    // One messenger, as a command of before the list names it, is the list of that one
+    // One messenger, as a page left open sends it, or whatever else writes one messenger
+    // through the REST API, is the list of that one
     // (ADR-0324): answered as the list, and as `messenger` for whoever reads one.
     const services = {
       identity: { kind: "google-workspace" },
@@ -171,7 +172,7 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     );
     expect(await said({ services: { git: {} } })).toBe("services.git: names no kind.");
     // A server at Discord is named by an id of Discord's, the last of which is 2^63 - 1: one
-    // past it is none, and nothing the account's wake source is told of would ever match it.
+    // past it is none, and the link an agent account adds its bot by would name no server.
     expect(
       await said({ services: { messenger: { kind: "discord", server: "9223372036854775808" } } }),
     ).toBe("services.messenger: server is not spelled as one is.");

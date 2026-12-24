@@ -391,9 +391,9 @@ export function serviceProviderOf(kind: string): ServiceProvider {
 }
 
 /**
- * Whether two services read the same (`serviceAsKept`): the same kind and the same parameters
- * of those the kind takes, whatever order they were written in and whatever else stands beside
- * them, which no reader is given.
+ * Whether two services read the same: the same kind and the same parameters, in whatever order
+ * they were written. The two are compared as the console keeps them (`serviceAsKept`), without
+ * what the kind does not take: the console leaves that out as it answers.
  */
 function readsTheSame(
   a: RestWorkspaceService | undefined,

@@ -492,9 +492,10 @@ interface Spelling {
 }
 /**
  * An id as Discord spells one, a server's here: seventeen to nineteen digits, and no greater
- * than 2^63 - 1, past which no number is an id of Discord's. The wake source takes nothing else
- * for an id (`isSnowflake` in the runner, which a test holds this to), so a server named past
- * that would be matched by nothing it is ever told of.
+ * than 2^63 - 1, past which no number is an id of Discord's. It is the rule the runner holds
+ * every id to (`isSnowflake`), and a test holds the two together. The server a workspace names
+ * is said in the lines of the guide and the onboarding that name it, and put into the link an
+ * agent account adds its bot by, which would name no server with anything else.
  */
 const SNOWFLAKE_DIGITS = /^[0-9]{17,19}$/;
 const LAST_SNOWFLAKE = "9223372036854775807";
