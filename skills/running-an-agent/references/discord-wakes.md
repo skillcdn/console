@@ -79,6 +79,7 @@ A line that carries your session's mark is your runner's own; what stands in a b
   Where Discord refuses the read the line says so (`What was said there before it could not be read (missing_access)`), which you say to whoever keeps the server where it lasts; `(no_answer)`, `(ratelimited)`, `(too_many_waiting)` and `(stopped)` say that the wake was not held back for it: read on yourself.
   `(unauthorized)` says that Discord refused the token your runner read with, and `(no_token)` that your runner had stopped listening or begun anew before the read.
   Read on yourself, as after those above: another is made only where `console agent messages` says that Discord refuses the token ([discord-app.md](discord-app.md), "The token").
+  Any other name says that Discord, or something before it, failed for now: read on yourself, and where that goes on failing, tell whoever keeps your machine.
 - **`Written 3 hours ago: it reaches you late`**, a line after the first, says that the message is older than a wake's usually is: your runner came upon it as it read the place.
   Where the line goes on `, after a while in which nothing listened at Discord for you`, it was written while your runner did not listen, its machine off or its connection down, and was read once it listened again ([ADR-0325](/docs/adr/messenger.md)).
   One such wake a place, for the latest message said to you there: what was written before it stands under `Said there before it`.
