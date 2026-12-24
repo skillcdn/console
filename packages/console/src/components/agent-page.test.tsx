@@ -577,7 +577,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).not.toContain("<b>chat</b>");
     // Read here, and changed nowhere here; the page hands a person no command (ADR-0184).
     expect(seen).toContain(
-      "By the account&#x27;s own word. Whoever names it is heard anywhere, in what it left out too. Read here.",
+      "By the account&#x27;s own word. Whoever names it is heard anywhere, in what it left out too. Shown here, not changed.",
     );
     expect(seen).not.toContain("console agent");
     expect(seen).not.toContain("<form");

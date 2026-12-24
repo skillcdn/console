@@ -1477,7 +1477,7 @@ export const en = {
       parameterHints: {
         form: "A service account is the host's own form for a machine, and signs in at no page.",
         server:
-          "Paste the link of any channel or message in the server (right-click it, then Copy Link). Its ID is read from the link.",
+          "Paste the link of any channel or message in the server (right-click it, or press and hold, then Copy Link). Left empty, agents are not told which server it is.",
         workspace: "The link of any channel or message there works too.",
       },
       accountHint: "A name of your own is written with {workspace}, {agent} and {domain}.",
@@ -3141,7 +3141,7 @@ export const en = {
           loading: "Reading where it listens",
           couldNotLoad: "Where it listens could not be read.",
           intro:
-            "By the account's own word. Whoever names it is heard anywhere, in what it left out too. Read here.",
+            "By the account's own word. Whoever names it is heard anywhere, in what it left out too. Shown here, not changed.",
           followed: "Following",
           // A conversation left out of what is gathered, and a thread let go.
           left: "Left out",

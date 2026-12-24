@@ -1181,7 +1181,7 @@ describe("where an agent account listens (ADR-0209)", () => {
       "slack:C0456EFGH:1762800111.000200",
     ]);
     const seen = (await admin.textContent(block)) ?? "";
-    expect(seen).toContain("Read here.");
+    expect(seen).toContain("Shown here, not changed.");
     expect(seen).not.toContain("console agent");
     // Read, and changed nowhere here.
     expect(await admin.locator(`${block} button, ${block} input, ${block} form`).count()).toBe(0);

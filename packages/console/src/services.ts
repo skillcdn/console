@@ -372,7 +372,9 @@ const discord: ServiceModule = {
     },
   ],
   deskRemote: () => undefined,
-  // A thread is a channel there, with an address of its own under the server.
+  // A thread is a channel there, with an address of its own under the server. A direct
+  // conversation has none there, and is named as a channel is, by an id alone: which of the two
+  // a place is, nothing says to whoever lists it, and the link of one says so at Discord.
   placeHref: ({ server }, conversation, thread) => {
     const place = thread ?? conversation;
     return server !== undefined && isDiscordId(server) && isDiscordId(place)
