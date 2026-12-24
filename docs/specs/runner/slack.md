@@ -112,7 +112,7 @@ it is tested against invented answers, and was not seen in a workspace.
     A conversation or a thread the messenger was not there for, by no answer or an error of its own, is asked after the others in the passes that follow, the ones that failed least often first: three such answers in a row end a pass's asking, and a few places that keep failing would otherwise keep those behind them from ever being asked.
   - **The order** is what is said to the agent first.
     Direct conversations, then group conversations.
-    Then threads: those of a direct conversation a wake brought the agent from and those its page names, those of the messages heard whose wake the console did not take, and those the account followed as the gap began, by its word and then by itself, the latest heard in first.
+    Then threads: those of a direct conversation a wake was raised of before, taken or not, and those its page names, those of the messages heard whose wake the console did not take, and those the account followed as the gap began, by its word and then by itself, the latest heard in first.
     Then channels, the ones the account left out of what is gathered last.
     Then the threads the page of a group conversation or a channel names that the account follows by then, the others it follows, from a moment in the gap or after it, and last those named that it does not follow.
     A page names a thread begun since that has answers written since, and an older one by a reply of it that was sent to the conversation too, which is read where the account follows it.
@@ -164,8 +164,9 @@ it is tested against invented answers, and was not seen in a workspace.
     A pass that could not ask whose the token is says `the slack wake source could not read what was written while nothing listened (no_answer): it reads again in 5 minutes`.
     None of it is said to the agent, and nothing is kept of a refusal: a conversation refused to the token is said by [what is gathered](slack-gathering.md) once something is noted there.
   - **What it does not find.**
-    A reply in a thread whose first message is older than the gap, where the account does not follow the thread and, in a direct conversation, no wake brought the agent from it: no list names such a thread but by a reply that was sent to its conversation too, and it reaches the agent with the next message there.
+    A reply in a thread whose first message is older than the gap, where the account does not follow the thread and, in a direct conversation, no wake was raised of it before: no list names such a thread but by a reply that was sent to its conversation too, and it reaches the agent with the next message there.
     Not so a reply the source heard, whose wake the console did not take: that one is raised again from what was heard.
+    But for a call of everyone in such a thread of a channel, where the run of the source that heard it ended first, the runner stopped or its socket broken: nothing names the thread to the next.
     Of a conversation with more than two hundred messages since, the earlier ones.
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.

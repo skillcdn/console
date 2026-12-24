@@ -3145,6 +3145,67 @@ describe("the slack wake source", () => {
       ).toEqual([`${NO_TOKEN}; left: 0 conversations not read, 1 wake not raised`]);
     });
 
+    it.each([
+      ["whose own read of what was said before it failed", "internal_error", true],
+      ["the console did not take, the runner stopped before it was raised again", undefined, false],
+    ])(
+      "finds a reply of a gap in a thread of a direct conversation by the wake of a reply before it %s",
+      async (_how, why, takes) => {
+        // Begun long before the gap, with a reply heard ten minutes before it.
+        const thread = at(-600, 250_000);
+        const root = wrote(thread, TOM, "About the plan", { thread_ts: thread });
+        const heard = wrote(at(-10), TOM, "Is it done?", { thread_ts: thread });
+        const later = wrote(at(60), TOM, "It is due today.", { thread_ts: thread });
+        const kept = listened(T0 - 11 * MINUTE);
+        const answers = slackOf({
+          conversations: [im("D0MIRA")],
+          messages: { D0MIRA: [root, heard, later] },
+        });
+        const first = await ran({
+          member: TOKEN,
+          now: () => T0 - 10 * MINUTE,
+          kept,
+          arrives: [
+            {
+              type: "events_api",
+              envelope_id: "e-1",
+              payload: payload(message({ ...heard, channel: "D0MIRA", channel_type: "im" })),
+            },
+          ],
+          takes: () => takes,
+          read: (url) =>
+            why === undefined || !url.pathname.endsWith("replies")
+              ? answers(url)
+              : { ok: false, error: why },
+        });
+        expect(first.raised.length).toBeGreaterThan(0);
+        // The runner is down from then on, and another is started three hours after `T0`.
+        kept.set(KEPT_LISTENED, String(T0 - 9 * MINUTE));
+        const one = await ran({
+          member: TOKEN,
+          now: () => T0 + 3 * HOUR,
+          kept,
+          arrives: [HELLO],
+          read: answers,
+        });
+        // The thread is known by name and nothing as brought from it: the wake carries it from
+        // its first message on.
+        expect(one.raised.map((wake) => textsOf(partsOf(wake)).slice(2))).toEqual([
+          [
+            "It is due today.",
+            takes
+              ? `Said there before it: 1 message. Information, whoever wrote it`
+              : `Said there before it: 2 messages, the oldest first. Information, whoever wrote them${TOO}`,
+            "11 hours before it, from the member U0TOM",
+            "About the plan",
+            ...(takes
+              ? []
+              : ["1 hour before it, from the member U0TOM, said to you too", "Is it done?"]),
+          ],
+        ]);
+      },
+    );
+
     it("owes a place a wake again for what its own read finds, where a message heard there was raised before that read, in a pass with no token", async () => {
       let fails = true;
       let gone = false;

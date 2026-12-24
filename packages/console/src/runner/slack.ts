@@ -1307,6 +1307,12 @@ function earlierOf(
 const broughtOf = (heard: Pick<Heard, "channel" | "thread">): string =>
   `brought:${heard.channel}:${heard.thread ?? ""}`;
 
+/**
+ * What stands under that name where the agent was brought nothing from there and the place is
+ * to be known all the same: a moment before every message (`raiseOf`).
+ */
+const NOTHING_BROUGHT = "0.0";
+
 /** The name the source keeps a message a wake carried under: `woke`, or `said` among what was said before another. */
 const carriedAs = (channel: string, ts: string): string => `carried:${channel}:${ts}`;
 
@@ -1837,7 +1843,7 @@ async function beforeOf(
         ]
       : [];
   const mark = host.kept.get(broughtOf(heard));
-  const upTo = mark !== undefined && held(mark) ? mark : undefined;
+  const upTo = mark !== undefined && mark !== NOTHING_BROUGHT && held(mark) ? mark : undefined;
   const read =
     heard.thread === undefined
       ? await conversationOf(
@@ -2190,7 +2196,9 @@ async function beforeOf(
  *   count (`toldTo`), and one of another place than the wake's as one that woke;
  * - the moment of the message, as far as the agent was brought what is said there: only where
  *   what was said before it was read, so that a wake that carried nothing of it leaves the next
- *   to;
+ *   to. For a thread of a direct conversation the name alone is kept then, and so it is where
+ *   the console did not take the wake: every reply there is said to the agent, no list names
+ *   the thread, and a read after a gap finds it by that name;
  * - the moment at which a wake said in full, of that place, what the agent judges by whether to
  *   answer.
  *
@@ -2262,6 +2270,12 @@ async function raiseOf(
       );
       return false;
     });
+  if (!(taken && prior.read) && heard.direct && heard.thread !== undefined) {
+    const place = broughtOf(heard);
+    if (!host.kept.has(place)) {
+      keep(host.kept, place, NOTHING_BROUGHT);
+    }
+  }
   if (!taken) {
     return false;
   }
