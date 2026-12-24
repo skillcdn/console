@@ -1,5 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { RelayRefusal, type RelayStore, relayBrowser } from "../browser-relay.js";
+import type { AskFraming } from "../framing.js";
 import type { Child } from "../types.js";
 
 // The relay before an agent account's browser (ADR-0207, ADR-0208), against a program that is
@@ -54,11 +55,13 @@ export interface Page {
   readonly host: string;
   /** How it came, `https:` where left out. */
   readonly protocol?: string;
+  /** Its address after the host, `/` where left out. */
+  readonly path?: string;
   /**
    * The origins of the pages around a frame, the nearest first, as the browser lists them: none
    * for a page of its own, where left out; `null` for a browser that keeps no such list.
    */
-  readonly above?: readonly string[] | null;
+  above?: readonly string[] | null;
   /** A page made to be taken for another rewrites what its scripts answer. */
   readonly forge?: (answered: string) => string;
   /** The elements a selector finds in its own document. */
@@ -194,6 +197,8 @@ export function stage(
     readonly programInstructions?: string;
     /** The folder the relay was started in, as a `file:` address; none where left out. */
     readonly desk?: string;
+    /** What a frame's own service answers of who may hold it; no service is asked where left out. */
+    readonly framing?: AskFraming;
     /**
      * Whether the program's tools that act on a page must be given the page by its id, as
      * chrome-devtools-mcp's are from 1.10 on unless it is started with --no-page-id-routing.
@@ -279,7 +284,7 @@ export function stage(
    */
   const locationOf = (page: Page, host: string, around: readonly Page[] = []): Json => ({
     host,
-    href: `${page.protocol ?? "https:"}//${host}/`,
+    href: `${page.protocol ?? "https:"}//${host}${page.path ?? "/"}`,
     protocol: page.protocol ?? "https:",
     ...(page.above === null ? {} : { ancestorOrigins: page.above ?? around.map(originOf) }),
   });
@@ -822,6 +827,7 @@ export function stage(
     lineLength: options.lineLength,
     instructions: options.instructions,
     desk: options.desk,
+    framing: options.framing,
   });
   made.ended = ended;
   return made;

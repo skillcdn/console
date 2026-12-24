@@ -32,11 +32,24 @@ Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-
 A secret has a host, kept with it at the console and answered wherever the secret is.
 The first use says it, and at another host both tools refuse; the host is the account's own to say, and nobody's above it.
 A field's host is the browser's own word for its page's address, so that no page answers for another.
-A secret is typed into no plain-http page off the agent's machine, and into a frame only where every page around it is at the frame's host or a domain above it.
+A secret is typed into no plain-http page off the agent's machine, and into a frame only where every page around it is at the frame's host or a domain above it, or is let be by ADR-0331.
 A refusal says what the agent does next; a move is confirmed by the host the secret belongs to, never by the page that asks, and a service of two hosts has its secret at one (ADR-0258).
 Why: an agent reads pages, and one made to look like a service's sign-in asks for exactly that secret; a password offered only where it was saved is the safeguard known to work, and keys go wherever the focus is, which a page around a frame can take.
 Rejected: the pairing in a file of the desk, gone with a desk made anew; a list of hosts a supervisor keeps by hand; a frame left to the agent's judgment, which a page made to deceive misleads; any page of the frame's site, which takes the list of public suffixes; several hosts or a domain for a secret, since no console knows which are one service's;
 a person asked at each first use, who knows the address no better; plain http on a private network, which is a network all the same.
+Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
+
+## ADR-0331: A page beside a frame's host may hold the frame where the frame's service names that very page
+
+ADR-0226 stays the rule, with one exception, none for a page by plain http off the agent's machine.
+Both stand under one domain, and the frame's own service, asked by the relay itself, lists that page's exact origin in `frame-ancestors`.
+Asked again as for a made-up page beside that one, its host in the `Referer` and wherever the address held the other's, the service may not name it: a page writes the address of its frame, and one that writes back who asks or what it says names any page.
+Whatever is not known for certain is refused: any answer but a fresh 200, an address that hides the page's host in base64.
+Why: a company's sign-in in a frame is an empty page opened alone, and only its service knows which pages may hold it; a page forges what it says of its frame, and nobody forges the holder of the host's certificate.
+What is left: a service that lists its customers' pages under its own domain, or writes back a name spelled in a way the relay cannot read, names a stranger's page too; both take a page under the service's own domain in a stranger's hands.
+A page let be and then broken into takes the keys, as it takes a person's.
+Rejected: every host under one domain; the list of public suffixes, which knows no service's customers; the service's word given to one told nothing of the page, which such a sign-in gives to its page alone; a 4xx taken for a no to the made-up page;
+the program's list of what the browser fetched, which holds a page's own words; a script's request in the frame, which names itself.
 Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-the-browser.md), "The relay before the browser".
 
 ## ADR-0306: A field a snapshot gives no uid is named by selectors, held to the host of the page that reads it

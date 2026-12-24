@@ -30,6 +30,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import process from "node:process";
 import { type Awake, holdAwake } from "../runner/awake.js";
 import type { HomeFiles } from "../runner/browser-home.js";
+import { type AskFraming, createFramingAsk } from "../runner/framing.js";
 import { LOAD_LOOK_MS, type LoadLook, MAX_LISTING_BYTES } from "../runner/load.js";
 import { createLoadLook } from "../runner/load-look.js";
 import { createRun, createSpawn } from "../runner/process.js";
@@ -79,6 +80,11 @@ export interface RunnerHost {
    * touches no machine.
    */
   readonly homeFiles?: HomeFiles | undefined;
+  /**
+   * What asks a frame's own service who may hold the frame, for the relay before the browser
+   * (ADR-0331). Left out by a host that touches no network: no service is asked then.
+   */
+  readonly framing?: AskFraming | undefined;
   /**
    * What this process sees of itself that says what keeps it (ADR-0292): asked of the services
    * once, as a runner starts. Left out by a host that touches no machine.
@@ -294,6 +300,7 @@ export function createRunnerHost(
         : { command: process.execPath, args: [process.argv[1]] },
     home: home === undefined || home.length === 0 ? undefined : home,
     homeFiles: HOME_FILES,
+    framing: createFramingAsk(),
     keeper: {
       env,
       parent: process.ppid,

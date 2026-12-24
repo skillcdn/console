@@ -353,6 +353,7 @@ describe("the runner on the command line (ADR-0085)", () => {
             const made: unknown = runInNewContext(`(${String(given.function)})`, {
               location: {
                 host: pageHost,
+                href: `${page.protocol ?? "https:"}//${pageHost}/sign-in`,
                 protocol: page.protocol ?? "https:",
                 ancestorOrigins: page.above ?? [],
               },
@@ -800,6 +801,67 @@ describe("the runner on the command line (ADR-0085)", () => {
     }
     // Refused before the store was read: no value was asked for, and no host was said.
     expect(calls).toEqual([]);
+  });
+
+  it("types into a frame that a page beside its host holds where the frame's own service, asked from this machine, names that page (ADR-0331)", async () => {
+    const value = ["let", "in", "by", "the", "service"].join("-");
+    const kept = { name: "id.password", setAt: WHEN, seeded: false, expiresOn: null };
+    const { fetch, calls } = fakeConsole({
+      "GET /api/v1/agents/me/secrets": { body: { items: [{ ...kept, host: "id.example.com" }] } },
+      "GET /api/v1/agents/me/secrets/id.password": {
+        body: { ...kept, value, host: "id.example.com" },
+      },
+    });
+    const asked: string[] = [];
+    for (const [names, typed] of [
+      ["https://store.example.com", true],
+      ["https://help.example.com", false],
+    ] as const) {
+      const program = browser("id.example.com", undefined, "", {
+        above: ["https://store.example.com"],
+      });
+      let drawn = 0;
+      const done = await relayed(
+        {
+          fetch,
+          runner: host({
+            spawn: program.spawn,
+            platform: "linux",
+            random: () => {
+              drawn += 1;
+              return drawn / 1000;
+            },
+            framing: async (address, around) => {
+              asked.push(`${address} from ${around}`);
+              return [`frame-ancestors ${names}`];
+            },
+          }),
+        },
+        program,
+        [call(1, "fill_secret", { uid: "1_2", name: "id.password" })],
+      );
+      expect(done.answer(1)?.content?.[0]?.text).toContain(
+        typed
+          ? "typed into the field, at id.example.com, in its frame within store.example.com."
+          : "Nothing was typed:",
+      );
+      expect(program.field()).toBe(typed ? value : "");
+      expect(`${done.run.out()}${done.run.err()}`).not.toContain(value);
+    }
+    // Where it names the page it is asked once more, as from a page that is not there.
+    expect(asked).toEqual([
+      "https://id.example.com/sign-in from https://store.example.com",
+      expect.stringMatching(
+        /^https:\/\/id\.example\.com\/sign-in from https:\/\/[a-z0-9]+\.example\.com$/,
+      ),
+      "https://id.example.com/sign-in from https://store.example.com",
+    ]);
+    // The names are read before the service is asked, and the value once it answered so.
+    expect(calls.map((made) => made.key)).toEqual([
+      "GET /api/v1/agents/me/secrets",
+      "GET /api/v1/agents/me/secrets/id.password",
+      "GET /api/v1/agents/me/secrets",
+    ]);
   });
 
   it("keeps a value a page shows with the day it ends on, sent to the console with the value (ADR-0258)", async () => {

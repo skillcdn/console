@@ -71,7 +71,12 @@ import {
   WINDOW_WORDS,
 } from "../runner/browser.js";
 import { downloadsTold, readyBrowserHome } from "../runner/browser-home.js";
-import { RelayRefusal, type RelayStore, relayBrowser } from "../runner/browser-relay.js";
+import {
+  RELAY_WORDS,
+  RelayRefusal,
+  type RelayStore,
+  relayBrowser,
+} from "../runner/browser-relay.js";
 import {
   DEFAULT_RUNNER_CONFIG,
   parseRunnerConfig,
@@ -5932,7 +5937,7 @@ function relayWords(error: unknown, name: string): RelayRefusal {
   if (error instanceof ApiError) {
     return new RelayRefusal(
       error.code === "secret.not_found"
-        ? `You keep no secret named ${name}: console secrets lists the names. Nothing was done.`
+        ? RELAY_WORDS.noSecret(name)
         : `The console refused it (${error.code}: ${error.message}): nothing was done.`,
     );
   }
@@ -6035,6 +6040,7 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
     now: io.now,
     sleep: io.sleep,
     nonce,
+    framing: host.framing,
     instructions,
     // The folder the product started the relay in, the desk: what the relay answers the program
     // with where the product names no working folders of its own (ADR-0296).
