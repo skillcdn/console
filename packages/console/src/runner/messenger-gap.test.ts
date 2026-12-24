@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clockAheadOf,
+  clocksApart,
   GAP_AGAIN_MS,
   GAP_CLOCKS_MOST_MS,
   GAP_COOL_MS,
@@ -1632,6 +1633,22 @@ describe("how far a messenger's clock is from the machine's, and between which m
     expect(clockAheadOf(dated(SAID), AT - GAP_CLOCKS_MOST_MS)).toBe(GAP_CLOCKS_MOST_MS);
     expect(clockAheadOf(dated(SAID), AT - GAP_CLOCKS_MOST_MS - 1000)).toBeUndefined();
     expect(clockAheadOf(dated(SAID), AT + GAP_CLOCKS_MOST_MS + 1000)).toBeUndefined();
+  });
+
+  it("says that the clocks are further apart than a read corrects for exactly where a moment was read and is taken for none", () => {
+    expect(clocksApart(dated(SAID), AT)).toBe(false);
+    expect(clocksApart(dated(SAID), AT - GAP_CLOCKS_MOST_MS)).toBe(false);
+    expect(clocksApart(dated(SAID), AT - GAP_CLOCKS_MOST_MS - 1000)).toBe(true);
+    expect(clocksApart(dated(SAID), AT + GAP_CLOCKS_MOST_MS + 1000)).toBe(true);
+    // To the second, as the difference is read: part of a second past the bound is within it.
+    expect(clocksApart(dated(SAID), AT + GAP_CLOCKS_MOST_MS + 400)).toBe(false);
+    expect(clockAheadOf(dated(SAID), AT + GAP_CLOCKS_MOST_MS + 400)).toBe(-GAP_CLOCKS_MOST_MS);
+    // An answer that names no moment says nothing of the clocks.
+    for (const none of [null, "", "yesterday"]) {
+      expect(clocksApart(dated(none), AT)).toBe(false);
+    }
+    expect(clocksApart(undefined, AT)).toBe(false);
+    expect(clocksApart(dated(SAID), Number.NaN)).toBe(false);
   });
 
   it("widens the read by the difference and never narrows it, and puts no upper moment where none was read", () => {

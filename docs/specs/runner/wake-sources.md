@@ -149,6 +149,7 @@ The runner starts each source when it starts and keeps it for as long as it runs
 How each stands is said with the heartbeat ([ADR-0144](../../adr/runner.md)): `waiting` before a source has said anything and where it says it waits, `connected` where it says so, `waiting` again once a source that listened has ended with no error, and `failing`, with that short name, where it ended in an error.
 A source tells the agent nothing itself: what it raises goes to the console, `POST /api/v1/agents/me/signals`, which records it as a `wake` from the `messenger`, by nobody, and it comes back on the runner's stream in order, each an entry of its own.
 The console takes 600 wakes a runner raises itself within an hour ([ADR-0132](../../adr/runner.md)): past that it answers `signal.too_many`, and the runner lets go of what its sources raise for a minute, then for twice as long each time it is refused again, a quarter of an hour at most, saying so once.
+What a source heard on its connection and the console did not take, so or because it could not be reached, is not lost where the source reads a gap back: it is raised again as below, in four passes at the most, and let go then.
 
 **What is said to the agent wakes it, and a source may gather the rest** ([ADR-0216](../../adr/messenger.md)).
 What is said to the agent a source raises at once.
@@ -172,11 +173,18 @@ The connection that stands next finds the gap, and so does the one that slept, w
   A connection that stands after one the same runner saw break is a gap however soon it stands, since nothing says for how long the broken one had heard nothing; a runner started again within ten seconds of the moment kept, by a supervisor that restarts it at once say, reads nothing back.
   Its beginning is kept (`behind`) until what was written since was read through, so a runner started again in the middle reads from the same moment.
   Where a messenger itself sends again what was written since the connection before, on a connection taken up again, no gap begins.
-  A wake of a message heard on the connection that the console did not take begins one too, at the moment of that message: the agent has nothing of it, and the read finds it and raises it.
+  A wake of a message heard on the connection that the console did not take begins one too, at the moment of that message: the agent has nothing of it.
+  The source names the message's place with it, and the read that begins is handed the places of the wakes not taken since the one before it began, twenty at the most (`GAP_MISSED`), and whether nothing else began it.
+  A source may keep such a read to those places, or to what it heard there where it holds that, and list and read nothing else: `slack` does, so a console that takes nothing for a while costs it a try a pass, and no read of everything.
+  Where a connection found a gap beside them, a wake named no place, or there were more than twenty, everything is read, and those places with it.
+  Said once the source's listening has ended, the beginning is kept and nothing begins: the source's next run reads from there.
   A source that kept no moment, at its first run say, reads nothing back, and neither does one whose moment is still to come, of a clock set back.
 - **The read** is in the background of the source's listening, with what the account keeps to read with:
   from a minute before the gap's beginning to a minute past the moment the connection stood, the machine's clock and the messenger's being two, and never further back than seven days.
-  Where a source reads the messenger's own clock off its answers, the read is widened by what the two clocks differ, a day at the most (`GAP_CLOCKS_MOST_MS`); where it reads none, it puts no upper moment on the read, and what woke already is told apart by what the source keeps.
+  Where a source reads the messenger's own clock off its answers, the read is widened by what the two clocks differ; where it reads none, it puts no upper moment on the read, and what woke already is told apart by what the source keeps.
+  A difference of more than a day (`GAP_CLOCKS_MOST_MS`) is taken for no clock's, and nothing is widened by it: the read goes by the machine's clock alone, with no upper moment, and where the machine's is the one ahead, what was written in the gap may lie before what the read asks for.
+  A source may say so in a line of the runner's, as `slack` does.
+  A moment something on the way wrote in the messenger's place only widens the read, and so does an answer that names none.
   The moment is that of the connection the gap was found at, through every pass of its read.
   What was written after the connection stood is that connection's own to bring.
   Each message read is handed to the rules an event of it meets: what would have woken wakes, what would have been gathered is noted, and a message that woke already wakes nobody again.

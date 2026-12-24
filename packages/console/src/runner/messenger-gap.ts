@@ -893,6 +893,25 @@ export function clockAheadOf(
 }
 
 /**
+ * Whether an answer names a moment (`Date`) further from the machine's than
+ * `GAP_CLOCKS_MOST_MS`, by the same second as `clockAheadOf` reads it: a difference no read
+ * corrects for, which a source says in a line of the runner's, since what was written in a gap
+ * may then lie outside what its read asks for. Never where the answer names no moment that reads.
+ */
+export function clocksApart(
+  headers: { get(name: string): string | null } | undefined,
+  now: number,
+): boolean {
+  const said = headers?.get("date") ?? "";
+  const at = HTTP_DATE.test(said) ? Date.parse(said) : Number.NaN;
+  return (
+    Number.isFinite(at) &&
+    Number.isFinite(now) &&
+    Math.abs(Math.ceil((at - now) / 1000) * 1000) > GAP_CLOCKS_MOST_MS
+  );
+}
+
+/**
  * Between which moments of the messenger's a pass reads (ADR-0325), in milliseconds since the
  * epoch, where the messenger's clock is so far ahead of the machine's (`clockAheadOf`). The
  * moments a pass is given are the machine's, and a message's is the messenger's: the read

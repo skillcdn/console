@@ -13,7 +13,8 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     A source that listens for the first time hands nothing over until an interval has passed, and a moment kept that is still to come, of a clock set back say, is counted from now.
   - **The read.**
     The source then reads each noted conversation with the member's own token (`conversations.history`, fifty messages), the twelve noted first, all of them within the five seconds a wake has for what it reads: from the last message a wake brought the agent from there where its present conversation holds one, and from the first message noted otherwise.
-    A conversation in which a read after a gap still owes a place its wake ([ADR-0325](../../adr/messenger.md)) is not read, and its note stays.
+    A conversation in which a read after a gap still owes a place its wake ([ADR-0325](../../adr/messenger.md)) is not read while a connection stands, and its note stays.
+    With none standing no pass of that read begins, so the conversation is read, and what was said to the agent there is raised as below: the read that goes on later finds it woken.
     What a read answers that was said to the agent, a mention no event came of say, is no news: it is left out, and raised as a message of a gap is, one wake a place with the line that says it comes late, before the news.
     The wake is for the latest such message there that is owed one: not one that woke already, nor one whose wake is on its way from the socket, so that an earlier one nothing woke for is lost behind neither.
     Where the console does not take that wake, nothing is handed over and every note stays.
