@@ -53,6 +53,18 @@ const PLUGINS_FOR_ADMINISTRATORS: readonly EventKind[] = [
 ];
 
 /**
+ * The kinds of event after which somebody manages a member they did not, or nobody any more, and
+ * may hold a role of a plugin by it (ADR-0068). The event names whom the member reports to now
+ * and never whom before, who is the one that loses it, so that everyone's list is read.
+ */
+const WHO_MANAGES: readonly EventKind[] = [
+  "person.joined",
+  "person.deactivated",
+  "person.reactivated",
+  "person.manager_changed",
+];
+
+/**
  * Whether a role of a plugin was given to more than one member, or taken from them: to everyone,
  * a team or a project's members. The event says of the last two what they are called and not who
  * they are, so that everyone's list is read, which is their own to read.
@@ -95,10 +107,8 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
           words.push(...say({ login: data.login }, ...BY_ROLE));
         }
       }
-      if (typeof data.manager === "string") {
-        // Whoever has somebody under them may hold a role of a plugin by it (ADR-0068). Whose
-        // the member was before is not said, and is read with the page's beat.
-        words.push(...say({ login: data.manager }, "plugins"));
+      if (WHO_MANAGES.includes(kind)) {
+        words.push(...say("everyone", "plugins"));
       }
       break;
     case "team":

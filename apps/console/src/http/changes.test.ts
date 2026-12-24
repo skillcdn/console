@@ -66,9 +66,27 @@ describe("what an event says changed", () => {
 
   it.each<[string, readonly string[], EventKind, RestEventData]>([
     [
-      "one who came",
-      ["people > whole", "agents > whole", "me > login bob"],
+      "one who came, by whom another may manage somebody now",
+      ["people > whole", "agents > whole", "me > login bob", "plugins > everyone"],
       "person.joined",
+      { login: "bob" },
+    ],
+    [
+      "one who is out, whom somebody managed",
+      ["people > whole", "agents > whole", "me > login bob", "plugins > everyone"],
+      "person.deactivated",
+      { login: "bob" },
+    ],
+    [
+      "one who is back",
+      ["people > whole", "agents > whole", "me > login bob", "plugins > everyone"],
+      "person.reactivated",
+      { login: "bob" },
+    ],
+    [
+      "what a member does, by which nobody manages them",
+      ["people > whole", "agents > whole", "me > login bob"],
+      "person.updated",
       { login: "bob" },
     ],
     [
@@ -87,14 +105,14 @@ describe("what an event says changed", () => {
       { login: "bob" },
     ],
     [
-      "whom a member reports to, by whom a role of a plugin may be held",
-      ["people > whole", "agents > whole", "me > login bob", "plugins > login carol"],
+      "whom a member reports to, by whom a role of a plugin may be held and was held before",
+      ["people > whole", "agents > whole", "me > login bob", "plugins > everyone"],
       "person.manager_changed",
       { login: "bob", manager: "carol" },
     ],
     [
-      "a member who reports to nobody",
-      ["people > whole", "agents > whole", "me > login bob"],
+      "a member who reports to nobody any more",
+      ["people > whole", "agents > whole", "me > login bob", "plugins > everyone"],
       "person.manager_changed",
       { login: "bob", manager: null },
     ],
