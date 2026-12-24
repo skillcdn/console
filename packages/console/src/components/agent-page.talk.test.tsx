@@ -852,6 +852,67 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(late.match(/>end unknown</g)).toHaveLength(1);
     });
 
+    // A turn stopped for a message says no completion, since the next begins at once with it;
+    // nor does one the usage limit ended, or one that failed with a message waiting.
+    it.each<[string, "status" | "error"]>([
+      ["turn_stopped_for_message", "status"],
+      ["limit_reached", "status"],
+      ["turn_refused", "error"],
+    ])(
+      "says so of a turn that says no completion, and of the next turn's call that it is under way: %s",
+      (line, kind) => {
+        const over = [
+          event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
+          event(2, {
+            kind: "tool_call",
+            text: "Read the notes.",
+            data: { tool: "Agent", id: "a", starts: "reader" },
+          }),
+          event(3, {
+            kind: "tool_call",
+            text: "notes.md",
+            data: { tool: "Read", id: "r", parent: "a", subagent: "reader" },
+          }),
+          event(4, { kind: "person", text: "Look at the plan first.", data: { signal: 2 } }),
+          event(5, { kind, text: "The turn is over.", data: { line } }),
+        ];
+        const after = drawTranscript({ events: over, live: true });
+        expect(after.match(/>end unknown</g)).toHaveLength(2);
+        expect(after).not.toContain(">running<");
+        const next = drawTranscript({
+          events: [
+            ...over,
+            event(6, { kind: "tool_call", text: "plan.md", data: { tool: "Read", id: "p" } }),
+          ],
+          live: true,
+        });
+        expect(next.match(/>running</g)).toHaveLength(1);
+        expect(next.match(/>end unknown</g)).toHaveLength(2);
+      },
+    );
+
+    it("ends no call at such a line of a sub-agent's, nor at the same word on an event of another kind", () => {
+      const goesOn = drawTranscript({
+        events: [
+          event(1, {
+            kind: "tool_call",
+            text: "Read the notes.",
+            data: { tool: "Agent", id: "a", starts: "reader" },
+          }),
+          event(2, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
+          event(3, {
+            kind: "error",
+            text: "The turn ended with an error.",
+            data: { line: "turn_failed", parent: "a", subagent: "reader" },
+          }),
+          event(4, { kind: "assistant", text: "Waiting.", data: { line: "turn_stopped" } }),
+        ],
+        live: true,
+      });
+      expect(goesOn.match(/>running</g)).toHaveLength(1);
+      expect(goesOn).not.toContain(">end unknown<");
+    });
+
     it("names the files of a word where the page has not read the record, with no link", () => {
       const named = drawTranscript({
         events: [

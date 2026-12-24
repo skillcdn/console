@@ -369,6 +369,37 @@ export const RUNNER_LINES = [
 export type RunnerLine = (typeof RUNNER_LINES)[number];
 
 /**
+ * Of those, the ones by which a turn is over with no word that it completed: the agent is not
+ * done, since the product, a stop or a limit ended the turn, and the next begins, with what
+ * waited, where one does. What the turn had called and not seen answered was cut there, and so
+ * were the sub-agents it started, but for one that goes on in the background. Whoever reads a
+ * record as it grows, the page and the console's own account of who is at work alike, reads it
+ * by these; the session's own end and a cut say so in a fact each, `ended` and `cut`.
+ */
+export const TURN_OVER_LINES = [
+  "model_refused",
+  "turn_refused",
+  "turn_failed",
+  "process_ended",
+  "turn_stopped",
+  "turn_stopped_for_message",
+  "turn_without_leave",
+  "turn_at_length",
+  "turn_at_requests",
+  "limit_met",
+  "limit_reached",
+] as const satisfies readonly RunnerLine[];
+
+const TURN_OVER: ReadonlySet<unknown> = new Set(TURN_OVER_LINES);
+
+/** Whether an event of a session's record is a line of the runner's by which a turn is over (`TURN_OVER_LINES`). */
+export const saysTurnOver = (event: {
+  readonly kind: TranscriptKind;
+  readonly data: Readonly<Record<string, unknown>>;
+}): boolean =>
+  (event.kind === "status" || event.kind === "error") && TURN_OVER.has(event.data.line);
+
+/**
  * How a turn of an agent account ended, as its transcript says (ADR-0233): `completed`, the
  * agent done with what it was handed; `failed`, ended by an error of the product's with no word
  * that it completed, a refusal or a usage limit say; `ended`, its session ended first;

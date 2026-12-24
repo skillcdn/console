@@ -2,6 +2,7 @@ import {
   type RestAgentWork,
   RUNNER_SOURCE,
   RUNNER_WAKES,
+  saysTurnOver,
   type TranscriptKind,
   type TurnWaker,
   wakerOfSource,
@@ -191,13 +192,16 @@ function taken(
     typeof data.cut === "string" &&
     data.cut !== "back";
   const end = cut ? before : at;
-  /** The turn's end: what it started and did not see answered ends with it, but for what goes on past it. */
+  /** What a turn started and did not see answered ends with it, but for what goes on past it. */
+  const left = (): void => {
+    agents = agents.filter((one) => one.on === true);
+  };
   const over = (): void => {
     if (turn !== undefined) {
       turnEnded = end;
     }
     turn = undefined;
-    agents = agents.filter((one) => one.on === true);
+    left();
   };
   if (parent === undefined) {
     const begins = isHanded(event) || isRunners(event);
@@ -220,6 +224,10 @@ function taken(
     }
     if (kind === "status" && data.turn === "completed") {
       over();
+    } else if (saysTurnOver(event)) {
+      // The product's turn is over and the agent is not done: the next begins at once with what
+      // waited, as after a stop for a message, so the account is at work without a pause.
+      left();
     }
     if (cut || (kind === "status" && typeof data.ended === "string")) {
       over();

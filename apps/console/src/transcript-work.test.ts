@@ -162,6 +162,20 @@ describe("the sub-agents at work", () => {
     expect(after([...two, done])).toEqual({ agents: [], turnEnded: iso(3), ended: iso(3) });
   });
 
+  it("end where a turn is over with no word that it completed, as one stopped for a message is, but for what goes on past it", () => {
+    const stopped = event("status", { line: "turn_stopped_for_message" });
+    const both = [board(1), starts("a"), starts("b"), goesOn("b"), board(2)];
+    expect(after(both).agents.map((one) => one.id)).toEqual(["a", "b"]);
+    const next = after([...both, stopped]);
+    // The next turn began with the message: the account is at work without a pause.
+    expect(next.agents.map((one) => one.id)).toEqual(["b"]);
+    expect(next.turn).toEqual({ at: iso(0), by: "board" });
+    expect(next.turnEnded).toBeUndefined();
+    // Not at such a line of a sub-agent's.
+    const inside = event("error", { line: "turn_failed", parent: "a" });
+    expect(after([...both, inside]).agents.map((one) => one.id)).toEqual(["a", "b"]);
+  });
+
   it("go on past the turn in the background, until each says that it ended", () => {
     const left = [board(1), starts("a"), goesOn("a"), starts("b"), goesOn("b"), done];
     expect(after(left)).toEqual({

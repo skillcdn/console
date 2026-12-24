@@ -81,6 +81,16 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(
       workingOf([told, done, event(10, { kind: "wake", text: "", data: { signal: 5 } })]),
     ).toEqual({ at: "thinking" });
+    // A turn stopped for a message is over, the call it was at with it, and the next has begun;
+    // after one that the usage limit ended, none has.
+    const stopped = event(5, {
+      kind: "status",
+      text: "",
+      data: { line: "turn_stopped_for_message" },
+    });
+    expect(workingOf([told, call, stopped])).toEqual({ at: "thinking" });
+    const limited = event(5, { kind: "status", text: "", data: { line: "limit_reached" } });
+    expect(workingOf([told, call, limited])).toBeUndefined();
     // The last signal the record says was taken; nothing where no event carries one.
     expect(takenOf([told, call, event(10, { kind: "wake", text: "", data: { signal: 6 } })])).toBe(
       6,

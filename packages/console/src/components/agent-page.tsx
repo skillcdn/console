@@ -46,9 +46,11 @@ import {
   type RestSignal,
   type RestTranscriptEvent,
   type RestWorkspaceServices,
+  type RunnerLine,
   restAgentPatchSchema,
   SECRET_OFFER_DAYS,
   type SecretFileRefusal,
+  saysTurnOver,
   secretOfFile,
   usageLimitWindow,
   usageNear,
@@ -503,11 +505,14 @@ const idOf = (event: RestTranscriptEvent): string | undefined => {
   return typeof id === "string" && id.length > 0 ? id : undefined;
 };
 
-/** Whether an event is where a turn ended, or the session did: the record's own word for it. */
-const endsTurn = (event: RestTranscriptEvent): boolean =>
+/** Whether an event is the record's word that a turn completed, or that the session ended. */
+const saysDone = (event: RestTranscriptEvent): boolean =>
   event.kind === "status" &&
-  event.sealed === null &&
   (event.data.turn === "completed" || typeof event.data.ended === "string");
+
+/** Whether an event is where a turn ended, done or not, or the session did. */
+const endsTurn = (event: RestTranscriptEvent): boolean =>
+  event.sealed === null && (saysDone(event) || saysTurnOver(event));
 
 /** Whether an event is a sub-agent's word that it ended: a runner writes how under `over` (ADR-0161). */
 const saysOver = (event: RestTranscriptEvent): boolean =>
@@ -899,9 +904,11 @@ export function lacksStarter(events: readonly RestTranscriptEvent[]): boolean {
 /**
  * Whether a turn is under way, and what the agent is at, read off a session's events alone:
  * the record says where a turn ends (`turn: "completed"` on a status) and where the session
- * does, so whatever follows the last of those is a turn that is not done. Nothing where the
- * session has no event yet, or its last turn is over. What a sub-agent does says nothing of
- * what the agent itself is at, which is the call that started it: its events are passed over.
+ * does, so whatever follows the last of those is a turn that is not done. A turn that was
+ * stopped and says no completion was stopped for what the next began with, at once: the agent
+ * is at that one, and at nothing the one before had called. Nothing where the session has no
+ * event yet, or its last turn is over. What a sub-agent does says nothing of what the agent
+ * itself is at, which is the call that started it: its events are passed over.
  */
 export function workingOf(events: readonly RestTranscriptEvent[]): Working | undefined {
   /** The calls that were answered, by the id the product gave them. */
@@ -912,8 +919,11 @@ export function workingOf(events: readonly RestTranscriptEvent[]): Working | und
       continue;
     }
     if (event.kind === "status") {
-      if (event.data.turn === "completed" || typeof event.data.ended === "string") {
+      if (saysDone(event) || event.data.line === ("limit_reached" satisfies RunnerLine)) {
         return undefined;
+      }
+      if (saysTurnOver(event)) {
+        return { at: "thinking" };
       }
       continue;
     }
