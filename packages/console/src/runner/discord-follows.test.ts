@@ -551,34 +551,49 @@ describe("a thread the account follows, by what came last", () => {
     await over(t);
   });
 
-  it("asks Discord again of a place it did not answer for, and wakes for what was written there meanwhile", async () => {
-    const page: Record<string, unknown>[] = [];
-    let fails = true;
-    const t = await standing({
-      beats: true,
-      rest: (asked) =>
-        asked.method === "GET" && asked.path === `/channels/${THREAD}`
-          ? fails
-            ? { status: 503, json: {} }
-            : { json: threadOf({ last_message_id: page.at(-1)?.id }) }
-          : pageOf(page)(asked),
-    });
-    page.push(own(t, { channel_type: undefined }));
-    await t.event("MESSAGE_CREATE", page[0]);
-    await t.pass(3 * SECOND);
-    page.push(there(t, { channel_type: undefined, content: "An answer to it." }));
-    await t.event("MESSAGE_CREATE", page[1]);
-    await t.pass(8 * SECOND);
-    expect(t.raised).toHaveLength(0);
-    expect(t.log.filter((line) => line.includes("whether a place"))).toEqual([
-      "the discord wake source could not ask Discord whether a place the account wrote in or was named in is a thread (unavailable)",
-    ]);
-    fails = false;
-    await t.pass(2 * MINUTE);
-    expect(calls(t)).toEqual([JOIN]);
-    expect(words(t)).toEqual(["> An answer to it."]);
-    await over(t);
-  });
+  it.each(["Discord answers", "an event of the thread says so"])(
+    "asks Discord again of a place it did not answer for, and wakes for what was written there meanwhile, once %s",
+    async (how) => {
+      const page: Record<string, unknown>[] = [];
+      let fails = true;
+      // Discord takes the join the fourth time.
+      const refused = [503, 503, 503];
+      const t = await standing({
+        beats: true,
+        rest: (asked) =>
+          asked.method === "PUT"
+            ? { status: refused.pop() ?? 204 }
+            : asked.method === "GET" && asked.path === `/channels/${THREAD}`
+              ? fails
+                ? { status: 503, json: {} }
+                : { json: threadOf({ last_message_id: page.at(-1)?.id }) }
+              : pageOf(page)(asked),
+      });
+      page.push(own(t, { channel_type: undefined }));
+      await t.event("MESSAGE_CREATE", page[0]);
+      await t.pass(3 * SECOND);
+      page.push(there(t, { channel_type: undefined, content: "An answer to it." }));
+      await t.event("MESSAGE_CREATE", page[1]);
+      await t.pass(8 * SECOND);
+      expect(t.raised).toHaveLength(0);
+      expect(t.log.filter((line) => line.includes("whether a place"))).toEqual([
+        "the discord wake source could not ask Discord whether a place the account wrote in or was named in is a thread (unavailable)",
+      ]);
+      fails = false;
+      if (how !== "Discord answers") {
+        await t.event("THREAD_UPDATE", threadOf({ last_message_id: page[1]?.id }));
+      }
+      await t.pass(10 * MINUTE);
+      expect(words(t)).toEqual(["> An answer to it."]);
+      // Read back once, however often Discord takes no join: its messages, for the read and for
+      // the wake; and the place itself, which Discord did not answer for, once more.
+      const asks = t.asks();
+      expect(asks.filter((one) => one === JOIN)).toHaveLength(4);
+      expect(asks.filter((one) => one === `GET /channels/${THREAD}/messages`)).toHaveLength(2);
+      expect(asks.filter((one) => one === `GET /channels/${THREAD}`)).toHaveLength(2);
+      await over(t);
+    },
+  );
 
   it.each([
     ["a channel", 0],

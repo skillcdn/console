@@ -500,25 +500,27 @@ export function discordThreads(options: {
 
   /**
    * Whether the place the account wrote in or was named in is a thread, where nothing said its
-   * kind: asked of Discord. What was written there since, and was nobody's as nothing said that
-   * the place is one, is the account's then.
+   * kind as it was: known by now, or asked of Discord. What was written there since, and was
+   * nobody's as nothing said that the place is one, is the account's then: read back once.
    */
   const provedThread = async (calls: DiscordClient, id: string): Promise<boolean> => {
     const begun = state.begun.get(id);
-    if (begun?.unsure !== true || state.threads.has(id) || state.channels.has(id)) {
+    if (begun?.unsure !== true) {
       return !state.channels.has(id);
     }
-    const answer = await question(calls, id);
-    if (stopping.signal.aborted) {
-      return false;
-    }
-    if (!answer.ok) {
-      owes(id, answer, false, true);
-      return false;
-    }
     if (!state.threads.has(id)) {
-      owed.delete(id);
-      return false;
+      const answer = await question(calls, id);
+      if (stopping.signal.aborted) {
+        return false;
+      }
+      if (!answer.ok) {
+        owes(id, answer, false, true);
+        return false;
+      }
+      if (!state.threads.has(id)) {
+        owed.delete(id);
+        return false;
+      }
     }
     options.late?.(id, begun.at);
     return true;
