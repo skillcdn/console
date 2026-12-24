@@ -1858,7 +1858,8 @@ interface Told {
  *   is marked on its line or counted, whatever was brought from there since: one behind the
  *   last message a wake brought the agent from there, or carried before as information, by a
  *   wake that waited say, is counted in a line of its own. What stands before the account's
- *   own later message there is let go: the account was there since.
+ *   own later message in the same place is let go, unmarked and uncounted, in a conversation
+ *   begun anew too, which carries both: the account was there since.
  *
  * Where the account keeps no token to read with, nothing is added, and the wake is as it was;
  * where the messenger refuses the read or does not answer, a line says so, with why in a short
@@ -2030,17 +2031,32 @@ async function beforeOf(
     const one = heardOf(eventOf(message, where, me), hears, true);
     return one === undefined || one.waits ? undefined : one;
   };
-  // Nor is what a wake counted as said to the agent, without carrying it (`toldTo`): the agent
-  // was told of it, with the command that reads it.
-  const stretches = new Map<string, readonly ToldSpan[]>();
-  const countedBefore = (message: HeardMessage): boolean => {
-    const place = broughtOf({
+  /** The place a message read here is of: a thread's for a reply in it, a reply sent to the channel too, say, and the conversation's own outside its threads. */
+  const placeOf = (message: HeardMessage): string =>
+    broughtOf({
       channel: heard.channel,
       thread:
         message.thread_ts !== undefined && message.thread_ts !== message.ts
           ? message.thread_ts
           : undefined,
     });
+  // When the account last wrote in each place read here: what was said to it there before that
+  // is let go, the account having been there since, whichever conversation of its own it was in.
+  const here = broughtOf(heard);
+  const ownIn = new Map(
+    earlier
+      .filter((message) => heard.member !== undefined && message.user === heard.member)
+      .map((message) => [placeOf(message), message.ts]),
+  );
+  const letGo = (place: string, ts: string): boolean => {
+    const at = ownIn.get(place);
+    return at !== undefined && before(ts, at);
+  };
+  // Nor is what a wake counted as said to the agent, without carrying it (`toldTo`): the agent
+  // was told of it, with the command that reads it.
+  const stretches = new Map<string, readonly ToldSpan[]>();
+  const countedBefore = (message: HeardMessage): boolean => {
+    const place = placeOf(message);
     const spans = stretches.get(place) ?? toldOf(host.kept, place);
     stretches.set(place, spans);
     return toldIn(spans, message.ts) && wakes(message) !== undefined;
@@ -2061,16 +2077,20 @@ async function beforeOf(
   // And never by a wake that waits: it wakes nobody (ADR-0214), so what it carries is
   // information, all of it, and a message said to the agent keeps the wake of its own.
   const gap = heard.member === undefined || heard.waits ? undefined : gapFrom(host);
-  const toAgent = new Set(since.map((message) => message.ts).filter((ts) => saidToo.has(ts)));
+  const owedToo = [...saidToo].filter((ts) => !letGo(here, ts));
+  const toAgent = new Set(since.map((message) => message.ts).filter((ts) => owedToo.includes(ts)));
   /** Of them, the ones of another place than the wake's: a reply sent to the channel too is of its thread, and the message a thread was begun with of its channel. */
   const elsewhere = new Set<string>();
   if (gap !== undefined) {
-    const here = broughtOf(heard);
     for (const message of since) {
-      const one = before(momentAt(gap), message.ts) ? wakes(message) : undefined;
-      if (one !== undefined) {
+      const place = placeOf(message);
+      if (
+        before(momentAt(gap), message.ts) &&
+        !letGo(place, message.ts) &&
+        wakes(message) !== undefined
+      ) {
         toAgent.add(message.ts);
-        if (broughtOf(one) !== here) {
+        if (place !== here) {
           elsewhere.add(message.ts);
         }
       }
@@ -2084,7 +2104,7 @@ async function beforeOf(
   const further =
     last !== -1
       ? []
-      : [...saidToo].filter(
+      : owedToo.filter(
           (ts) =>
             !reached.has(ts) &&
             (upTo === undefined || before(upTo, ts)) &&
@@ -2093,14 +2113,8 @@ async function beforeOf(
   // And what it judged said to the agent that is neither among those nor among what this wake
   // may carry: behind the last message a wake brought the agent from there, or carried before
   // as information, by a wake that waited say. It was said to the agent all the same and
-  // nothing woke for it, so it is counted, in a line of its own, whatever a mark says: but for
-  // what stands before the account's own later message there, the account having been there
-  // since.
-  const ownAt = wrote === -1 ? undefined : earlier[wrote]?.ts;
-  const behind = [...saidToo].filter(
-    (ts) =>
-      !toAgent.has(ts) && !further.includes(ts) && !(ownAt !== undefined && before(ts, ownAt)),
-  );
+  // nothing woke for it, so it is counted, in a line of its own, whatever a mark says.
+  const behind = owedToo.filter((ts) => !toAgent.has(ts) && !further.includes(ts));
   // Where nothing is carried, no heading counts anything: the line counts all of them.
   const apart = since.length === 0 ? [...further, ...behind] : behind;
   const beyond = since.length === 0 ? 0 : further.length;

@@ -101,7 +101,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   and the line of a thread longer than a wake reads (`..., so what was said there before it is not carried, and 1 of those messages was said to you as the one that woke you was: console agent messages ...`).
   One that this wake may not carry, the last message a wake brought the agent from there being later, as where a wake that waited carried it as information, is counted all the same, in a line of its own after what is carried:
   `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0123ABCD:1762800000.000100`.
-  None is counted that stands before the account's own later message there, the account having been there since.
+  None is marked or counted that stands before the account's own later message in the same place, the account having been there since: so in a conversation begun anew too, whose first wake carries both.
   A wake that waits marks none and counts none: it wakes nobody, and such a message keeps the wake of its own.
   That costs a wake 135 characters once and 17 a line, 50 to 62 in a channel outside any thread, 88 before its command for the line of its own, and nothing where no earlier message was said to the agent.
   Which were is told by the rules an event of each would have met, twice over.

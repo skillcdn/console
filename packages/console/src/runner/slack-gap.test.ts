@@ -949,6 +949,69 @@ describe("the slack wake source", () => {
       ]);
     });
 
+    it("marks nothing as said to the agent of before the account's own later message, in a conversation begun anew that carries both", async () => {
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        // Begun after the first question was answered and before the second.
+        began: T0 + 30 * MINUTE,
+        kept: listened(T0, { [`carried:D0TOM:${at(5)}`]: "woke", "brought:D0TOM:": at(5) }),
+        arrives: [HELLO],
+        read: slackOf({
+          conversations: [im("D0TOM")],
+          messages: {
+            D0TOM: [
+              wrote(at(5), TOM, "First question"),
+              wrote(at(6), MEMBER, "Answered."),
+              wrote(at(20), TOM, "Second question"),
+              wrote(at(60), TOM, "Third question"),
+            ],
+          },
+        }),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:D0TOM:${at(60)}`]);
+      const texts = textsOf(partsOf(one.raised[0]));
+      expect(texts.slice(texts.indexOf("Third question") + 2)).toEqual([
+        "55 minutes before it, from the member U0TOM",
+        "First question",
+        "54 minutes before it, from you",
+        "Answered.",
+        "40 minutes before it, from the member U0TOM, said to you too",
+        "Second question",
+      ]);
+    });
+
+    it("lets go of nothing said to the agent in a channel for its own later reply in a thread there, sent to the channel too", async () => {
+      const thread = at(-20);
+      const messages = [
+        wrote(at(5), TOM, `<@${MEMBER}> first question`, { team: "T0ACME" }),
+        wrote(at(6), MEMBER, "Released.", { thread_ts: thread, subtype: "thread_broadcast" }),
+        wrote(at(60), TOM, `<@${MEMBER}> second question`, { team: "T0ACME" }),
+      ];
+      const raise = (more: { readonly began?: number }) =>
+        ran({
+          member: TOKEN,
+          now: () => T0 + 3 * HOUR,
+          kept: listened(T0),
+          arrives: [HELLO],
+          read: slackOf({ conversations: [channel("C0OPS")], messages: { C0OPS: messages } }),
+          ...more,
+        });
+      // The agent's conversation holds its own reply: nothing of before that is carried again,
+      // and the message no wake came of is counted.
+      const holds = await raise({});
+      expect(holds.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(60)}`]);
+      expect(saysOf(partsOf(holds.raised[0]))).toContain(
+        "Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+      );
+      // One begun anew since carries both, and the message is marked.
+      const anew = await raise({ began: T0 + 30 * MINUTE });
+      expect(anew.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(60)}`]);
+      expect(saysOf(partsOf(anew.raised[0]))).toContain(
+        `55 minutes before it, from the member U0TOM, said to you too: a reply begins the thread ${at(5)}`,
+      );
+    });
+
     it("goes by the messenger's clock in an event's wake while a gap is read, as the read does: with the machine's five minutes ahead, what was written first in the gap was said to the agent", async () => {
       // Written a minute after the source stopped, which is four before by the machine's clock.
       const first = wrote(at(-4), TOM, `<@${MEMBER}> first question`, { team: "T0ACME" });
