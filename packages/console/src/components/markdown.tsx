@@ -77,14 +77,14 @@ export function useMarkdown(props: MarkdownProps): {
       findFiles(child);
     }
   };
-  /** Whether anything of an element is seen: words, or a picture. */
+  /** Whether anything of an element is seen: a picture, or words, of signs that draw something. */
   const isSeen = (node: TextNode): boolean => {
     if (node.tagName === "img") {
       const { src, alt } = node.properties ?? {};
       return files.has(String(src)) || SAFE_IMAGE.test(String(src)) || Boolean(alt);
     }
     return node.value !== undefined
-      ? node.value.trim().length > 0
+      ? /[^\s\p{Default_Ignorable_Code_Point}]/u.test(node.value)
       : (node.children ?? []).some(isSeen);
   };
   // Called for its answer and not drawn as a component, since what is listed is known by it.

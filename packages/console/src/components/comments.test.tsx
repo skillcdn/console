@@ -116,7 +116,10 @@ describe("the discussion on a task", () => {
           docHref={(path) => `/docs/${path}`}
           fileHref={(file) => fileHref(file.id)}
         />,
-      ).replaceAll(/<a [^>]*>(?:\s|<span[^>]*><\/span>)*<\/a>/g, "");
+      ).replaceAll(
+        /<a [^>]*>(?:[\s\p{Default_Ignorable_Code_Point}]|<span[^>]*><\/span>)*<\/a>/gu,
+        "",
+      );
       const [inWords = ""] = html.split('<ul class="sc-small sc-comment-files"');
       return files.map(({ id }) => ({
         times: html.split(fileHref(id)).length - 1,
@@ -164,15 +167,15 @@ describe("the discussion on a task", () => {
       expect(wrong(bodies, [aFile(74, name, "text/plain")])).toEqual([]);
     });
 
-    it.each(["![the board]", "[the board]", "![]", "[]", "[ ]", "[![](nowhere.png)]"])(
-      "shows each file once, wherever the words have %s of one",
-      (opening) => {
-        for (const name of ["photo", "a&b.png"]) {
-          const bodies = [name, `<${name}> "A title"`].flatMap((one) => places(opening, one));
-          expect(wrong(bodies, [aFile(71, name), aFile(72, name)])).toEqual([]);
-        }
-      },
-    );
+    it.each([
+      ...["![the board]", "[the board]", "![]", "[]", "[ ]", "[\u200b\u00ad]"],
+      ...["[![](nowhere.png)]", "[![the board](nowhere.png)]", "[![](https://acme.test/b.png)]"],
+    ])("shows each file once, wherever the words have %s of one", (opening) => {
+      for (const name of ["photo", "a&b.png"]) {
+        const bodies = [name, `<${name}> "A title"`].flatMap((one) => places(opening, one));
+        expect(wrong(bodies, [aFile(71, name), aFile(72, name)])).toEqual([]);
+      }
+    });
 
     it.each(names)("shows a picture pasted in under the name %j where it was placed", (name) => {
       const files = [aFile(71, "other.png"), aFile(72, name), aFile(73, name)];
