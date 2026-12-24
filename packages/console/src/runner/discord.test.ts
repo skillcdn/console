@@ -756,10 +756,130 @@ describe("the discord wake source", () => {
     await refused.event("MESSAGE_CREATE", own(8000));
     expect(refused.asks().filter((one) => one === join)).toHaveLength(2);
     expect(refused.log.filter((line) => line.includes("thread"))).toEqual([
-      "the discord wake source could not join a thread the account wrote in (missing_access)",
+      "the discord wake source could not join a thread the account wrote in or was named in (missing_access)",
     ]);
     refused.stop.abort();
     await refused.ended;
+  });
+
+  it("wakes for what is written in a thread between the mention that has the bot join it and the join", async () => {
+    let answer = (): void => undefined;
+    const once = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const t = await standing(
+      { rest: (asked) => (asked.method === "PUT" ? { status: 204, once } : undefined) },
+      serverOf({ threads: [threadOf()] }),
+    );
+    const named = { content: `<@${BOT}> a question`, mentions: [{ id: BOT }] };
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(9000), channel_id: THREAD }));
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(8000), channel_id: THREAD, ...named }));
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(7500), channel_id: THREAD, content: "By noon, please." }),
+    );
+    answer();
+    await t.settle();
+    // Discord says when the bot joined: after both.
+    await t.event("THREAD_MEMBERS_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      added_members: [
+        { user_id: BOT, join_timestamp: new Date(AT - 7000).toISOString().replace("Z", "+00:00") },
+      ],
+    });
+    // The two after the first wake, each once, and one join is asked for.
+    expect(t.raised).toHaveLength(2);
+    expect(t.lines(1)).toContain("> By noon, please.");
+    expect(t.asks().filter((one) => one.startsWith("PUT"))).toHaveLength(1);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("tries the join of a thread it was named in again by itself where Discord did not take it, and not once the account let the thread go", async () => {
+    const said: WakeListen[] = [];
+    let down = true;
+    const t = await standing(
+      {
+        listens: () => said,
+        rest: (asked) => (asked.method === "PUT" && down ? { status: 503, json: {} } : undefined),
+      },
+      serverOf({ threads: [threadOf()] }),
+    );
+    const joins = (): number => t.asks().filter((one) => one.startsWith("PUT")).length;
+    const named = { content: `<@${BOT}> a question`, mentions: [{ id: BOT }] };
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(8000), channel_id: THREAD, ...named }));
+    expect(t.raised).toHaveLength(1);
+    const asked = joins();
+    // The account lets the thread go: a call of a role wakes it there still, and joins nothing.
+    said.push(place(CHANNEL, THREAD, true, AT - 5000));
+    const call = { content: `<@&${ROLE}> all of you`, mention_roles: [ROLE] };
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(4000), channel_id: THREAD, ...call }));
+    expect(t.raised).toHaveLength(2);
+    expect(joins()).toBe(asked);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(3500), channel_id: THREAD, content: "By noon, please." }),
+    );
+    expect(t.raised).toHaveLength(2);
+    // Named there again, and nothing written after it.
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(3000), channel_id: THREAD, ...named }));
+    expect(t.raised).toHaveLength(3);
+    const again = joins();
+    expect(again).toBeGreaterThan(asked);
+    down = false;
+    await t.pass(5 * 60_000);
+    expect(joins()).toBe(again + 1);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("wakes for what is written after a mention in a thread the bot is leaving by the account's word, while it goes back", async () => {
+    const said: WakeListen[] = [];
+    const slow = () => {
+      let answer = (): void => undefined;
+      const once = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return { once, answer: () => answer() };
+    };
+    const [leaving, joining] = [slow(), slow()];
+    const t = await standing(
+      {
+        listens: () => said,
+        rest: (asked) =>
+          asked.method === "DELETE"
+            ? { status: 204, once: leaving.once }
+            : asked.method === "PUT"
+              ? { status: 204, once: joining.once }
+              : undefined,
+      },
+      serverOf({
+        threads: [
+          threadOf({
+            member: { join_timestamp: new Date(AT - 90_000).toISOString().replace("Z", "+00:00") },
+          }),
+        ],
+      }),
+    );
+    said.push(place(CHANNEL, THREAD, true, AT - 5000));
+    await t.pass(16_000);
+    expect(t.asks().filter((one) => one.startsWith("DELETE"))).toHaveLength(1);
+    const named = { content: `<@${BOT}> a question`, mentions: [{ id: BOT }] };
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-16_000), channel_id: THREAD, ...named }));
+    leaving.answer();
+    await t.settle();
+    expect(t.asks().filter((one) => one.startsWith("PUT"))).toHaveLength(1);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-16_500), channel_id: THREAD, content: "By noon, please." }),
+    );
+    joining.answer();
+    await t.settle();
+    expect(t.raised).toHaveLength(2);
+    expect(t.lines(1)).toContain("> By noon, please.");
+    t.stop.abort();
+    await t.ended;
   });
 
   it("counts a word Discord refused as acted on, and asks again past a limit on requests", async () => {

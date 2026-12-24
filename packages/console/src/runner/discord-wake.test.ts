@@ -191,6 +191,14 @@ describe("the first line of a wake from Discord", () => {
     expect(first(joining, false)).toBe(
       `A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}`,
     );
+    // Woken there by what stands after such a message, which names nobody: the same.
+    const after = { ...joining, kind: "thread" as const };
+    expect(first(after)).toBe(
+      `A message in a thread you follow in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD} (let it go: console agent listen discord:${CHANNEL}:${THREAD} --off)`,
+    );
+    expect(first(after, false)).toBe(
+      `A message after one of yours or one that names you in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}`,
+    );
     // A thread the source knows by its kind alone is named by its own id.
     expect(first(heardOf({ ...named, channel_id: "700000000000000055", channel_type: 12 }))).toBe(
       `A mention at Discord, from the account ${TOM}, in the thread 700000000000000055, which you follow from here on: what is written there wakes you (let it go: console agent listen discord:700000000000000055 --off)`,

@@ -8,6 +8,7 @@ import {
   discordStateJoined,
   discordStateLearns,
   discordStateLeft,
+  discordStateRefused,
 } from "./discord-event.js";
 import {
   followedAs,
@@ -145,6 +146,12 @@ export interface DiscordThreads {
   look(): void;
   /** The account wrote in a thread: the bot joins it where the source does not know it as a member, once a thread until a session begins anew, and again where that came to nothing. */
   wrote(thread: string): void;
+  /**
+   * A thread was read, or a wake of it raised: where a message has the account follow it and the
+   * bot did not join it by then (`DiscordState.begun`), the bot joins it as one the account
+   * wrote in. Not while the thread is known as archived: whoever writes there next brings it back.
+   */
+  follows(thread: string): void;
   /**
    * A session began anew: what was given up is asked again. What waits for a thread to be heard
    * of waits on, and is asked where the session says the thread among those that are not archived.
@@ -293,8 +300,9 @@ export function discordThreads(options: {
     const again = was?.back ?? back;
     const line = again
       ? `the discord wake source could not join again a thread the account followed again as the bot left it (${answer.why})`
-      : `the discord wake source could not join a thread the account wrote in (${answer.why})`;
+      : `the discord wake source could not join a thread the account wrote in or was named in (${answer.why})`;
     owed.delete(thread);
+    discordStateRefused(state, thread, answer);
     if (forGood(answer)) {
       // Given up, and tried afresh where the account writes there again: a try a message of
       // its own, and the line once a thread, since the refusal is the same each time.
@@ -321,7 +329,7 @@ export function discordThreads(options: {
       host.log(line);
     } else if (count === DISCORD_WORD_TRIES) {
       host.log(
-        `${line}, ${count} times: it is tried no more until a session begins anew or the account writes there again`,
+        `${line}, ${count} times: it is tried no more until a session begins anew or the account writes there again, or is named there`,
       );
     }
   };
@@ -462,7 +470,7 @@ export function discordThreads(options: {
       discordStateJoined(state, thread, now(), madeFor(thread, deed.word));
       return;
     }
-    discordStateLeft(state, thread);
+    discordStateLeft(state, thread, deed.word?.at);
     // The account wrote there, or was named there, while the bot was leaving: it follows the
     // thread again, and the bot goes back where Discord lets it, tried again where it did not.
     if (hears().followsThread(thread)) {
@@ -599,26 +607,33 @@ export function discordThreads(options: {
     }
   };
 
+  const joins = (thread: string): void => {
+    if (options.client() === undefined || state.threads.get(thread)?.member === true) {
+      return;
+    }
+    // Once a thread, and again where the join was given up, after its tries or at a refusal
+    // for good (`owes`): one that is tried still has its turn by the wait it stands at.
+    const one = owed.get(thread);
+    if (wrote.has(thread) && (one === undefined || one.count < DISCORD_WORD_TRIES)) {
+      return;
+    }
+    if (one !== undefined) {
+      owed.set(thread, { count: 0, next: 0, back: one.back });
+    }
+    if (wrote.size >= MAX_WROTE) {
+      wrote.clear();
+    }
+    wrote.add(thread);
+    line(thread, true);
+  };
+
   return {
     look,
-    wrote(thread) {
-      if (options.client() === undefined || state.threads.get(thread)?.member === true) {
-        return;
+    wrote: joins,
+    follows(thread) {
+      if (state.begun.has(thread) && state.threads.get(thread)?.archived !== true) {
+        joins(thread);
       }
-      // Once a thread, and again where the join was given up, after its tries or at a refusal
-      // for good (`owes`): one that is tried still has its turn by the wait it stands at.
-      const one = owed.get(thread);
-      if (wrote.has(thread) && (one === undefined || one.count < DISCORD_WORD_TRIES)) {
-        return;
-      }
-      if (one !== undefined) {
-        owed.set(thread, { count: 0, next: 0, back: one.back });
-      }
-      if (wrote.size >= MAX_WROTE) {
-        wrote.clear();
-      }
-      wrote.add(thread);
-      line(thread, true);
     },
     anew() {
       wrote.clear();

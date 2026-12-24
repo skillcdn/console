@@ -11,6 +11,7 @@ import {
   discordStateAsks,
   discordStateJoined,
   discordStateLearns,
+  discordStateRefused,
 } from "./discord-event.js";
 import {
   answeredAs,
@@ -85,21 +86,24 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
           ? "A call of everyone"
           : kind === "role"
             ? "A call of a role you hold"
-            : "A message in a thread you follow";
+            : joined
+              ? "A message in a thread you follow"
+              : "A message after one of yours or one that names you";
   const channel = where.thread ? where.parent : where.id;
   const place = discordPlaceNamed(where);
   // Woken by its following the thread and by nothing else, or following it from here on: the
   // line says how the thread is let go, which is what the agent has no other way to know.
-  const begun = heard.begins === "thread" && joined;
+  const followed = kind === "thread";
+  const begun = heard.begins === "thread" && !followed;
   const letGo =
-    kind === "thread" || begun ? ` (let it go: console agent listen ${place} --off)` : "";
+    joined && (followed || begun) ? ` (let it go: console agent listen ${place} --off)` : "";
   if (where.unknown === true) {
     // Nothing says whether it is a channel or a thread, and Discord did not answer which: the
     // line says the place by its id, and claims neither.
     return `${what} at Discord, ${from}, in ${where.id}, a channel or a thread`;
   }
   const tail = where.thread
-    ? `in the thread ${where.id}${begun ? ", which you follow from here on: what is written there wakes you" : ""}${letGo}`
+    ? `in the thread ${where.id}${joined && begun ? ", which you follow from here on: what is written there wakes you" : ""}${letGo}`
     : `outside any thread${heard.begins === "channel" ? `; from here on what else is written in the channel is gathered for you (leave it out: console agent listen ${place} --off)` : ""}`;
   return `${what}${channel === undefined ? "" : ` in the channel ${channel}`} at Discord, ${from}, ${tail}`;
 }
@@ -108,8 +112,8 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
  * The parts a wake leads with, nothing read of the place it was written in: the line of the
  * source's own, with what the console says of who wrote (`who`, asked of `discordAccountsOf`
  * with the same servers), then the message's words, then what hangs under it, each thing behind
- * a line that says what it is. `joined` says that the bot joined the thread the message begins
- * the following of, or was a member of it already. `late` is how many seconds ago the message
+ * a line that says what it is. `joined` says that the bot joined the thread the message has the
+ * account follow, or was a member of it already. `late` is how many seconds ago the message
  * was written, where it reaches the agent late (ADR-0325): the line after the first says so,
  * and names why only where `unheard` says that nothing listened as it was written.
  */
@@ -459,9 +463,12 @@ async function beforeOf(
   // account wrote in the thread lets nothing go there, as the read of the channel has it.
   const wroteAt = earlier.findLast((one) => one.channel === where.id && mine(one, me))?.id;
   const letGo = (id: string): boolean => wroteAt !== undefined && snowflakeBefore(id, wroteAt);
+  // Judged in their order, all that was read: one that has the account follow the thread, which
+  // the agent may have by now, has what stands after it said to the agent (`discordSaidInGap`).
+  const judged = heard.waits ? [] : earlier.filter((one) => gap.toAgent?.(one) === true);
   const toAgent = new Set(
-    (heard.waits ? [] : since)
-      .filter((one) => gap.toAgent?.(one) === true && !(one.channel === where.id && letGo(one.id)))
+    judged
+      .filter((one) => since.includes(one) && !(one.channel === where.id && letGo(one.id)))
       .map((one) => one.id),
   );
   // What whoever read the place judged said to the agent that no line of this wake marks:
@@ -689,8 +696,9 @@ async function placed(
  * what woke is marked apart besides, and what a place was told of, so that a read of the gap
  * raises none of it again however many names were kept since (`gapMark`, `gapMarkTold`).
  *
- * Named in a thread it is no member of, the bot joins it within the same wait, and the wake
- * says that the account follows the thread only where Discord took the joining.
+ * Named in a thread it is no member of, or woken by what stands after such a message there, the
+ * bot joins it within the same wait, and the wake says that the account follows the thread only
+ * where Discord took the joining.
  *
  * Where the source knows too little of the place to name it as it will from then on
  * (`discordPlaceUnsure`: a thread it does not know, or a place nothing says the kind of),
@@ -729,7 +737,15 @@ export async function raiseDiscordWake(
     const writer = writersOf(host, discordAccountsOf(message, servers), until);
     const heard = await placed(client, first, state, until);
     const { where } = heard;
-    const joining = heard.joins
+    let hears: ReturnType<typeof discordHearsOf> | undefined;
+    // The bot joins the thread the message has the account follow, and one that a message
+    // before it does (`DiscordState.begun`), where it is no member by now.
+    const joins =
+      state?.threads.get(where.id)?.member !== true &&
+      (heard.joins ||
+        (state?.begun.has(where.id) === true &&
+          discordHearsOf(host.listens(), host.kept, state).followsThread(where.id)));
+    const joining = joins
       ? client.join(where.id, { until }).then((answer) => {
           if (answer.ok) {
             // Known from the answer, before the event that says it too.
@@ -737,6 +753,9 @@ export async function raiseDiscordWake(
               discordStateJoined(state, where.id, host.now?.() ?? Date.now(), message.at);
             }
           } else {
+            if (state !== undefined) {
+              discordStateRefused(state, where.id, answer);
+            }
             host.log(
               `the discord wake source could not join a thread the account was named in (${answer.why})`,
             );
@@ -751,7 +770,6 @@ export async function raiseDiscordWake(
     // Whether a message read there would itself wake the agent at once, by the rules an event
     // of it meets, and had words to from the first: what a wake counted before is told of by
     // that (`discordToldTo`).
-    let hears: ReturnType<typeof discordHearsOf> | undefined;
     const wakes = (one: DiscordMessage): boolean => {
       if (state === undefined) {
         return false;

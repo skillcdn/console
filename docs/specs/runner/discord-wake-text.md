@@ -12,6 +12,7 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   `A direct message at Discord, from the account 600000000000000001, in the conversation 700000000000000003`;
   `A mention in the channel 700000000000000001 at Discord, from the account 600000000000000001, outside any thread`, and `in the thread 700000000000000002` for one in a thread.
   The kind is the first that holds of `A direct message`, `A reply to a message of yours`, `A mention`, `A call of everyone`, `A call of a role you hold` and `A message in a thread you follow`: a reply that carries the call Discord adds to one is said as a reply.
+  In a thread the account follows from a message on and the bot did not join, Discord having refused it or not taken it yet, the last is `A message after one of yours or one that names you`, with no line that lets the thread go.
   A thread whose channel the source does not know is said with no channel: `A mention at Discord, from the account 600000000000000001, in the thread 700000000000000002`.
   A place whose kind nothing says, where Discord did not answer what it is, is said by its id and claimed as neither: `A mention at Discord, from the account 600000000000000001, in 700000000000000002, a channel or a thread`.
 - **Who wrote** is said as [the source says it of any message](discord.md#a-message-of-discord-as-the-source-reads-one): the account's id, `through an app` for a bot, what the console says of the account after it ([ADR-0164](../../adr/messenger.md)), asked beside the read of the place and within the same five seconds, and `an app (webhook 400000000000000001)` for what a webhook posted.
@@ -27,6 +28,7 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   How long ago is counted from the message's own moment to the moment the wake is written, by Discord's clock where an answer of its said it, in the words every line says a stretch of time with.
 - **A wake that begins a following says so once**, since the following begins once.
   Named in a thread the bot then joined: `in the thread 700000000000000002, which you follow from here on: what is written there wakes you (let it go: console agent listen discord:700000000000000001:700000000000000002 --off)`.
+  A wake there whose own message names nobody, raised by one that stands after such a message of a gap, says `A message in a thread you follow` and the line that lets it go, which say the same.
   Named in a channel the account did not follow: `outside any thread; from here on what else is written in the channel is gathered for you (leave it out: console agent listen discord:700000000000000001 --off)`.
 - **The words** and what hangs under them are carried as [the source reads a message](discord.md#a-message-of-discord-as-the-source-reads-one), within 4,000 characters, fewer where its lines are many, as a wake from Slack carries one.
   Where they were cut the first line says so, with the message to read whole: `(cut in this wake after 4000 of its 6000 characters: read the message 710000000000000009 whole with the messenger's own tool)`.

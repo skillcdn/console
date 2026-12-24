@@ -251,8 +251,9 @@ export function discordHold(options: {
           continue;
         }
         // A member when the message was written, by the moment Discord says the bot last
-        // joined: a thread the bot joined since, for a mention say, is followed from then on,
-        // and what was written there before is not raised after the fact.
+        // joined: what was written before is not raised after the fact. What stands after a
+        // message that has the account follow the thread is not among these: it is the
+        // account's as it is heard (`DiscordState.begun`).
         if (
           thread?.member === true &&
           thread.server === one.message.server &&

@@ -5,8 +5,10 @@ import {
   type DiscordPlace,
   type DiscordState,
   discordHearsOf,
+  discordJoinedSince,
   discordMeantOf,
   discordStateAsks,
+  discordStateFollows,
   discordStateLearns,
   discordThreadPlaced,
   MAX_SERVERS,
@@ -132,6 +134,14 @@ export interface DiscordRunning {
   hear(heard: DiscordHeard): void;
   /** Notes a message that woke nobody in a channel the account follows, to be handed over gathered. */
   note(noted: DiscordNoted): void;
+  /** A thread was read: where a message has the account follow it and the bot did not join it by then, the bot joins it. */
+  follows(thread: string): void;
+  /**
+   * The threads a read is at, each with what the session brings of it meanwhile that is nobody's
+   * as it is heard, in their order: the page may have been answered before it was written, and a
+   * message of the gap before it may have the account follow the thread.
+   */
+  readonly meanwhile: Map<string, DiscordMessage[]>;
   /** The one order of the source's wakes. */
   readonly queue: Pick<WakeQueue, "after">;
   /**
@@ -161,6 +171,9 @@ export interface DiscordRunning {
  * beginning is a moment of the machine's and a message's is Discord's: `ahead` is how far
  * Discord's clock is ahead of the machine's where an answer of its said (`DiscordClient.ahead`),
  * and the gap begins earlier by what it is behind, as the read of the gap does (`gapSpan`).
+ * What it says of a thread is of the messages before this one too: whoever asks does so in the
+ * order they were written, since one that has the account follow the thread has what stands
+ * after it said to the agent (`discordStateFollows`).
  */
 export function discordSaidInGap(
   running: Pick<DiscordRunning, "host" | "state">,
@@ -176,12 +189,11 @@ export function discordSaidInGap(
   ) {
     return false;
   }
-  const meant = discordMeantOf(
-    message,
-    direct ? DISCORD_CHANNEL.direct : undefined,
-    state,
-    discordHearsOf(host.listens(), host.kept, state),
-  );
+  const hears = discordHearsOf(host.listens(), host.kept, state);
+  const meant = discordMeantOf(message, direct ? DISCORD_CHANNEL.direct : undefined, state, hears);
+  if (meant !== undefined) {
+    discordStateFollows(state, meant, message, hears);
+  }
   return meant?.what === "wakes" && !meant.heard.waits;
 }
 
@@ -706,11 +718,39 @@ export async function sweepDiscordGap(
     if (place === undefined) {
       return;
     }
+    // A thread the bot was no member of as the gap began, and may be none of still: a message of
+    // the gap may have the account follow it, and what the session brought after that, before
+    // this read could tell, was nobody's as it was heard. So it is read from its latest message
+    // and not from the moment the session stood, and beside it stands what the session brings
+    // while it is read.
+    const thread = place.kind === "thread" ? state.threads.get(place.id) : undefined;
+    const open =
+      place.kind === "thread" &&
+      !(thread?.member === true && !discordJoinedSince(thread, momentOfSnowflake(from)));
+    if (!open) {
+      await readPages(place, upTo, []);
+      return;
+    }
+    const meanwhile: DiscordMessage[] = [];
+    running.meanwhile.set(place.id, meanwhile);
+    try {
+      await readPages(place, undefined, meanwhile);
+    } finally {
+      running.meanwhile.delete(place.id);
+    }
+    running.follows(place.id);
+  };
+  /** Reads the pages of a place before one of its messages, or before none, and hands what it read over, with what the session brought meanwhile. */
+  const readPages = async (
+    place: Swept,
+    first: string | undefined,
+    meanwhile: readonly DiscordMessage[],
+  ): Promise<void> => {
     const found = new Map<string, DiscordMessage>();
     // An app's answer heard while it was still to come had no words then: ended in the gap, it
     // is of the gap whenever it was posted, and no event of that comes.
     const awaited = running.awaited(place.id);
-    let before = upTo;
+    let before = first;
     let more = false;
     let empty = false;
     for (let page = 0; page * DISCORD_READ_MOST < DISCORD_GAP_MESSAGES; page += 1) {
@@ -740,7 +780,7 @@ export async function sweepDiscordGap(
         running.met(message);
         if (
           (snowflakeBefore(from, message.id) || awaited.has(message.id)) &&
-          (upTo === undefined || snowflakeBefore(message.id, upTo))
+          (first === undefined || snowflakeBefore(message.id, first))
         ) {
           found.set(message.id, message);
         }
@@ -769,9 +809,9 @@ export async function sweepDiscordGap(
     if (
       empty &&
       place.kind !== "direct" &&
-      (upTo === undefined ||
+      (first === undefined ||
         told === undefined ||
-        (snowflakeBefore(from, told) && snowflakeBefore(told, upTo)))
+        (snowflakeBefore(from, told) && snowflakeBefore(told, first)))
     ) {
       // Discord says something was written there since the gap began, before the moment the
       // read is asked from where it is asked from one, and answers no message at all: a
@@ -799,8 +839,21 @@ export async function sweepDiscordGap(
     if (wrote !== undefined) {
       left.places.own(place.id, wrote);
     }
+    for (const message of meanwhile) {
+      found.set(message.id, message);
+    }
     const noted: DiscordNoted[] = [];
     for (const message of [...found.values()].sort((one, other) => inTime(one.id, other.id))) {
+      if (
+        first === undefined &&
+        upTo !== undefined &&
+        !snowflakeBefore(message.id, upTo) &&
+        (state.begun.get(place.id) ?? Number.POSITIVE_INFINITY) > message.at
+      ) {
+        // Past the moment the read of any place ends at, the session's own to bring: the read
+        // takes of it only what stands after the message that has the account follow the thread.
+        continue;
+      }
       const meant = running.take(message, place.type, (heard) => {
         left.places.said(place.id, message.id, heard, heard.waits);
         if (heard.begins !== undefined) {
@@ -877,9 +930,11 @@ export async function sweepDiscordGap(
                 told: place.told,
                 // A thread whose membership nothing said yet, one that came back during the
                 // gap say, ranks as followed where the account follows it by a name or a word.
+                // And so does one a message has it follow, which the bot has yet to join.
                 followed:
                   kind === "thread"
-                    ? (place.member || place.unsure === true) && hears.followsThread(id)
+                    ? (place.member || place.unsure === true || state.begun.has(id)) &&
+                      hears.followsThread(id)
                     : hears.follows(id),
               },
             ],

@@ -624,7 +624,7 @@ describe("a thread the account wrote in", () => {
     await refused.look();
     expect(refused.asks()).toEqual([join()]);
     expect(refused.log).toEqual([
-      "the discord wake source could not join a thread the account wrote in (missing_access)",
+      "the discord wake source could not join a thread the account wrote in or was named in (missing_access)",
     ]);
     // A session begun anew forgets which it asked for.
     refused.threads.anew();
@@ -1730,10 +1730,11 @@ describe("a join for what the account follows by itself", () => {
       await t.look();
     }
     expect(t.asks()).toHaveLength(DISCORD_WORD_TRIES);
-    const line = "the discord wake source could not join a thread the account wrote in (failed)";
+    const line =
+      "the discord wake source could not join a thread the account wrote in or was named in (failed)";
     expect(t.log).toEqual([
       line,
-      `${line}, ${DISCORD_WORD_TRIES} times: it is tried no more until a session begins anew or the account writes there again`,
+      `${line}, ${DISCORD_WORD_TRIES} times: it is tried no more until a session begins anew or the account writes there again, or is named there`,
     ]);
     // The account writes there again, or a session begins anew: tried again.
     t.threads.wrote(THREAD);
@@ -1856,7 +1857,7 @@ describe("joins for what the account follows by itself, many and refused", () =>
     await t.look();
     expect(t.asks()).toEqual([join(), join()]);
     expect(t.log).toEqual([
-      "the discord wake source could not join a thread the account wrote in (missing_access)",
+      "the discord wake source could not join a thread the account wrote in or was named in (missing_access)",
     ]);
     refused = false;
     t.threads.wrote(THREAD);
@@ -1902,7 +1903,7 @@ describe("joins for what the account follows by itself, many and refused", () =>
     expect(t.asks()).toEqual([leave(), join()]);
     // A message of the account's own does, once, as the join for a message it is by then.
     const own =
-      "the discord wake source could not join a thread the account wrote in (missing_access)";
+      "the discord wake source could not join a thread the account wrote in or was named in (missing_access)";
     t.threads.wrote(THREAD);
     await t.settle();
     await t.pass(60 * 60_000);
@@ -1918,6 +1919,48 @@ describe("joins for what the account follows by itself, many and refused", () =>
     await t.settle();
     expect(t.asks()).toEqual([leave(), join(), join(), join(), join()]);
     expect(t.state.threads.get(THREAD)?.member).toBe(true);
+    await t.threads.end();
+  });
+});
+
+describe("a thread a message has the account follow, which the bot did not join with a wake", () => {
+  it("is joined once the thread was read or a wake of it raised, not while it is archived, and not where nothing has the account follow it", async () => {
+    const t = part({ threads: [threadOf()] });
+    t.threads.follows(THREAD);
+    await t.pass(0);
+    expect(t.asks()).toEqual([]);
+    t.state.begun.set(THREAD, AT - 5000);
+    const known = t.state.threads.get(THREAD);
+    if (known !== undefined) {
+      known.archived = true;
+    }
+    t.threads.follows(THREAD);
+    await t.pass(0);
+    expect(t.asks()).toEqual([]);
+    if (known !== undefined) {
+      known.archived = false;
+    }
+    t.threads.follows(THREAD);
+    t.threads.follows(THREAD);
+    await t.pass(0);
+    expect(t.asks()).toEqual([join()]);
+    expect(t.state.threads.get(THREAD)?.member).toBe(true);
+    t.threads.follows(THREAD);
+    await t.pass(0);
+    expect(t.asks()).toHaveLength(1);
+    await t.threads.end();
+  });
+
+  it("is followed no more where Discord refuses the join for good", async () => {
+    const t = part({
+      threads: [threadOf()],
+      rest: () => ({ status: 403, json: { code: 50001, message: "Missing Access" } }),
+    });
+    t.state.begun.set(THREAD, AT - 5000);
+    t.threads.follows(THREAD);
+    await t.pass(0);
+    expect(t.asks()).toEqual([join()]);
+    expect(t.state.begun.size).toBe(0);
     await t.threads.end();
   });
 });

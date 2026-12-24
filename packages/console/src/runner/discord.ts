@@ -7,10 +7,12 @@ import {
   discordMeantOf,
   discordState,
   discordStateBegins,
+  discordStateFollows,
   discordStateHeard,
   discordStateTakes,
 } from "./discord-event.js";
 import {
+  DISCORD_GAP_MESSAGES,
   type DiscordLeft,
   type DiscordRunning,
   discordGapOwes,
@@ -162,6 +164,8 @@ export const discord: WakeSource = {
           // begins at its moment, and the read after it finds and raises it (ADR-0325).
           watch.missed(heard.message.at);
         }
+        // Joined by no wake that went up, or not taken by Discord with this one: still to do.
+        threads.follows(heard.where.id);
       }, shows(heard));
     };
 
@@ -266,6 +270,8 @@ export const discord: WakeSource = {
     // is told of it as it comes to the place, which may be long after, its turn waited for say,
     // and past the moment that read ends at.
     const wrote = new Map<string, string>();
+    /** The threads a read after a gap is at, each with what was nobody's there as the session brought it meanwhile (`DiscordRunning.meanwhile`). */
+    const meanwhile = new Map<string, DiscordMessage[]>();
 
     const take = (
       message: DiscordMessage,
@@ -281,9 +287,14 @@ export const discord: WakeSource = {
         // a read answered waits for no event.
         if (read === undefined) {
           hold.passed(message, channelType);
+          const beside = meanwhile.get(message.channel);
+          if (beside !== undefined && beside.length < DISCORD_GAP_MESSAGES) {
+            beside.push(message);
+          }
         }
         return undefined;
       }
+      discordStateFollows(state, meant, message, hears);
       if (meant.what === "noted") {
         heardIn(host.kept, meant.noted.channel);
         // What a read answered is noted by whoever read it, once it knows what the agent has
@@ -318,7 +329,11 @@ export const discord: WakeSource = {
         }
         if (where.thread) {
           follow(host.kept, where.id, message.id);
-          threads.wrote(where.id);
+          // What a read answered has the bot join once the thread was read, with the wake there
+          // where one is owed (`running.follows`).
+          if (read === undefined) {
+            threads.wrote(where.id);
+          }
         } else if (!where.direct && !hears.leftOut(where.id)) {
           follow(host.kept, where.id, message.id);
         }
@@ -352,6 +367,8 @@ export const discord: WakeSource = {
       take,
       hear,
       note,
+      follows: (thread) => threads.follows(thread),
+      meanwhile,
       queue,
       shows,
       types,

@@ -48,6 +48,8 @@ Written from Discord's documentation and tested against invented frames and answ
     Both moments are Discord's, as a message's is: the machine's clock is set against Discord's by the moment the latest answer of Discord's said it was sent at (`Date`) as the first pass of the sweep begins that has one to go by, which after a session begun anew is its answer to where to connect; every pass after it reads by the same difference, whatever an answer says since.
     The read begins earlier by what Discord's clock is behind the machine's and ends later by what it is ahead, and so does what a wake heard meanwhile tells as written in the gap.
     Where no answer said a moment, or one further than a day from the machine's, no upper moment is put on the read: a place is read from its latest message, and what the session brought already is told apart by what woke.
+    A thread the bot was no member of as the gap began is read from its latest message too, whatever the clocks say, at the same number of requests: a message of the gap may have the account follow it, and what the session brought after that was nobody's as it was heard, the thread not being read yet.
+    Of what stands past that moment there, and of what the session brings of the thread while its pages are read, the sweep takes only what stands after such a message.
     Discord's documentation says that a read answers the newest first, and not which messages a read `after` an id answers where there are more than were asked for; so the sweep reads back from the end, as a wake reads what was said before a message.
     A message Discord answers of another place, or one that does not read, is none of the place's.
     A channel or a thread that Discord says was written in before that moment and that answers no message at all is not read, and the line names it (`no_messages`): Discord answers so where a bot may view a channel and not read its history.
@@ -64,7 +66,8 @@ Written from Discord's documentation and tested against invented frames and answ
     An app's answer that is still to come as the read meets it has no words yet: it is remembered as one heard is, and the change that ends it wakes the agent where it was said to it ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)).
     One that was still to come as the source last heard or met it, and has its words by the read, is of the gap whenever it was posted: its place is read for it too, though nothing was written there since.
     Whether the bot is a member of a thread, and whether the account follows a place, is judged as it stands when the place is read, not as it stood when the message was written; what was written in a thread before the bot last joined it is nobody's at the read as at an event ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)).
-    So the plain messages of a thread that follow a mention which has the bot join it are nobody's at the read, the bot being no member yet: they reach the agent as what was said there before the next message that wakes it.
+    But what stands after a message that has the account follow the thread is the agent's at the read as at an event, though the bot joins only then: heard live, that message would have had it join at once.
+    So the place's one wake tells of all of it, as in a thread followed since before the gap.
   - **One wake a place** for the whole sweep, under the key an event's wake has, with the line that says it comes late ([What a wake from Discord says](discord-wake-text.md#the-key-and-the-first-line-of-a-wake-from-discord)):
     for the latest message there that would have woken the agent at once, and where every one would only have waited, a message of a thread followed that names others say, for the latest of those, which waits.
     The latest that is owed a wake still, of the latest twenty held for that: one that woke already, by its own event come after the session stood, leaves the wake to the latest before it that nothing woke for, and where none is owed the place is done.
@@ -73,6 +76,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Where the wake then carries nothing of what was said before, a line of its own says how many (`Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages discord:<place>`).
     What stands before the account's own later message there is neither marked nor counted: the account was there since.
     Where an earlier message of the gap has the account follow the place from there on, the place's one wake says so, whichever message wakes: the message that began it has no wake of its own to say it in.
+    In a thread it has the bot join too; and where no wake is owed there, an event's having told of that message, or Discord did not take the join with the wake, the bot joins once the thread was read ([Where the account listens at Discord](discord.md#where-the-account-listens-at-discord)).
     A message that woke already, in the minute before the gap or on the session since, is raised by nothing, and neither is a place where the account wrote after the latest said to it, nor a message whose wake would wait that another wake carried since.
     What the account wrote there on the session since counts so however late the read comes to the place: the source remembers its own latest message of a thousand places, in memory alone.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
@@ -123,6 +127,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Of a place with more than two hundred messages since, the earlier ones.
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
+    The plain messages of a thread the account was to follow from a message on and the bot had yet to join as the runner stopped, Discord not having taken the join until then or the thread being archived: that is remembered in memory alone, and the next message there that names the account begins it again.
     An app's answer posted more than a minute before the gap began, still to come as the runner stopped, that ended before the read that follows met it: the answers still to come are remembered in memory alone, and nothing says of such a message when its words were written.
   - **What is assumed of Discord**, where its documentation says nothing.
     That a read `before` an id answers the latest messages before it, as a wake's read of what was said before a message assumes already.

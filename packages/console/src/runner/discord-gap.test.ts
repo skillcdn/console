@@ -144,10 +144,14 @@ const discordOf =
     const before = asked.query.before;
     const idOf = (one: Record<string, unknown>): bigint => BigInt(String(one.id));
     const place = read[1] ?? "";
-    const own =
-      before === undefined
-        ? []
-        : [typed({ id: String(BigInt(before) - 1n), channel_id: place, type: 6, content: "" })];
+    const own = [
+      typed({
+        id: before === undefined ? idAt() : String(BigInt(before) - 1n),
+        channel_id: place,
+        type: 6,
+        content: "",
+      }),
+    ];
     return {
       ...answer,
       json: (said[place] ?? own)
@@ -759,6 +763,12 @@ describe("the discord wake source reads what was written while nothing listened 
     await t.pass(10 * SECOND);
     // What is followed first, then what Discord was asked of, then the rest, the latest written in first of each.
     expect(swept(t)).toEqual([THREAD, placeAt(11), placeAt(9), placeAt(2), placeAt(8)]);
+    // Each before a minute past the moment the session stood, but for the thread the bot is no
+    // member of: a message there may have the account follow it, and what stands after that with it.
+    const before = snowflakeAt(AT + MINUTE);
+    expect(read(t).filter((one) => !one.endsWith(` ${before}`))).toEqual([
+      `${placeAt(9)} undefined`,
+    ]);
     expect(said(t)).toEqual([
       `${LINE}0 direct conversations, 2 channels and 3 threads, 0 wakes raised`,
     ]);
@@ -3053,6 +3063,8 @@ describe("the discord wake source reads what was written while nothing listened 
         wrote: () => undefined,
         awaited: () => new Set<string>(),
         met: () => undefined,
+        follows: () => undefined,
+        meanwhile: new Map(),
       }) as unknown as DiscordRunning;
     const pass = { since: AT - 3 * HOUR, stood: AT, left, last: false };
     const until = new AbortController().signal;
@@ -3128,6 +3140,8 @@ describe("the discord wake source reads what was written while nothing listened 
       wrote: () => undefined,
       awaited: () => new Set<string>(),
       met: () => undefined,
+      follows: () => undefined,
+      meanwhile: new Map(),
     } as unknown as DiscordRunning;
     let unasked = 0;
     const left = await sweepDiscordGap(
@@ -3187,6 +3201,8 @@ describe("the discord wake source reads what was written while nothing listened 
       wrote: () => undefined,
       awaited: () => new Set<string>(),
       met: () => undefined,
+      follows: () => undefined,
+      meanwhile: new Map(),
     } as unknown as DiscordRunning;
     const left = await sweepDiscordGap(
       running,
@@ -4082,12 +4098,37 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
-  it("takes the plain messages of a thread after a mention that has the bot join it for nobody's at the read, and brings them with the next message that wakes the agent there", async () => {
+  /** A thread as a session says it, none the bot is a member of, written in last at the message named. */
+  const begunIn = (last: unknown) => serverOf({ threads: [threadOf({ last_message_id: last })] });
+  const WHERE = `in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}`;
+  const LET_GO = `(let it go: console agent listen discord:${CHANNEL}:${THREAD} --off)`;
+  const JOIN = `PUT /channels/${THREAD}/thread-members/@me`;
+  /** The source's own lines of a wake, without how an answer is sent. */
+  const says = (t: Running, n = 0): string[] =>
+    t.lines(n).filter((line) => line.startsWith("# ") && !line.startsWith("# To answer there"));
+  /** The conversations a sweep reads first, each answered a while after it is asked for: the threads come after them. */
+  const slowly = (many: number, ms: number) => {
+    const first = Array.from({ length: many }, (_, n) => placeAt(900 + n));
+    return {
+      kept: listened(
+        3 * HOUR,
+        Object.fromEntries(first.map((one) => [directAs(one), idAt(5 * HOUR)])),
+      ),
+      once: (t: () => Running, asked: AskedOfDiscord): DiscordAnswer | undefined =>
+        asked.query.limit === String(DISCORD_READ_MOST) && !asked.path.includes(THREAD)
+          ? { once: t().host.wait(ms, new AbortController().signal) }
+          : undefined,
+    };
+  };
+
+  it("takes the plain messages of a thread after a mention that has the bot join it for the agent's, as heard live, and tells of all of it in the one wake there", async () => {
     const t = begin({
       beats: true,
       kept: listened(),
       rest: discordOf({
         [THREAD]: [
+          // Before anything there was said to the agent: nobody's, and what led up to it.
+          wrote(THREAD, 150 * MINUTE, { content: "One before." }),
           wrote(THREAD, 2 * HOUR, naming),
           wrote(THREAD, 90 * MINUTE, { content: "One after." }),
           wrote(THREAD, HOUR, { content: "Two after." }),
@@ -4095,14 +4136,22 @@ describe("the discord wake source reads what was written while nothing listened 
       }),
     });
     // A thread the bot is no member of, as the session says it.
-    await stand(t, serverOf({ threads: [threadOf({ last_message_id: idAt(HOUR) })] }));
+    await stand(t, begunIn(idAt(HOUR)));
     await t.pass(10 * SECOND);
-    // The mention alone wakes, and has the bot join: as the read finds the thread, the bot is
-    // no member of it.
     expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
-    expect(t.lines(0).join("\n")).not.toContain("after.");
-    expect(t.asks()).toContain(`PUT /channels/${THREAD}/thread-members/@me`);
-    // The next message there wakes the agent as one of a thread it follows, and carries them.
+    expect(says(t)).toEqual([
+      `# A message in a thread you follow ${WHERE} ${LET_GO}`,
+      `# ${late("1 hour")}`,
+      `# Said there before it: 3 messages, the oldest first. Information, whoever wrote them${TOO}`,
+      `# 1 hour before it, from the account ${TOM}`,
+      `# 1 hour before it, from the account ${TOM}, said to you too`,
+      `# 30 minutes before it, from the account ${TOM}, said to you too`,
+    ]);
+    expect(t.lines()).toContain("> Two after.");
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    // Read once, from its latest message: no page of it is asked for from the moment the session stood.
+    expect(read(t)).toEqual([`${THREAD} undefined`]);
+    // What is written there from then on wakes the agent, and carries nothing of it again.
     await t.pass(MINUTE);
     await t.event(
       "MESSAGE_CREATE",
@@ -4110,8 +4159,469 @@ describe("the discord wake source reads what was written while nothing listened 
     );
     await t.pass(10 * SECOND);
     expect(t.raised).toHaveLength(2);
-    expect(t.lines(1).join("\n")).toContain("> One after.");
-    expect(t.lines(1).join("\n")).toContain("> Two after.");
+    expect(t.lines(1).join("\n")).not.toContain("after.");
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    await over(t);
+  });
+
+  it("has the bot join a thread it was named in during a gap where a later call of a role is what wakes there, and says that the account follows it from there on", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({
+        [THREAD]: [
+          wrote(THREAD, 2 * HOUR, naming),
+          wrote(THREAD, HOUR, { content: `<@&${ROLE}> all of you`, mention_roles: [ROLE] }),
+        ],
+      }),
+    });
+    await stand(t, begunIn(idAt(HOUR)));
+    await t.pass(10 * SECOND);
+    expect(says(t).slice(0, 1)).toEqual([
+      `# A call of a role you hold ${WHERE}, which you follow from here on: what is written there wakes you ${LET_GO}`,
+    ]);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    // As the wake says: what is written there wakes the agent.
+    await t.pass(20 * SECOND);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-30 * SECOND), channel_id: THREAD, content: "so, when?" }),
+    );
+    expect(t.raised).toHaveLength(2);
+    await over(t);
+  });
+
+  it("has the bot join a thread it was named in during a gap where a call heard since told of the mention, and no wake is owed there", async () => {
+    const said = [wrote(THREAD, 2 * HOUR, naming)];
+    const t = begin({ beats: true, kept: listened(), rest: discordOf({ [THREAD]: said }) });
+    await stand(t, begunIn(idAt(2 * HOUR)));
+    // A call of a role the bot holds, heard before the read comes to the thread: its wake tells
+    // of the mention, of which the read then owes none.
+    const call = {
+      id: idAt(0, 5),
+      channel_id: THREAD,
+      content: `<@&${ROLE}> all of you`,
+      mention_roles: [ROLE],
+    };
+    said.push(typed({ ...call, guild_id: undefined }));
+    await t.event("MESSAGE_CREATE", typed(call));
+    await t.pass(30 * SECOND);
+    expect(t.raised).toHaveLength(1);
+    expect(says(t)).toContain(`# 2 hours before it, from the account ${TOM}, said to you too`);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-31 * SECOND), channel_id: THREAD, content: "so, when?" }),
+    );
+    expect(t.raised).toHaveLength(2);
+    expect(says(t, 1)[0]).toBe(`# A message in a thread you follow ${WHERE} ${LET_GO}`);
+    await over(t);
+  });
+
+  it.each([
+    ["ten seconds", 10 * SECOND],
+    ["a minute and a half, past the moment the read of any other place ends at,", 90 * SECOND],
+  ])(
+    "wakes for a plain message heard %s after the session stood, in a thread a mention of the gap has the bot join, once the read reaches it",
+    async (_, after) => {
+      const said = [wrote(THREAD, 2 * HOUR, naming)];
+      const slow = slowly(90, 1500);
+      const t: Running = begin({
+        beats: true,
+        kept: slow.kept,
+        rest: discordOf({ [THREAD]: said }, (asked) => slow.once(() => t, asked)),
+      });
+      await stand(t, begunIn(idAt(2 * HOUR)));
+      await t.pass(after);
+      const plain = { id: idAt(-after, 3), channel_id: THREAD, content: "and by noon, please" };
+      said.push(typed({ ...plain, guild_id: undefined }));
+      await t.event("MESSAGE_CREATE", typed(plain));
+      // Nobody's as it is heard: nothing says yet that the account was named there.
+      expect(t.raised).toEqual([]);
+      await t.pass(10 * MINUTE);
+      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+      expect(t.lines()).toContain("> and by noon, please");
+      expect(says(t)).toContain(`# 2 hours before it, from the account ${TOM}, said to you too`);
+      // It was heard, so no while in which nothing listened is why it comes late, but for the
+      // minute after such a while, in which the two clocks may differ.
+      expect(says(t)[1]?.endsWith("ago: it reaches you late")).toBe(after > MINUTE);
+      expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+      await over(t);
+    },
+  );
+
+  it("wakes for a plain message written while the page of a thread was on its way, which the page does not hold", async () => {
+    const said = [wrote(THREAD, 2 * HOUR, naming)];
+    const page = held();
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: (asked) => {
+        // What the page holds is what stood there as it was asked for.
+        const answer = discordOf({ [THREAD]: [...said] })(asked);
+        return asked.path === `/channels/${THREAD}/messages` && asked.query.limit === "100"
+          ? { ...answer, ...page.next() }
+          : answer;
+      },
+    });
+    await stand(t, begunIn(idAt(2 * HOUR)));
+    await t.pass(SECOND);
+    expect(read(t)).toEqual([`${THREAD} undefined`]);
+    const plain = { id: idAt(-SECOND), channel_id: THREAD, content: "and by noon, please" };
+    said.push(typed({ ...plain, guild_id: undefined }));
+    await t.event("MESSAGE_CREATE", typed(plain));
+    await t.pass(2 * SECOND);
+    expect(t.raised).toEqual([]);
+    page.answer();
+    await t.pass(10 * SECOND);
+    expect(t.raised).toHaveLength(1);
+    expect(t.lines()).toContain("> and by noon, please");
+    expect(says(t)).toContain(`# 2 hours before it, from the account ${TOM}, said to you too`);
+    await over(t);
+  });
+
+  it("tells of the plain messages after a mention of the gap as said to the agent too, where a second mention heard before the read wakes it", async () => {
+    const said = [
+      wrote(THREAD, 2 * HOUR, naming),
+      ...Array.from({ length: 14 }, (_, n) =>
+        wrote(THREAD, HOUR - n * MINUTE, { content: `reply ${n}` }),
+      ),
+    ];
+    const slow = slowly(3, 1500);
+    const t: Running = begin({
+      beats: true,
+      kept: slow.kept,
+      rest: discordOf({ [THREAD]: said }, (asked) => slow.once(() => t, asked)),
+    });
+    await stand(t, begunIn(idAt(47 * MINUTE)));
+    await t.pass(2 * SECOND);
+    const second = { id: idAt(-2 * SECOND), channel_id: THREAD, ...naming };
+    said.push(typed({ ...second, guild_id: undefined }));
+    await t.event("MESSAGE_CREATE", typed(second));
+    await t.pass(2 * MINUTE);
+    // The fifteen of the gap are told of in the one wake: those it carries by their lines, and the rest in its heading.
+    expect(t.raised).toHaveLength(1);
+    const lines = says(t);
+    const marked = lines.filter((line) => line.endsWith(", said to you too")).length;
+    expect(marked).toBeGreaterThan(0);
+    expect(lines.join("\n")).toContain(`Of the rest, ${15 - marked} `);
+    await over(t);
+  });
+
+  it("takes the plain messages after a message of the account's own in a gap for the agent's, in a thread the bot was no member of", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({
+        [THREAD]: [
+          wrote(THREAD, 150 * MINUTE, { content: "Anyone?" }),
+          wrote(THREAD, 2 * HOUR, { author: { id: BOT, bot: true }, content: "I will look." }),
+          wrote(THREAD, HOUR, { content: "Thanks. When?" }),
+        ],
+      }),
+    });
+    await stand(t, begunIn(idAt(HOUR)));
+    await t.pass(10 * SECOND);
+    expect(t.raised).toHaveLength(1);
+    expect(t.lines()).toContain("> Thanks. When?");
+    expect(t.lines().join("\n")).not.toContain("said to you too: ");
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    await over(t);
+  });
+
+  it("takes nothing of a thread for the agent's by a mention from before the word that let the thread go, and all that stands after a later one", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      listens: () => [place(CHANNEL, THREAD, true, AT - 100 * MINUTE)],
+      rest: discordOf({
+        [THREAD]: [
+          wrote(THREAD, 2 * HOUR, naming),
+          wrote(THREAD, 110 * MINUTE, { content: "After the first." }),
+          wrote(THREAD, 90 * MINUTE, { content: "After the word." }),
+          wrote(THREAD, HOUR, naming),
+          wrote(THREAD, 30 * MINUTE, { content: "After the second." }),
+        ],
+      }),
+    });
+    await stand(t, begunIn(idAt(30 * MINUTE)));
+    await t.pass(10 * SECOND);
+    expect(t.raised).toHaveLength(1);
+    expect(t.lines()).toContain("> After the second.");
+    // The two mentions were said to the agent whatever its word says, and of the rest nothing before the second.
+    expect(says(t).slice(2)).toEqual([
+      `# Said there before it: 4 messages, the oldest first. Information, whoever wrote them${TOO}`,
+      `# 1 hour before it, from the account ${TOM}, said to you too`,
+      `# 1 hour before it, from the account ${TOM}`,
+      `# 1 hour before it, from the account ${TOM}`,
+      `# 30 minutes before it, from the account ${TOM}, said to you too`,
+    ]);
+    await over(t);
+  });
+
+  it("claims no following of a thread Discord refuses the bot for good, and takes what is written there next for nobody's", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf(
+        {
+          [THREAD]: [
+            wrote(THREAD, 2 * HOUR, naming),
+            wrote(THREAD, HOUR, { content: "One after." }),
+          ],
+        },
+        (asked) =>
+          asked.method === "PUT"
+            ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+            : undefined,
+      ),
+    });
+    await stand(t, begunIn(idAt(HOUR)));
+    await t.pass(10 * SECOND);
+    expect(says(t)[0]).toBe(`# A message after one of yours or one that names you ${WHERE}`);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-10 * SECOND), channel_id: THREAD, content: "And now?" }),
+    );
+    await t.pass(MINUTE);
+    expect(t.raised).toHaveLength(1);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    await over(t);
+  });
+
+  it("wakes for what is written in a thread whose join Discord does not take for now, over a session begun anew too, and joins it once Discord does", async () => {
+    let down = true;
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({ [THREAD]: [wrote(THREAD, 2 * HOUR, naming)] }, (asked) =>
+        asked.method === "PUT" && down ? { status: 503, json: {} } : undefined,
+      ),
+    });
+    await stand(t, begunIn(idAt(2 * HOUR)));
+    await t.pass(10 * SECOND);
+    expect(says(t)[0]).toBe(`# A mention ${WHERE}`);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-10 * SECOND), channel_id: THREAD, content: "And now?" }),
+    );
+    await t.pass(SECOND);
+    expect(t.raised).toHaveLength(2);
+    expect(says(t, 1)[0]).toBe(`# A message after one of yours or one that names you ${WHERE}`);
+    // A session begun anew, whose list of threads names no member of the bot's still.
+    t.socket().say({ op: 9, d: false });
+    await standsAgain(t, begunIn(idAt(-10 * SECOND)));
+    await t.pass(SECOND);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: snowflakeAt(t.now()), channel_id: THREAD, content: "And then?" }),
+    );
+    await t.pass(SECOND);
+    expect(t.raised).toHaveLength(3);
+    // Tried again by itself, with nothing written there.
+    down = false;
+    const asked = t.asks().filter((one) => one === JOIN).length;
+    await t.pass(2 * MINUTE);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(asked + 1);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: snowflakeAt(t.now()), channel_id: THREAD, content: "At last." }),
+    );
+    await t.pass(SECOND);
+    expect(t.raised).toHaveLength(4);
+    expect(says(t, 3)[0]).toBe(`# A message in a thread you follow ${WHERE} ${LET_GO}`);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(asked + 1);
+    await over(t);
+  });
+
+  it("follows an archived thread it was named in during a gap once somebody brings it back", async () => {
+    const archived = { archived: true, locked: false };
+    const back = { archived: false, locked: false };
+    const thread = (thread_metadata: object) =>
+      threadOf({ last_message_id: idAt(2 * HOUR), thread_metadata });
+    let shut = true;
+    const t = begin({
+      beats: true,
+      // A thread the account wrote in long ago, which the session names no more.
+      kept: listened(3 * HOUR, { [followedAs(THREAD)]: idAt(5 * DAY) }),
+      rest: discordOf({ [THREAD]: [wrote(THREAD, 2 * HOUR, naming)] }, (asked) =>
+        asked.path === `/channels/${THREAD}`
+          ? { json: thread(archived) }
+          : asked.method === "PUT" && shut
+            ? { status: 400, json: { code: 50083, message: "Thread is archived" } }
+            : undefined,
+      ),
+    });
+    await stand(t);
+    await t.pass(MINUTE);
+    expect(says(t)[0]).toBe(`# A mention ${WHERE}`);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    // Somebody writes there: the thread is none that is archived any more, and the message is the agent's.
+    shut = false;
+    await t.event("THREAD_UPDATE", thread(back));
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-MINUTE), channel_id: THREAD, content: "And now?" }),
+    );
+    await t.pass(SECOND);
+    expect(t.raised).toHaveLength(2);
+    expect(says(t, 1)[0]).toBe(`# A message in a thread you follow ${WHERE} ${LET_GO}`);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(2);
+    await over(t);
+  });
+
+  it("raises nothing at the read for what the session brought before the bot was called what it names, in a thread it is no member of", async () => {
+    const said = [wrote(THREAD, 2 * HOUR, { content: "Lunch?" })];
+    const slow = slowly(90, 1500);
+    const t: Running = begin({
+      beats: true,
+      kept: slow.kept,
+      rest: discordOf({ [THREAD]: said }, (asked) => slow.once(() => t, asked)),
+    });
+    await stand(
+      t,
+      serverOf({
+        threads: [threadOf({ last_message_id: idAt(2 * HOUR) })],
+        members: [{ user: { id: BOT }, roles: [] }],
+      }),
+    );
+    await t.pass(90 * SECOND);
+    const call = {
+      id: idAt(-90 * SECOND),
+      channel_id: THREAD,
+      content: `<@&${ROLE}> all of you`,
+      mention_roles: [ROLE],
+    };
+    said.push(typed({ ...call, guild_id: undefined }));
+    await t.event("MESSAGE_CREATE", typed(call));
+    // The role is the bot's a moment after: the call was none of its.
+    await t.event("GUILD_MEMBER_UPDATE", {
+      guild_id: SERVER,
+      user: { id: BOT },
+      roles: [ROLE],
+    });
+    await t.pass(10 * MINUTE);
+    expect(read(t)).toContain(`${THREAD} undefined`);
+    expect(t.raised).toEqual([]);
+    await over(t);
+  });
+
+  it("wakes for a plain message heard after a mention of the gap in a thread somebody added the bot to since", async () => {
+    const said = [wrote(THREAD, 2 * HOUR, naming)];
+    const slow = slowly(90, 1500);
+    const t: Running = begin({
+      beats: true,
+      kept: slow.kept,
+      rest: discordOf({ [THREAD]: said }, (asked) => slow.once(() => t, asked)),
+    });
+    await stand(t, begunIn(idAt(2 * HOUR)));
+    await t.pass(90 * SECOND);
+    const plain = { id: idAt(-90 * SECOND), channel_id: THREAD, content: "and by noon, please" };
+    said.push(typed({ ...plain, guild_id: undefined }));
+    await t.event("MESSAGE_CREATE", typed(plain));
+    await t.pass(SECOND);
+    await t.event("THREAD_MEMBERS_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      added_members: [
+        { user_id: BOT, join_timestamp: new Date(t.now()).toISOString().replace("Z", "+00:00") },
+      ],
+    });
+    expect(t.raised).toEqual([]);
+    await t.pass(10 * MINUTE);
+    expect(t.raised).toHaveLength(1);
+    expect(t.lines()).toContain("> and by noon, please");
+    expect(says(t)).toContain(`# 2 hours before it, from the account ${TOM}, said to you too`);
+    expect(t.asks()).not.toContain(JOIN);
+    await over(t);
+  });
+
+  it("reads a thread the account follows from a message on among the first of the next gap, though the bot has yet to join it", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({ [THREAD]: [wrote(THREAD, 2 * HOUR, naming)] }, (asked) =>
+        asked.method === "PUT" ? { status: 503, json: {} } : undefined,
+      ),
+    });
+    await stand(t, begunIn(idAt(2 * HOUR)));
+    await t.pass(15 * MINUTE);
+    const had = swept(t).length;
+    t.socket().say({ op: 9, d: false });
+    await t.pass(MINUTE);
+    const [thread, channel] = [snowflakeAt(t.now() - 40 * SECOND), snowflakeAt(t.now() - 1)];
+    await standsAgain(
+      t,
+      serverOf({
+        channels: [channelOf(CHANNEL, null), channelOf(OTHER_CHANNEL, channel)],
+        threads: [threadOf({ last_message_id: thread })],
+      }),
+    );
+    await t.pass(MINUTE);
+    expect(swept(t).slice(had)).toEqual([THREAD, OTHER_CHANNEL]);
+    await over(t);
+  });
+
+  it("has the bot join a thread the account wrote in during a gap where nothing stands after its message", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({
+        [THREAD]: [wrote(THREAD, 2 * HOUR, { author: { id: BOT, bot: true }, content: "Noted." })],
+      }),
+    });
+    await stand(t, begunIn(idAt(2 * HOUR)));
+    await t.pass(10 * SECOND);
+    expect(t.raised).toEqual([]);
+    expect(t.asks().filter((one) => one === JOIN)).toHaveLength(1);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-10 * SECOND), channel_id: THREAD, content: "And now?" }),
+    );
+    expect(t.raised).toHaveLength(1);
+    await over(t);
+  });
+
+  it("tells of the plain messages after one of the account's own in a gap as said to the agent too, where a mention heard before the read wakes it", async () => {
+    const said = [
+      wrote(THREAD, 2 * HOUR, { author: { id: BOT, bot: true }, content: "I will look." }),
+      wrote(THREAD, HOUR, { content: "Thanks. When?" }),
+    ];
+    const slow = slowly(3, 1500);
+    const t: Running = begin({
+      beats: true,
+      kept: slow.kept,
+      rest: discordOf({ [THREAD]: said }, (asked) => slow.once(() => t, asked)),
+    });
+    await stand(t, begunIn(idAt(HOUR)));
+    await t.pass(2 * SECOND);
+    const second = { id: idAt(-2 * SECOND), channel_id: THREAD, ...naming };
+    said.push(typed({ ...second, guild_id: undefined }));
+    await t.event("MESSAGE_CREATE", typed(second));
+    await t.pass(2 * MINUTE);
+    expect(t.raised).toHaveLength(1);
+    expect(says(t)).toContain(`# 1 hour before it, from the account ${TOM}, said to you too`);
+    await over(t);
+  });
+
+  it("does not take a thread for read that answers no message at all, though the last written there was heard on the session", async () => {
+    const slow = slowly(90, 1500);
+    const t: Running = begin({
+      beats: true,
+      kept: slow.kept,
+      rest: discordOf({ [THREAD]: [] }, (asked) => slow.once(() => t, asked)),
+    });
+    await stand(t, begunIn(null));
+    await t.pass(90 * SECOND);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-90 * SECOND), channel_id: THREAD, content: "Lunch?" }),
+    );
+    await t.pass(10 * MINUTE);
+    expect(said(t).at(-1)).toContain(
+      "0 threads, 0 wakes raised; not read: 1 it refused (no_messages)",
+    );
     await over(t);
   });
 

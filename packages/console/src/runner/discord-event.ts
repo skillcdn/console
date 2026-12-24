@@ -4,7 +4,9 @@ import { DISCORD_FLAG, type DiscordMessage } from "./discord-message.js";
 import {
   DISCORD_CHANNEL,
   type DiscordChannel,
+  type DiscordRefusal,
   discordChannelOf,
+  discordForNow,
   isDiscordThread,
   isSnowflake,
   momentOfSnowflake,
@@ -45,6 +47,8 @@ const MAX_ROLES = 250;
 const MAX_THREAD_MEMBERS = 100;
 /** How many threads the source remembers having joined itself since a session began: the latest. */
 const MAX_JOINS = 1000;
+/** Of how many threads the source remembers the message that has the account follow each (`DiscordState.begun`): the latest. */
+const MAX_BEGUN = 1000;
 /**
  * How far apart the moment Discord answered the source's own join, by the runner's clock, and
  * the moment Discord says the membership began, by its own, may be for the two to be one
@@ -180,6 +184,17 @@ export interface DiscordState {
     { readonly made: number; readonly at: number; readonly said: number }
   >;
   /**
+   * From which moment on what is written in a thread is the account's though the bot was no
+   * member of it then, by the thread's id: that of the first message that has the account follow
+   * the thread, one that names it there or one of its own (`discordStateFollows`). The bot joins
+   * a moment later where the message is heard, and hours later where a read after a gap meets
+   * it, and Discord says of the membership only when it began. It ends with the membership,
+   * wherever the source hears of that, and where Discord refuses the join for good. One whose
+   * join is still owed is kept from one session to the next; none is kept from one run of the
+   * source to the next.
+   */
+  readonly begun: Map<string, number>;
+  /**
    * How many times the source heard of the bot's membership of a thread, by anything that says
    * one, for as long as the source runs: the order by which what Discord answers is weighed
    * against what the source heard while the question was on its way (`discordStateAsks`).
@@ -211,6 +226,7 @@ export const discordState = (now?: () => number): DiscordState => ({
   channels: new Map(),
   threads: new Map(),
   joins: new Map(),
+  begun: new Map(),
   sayings: 0,
   listed: new Set(),
   awaited: new Set(),
@@ -285,8 +301,17 @@ const madeOf = (
     : discordMadeFor(state, thread, joined);
 };
 
-/** A session began anew, as this account: nothing known before it stands, and Discord says every server again. */
+/**
+ * A session began anew, as this account: nothing known before it stands, and Discord says every
+ * server again, with the membership of a thread the bot joined. What has the account follow a
+ * thread the bot has yet to join is said by nothing of Discord's, and stands.
+ */
 export function discordStateBegins(state: DiscordState, me: string): void {
+  for (const thread of [...state.begun.keys()]) {
+    if (state.me !== me || state.joins.has(thread) || state.threads.get(thread)?.member === true) {
+      state.begun.delete(thread);
+    }
+  }
   state.me = me;
   state.servers.clear();
   state.added.clear();
@@ -345,6 +370,20 @@ function forget(places: Map<string, DiscordPlace>, gone: (one: DiscordPlace) => 
       places.delete(place);
     }
   }
+}
+
+/**
+ * Threads the source knows no more, until Discord says them again: with a membership goes what
+ * had the account follow the thread before the bot joined it (`DiscordState.begun`), since what
+ * is said next of the thread says whether the bot is a member still.
+ */
+function forgetThreads(state: DiscordState, gone: (one: DiscordPlace) => boolean): void {
+  for (const [thread, one] of state.threads) {
+    if (gone(one) && one.member) {
+      state.begun.delete(thread);
+    }
+  }
+  forget(state.threads, gone);
 }
 
 /**
@@ -470,7 +509,11 @@ function threadTaken(
       ? (joinedBy(state, thread.joined) ?? was?.joined)
       : since.joined;
   if (says && !member) {
-    // No member of the bot's: a membership the source began itself is over.
+    // No member of the bot's: a membership the source began itself is over, and so is what had
+    // the account follow the thread before it, but where the join is still to come.
+    if (was?.member === true || join !== undefined) {
+      state.begun.delete(thread.id);
+    }
     state.joins.delete(thread.id);
   }
   putThread(state.threads, thread.id, {
@@ -507,11 +550,16 @@ function member(
   said?: number,
 ): void {
   const joined = joinedBy(state, said);
+  const was = state.threads.get(thread);
   if (!is) {
     // Heard of a thread the source knows nothing of too: what it joined that thread for is over.
     state.joins.delete(thread);
+    // And what had the account follow it, but where the source knew the bot as no member: that
+    // is the end of a membership before the one still to come, a leave of its own say.
+    if (was === undefined || was.member || was.unsure === true) {
+      state.begun.delete(thread);
+    }
   }
-  const was = state.threads.get(thread);
   if (was !== undefined) {
     was.member = is;
     was.joined = is ? (joined ?? was.joined) : undefined;
@@ -557,7 +605,7 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
     }
     const server = parsed.data.id;
     forget(state.channels, (one) => one.server === server);
-    forget(state.threads, (one) => one.server === server);
+    forgetThreads(state, (one) => one.server === server);
     state.servers.delete(server);
     state.added.delete(server);
     if (
@@ -601,7 +649,8 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
       state.channels.delete(gone.id);
       state.threads.delete(gone.id);
       state.joins.delete(gone.id);
-      forget(state.threads, (one) => one.parent === gone.id);
+      state.begun.delete(gone.id);
+      forgetThreads(state, (one) => one.parent === gone.id);
     }
     return;
   }
@@ -626,8 +675,8 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
       parsed.data.channel_ids === undefined
         ? undefined
         : new Set(idsOf(parsed.data.channel_ids, MAX_CHANNELS));
-    forget(
-      state.threads,
+    forgetThreads(
+      state,
       (one) =>
         one.server === server &&
         (under === undefined || (one.parent !== undefined && under.has(one.parent))),
@@ -759,7 +808,15 @@ export function discordStateJoined(
   known.unsure = undefined;
   known.said = said;
 }
-export function discordStateLeft(state: DiscordState, thread: string): void {
+/** The bot left a thread, by a word of the account's said at that moment: what has the account follow the thread since that word stands. */
+export function discordStateLeft(
+  state: DiscordState,
+  thread: string,
+  word = Number.POSITIVE_INFINITY,
+): void {
+  if ((state.begun.get(thread) ?? 0) <= word) {
+    state.begun.delete(thread);
+  }
   state.joins.delete(thread);
   const said = saying(state);
   const known = state.threads.get(thread);
@@ -769,6 +826,21 @@ export function discordStateLeft(state: DiscordState, thread: string): void {
     known.made = undefined;
     known.unsure = undefined;
     known.said = said;
+  }
+}
+
+/**
+ * Discord refused the source's own join of a thread: for good, and the account follows it by no
+ * message any more. An archived thread is joined by nobody, and whoever writes there next
+ * brings it back: what has the account follow it stands, as a refusal for now leaves it.
+ */
+export function discordStateRefused(
+  state: Pick<DiscordState, "begun">,
+  thread: string,
+  answer: DiscordRefusal,
+): void {
+  if (!discordForNow(answer) && answer.why !== "thread_archived") {
+    state.begun.delete(thread);
   }
 }
 
@@ -1124,7 +1196,9 @@ export function discordWaitsForThread(
  *   (`DiscordHears`). One that names other accounts and not the bot is theirs first: its wake
  *   waits (ADR-0214). What was written there before the bot joined is nobody's, as a call of
  *   everyone there is, where Discord said when the membership began (`DiscordPlace.joined`):
- *   a read after a gap meets such messages, and no member heard them.
+ *   a read after a gap meets such messages, and no member heard them. But for what stands
+ *   after the message that has the account follow the thread (`DiscordState.begun`), which is
+ *   the account's, whenever the bot joins: the read meets such a message before the bot could.
  * - Of a server, what was written before the bot joined it is nobody's in the same way
  *   (`DiscordState.added`): no call, and nothing the account follows. What names the account
  *   wakes it whenever it was written.
@@ -1201,7 +1275,11 @@ export function discordMeantOf(
   const followed = isMember && hears.followsThread(where.id);
   // A member as the message was written: not where Discord says the membership began after
   // it, a join of the source's own counted from what it was made for (`discordJoinedSince`).
-  const then = isMember && !discordJoinedSince(thread, message.at);
+  // Or the account's by a message before it that has the account follow the thread.
+  const begun = where.thread ? state.begun.get(where.id) : undefined;
+  const then =
+    (isMember && !discordJoinedSince(thread, message.at)) ||
+    (begun !== undefined && begun <= message.at && hears.followsThread(where.id));
   if (named !== undefined) {
     if (!where.thread) {
       return heard(named, {
@@ -1225,7 +1303,7 @@ export function discordMeantOf(
   if (message.roles.some((role) => roles?.has(role) === true)) {
     return heard("role");
   }
-  if (followed && then) {
+  if (then && hears.followsThread(where.id)) {
     return heard("thread", {
       others: message.mentions.filter((one) => one !== me && one !== author.id),
     });
@@ -1235,4 +1313,50 @@ export function discordMeantOf(
   return !where.thread && where.unknown !== true && hears.follows(where.id)
     ? { what: "noted", noted: { channel: where.id, server: where.server, message: message.id } }
     : undefined;
+}
+
+/**
+ * Takes what a message meant to the agent for what the source knows: one of the account's own in
+ * a thread, or one that names it there, has the account follow the thread from that message on,
+ * and where the bot was no member as it was written, what stands after it is the account's all
+ * the same (`DiscordState.begun`). Not where the account let the thread go by a word at or after
+ * the message. The first such message counts, but for one from before such a word.
+ */
+export function discordStateFollows(
+  state: DiscordState,
+  meant: DiscordMeant,
+  message: DiscordMessage,
+  hears: DiscordHears,
+): void {
+  const where =
+    meant.what === "own"
+      ? meant.where
+      : meant.what === "wakes" && (meant.heard.kind === "mention" || meant.heard.kind === "reply")
+        ? meant.heard.where
+        : undefined;
+  if (where?.thread !== true) {
+    return;
+  }
+  const { id } = where;
+  const known = state.threads.get(id);
+  const word = hears.threadWord(id);
+  const letGo = word?.off === true ? word.at : Number.NEGATIVE_INFINITY;
+  // A member as it was written, and not by a membership such a word ends: one from before the
+  // word, which the bot may be leaving as the message is heard.
+  const stays =
+    known?.member === true &&
+    !discordJoinedSince(known, message.at) &&
+    (word?.off !== true || discordJoinedSince(known, word.at));
+  if (message.at <= letGo || stays) {
+    return;
+  }
+  const was = state.begun.get(id);
+  state.begun.delete(id);
+  state.begun.set(id, was !== undefined && was > letGo ? Math.min(was, message.at) : message.at);
+  for (const oldest of state.begun.keys()) {
+    if (state.begun.size <= MAX_BEGUN) {
+      break;
+    }
+    state.begun.delete(oldest);
+  }
 }
