@@ -3,22 +3,25 @@ import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { wakeTextOf } from "./message.js";
 import {
+  clockAheadOf,
   GAP_AGAIN_MS,
-  GAP_MARGIN_MS,
   GAP_WAKES,
   type GapPass,
+  type GapTold,
   type GapWatch,
   gapKept,
   gapKeptFits,
   gapMark,
   gapPaced,
   gapSince,
+  gapSpan,
   gapWatch,
   gapWoke,
   lateLine,
   raisedInTurn,
   saidLatest,
   saidTooOf,
+  saidTooUnfit,
   sharedOut,
 } from "./messenger-gap.js";
 import {
@@ -63,6 +66,7 @@ import { writersOf } from "./messenger-writers.js";
 import {
   KEPT_STATUS,
   keptStatusFits,
+  SLACK_PASSING,
   showSlackStatus,
   slackStatusNote,
   slackStatusNoted,
@@ -1551,9 +1555,9 @@ const JOINED_ONCE_S = 300;
  * who that is (ADR-0164), where, what wakes it there and what it is handed gathered (ADR-0216),
  * and the lines that leave the channel out of that and read what is said in it. The agent that was added is told, and nobody else: a
  * joining is no message of anyone's. Where the console did not take the wake, nothing is kept
- * of it.
+ * of it. Answers whether the console took it.
  */
-async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal): Promise<void> {
+async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal): Promise<boolean> {
   const place = `slack:${joined.channel}`;
   const by: Written = { user: joined.inviter };
   const who = await within(host, reading, (until) => whoOf(host, [by], until, joined.home));
@@ -1582,6 +1586,7 @@ async function raiseJoined(host: WakeHost, joined: Joined, reading: AbortSignal)
   if (!taken && host.kept.get(joinedAs(joined.channel)) === joined.moment) {
     host.kept.delete(joinedAs(joined.channel));
   }
+  return taken;
 }
 
 /** What a wake carries after the message itself, whether what was said there was read, and the moments of the messages it carries of it. */
@@ -1595,6 +1600,19 @@ interface Prior {
   readonly answered?: boolean | undefined;
   /** Of the messages it carries, the moments of those it says were said to the agent too (ADR-0325): kept as messages that woke. */
   readonly stood?: readonly string[] | undefined;
+  /** Whether the read failed for now where whoever raises has another try to come (`Told.patient`): nothing is raised. */
+  readonly unread?: boolean | undefined;
+}
+
+/**
+ * What a read that found a message says to the wake it raises of it (ADR-0325), a read of a
+ * gap and a gather's alike: the moments of the messages it judged said to the agent in that
+ * place so as to wake it (`saidLatest`), which the wake's own read may not reach, and whether
+ * it has another try to come, so that a read which fails for now raises nothing yet.
+ */
+interface Told {
+  readonly said: readonly string[];
+  readonly patient: boolean;
 }
 
 /**
@@ -1635,6 +1653,7 @@ async function beforeOf(
   heard: Heard,
   writer: Promise<Who>,
   until: AbortSignal,
+  told?: Told,
 ): Promise<Prior> {
   const token = await host.secret(SLACK_USER_TOKEN);
   if (token === undefined) {
@@ -1683,10 +1702,25 @@ async function beforeOf(
           until,
         );
   const command = readWith(heard.channel, heard.thread);
+  // What the read that found the message judged said to the agent there before it, for which
+  // nothing woke yet: a wake that waits wakes nobody (ADR-0214), and says of none that it was.
+  const saidToo = new Set(
+    heard.waits
+      ? []
+      : (told?.said ?? []).filter(
+          (ts) => before(ts, heard.ts) && !wokeAlready(host.kept, heard.channel, ts),
+        ),
+  );
   if (!read.ok) {
+    // Failed for now, and whoever raises has another try to come: nothing is raised yet.
+    if (told?.patient === true && READ_LATER.includes(read.why)) {
+      return { parts: [], read: false, carried: [], unread: true };
+    }
     return {
       parts: [
-        { says: `What was said there before it could not be read (${read.why})` },
+        {
+          says: `What was said there before it could not be read (${read.why})${saidToo.size === 0 ? "" : `. Of it, ${saidToo.size} ${saidToo.size === 1 ? "message was" : "messages were"} said to you as the one that woke you was: ${command}`}`,
+        },
         ...sending,
       ],
       read: false,
@@ -1753,8 +1787,11 @@ async function beforeOf(
   // While a gap is read (ADR-0325): which of them, written in it, would each have woken the
   // agent at once, by the rules an event of it meets. Told only where the event says which
   // member it was delivered for, without which those rules cannot tell what is said to it.
-  const gap = heard.member === undefined ? undefined : gapSince(host.kept, host.now?.() ?? 0);
-  const toAgent = new Set<string>();
+  // And never by a wake that waits: it wakes nobody (ADR-0214), so what it carries is
+  // information, all of it, and a message said to the agent keeps the wake of its own.
+  const gap =
+    heard.member === undefined || heard.waits ? undefined : gapSince(host.kept, host.now?.() ?? 0);
+  const toAgent = new Set(since.map((message) => message.ts).filter((ts) => saidToo.has(ts)));
   if (gap !== undefined && heard.member !== undefined) {
     const hears = hearsOf(host.listens(), host.kept);
     const where: Swept = {
@@ -1772,6 +1809,20 @@ async function beforeOf(
       }
     }
   }
+  // What the read that found the message judged said to the agent, further back than this
+  // wake's own read reaches, a read of a gap reading more of a conversation than a wake does:
+  // counted among the rest that were said to the agent, where no wake brought the agent as
+  // far or carried it.
+  const reached = new Set(earlier.map((message) => message.ts));
+  const beyond =
+    last !== -1
+      ? 0
+      : [...saidToo].filter(
+          (ts) =>
+            !reached.has(ts) &&
+            (upTo === undefined || before(upTo, ts)) &&
+            !(held(ts) && host.kept.has(carriedAs(heard.channel, ts))),
+        ).length;
   // What the line of such a message ends with: in a channel outside any thread, where the
   // wake's own answer goes in another thread than an answer to it, the thread of its own.
   const tooOf = (message: HeardMessage): string =>
@@ -1852,11 +1903,11 @@ async function beforeOf(
       // Not how many there were, which nothing says of a conversation read from its end: the
       // last of them, and that the agent's conversation is why they are said.
       return carried === 0
-        ? `Your present conversation holds nothing from there yet, and what was said there before it does not fit in this wake: ${command}`
+        ? `Your present conversation holds nothing from there yet, and what was said there before it does not fit in this wake${saidTooUnfit(rest)}: ${command}`
         : `Your present conversation holds nothing from there yet: the last ${carried === 1 ? "message" : `${carried} messages`} there before it ${carried === 1 ? "follows" : "follow, the oldest first"}${mine ? `, your own among ${them}` : ""}${carried < since.length || read.more ? `, and what was said earlier with ${command}` : ""}. ${told}`;
     }
     return carried === 0
-      ? `${said}, none of which fits in this wake: ${command}`
+      ? `${said}, none of which fits in this wake${saidTooUnfit(rest)}: ${command}`
       : carried === since.length && whole
         ? `${said}${carried === 1 ? "" : ", the oldest first"}. ${told}`
         : `${said}, of which the last ${carried === 1 ? "one follows" : `${carried} follow, the oldest first`}, and the rest with ${command}. ${told}`;
@@ -1866,7 +1917,7 @@ async function beforeOf(
   // its longest.
   const together = roomBefore([
     ...heard.saying(first),
-    { says: toAgent.size === 0 ? leads(1, true) : leads(1, true, 1, 99) },
+    { says: toAgent.size + beyond === 0 ? leads(1, true) : leads(1, true, 1, 99) },
     ...answering,
   ]);
   // Few share it among them, so that one long message is read whole where it is the only one,
@@ -1887,7 +1938,7 @@ async function beforeOf(
           carried.length,
           carried.some((one) => one.mine),
           stood.length,
-          toAgent.size - stood.length,
+          toAgent.size - stood.length + beyond,
         ),
       },
       ...carried.flatMap((one) => [...one.parts]),
@@ -1924,8 +1975,17 @@ async function beforeOf(
  * were kept since (`gapMark`).
  *
  * Answers whether the agent has the message: the console took the wake, or it woke already.
+ * Where a read found the message (`told`) and has another try to come, a read of what was said
+ * before it that failed for now raises nothing, and the answer says so (`unread`): the wake is
+ * owed still, and what was said to the agent before it is not lost behind a line that says it
+ * could not be read.
  */
-async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Promise<boolean> {
+async function raiseOf(
+  host: WakeHost,
+  heard: Heard,
+  reading: AbortSignal,
+  told?: Told,
+): Promise<boolean | "unread"> {
   const message = carriedAs(heard.channel, heard.ts);
   if (wokeAlready(host.kept, heard.channel, heard.ts)) {
     return true;
@@ -1935,15 +1995,21 @@ async function raiseOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
     // and not after it: a messenger that does not answer costs the wake's first line nothing.
     const writer = whoOf(host, [heard.from], until, heard.home);
     // A read that fails in a way of its own costs the wake nothing: it goes as it stands.
-    const prior = await beforeOf(host, heard, writer, until).catch(
-      (): Prior => ({
-        parts: [{ says: "What was said there before it could not be read (failed)" }],
-        read: false,
-        carried: [],
-      }),
+    const prior = await beforeOf(host, heard, writer, until, told).catch(
+      (): Prior =>
+        told?.patient === true
+          ? { parts: [], read: false, carried: [], unread: true }
+          : {
+              parts: [{ says: "What was said there before it could not be read (failed)" }],
+              read: false,
+              carried: [],
+            },
     );
     return { parts: heard.saying(await writer), prior };
   });
+  if (prior.unread === true) {
+    return "unread";
+  }
   // Why the agent's status is not shown, where the messenger refused it (ADR-0170): said to
   // the agent once, as a line of the source's own in a wake that has room for it.
   const carried: readonly WakePart[] = [...parts, ...prior.parts];
@@ -2279,10 +2345,12 @@ const whoamiSchema = z.object({
  * Calls a method of the messenger's that writes or asks with the member's own token, what is
  * sent in the body, where no token ever is: the answer as it reads, or why there is none.
  * Where the messenger limits requests (`429`), that stands beside the answer (`limited`),
- * with for how long it says to wait (`heldFor`).
+ * with for how long it says to wait (`heldFor`): the status is read before the body, so a limit
+ * is one whatever its body reads as. With the answer, how far the messenger's clock is ahead of
+ * the machine's, where the answer says its moment and the host says one (`clockAheadOf`).
  */
 async function callOf(
-  host: Pick<WakeHost, "fetch">,
+  host: Pick<WakeHost, "fetch" | "now">,
   token: string,
   url: string,
   body: Readonly<Record<string, string>>,
@@ -2292,6 +2360,7 @@ async function callOf(
       readonly ok: true;
       readonly answer: unknown;
       readonly limited?: { readonly after: number | undefined } | undefined;
+      readonly ahead?: number | undefined;
     }
   | { readonly ok: false; why: string }
 > {
@@ -2308,10 +2377,17 @@ async function callOf(
           body: JSON.stringify(body),
           signal: until,
         })
-        .then(async (one) => ({
-          answer: await one.json(),
-          limited: one.status === 429 ? { after: heldFor(one) } : undefined,
-        })),
+        .then(async (one) => {
+          const limited = one.status === 429 ? { after: heldFor(one) } : undefined;
+          return {
+            answer:
+              limited === undefined
+                ? await one.json()
+                : await one.json().catch((): undefined => undefined),
+            limited,
+            ahead: host.now === undefined ? undefined : clockAheadOf(one.headers, host.now()),
+          };
+        }),
     );
     return answered === ENDED ? { ok: false, why: endedBy(until) } : { ok: true, ...answered };
   } catch {
@@ -2563,13 +2639,18 @@ const SLACKBOT = "USLACKBOT";
 const byPerson = (message: Written): boolean =>
   message.user !== undefined && message.user !== SLACKBOT && message.bot_id === undefined;
 
-/** Why a read failed for now, and may not the next time: its conversation stays noted. */
+/**
+ * Why a read failed for now, and may not the next time: its conversation stays noted, and a
+ * read of a gap asks again in its next pass. Among them what the messenger answers where
+ * nothing of the request is wrong (`SLACK_PASSING`), which is no refusal of anything.
+ */
 const READ_LATER: readonly string[] = [
   "failed",
   "no_answer",
   "ratelimited",
   "stopped",
   "too_many_waiting",
+  ...SLACK_PASSING,
 ];
 
 /**
@@ -2620,12 +2701,12 @@ interface Installed {
   readonly enterprise: string | undefined;
 }
 
-/** Whose a token is, as the messenger answers; or why it does not say. */
+/** Whose a token is, as the messenger answers, with how far its clock is ahead of the machine's where the answer says (`callOf`); or why it does not say. */
 async function installedOf(
-  host: Pick<WakeHost, "fetch">,
+  host: Pick<WakeHost, "fetch" | "now">,
   token: string,
   until: AbortSignal,
-): Promise<({ readonly ok: true } & Installed) | Unread> {
+): Promise<({ readonly ok: true; readonly ahead: number | undefined } & Installed) | Unread> {
   const asked = await callOf(host, token, WHOAMI_URL, {}, until);
   if (!asked.ok) {
     return asked;
@@ -2645,17 +2726,16 @@ async function installedOf(
     member: me.data.user_id,
     team: workspaceOf(me.data.team_id),
     enterprise: workspaceOf(me.data.enterprise_id),
+    ahead: asked.ahead,
   };
 }
 
-/** The member a token is of, as the messenger answers; nothing where it does not. */
-async function memberOf(
-  host: Pick<WakeHost, "fetch">,
-  token: string,
-  until: AbortSignal,
-): Promise<string | undefined> {
-  const me = await installedOf(host, token, until);
-  return me.ok ? me.member : undefined;
+/** What else reads the messenger beside a gather, which it asks before it reads a conversation and before it raises what a read found said to the agent. */
+interface Among {
+  /** Whether a read after a gap still owes a place of the conversation its wake (ADR-0325). */
+  readonly owed: (channel: string) => boolean;
+  /** Whether a wake of the message is on its way from the connection, heard and not yet raised. */
+  readonly awaited: (channel: string, ts: string) => boolean;
 }
 
 /**
@@ -2675,13 +2755,20 @@ async function memberOf(
  *   it was written through an app.
  *
  * What the account wrote there itself is no news to it, and nothing a wake carried already is
- * carried again. Once the console took the wake, the moment of the latest message read is kept
+ * carried again. Nor is what a read answers that would have woken the agent at once
+ * (ADR-0325), which was said to it and whose event never came, or came to a wake the console
+ * did not take: it is left out, and raised first as a message of a gap is, one wake a place,
+ * the latest such message there, with the line that says it comes late (`raiseOf`); where the
+ * console does not take one, nothing is handed over this time and every note stays. A
+ * conversation in which a read after a gap still owes a place its wake is not read at all
+ * until that read is through (`Among`). Once the console took the wake, the moment of the latest message read is kept
  * for each conversation, and each message carried, as a wake of a message keeps them, and the
  * conversation is noted no more, unless something was noted there while it was read and after
  * what was read (`meanwhile`): it then waits on from the first such message. A read that
  * failed for now leaves its conversation noted for the next time, and where none was answered
  * nothing is raised at all; one the messenger refused is said in the wake, once for the
- * messenger's word, and noted no more until something is written there again. A conversation
+ * messenger's word, and noted no more, once a wake that says so was taken, until something is
+ * written there again. A conversation
  * neither read nor named waits for the next interval. Where the account keeps no token to read
  * with, nothing is gathered at all, and the agent is told so once.
  */
@@ -2691,6 +2778,7 @@ async function raiseGathered(
   meanwhile: NotedMeanwhile,
   now: number,
   reading: AbortSignal,
+  among: Among = { owed: () => false, awaited: () => false },
 ): Promise<void> {
   const hears = hearsOf(host.listens(), host.kept);
   const noted: { readonly channel: string; readonly since: string }[] = [];
@@ -2702,7 +2790,9 @@ async function raiseGathered(
     // Left out by the account's word since it was noted: read no more.
     if (hears.leftOut(channel)) {
       host.kept.delete(name);
-    } else {
+    } else if (!among.owed(channel)) {
+      // A read after a gap that owes a place there its wake still has the conversation first
+      // (ADR-0325): it is not read here, and its note stays.
       noted.push({ channel, since });
     }
   }
@@ -2758,12 +2848,12 @@ async function raiseGathered(
   const began = host.began?.() ?? 0;
   const held = (moment: string): boolean => Number(moment) * 1000 >= began;
   const seconds = Math.floor(now / 1000);
-  const gathered = await within(host, reading, async (until) => {
-    // The member the token is of, where no event of this run said it: its own messages are
+  const [whose, reads] = await within(host, reading, async (until) => {
+    // Whose the token is, where no event of this run said it: the account's own messages are
     // told by it, in a conversation a runner before this one noted.
     const known = asked.every((one) => seen.get(one.channel)?.member !== undefined);
-    const [me, reads] = await Promise.all([
-      known ? undefined : memberOf(host, token, until),
+    return Promise.all([
+      known ? undefined : installedOf(host, token, until),
       Promise.all(
         asked.map(async (one) => {
           const mark = host.kept.get(broughtOf({ channel: one.channel, thread: undefined }));
@@ -2781,17 +2871,99 @@ async function raiseGathered(
         }),
       ),
     ]);
+  });
+  // No read was answered, with messages or with a refusal: nothing is known of any
+  // conversation, nothing is said, and every note stays.
+  if (!reads.some((one) => one.read.ok || !READ_LATER.includes(one.read.why))) {
+    return;
+  }
+  const me = whose?.ok === true ? whose : undefined;
+  // What a read answered that would have woken the agent at once is no news (ADR-0325): it was
+  // said to the agent. It is left out of what is gathered and raised as a message of a gap is,
+  // one wake a place, the latest, which carries what was said before it: where nothing woke
+  // for it, and no wake of it is on its way from the connection.
+  const said = saidLatest<Heard>(before);
+  const toAgent = new Set<string>();
+  for (const one of reads) {
+    const about = seen.get(one.channel);
+    const member = about?.member ?? me?.member;
+    if (!one.read.ok || member === undefined) {
+      continue;
+    }
+    const where: Swept = {
+      id: one.channel,
+      kind: about?.group === true ? "mpim" : "channel",
+      shared:
+        about === undefined || (!about.shared && about.home === undefined)
+          ? undefined
+          : about.shared,
+    };
+    const installed: Installed = {
+      member,
+      team: about === undefined ? me?.team : about.own[0],
+      enterprise: about === undefined ? me?.enterprise : about.own[1],
+    };
+    for (const message of one.read.messages) {
+      if (message.user !== undefined && message.user === member) {
+        const replied =
+          message.thread_ts !== undefined && message.thread_ts !== message.ts
+            ? message.thread_ts
+            : undefined;
+        said.own(broughtOf({ channel: one.channel, thread: replied }), message.ts);
+        continue;
+      }
+      meet(host, eventOf(message, where, installed), {
+        join: () => undefined,
+        note: () => undefined,
+        hear: (heard) => {
+          said.said(broughtOf(heard), heard.ts, heard, heard.waits);
+          if (!heard.waits) {
+            toAgent.add(markedAs(one.channel, message.ts));
+          }
+        },
+      });
+    }
+  }
+  for (const place of said.places()) {
+    const heard = said.of(place);
+    if (
+      heard === undefined ||
+      heard.waits ||
+      wokeAlready(host.kept, heard.channel, heard.ts) ||
+      among.awaited(heard.channel, heard.ts)
+    ) {
+      continue;
+    }
+    // Whoever wrote sees that the agent has the message now, as with an event's (ADR-0170).
+    const over = host.heard?.();
+    let has: boolean | "unread";
+    try {
+      has = await raiseOf(host, lateOf(host, heard), reading, {
+        said: said.woke(place),
+        patient: true,
+      });
+    } finally {
+      over?.();
+    }
+    if (has !== true) {
+      // The console did not take it, or what was said before it could not be read for now:
+      // nothing is handed over, every note stays, and the next time reads again.
+      return;
+    }
+  }
+  const gathered = await within(host, reading, async (until) => {
     const news = reads.flatMap((one) => {
       const latest = one.read.ok ? one.read.messages.at(-1) : undefined;
       if (!one.read.ok || latest === undefined) {
         return [];
       }
       const about = seen.get(one.channel);
-      const member = about?.member ?? me;
+      const member = about?.member ?? me?.member;
       const fresh = one.read.messages.filter(
         (message) =>
           !(member !== undefined && message.user === member) &&
-          !(held(message.ts) && host.kept.has(carriedAs(one.channel, message.ts))),
+          !(held(message.ts) && host.kept.has(carriedAs(one.channel, message.ts))) &&
+          !toAgent.has(markedAs(one.channel, message.ts)),
       );
       // A few of them: a person's rather than an app's, and of either the latest.
       const picked = fewOf(fresh, byPerson, inTime);
@@ -2871,15 +3043,10 @@ async function raiseGathered(
           ? []
           : [{ channel: one.channel, why: one.read.why }],
       ),
-      // Whether the messenger answered any read at all, with messages or with its refusal.
-      answered: reads.some((one) => one.read.ok || !READ_LATER.includes(one.read.why)),
     };
   });
-  // No read was answered: nothing is known of any conversation, nothing is said, and every
-  // note stays.
-  if (!gathered.answered) {
-    return;
-  }
+  const inMoments = (moment: string, other: string): number =>
+    before(moment, other) ? -1 : before(other, moment) ? 1 : 0;
   /**
    * Brought as far as it was read, and noted no more, unless something was noted there
    * meanwhile that was not read: the conversation then waits on from the first such message.
@@ -2889,9 +3056,7 @@ async function raiseGathered(
       const place = broughtOf({ channel: one.channel, thread: undefined });
       const was = host.kept.get(place);
       keep(host.kept, place, was !== undefined && before(one.upTo, was) ? was : one.upTo);
-      const next = firstNotedAfter(meanwhile, one.channel, one.upTo, (moment, other) =>
-        before(moment, other) ? -1 : before(other, moment) ? 1 : 0,
-      );
+      const next = firstNotedAfter(meanwhile, one.channel, one.upTo, inMoments);
       meanwhile.delete(one.channel);
       if (next === undefined) {
         host.kept.delete(freshAs(one.channel));
@@ -2900,19 +3065,39 @@ async function raiseGathered(
       }
     }
   };
+  /**
+   * Noted no more, where nothing of the conversation was read: unless something was noted
+   * there while it was read, which no read of this time holds. It then waits on from the
+   * first such message.
+   */
+  const letGo = (channel: string): void => {
+    const next = firstNotedAfter(meanwhile, channel, "0.000000", inMoments);
+    meanwhile.delete(channel);
+    if (next === undefined) {
+      host.kept.delete(freshAs(channel));
+    } else {
+      keep(host.kept, freshAs(channel), next);
+    }
+  };
   settle(gathered.nothing);
-  for (const one of [...gathered.empty, ...gathered.refused]) {
-    host.kept.delete(freshAs(one.channel));
+  for (const one of gathered.empty) {
+    letGo(one.channel);
   }
   // Read since it was refused: a refusal after this is said again.
   for (const one of gathered.read) {
     host.kept.delete(refusedAs(one));
   }
   // A refusal is said once, by its reason: written in again, the conversation is read again,
-  // and said again only where the messenger answers otherwise.
+  // and said again only where the messenger answers otherwise. One still to be said keeps its
+  // note until a wake that says it is taken: a wake the console did not take says nothing.
   const refused = gathered.refused.filter(
     (one) => host.kept.get(refusedAs(one.channel)) !== one.why,
   );
+  for (const one of gathered.refused) {
+    if (!refused.includes(one)) {
+      letGo(one.channel);
+    }
+  }
   if (refused.length > 0) {
     host.log(
       `the slack wake source could not read ${refused.length === 1 ? "a conversation" : `${refused.length} conversations`} it gathers (${[...new Set(refused.map((one) => one.why))].join(", ")})`,
@@ -2979,6 +3164,7 @@ async function raiseGathered(
   }
   for (const one of refused) {
     keep(host.kept, refusedAs(one.channel), one.why);
+    letGo(one.channel);
   }
 }
 
@@ -3013,11 +3199,19 @@ type Asks = <Answer extends { readonly ok: true }>(
   read: (until: AbortSignal) => Promise<Answer | Unread>,
 ) => Promise<Answer | Unread>;
 
-/** Why a read went unanswered, the messenger or the way to it not being there for now. */
-const UNANSWERED: readonly string[] = ["failed", "no_answer"];
+/** Why a read went unanswered, the messenger or the way to it not being there for now: its own passing errors among them. */
+const UNANSWERED: readonly string[] = ["failed", "no_answer", ...SLACK_PASSING];
 
-/** The reads of one pass of a sweep, one after another and within the messenger's limit on requests (`gapPaced`). */
-const pacedOf = (host: Pick<WakeHost, "wait">, until: AbortSignal): Asks =>
+/**
+ * The reads of one pass of a sweep, one after another and within the messenger's limit on
+ * requests (`gapPaced`). Where the messenger names a wait longer than a pass holds for, whoever
+ * paces the passes is told (`limited`).
+ */
+const pacedOf = (
+  host: Pick<WakeHost, "wait">,
+  until: AbortSignal,
+  limited?: (seconds: number) => void,
+): Asks =>
   gapPaced<Unread>(host, until, {
     apart: SLACK_GAP_PACE_MS,
     holds: SLACK_GAP_HOLDS,
@@ -3025,6 +3219,7 @@ const pacedOf = (host: Pick<WakeHost, "wait">, until: AbortSignal): Asks =>
     unanswered: SLACK_GAP_UNANSWERED,
     silent: UNANSWERED,
     unasked: (why) => ({ ok: false, why }),
+    ...(limited === undefined ? {} : { limited }),
   });
 
 /**
@@ -3059,12 +3254,15 @@ async function listedOf(
     );
     const parsed = page.ok ? listedSchema.safeParse(page.answer) : undefined;
     if (!page.ok || parsed?.success !== true || !parsed.data.ok) {
-      if (listed.size > 0 && (page.ok || !READ_LATER.includes(page.why))) {
-        break;
-      }
-      return !page.ok
+      const unread: Unread = !page.ok
         ? page
         : { ok: false, why: parsed?.success === true ? whyOf(parsed.data.error) : "unreadable" };
+      // Refused after the first page: what was listed before it stands. Not answered for
+      // now, by an error of the messenger's own that passes too: no list, and asked again.
+      if (listed.size > 0 && !READ_LATER.includes(unread.why)) {
+        break;
+      }
+      return unread;
     }
     for (const one of parsed.data.channels ?? []) {
       const conversation = conversationSchema.safeParse(one);
@@ -3152,10 +3350,18 @@ const KEPT_FOLLOWED_THREAD = /^followed:([A-Z0-9]{1,24}):([0-9]{1,12}\.[0-9]{1,9
  * brought from it (`broughtOf`).
  */
 interface SlackLeft {
-  /** Whose the token is and the conversations of this sweep, as the messenger listed them once; nothing while no pass could list them. */
+  /**
+   * Whose the token is and the conversations of this sweep, as the messenger listed them once;
+   * nothing while no pass could list them. With them, the token they were asked with, held in
+   * memory and nowhere else, since what a sweep holds is the member's it was read as; and how
+   * far the messenger's clock was ahead of the machine's as it said whose the token is
+   * (`clockAheadOf`), nothing where its answer named no moment.
+   */
   listed:
     | {
         readonly me: Installed;
+        readonly token: string;
+        readonly ahead: number | undefined;
         readonly conversations: readonly Swept[];
         readonly known: ReadonlyMap<string, Swept>;
       }
@@ -3170,6 +3376,8 @@ interface SlackLeft {
   /** What was said to the agent, by place (`saidLatest`), and the places that are owed no wake any more: raised, or nothing to raise. */
   readonly places: ReturnType<typeof saidLatest<Heard>>;
   readonly handed: Set<string>;
+  /** The joinings read in the gap that the agent is still to be told, by channel. */
+  readonly joined: Map<string, Joined>;
   /** What the runner's line says, in counts. */
   readonly counts: {
     conversations: number;
@@ -3208,34 +3416,71 @@ interface SlackLeft {
  *   wake carried since.
  * - So many wakes a pass. A place past that keeps its wake for the next pass, and so does
  *   every place after a wake the console did not take, which is not counted as raised: what
- *   was said to the agent is never handed to the gather, whose words say that none of it was.
- * - What wakes nobody is noted for the gather as an event of it is, and a joining told.
+ *   was said to the agent is never handed to the gather, which reads no conversation a place
+ *   of which is owed its wake still (`SlackLeft`, `Among`). A wake whose own read of what was
+ *   said before failed for now is not raised in a pass that has another to come: the place is
+ *   owed still, and the try counts among the pass's wakes.
+ * - What wakes nobody is noted for the gather as an event of it is, but for what a wake
+ *   brought the agent already. A joining read there is told as a wake of the pass, among its
+ *   so many, and kept for the next pass where the console did not take it.
+ *
+ * Between two moments of the messenger's (`gapSpan`): its clock is measured against the
+ * machine's by the moment its answer to whose the token is says it was sent at, and where
+ * that answer names none, no upper moment is put on the read.
  *
  * Within bounds, the requests one after another (`pacedOf`). A place the messenger refuses
- * costs that place alone, for the whole sweep; one it did not answer for is the next pass's,
- * and so is the list where it did not answer for that. What a pass left is said in one line of
- * the runner's, in counts, and never to the agent; after the last pass that line says what was
- * never read and which places got no wake, and those reach the agent with the next message
- * there, as what was said before it. Without the member's token nothing is read: what the
- * gather says of that is enough.
+ * costs that place alone, for the whole sweep; one it did not answer for, or answered with an
+ * error of its own that passes (`READ_LATER`), is the next pass's, and so is the list where it
+ * did not answer for that. Where it names a wait longer than a pass holds for, the next pass
+ * begins no sooner (`GapTold.limited`). What a pass left is said in one line of the runner's,
+ * in counts, and never to the agent; after the last pass that line says what was never read
+ * and which places got no wake, and those reach the agent with the next message there, as
+ * what was said before it. Without the member's token nothing is read, what the gather says
+ * of that being enough; where it is gone between two passes, what was read is kept for the
+ * next pass and the line says what is owed. What a sweep holds is the member's it was read
+ * as: with the token of another member the read begins anew.
  */
 async function sweepOf(
   host: WakeHost,
   pass: GapPass<SlackLeft>,
   queue: Pick<WakeQueue, "after">,
-  to: Pick<Takes, "join" | "note">,
+  to: Pick<Takes, "note">,
   until: AbortSignal,
+  told: GapTold,
 ): Promise<SlackLeft | undefined> {
+  const counted = (count: number, one: string, many = `${one}s`): string =>
+    `${count} ${count === 1 ? one : many}`;
+  /** What a sweep that cannot go on owes still, in counts, for the runner's line. */
+  const owedBy = (held: SlackLeft): string => {
+    const unread =
+      held.listed === undefined
+        ? undefined
+        : held.listed.conversations.filter(
+            (one) => !held.done.has(broughtOf({ channel: one.id, thread: undefined })),
+          ).length;
+    const wakes =
+      held.places.places().filter((place) => !held.handed.has(place)).length + held.joined.size;
+    return `; left: ${unread === undefined ? "the conversations, not listed yet" : `${counted(unread, "conversation")} not read`}, ${counted(wakes, "wake")} not raised`;
+  };
   const token = await host.secret(SLACK_USER_TOKEN);
   if (token === undefined) {
-    return undefined;
+    // An account that keeps no token reads nothing, and nothing is owed. Where a pass before
+    // this one read with one, what it left is owed still: kept for the next pass.
+    if (pass.left === undefined) {
+      return undefined;
+    }
+    host.log(
+      `the slack wake source could not go on reading what was written while nothing listened (no_token)${pass.last ? "" : `: it reads again in ${stretchOf(GAP_AGAIN_MS / 1000)}`}${owedBy(pass.left)}`,
+    );
+    return pass.last ? undefined : pass.left;
   }
-  const from = momentAt(pass.since);
-  // What was written after the connection stood is that connection's own to bring: read for as
-  // long past that moment as the two clocks may differ, and no further.
-  const upTo = momentAt(pass.stood + GAP_MARGIN_MS);
-  const ask = pacedOf(host, until);
-  const left: SlackLeft = pass.left ?? {
+  // When the next pass begins, where this one leaves something: later where the messenger
+  // named a wait longer than a pass holds for.
+  let again = GAP_AGAIN_MS;
+  const ask = pacedOf(host, until, (seconds) => {
+    again = told.limited(seconds);
+  });
+  const anew = (): SlackLeft => ({
     listed: undefined,
     done: new Set(),
     threads: new Set(),
@@ -3243,6 +3488,7 @@ async function sweepOf(
     begun: [],
     places: saidLatest<Heard>(before),
     handed: new Set(),
+    joined: new Map(),
     counts: {
       conversations: 0,
       threads: 0,
@@ -3252,32 +3498,64 @@ async function sweepOf(
       more: false,
       refused: new Map(),
     },
+  });
+  let left: SlackLeft = pass.left ?? anew();
+  // Whose the token is, asked once more where the messenger did not answer: without it nothing
+  // tells the account's own messages from another's, and nothing is read.
+  const whose = async (): Promise<ReturnType<typeof installedOf>> => {
+    const first = await ask((signal) => installedOf(host, token, signal));
+    return first.ok || !READ_LATER.includes(first.why)
+      ? first
+      : ask((signal) => installedOf(host, token, signal));
   };
+  /** The pass could not say whose the token is, or list its conversations: what it leaves, with the runner's line. */
+  const unlisted = (why: string): SlackLeft | undefined => {
+    const owed = left.listed === undefined ? "" : owedBy(left);
+    // Not answered for now: the next pass asks again. Refused: no pass is answered otherwise.
+    if (READ_LATER.includes(why) && !pass.last) {
+      host.log(
+        `the slack wake source could not read what was written while nothing listened (${why}): it reads again in ${stretchOf(again / 1000)}${owed}`,
+      );
+      return left;
+    }
+    host.log(
+      `the slack wake source read nothing ${left.listed === undefined ? "" : "more "}of what was written while nothing listened (${why})${owed}`,
+    );
+    return undefined;
+  };
+  let installed: Awaited<ReturnType<typeof installedOf>> | undefined;
+  if (left.listed !== undefined && left.listed.token !== token) {
+    // Another token than the passes before this one read with: the same member's, the read
+    // goes on; another's, what was read is that member's and not this one's.
+    installed = await whose();
+    if (until.aborted) {
+      return left;
+    }
+    if (!installed.ok) {
+      return unlisted(installed.why);
+    }
+    if (
+      installed.member === left.listed.me.member &&
+      installed.team === left.listed.me.team &&
+      installed.enterprise === left.listed.me.enterprise
+    ) {
+      left.listed = { ...left.listed, token };
+    } else {
+      host.log(
+        "the slack wake source reads what was written while nothing listened anew: the token the account keeps is another member's than the read began with",
+      );
+      left = anew();
+    }
+  }
   const counts = left.counts;
   if (left.listed === undefined) {
-    // Whose the token is, asked once more where the messenger did not answer: without it nothing
-    // tells the account's own messages from another's, and nothing is read.
-    const whose = (): Promise<({ readonly ok: true } & Installed) | Unread> =>
-      ask((signal) => installedOf(host, token, signal));
-    const first = await whose();
-    const installed = first.ok || !READ_LATER.includes(first.why) ? first : await whose();
+    installed ??= await whose();
     const listed = installed.ok ? await listedOf(host, token, ask) : installed;
     if (until.aborted) {
       return left;
     }
     if (!installed.ok || !listed.ok) {
-      const why = !installed.ok ? installed.why : !listed.ok ? listed.why : "unreadable";
-      // Not answered for now: the next pass asks again. Refused: no pass is answered otherwise.
-      if (READ_LATER.includes(why) && !pass.last) {
-        host.log(
-          `the slack wake source could not read what was written while nothing listened (${why}): it reads again in ${stretchOf(GAP_AGAIN_MS / 1000)}`,
-        );
-        return left;
-      }
-      host.log(
-        `the slack wake source read nothing of what was written while nothing listened (${why})`,
-      );
-      return undefined;
+      return unlisted(!installed.ok ? installed.why : !listed.ok ? listed.why : "unreadable");
     }
     const hears = hearsOf(host.listens(), host.kept);
     const channels = listed.conversations.filter((one) => one.kind !== "im" && one.kind !== "mpim");
@@ -3299,6 +3577,8 @@ async function sweepOf(
     ).flat();
     left.listed = {
       me: { member: installed.member, team: installed.team, enterprise: installed.enterprise },
+      token,
+      ahead: installed.ahead,
       conversations,
       known: new Map(listed.conversations.map((one) => [one.id, one])),
     };
@@ -3306,6 +3586,27 @@ async function sweepOf(
     counts.more = listed.more;
   }
   const { me, conversations, known } = left.listed;
+  // Between which moments of the messenger's the pass reads: what was written after the
+  // connection stood is that connection's own to bring, so the read ends a margin past that
+  // moment by the messenger's clock, where an answer of its said how the clocks stand.
+  const span = gapSpan(pass, left.listed.ahead);
+  const from = momentAt(span.from);
+  const upTo = span.upTo === undefined ? undefined : momentAt(span.upTo);
+  // What wakes nobody is noted for the gather as an event of it is, but for what the agent
+  // was handed already: a message a wake carried, or one of before the last a wake brought it
+  // from there, which a gather would read for nothing.
+  const began = host.began?.() ?? 0;
+  const note = (noted: Noted): void => {
+    const mark = host.kept.get(broughtOf({ channel: noted.channel, thread: undefined }));
+    if (
+      Number(noted.ts) * 1000 >= began &&
+      ((mark !== undefined && Number(mark) * 1000 >= began && !before(mark, noted.ts)) ||
+        host.kept.has(carriedAs(noted.channel, noted.ts)))
+    ) {
+      return;
+    }
+    to.note(noted);
+  };
   /** The places this pass was not answered for: the next pass's. */
   const pending = new Set<string>();
   const unread = (place: string, why: string): void => {
@@ -3339,7 +3640,7 @@ async function sweepOf(
       return;
     }
     tried += 1;
-    let late = false;
+    const outcome: { late: boolean | "unread" } = { late: false };
     const has = await raisedInTurn(
       host,
       queue,
@@ -3349,17 +3650,67 @@ async function sweepOf(
         if (woke()) {
           return true;
         }
-        late = await raiseOf(host, lateOf(host, heard), reading);
-        return late;
+        // With what this sweep judged said to the agent there, which the wake's own read may
+        // not reach; and patient while a pass is to come, so that a read of what was said
+        // before which fails for now raises nothing yet.
+        outcome.late = await raiseOf(host, lateOf(host, heard), reading, {
+          said: left.places.woke(place),
+          patient: !pass.last,
+        });
+        return outcome.late === true;
       },
       // Whoever wrote sees that the agent has the message now, as with an event's (ADR-0170).
       () => !(heard.waits || woke()),
     );
     if (has) {
       left.handed.add(place);
-      counts.raised += late ? 1 : 0;
+      counts.raised += outcome.late === true ? 1 : 0;
+    } else if (outcome.late === "unread") {
+      // What was said before it could not be read for now: owed still, and the next pass's.
     } else if (!until.aborted) {
       // The console did not take it: nothing more is raised in this pass, and the next tries.
+      untaken = true;
+    }
+  };
+  /** Tells a joining read in the gap, as a wake of the pass: once, whichever way the messenger said it, and kept for the next pass where the console did not take it. */
+  const tellJoined = async (channel: string): Promise<void> => {
+    const joined = left.joined.get(channel);
+    if (joined === undefined || until.aborted) {
+      return;
+    }
+    const name = joinedAs(channel);
+    const toldAlready = (): boolean => {
+      const was = host.kept.get(name);
+      return (
+        was !== undefined && Math.abs(secondsOf(joined.moment) - secondsOf(was)) < JOINED_ONCE_S
+      );
+    };
+    if (toldAlready()) {
+      left.joined.delete(channel);
+      return;
+    }
+    if (untaken || tried >= GAP_WAKES) {
+      return;
+    }
+    tried += 1;
+    const has = await raisedInTurn(
+      host,
+      queue,
+      until,
+      async (reading) => {
+        // Its event came on the connection meanwhile, and was told as that.
+        if (toldAlready()) {
+          return true;
+        }
+        keep(host.kept, name, joined.moment);
+        return raiseJoined(host, joined, reading);
+      },
+      () => false,
+    );
+    if (has) {
+      left.joined.delete(channel);
+      counts.raised += 1;
+    } else if (!until.aborted) {
       untaken = true;
     }
   };
@@ -3378,7 +3729,7 @@ async function sweepOf(
       // thread begins with is its conversation's, and read there.
       if (
         !before(from, message.ts) ||
-        !before(message.ts, upTo) ||
+        (upTo !== undefined && !before(message.ts, upTo)) ||
         (thread !== undefined && replied !== thread)
       ) {
         continue;
@@ -3387,7 +3738,8 @@ async function sweepOf(
         left.places.own(broughtOf({ channel: where.id, thread: replied }), message.ts);
       }
       meet(host, eventOf(message, where, me), {
-        ...to,
+        note,
+        join: () => undefined,
         hear: (heard) => left.places.said(broughtOf(heard), heard.ts, heard, heard.waits),
       });
     }
@@ -3439,7 +3791,7 @@ async function sweepOf(
           channel: where.id,
           limit: String(SLACK_GAP_MESSAGES),
           oldest: from,
-          latest: upTo,
+          ...(upTo === undefined ? {} : { latest: upTo }),
           inclusive: "false",
         },
         signal,
@@ -3455,9 +3807,14 @@ async function sweepOf(
     for (const raw of page.messages) {
       const joined = joinOf(raw, where, me);
       if (joined !== undefined) {
-        meet(host, joined, { ...to, hear: () => undefined });
+        meet(host, joined, {
+          note: () => undefined,
+          hear: () => undefined,
+          join: (one) => left.joined.set(where.id, one),
+        });
       }
     }
+    await tellJoined(where.id);
     const messages = inOrder(page.messages);
     for (const message of messages.toReversed()) {
       if (message.latest_reply !== undefined && before(from, message.latest_reply)) {
@@ -3468,6 +3825,9 @@ async function sweepOf(
     await handOver(place);
   };
   // What an earlier pass read and could not raise goes first.
+  for (const channel of [...left.joined.keys()]) {
+    await tellJoined(channel);
+  }
   for (const place of left.places.places()) {
     if (left.done.has(place)) {
       await handOver(place);
@@ -3527,33 +3887,30 @@ async function sweepOf(
   }
   const owed = left.places.places().filter((place) => !left.handed.has(place));
   const wakeless = owed.filter((place) => !pending.has(place)).length;
-  const through = pending.size === 0 && owed.length === 0;
-  const again = !through && !pass.last;
-  const counted = (count: number, one: string, many = `${one}s`): string =>
-    `${count} ${count === 1 ? one : many}`;
+  const untold = left.joined.size;
+  const through = pending.size === 0 && owed.length === 0 && untold === 0;
+  const more = !through && !pass.last;
   const refused = [...counts.refused.values()].reduce((sum, count) => sum + count, 0);
   const past = counts.past + left.past.size;
   const leftovers = [
     ...(past > 0 ? [`${past} past what one sweep reads`] : []),
     ...(counts.more ? ["the conversations past what one sweep lists"] : []),
-    ...(pending.size > 0 && !again ? [`${pending.size} the messenger did not answer for`] : []),
+    ...(pending.size > 0 && !more ? [`${pending.size} the messenger did not answer for`] : []),
     ...(refused > 0
       ? [`${refused} it refused (${[...counts.refused.keys()].slice(0, MAX_NAMED).join(", ")})`]
       : []),
   ];
   const next = [
     ...(pending.size > 0 ? [`${counted(pending.size, "place")} it was not answered for`] : []),
-    ...(wakeless > 0 ? [`${counted(wakeless, "wake")} not raised yet`] : []),
+    ...(wakeless + untold > 0 ? [`${counted(wakeless + untold, "wake")} not raised yet`] : []),
   ];
   host.log(
     `the slack wake source read what was written in the last ${stretchOf(Math.max(0, (host.now?.() ?? 0) - pass.since) / 1000)}, after nothing listened for a while: ${counted(counts.conversations, "conversation")} and ${counted(counts.threads, "thread")}, ${counted(counts.raised, "wake")} raised${
       leftovers.length === 0 ? "" : `; not read: ${leftovers.join(", ")}`
     }${counts.longer === 0 ? "" : `; ${counts.longer} longer than a sweep reads`}${
-      again
-        ? `; it reads again in ${stretchOf(GAP_AGAIN_MS / 1000)}: ${next.join(", ")}`
-        : wakeless === 0
-          ? ""
-          : `; ${counted(wakeless, "place")} said to the agent got no wake`
+      more
+        ? `; it reads again in ${stretchOf(again / 1000)}: ${next.join(", ")}`
+        : `${wakeless === 0 ? "" : `; ${counted(wakeless, "place")} said to the agent got no wake`}${untold === 0 ? "" : `; ${counted(untold, "joining")} not told`}`
     }`,
   );
   return through ? undefined : left;
@@ -3577,15 +3934,28 @@ export const slack: WakeSource = {
     // an event that is not acknowledged within a few seconds is sent again. Where too many
     // wait, the one whose turn it is goes with nothing read: the latest say what was said before.
     const queue = wakeQueue(host);
+    // The messages heard on the connection whose wake is on its way, by channel and moment: a
+    // gather that reads one of them leaves its wake to the connection.
+    const onTheWay = new Set<string>();
     const hear = (heard: Heard): void => {
       // Whoever wrote sees that the agent has the message from this moment (ADR-0170), and not
       // once the wake went up: before that the conversation is read and the console asked who
       // wrote, for as long as five seconds, behind the wakes heard before this one. Not for a
       // message that woke already and whose event came again, nor for one whose wake waits,
       // which is on its way to nobody's turn (ADR-0214).
+      const awaited = markedAs(heard.channel, heard.ts);
+      onTheWay.add(awaited);
       queue.hear(
         async (reading) => {
-          await raiseOf(host, heard, reading);
+          try {
+            // A wake the console did not take leaves the agent nothing of the message: a gap
+            // begins at its moment, and the read after it finds and raises it (ADR-0325).
+            if (!(await raiseOf(host, heard, reading))) {
+              watch.missed(Math.floor(Number(heard.ts) * 1000));
+            }
+          } finally {
+            onTheWay.delete(awaited);
+          }
         },
         !(heard.waits || wokeAlready(host.kept, heard.channel, heard.ts)),
       );
@@ -3603,7 +3973,12 @@ export const slack: WakeSource = {
         return;
       }
       keep(host.kept, name, joined.moment);
-      queue.after((reading) => raiseJoined(host, joined, reading));
+      queue.after(async (reading) => {
+        // Not taken by the console: read again as a gap is, from the moment of the joining.
+        if (!(await raiseJoined(host, joined, reading))) {
+          watch.missed(Math.floor(Number(joined.moment) * 1000));
+        }
+      });
     };
     // What wakes nobody is noted by its conversation, with the moment of the first such message
     // there, and handed over gathered at an interval (ADR-0216), in the one order of wakes. What
@@ -3655,11 +4030,25 @@ export const slack: WakeSource = {
     // The moment the source last knew itself to listen is kept while a connection stands, and
     // what was written in a gap is read once one stands again, in the background of the
     // listening and in the one order of wakes (ADR-0325, `gapWatch`).
-    const watch = gapWatch<SlackLeft>(host, {
+    const watch: GapWatch<SlackLeft> = gapWatch<SlackLeft>(host, {
       name: "slack",
       keep: (name, value) => keep(host.kept, name, value),
-      sweep: (pass, until) => sweepOf(host, pass, queue, { join, note }, until),
+      sweep: (pass, until, told) => sweepOf(host, pass, queue, { note }, until, told),
     });
+    // What else reads the messenger beside a gather (`Among`): a read after a gap that owes a
+    // place of a conversation its wake still, and the connection, for a message heard on it.
+    const among: Among = {
+      owed: (channel) => {
+        const left = watch.left();
+        if (left === undefined) {
+          return false;
+        }
+        return left.places
+          .places()
+          .some((place) => place.startsWith(`brought:${channel}:`) && !left.handed.has(place));
+      },
+      awaited: (channel, ts) => onTheWay.has(markedAs(channel, ts)),
+    };
     // Once a minute the source looks whether the interval has passed since it last handed over,
     // and hands over in the one order of wakes (`gatherClock`): not while a pass of a sweep
     // reads, which the two would share the messenger's limit on requests with.
@@ -3672,7 +4061,7 @@ export const slack: WakeSource = {
         mark: (at) => keep(host.kept, KEPT_GATHERED, momentAt(at)),
         gather: async (reading) => {
           try {
-            await raiseGathered(host, seen, meanwhile, now(), reading);
+            await raiseGathered(host, seen, meanwhile, now(), reading, among);
           } finally {
             meanwhile.clear();
           }

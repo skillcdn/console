@@ -82,6 +82,7 @@ it is tested against invented answers, and was not seen in a workspace.
     Both once a sweep: the passes after the one that was answered ask neither again.
     Of each conversation the latest two hundred messages written since (`conversations.history`), and of a thread the replies written since (`conversations.replies`, two hundred a page and five pages at the most), each up to a minute past the moment the socket stood (`latest`):
     what was written after is the socket's own to bring, and a message the messenger answers past that moment is none of the sweep's.
+    That moment is the messenger's: its clock is read off the `Date` of its answer to `auth.test`, and the read is widened by what it differs from the machine's; where it says none, no `latest` is asked.
     Two hundred conversations a sweep: a hundred and twenty direct ones, forty group conversations and forty channels, and what one kind leaves unused goes to the others, the direct first.
     Forty threads a sweep.
     So a sweep asks 406 times at the most where every request is answered, one for the token, five for the list, two hundred for the conversations and two hundred for the threads' pages: ten minutes of requests a second and a half apart, in one pass.
@@ -95,7 +96,7 @@ it is tested against invented answers, and was not seen in a workspace.
   - **Each message is met as its event would have been**, by the one code an event meets.
     The source writes of it what the event said: the conversation and its kind as the list names them, whether it is shared with another organization where the list says either way, and in place of the event's `authorizations` the member, the workspace and the organization the token is of.
     The rules of [which messages wake](#which-slack-messages-wake-the-agent) say the rest: a direct message, a mention, a call of everyone, a message of a group conversation and a reply in a thread followed are said to the agent;
-    the member's own message has it follow its thread; the message a channel shows of the member's joining tells the agent that it was added, once where the socket said it too;
+    the member's own message has it follow its thread; the message a channel shows of the member's joining tells the agent that it was added, once where the socket said it too, and again in a later pass where the console did not take it, as one of that pass's wakes;
     and what wakes nobody is noted by its conversation for [what is gathered](slack-gathering.md), which hands it over at its interval, and not while a pass reads.
     A channel the account left out is read all the same, since a mention there wakes as ever, and nothing of it is noted.
   - **One wake a place** for the whole sweep, under the key an event's wake has, with the line that says it comes late ([What a wake from Slack says](slack-wake-text.md#the-key-and-the-first-line-of-a-wake-from-slack)):
@@ -106,16 +107,20 @@ it is tested against invented answers, and was not seen in a workspace.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
     Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass, and is never handed to what is gathered, whose words say that none of it was said to the agent by name.
     A wake the console did not take is not counted, nothing is kept of it, and nothing more is raised in that pass: the next pass raises it again.
+    A wake whose own read of what was said before fails for now is not raised while a pass is to come, and at the last pass it is raised with how many of those messages were said to the agent ([Wake sources](wake-sources.md)).
   - **The messenger's limit on requests.**
     Where it answers that there were too many (status 429), to any of the four methods, the source waits for as long as it says (`Retry-After`, thirty seconds where it says none) and asks again: a minute at the most at a time, three times a read, and five minutes a pass in all.
+    A wait it names for longer than a minute holds the next pass back for as long, thirty minutes at the most, and is told by the status alone, whatever the answer's body reads as.
     Past any of them it asks nothing more in that pass, and so it does once three reads in a row went unanswered, a messenger that is not there not being asked two hundred times over; the next pass asks again for what this one was not answered.
     A conversation or a thread the messenger refuses, or answers with more than a read takes, costs that one alone, for the whole sweep.
+    An error of the messenger's own in passing (`internal_error`, `fatal_error`, `service_unavailable`, `request_timeout`) is no refusal: what it answered so, whose the token is and the list among it, is asked again in the next pass.
     Where the messenger does not say whose the token is, or does not list, for now, the pass reads nothing and the next asks again; where it refuses either, nothing is read and the gap is let go.
     Where the account keeps no `slack.user_token`, nothing is read and nothing said, since what is gathered says it already.
+    Where the token is gone after a pass read with it, what that pass left stays for the next, and the line says what is owed (`the slack wake source could not go on reading what was written while nothing listened (no_token): it reads again in 5 minutes; left: 1 conversation not read, 0 wakes not raised`); a token of another member begins the read anew, which a line says.
   - **The runner's line** says a pass in counts, which add up over a sweep: `the slack wake source read what was written in the last 3 hours, after nothing listened for a while: 14 conversations and 3 threads, 2 wakes raised`.
     After it, where there is any: what was not read, past the bounds or refused, by the messenger's own word (`; not read: 3 past what one sweep reads, 1 it refused (missing_scope)`); how many places held more than a sweep reads of one;
     and what the next pass takes up (`; it reads again in 5 minutes: 2 places it was not answered for, 1 wake not raised yet`).
-    After the last pass it says what was never read (`2 the messenger did not answer for`) and how many places got no wake (`; 1 place said to the agent got no wake`).
+    After the last pass it says what was never read (`2 the messenger did not answer for`), how many places got no wake (`; 1 place said to the agent got no wake`) and how many joinings were never told (`; 1 joining not told`).
     A pass that could not ask whose the token is says `the slack wake source could not read what was written while nothing listened (no_answer): it reads again in 5 minutes`.
     None of it is said to the agent, and nothing is kept of a refusal: a conversation refused to the token is said by [what is gathered](slack-gathering.md) once something is noted there.
   - **What it does not find.**

@@ -172,20 +172,28 @@ The connection that stands next finds the gap, and so does the one that slept, w
   A connection that stands after one the same runner saw break is a gap however soon it stands, since nothing says for how long the broken one had heard nothing; a runner started again within ten seconds of the moment kept, by a supervisor that restarts it at once say, reads nothing back.
   Its beginning is kept (`behind`) until what was written since was read through, so a runner started again in the middle reads from the same moment.
   Where a messenger itself sends again what was written since the connection before, on a connection taken up again, no gap begins.
+  A wake of a message heard on the connection that the console did not take begins one too, at the moment of that message: the agent has nothing of it, and the read finds it and raises it.
   A source that kept no moment, at its first run say, reads nothing back, and neither does one whose moment is still to come, of a clock set back.
 - **The read** is in the background of the source's listening, with what the account keeps to read with:
   from a minute before the gap's beginning to a minute past the moment the connection stood, the machine's clock and the messenger's being two, and never further back than seven days.
+  Where a source reads the messenger's own clock off its answers, the read is widened by what the two clocks differ, a day at the most (`GAP_CLOCKS_MOST_MS`); where it reads none, it puts no upper moment on the read, and what woke already is told apart by what the source keeps.
+  The moment is that of the connection the gap was found at, through every pass of its read.
   What was written after the connection stood is that connection's own to bring.
   Each message read is handed to the rules an event of it meets: what would have woken wakes, what would have been gathered is noted, and a message that woke already wakes nobody again.
 - **One wake a place**, for the latest message there that would have woken the agent at once; where every one of them would only have waited ([ADR-0214](../../adr/decisions-and-notifications.md)), for the latest of those, and that wake waits.
   None where the account wrote there itself after that message.
   The earlier messages of the gap reach the agent as what was said before it, and one of them that was said to the agent as that message was says so on its own line, since no wake of its own brings it: what instructs an agent is what is said to it, and here that stands among what is otherwise information.
+  Of each place the moments of the latest two hundred messages said to the agent are held (`GAP_SAID`), so the wake counts as said to it those its own read does not reach.
+  A wake that waits says so of none: it wakes nobody, and a message said to the agent keeps the wake of its own.
+  Where the wake's own read of what was said before fails for now, nothing is raised in that pass while another is to come; at the last pass it is raised as it stands, with a line that says how many of those messages were said to the agent.
   What was written there after it was said to others: it reaches the agent with the next wake there, as what was said before it, and what would have woken nobody is noted as ever.
   Such a wake carries one line more than a wake of an event, after its first, with the messenger's name in it: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you`.
   Each is raised in its turn behind what was heard, counting for nothing among what a source lets wait.
 - **A read is taken up again** where a pass of it left something: a read the messenger did not answer, or limited, in passing; a wake the console did not take, which is neither counted as raised nor kept as brought; a place past the twenty wakes one pass raises.
   The next pass begins five minutes after the one before ended, at a connection that stands then, and reads only what that one could not: what was read, and who was woken for which place, is held in memory for the run.
-  Four passes at the most.
+  Four passes at the most; a pass that could read nothing because no connection stood is none of them.
+  Where the messenger names a wait longer than a pass holds for, the next pass begins no sooner than that, thirty minutes at the most (`GAP_LIMITED_MOST_MS`), and a pass that cannot begin for it counts for none.
+  What a pass leaves is the account's it was read as: where the account keeps no token by the next pass it stays, and the runner's line says what is owed; a token of another account begins the read anew.
   After the last the gap is let go, and the runner's line says in counts what was never read and how many places said to the agent got no wake: those reach the agent with the next message there, as what was said before it.
   A pass the source's end cut short counts for none, and the source's next run goes on from it at once.
   A runner started again reads anew from the same beginning: what woke meanwhile is marked apart among what the source keeps (`late:<message>`, the latest two hundred, let go with the gap), so nothing wakes twice however many names were kept since.

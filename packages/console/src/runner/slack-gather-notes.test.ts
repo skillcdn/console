@@ -156,4 +156,75 @@ describe("what the slack wake source keeps noted of what it gathers (ADR-0216)",
     expect(at.raised).toHaveLength(2);
     expect(notedIn(at.host.kept)).toEqual([]);
   });
+
+  it("keeps the note of a conversation the messenger refuses until a wake that says so was taken", async () => {
+    const refusing = (url: URL): unknown =>
+      url.pathname === "/api/auth.test"
+        ? { ok: true, user_id: MEMBER }
+        : { ok: false, error: "missing_scope" };
+    const said =
+      "Written in too, and refused to this account's token by the messenger: C0OPS (missing_scope)";
+    const clock = clockAt(T0 + 5 * MINUTE);
+    const untaken = await ran({
+      member: TOKEN,
+      now: clock.now,
+      arrives: [event(talk("1762800000.000100", "Hello.")), clock.pass(60)],
+      // The console could not be reached for the wake that says so.
+      takes: () => false,
+      read: refusing,
+    });
+    expect(untaken.raised).toHaveLength(1);
+    expect(linesOf(untaken.raised[0]).at(-1)).toBe(said);
+    // The refusal is still to be said, and the conversation still noted for it.
+    expect(notedIn(untaken.host.kept)).toEqual(["C0OPS"]);
+    expect(untaken.host.kept.has("refused:C0OPS")).toBe(false);
+
+    // Said again an interval on, and taken then: said once, and noted no more.
+    const again = clockAt(T0 + 5 * MINUTE);
+    const taken = await ran({
+      member: TOKEN,
+      now: again.now,
+      arrives: [event(talk("1762800000.000100", "Hello.")), again.pass(60), again.pass(60)],
+      takes: (raisedBefore) => raisedBefore !== 0,
+      read: refusing,
+    });
+    expect(taken.raised.map((wake) => linesOf(wake).at(-1))).toEqual([said, said]);
+    expect(notedIn(taken.host.kept)).toEqual([]);
+    expect(taken.host.kept.get("refused:C0OPS")).toBe("missing_scope");
+  });
+
+  it("keeps a note made while a read that came back empty was under way", async () => {
+    const tick = (): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    const at = fakeHost({
+      member: TOKEN,
+      now: () => T0 + 65 * MINUTE,
+      // An interval passed since the last hand-over, and a conversation is noted for a message
+      // that was deleted since.
+      kept: new Map([
+        ["gathered", "1762800000.000000"],
+        ["brought:C0OPS:", "1762800000.000100"],
+        ["fresh:C0OPS", "1762800120.000100"],
+      ]),
+      arrives: [event(talk("1762803000.000100", "Anyone here?"))],
+      read: async (url) => {
+        if (url.pathname === "/api/auth.test") {
+          return { ok: true, user_id: MEMBER };
+        }
+        // Answered once the event of a new message arrived, and with nothing: the read was
+        // asked before that message was written.
+        while (at.sent.length === 0) {
+          await tick();
+        }
+        await tick();
+        return { ok: true, messages: [], has_more: false };
+      },
+    });
+    await run(at.host);
+    expect(at.raised).toHaveLength(0);
+    // Noted on, from the message written meanwhile.
+    expect(at.host.kept.get("fresh:C0OPS")).toBe("1762803000.000100");
+  });
 });

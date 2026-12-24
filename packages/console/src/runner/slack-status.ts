@@ -52,13 +52,14 @@ export const KEPT_STATUS = "shown";
 const KEPT_UNTIL = /^[0-9]{1,12}$/;
 /** Whether what stands under that name is what the source keeps there. */
 export const keptStatusFits = (value: string): boolean => KEPT_UNTIL.test(value);
-/** What the messenger answers where nothing of the request is wrong: tried again when the runner says again. */
-const PASSING = new Set([
+/** What the messenger answers where nothing of the request is wrong: tried again when the runner says again, and read again by whoever reads (`slack.ts`). */
+export const SLACK_PASSING: readonly string[] = [
   "internal_error",
   "fatal_error",
   "service_unavailable",
   "request_timeout",
-]);
+];
+const PASSING = new Set(SLACK_PASSING);
 
 const answerSchema = z.object({ ok: z.boolean(), error: z.optional(z.string()) });
 

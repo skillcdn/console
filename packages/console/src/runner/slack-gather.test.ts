@@ -302,7 +302,10 @@ describe("the slack wake source", () => {
         member: TOKEN,
         now: second.now,
         arrives: [event(later[0] ?? {}), second.pass(60), event(later[1] ?? {})],
-        read: history({ C0OPS: later }),
+        // The messenger answers what is written by the moment it is asked, and nothing of
+        // later: a mention a gather read would be raised by it (ADR-0325).
+        read: (url) =>
+          history({ C0OPS: later.filter((one) => Number(one.ts) * 1000 <= second.now()) })(url),
       });
       expect(gathered.raised.map((wake) => wake.key)).toEqual([
         "slack:gathered",

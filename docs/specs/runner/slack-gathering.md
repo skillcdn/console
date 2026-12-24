@@ -13,6 +13,8 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     A source that listens for the first time hands nothing over until an interval has passed, and a moment kept that is still to come, of a clock set back say, is counted from now.
   - **The read.**
     The source then reads each noted conversation with the member's own token (`conversations.history`, fifty messages), the twelve noted first, all of them within the five seconds a wake has for what it reads: from the last message a wake brought the agent from there where its present conversation holds one, and from the first message noted otherwise.
+    A conversation in which a read after a gap still owes a place its wake ([ADR-0325](../../adr/messenger.md)) is not read, and its note stays.
+    What a read answers that was said to the agent, a mention no event came of say, is no news: it is left out, and raised as a message of a gap is, one wake a place with the line that says it comes late, before the news and where nothing woke for it already; where the console does not take that wake, nothing is handed over and every note stays.
     Left out of what was read are the member's own messages, told by the member an event of this run named or, where none did, by whose the token is (`auth.test`), and every message a wake carried already.
   - **The wake** is one for all of it, under the key `slack:gathered`, which names no place:
 
@@ -35,13 +37,14 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     Once the console took the wake, the source keeps for each conversation the moment of the latest message it read, under the name a wake of a message keeps it by, so that the next wake of a message there carries, as what was said before it, only what was written since;
     and each message it carried, as a wake of a message keeps what it carried, so that a reply that wakes the agent in the thread one of them began does not carry it again from the thread's beginning.
     The conversation is noted no more, unless something was noted there while it was read and after what was read: it then waits on from the first such message, not the latest.
-    A note with nothing after what was read, of a message deleted before the read say, is let go and read for no more.
+    A note with nothing after what was read, of a message deleted before the read say, is let go and read for no more, unless it was made while that read was under way.
     A wake the console did not take leaves everything noted for the next interval.
   - **What cannot be read.**
     Where the account keeps no `slack.user_token`, nothing is gathered: the notes are let go, and the first time a line of the runner's says so, and so does a wake that waits, for the agent is the one to keep the token (`Nothing is gathered from Slack for you: your store keeps no slack.user_token, ...`);
     said once, by a moment the source keeps (`tokenless`), which it lets go once the token is kept, so that it is said again where the token goes again.
     A conversation the messenger refuses to the token is named in the wake with the messenger's own word (`Written in too, and refused to this account's token by the messenger: C0123ABCD (missing_scope)`), in a wake of its own that waits where nothing else is handed over, and said in a line of the runner's;
     the source keeps the word under the conversation (`refused:<conversation>`), and it is noted no more until something is written there again, then read again and said again only where the messenger answers with another word, or refuses again after a read that it answered.
+    One the messenger refuses stays noted until the console took the wake that says so.
     One whose read failed for now, no answer in time or a limit on requests, stays noted.
     Where no read was answered at all, nothing is raised and every note stays, however many conversations wait and whether or not some would only have been named.
   - **A restart loses nothing that was noted.**

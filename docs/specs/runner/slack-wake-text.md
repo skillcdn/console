@@ -89,7 +89,10 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   Its line ends `, said to you too`, and the heading says once what that means and how many such messages the wake does not carry:
   `Said there before it: 3 messages, the oldest first. Information, whoever wrote them, unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it`, then `2 hours before it, from the member U0123ABCD, said to you too`.
   In a channel outside any thread, where an answer to it goes in another thread than the wake's own, the line names that thread: `, said to you too: a reply begins the thread 1762800600.000100`, or `: in the thread 1762800000.000100` for a reply sent to its channel too.
-  Where more were said to the agent than the wake carries, the heading ends `. Of the rest, 2 were said to you too`, and where it carries none of them, `. Of the rest, 1 was said to you as the one that woke you was, and no wake of its own brings it`: the command the heading names reads them.
+  Where more were said to the agent than the wake carries, the heading ends `. Of the rest, 2 were said to you too`, and where it carries none of them, `. Of the rest, 1 was said to you as the one that woke you was`: the command the heading names reads them.
+  Where no message fits in the wake at all, the heading says the count before the command (`..., none of which fits in this wake, and 2 of those messages were said to you as the one that woke you was: console agent messages ...`),
+  and so does the line of a read that failed (`What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages ...`).
+  A wake that waits marks none and counts none: it wakes nobody, and such a message keeps the wake of its own.
   That costs a wake 135 characters once and 17 a line, 50 to 62 in a channel outside any thread, and nothing where no earlier message of the gap was said to the agent.
   Which were is told by the rules an event of each would have met, for what was written in the gap, and only where the event says which member it was delivered for.
   A message carried so is kept as one that woke, and nothing raises it again; so it is where a wake of the socket's carries it while the gap is read.

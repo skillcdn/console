@@ -101,6 +101,12 @@ export function fakeHost(
     readonly now?: (() => number) | undefined;
     /** The interval the desk says what is gathered is handed over at, in milliseconds. */
     readonly every?: number | undefined;
+    /**
+     * How far the messenger's clock is ahead of the test's, in milliseconds: its answers say
+     * the moment they were sent at (`Date`) by it. `null` for a messenger that says none, as
+     * a host with no clock has it.
+     */
+    readonly ahead?: number | null;
   } = {},
 ) {
   const token = "token" in over ? over.token : "xapp-not-a-real-token";
@@ -180,7 +186,15 @@ export function fakeHost(
             ? ((await over.read?.(new URL(url))) ?? { ok: true, messages: [] })
             : unanswered(init.signal),
         );
-        return { json: async () => answer };
+        return {
+          json: async () => answer,
+          headers: {
+            get: (name: string): string | null =>
+              name.toLowerCase() === "date" && over.now !== undefined && over.ahead !== null
+                ? new Date(over.now() + (over.ahead ?? 0)).toUTCString()
+                : null,
+          },
+        };
       }
       return {
         json: async () =>

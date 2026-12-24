@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
+  clockAheadOf,
   GAP_AGAIN_MS,
+  GAP_CLOCKS_MOST_MS,
   GAP_COOL_MS,
   GAP_HELD_MS,
   GAP_LEAST_MS,
+  GAP_LIMITED_MOST_MS,
   GAP_MARGIN_MS,
   GAP_MARKS,
   GAP_MOST_MS,
   GAP_PASSES,
+  GAP_SAID,
   type GapPass,
+  type GapTold,
   gapKept,
   gapKeptFits,
   gapMark,
   gapPaced,
   gapSince,
+  gapSpan,
   gapWatch,
   gapWoke,
   KEPT_BEHIND,
@@ -23,6 +29,7 @@ import {
   raisedInTurn,
   saidLatest,
   saidTooOf,
+  saidTooUnfit,
   sharedOut,
 } from "./messenger-gap.js";
 import { MAX_WAITING, wakeQueue } from "./messenger-queue.js";
@@ -56,6 +63,7 @@ function watched(over: { readonly kept?: Map<string, string>; readonly at?: numb
   const sweeps: {
     readonly pass: GapPass<string>;
     readonly until: AbortSignal;
+    readonly told: GapTold;
     readonly through: (left?: string) => void;
     readonly fails: (error: Error) => void;
   }[] = [];
@@ -75,9 +83,9 @@ function watched(over: { readonly kept?: Map<string, string>; readonly at?: numb
       keep: (name, value) => {
         kept.set(name, value);
       },
-      sweep: (pass, until) =>
+      sweep: (pass, until, told) =>
         new Promise<string | undefined>((resolve, reject) => {
-          sweeps.push({ pass, until, through: resolve, fails: reject });
+          sweeps.push({ pass, until, told, through: resolve, fails: reject });
         }),
     },
   );
@@ -371,7 +379,8 @@ describe("a gap in a messenger's source's listening", () => {
     expect(again.sweeps.map((one) => one.pass)).toEqual([
       {
         since: T0 - DAY - GAP_MARGIN_MS,
-        stood: T0 + 2000,
+        // For the connection the gap was found at, as before the source ended.
+        stood: T0,
         left: "stopped at the third conversation",
         last: false,
       },
@@ -454,16 +463,195 @@ describe("a gap in a messenger's source's listening", () => {
     await next.pass(GAP_AGAIN_MS - 100_000 - 1);
     expect(next.sweeps).toEqual([]);
     await next.pass(1);
+    // The read goes on for the connection its gap was found at, whichever stands by now.
     expect(next.sweeps.map((one) => one.pass)).toEqual([
       {
         since: T0 - DAY - GAP_MARGIN_MS,
-        stood: T0 + 100_000,
+        stood: T0,
         left: "one conversation",
         last: false,
       },
     ]);
     next.sweeps[0]?.through();
     await next.watch.end();
+  });
+
+  it("reads for the connection its gap was found at through all its passes, whichever connection stands by then", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    at.sweeps[0]?.through("one conversation");
+    // The messenger asks for a new connection, which stands two seconds on: no gap.
+    await at.pass(LISTENED_EVERY_MS);
+    at.watch.ended(true);
+    await at.pass(2000);
+    at.watch.stands();
+    await at.pass(GAP_AGAIN_MS);
+    expect(at.sweeps.map((one) => one.pass)).toEqual([
+      { since: T0 - DAY - GAP_MARGIN_MS, stood: T0, left: undefined, last: false },
+      { since: T0 - DAY - GAP_MARGIN_MS, stood: T0, left: "one conversation", last: false },
+    ]);
+    at.sweeps[1]?.through();
+    await at.watch.end();
+  });
+
+  it("begins no pass while no connection stands and counts none: the read goes on at the connection that stands next", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    at.sweeps[0]?.through("one conversation");
+    await settled();
+    at.watch.ended(true);
+    // No connection for a day: nothing can be read for one, and no pass of the four is spent.
+    await at.pass(DAY);
+    expect(at.sweeps).toHaveLength(1);
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 - DAY));
+    at.watch.stands();
+    await settled();
+    expect(at.sweeps.map((one) => one.pass.left)).toEqual([undefined, "one conversation"]);
+    for (let pass = 1; pass < GAP_PASSES; pass += 1) {
+      expect(at.sweeps[pass]?.pass.last).toBe(pass === GAP_PASSES - 1);
+      at.sweeps[pass]?.through("one conversation");
+      await at.pass(GAP_AGAIN_MS);
+    }
+    // The day with no connection was a gap of its own, read once the first read is over, for
+    // the connection that found it.
+    expect(at.sweeps.slice(GAP_PASSES).map((one) => one.pass)).toEqual([
+      {
+        since: T0 - GAP_MARGIN_MS,
+        stood: T0 + DAY,
+        left: undefined,
+        last: false,
+      },
+    ]);
+    at.sweeps.at(-1)?.through();
+    await at.watch.end();
+  });
+
+  it("begins the next pass no sooner than the moment the messenger named, thirty minutes on at the most, and five as ever for a shorter wait", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    // Ten minutes named: the pass is told how long it is until the next.
+    expect(at.sweeps[0]?.told.limited(600)).toBe(600_000);
+    at.sweeps[0]?.through("one conversation");
+    await at.pass(600_000 - 1);
+    expect(at.sweeps).toHaveLength(1);
+    await at.pass(1);
+    expect(at.sweeps).toHaveLength(2);
+    // A day named: thirty minutes, and the pass that did not begin meanwhile was none.
+    expect(at.sweeps[1]?.told.limited(86_400)).toBe(GAP_LIMITED_MOST_MS);
+    at.sweeps[1]?.through("one conversation");
+    await at.pass(GAP_LIMITED_MOST_MS - 1);
+    expect(at.sweeps).toHaveLength(2);
+    await at.pass(1);
+    expect(at.sweeps).toHaveLength(3);
+    // Ten seconds named, which a pass holds for itself: five minutes, as after any pass.
+    expect(at.sweeps[2]?.told.limited(10)).toBe(GAP_AGAIN_MS);
+    at.sweeps[2]?.through("one conversation");
+    await at.pass(GAP_AGAIN_MS);
+    expect(at.sweeps).toHaveLength(GAP_PASSES);
+    expect(at.sweeps.at(-1)?.pass.last).toBe(true);
+    at.sweeps.at(-1)?.through();
+    await at.watch.end();
+  });
+
+  it("holds what the last pass left for whoever asks, and nothing once the read is through", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    expect(at.watch.left()).toBeUndefined();
+    at.watch.stands();
+    await settled();
+    expect(at.watch.left()).toBeUndefined();
+    at.sweeps[0]?.through("one conversation");
+    await settled();
+    expect(at.watch.left()).toBe("one conversation");
+    await at.pass(GAP_AGAIN_MS);
+    at.sweeps[1]?.through();
+    await settled();
+    expect(at.watch.left()).toBeUndefined();
+  });
+
+  it("begins a gap at the moment of a message whose wake the console did not take, and reads it as any gap", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - 5000) });
+    at.watch.stands();
+    await at.pass(30_000);
+    expect(at.sweeps).toEqual([]);
+    at.watch.missed(T0 + 20_000);
+    await settled();
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 + 20_000));
+    // Read from a minute before the message, for the moment its wake was not taken at.
+    expect(at.sweeps.map((one) => one.pass)).toEqual([
+      { since: T0 + 20_000 - GAP_MARGIN_MS, stood: T0 + 30_000, left: undefined, last: false },
+    ]);
+    // Another while that read runs: read again once it is through, ten minutes after it began.
+    await at.pass(5000);
+    at.watch.missed(T0 + 33_000);
+    at.sweeps[0]?.through();
+    await settled();
+    expect(at.sweeps).toHaveLength(1);
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0 + 33_000));
+    await at.pass(GAP_COOL_MS);
+    expect(at.sweeps[1]?.pass).toEqual({
+      since: T0 + 33_000 - GAP_MARGIN_MS,
+      stood: T0 + 35_000,
+      left: undefined,
+      last: false,
+    });
+    at.sweeps[1]?.through();
+    await settled();
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    await at.watch.end();
+
+    // With no connection standing, the read begins at the one that stands next; and a moment
+    // still to come, of a messenger's clock ahead, is this moment.
+    const down = since({ [KEPT_LISTENED]: String(T0 - 5000) });
+    down.watch.stands();
+    await settled();
+    down.watch.ended(true);
+    down.watch.missed(T0 + DAY);
+    await settled();
+    expect(down.sweeps).toEqual([]);
+    expect(down.kept.get(KEPT_BEHIND)).toBe(String(T0));
+    await down.pass(2000);
+    down.watch.stands();
+    await settled();
+    expect(down.sweeps.map((one) => one.pass.since)).toEqual([T0 - GAP_MARGIN_MS]);
+    down.sweeps[0]?.through();
+    await down.watch.end();
+
+    // A host that says no moment keeps none.
+    const kept = new Map<string, string>();
+    const clockless = gapWatch<string>(
+      { kept, log: () => undefined, wait: async () => undefined },
+      { name: "slack", keep: (name, value) => kept.set(name, value), sweep: async () => undefined },
+    );
+    clockless.missed(T0);
+    expect([...kept]).toEqual([]);
+  });
+
+  it("reads a gap found while a read ran though that read then fails in a way of its own", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    at.watch.ended(false);
+    await at.pass(20_000);
+    at.watch.stands();
+    await settled();
+    at.sweeps[0]?.fails(new TypeError("xoxp-not-a-real-token refused"));
+    await settled();
+    // The read that failed is not taken up again, and the gap found since is still to be read.
+    expect(at.kept.get(KEPT_BEHIND)).toBe(String(T0));
+    await at.pass(GAP_COOL_MS);
+    expect(at.sweeps.map((one) => one.pass)).toEqual([
+      { since: T0 - DAY - GAP_MARGIN_MS, stood: T0, left: undefined, last: false },
+      { since: T0 - GAP_MARGIN_MS, stood: T0 + 20_000, left: undefined, last: false },
+    ]);
+    // Failing again, with no gap found since, it is let go as any read that fails.
+    at.sweeps[1]?.fails(new TypeError("xoxp-not-a-real-token refused"));
+    await at.pass(DAY);
+    expect(at.sweeps).toHaveLength(2);
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    await at.watch.end();
   });
 
   it("begins one read at most every ten minutes, whatever is found meanwhile, and reads it all then", async () => {
@@ -819,6 +1007,24 @@ describe("the one wake a place of what a read of a gap read", () => {
     expect(places.places()).toEqual([]);
     expect(places.of("ops")).toBeUndefined();
   });
+
+  it("holds the moments of all that was said so as to wake in a place, each once, after the account's own last word there, the latest so many", () => {
+    const places = saidLatest<string>(before);
+    places.said("ops", "10", "a mention");
+    places.said("ops", "30", "another");
+    places.said("ops", "30", "another, read again");
+    places.said("ops", "20", "a reply to others", true);
+    places.said("ops", "40", "the latest");
+    expect(places.woke("ops")).toEqual(["10", "30", "40"]);
+    places.own("ops", "15");
+    expect(places.woke("ops")).toEqual(["30", "40"]);
+    expect(places.woke("elsewhere")).toEqual([]);
+    for (let moment = 100; moment < 100 + GAP_SAID + 5; moment += 1) {
+      places.said("dev", String(moment), "one of many");
+    }
+    expect(places.woke("dev")).toHaveLength(GAP_SAID);
+    expect(places.woke("dev")[0]).toBe("105");
+  });
 });
 
 describe("the turn of a late wake among the wakes", () => {
@@ -1046,6 +1252,7 @@ describe("the reads of one pass, kept apart and to a messenger's limit on reques
   /** A pass whose waits are over at once, each written down but the one a read is waited for. */
   function pass(until: AbortSignal = new AbortController().signal) {
     const waits: number[] = [];
+    const named: number[] = [];
     const paced = gapPaced<Unread>(
       {
         wait: async (ms) => {
@@ -1062,6 +1269,9 @@ describe("the reads of one pass, kept apart and to a messenger's limit on reques
         unanswered: 3,
         silent: ["failed"],
         unasked: (why) => ({ ok: false, why }),
+        limited: (seconds) => {
+          named.push(seconds);
+        },
       },
     );
     let asked = 0;
@@ -1076,7 +1286,7 @@ describe("the reads of one pass, kept apart and to a messenger's limit on reques
           return answer;
         });
     };
-    return { waits, answers, asked: () => asked };
+    return { waits, named, answers, asked: () => asked };
   }
   const read: Read = { ok: true, n: 1 };
   const limited = (after?: number): Unread => ({
@@ -1107,6 +1317,8 @@ describe("the reads of one pass, kept apart and to a messenger's limit on reques
     expect(one.waits).toEqual([]);
     expect(await one.answers(read)()).toEqual({ ok: false, why: "ratelimited" });
     expect(one.asked()).toBe(1);
+    // Whoever paces the passes is told the wait named, once: the next pass is put off by it.
+    expect(one.named).toEqual([86_400]);
   });
 
   it("holds one read so many times and a pass for so long in all, and asks no more past either", async () => {
@@ -1122,6 +1334,8 @@ describe("the reads of one pass, kept apart and to a messenger's limit on reques
     expect(await long.answers(limited(50), read)()).toEqual(limited(50));
     expect(await long.answers(read)()).toEqual({ ok: false, why: "ratelimited" });
     expect(long.asked()).toBe(3);
+    // Waits a pass holds for itself are told nobody.
+    expect([...often.named, ...long.named]).toEqual([]);
   });
 
   it("asks no more once so many reads in a row went unanswered, and counts anew after one that was answered", async () => {
@@ -1176,6 +1390,20 @@ describe("so many of several kinds together", () => {
     expect(sharedOut([[1, 2, 3], [4]], [0, 0], 0)).toEqual([[], []]);
     expect(sharedOut<number>([], [], 5)).toEqual([]);
   });
+
+  it("gives no more than so many in all, whatever the shares sum to", () => {
+    expect(
+      sharedOut(
+        [
+          [1, 2, 3],
+          [4, 5, 6],
+        ],
+        [3, 3],
+        4,
+      ),
+    ).toEqual([[1, 2, 3], [4]]);
+    expect(sharedOut([[1, 2, 3], [4, 5, 6], [7]], [5, 5, 5], 2)).toEqual([[1, 2], [], []]);
+  });
 });
 
 describe("what the heading of what was said before a message says while a gap is read", () => {
@@ -1188,11 +1416,61 @@ describe("what the heading of what was said before a message says while a gap is
     expect(saidTooOf(4, 0)).toBe(TOO);
     expect(saidTooOf(2, 1)).toBe(`${TOO}. Of the rest, 1 was said to you too`);
     expect(saidTooOf(2, 3)).toBe(`${TOO}. Of the rest, 3 were said to you too`);
-    expect(saidTooOf(0, 1)).toBe(
-      ". Of the rest, 1 was said to you as the one that woke you was, and no wake of its own brings it",
+    // Of a message the wake does not carry it claims nothing of a wake to come: one may bring it.
+    expect(saidTooOf(0, 1)).toBe(". Of the rest, 1 was said to you as the one that woke you was");
+    expect(saidTooOf(0, 3)).toBe(". Of the rest, 3 were said to you as the one that woke you was");
+  });
+
+  it("says how many were said to the agent where the wake carries none of them", () => {
+    expect(saidTooUnfit(0)).toBe("");
+    expect(saidTooUnfit(1)).toBe(
+      ", and 1 of those messages was said to you as the one that woke you was",
     );
-    expect(saidTooOf(0, 3)).toBe(
-      ". Of the rest, 3 were said to you as the one that woke you was, and no wake of their own brings them",
+    expect(saidTooUnfit(4)).toBe(
+      ", and 4 of those messages were said to you as the one that woke you was",
     );
+  });
+});
+
+describe("how far a messenger's clock is from the machine's, and between which moments a pass reads", () => {
+  const dated = (value: string | null) => ({
+    get: (name: string) => (name === "date" ? value : null),
+  });
+  const SAID = "Mon, 10 Nov 2025 18:40:00 GMT";
+  const AT = Date.parse(SAID);
+
+  it("reads the moment an answer says it was sent at, to the second, and takes anything else for none", () => {
+    expect(clockAheadOf(dated(SAID), AT)).toBe(0);
+    // Two minutes behind the messenger, and two ahead of it.
+    expect(clockAheadOf(dated(SAID), AT - 120_000)).toBe(120_000);
+    expect(clockAheadOf(dated(SAID), AT + 120_000)).toBe(-120_000);
+    // An answer names a second that has begun: part of a second is none behind.
+    expect(clockAheadOf(dated(SAID), AT + 400)).toBe(0);
+    expect(clockAheadOf(dated(SAID), AT - 400)).toBe(1000);
+    for (const none of [null, "", "yesterday", "2025-11-10T18:40:00Z", `${SAID} `, "0"]) {
+      expect(clockAheadOf(dated(none), AT)).toBeUndefined();
+    }
+    expect(clockAheadOf(undefined, AT)).toBeUndefined();
+    // Further apart than a day is no clock's difference.
+    expect(clockAheadOf(dated(SAID), AT - GAP_CLOCKS_MOST_MS)).toBe(GAP_CLOCKS_MOST_MS);
+    expect(clockAheadOf(dated(SAID), AT - GAP_CLOCKS_MOST_MS - 1000)).toBeUndefined();
+    expect(clockAheadOf(dated(SAID), AT + GAP_CLOCKS_MOST_MS + 1000)).toBeUndefined();
+  });
+
+  it("widens the read by the difference and never narrows it, and puts no upper moment where none was read", () => {
+    const pass = { since: T0 - DAY, stood: T0 };
+    expect(gapSpan(pass, 0)).toEqual({ from: T0 - DAY, upTo: T0 + GAP_MARGIN_MS });
+    // The messenger's clock two minutes ahead: its messages of the gap's end are later by that.
+    expect(gapSpan(pass, 120_000)).toEqual({
+      from: T0 - DAY,
+      upTo: T0 + 120_000 + GAP_MARGIN_MS,
+    });
+    // Two minutes behind: its messages of the gap's beginning are earlier by that.
+    expect(gapSpan(pass, -120_000)).toEqual({
+      from: T0 - DAY - 120_000,
+      upTo: T0 + GAP_MARGIN_MS,
+    });
+    expect(gapSpan(pass, undefined)).toEqual({ from: T0 - DAY, upTo: undefined });
+    expect(gapSpan({ since: 5, stood: T0 }, -120_000).from).toBe(0);
   });
 });

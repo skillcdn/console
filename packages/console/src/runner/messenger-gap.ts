@@ -49,6 +49,19 @@ export const GAP_COOL_MS = 10 * 60_000;
 export const GAP_HELD_MS = 15 * 60_000;
 /** How many messages are marked as having woke while a gap is read, the latest. */
 export const GAP_MARKS = 200;
+/**
+ * How long a pass is put off at the most where the messenger named a wait longer than a pass
+ * holds for (`GapTold.limited`): the next pass begins no sooner than the moment it named, and
+ * never later than this after it was told.
+ */
+export const GAP_LIMITED_MOST_MS = 30 * 60_000;
+/**
+ * How far apart a messenger's clock and the machine's are believed to be: a difference past
+ * this, read from an answer's `Date`, is taken for none read (`clockAheadOf`).
+ */
+export const GAP_CLOCKS_MOST_MS = 24 * 60 * 60_000;
+/** Of how many messages said to the agent so as to wake it a read holds the moments, a place: the latest (`saidLatest`). */
+export const GAP_SAID = 200;
 
 const MOMENT = /^[0-9]{1,15}$/;
 /** The name a message is marked under that woke while a gap is read: an id of the source's own after it, held to this. */
@@ -127,6 +140,17 @@ export interface GapPass<Left> {
   readonly last: boolean;
 }
 
+/** What a pass tells whoever watches the source's listening, of the read it is a pass of. */
+export interface GapTold {
+  /**
+   * The messenger named a wait of so many seconds, longer than a pass holds for: the next pass
+   * begins no sooner than that, within `GAP_LIMITED_MOST_MS`, and a pass that cannot begin for
+   * it is none of the read's passes. Answers how long from now the next pass begins at the
+   * earliest, in milliseconds.
+   */
+  limited(seconds: number): number;
+}
+
 /** What a source says of itself, for its listening to be watched. */
 export interface Gap<Left> {
   /** The source's name, for the runner's line. */
@@ -139,11 +163,11 @@ export interface Gap<Left> {
    * memory, or nothing where the read is through. It ends as soon as the signal ends, with
    * nothing more read or raised, and answers what it left then.
    */
-  sweep(pass: GapPass<Left>, until: AbortSignal): Promise<Left | undefined>;
+  sweep(pass: GapPass<Left>, until: AbortSignal, told: GapTold): Promise<Left | undefined>;
 }
 
 /** What watches a source's listening. */
-export interface GapWatch {
+export interface GapWatch<Left = unknown> {
   /**
    * A connection stands, which is when the messenger said a word on it: the moment is kept from
    * now on, and where the one kept before is a gap ago, or a read before this one was not
@@ -162,6 +186,20 @@ export interface GapWatch {
    */
   ended(heard: boolean): void;
   /**
+   * A wake of something heard on a connection was not taken by the console, so the agent has
+   * nothing of it: a gap begins at the moment it was written at, in milliseconds since the
+   * epoch, and is read as any is, at once where a connection stands and no read was begun in
+   * the last `GAP_COOL_MS`. The read finds the message where it was written and raises it by
+   * the rules that stand, with the line that says it comes late.
+   */
+  missed(at: number): void;
+  /**
+   * What the read holds from its last pass, as the source left it; nothing where no read is
+   * taken up again. Whoever reads the same messenger for what can wait sees there which places
+   * are owed a wake still.
+   */
+  left(): Left | undefined;
+  /**
    * Whether a pass of a read is under way, or one is about to begin once a connection stands:
    * whoever reads the same messenger for what can wait, a gathering say, holds off meanwhile,
    * so that the two do not share one limit on requests. Never for longer than `GAP_HELD_MS`.
@@ -174,20 +212,25 @@ export interface GapWatch {
 /**
  * How a read stands, from one run of a source to its next in one runner: what the last pass
  * left, how many passes it took, when it began and when its last pass ended, and the moment of
- * the connection it is for. `again` where a gap was found while it ran, with the beginning of
- * the earliest such (`later`); `broke` where the connection before the next broke; `due` since
- * when a read has been waiting for a connection to stand.
+ * the connection its gap was found at (`stood`), which it holds through all its passes.
+ * `found` is the moment a gap was last found at, by a connection that stood or by a wake that
+ * was not taken: the read that begins next is for it. `again` where a gap was found while a
+ * read ran, with the beginning of the earliest such (`later`); `broke` where the connection
+ * before the next broke; `due` since when a read has been waiting for a connection to stand;
+ * `limited` the moment before which the messenger said it answers nothing, so no pass begins.
  */
 interface Reading {
   left: unknown;
   passes: number;
   began: number | undefined;
   passed: number | undefined;
-  stood: number;
+  stood: number | undefined;
+  found: number | undefined;
   again: boolean;
   later: number | undefined;
   broke: boolean;
   due: number | undefined;
+  limited: number | undefined;
 }
 
 /** By what a source keeps, which a runner hands every run of the source as the same map. */
@@ -205,14 +248,21 @@ const READINGS = new WeakMap<object, Reading>();
  * - A read is so many passes at the most (`GAP_PASSES`), one at a time, each from
  *   `GAP_MARGIN_MS` before the gap's beginning and never further back than `GAP_MOST_MS`. A
  *   pass that leaves nothing lets the gap go. One that leaves something, which the source
- *   holds in memory, is followed by the next `GAP_AGAIN_MS` after it ended, at a connection
- *   that stands then, which goes on from what was left; after the last, the gap is let go
- *   whatever is left, and the source's line says what. A pass the source's end cut short
- *   counts for none: the source's next run goes on from what it left at once, and a runner
- *   started again reads anew.
+ *   holds in memory, is followed by the next `GAP_AGAIN_MS` after it ended, which goes on from
+ *   what was left; after the last, the gap is let go whatever is left, and the source's line
+ *   says what. A pass the source's end cut short counts for none: the source's next run goes
+ *   on from what it left at once, and a runner started again reads anew. No pass begins while
+ *   no connection stands, nor before the moment a messenger named as the end of a limit
+ *   (`GapTold.limited`): the read goes on at the connection that stands next, and a pass that
+ *   did not begin is none of its passes.
+ * - A read is for the connection its gap was found at, through all its passes: what was
+ *   written after that connection stood is the connection's own to bring.
  * - One read begins at most every `GAP_COOL_MS`. A gap found while one runs leaves the earlier
  *   beginning kept until that read is through, and is then read from its own, after that
- *   wait.
+ *   wait, for the connection that found it, whether the read before it came through or failed
+ *   in a way of its own.
+ * - A wake of something heard that the console did not take begins a gap at the moment of its
+ *   message (`missed`), read as any is.
  * - A source that kept no moment, at its first run say, reads nothing and begins to keep one.
  *   A moment still to come, of a clock set back, says nothing of a gap either. A host that
  *   says no moment (`now`) keeps none.
@@ -225,7 +275,7 @@ const READINGS = new WeakMap<object, Reading>();
 export function gapWatch<Left>(
   host: Pick<WakeHost, "now" | "kept" | "wait" | "log">,
   gap: Gap<Left>,
-): GapWatch {
+): GapWatch<Left> {
   const clocked = host.now !== undefined;
   const now = (): number => Math.floor(host.now?.() ?? 0);
   const ending = new AbortController();
@@ -234,11 +284,13 @@ export function gapWatch<Left>(
     passes: 0,
     began: undefined,
     passed: undefined,
-    stood: 0,
+    stood: undefined,
+    found: undefined,
     again: false,
     later: undefined,
     broke: false,
     due: undefined,
+    limited: undefined,
   };
   READINGS.set(host.kept, state);
   state.due ??= now();
@@ -268,26 +320,50 @@ export function gapWatch<Left>(
   /** How long from a moment until so long after another, never longer than that, whatever a clock set back says. */
   const still = (from: number | undefined, ms: number): number =>
     from === undefined ? 0 : Math.min(ms, from + ms - now());
+  const told: GapTold = {
+    limited(seconds) {
+      const ms = Math.min(
+        GAP_LIMITED_MOST_MS,
+        Number.isFinite(seconds) ? Math.max(0, Math.ceil(seconds * 1000)) : 0,
+      );
+      state.limited = now() + ms;
+      return Math.max(GAP_AGAIN_MS, ms);
+    },
+  };
   const begin = (): void => {
     sweeping = (async (): Promise<void> => {
       while (!ending.signal.aborted) {
         // A read begins so long after the one before it began, at the earliest, and a pass that
-        // follows another so long after that one ended, whichever run of the source it is in.
-        const wait =
+        // follows another so long after that one ended, whichever run of the source it is in;
+        // and none before the moment the messenger named as the end of a limit.
+        const wait = Math.max(
           state.left === undefined
             ? still(state.began, GAP_COOL_MS)
-            : still(state.passed, GAP_AGAIN_MS);
+            : still(state.passed, GAP_AGAIN_MS),
+          state.limited === undefined ? 0 : Math.min(GAP_LIMITED_MOST_MS, state.limited - now()),
+        );
         if (wait > 0) {
           await host.wait(wait, ending.signal);
           if (ending.signal.aborted) {
             return;
           }
         }
+        if (standing === undefined) {
+          // Nothing stands: no pass begins, and none is counted. The connection that stands
+          // next takes the read up from here.
+          return;
+        }
+        state.limited = undefined;
         if (state.left === undefined) {
           state.began = now();
           state.passes = 0;
           state.again = false;
           state.later = undefined;
+          // A read is for the connection its gap was found at, the last of them where several
+          // were found before it began; one kept by a runner before this one, for the first
+          // connection of this one.
+          state.stood = state.found ?? state.stood ?? now();
+          state.found = undefined;
         }
         const since = gapSince(host.kept, now());
         if (since === undefined || since >= now()) {
@@ -304,8 +380,14 @@ export function gapWatch<Left>(
         passing = now();
         try {
           left = await gap.sweep(
-            { since, stood: state.stood, left: state.left as Left | undefined, last },
+            {
+              since,
+              stood: state.stood ?? now(),
+              left: state.left as Left | undefined,
+              last,
+            },
             ending.signal,
+            told,
           );
         } catch (error) {
           // Said, and not taken up again: what failed once in a way of its own fails again.
@@ -324,9 +406,10 @@ export function gapWatch<Left>(
         }
         if (through || last) {
           state.left = undefined;
-          if (state.again && !failed) {
+          if (state.again) {
             // A gap was found while it ran, in places it had read by then: read anew, from
-            // that gap's own beginning, which is the one kept from here on.
+            // that gap's own beginning, which is the one kept from here on. So it is where
+            // the read failed in a way of its own: the gap found since is none of its failing.
             const behind = momentOf(host.kept.get(KEPT_BEHIND));
             if (state.later !== undefined && behind !== undefined && behind < state.later) {
               gap.keep(KEPT_BEHIND, String(state.later));
@@ -364,13 +447,15 @@ export function gapWatch<Left>(
       if (gapped) {
         const behind = momentOf(host.kept.get(KEPT_BEHIND));
         gap.keep(KEPT_BEHIND, String(behind !== undefined && behind < was ? behind : was));
-        // Where a read is under way, what it has read by now it reads again once it is through.
+        // The read of this gap is for this connection. Where a read is under way, that one
+        // holds the moment of its own, and what it has read by now is read again once it is
+        // through.
+        state.found = at;
         if (sweeping !== undefined || state.left !== undefined) {
           state.again = true;
           state.later = Math.min(state.later ?? was, was);
         }
       }
-      state.stood = at;
       gap.keep(KEPT_LISTENED, String(at));
       const one = { minutes: new AbortController(), kept: at, doubted: false };
       standing = one;
@@ -407,6 +492,25 @@ export function gapWatch<Left>(
         gap.keep(KEPT_LISTENED, String(at));
       }
       state.broke ||= !heard;
+    },
+    missed(at) {
+      if (!clocked || ending.signal.aborted || !Number.isFinite(at)) {
+        return;
+      }
+      // Never a moment still to come: a messenger's clock ahead of the machine's says one.
+      const moment = Math.max(0, Math.min(Math.floor(at), now()));
+      const behind = momentOf(host.kept.get(KEPT_BEHIND));
+      gap.keep(KEPT_BEHIND, String(behind !== undefined && behind < moment ? behind : moment));
+      state.found = now();
+      if (sweeping !== undefined || state.left !== undefined) {
+        state.again = true;
+        state.later = Math.min(state.later ?? moment, moment);
+      } else if (standing !== undefined) {
+        begin();
+      }
+    },
+    left() {
+      return state.left as Left | undefined;
     },
     reads() {
       if (!clocked) {
@@ -450,14 +554,33 @@ export function saidLatest<Said>(before: (one: string, other: string) => boolean
   own(place: string, moment: string): void;
   /** The message that wakes in a place, or nothing where none does. */
   of(place: string): Said | undefined;
+  /**
+   * The moments of all that was said to the agent in a place so as to wake it, each once in the
+   * order it was told, the latest `GAP_SAID`, and none of before the account's own last
+   * message there: what the place's one wake counts as said to the agent beside its own
+   * message, where its own read does not reach as far as the read of the gap did.
+   */
+  woke(place: string): string[];
   /** The places something was said in, in the order something was first said in them. */
   places(): string[];
 } {
   type Latest = { readonly moment: string; readonly one: Said } | undefined;
   const said = new Map<string, { woke: Latest; waited: Latest }>();
   const mine = new Map<string, string>();
+  const all = new Map<string, Set<string>>();
   return {
     said(place, moment, one, waits = false) {
+      if (!waits) {
+        const moments = all.get(place) ?? new Set<string>();
+        moments.add(moment);
+        if (moments.size > GAP_SAID) {
+          const [first] = moments;
+          if (first !== undefined) {
+            moments.delete(first);
+          }
+        }
+        all.set(place, moments);
+      }
       const was = said.get(place) ?? { woke: undefined, waited: undefined };
       const slot = waits ? "waited" : "woke";
       const latest = was[slot];
@@ -480,6 +603,12 @@ export function saidLatest<Said>(before: (one: string, other: string) => boolean
           : latest;
       const was = said.get(place);
       return (since(was?.woke) ?? since(was?.waited))?.one;
+    },
+    woke(place) {
+      const wrote = mine.get(place);
+      return [...(all.get(place) ?? [])].filter(
+        (moment) => wrote === undefined || !before(moment, wrote),
+      );
     },
     places() {
       return [...said.keys()];
@@ -549,6 +678,8 @@ export interface GapPace<Unread extends GapUnread> {
   readonly silent: readonly string[];
   /** What a read is answered that the pass does not ask any more, by why. */
   unasked(why: string): Unread;
+  /** Told where the messenger names a wait longer than a pass holds for at a time, in seconds: the pass asks no more, and whoever paces the passes puts the next one off (`GapTold.limited`). */
+  limited?(seconds: number): void;
 }
 
 /** The longest one hold for a limit, and the hold where the messenger names a limit and no time, in seconds. */
@@ -598,6 +729,9 @@ export function gapPaced<Unread extends GapUnread>(
       const after = answer.after ?? GAP_HOLD_UNSAID_S;
       if (after > GAP_HOLD_MOST_S || holds >= pace.holds || held + after > pace.held) {
         over = "ratelimited";
+        if (after > GAP_HOLD_MOST_S) {
+          pace.limited?.(after);
+        }
         return answer;
       }
       held += after;
@@ -608,15 +742,20 @@ export function gapPaced<Unread extends GapUnread>(
 
 /**
  * So many of several kinds together, each kind in its order: of each its share at the most,
- * and then what the shares left unused, to the first kinds first.
+ * and then what the shares left unused, to the first kinds first. Never more than `most` in
+ * all, whatever the shares sum to: a share past what is left is what is left.
  */
 export function sharedOut<One>(
   kinds: readonly (readonly One[])[],
   shares: readonly number[],
   most: number,
 ): One[][] {
-  const taken = kinds.map((kind, at) => Math.min(kind.length, Math.max(0, shares[at] ?? 0)));
-  let room = Math.max(0, most - taken.reduce((sum, count) => sum + count, 0));
+  let room = Math.max(0, most);
+  const taken = kinds.map((kind, at) => {
+    const share = Math.min(kind.length, Math.max(0, shares[at] ?? 0), room);
+    room -= share;
+    return share;
+  });
   return kinds.map((kind, at) => {
     const share = taken[at] ?? 0;
     const more = Math.min(room, kind.length - share);
@@ -629,14 +768,68 @@ export function sharedOut<One>(
  * What the heading of what was said before a message ends with while a gap is read (ADR-0325),
  * after it says that those messages are information: what the words on a line mean, once, where
  * `marked` of the messages carried were said to the agent too, and how many of the messages the
- * wake does not carry were (`rest`). Nothing where none was.
+ * wake does not carry were (`rest`). Nothing where none was. Of a message the wake carries it
+ * says that no wake of its own brings it, which holds once the wake is taken: it is kept as one
+ * that woke. Of the rest it says what is known, that they were said to the agent, and nothing
+ * of a wake to come: one may bring such a message still.
  */
 export const saidTooOf = (marked: number, rest: number): string =>
   `${marked === 0 ? "" : ', unless its line says "said to you too": such a message was said to you as the one that woke you was, and no wake of its own brings it'}${
     rest === 0
       ? ""
-      : `. Of the rest, ${rest} ${rest === 1 ? "was" : "were"} said to you ${marked === 0 ? `as the one that woke you was, and no wake of ${rest === 1 ? "its" : "their"} own brings ${rest === 1 ? "it" : "them"}` : "too"}`
+      : `. Of the rest, ${rest} ${rest === 1 ? "was" : "were"} said to you ${marked === 0 ? "as the one that woke you was" : "too"}`
   }`;
+
+/**
+ * What that heading says where the wake carries none of the messages said before (ADR-0325):
+ * how many of them were said to the agent, before the command that reads them. Nothing where
+ * none was.
+ */
+export const saidTooUnfit = (said: number): string =>
+  said === 0
+    ? ""
+    : `, and ${said} of those messages ${said === 1 ? "was" : "were"} said to you as the one that woke you was`;
+
+/** The moment an answer says it was sent at, as HTTP writes one (`Date`): read as that and as nothing else. */
+const HTTP_DATE =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$/;
+
+/**
+ * How far a messenger's clock is ahead of the machine's, in milliseconds, by the moment an
+ * answer of its says it was sent at (`Date`) and the machine's moment as the answer arrived:
+ * negative where the machine's is ahead. To the second, rounded toward the messenger's being
+ * ahead, since an answer names a second that has begun. Nothing where the answer names no
+ * moment that reads, or one further from the machine's than `GAP_CLOCKS_MOST_MS`.
+ */
+export function clockAheadOf(
+  headers: { get(name: string): string | null } | undefined,
+  now: number,
+): number | undefined {
+  const said = headers?.get("date") ?? "";
+  const at = HTTP_DATE.test(said) ? Date.parse(said) : Number.NaN;
+  if (!Number.isFinite(at) || !Number.isFinite(now)) {
+    return undefined;
+  }
+  const ahead = Math.ceil((at - now) / 1000) * 1000;
+  return Math.abs(ahead) > GAP_CLOCKS_MOST_MS ? undefined : ahead + 0;
+}
+
+/**
+ * Between which moments of the messenger's a pass reads (ADR-0325), in milliseconds since the
+ * epoch, where the messenger's clock is so far ahead of the machine's (`clockAheadOf`). The
+ * moments a pass is given are the machine's, and a message's is the messenger's: the read
+ * begins earlier by what the messenger's clock is behind, and ends `GAP_MARGIN_MS` past the
+ * moment the connection stood, later by what the messenger's clock is ahead. The difference
+ * only ever widens the read. Where none was read, nothing says how the clocks stand: no upper
+ * moment is put on the read, and what woke already is told apart by what the source keeps.
+ */
+export const gapSpan = (
+  pass: Pick<GapPass<unknown>, "since" | "stood">,
+  ahead: number | undefined,
+): { readonly from: number; readonly upTo: number | undefined } => ({
+  from: Math.max(0, pass.since + Math.min(ahead ?? 0, 0)),
+  upTo: ahead === undefined ? undefined : pass.stood + Math.max(ahead, 0) + GAP_MARGIN_MS,
+});
 
 /**
  * The line a wake of a read of a gap carries after its first (ADR-0325): how long ago the
