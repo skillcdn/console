@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type FirstSignIn,
   hostOfLogin,
@@ -16,6 +16,7 @@ import {
   type SetupGuide,
   type SetupGuideSection,
 } from "../setup-guide.js";
+import { stateReasonWords } from "./agent-page.js";
 import { supervisedBy } from "./people.js";
 import { AvatarPicture, Badge, Button, Callout, CopyButton, cx, personName, Time } from "./ui.js";
 
@@ -124,7 +125,7 @@ export function SetupGuideView(props: SetupGuideViewProps) {
 const TAKES_WORDS: ReadonlySet<string> = new Set(["running", "refused", "failed"]);
 
 /**
- * The agent accounts the setup of `account` can be handed to, by whoever looks (ADR-0336): one
+ * The agent accounts the setup of `account` can be handed to, by whoever looks (ADR-0336): each
  * they supervise, so that their word is a supervisor's, that supervises the new account itself,
  * so that it may make its invitation, and whose runner is there to take the word. The new
  * account's own manager stands first, then the administrators, then who else is above it.
@@ -133,7 +134,7 @@ export function handOverTo(
   account: RestPerson,
   agents: readonly RestAgent[],
   people: readonly RestPerson[],
-): readonly RestPerson[] {
+): readonly RestAgent[] {
   const place = (one: RestPerson): number =>
     one.id === account.managerId ? 0 : one.role === "admin" ? 1 : 2;
   return agents
@@ -145,8 +146,10 @@ export function handOverTo(
         TAKES_WORDS.has(state?.state ?? "") &&
         (person.role === "admin" || supervisedBy(person, account, people)),
     )
-    .map(({ person }) => person)
-    .sort((a, b) => place(a) - place(b) || (a.handle ?? "").localeCompare(b.handle ?? ""));
+    .sort(
+      ({ person: a }, { person: b }) =>
+        place(a) - place(b) || (a.handle ?? "").localeCompare(b.handle ?? ""),
+    );
 }
 
 export interface AgentHandOverProps {
@@ -156,26 +159,78 @@ export interface AgentHandOverProps {
    */
   readonly handle: string;
   /** The agent accounts it can be handed to, the one proposed first; none, and none is offered. */
-  readonly to: readonly RestPerson[];
+  readonly to: readonly RestAgent[];
   /** The console's origin, which an agent of the reader's own is named, and signs in to. */
   readonly origin: string;
-  /** Whom it was handed to on this page, which then stands in the press's place. */
+  /** Whom it was handed to, which then stands in the press's place. */
   readonly handed?: RestPerson | undefined;
   readonly busy?: boolean;
-  /** Called with whom it is handed to and the words they are told. */
-  readonly onHandOver: (to: RestPerson, text: string) => void;
+  /** Called with whom it is handed to and the words they are told; answers whether they were sent. */
+  readonly onHandOver: (to: RestPerson, text: string) => Promise<boolean>;
 }
 
 /**
  * The setup of an agent account handed to an agent (ADR-0336): to an agent account of the
  * workspace by a press, and always as words to say to an agent of the reader's own, folded where
- * there is a press. The words name no code: whoever is told makes the invitation itself.
+ * there is a press. Handed over, whom it went to stands in the press's place, and the press is
+ * folded under it, for one that cannot go on. The words name no code: whoever is told makes the
+ * invitation itself.
  */
 export function AgentHandOver(props: AgentHandOverProps) {
-  const words = useWords().agents.page.start.handOver;
+  const agents = useWords().agents;
+  const words = agents.page.start.handOver;
   const { handle, to, origin, handed } = props;
   const [chosen, setChosen] = useState<string | undefined>(undefined);
-  const one = to.find((person) => person.id === chosen) ?? to[0];
+  const byId = (id: string | undefined) => to.find(({ person }) => person.id === id);
+  const one = byId(chosen) ?? byId(handed?.id) ?? to[0];
+  // The press is gone or folded once it was heard: who pressed it goes on from what took its place.
+  const [sent, setSent] = useState(0);
+  const follow = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (sent > 0) {
+      follow.current?.focus();
+    }
+  }, [sent]);
+  /** Why an agent account may not begin at once, its product's usage limit among it. */
+  const held = (agent: RestAgent | undefined): string | undefined =>
+    agent?.state && agent.state.state !== "running"
+      ? stateReasonWords(agents, agent.state, agent.usage)
+      : undefined;
+  const heldNow = held(byId(handed?.id));
+  const press = one !== undefined && (
+    <div className="sc-agent-hand-over-press">
+      {to.length > 1 && (
+        <select
+          className="sc-input"
+          aria-label={words.to}
+          value={one.person.id}
+          onChange={(event) => setChosen(event.target.value)}
+        >
+          {to.map((agent) => (
+            <option key={agent.person.id} value={agent.person.id}>
+              {[`${personName(agent.person)} (@${agent.person.handle})`, held(agent)]
+                .filter((part) => part !== undefined)
+                .join(", ")}
+            </option>
+          ))}
+        </select>
+      )}
+      <Button
+        variant={handed === undefined ? "primary" : "secondary"}
+        disabled={props.busy === true}
+        onClick={() =>
+          void props.onHandOver(one.person, words.text(handle)).then((heard) => {
+            if (heard) {
+              setSent((count) => count + 1);
+            }
+          })
+        }
+      >
+        <span className="sc-agent-hand-over-to">{words.press(personName(one.person))}</span>
+      </Button>
+      {held(one) !== undefined && <span className="sc-note">{held(one)}</span>}
+    </div>
+  );
   const own = (
     <Line
       text={words.text(handle, { origin, install: SETUP_INSTALL, login: loginCommandOf(origin) })}
@@ -183,37 +238,26 @@ export function AgentHandOver(props: AgentHandOverProps) {
   );
   return (
     <div className="sc-agent-hand-over">
-      {handed === undefined && <p>{words.intro}</p>}
-      {handed !== undefined ? (
-        <Callout title={words.handed(personName(handed))}>
-          <a href={agentHref(handed.handle ?? "")}>{words.follow(personName(handed))}</a>
-        </Callout>
+      {handed === undefined ? (
+        <>
+          <p>{words.intro}</p>
+          {press}
+        </>
       ) : (
-        one !== undefined && (
-          <div className="sc-agent-hand-over-press">
-            {to.length > 1 && (
-              <select
-                className="sc-input"
-                aria-label={words.to}
-                value={one.id}
-                onChange={(event) => setChosen(event.target.value)}
-              >
-                {to.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {personName(person)} (@{person.handle})
-                  </option>
-                ))}
-              </select>
-            )}
-            <Button
-              variant="primary"
-              disabled={props.busy === true}
-              onClick={() => props.onHandOver(one, words.text(handle))}
-            >
-              {words.press(personName(one))}
-            </Button>
-          </div>
-        )
+        <>
+          <Callout title={words.handed(personName(handed))}>
+            <a ref={follow} href={agentHref(handed.handle ?? "")}>
+              {words.follow(personName(handed))}
+            </a>
+            {heldNow !== undefined && <p className="sc-note">{heldNow}</p>}
+          </Callout>
+          {one !== undefined && (
+            <details key={sent}>
+              <summary className="sc-agent-hand-over-fold sc-note">{words.again}</summary>
+              {press}
+            </details>
+          )}
+        </>
       )}
       {one === undefined ? (
         <>
@@ -222,7 +266,7 @@ export function AgentHandOver(props: AgentHandOverProps) {
         </>
       ) : (
         <details>
-          <summary className="sc-agent-hand-over-own sc-note">{words.say}</summary>
+          <summary className="sc-agent-hand-over-fold sc-note">{words.say}</summary>
           {own}
         </details>
       )}

@@ -229,7 +229,7 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
   const ops = account(20, "ops", { role: "admin" });
   const to = (of: RestPerson, agents: readonly RestAgent[], people: readonly RestPerson[] = []) =>
     handOverTo(of, agents, [ALICE, BOB, ...agents.map(({ person }) => person), ...people, of]).map(
-      (one) => one.handle,
+      ({ person }) => person.handle,
     );
 
   it("is offered to an administrator, in the line or out of it", () => {
@@ -245,7 +245,9 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
     expect(to({ ...mira, managerId: lead.id }, [at(head), at(under)])).toEqual(["lead", "head"]);
     const between = { ...BOB, managerId: head.id };
     expect(
-      handOverTo({ ...mira, managerId: BOB.id }, [at(head)], [between, head]).map((one) => one.id),
+      handOverTo({ ...mira, managerId: BOB.id }, [at(head)], [between, head]).map(
+        ({ person }) => person.id,
+      ),
     ).toEqual([head.id]);
   });
 
@@ -264,8 +266,9 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
     expect(to(mira, [at(ops, { state: null })])).toEqual([]);
     expect(to(mira, [at(ops, { state: aStanding("stopped", "stopped") })])).toEqual([]);
     expect(to(mira, [at(ops, { state: aStanding("unheard", "unheard") })])).toEqual([]);
-    // One that could not go on tries again at the next word.
+    // One that could not go on, or whose model refused, tries again at the next word.
     expect(to(mira, [at(ops, { state: aStanding("failed", "crashed") })])).toEqual(["ops"]);
+    expect(to(mira, [at(ops, { state: aStanding("refused", "model_refused") })])).toEqual(["ops"]);
   });
 
   it("names its own manager first, then the administrators by handle, then who else is above it", () => {
@@ -284,28 +287,57 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
     handle: "mira",
     to: [],
     origin: "https://console.test",
-    onHandOver: nothing,
+    onHandOver: async () => true,
   });
 
   it("leads with the press, and keeps the words for an agent of one's own folded under it", () => {
-    const one = handOver({ to: [ops] });
-    expect(one).toContain(">Hand it to ops</button>");
+    const one = handOver({ to: [at(ops)] });
+    expect(one).toContain(">Hand it to ops</span></button>");
     expect(one).not.toContain("<select");
     expect(one.indexOf("<button")).toBeLessThan(one.indexOf("<details"));
     expect(one).toContain("What to say to an agent of your own</summary>");
     // More than one is a choice beside the press, the first of them proposed.
     const lead = account(27, "lead", { name: "Lead" });
-    const two = handOver({ to: [lead, ops] });
+    const two = handOver({ to: [at(lead), at(ops)] });
     expect(two).toContain('aria-label="Whom to hand it to"');
     expect(two.match(/<option[^>]*>([^<]*)/g)).toHaveLength(2);
-    expect(two).toContain(">Hand it to Lead</button>");
-    expect(handOver({ to: [ops], busy: true })).toMatch(/ disabled=""[^>]*>Hand it to ops</);
-    expect(handOver({ to: [ops] }, KOREAN)).toContain(">ops에게 맡기기</button>");
-    // Handed over, the press gives way to whom it went to and where that is followed.
-    const handed = handOver({ to: [ops], handed: ops });
-    expect(handed).not.toMatch(/Hand it to ops|Hand the setup to an agent/);
+    expect(two).toContain(">Hand it to Lead</span></button>");
+    expect(handOver({ to: [at(ops)], busy: true })).toMatch(
+      / disabled=""[^>]*><span[^>]*>Hand it to ops</,
+    );
+    expect(handOver({ to: [at(ops)] }, KOREAN)).toContain(">ops에게 맡기기</span></button>");
+  });
+
+  it("gives way, once pressed, to whom it went to, with the way to hand it over again folded under that", () => {
+    const lead = account(27, "lead", { name: "Lead" });
+    const handed = handOver({ to: [at(lead), at(ops)], handed: ops });
+    expect(handed).not.toContain("Hand the setup to an agent");
     expect(handed).toContain("Handed to ops");
     expect(handed).toContain('<a href="/agents/ops">What ops is doing</a>');
+    const open = handed.slice(0, handed.indexOf("<details"));
+    expect(open).not.toContain("<button");
+    // Folded: the one it went to stands proposed, and whoever else it can go to is a choice.
+    expect(handed).toContain("Hand it over again</summary>");
+    expect(handed).toMatch(/<option[^>]* selected="">ops \(@ops\)</);
+    expect(handed).toContain(">Hand it to ops</span></button>");
+    expect(handOver({ to: [at(ops)], handed: ops }, KOREAN)).toContain("다시 맡기기</summary>");
+    // It takes no word any more: the page says so of it still, and offers the words alone.
+    const gone = handOver({ to: [], handed: ops });
+    expect(gone).toContain("Handed to ops");
+    expect(gone).not.toMatch(/<details|Hand it over again/);
+  });
+
+  it("says of one that may not begin at once why", () => {
+    const limit = "its product&#x27;s usage limit is reached";
+    const limited = at(ops, { state: aStanding("failed", "usage_limit") });
+    expect(handOver({ to: [at(ops)] })).not.toContain(limit);
+    expect(handOver({ to: [limited] })).toContain(`>${limit}</span>`);
+    expect(handOver({ to: [at(account(27, "lead")), limited] })).toContain(
+      `(@ops), ${limit}</option>`,
+    );
+    // Handed to it, the page says so too, beside its name.
+    const handed = handOver({ to: [limited], handed: ops });
+    expect(handed.slice(0, handed.indexOf("<details"))).toContain(limit);
   });
 
   it("offers the words alone, open, where there is no agent account to hand it to", () => {

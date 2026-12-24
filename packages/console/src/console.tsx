@@ -4902,26 +4902,29 @@ function WorkspacePage(props: {
   }
   if (route.name === "agent") {
     return (
-      <AgentPage
-        // Keyed by the account, so that going from one account to another by the browser's
-        // history begins a page of its own: no name, title or hours of the one in the other's fields.
-        key={route.handle}
-        handle={route.handle}
-        tab={route.tab}
-        session={route.session}
-        approval={route.approval}
-        client={client}
-        viaToken={holdsToken(data)}
-        providers={data.me?.signIn}
-        services={data.me?.workspace.services}
-        me={data.me?.person?.id}
-        administrator={data.me?.person?.role === "admin"}
-        agents={data.agents}
-        people={data.people}
-        work={(agent) => (
-          <AgentWork agent={agent} data={data} components={components} week={route.week} />
-        )}
-      />
+      <>
+        <ListsShown data={data} lists={["agents"]} />
+        <AgentPage
+          // Keyed by the account, so that going from one account to another by the browser's
+          // history begins a page of its own: no name, title or hours of the one in the other's fields.
+          key={route.handle}
+          handle={route.handle}
+          tab={route.tab}
+          session={route.session}
+          approval={route.approval}
+          client={client}
+          viaToken={holdsToken(data)}
+          providers={data.me?.signIn}
+          services={data.me?.workspace.services}
+          me={data.me?.person?.id}
+          administrator={data.me?.person?.role === "admin"}
+          agents={data.agents}
+          people={data.people}
+          work={(agent) => (
+            <AgentWork agent={agent} data={data} components={components} week={route.week} />
+          )}
+        />
+      </>
     );
   }
   if (route.name === "new-agent") {

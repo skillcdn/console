@@ -1573,6 +1573,7 @@
    far it is. */
 .sc-agent-start {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sc-space-5);
 }
 
@@ -1583,13 +1584,26 @@
 
 .sc-agent-hand-over {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sc-space-3);
+}
+
+.sc-agent-hand-over > .sc-callout {
+  margin-bottom: 0;
 }
 
 .sc-agent-hand-over-press {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--sc-space-2);
+}
+
+/* A press that names its helper breaks between the name's words on a narrow page. */
+.sc-agent-hand-over-to {
+  margin: var(--sc-space-2) 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sc-agent-hand-over-press .sc-input {
@@ -1598,11 +1612,11 @@
   min-width: 0;
 }
 
-.sc-agent-hand-over-own {
+.sc-agent-hand-over-fold {
   cursor: pointer;
 }
 
-.sc-agent-hand-over-own + .sc-copyable {
+.sc-agent-hand-over-fold + * {
   margin-top: var(--sc-space-2);
 }
 

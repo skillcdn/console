@@ -2442,6 +2442,7 @@ export const en = {
           press: (name: string) => `Hand it to ${name}`,
           handed: (name: string) => `Handed to ${name}`,
           follow: (name: string) => `What ${name} is doing`,
+          again: "Hand it over again",
           say: "What to say to an agent of your own",
           /**
            * What whoever is handed it is told, in the reader's name: no invitation's code, and of

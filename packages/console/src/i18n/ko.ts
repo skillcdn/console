@@ -2287,6 +2287,7 @@ export const ko: Messages = {
           press: (name) => `${name}에게 맡기기`,
           handed: (name) => `${name}에게 맡겼습니다`,
           follow: (name) => `${name}의 진행 상황 보기`,
+          again: "다시 맡기기",
           say: "내 에이전트에게 맡길 때 할 말",
           text: (handle, own) => {
             const there = own === undefined ? "" : ` --url ${own.origin}`;

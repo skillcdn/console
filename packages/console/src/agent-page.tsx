@@ -302,11 +302,31 @@ export function providerOf(login: string, providers: readonly RestProvider[]): s
   );
 }
 
-/** To whom an account's setup can be handed, and whom it was handed to while the page stood. */
+/** A setup handed over by a press of this window: to whom, and which invitation stood then. */
+interface HandedOver {
+  readonly to: RestPerson;
+  readonly over: string | undefined;
+}
+
+const handedOver = new WeakMap<object, Map<string, HandedOver>>();
+/**
+ * The setups handed over in this window, by who pressed and the account's handle: kept past the
+ * page, which whoever pressed leaves for the one of whom it went to, and gone with the window.
+ */
+function handedOverOf(client: object): Map<string, HandedOver> {
+  let of = handedOver.get(client);
+  if (of === undefined) {
+    of = new Map();
+    handedOver.set(client, of);
+  }
+  return of;
+}
+
+/** To whom an account's setup can be handed, and whom this window handed it to. */
 interface HandOver {
-  readonly to: readonly RestPerson[];
-  readonly handed: RestPerson | undefined;
-  readonly onHanded: (to: RestPerson) => void;
+  readonly to: readonly RestAgent[];
+  readonly pressed: HandedOver | undefined;
+  readonly onPressed: (pressed: HandedOver) => void;
 }
 
 /**
@@ -342,6 +362,14 @@ function AgentStart(props: {
   );
   const signIns = useRead(keeperOf(client), readSignIns, { on: agentName(handle) });
   const standing = invitation.failed === undefined ? invitation.value?.invitation : null;
+  // What the console knows says first whom the setup went to: whoever it can be handed to and
+  // made the invitation that stands has it, whoever looks. A press since then is newer.
+  const { pressed } = handOver;
+  const maker = handOver.to.find(({ person }) => person.id === standing?.by?.id)?.person;
+  const handed =
+    pressed !== undefined && pressed.over === standing?.createdAt
+      ? pressed.to
+      : (maker ?? pressed?.to);
   const panel = (
     <AgentInvitationPanel
       invitation={standing}
@@ -380,12 +408,13 @@ function AgentStart(props: {
         handle={agent.person.handle ?? handle}
         to={handOver.to}
         origin={typeof window === "undefined" ? "" : window.location.origin}
-        handed={handOver.handed}
-        busy={busy}
+        handed={handed}
+        // Until the invitation is read it is not known whether somebody has the setup already.
+        busy={busy || standing === undefined}
         onHandOver={(to, text) =>
-          void act(async () => {
+          act(async () => {
             await client.sendSignal(to.handle ?? "", { kind: "tell", text });
-            handOver.onHanded(to);
+            handOver.onPressed({ to, over: standing?.createdAt });
           })
         }
       />
@@ -1411,8 +1440,8 @@ export function AgentPage(props: AgentPageProps) {
   const read = useCallback((signal: AbortSignal) => client.agent(handle, signal), [client, handle]);
   // With every beat too: when its runner was last heard from is named by nobody.
   const found = useRead(keeperOf(client), read, { on: agentName(handle), again: "often" });
-  // Kept here, so that going from one view of the page to another does not offer it anew.
-  const [handed, setHanded] = useState<RestPerson | undefined>(undefined);
+  const pressedAs = `${props.me ?? ""}:${handle}`;
+  const [pressed, setPressed] = useState(() => handedOverOf(client).get(pressedAs));
   const agent = found.value;
   if (agent === undefined) {
     if (found.failed === undefined) {
@@ -1430,8 +1459,11 @@ export function AgentPage(props: AgentPageProps) {
   const view = agentViewOf(tab, agent.supervised);
   const handOver: HandOver = {
     to: handOverTo(person, props.agents ?? [], props.people ?? []),
-    handed,
-    onHanded: setHanded,
+    pressed,
+    onPressed: (now) => {
+      handedOverOf(client).set(pressedAs, now);
+      setPressed(now);
+    },
   };
   // What its product last said of its allowance (ADR-0156), a window whose reset has passed left out.
   const usage = usageStanding(agent.usage, Date.now());
