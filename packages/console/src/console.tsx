@@ -4856,6 +4856,8 @@ function WorkspacePage(props: {
         services={data.me?.workspace.services}
         me={data.me?.person?.id}
         administrator={data.me?.person?.role === "admin"}
+        agents={data.agents}
+        people={data.people}
         work={(agent) => (
           <AgentWork agent={agent} data={data} components={components} week={route.week} />
         )}

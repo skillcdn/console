@@ -279,10 +279,13 @@ export {
 } from "./components/searches.js";
 export { SessionList, type SessionListProps } from "./components/sessions.js";
 export {
+  AgentHandOver,
+  type AgentHandOverProps,
   AgentInvitationPanel,
   type AgentInvitationPanelProps,
   AgentStartSteps,
   type AgentStartStepsProps,
+  handOverTo,
   SetupGuideView,
   type SetupGuideViewProps,
 } from "./components/setup.js";

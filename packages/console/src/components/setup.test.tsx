@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
+import type { RestAgent, RestPerson } from "../api.js";
+import { en } from "../i18n/en.js";
 import { KOREAN } from "../i18n/index.js";
+import { ko } from "../i18n/ko.js";
+import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { setupGuideOf } from "../setup-guide.js";
 import { drawer, drawn, drawnIn, nothing } from "../testing/drawing.js";
-import { ALICE, HEARD } from "../testing/fixtures.js";
-import { AgentInvitationPanel, AgentStartSteps, SetupGuideView } from "./setup.js";
+import { ALICE, agentAccount, aStanding, BOB, HEARD, idOf } from "../testing/fixtures.js";
+import {
+  AgentHandOver,
+  AgentInvitationPanel,
+  AgentStartSteps,
+  handOverTo,
+  SetupGuideView,
+} from "./setup.js";
 
 const drawAgentInvitationPanel = drawer(AgentInvitationPanel, {
   onInvite: nothing,
@@ -37,6 +47,8 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(fresh).toContain(
       "mira@acme.example, at Google. It is made there where it is not yet, and what it signs in with is asked for once, on its machine.",
     );
+    // The machine asks where it stands: whoever is there, a person or an agent that holds it.
+    expect(fresh).toContain("It asks there for the account&#x27;s sign-in, and goes on by itself.");
     expect(fresh).toContain(">invite</button>");
     expect(fresh).not.toContain(">Done<");
     expect(fresh).not.toMatch(/a person makes|terms/i);
@@ -190,5 +202,143 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(korean).toContain("나머지는 에이전트가 스스로 합니다.");
     expect(korean).toContain("가이드 본문은 에이전트가 읽는 그대로 영어입니다");
     expect(korean).toContain("1. The one line");
+  });
+});
+
+describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
+  const mira = agentAccount({ title: "Release engineer" });
+  const at = (person: RestPerson, over: Partial<RestAgent> = {}): RestAgent => ({
+    person,
+    manager: ALICE,
+    supervised: true,
+    state: aStanding("running", "started"),
+    runner: null,
+    ...over,
+  });
+  const account = (end: number, handle: string, over: Partial<RestPerson> = {}): RestPerson =>
+    agentAccount({ id: idOf(end), login: handle, handle, name: handle, managerId: null, ...over });
+  const ops = account(20, "ops", { role: "admin" });
+  const to = (of: RestPerson, agents: readonly RestAgent[], people: readonly RestPerson[] = []) =>
+    handOverTo(of, agents, [ALICE, BOB, ...agents.map(({ person }) => person), ...people, of]).map(
+      (one) => one.handle,
+    );
+
+  it("is offered to an administrator, in the line or out of it", () => {
+    expect(to(mira, [at(ops)])).toEqual(["ops"]);
+    expect(to({ ...mira, managerId: ops.id }, [at(ops)])).toEqual(["ops"]);
+  });
+
+  it("is offered to its manager, and to its manager's manager, through a person too", () => {
+    const lead = account(21, "lead");
+    const head = account(22, "head");
+    expect(to({ ...mira, managerId: lead.id }, [at(lead)])).toEqual(["lead"]);
+    const under = { ...lead, managerId: head.id };
+    expect(to({ ...mira, managerId: lead.id }, [at(head), at(under)])).toEqual(["lead", "head"]);
+    const between = { ...BOB, managerId: head.id };
+    expect(
+      handOverTo({ ...mira, managerId: BOB.id }, [at(head)], [between, head]).map((one) => one.id),
+    ).toEqual([head.id]);
+  });
+
+  it("is offered to nobody who does not supervise it: a colleague, a report, a report's report, itself", () => {
+    const peer = account(23, "peer", { managerId: ALICE.id });
+    const report = account(24, "report", { managerId: mira.id });
+    const below = account(25, "below", { managerId: report.id });
+    expect(to(mira, [at(peer), at(report), at(below), at(mira)])).toEqual([]);
+    // Nobody supervises themselves, an account that administers neither.
+    expect(to({ ...ops, managerId: ALICE.id }, [at(ops)])).toEqual([]);
+  });
+
+  it("is offered to nobody the reader does not supervise, who is out, or whose runner takes no word", () => {
+    expect(to(mira, [at(ops, { supervised: false })])).toEqual([]);
+    expect(to(mira, [at({ ...ops, status: "deactivated" })])).toEqual([]);
+    expect(to(mira, [at(ops, { state: null })])).toEqual([]);
+    expect(to(mira, [at(ops, { state: aStanding("stopped", "stopped") })])).toEqual([]);
+    expect(to(mira, [at(ops, { state: aStanding("unheard", "unheard") })])).toEqual([]);
+    // One that could not go on tries again at the next word.
+    expect(to(mira, [at(ops, { state: aStanding("failed", "crashed") })])).toEqual(["ops"]);
+  });
+
+  it("names its own manager first, then the administrators by handle, then who else is above it", () => {
+    const top = account(26, "aaa");
+    const lead = account(27, "lead", { managerId: top.id });
+    const more = account(28, "admin-b", { role: "admin" });
+    expect(to({ ...mira, managerId: lead.id }, [at(top), at(ops), at(more), at(lead)])).toEqual([
+      "lead",
+      "admin-b",
+      "ops",
+      "aaa",
+    ]);
+  });
+
+  const handOver = drawer(AgentHandOver, {
+    account: mira,
+    to: [],
+    origin: "https://console.test",
+    onHandOver: nothing,
+  });
+
+  it("leads with the press, and keeps the words for an agent of one's own folded under it", () => {
+    const one = handOver({ to: [ops] });
+    expect(one).toContain(">Hand it to ops</button>");
+    expect(one).not.toContain("<select");
+    expect(one.indexOf("<button")).toBeLessThan(one.indexOf("<details"));
+    expect(one).toContain("What to say to an agent of your own</summary>");
+    // More than one is a choice beside the press, the first of them proposed.
+    const lead = account(27, "lead", { name: "Lead" });
+    const two = handOver({ to: [lead, ops] });
+    expect(two).toContain('aria-label="Whom to hand it to"');
+    expect(two.match(/<option[^>]*>([^<]*)/g)).toHaveLength(2);
+    expect(two).toContain(">Hand it to Lead</button>");
+    expect(handOver({ to: [ops], busy: true })).toMatch(/ disabled=""[^>]*>Hand it to ops</);
+    expect(handOver({ to: [ops] }, KOREAN)).toContain(">ops에게 맡기기</button>");
+    // Handed over, the press gives way to whom it went to and where that is followed.
+    const handed = handOver({ to: [ops], handed: ops });
+    expect(handed).not.toMatch(/Hand it to ops|Hand the setup to an agent/);
+    expect(handed).toContain("Handed to ops");
+    expect(handed).toContain('<a href="/agents/ops">What ops is doing</a>');
+  });
+
+  it("offers the words alone, open, where there is no agent account to hand it to", () => {
+    const none = handOver({});
+    expect(none).not.toMatch(/Hand it to|<details|<select/);
+    expect(none).toContain("<p>What to say to an agent of your own</p>");
+    expect(none).toContain(
+      "npm i -g @skillcdn/console, then console login --url https://console.test",
+    );
+  });
+
+  it("says in the words what is asked, by which skill and what a person is asked for, and no code", () => {
+    const words = en.agents.page.start.handOver;
+    const said = words.text("@mira (Mira, Release engineer)", "mira");
+    expect(said.split("\n")).toEqual([
+      "Set up the agent account @mira (Mira, Release engineer) on the console, to the end: until its runner is heard from.",
+      "Go by the skill running-an-agent; console whoami says where it is. Make the invitation yourself: console agent invite mira --out <file>",
+      "Do everything you can yourself, and leave to @mira what its first message from the console has it do.",
+      "Ask me only for what takes a person: a sign-in to approve, a sign-up that asks for a person, something that costs.",
+    ]);
+    // An agent account has the command; the reader's own agent is told how it is had.
+    expect(said).not.toContain("npm i");
+    const own = words.text(
+      "@mira",
+      "mira",
+      "npm i -g x",
+      "console login --url https://console.test",
+    );
+    expect(own.split("\n")).toHaveLength(5);
+    const korean = ko.agents.page.start.handOver.text(
+      "@mira",
+      "mira",
+      "npm i -g x",
+      "console login",
+    );
+    for (const kept of ["console whoami", "console agent invite mira --out", "npm i -g x"]) {
+      expect(own).toContain(kept);
+      expect(korean).toContain(kept);
+    }
+    for (const text of [said, own, korean]) {
+      expect(text).not.toMatch(/--code|[A-Z0-9]{4}-[A-Z0-9]{4}/);
+      expect(text.length).toBeLessThan(MAX_SIGNAL_LENGTH / 4);
+    }
   });
 });

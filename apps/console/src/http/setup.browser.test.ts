@@ -10,6 +10,87 @@ import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
 const { console_, newPage, signedIn } = browserOn(process.env);
 
+describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
+  it("is sent once for a press, says why it was not, and is pressed again", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    for (const [handle, login] of [
+      ["ops", "ops-login"],
+      ["noor", "noor-login"],
+    ]) {
+      const made = await sent(page, "POST", "/api/v1/agents", {
+        host: "gh",
+        login,
+        handle,
+        name: handle === "ops" ? "Ops" : "Noor",
+      });
+      expect(made).toMatchObject({ person: { handle } });
+    }
+    const list = "**/api/v1/agents";
+    // Ops as an administrator whose runner is heard from: what the console answers of an
+    // account whose machine is set up, which this test has none of.
+    await page.route(list, async (route) => {
+      const answered = await route.fetch();
+      const { items } = await answered.json();
+      await route.fulfill({
+        response: answered,
+        json: {
+          items: items.map((one: { person: { handle: string } }) =>
+            one.person.handle === "ops"
+              ? {
+                  ...one,
+                  person: { ...one.person, role: "admin" },
+                  state: {
+                    state: "running",
+                    reason: "started",
+                    since: "2026-12-01T09:00:00.000Z",
+                    reasonAt: null,
+                    heardAt: "2026-12-01T09:00:00.000Z",
+                    until: null,
+                  },
+                }
+              : one,
+          ),
+        },
+      });
+    });
+    const told: string[] = [];
+    let refuse = true;
+    await page.route("**/api/v1/agents/ops/signals", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      told.push(route.request().postDataJSON().text);
+      if (refuse) {
+        await route.fulfill({ status: 500, contentType: "text/plain", body: "It failed." });
+      } else {
+        await route.continue();
+      }
+    });
+    await page.goto(`${console_.origin}/agents/noor`);
+    const press = page.locator(".sc-agent-hand-over button", { hasText: "Hand it to Ops" });
+    await press.click();
+    // Refused, the page says so and the press stands.
+    await page.waitForSelector(".sc-agent-start .sc-callout-danger");
+    refuse = false;
+    await press.dblclick();
+    await page.waitForSelector("text=Handed to Ops");
+    expect(await press.count()).toBe(0);
+    // Pressed twice in a row it was sent once: the one that failed, and one more.
+    expect(told).toHaveLength(2);
+    expect(told[1]).toContain("Set up the agent account @noor (Noor) on the console");
+    expect(told[1]).toContain("console agent invite noor --out <file>");
+    // It is a tell of the reader's, on the record of the account it was handed to.
+    const record = (await sent(page, "GET", "/api/v1/agents/ops/signals")) as {
+      readonly items: readonly { readonly kind: string; readonly text: string | null }[];
+    };
+    expect(record.items.filter((one) => one.kind === "tell").map((one) => one.text)).toEqual([
+      told[1],
+    ]);
+    await page.context().close();
+  });
+});
+
 describe("the invitation that leads a machine to an agent account", () => {
   it("is made under the account, and its code opens the guide to a browser signed in nowhere", async () => {
     const page = await signedIn(BROWSER_ADMIN);

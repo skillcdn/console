@@ -1524,6 +1524,43 @@
   }
 }
 
+/* From an account just added to one at work: its setup handed to an agent (ADR-0336), and how
+   far it is. */
+.sc-agent-start {
+  display: grid;
+  gap: var(--sc-space-5);
+}
+
+.sc-agent-start > div > p,
+.sc-agent-start .sc-subtitle {
+  margin: 0;
+}
+
+.sc-agent-hand-over {
+  display: grid;
+  gap: var(--sc-space-3);
+}
+
+.sc-agent-hand-over-press {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc-space-2);
+}
+
+.sc-agent-hand-over-press .sc-input {
+  flex: 0 1 16rem;
+  width: auto;
+  min-width: 0;
+}
+
+.sc-agent-hand-over-own {
+  cursor: pointer;
+}
+
+.sc-agent-hand-over-own + .sc-copyable {
+  margin-top: var(--sc-space-2);
+}
+
 /* The invitation under an agent account, and the guide its code opens (ADR-0088). */
 .sc-agent-invitation {
   display: grid;
@@ -1546,6 +1583,7 @@
 }
 
 /* A line to say or to run breaks between its words, and within one only where it must. */
+.sc-agent-hand-over .sc-code,
 .sc-agent-invitation .sc-code,
 .sc-setup .sc-code {
   word-break: normal;

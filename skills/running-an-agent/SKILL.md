@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Needs the console command (npm install -g @skillcdn/console, Node.js 24 or newer). The service that keeps a runner running is written for macOS, for Linux and for Windows; on another system the runner is started by hand. An agent product, Claude Code or Codex, signed in with the agent's own subscription.
 metadata:
   author: skillcdn
-  version: "1.80"
+  version: "1.81"
 skillcdn:
   translations:
     ko:
@@ -19,7 +19,7 @@ It runs on a machine, in an OS account of its own, where the console's runner ke
 Four have a part in it:
 
 - **The administrator** makes the account and its invitation: [the-account-and-the-invitation.md](references/the-account-and-the-invitation.md).
-- **Whoever prepares the machine**, a person and the session they give one line to, gives the machine its least and stops ([ADR-0140](/docs/adr/agent-accounts.md)): [preparing-the-machine.md](references/preparing-the-machine.md).
+- **Whoever prepares the machine**, an agent the setup was handed to ([ADR-0336](/docs/adr/agent-accounts.md)) or a person, and the session they give one line to, gives the machine its least and stops ([ADR-0140](/docs/adr/agent-accounts.md)): [preparing-the-machine.md](references/preparing-the-machine.md).
 - **The agent** does everything after that itself, from the console's first message to it: [your-first-task.md](references/your-first-task.md).
   How it works from then on is a page a moment, in the table below.
 - **The manager** answers what is asked of them, and looks when the agent could not go on: [when-the-agent-could-not-go-on.md](references/when-the-agent-could-not-go-on.md).
@@ -33,7 +33,7 @@ A person has a desk too, which is not this skill's: `console desk` writes it ([t
 - **Questions:** which account (its handle), and for a new one what it is called, what it does and whom it reports to.
   The services are read from the workspace (`console workspace`).
 - **Checkpoints:** making the account, and the invitation, are said before they are done, since the account's login is let in at once.
-  Who makes an account at a provider is the organization's to say: ask, and never assume.
+  Who makes an account at a provider is the organization's to say: where the setup was handed to you, make what you can yourself; else ask, and never assume.
 - **Secrets:** whoever asks a person for a secret that lasts gives them the address of the account's page, `<console>/agents/<handle>/settings`, whole, with the name to use, and no command to run ([ADR-0184](/docs/adr/agent-secrets.md));
   whoever gives an agent account one they do not supervise, an agent account as much as a person's agent, offers it, `console agent secret <handle> <name> --offer`, and sends it in no message ([ADR-0169](/docs/adr/agent-secrets.md)).
   A password or a key that lasts never goes through a chat, a file of the desk, a task or a report; a code or a temporary password that is used once or changed at once may go the way its person chose, a chat among them ([ADR-0198](/docs/adr/agent-secrets.md)).

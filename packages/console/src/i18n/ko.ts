@@ -2266,7 +2266,30 @@ export const ko: Messages = {
       loading: "에이전트를 불러오는 중",
       start: {
         title: "시작하기",
-        intro: "순서대로 네 가지입니다. 끝난 단계는 콘솔이 확인하는 대로 표시합니다.",
+        handOver: {
+          intro:
+            "설정을 에이전트에게 맡기세요. 에이전트가 끝까지 진행하고, 사람이 필요한 일만 물어봅니다.",
+          to: "맡길 에이전트",
+          press: (name) => `${name}에게 맡기기`,
+          handed: (name) => `${name}에게 맡겼습니다`,
+          follow: (name) => `${name}의 진행 상황 보기`,
+          say: "내 에이전트에게 맡길 때 할 말",
+          text: (called, handle, install, login) =>
+            [
+              `에이전트 계정 ${called}의 설정을 끝까지 맡아 주세요. 이 계정의 러너가 콘솔에 연결되면 끝입니다.`,
+              ...(install === undefined || login === undefined
+                ? []
+                : [
+                    `console 명령이 없으면 먼저 설치하고 로그인하세요: ${install}, 그다음 ${login}`,
+                  ]),
+              `running-an-agent 스킬을 따르세요. 스킬의 위치는 console whoami가 알려 줍니다. 초대는 직접 만드세요: console agent invite ${handle} --out <파일>`,
+              `할 수 있는 일은 모두 직접 하고, @${handle} 계정이 콘솔의 첫 메시지를 받아 스스로 할 일은 그 계정에 남겨 두세요.`,
+              "사람이 필요한 일만 저에게 물어보세요: 승인이 필요한 로그인, 사람이 직접 해야 하는 가입, 비용이 드는 일.",
+            ].join("\n"),
+        },
+        steps: "진행 상황",
+        stepsIntro:
+          "끝난 단계는 콘솔이 확인하는 대로 표시합니다. 직접 하려면 이 순서대로 진행하세요.",
         done: "완료",
         account: {
           title: "로그인할 계정",
@@ -2291,7 +2314,7 @@ export const ko: Messages = {
         },
         machine: {
           title: "머신에서",
-          body: "에이전트의 OS 계정에서 그 한 줄을 에이전트의 제품에 말하거나, 거기 적힌 명령을 직접 실행합니다. 에이전트가 그 자리에 있는 사람에게 계정의 로그인을 묻고, 나머지는 스스로 진행합니다.",
+          body: "에이전트의 OS 계정에서 그 한 줄을 에이전트의 제품에 말하거나, 거기 적힌 명령을 직접 실행합니다. 계정의 로그인이 필요하면 그 자리에서 묻고, 나머지는 스스로 진행합니다.",
           done: "명령이 이 계정으로 로그인되어 있습니다.",
         },
         runner: {

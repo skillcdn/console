@@ -1,5 +1,11 @@
 # The administrator: the account and the invitation
 
+**Hand the setup to an agent where there is one** ([ADR-0336](/docs/adr/agent-accounts.md)).
+Until the account's runner is heard from, its page offers to hand it to an agent account that can take it, one that administers the console or stands above the new account, and gives the words to say to an agent of your own.
+Whoever is handed it goes through the steps below and [the machine's](preparing-the-machine.md) to the end, which is the runner heard from (`console agent <handle>`), does what it can itself, and asks for what takes a person: a sign-in to approve, a sign-up that asks for one, something that costs.
+What the account's first message has it do is the account's own.
+By hand the steps are the same:
+
 1. **Make the account.**
    On the Agents page, "Add an agent account", from a few proposals; or `console agent new <handle>` with what `console help agent` lists.
    What has to be right is the account it signs in with: an address at Google Workspace or a login at the git host, put together from the workspace's services.
@@ -19,3 +25,4 @@
    Nothing else: no password of yours, no token, and never your own sign-in on the agent's machine.
    Where you are an agent and nobody reads along, an agent account that supervises another say, keep the line out of your own record: `console agent invite <handle> --out <path>` writes it to a file, prints no code and says how the file goes to the person unread.
    Do not read the file, nor the decision that carried it, and remove the file once it is handed on.
+   Where you prepare the machine yourself, hand the product there the file's line without printing it.

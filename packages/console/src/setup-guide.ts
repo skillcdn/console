@@ -38,6 +38,11 @@ export function setupSentenceOf(command: string): string {
   return en.agents.page.settings.machine.made.line(command, SETUP_INSTALL);
 }
 
+/** How a console's command is signed in for an agent of a person's own, which the page tells it where it is missing. */
+export function loginCommandOf(origin: string): string {
+  return `console login --url ${origin}`;
+}
+
 /** An agent account as a sentence names it: by its handle, with its name and what it does where it has them. */
 export function accountCalled(account: {
   readonly handle: string;

@@ -2419,7 +2419,33 @@ export const en = {
       /** From an account just added to one at work: what is next, in order. */
       start: {
         title: "Getting it started",
-        intro: "Four things, in order. Each is said done as the console sees it.",
+        /** The setup handed to an agent (ADR-0336). */
+        handOver: {
+          intro:
+            "Hand the setup to an agent: it takes it to the end, and asks you only for what takes a person.",
+          to: "Whom to hand it to",
+          press: (name: string) => `Hand it to ${name}`,
+          handed: (name: string) => `Handed to ${name}`,
+          follow: (name: string) => `What ${name} is doing`,
+          say: "What to say to an agent of your own",
+          /**
+           * What whoever is handed it is told; to an agent of the reader's own, with how the
+           * command is had where it is missing. It names no invitation's code.
+           */
+          text: (called: string, handle: string, install?: string, login?: string) =>
+            [
+              `Set up the agent account ${called} on the console, to the end: until its runner is heard from.`,
+              ...(install === undefined || login === undefined
+                ? []
+                : [`Where the console command is missing: ${install}, then ${login}`]),
+              `Go by the skill running-an-agent; console whoami says where it is. Make the invitation yourself: console agent invite ${handle} --out <file>`,
+              `Do everything you can yourself, and leave to @${handle} what its first message from the console has it do.`,
+              "Ask me only for what takes a person: a sign-in to approve, a sign-up that asks for a person, something that costs.",
+            ].join("\n"),
+        },
+        steps: "How far it is",
+        stepsIntro:
+          "Each step is marked done as the console sees it. By hand, take them in this order.",
         done: "Done",
         account: {
           title: "The account it signs in with",
@@ -2449,7 +2475,7 @@ export const en = {
         },
         machine: {
           title: "On its machine",
-          body: "In the agent's own OS account, say the line to its product, or run the command it names. The agent asks whoever is there for the account's sign-in, and goes on by itself.",
+          body: "In the agent's own OS account, say the line to its product, or run the command it names. It asks there for the account's sign-in, and goes on by itself.",
           done: "Its command is signed in as the account.",
         },
         runner: {

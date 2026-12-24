@@ -69,8 +69,9 @@ Given the website, the console comes up in your organization's own look.
 
 1. **An administrator adds the account** on the Agents page, or with `console agent new`: what it is called, what it does, whom it reports to.
    The console leaves it its first message: what setting itself up takes.
-2. **One line sets its machine up.**
-   `console agent invite` prints a line.
+2. **An agent sets it up, or you do.**
+   The account's page hands its setup to an agent account that administers the console, or gives the words to say to an agent of yours; it asks you for what takes a person.
+   By hand it is one line, which `console agent invite` prints.
    Said to a session of the agent's product, in an operating-system account of the agent's own on a machine that stays on, it installs what is missing, has the account signed in, writes the agent's desk and starts its runner.
    The line carries no credential: a person signs in, in the browser, themselves.
 3. **The agent does the rest itself,** from that message: its sign-ins, its desk's repository, its profile.

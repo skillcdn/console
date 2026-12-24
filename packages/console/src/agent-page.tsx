@@ -11,6 +11,7 @@ import {
   type RestAgentSecretAccess,
   type RestAgentSession,
   type RestAgentSessions,
+  type RestPerson,
   type RestProvider,
   type RestSession,
   type RestSignal,
@@ -55,7 +56,12 @@ import {
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/agent-turns.js";
 import { AgentPictureSave } from "./components/agents.js";
 import { RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
-import { AgentInvitationPanel, AgentStartSteps } from "./components/setup.js";
+import {
+  AgentHandOver,
+  AgentInvitationPanel,
+  AgentStartSteps,
+  handOverTo,
+} from "./components/setup.js";
 import {
   Avatar,
   Button,
@@ -293,9 +299,17 @@ export function providerOf(login: string, providers: readonly RestProvider[]): s
   );
 }
 
+/** To whom an account's setup can be handed, and whom it was handed to while the page stood. */
+interface HandOver {
+  readonly to: readonly RestPerson[];
+  readonly handed: RestPerson | undefined;
+  readonly onHanded: (to: RestPerson) => void;
+}
+
 /**
- * An agent account's way onto a machine, for a supervisor: its invitation, read and made here,
- * and, until its runner was heard from, the steps from an account just added to one at work.
+ * An agent account's way onto a machine, for a supervisor: until its runner was heard from, its
+ * setup handed to an agent (ADR-0336) and the steps from an account just added to one at work;
+ * and its invitation, read and made here.
  */
 function AgentStart(props: {
   readonly client: ConsoleClient;
@@ -305,8 +319,10 @@ function AgentStart(props: {
   readonly viaToken: boolean;
   /** What the provider the account signs in through is called. */
   readonly provider: string;
+  readonly handOver: HandOver;
 }) {
-  const { client, agent, handle, viaToken } = props;
+  const words = useWords().agents.page.start;
+  const { client, agent, handle, viaToken, handOver } = props;
   const { busy, error, act } = useAction();
   const readInvitation = useCallback(
     (signal: AbortSignal) => client.agentInvitation(handle, signal),
@@ -345,24 +361,46 @@ function AgentStart(props: {
       }
     />
   );
+  const problem = error !== undefined && <Callout tone="danger">{error}</Callout>;
+  if (heard) {
+    return (
+      <>
+        {problem}
+        {panel}
+      </>
+    );
+  }
   return (
-    <>
-      {error !== undefined && <Callout tone="danger">{error}</Callout>}
-      {heard ? (
-        panel
-      ) : (
-        <AgentStartSteps
-          login={agent.person.login}
-          provider={props.provider}
-          signedIn={agent.person.invited !== true}
-          firstSignIn={agent.firstSignIn}
-          invited={made !== undefined || (standing !== null && standing !== undefined)}
-          onMachine={(signIns.value?.items ?? []).some((one) => one.kind === "command")}
-          heard={heard}
-          invitation={panel}
-        />
-      )}
-    </>
+    <div className="sc-agent-start">
+      {problem}
+      <AgentHandOver
+        account={agent.person}
+        to={handOver.to}
+        origin={typeof window === "undefined" ? "" : window.location.origin}
+        handed={handOver.handed}
+        busy={busy}
+        onHandOver={(to, text) =>
+          void act(async () => {
+            await client.sendSignal(to.handle ?? "", { kind: "tell", text });
+            handOver.onHanded(to);
+          })
+        }
+      />
+      <div>
+        <h3 className="sc-subtitle">{words.steps}</h3>
+        <p className="sc-field-hint">{words.stepsIntro}</p>
+      </div>
+      <AgentStartSteps
+        login={agent.person.login}
+        provider={props.provider}
+        signedIn={agent.person.invited !== true}
+        firstSignIn={agent.firstSignIn}
+        invited={made !== undefined || (standing !== null && standing !== undefined)}
+        onMachine={(signIns.value?.items ?? []).some((one) => one.kind === "command")}
+        heard={heard}
+        invitation={panel}
+      />
+    </div>
   );
 }
 
@@ -375,6 +413,7 @@ function AgentLive(props: {
   readonly viaToken: boolean;
   /** What the provider the account signs in through is called. */
   readonly provider: string;
+  readonly handOver: HandOver;
   readonly onChanged: () => void;
 }) {
   const words = useWords().agents.page;
@@ -494,13 +533,13 @@ function AgentLive(props: {
           // what stands between it and its first one is shown in its place.
           <section className="sc-panel" aria-label={words.start.title}>
             <h2 className="sc-section-title">{words.start.title}</h2>
-            <p className="sc-field-hint">{words.start.intro}</p>
             <AgentStart
               client={client}
               agent={agent}
               handle={handle}
               viaToken={props.viaToken}
               provider={props.provider}
+              handOver={props.handOver}
             />
           </section>
         ) : (
@@ -924,6 +963,7 @@ function AgentSettings(props: {
   /** What the provider the account signs in through is called. */
   readonly provider: string;
   readonly services: RestWorkspaceServices | undefined;
+  readonly handOver: HandOver;
   readonly onChanged: () => void;
 }) {
   const words = useWords();
@@ -1150,6 +1190,7 @@ function AgentSettings(props: {
             handle={handle}
             viaToken={viaToken}
             provider={props.provider}
+            handOver={props.handOver}
           />
         </section>
         <section className="sc-panel" aria-label={page.settings.secrets.title}>
@@ -1207,6 +1248,12 @@ export interface AgentPageProps {
   readonly me?: string | undefined;
   /** Whether that member administers the workspace: they read an account's turns 30 days back (ADR-0230). */
   readonly administrator?: boolean | undefined;
+  /**
+   * The agent accounts and the people as the console keeps them, by which the setup of an
+   * account is offered to the agent accounts that can take it (ADR-0336). Left out, to none.
+   */
+  readonly agents?: readonly RestAgent[] | undefined;
+  readonly people?: readonly RestPerson[] | undefined;
 }
 
 /**
@@ -1244,6 +1291,8 @@ export function AgentPage(props: AgentPageProps) {
   const read = useCallback((signal: AbortSignal) => client.agent(handle, signal), [client, handle]);
   // With every beat too: when its runner was last heard from is named by nobody.
   const found = useRead(keeperOf(client), read, { on: agentName(handle), again: "often" });
+  // Kept here, so that going from one view of the page to another does not offer it anew.
+  const [handed, setHanded] = useState<RestPerson | undefined>(undefined);
   const agent = found.value;
   if (agent === undefined) {
     if (found.failed === undefined) {
@@ -1259,6 +1308,11 @@ export function AgentPage(props: AgentPageProps) {
   const labels: Readonly<Record<AgentTab, string>> = words.tabs;
   const provider = providerOf(person.login, props.providers ?? []);
   const view = agentViewOf(tab, agent.supervised);
+  const handOver: HandOver = {
+    to: handOverTo(person, props.agents ?? [], props.people ?? []),
+    handed,
+    onHanded: setHanded,
+  };
   // What its product last said of its allowance (ADR-0156), a window whose reset has passed left out.
   const usage = usageStanding(agent.usage, Date.now());
   return (
@@ -1349,6 +1403,7 @@ export function AgentPage(props: AgentPageProps) {
           handle={handle}
           viaToken={props.viaToken}
           provider={provider}
+          handOver={handOver}
           onChanged={found.again}
         />
       ) : view === "turns" ? (
@@ -1368,6 +1423,7 @@ export function AgentPage(props: AgentPageProps) {
           viaToken={props.viaToken}
           provider={provider}
           services={props.services}
+          handOver={handOver}
           onChanged={found.again}
         />
       )}

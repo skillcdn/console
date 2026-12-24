@@ -1,6 +1,7 @@
 # Preparing the machine
 
-**The person's part** is what only a person does:
+**What has to be there** before the line is said.
+Whoever holds the standing for a thing makes it, an agent account that keeps the machine or administers the organization's accounts as much as a person ([ADR-0336](/docs/adr/agent-accounts.md)); an agent asks a person for what stops it, and for no more than that:
 
 1. **An OS account for the agent,** apart from anyone's, on a machine that stays on.
    Whether it holds an administrator's rights is for whoever keeps the machine to say: an agent that is to install and update what it needs usually does.
@@ -13,13 +14,15 @@
    On Linux a unit of the account's own systemd, which starts with the machine once lingering is on (setup asks for it, and says where an administrator has to: `sudo loginctl enable-linger <account>`).
    A launch agent ends with every logout too, and with a restart of what draws the screen, after which nothing logs the account in again: a Mac nobody sits at, one several agents share or one whose disk FileVault locks, is given the machine's own service instead, which takes an administrator once: [a Mac nobody is logged in at](on-a-mac.md#a-mac-nobody-is-logged-in-at).
    What a restart and a lost login do on the machine's system is on one page: [a Mac](on-a-mac.md), [Linux](on-linux.md), [Windows](on-windows.md).
-3. **The agent's own accounts where it signs in first,** at the identity provider and at the git host, Google and GitHub say, made by a person before the line is said: a provider stops a machine at a sign-up more than anywhere, for a phone to confirm or by terms that ask for a person.
-   Every sign-in after that is the agent's own to do.
+3. **The agent's own accounts where it signs in first,** at the identity provider and at the git host, Google and GitHub say.
+   An account in the organization's own directory is made by whoever administers it.
+   A sign-up elsewhere may stop for a phone to confirm or for a person: ask one for that step.
+   Every sign-in after the first is the agent's own to do.
 4. **The product, signed in with the agent's own subscription,** in that OS account: Claude Code, Codex, or another that speaks the Agent Client Protocol.
    Codex is run as its app server, and takes a build of 0.139.0 or later: keep it current.
    A sign-in ends: the account's runner tells it ahead of the end, the account renews it, and it asks a person only for a step a person must take ([ADR-0261](/docs/adr/runner.md)).
 5. **The line,** said to a session of the product there.
-   Then sign in when asked, yourself, in the browser the command opens.
+   Then whoever holds the account's sign-in signs in when asked, in the browser the command opens: a password that lasts is typed by a person.
    A password or a key that lasts never goes through a chat, a file of the desk, a task or a report; a code or a temporary password that is used once or changed at once may go the way its person chose ([ADR-0198](/docs/adr/agent-secrets.md)).
 
 **The session's part** is the machine's least.

@@ -1,18 +1,29 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import {
   type FirstSignIn,
   hostOfLogin,
+  type RestAgent,
   type RestAgentInvitation,
   type RestAgentInvitationMade,
   type RestAgentSetup,
+  type RestPerson,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
-import { SETUP_INSTALL, type SetupGuide, type SetupGuideSection } from "../setup-guide.js";
+import { agentHref } from "../router.js";
+import {
+  accountCalled,
+  loginCommandOf,
+  SETUP_INSTALL,
+  type SetupGuide,
+  type SetupGuideSection,
+} from "../setup-guide.js";
+import { supervisedBy } from "./people.js";
 import { AvatarPicture, Badge, Button, Callout, CopyButton, cx, personName, Time } from "./ui.js";
 
-// The way a machine is led to an agent account (ADR-0088): the invitation as a supervisor sees
-// it under the account, with the one line to say on the machine, and the guide its code opens,
-// as a person reads it. Each takes its data as props and nothing from the network.
+// The way a machine is led to an agent account (ADR-0088): the setup handed to an agent
+// (ADR-0336), the invitation as a supervisor sees it under the account, with the one line to say
+// on the machine, and the guide its code opens, as a person reads it. Each takes its data as
+// props and nothing from the network.
 
 /** A guide's sentence, with what it writes between backticks set as code. */
 function withCode(text: string): ReactNode[] {
@@ -104,6 +115,113 @@ export function SetupGuideView(props: SetupGuideViewProps) {
         );
       })}
     </article>
+  );
+}
+
+/** How an agent account stands that takes what it is told now: at work, or trying again at the next word. */
+const TAKES_WORDS: ReadonlySet<string> = new Set(["running", "refused", "failed"]);
+
+/**
+ * The agent accounts the setup of `account` can be handed to, by whoever looks (ADR-0336): one
+ * they supervise, so that their word is a supervisor's, that supervises the new account itself,
+ * so that it may make its invitation, and whose runner is there to take the word. The new
+ * account's own manager stands first, then the administrators, then who else is above it.
+ */
+export function handOverTo(
+  account: RestPerson,
+  agents: readonly RestAgent[],
+  people: readonly RestPerson[],
+): readonly RestPerson[] {
+  const place = (one: RestPerson): number =>
+    one.id === account.managerId ? 0 : one.role === "admin" ? 1 : 2;
+  return agents
+    .filter(
+      ({ person, supervised, state }) =>
+        supervised &&
+        person.id !== account.id &&
+        person.status === "active" &&
+        TAKES_WORDS.has(state?.state ?? "") &&
+        (person.role === "admin" || supervisedBy(person, account, people)),
+    )
+    .map(({ person }) => person)
+    .sort((a, b) => place(a) - place(b) || (a.handle ?? "").localeCompare(b.handle ?? ""));
+}
+
+export interface AgentHandOverProps {
+  /** The account to be set up. */
+  readonly account: RestPerson;
+  /** The agent accounts it can be handed to, the one proposed first; none, and none is offered. */
+  readonly to: readonly RestPerson[];
+  /** The console's origin, which an agent of the reader's own signs in to. */
+  readonly origin: string;
+  /** Whom it was handed to on this page, which then stands in the press's place. */
+  readonly handed?: RestPerson | undefined;
+  readonly busy?: boolean;
+  /** Called with whom it is handed to and the words they are told. */
+  readonly onHandOver: (to: RestPerson, text: string) => void;
+}
+
+/**
+ * The setup of an agent account handed to an agent (ADR-0336): to an agent account of the
+ * workspace by a press, and always as words to say to an agent of the reader's own, folded where
+ * there is a press. The words name no code: whoever is told makes the invitation itself.
+ */
+export function AgentHandOver(props: AgentHandOverProps) {
+  const words = useWords().agents.page.start.handOver;
+  const { account, to, handed } = props;
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const one = to.find((person) => person.id === chosen) ?? to[0];
+  const handle = account.handle ?? account.login;
+  const called = accountCalled({ handle, name: account.name, title: account.title });
+  const own = (
+    <Line text={words.text(called, handle, SETUP_INSTALL, loginCommandOf(props.origin))} />
+  );
+  return (
+    <div className="sc-agent-hand-over">
+      {handed === undefined && <p>{words.intro}</p>}
+      {handed !== undefined ? (
+        <Callout title={words.handed(personName(handed))}>
+          <a href={agentHref(handed.handle ?? "")}>{words.follow(personName(handed))}</a>
+        </Callout>
+      ) : (
+        one !== undefined && (
+          <div className="sc-agent-hand-over-press">
+            {to.length > 1 && (
+              <select
+                className="sc-input"
+                aria-label={words.to}
+                value={one.id}
+                onChange={(event) => setChosen(event.target.value)}
+              >
+                {to.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {personName(person)} (@{person.handle})
+                  </option>
+                ))}
+              </select>
+            )}
+            <Button
+              variant="primary"
+              disabled={props.busy === true}
+              onClick={() => props.onHandOver(one, words.text(called, handle))}
+            >
+              {words.press(personName(one))}
+            </Button>
+          </div>
+        )
+      )}
+      {one === undefined ? (
+        <>
+          <p>{words.say}</p>
+          {own}
+        </>
+      ) : (
+        <details>
+          <summary className="sc-agent-hand-over-own sc-note">{words.say}</summary>
+          {own}
+        </details>
+      )}
+    </div>
   );
 }
 

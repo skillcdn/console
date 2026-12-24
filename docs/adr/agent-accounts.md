@@ -47,7 +47,7 @@ Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace
 ## ADR-0094: The account an agent signs in with is named, and who makes it is the organization's to say
 
 The console says what has to be there at a service and never who makes an account there or what a service's terms ask: no page, command, guide or message of its own says it, but of the form of account a host has for machines, which an owner there makes.
-One page names a person's part: the skill's for whoever prepares a machine, where the accounts an agent signs in with first are made by a person (ADR-0183).
+What has to be there is made by whoever holds the standing for it, an agent account as much as a person (ADR-0336).
 What adding an agent account must get right is the account it signs in with, the one login the console lets in: the form says what kind of name it is and when the account has to be there, and the account's page says what is next.
 In a setup the session at the machine asks the person there for that sign-in, by its exact login and as nobody else; the agent's sign-ins at pages are its own, kept in its browser (ADR-0151); and what it cannot do itself is a decision worded as what is missing, never as what only a person may do.
 Why: whether a person or an agent makes an account at a provider is the organization's own business, a provider's terms are read by whoever accepts them, and a console that states them is wrong the day a provider changes them.
@@ -66,13 +66,23 @@ Spec: [cli/agent-accounts.md](../specs/cli/agent-accounts.md), "Commands for age
 
 ## ADR-0140: A machine is given its least, and the agent does the rest itself
 
-Whoever prepares a machine, a person and the session they give the invitation's line to, gives it its least and stops: the line has that session install what is missing without asking and ask a person for a sign-in or an administrator's password alone, and the command prints that part of the guide and no more.
+Whoever prepares a machine, an agent the setup was handed to (ADR-0336) or a person, and the session they give the invitation's line to, gives it its least and stops: the line has that session install what is missing without asking and ask a person for a sign-in or an administrator's password alone, and the command prints that part of the guide and no more.
 The command looks at the machine before anyone is asked to sign in, says everything missing at once with what installs it, and ends there.
 A password that lasts is typed by a person alone and written in no chat; a first one, soon changed, may be typed by the session that holds it (ADR-0198).
 A new desk's `runner.json` names the product and the browser found, a browser by a name of a short list and never by words for a product's command line (ADR-0151).
 The desk's git reads its token from the account's store through a credential helper, so that no keychain or file keeps a copy, and the runner holds the machine awake while it runs, by the system's own helper and with no setting changed.
 Why: a session at the machine has none of the agent's instructions and does the agent's own setup a second time and worse; a machine that lacks something is told so in one pass, before a person is called to its screen; a machine nobody sits at sleeps when idle.
 Spec: [cli/setting-a-machine-up.md](../specs/cli/setting-a-machine-up.md), "Setting a machine up"; [runner/the-service.md](../specs/runner/the-service.md), "The service"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
+
+## ADR-0336: An agent account's setup is handed to an agent first, by a supervisor's tell
+
+Until an account's runner is heard from, its page leads with handing its setup to an agent; the steps stand behind that, as how far it is and as the way by hand, and what a person does is what an agent asks for.
+It goes to an agent account that the reader supervises and that supervises the new account itself (ADR-0180), as a tell in the reader's name, and always as words to say to an agent of the reader's own.
+The words carry no invitation code: whoever is told makes the invitation itself, by its own standing.
+Why: an agent account that administers a console does all of a setup but a few steps, and a page that opens with what a person prepares has them do by hand what an agent would.
+Rejected: a kind of signal, a route or a job of the console's own, a second way to say what a supervisor's word says already; an invitation made by the press with its line in the tell, a code in a transcript for what its reader can make;
+offering every agent account, which may neither make the invitation nor answer for the account; the page keeping whom it was handed to, which the steps show as they are done.
+Spec: [the-account-and-the-invitation.md](../../skills/running-an-agent/references/the-account-and-the-invitation.md), "The administrator: the account and the invitation".
 
 ## ADR-0181: An agent account is made in no project, and its onboarding is the console's first message to it
 
