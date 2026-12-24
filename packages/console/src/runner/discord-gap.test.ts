@@ -600,6 +600,62 @@ describe("the discord wake source reads what was written while nothing listened 
     }
   });
 
+  it("sets the two clocks against each other once a sweep, as the first pass begins that has an answer of Discord's to go by: an answer that says another moment since moves neither end of what the next pass reads, and a pass before any said one puts no upper moment", async () => {
+    const then = snowflakeAt(AT + 3 * MINUTE);
+    for (const [name, ahead, reads] of [
+      // Two minutes ahead as the first pass began: the second pass reads by that still.
+      [
+        "said before the first pass",
+        2 * MINUTE,
+        [`${placeAt(1)} ${then}`, `${DIRECT} ${then}`, `${DIRECT} ${then}`],
+      ],
+      // No moment said until the first pass read: the second pass is the first to go by one.
+      [
+        "said first while the first pass read",
+        null,
+        [`${placeAt(1)} undefined`, `${DIRECT} undefined`, `${DIRECT} ${snowflakeAt(AT + MINUTE)}`],
+      ],
+    ] as const) {
+      let clock = (): number => AT;
+      // From the first read of the direct conversation on, which Discord does not answer for,
+      // every answer says the machine's own moment for the one it was sent at.
+      let moved = false;
+      const pages = discordOf({
+        [DIRECT]: [wrote(DIRECT, 90 * MINUTE)],
+        [placeAt(1)]: [wrote(placeAt(1), 2 * HOUR)],
+      });
+      const t = begin({
+        beats: true,
+        ahead,
+        kept: listened(3 * HOUR, {
+          [directAs(DIRECT)]: idAt(5 * HOUR),
+          [directAs(placeAt(1))]: idAt(5 * HOUR),
+        }),
+        rest: (asked) => {
+          const unanswered = !moved && asked.path === `/channels/${DIRECT}/messages`;
+          moved ||= unanswered;
+          const answer = unanswered
+            ? { status: 503 }
+            : (pages(asked) ?? (asked.path === "/gateway/bot" ? undefined : { status: 204 }));
+          return moved && answer !== undefined
+            ? { ...answer, headers: { date: new Date(clock()).toUTCString() } }
+            : answer;
+        },
+      });
+      clock = t.now;
+      await stand(t);
+      await t.pass(10 * SECOND);
+      expect(read(t), name).toEqual(reads.slice(0, 2));
+      await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+      expect(read(t), name).toEqual(reads);
+      expect(
+        t.raised.map((wake) => wake.key),
+        name,
+      ).toEqual([`discord:${placeAt(1)}`, `discord:${DIRECT}`]);
+      await over(t);
+    }
+  });
+
   it("tells what a wake heard on the session carries of the gap by Discord's clock too", async () => {
     const t = begin({
       beats: true,
