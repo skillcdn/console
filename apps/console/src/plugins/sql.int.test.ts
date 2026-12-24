@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,8 +19,13 @@ import { CONSOLE_SCHEMAS, PluginSqlService, sqlNameOf } from "./sql.js";
 // "SQL"): made with rights on its own schema alone, its migrations applied as the role, its
 // statements bounded, its transactions its own, and nothing left after purge. The development
 // database's user is a superuser, which may make roles. The role is the cluster's, not the
-// database's: this file's plugin is named apart from the fixtures', so that the test files that run
-// beside it do not meet it.
+// database's: this file's plugin is named for this run, so that neither the files and the checkouts
+// that run beside it meet it, nor a run after one that was stopped before it could take it away.
+
+const tally = `tally${randomBytes(4).toString("hex")}`;
+const role = sqlNameOf(tally);
+/** The role's name as a text within a statement, where a parameter would have no type. */
+const named = sql.raw(`'${role}'`);
 
 let testDatabase: TestDatabase;
 let service: PluginSqlService;
@@ -74,33 +80,33 @@ describe("a plugin's schema", () => {
   });
 
   it("is made with a role that reaches its own schema and nothing of the console's", async () => {
-    await service.provision("tallytest");
+    await service.provision(tally);
     // A new database lets every role use `public`: provisioning took that from PUBLIC, and said so.
     expect(closedSaid()).toEqual([["public"]]);
-    expect(await service.applyMigrations("tallytest", migrations)).toBe(2);
-    expect(await service.applyMigrations("tallytest", migrations)).toBe(0);
+    expect(await service.applyMigrations(tally, migrations)).toBe(2);
+    expect(await service.applyMigrations(tally, migrations)).toBe(0);
     const inserted = await service.query(
-      "tallytest",
+      tally,
       "insert into things (name) values ($1) returning id, name",
       ["one"],
     );
     expect(inserted.rows).toEqual([{ id: 1, name: "one" }]);
     expect(inserted.rowCount).toBe(1);
     await expect(
-      service.query("tallytest", "select id from public.workspaces limit 1", []),
+      service.query(tally, "select id from public.workspaces limit 1", []),
     ).rejects.toMatchObject({
       code: "plugin.invalid_args",
       message: expect.stringContaining("permission denied"),
     });
     await expect(
-      service.query("tallytest", "create table public.mine (id int)", []),
+      service.query(tally, "create table public.mine (id int)", []),
     ).rejects.toMatchObject({ code: "plugin.invalid_args" });
-    const setting = await service.query("tallytest", "show statement_timeout", []);
+    const setting = await service.query(tally, "show statement_timeout", []);
     expect(setting.rows[0]).toEqual({ statement_timeout: "10s" });
-    const path = await service.query("tallytest", "show search_path", []);
-    expect(path.rows[0]).toEqual({ search_path: "plugin_tallytest" });
+    const path = await service.query(tally, "show search_path", []);
+    expect(path.rows[0]).toEqual({ search_path: role });
     // As the console's own sessions (ADR-0277).
-    const jit = await service.query("tallytest", "show jit", []);
+    const jit = await service.query(tally, "show jit", []);
     expect(jit.rows[0]).toEqual({ jit: "off" });
   });
 
@@ -117,11 +123,11 @@ describe("a plugin's schema", () => {
       await run.query("select pg_advisory_lock(5434002)");
       await run.query("drop index public.events_task_order_idx");
       // With every migration in, as at a start after `migrate` ran, the lock is not asked for.
-      expect(await hasty.applyMigrations("tallytest", migrations)).toBe(0);
+      expect(await hasty.applyMigrations(tally, migrations)).toBe(0);
       await writeFile(join(migrations, "0003-late.sql"), "create table late (id int);\n");
       // One to apply waits for the run and gives up as the console's own migrations do, saying
       // which session holds the lock.
-      await expect(hasty.applyMigrations("tallytest", migrations)).rejects.toMatchObject({
+      await expect(hasty.applyMigrations(tally, migrations)).rejects.toMatchObject({
         code: "plugin.unavailable",
         message: expect.stringMatching(
           /^another run of the migrations held their lock for more than 1 s: console-migrate, process \d+ at the database, there since \S+Z; try again once it has ended$/,
@@ -129,12 +135,12 @@ describe("a plugin's schema", () => {
       });
       // The next plugin of the same start waits no second time: it asks once and is told the same.
       const asked = Date.now();
-      await expect(hasty.applyMigrations("tallytest", migrations)).rejects.toMatchObject({
+      await expect(hasty.applyMigrations(tally, migrations)).rejects.toMatchObject({
         code: "plugin.unavailable",
       });
       expect(Date.now() - asked).toBeLessThan(1_000);
       // A process that starts meanwhile applies the plugin's migrations, and is not given the lock.
-      const applying = service.applyMigrations("tallytest", migrations).then(
+      const applying = service.applyMigrations(tally, migrations).then(
         (applied) => applied,
         (error: unknown) => error,
       );
@@ -168,13 +174,13 @@ describe("a plugin's schema", () => {
     await db.execute(sql`create schema plugin_elsewhere`);
     await db.execute(sql`create table plugin_elsewhere.kept (id int)`);
     await db.execute(sql`grant usage on schema public, transcript, plugin_elsewhere to public`);
-    await service.provision("tallytest");
+    await service.provision(tally);
     expect(closedSaid()).toEqual([["plugin_elsewhere", "public", "transcript"]]);
     const schemas = await db.execute<{ schema: string; everyone: boolean; plugin: boolean }>(sql`
       select n.nspname as schema,
              exists (select 1 from aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
                      where a.grantee = 0) as everyone,
-             has_schema_privilege('plugin_tallytest', n.oid, 'USAGE, CREATE') as plugin
+             has_schema_privilege(${named}, n.oid, 'USAGE, CREATE') as plugin
       from pg_namespace n
       where not starts_with(n.nspname, 'pg_temp_') and not starts_with(n.nspname, 'pg_toast_temp_')
       order by n.nspname`);
@@ -185,7 +191,7 @@ describe("a plugin's schema", () => {
       { schema: "pg_catalog", everyone: true, plugin: true },
       { schema: "pg_toast", everyone: false, plugin: false },
       { schema: "plugin_elsewhere", everyone: false, plugin: false },
-      { schema: "plugin_tallytest", everyone: false, plugin: true },
+      { schema: role, everyone: false, plugin: true },
       { schema: "public", everyone: false, plugin: false },
       { schema: "transcript", everyone: false, plugin: false },
     ]);
@@ -254,35 +260,32 @@ describe("a plugin's schema", () => {
       ];
       const refusedAtOnce = async (statement: string, schema: string, tx?: string) => {
         const began = performance.now();
-        await expect(
-          service.query("tallytest", statement, [], tx),
-          statement,
-        ).rejects.toMatchObject({
+        await expect(service.query(tally, statement, [], tx), statement).rejects.toMatchObject({
           code: "plugin.invalid_args",
           message: expect.stringContaining(`permission denied for schema ${schema}`),
         });
         expect(performance.now() - began, statement).toBeLessThan(1000);
       };
       for (const [statement, schema] of named) {
-        const tx = await service.begin("tallytest");
+        const tx = await service.begin(tally);
         try {
           await refusedAtOnce(statement, schema, tx);
         } finally {
-          await service.rollback("tallytest", tx);
+          await service.rollback(tally, tx);
         }
       }
       // A function of the plugin's own that names the table is refused when it runs.
-      const tx = await service.begin("tallytest");
+      const tx = await service.begin(tally);
       try {
         await service.query(
-          "tallytest",
+          tally,
           "create function peeked() returns bigint language plpgsql as $$ begin return (select count(*) from public.tasks); end $$",
           [],
           tx,
         );
         await refusedAtOnce("select peeked()", "public", tx);
       } finally {
-        await service.rollback("tallytest", tx);
+        await service.rollback(tally, tx);
       }
       // A vacuum runs outside a transaction.
       await refusedAtOnce("vacuum public.tasks", "public");
@@ -311,11 +314,11 @@ describe("a plugin's schema", () => {
     // Any role may take an advisory lock, a plugin's among them. The feeds' order was held by
     // two of them once, under these keys: a plugin that took them alone stopped every write of
     // the board, and one that took them shared kept every feed from settling.
-    const tx = await service.begin("tallytest");
+    const tx = await service.begin(tally);
     try {
       for (const key of [1, 2]) {
         const taken = await service.query(
-          "tallytest",
+          tally,
           "select pg_try_advisory_lock(1702261875, $1) as taken",
           [key],
           tx,
@@ -328,8 +331,8 @@ describe("a plugin's schema", () => {
       expect(performance.now() - began).toBeLessThan(2000);
       expect(await settledEnd(testDatabase.database, "console")).toBe(written);
     } finally {
-      await service.query("tallytest", "select pg_advisory_unlock_all()", [], tx);
-      await service.rollback("tallytest", tx);
+      await service.query(tally, "select pg_advisory_unlock_all()", [], tx);
+      await service.rollback(tally, tx);
     }
   }, 20_000);
 
@@ -377,19 +380,16 @@ describe("a plugin's schema", () => {
         "analyze feed_order.events",
         "select feed_order.writers_ended('console')",
       ]) {
-        const tx = await service.begin("tallytest");
+        const tx = await service.begin(tally);
         const began = performance.now();
         try {
-          await expect(
-            service.query("tallytest", statement, [], tx),
-            statement,
-          ).rejects.toMatchObject({
+          await expect(service.query(tally, statement, [], tx), statement).rejects.toMatchObject({
             code: "plugin.invalid_args",
             message: expect.stringContaining("permission denied for schema feed_order"),
           });
           expect(performance.now() - began, statement).toBeLessThan(1000);
         } finally {
-          await service.rollback("tallytest", tx);
+          await service.rollback(tally, tx);
         }
       }
     } finally {
@@ -411,8 +411,8 @@ describe("a plugin's schema", () => {
                  where a.grantee <> c.relowner)
               + (select count(*) from aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
                  where a.grantee <> n.nspowner))::int as others,
-             has_schema_privilege('plugin_tallytest', n.oid, 'usage')
-               or has_table_privilege('plugin_tallytest', c.oid, 'select, insert, update, delete, truncate, references, trigger, maintain') as theirs
+             has_schema_privilege(${named}, n.oid, 'usage')
+               or has_table_privilege(${named}, c.oid, 'select, insert, update, delete, truncate, references, trigger, maintain') as theirs
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'feed_order' and c.relkind = 'r'
       order by c.relname`);
@@ -421,26 +421,26 @@ describe("a plugin's schema", () => {
       { table: "plugin_events", ours: true, others: 0, theirs: false },
     ]);
     const callable = await drizzleOf(testDatabase.database).execute<{ theirs: boolean }>(
-      sql`select has_function_privilege('plugin_tallytest', 'feed_order.writers_ended(text)', 'execute') as theirs`,
+      sql`select has_function_privilege(${named}, 'feed_order.writers_ended(text)', 'execute') as theirs`,
     );
     expect(callable.rows).toEqual([{ theirs: false }]);
   });
 
   it("bounds a result, and refuses a statement that is not one", async () => {
     await expect(
-      service.query("tallytest", "select generate_series(1, 20000) as n", []),
+      service.query(tally, "select generate_series(1, 20000) as n", []),
     ).rejects.toMatchObject({ code: "plugin.too_many" });
-    await expect(service.query("tallytest", "select from nowhere", [])).rejects.toMatchObject({
+    await expect(service.query(tally, "select from nowhere", [])).rejects.toMatchObject({
       code: "plugin.invalid_args",
     });
-    await expect(service.query("tallytest", "", [])).rejects.toMatchObject({
+    await expect(service.query(tally, "", [])).rejects.toMatchObject({
       code: "plugin.invalid_args",
     });
     // The role's own bound is ten seconds, as the tests around this one read it of the server;
     // here a process that gives a statement less.
     const hurried = serviceOf({ statementMs: 200 });
     try {
-      await expect(hurried.query("tallytest", "select pg_sleep(5)", [])).rejects.toMatchObject({
+      await expect(hurried.query(tally, "select pg_sleep(5)", [])).rejects.toMatchObject({
         code: "plugin.timeout",
       });
     } finally {
@@ -459,114 +459,114 @@ describe("a plugin's schema", () => {
     // A lock taken for the session is let go with the statement's connection: the pool hands
     // that very connection to the next call, and without the reset the lock stayed for as long
     // as the plugin kept asking, a migration's lock or another plugin's among them.
-    await service.query("tallytest", "select pg_advisory_lock(424242)", []);
+    await service.query(tally, "select pg_advisory_lock(424242)", []);
     expect(await free(424242)).toBe(true);
     // A timeout the role set to nothing is the role's own again at the next call.
-    await service.query("tallytest", "set statement_timeout = 0", []);
-    const timeout = await service.query("tallytest", "show statement_timeout", []);
+    await service.query(tally, "set statement_timeout = 0", []);
+    const timeout = await service.query(tally, "show statement_timeout", []);
     expect(timeout.rows).toEqual([{ statement_timeout: "10s" }]);
     // So is a transaction's connection, once the transaction ended.
-    const tx = await service.begin("tallytest");
-    await service.query("tallytest", "select pg_advisory_lock(424243)", [], tx);
-    await service.query("tallytest", "set statement_timeout = 0", [], tx);
-    await service.commit("tallytest", tx);
+    const tx = await service.begin(tally);
+    await service.query(tally, "select pg_advisory_lock(424243)", [], tx);
+    await service.query(tally, "set statement_timeout = 0", [], tx);
+    await service.commit(tally, tx);
     expect(await free(424243)).toBe(true);
-    expect((await service.query("tallytest", "show statement_timeout", [])).rows).toEqual([
+    expect((await service.query(tally, "show statement_timeout", [])).rows).toEqual([
       { statement_timeout: "10s" },
     ]);
     // A statement that opened a transaction and left it open has a connection that cannot be
     // reset: it is ended, and no session of the role stands inside a transaction afterwards.
-    await service.query("tallytest", "begin", []);
+    await service.query(tally, "begin", []);
     const inside = async (): Promise<number> => {
       const seen = await console_.execute<{ n: number }>(
-        sql`select count(*)::int as n from pg_stat_activity where usename = 'plugin_tallytest' and state like 'idle in transaction%'`,
+        sql`select count(*)::int as n from pg_stat_activity where usename = ${named} and state like 'idle in transaction%'`,
       );
       return seen.rows[0]?.n ?? -1;
     };
     await expect.poll(inside, { timeout: 5_000 }).toBe(0);
     // The pool goes on with a connection of its own making.
-    expect((await service.query("tallytest", "select 1 as one", [])).rows).toEqual([{ one: 1 }]);
+    expect((await service.query(tally, "select 1 as one", [])).rows).toEqual([{ one: 1 }]);
   }, 20_000);
 
   it("takes one statement at a time, and runs none of a text that holds several", async () => {
-    const before = await service.query("tallytest", "select count(*)::int as n from things", []);
+    const before = await service.query(tally, "select count(*)::int as n from things", []);
     // With no parameters such a text once ran whole, a `begin` in it too, and answered nothing
     // a caller could read. The server now takes it for no statement at all.
     await expect(
-      service.query("tallytest", "insert into things (name) values ('stray'); select 1", []),
+      service.query(tally, "insert into things (name) values ('stray'); select 1", []),
     ).rejects.toMatchObject({ code: "plugin.invalid_args" });
     await expect(
-      service.query("tallytest", "begin; select pg_advisory_xact_lock(424244)", []),
+      service.query(tally, "begin; select pg_advisory_xact_lock(424244)", []),
     ).rejects.toMatchObject({ code: "plugin.invalid_args" });
-    const after = await service.query("tallytest", "select count(*)::int as n from things", []);
+    const after = await service.query(tally, "select count(*)::int as n from things", []);
     expect(after.rows).toEqual(before.rows);
     // In a transaction of the plugin's too.
-    const tx = await service.begin("tallytest");
-    await expect(service.query("tallytest", "select 1; select 2", [], tx)).rejects.toMatchObject({
+    const tx = await service.begin(tally);
+    await expect(service.query(tally, "select 1; select 2", [], tx)).rejects.toMatchObject({
       code: "plugin.invalid_args",
     });
-    await service.rollback("tallytest", tx);
+    await service.rollback(tally, tx);
   });
 
   it("runs a transaction as a unit, committed or rolled back", async () => {
-    const tx = await service.begin("tallytest");
-    await service.query("tallytest", "insert into things (name) values ($1)", ["two"], tx);
-    await service.query("tallytest", "insert into things (name) values ($1)", ["three"], tx);
-    await service.commit("tallytest", tx);
-    const undone = await service.begin("tallytest");
-    await service.query("tallytest", "insert into things (name) values ($1)", ["four"], undone);
-    await service.rollback("tallytest", undone);
-    await expect(service.query("tallytest", "select 1", [], undone)).rejects.toMatchObject({
+    const tx = await service.begin(tally);
+    await service.query(tally, "insert into things (name) values ($1)", ["two"], tx);
+    await service.query(tally, "insert into things (name) values ($1)", ["three"], tx);
+    await service.commit(tally, tx);
+    const undone = await service.begin(tally);
+    await service.query(tally, "insert into things (name) values ($1)", ["four"], undone);
+    await service.rollback(tally, undone);
+    await expect(service.query(tally, "select 1", [], undone)).rejects.toMatchObject({
       code: "plugin.not_found",
     });
-    const counted = await service.query("tallytest", "select count(*)::int as n from things", []);
+    const counted = await service.query(tally, "select count(*)::int as n from things", []);
     expect(counted.rows).toEqual([{ n: 3 }]);
   });
 
   it("is brought to what it must be when provisioned again, and what is open goes on", async () => {
     const db = drizzleOf(testDatabase.database);
     // A power the role was given meanwhile is taken again.
-    await db.execute(sql`alter role plugin_tallytest createdb`);
+    await db.execute(sql`alter role ${sql.identifier(role)} createdb`);
     // A transaction of the plugin's is open while the console provisions again, as another
     // process of the deployment does at its start: the role keeps its password, so nothing that
     // is open has to give way, and nothing signs in in vain afterwards (ADR-0148).
-    const tx = await service.begin("tallytest");
-    await service.query("tallytest", "insert into things (name) values ($1)", ["five"], tx);
-    await service.provision("tallytest");
+    const tx = await service.begin(tally);
+    await service.query(tally, "insert into things (name) values ($1)", ["five"], tx);
+    await service.provision(tally);
     const powers = await db.execute<{ createdb: boolean }>(
-      sql`select rolcreatedb as createdb from pg_roles where rolname = 'plugin_tallytest'`,
+      sql`select rolcreatedb as createdb from pg_roles where rolname = ${named}`,
     );
     expect(powers.rows).toEqual([{ createdb: false }]);
-    await service.query("tallytest", "insert into things (name) values ($1)", ["six"], tx);
-    await service.rollback("tallytest", tx);
+    await service.query(tally, "insert into things (name) values ($1)", ["six"], tx);
+    await service.rollback(tally, tx);
     // The role was given what the server keeps of its password, never the password, so the
     // statement a server may log holds no credential. A session made anew signs in with the
     // password itself, which proves the two belong together wherever the server asks for a
     // password, as the tests' own does: had the server taken what it was given for a password
     // and kept its own of that, the password itself would sign nobody in.
     await db.execute(
-      sql`select pg_terminate_backend(pid, 5000) from pg_stat_activity where usename = 'plugin_tallytest'`,
+      sql`select pg_terminate_backend(pid, 5000) from pg_stat_activity where usename = ${named}`,
     );
     await expect
       .poll(
         () =>
-          service.query("tallytest", "select count(*)::int as n from things", []).then(
+          service.query(tally, "select count(*)::int as n from things", []).then(
             (counted) => counted.rows,
             () => undefined,
           ),
         { timeout: 5_000 },
       )
       .toEqual([{ n: 3 }]);
-    expect(await service.applyMigrations("tallytest", migrations)).toBe(0);
+    expect(await service.applyMigrations(tally, migrations)).toBe(0);
     // What the console's user holds of the role: what the role holds, so that it may end the
     // role's sessions and drop what the role owns, and never the right to become it. The role
     // is a member of nothing.
     const held = await db.execute<{ inherits: boolean; becomes: boolean; member: number }>(sql`
       select bool_or(m.inherit_option) as inherits, bool_or(m.set_option) as becomes,
              (select count(*)::int from pg_auth_members o
-               where o.member = (select oid from pg_roles where rolname = 'plugin_tallytest')) as member
+               where o.member = (select oid from pg_roles where rolname = ${named})) as member
       from pg_auth_members m
-      where m.roleid = (select oid from pg_roles where rolname = 'plugin_tallytest')
+      where m.roleid = (select oid from pg_roles where rolname = ${named})
         and m.member = (select oid from pg_roles where rolname = current_user)`);
     expect(held.rows).toEqual([{ inherits: true, becomes: false, member: 0 }]);
   });
@@ -583,19 +583,19 @@ describe("a plugin's schema", () => {
   });
 
   it("purges the schema and the role, leaving nothing", async () => {
-    await service.purge("tallytest");
+    await service.purge(tally);
     const { drizzleOf } = await import("../db/client.js");
     const { sql } = await import("drizzle-orm");
     const db = drizzleOf(testDatabase.database);
     const schemas = await db.execute<{ n: number }>(
-      sql`select count(*)::int as n from pg_namespace where nspname = 'plugin_tallytest'`,
+      sql`select count(*)::int as n from pg_namespace where nspname = ${named}`,
     );
     expect(schemas.rows[0]?.n).toBe(0);
     const roles = await db.execute<{ n: number }>(
-      sql`select count(*)::int as n from pg_roles where rolname = 'plugin_tallytest'`,
+      sql`select count(*)::int as n from pg_roles where rolname = ${named}`,
     );
     expect(roles.rows[0]?.n).toBe(0);
-    await expect(service.query("tallytest", "select 1", [])).rejects.toMatchObject({
+    await expect(service.query(tally, "select 1", [])).rejects.toMatchObject({
       code: "plugin.unavailable",
     });
   });
