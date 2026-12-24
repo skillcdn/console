@@ -56,11 +56,13 @@ const FOURTH = "700000000000000011";
 /** What a wake says of channels that answered no message at all. */
 const noMessage = (...channels: readonly string[]): string =>
   `# Written in too, and read as holding no message at all: ${channels.join(", ")}. Discord answers so where a bot may see a channel and not read its history (the permission Read Message History)`;
-/** What a wake says of channels whose read was answered, so many times in a row, by none of Discord's own answers. */
+/** What a wake says of channels whose read was answered, so many times in a row, by what passes and may last. */
 const notRead = (...channels: readonly (readonly [string, string])[]): string =>
-  `# Written in too, and not read, the answer there having been none of Discord's own 4 times in a row: ${channels.map(([channel, why]) => `${channel} (${why})`).join(", ")}. Read one: console agent messages discord:<channel>`;
-/** What a door before Discord may answer in its place: a refusal that carries no code of Discord's, and what is no answer of a read. */
-const DOORS: readonly (readonly [string, DiscordAnswer])[] = [
+  `# Written in too, and not read 4 times in a row: ${channels.map(([channel, why]) => `${channel} (${why})`).join(", ")}. Read one: console agent messages discord:<channel>`;
+/** What is no refusal of Discord's, and may last: a failure of Discord's own, a refusal a door before Discord gives, which carries no code of Discord's, and what is no answer of a read. */
+const PASSING: readonly (readonly [string, DiscordAnswer])[] = [
+  ["unavailable", { status: 503, json: {} }],
+  ["unavailable", { status: 500, json: { code: 0, message: "500: Internal Server Error" } }],
   ["http_407", { status: 407, json: { message: "Proxy Authentication Required" } }],
   ["http_403", { status: 403, json: { message: "Forbidden" } }],
   ["http_404", { status: 404, json: { message: "Not Found", code: 0 } }],
@@ -770,8 +772,8 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     }
   });
 
-  it("takes what a door before Discord answers for no refusal of Discord's: the channel stays noted, nobody is told, and it is handed over once Discord answers", async () => {
-    for (const [why, answer] of DOORS) {
+  it("takes a failure of Discord's own, and what a door before Discord answers, for no refusal of Discord's: the channel stays noted, nobody is told, and it is handed over once Discord answers", async () => {
+    for (const [why, answer] of PASSING) {
       const by: Answers = {
         [CHANNEL]: answer,
         [OTHER_CHANNEL]: [written(20 * MINUTE, "Lunch?")],
@@ -803,8 +805,8 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     }
   });
 
-  it("says a channel a door before Discord answers for at four hand-overs in a row once, as not read, and reads it no more until something is written there again", async () => {
-    for (const [why, answer] of DOORS) {
+  it("says a channel answered so at four hand-overs in a row once, as not read, and reads it no more until something is written there again", async () => {
+    for (const [why, answer] of PASSING) {
       const kept = noted([CHANNEL, 30 * MINUTE]);
       const by: Answers = { [CHANNEL]: answer };
       const t = machine(by, { kept });
@@ -842,41 +844,60 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     }
   });
 
-  it("counts only what a door before Discord answers in a row: an answer of Discord's own begins the count anew, a limit or no answer neither counts nor does", async () => {
-    const [, door] = DOORS[0] ?? [];
-    if (door === undefined) {
-      throw new Error("the test has no door");
-    }
+  it("counts what may last whichever it is: messages or a refusal of Discord's own begin the count anew, a limit, no answer or an ended wait neither counts nor does", async () => {
+    const door: DiscordAnswer = { status: 407, json: {} };
+    const down: DiscordAnswer = { status: 503, json: {} };
     const by: Answers = { [CHANNEL]: door };
     const t = machine(by, {
       kept: noted([CHANNEL, 30 * MINUTE]),
-      // The console does not take the first wake, so that the channel stays noted.
-      takes: (before) => before !== 0,
+      // The console does not take the first two wakes, so that the channel stays noted.
+      takes: (before) => before > 1,
     });
     const answered = async (...answers: readonly Answers[string][]): Promise<void> => {
       for (const one of answers) {
         by[CHANNEL] = one;
-        await t.gather();
+        const gathering = t.gather();
+        // Past the five seconds a read is waited for, and past the limit it was answered with.
+        await t.pass(5000);
+        await gathering;
+        await t.pass(30_000);
       }
     };
-    const busy: DiscordAnswer = { status: 503, json: {} };
-    await answered(door, door, door);
+    await answered(door, down, door);
     await answered([written(30 * MINUTE, "Hello.")]);
     expect(t.lines()).toContain("> Hello.");
-    await answered(door, busy, door, { fails: true }, door, busy, busy);
-    expect(t.raised).toHaveLength(1);
+    await answered(down, door, down);
+    await answered({ status: 403, json: { code: 50001, message: "Missing Access" } });
+    expect(t.lines(1).at(-1)).toContain(
+      `refused to your bot by Discord: ${CHANNEL} (missing_access)`,
+    );
+    // Not one of these is an answer that passes, nor one that says it is over.
+    const nothing: readonly DiscordAnswer[] = [
+      { status: 429, json: { retry_after: 30, global: false }, headers: { "retry-after": "30" } },
+      { fails: true },
+      { silent: true },
+    ];
+    await answered(door, ...nothing, down, ...nothing, door, ...nothing);
+    await t.gather(AbortSignal.abort("stopped"));
+    expect(t.raised).toHaveLength(2);
     expect(t.kept.has(freshAs(CHANNEL))).toBe(true);
-    await answered(door);
-    expect(t.lines(1)).toEqual([FIRST, notRead([CHANNEL, "http_407"])]);
+    // The fourth, said by the reason it was answered with last.
+    await answered(down);
+    expect(t.lines(2)).toEqual([FIRST, notRead([CHANNEL, "unavailable"])]);
+    expect(t.kept.has(freshAs(CHANNEL))).toBe(false);
   });
 
-  it("keeps no channel back for good where a door before Discord answers for all it reads: at the fourth hand-over it says those, and names the ones past them", async () => {
+  it("keeps no channel back for good where all it reads is answered by what may last: at the fourth hand-over it says those, and names the ones past them", async () => {
     const names = Array.from({ length: 14 }, (_, index) =>
       String(700000000000000100n + BigInt(index)),
     );
+    const whyOf = (index: number): string => (index % 2 === 0 ? "unavailable" : "http_407");
     const t = machine(
       Object.fromEntries(
-        names.map((channel) => [channel, { status: 407, json: {} } as DiscordAnswer]),
+        names.map((channel, index) => [
+          channel,
+          { status: index % 2 === 0 ? 502 : 407, json: {} } as DiscordAnswer,
+        ]),
       ),
       {
         kept: noted(...names.map((channel, index) => [channel, (60 - index) * MINUTE] as const)),
@@ -898,7 +919,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     expect(t.lines(1)).toEqual([
       FIRST,
       `# Written in too, and not read for this wake: ${names[12]}, ${names[13]}. Read one: console agent messages discord:<channel>`,
-      notRead(...names.slice(0, 12).map((channel) => [channel, "http_407"] as const)),
+      notRead(...names.slice(0, 12).map((channel, index) => [channel, whyOf(index)] as const)),
     ]);
     expect(t.lines(0)).toEqual(t.lines(1));
     expect(discordNotedOf(t.kept)).toEqual({ noted: [], refused: 12 });

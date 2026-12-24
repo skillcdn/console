@@ -10,7 +10,7 @@ A message found less than a minute after it was written carries no such line: it
 What was said to the account there before its own later message in the channel raises nothing, as after a gap: the account was there since.
 That wake comes before the gathered one, which leaves out what it carried, and a channel in which a read after a gap still owes a place its wake is not read meanwhile: its note stays.
 Nothing is said twice and the account's own messages are left out; a channel Discord refuses the bot is named once, by a short name of why, and one whose read came to nothing for now, or whose wake the console did not take, stays noted.
-What is none of Discord's own answer, a refusal that carries no code of its or an answer that does not read, as a proxy before Discord gives, is not said as Discord's refusal: the channel stays noted, and at four hand-overs in a row it is named once as not read and noted no more until something is written there again.
+What is no refusal of Discord's and may last is not said as one, neither a failure of its own (any 5xx) nor what a proxy before it answers, a refusal that carries no code of Discord's or an answer that does not read: the channel stays noted, and at four hand-overs in a row it is named once as not read and noted no more until something is written there again.
 A channel that answers the bot no message at all though one was written there, which is what Discord answers a bot that may not read a channel's history, is said once in a line of its own.
 A forum the account follows gathers nothing yet: its posts are threads, followed one by one.
 `console agent <handle>` says how the gathering stands, as it does of Slack's.

@@ -6,9 +6,9 @@ import type { WakePart } from "./types.js";
 // What a gathered wake holds (ADR-0216), whichever messenger a source listens to: how many
 // conversations one wake reads and names, how many messages it carries of each and which,
 // how the conversations share the text of one signal, what is remembered of what is noted while
-// a hand-over reads, and from when on a message it raises a wake for comes late. What is noted,
-// how it is read and what each line says is each source's own; the interval and its clock are
-// in `messenger-queue.ts`.
+// a hand-over reads, how often in a row a read came to an answer that passes and may last, and
+// from when on a message it raises a wake for comes late. What is noted, how it is read and what
+// each line says is each source's own; the interval and its clock are in `messenger-queue.ts`.
 
 /** How many conversations one gathered wake reads, the ones noted first; the rest it names. */
 export const MAX_GATHER_READ = 12;
@@ -67,6 +67,52 @@ export function firstNotedAfter(
   return (meanwhile.get(conversation) ?? [])
     .filter((message) => inTime(upTo, message) < 0)
     .sort(inTime)[0];
+}
+
+/**
+ * After how many hand-overs in a row at which a conversation's read came to an answer that
+ * passes and may last, a failure of the messenger's own say, the conversation is said as not
+ * read, once, and noted no more. Its note would else take one of the reads of every hand-over
+ * for good, and so many such notes would keep every other conversation back.
+ */
+export const MAX_GATHER_PASSING = 4;
+/** For how many conversations of a source that is remembered, the latest counted. */
+const MAX_GATHER_COUNTED = 200;
+
+/** For how many hand-overs in a row the read of a conversation came to such an answer (`MAX_GATHER_PASSING`). */
+export interface GatherCount {
+  /** Counts one more, and answers whether they are so many now. */
+  passing(conversation: string): boolean;
+  /** Begins the count anew: the read was answered otherwise, or the conversation was said as not read. */
+  anew(conversation: string): void;
+}
+
+/** The counts of each source, by the map of what it keeps. */
+const COUNTED = new WeakMap<object, Map<string, number>>();
+
+/**
+ * The count of a source, by what it keeps, which a runner hands every run of the source as the
+ * same map: held in memory beside it, so that a connection that breaks between two hand-overs
+ * costs no count, and a runner started again counts anew. A read that came to nothing
+ * otherwise, a limit or no answer in time, is told to neither.
+ */
+export function gatherCount(kept: object): GatherCount {
+  const counted = COUNTED.get(kept) ?? new Map<string, number>();
+  COUNTED.set(kept, counted);
+  return {
+    passing(conversation) {
+      const times = (counted.get(conversation) ?? 0) + 1;
+      counted.delete(conversation);
+      counted.set(conversation, times);
+      for (const oldest of [...counted.keys()].slice(0, -MAX_GATHER_COUNTED)) {
+        counted.delete(oldest);
+      }
+      return times >= MAX_GATHER_PASSING;
+    },
+    anew(conversation) {
+      counted.delete(conversation);
+    },
+  };
 }
 
 /**

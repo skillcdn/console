@@ -36,10 +36,12 @@ import {
   fewOf,
   firstNotedAfter,
   type GatheredPlace,
+  gatherCount,
   gatheredWithin,
   gatheredWords,
   LATE_FROM_MS,
   MAX_GATHER_NAMED,
+  MAX_GATHER_PASSING,
   MAX_GATHER_READ,
   type NotedMeanwhile,
   noteMeanwhile,
@@ -75,17 +77,11 @@ const inTime = (one: string, other: string): number =>
   snowflakeBefore(one, other) ? -1 : snowflakeBefore(other, one) ? 1 : 0;
 
 /**
- * After how many hand-overs in a row at which a channel's read was answered by none of
- * Discord's own answers (`discordLasts`) the channel is said as not read, once, and noted no
- * more.
+ * Whether an answer is no refusal of Discord's and may last all the same, so that the hand-overs
+ * it comes at are counted (`gatherCount`): a failure of Discord's own, and what is none of its
+ * own answers.
  */
-export const DISCORD_GATHER_LASTING = 4;
-/**
- * For how many hand-overs in a row each noted channel was answered so, by what the source
- * keeps, which a runner hands every run of the source as the same map: a session that ends
- * between two hand-overs costs no count, and a runner started again counts anew.
- */
-const LASTED = new WeakMap<object, Map<string, number>>();
+const mayLast = (why: string): boolean => why === "unavailable" || discordLasts(why);
 
 /**
  * A message of a channel as a gathered wake carries it (ADR-0216): who wrote it and how long
@@ -189,10 +185,10 @@ interface GatheredChannel extends GatheredPlace {
  * channel noted for the next time, and where none was answered nothing is raised at all. A
  * channel Discord refused, one whose page holds nothing that reads as a message, and one that
  * answered no message at all are said in the wake, once for the source's word of why, and
- * noted no more until something is written there again. So is one answered by none of Discord's
- * own answers at `DISCORD_GATHER_LASTING` hand-overs in a row, as a channel that was not read.
- * What a wake the console did not take would have said stays noted. A channel neither read nor
- * named waits for the next interval.
+ * noted no more until something is written there again. So is one whose read failed at Discord,
+ * or was answered by none of Discord's own answers, at `MAX_GATHER_PASSING` hand-overs in a
+ * row, as a channel that was not read. What a wake the console did not take would have said
+ * stays noted. A channel neither read nor named waits for the next interval.
  *
  * The id of a message is kept, and of where it was written, never a word of one.
  */
@@ -210,12 +206,11 @@ export async function raiseDiscordGathered(
     return;
   }
   const hears = discordHearsOf(host.listens(), host.kept, state);
-  const lasted = LASTED.get(host.kept) ?? new Map<string, number>();
-  LASTED.set(host.kept, lasted);
+  const count = gatherCount(host.kept);
   const forget = (channel: string): void => {
     host.kept.delete(freshAs(channel));
     seen.delete(channel);
-    lasted.delete(channel);
+    count.anew(channel);
   };
   const noted = discordNotedOf(host.kept).noted.filter((one) => {
     // Left out by the account's word since it was noted: read no more.
@@ -252,19 +247,17 @@ export async function raiseDiscordGathered(
           return { ...one, mark, read };
         }),
       );
-      // A channel answered by none of Discord's own answers, hand-over after hand-over, would
-      // keep its note and take a read each time for good: after so many in a row it is said as
-      // not read, once, and noted no more.
+      // A channel whose read fails so, hand-over after hand-over, would keep its note and take a
+      // read each time for good: after so many in a row it is said as not read, once, and noted
+      // no more.
       const lasting = new Set<string>();
       for (const { channel, read } of reads) {
-        if (!read.ok && discordLasts(read.why)) {
-          const times = (lasted.get(channel) ?? 0) + 1;
-          lasted.set(channel, times);
-          if (times >= DISCORD_GATHER_LASTING) {
+        if (!read.ok && mayLast(read.why)) {
+          if (count.passing(channel)) {
             lasting.add(channel);
           }
         } else if (read.ok || !discordForNow(read)) {
-          lasted.delete(channel);
+          count.anew(channel);
         }
       }
       const refused: {
@@ -530,7 +523,7 @@ export async function raiseDiscordGathered(
     const notRead = refused.filter((one) => one.lasting === true);
     if (notRead.length > 0) {
       rest.push({
-        says: `Written in too, and not read, the answer there having been none of Discord's own ${DISCORD_GATHER_LASTING} times in a row: ${whys(notRead)}. Read one: console agent messages discord:<channel>`,
+        says: `Written in too, and not read ${MAX_GATHER_PASSING} times in a row: ${whys(notRead)}. Read one: console agent messages discord:<channel>`,
       });
     }
     if (unanswered.length > 0) {

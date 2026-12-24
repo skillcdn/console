@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { firstNotedAfter, type NotedMeanwhile, noteMeanwhile } from "./messenger-gather.js";
+import {
+  firstNotedAfter,
+  gatherCount,
+  MAX_GATHER_PASSING,
+  type NotedMeanwhile,
+  noteMeanwhile,
+} from "./messenger-gather.js";
 
 // What every source that gathers remembers of what is noted while a hand-over reads (ADR-0216).
 
@@ -44,5 +50,45 @@ describe("what a source notes while a hand-over reads a conversation", () => {
     expect(noted.at(-1)).toBe("500");
     // Past what was remembered one by one, the conversation waits on from the latest.
     expect(firstNotedAfter(meanwhile, "ops", "100", inTime)).toBe("500");
+  });
+});
+
+describe("for how many hand-overs in a row a conversation's read was answered by what may last", () => {
+  const times = (kept: object, conversation: string, many: number): boolean[] =>
+    Array.from({ length: many }, () => gatherCount(kept).passing(conversation));
+
+  it("says it at the fourth, and at each after it until the count begins anew", () => {
+    const kept = new Map<string, string>();
+    expect(MAX_GATHER_PASSING).toBe(4);
+    expect(times(kept, "ops", 5)).toEqual([false, false, false, true, true]);
+    gatherCount(kept).anew("ops");
+    expect(times(kept, "ops", 4)).toEqual([false, false, false, true]);
+  });
+
+  it("counts each conversation by itself, and each by what its source keeps", () => {
+    const slack = new Map<string, string>();
+    const discord = new Map<string, string>();
+    times(slack, "ops", 3);
+    times(slack, "dev", 2);
+    times(discord, "ops", 1);
+    gatherCount(slack).anew("dev");
+    expect(gatherCount(slack).passing("ops")).toBe(true);
+    expect(times(slack, "dev", 3)).toEqual([false, false, false]);
+    expect(times(discord, "ops", 3)).toEqual([false, false, true]);
+    // Nothing of a count is among what the source keeps.
+    expect(slack.size + discord.size).toBe(0);
+  });
+
+  it("remembers two hundred of them, the latest counted", () => {
+    const kept = new Map<string, string>();
+    for (let nth = 0; nth < 200; nth += 1) {
+      times(kept, String(nth), 3);
+    }
+    // The first is counted again and is the latest; one more has the second let go.
+    expect(gatherCount(kept).passing("0")).toBe(true);
+    times(kept, "one more", 1);
+    expect(gatherCount(kept).passing("2")).toBe(true);
+    expect(gatherCount(kept).passing("0")).toBe(true);
+    expect(gatherCount(kept).passing("1")).toBe(false);
   });
 });
