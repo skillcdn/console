@@ -73,6 +73,27 @@ describe("createTestContext", () => {
     expect((await ctx.records(requests).list()).items).toHaveLength(1);
   });
 
+  it.each([
+    ["on one version", { baseVersion: 1 }],
+    ["on no version, as each read the record it changes", undefined],
+  ])(
+    "takes one of two updates made at once %s, and refuses the other as the console does",
+    async (_, options) => {
+      const ctx = createTestContext({ collections: [requests] });
+      const records = ctx.records(requests);
+      const { id } = await records.create({ personId: "p1", state: "requested", days: 2 });
+      const [first, second] = await Promise.allSettled([
+        records.update(id, { state: "approved" }, options),
+        records.update(id, { days: 3 }, options),
+      ]);
+      expect(first).toMatchObject({ status: "fulfilled", value: { version: 2 } });
+      expect(second).toMatchObject({ status: "rejected", reason: { code: "plugin.conflict" } });
+      // What was refused left nothing: neither its words nor a version of the record.
+      expect((await records.get(id))?.data).toEqual({ personId: "p1", state: "approved", days: 2 });
+      expect(await records.versions(id)).toHaveLength(1);
+    },
+  );
+
   it("lists by where, order and pages, on indexed fields only", async () => {
     const ctx = createTestContext({ collections: [requests] });
     const records = ctx.records(requests);

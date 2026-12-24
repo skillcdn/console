@@ -438,13 +438,20 @@ function memoryRecords<T extends Record<string, unknown>>(
     },
     async update(id, patch, options) {
       const entry = one(id);
-      if (options?.baseVersion !== undefined && options.baseVersion !== entry.record.version) {
-        throw new PluginRefusal(
-          "plugin.conflict",
-          `${name}: the record ${id} is at version ${entry.record.version}, not ${options.baseVersion}`,
-        );
-      }
-      const checked = await validated<T>(collection, name, { ...entry.record.data, ...patch });
+      const movedOnFrom = (version: number) => {
+        if (version !== entry.record.version) {
+          throw new PluginRefusal(
+            "plugin.conflict",
+            `${name}: the record ${id} is at version ${entry.record.version}, not ${version}`,
+          );
+        }
+      };
+      const read = entry.record;
+      movedOnFrom(options?.baseVersion ?? read.version);
+      const checked = await validated<T>(collection, name, { ...read.data, ...patch });
+      // Another update may have been written while the schema was asked: the console writes onto
+      // the version it read and no other, so of two at once it takes one, named or not.
+      movedOnFrom(read.version);
       if (collection?.history !== false) {
         entry.versions.push({
           version: entry.record.version,

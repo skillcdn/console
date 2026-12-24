@@ -11,6 +11,7 @@ and the board's items a plugin made, with no record).
   `search` is the database's text search over the `search` fields, as documents are searched.
   `aggregate` groups by up to two `indexes` fields and counts, sums, takes the least and the most of numeric fields.
 - A write checks the schema, bounds the record to 64 KiB and the collection to the plugin's quota, and keeps the version before it where `history` is on; `update` with `baseVersion` is `plugin.conflict` when the record moved on.
+  Of two updates of one record made at once the console takes one and refuses the other the same way, a `baseVersion` named or not, since each is written onto the version it read.
   `archive` keeps a record out of lists; nothing is deleted but by purge, and by a collection's `retention`: every hour the worker removes the records past it, archived or not, with their versions, links and files, so that a collection of deliveries or log lines never reaches the quota, which counts a record while it is kept.
   It looks at a hundred records at a time in the order they were made, each step a statement within the statement timeout whatever history the records carry, for a minute an hour at most, the rest left to the next hour; each collection is swept apart, and one that fails is a line in the log while the others are swept all the same.
   `GET /api/v1/plugins/<key>` answers what the plugin forgets and when (`keeps`), and the settings page says it, for the administrator who turns it on.
