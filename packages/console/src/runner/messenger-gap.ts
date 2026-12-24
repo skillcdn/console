@@ -220,11 +220,11 @@ export interface GapWatch<Left = unknown> {
    */
   stands(caught?: boolean): void;
   /**
-   * The connection ended. `heard` where the source knows that it listened until this moment,
-   * having ended the connection itself or been asked for a new one in so many words: the moment
-   * is kept then. A connection that broke leaves the last moment kept, up to a minute old,
-   * since nothing says when it stopped hearing, and the next that stands reads what was
-   * written since, however soon it stands.
+   * The connection ended. `heard` where the source knows that it listened until this moment:
+   * the moment is kept then, and which ends say so is each source's own. Any other end leaves
+   * the last moment kept, up to a minute old, since nothing says when the source stopped
+   * hearing, and the next connection that stands reads what was written since, however soon
+   * it stands.
    */
   ended(heard: boolean): void;
   /**

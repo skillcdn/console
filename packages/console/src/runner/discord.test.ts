@@ -453,13 +453,19 @@ describe("the discord wake source", () => {
           : undefined,
     });
     const calls = discordClientOf(t.kept);
-    // The call and the frame together: whichever the source takes first, the session Discord
-    // ended is followed by none, and the refusal is said once.
+    // The call and the frame together, which stages one order: the frame is taken first, so the
+    // session is Discord's to have ended, and the refusal lands in the wait before the next.
+    // That session is followed by none, and the refusal is said once. The other order, the
+    // refusal first and the frame on its way as the source closes, is the test above of a token
+    // refused on a call while the account keeps the same.
     const refused = calls?.me({ until: t.stop.signal });
     t.socket().say({ op: 9, d: false });
     expect(await refused).toMatchObject({ why: "unauthorized" });
     await t.settle();
-    expect(t.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
+    expect(t.stood.slice(-2)).toEqual([
+      "waiting: Discord ended the session",
+      "waiting: Discord refuses the token kept as discord.bot_token",
+    ]);
     expect(t.log.filter((line) => line === REFUSED)).toHaveLength(1);
     await t.pass(DISCORD_REFUSED_WAIT_MS - 1);
     expect(t.stood.filter((one) => one === "connected")).toHaveLength(1);
@@ -938,6 +944,44 @@ describe("the discord wake source", () => {
     // same.
     t.stop.abort();
     await expect(t.ended).rejects.toThrow("no room");
+    const asked = t.asked.length;
+    expect(await calls?.me({ until: new AbortController().signal })).toEqual({
+      ok: false,
+      why: "no_token",
+      refused: false,
+      unasked: true,
+    });
+    expect(t.asked).toHaveLength(asked);
+  });
+
+  it("ends its calls as the runner stops also where what waited for a session's servers cannot be taken, nor that be said", async () => {
+    // What the source keeps takes the direct conversation's name no more, and the machine's log
+    // not the line that says so of a message held: the end of what was held throws, before the
+    // wakes are ended.
+    const kept = new (class extends Map<string, string> {
+      override set(name: string, value: string): this {
+        if (name === directAs(DIRECT)) {
+          throw new RangeError("no room");
+        }
+        return super.set(name, value);
+      }
+    })();
+    const t = begin({ kept });
+    const threw = unwritten(
+      t,
+      "the discord wake source could not take a message it held (RangeError)",
+    );
+    await t.settle();
+    t.socket().say(hello());
+    t.socket().say(ready());
+    await t.settle();
+    const calls = discordClientOf(t.kept);
+    // Heard before the session's servers were said: it waits for them, and the source ends first.
+    await t.event("MESSAGE_CREATE", typed({ channel_id: DIRECT, guild_id: undefined }));
+    expect(t.raised).toHaveLength(0);
+    t.stop.abort();
+    await expect(t.ended).rejects.toThrow("no room");
+    expect(threw()).toBe(1);
     const asked = t.asked.length;
     expect(await calls?.me({ until: new AbortController().signal })).toEqual({
       ok: false,

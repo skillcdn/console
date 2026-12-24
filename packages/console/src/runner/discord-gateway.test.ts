@@ -1281,6 +1281,72 @@ describe("discordGateway: refused for good", () => {
     expect(refusals(t.log)).toBe(1);
     expect(discordClientOf(t.kept)).toBeUndefined();
   });
+
+  /**
+   * A machine whose first session stands, on which something happens as the source closes a
+   * connection, once: Discord ends the session in a frame, and what happens lands before that
+   * connection is over.
+   */
+  const closing = async (
+    options: Partial<DiscordGatewayOptions>,
+    happens: (t: ReturnType<typeof begin>) => void,
+  ): Promise<ReturnType<typeof begin>> => {
+    const t = begin({}, options);
+    const open = t.host.socket;
+    let happened = false;
+    Object.assign(t.host, {
+      socket: (url: string) => {
+        const socket = open(url);
+        return {
+          ...socket,
+          close: (code?: number) => {
+            socket.close(code);
+            if (!happened) {
+              happened = true;
+              happens(t);
+            }
+          },
+        };
+      },
+    });
+    await t.settle();
+    t.socket().say(hello());
+    t.socket().say(ready());
+    await t.settle();
+    return t;
+  };
+
+  it("takes a token refused on a call while it closes a connection Discord ended in a frame for the refusal alone", async () => {
+    // The session is Discord's to have ended, and the refusal lands before the connection is
+    // over: the refusal is all that follows, and the page says nothing of a session to begin.
+    const refused = new AbortController();
+    const t = await closing({ refused: refused.signal }, () => refused.abort());
+    expect(t.stood).toEqual(["connected"]);
+    t.socket().say({ op: 9, d: false });
+    await t.settle();
+    expect(t.stood).toEqual([
+      "connected",
+      "waiting: Discord refuses the token kept as discord.bot_token",
+    ]);
+    expect(refusals(t.log)).toBe(1);
+    await t.pass(DISCORD_REFUSED_WAIT_MS - 1);
+    expect(t.sockets).toHaveLength(1);
+    expect(t.asked).toHaveLength(1);
+    await t.pass(1);
+    expect(await t.ended).toBe("authentication_failed");
+  });
+
+  it("ends as stopped where the runner stops while it closes a connection Discord ended in a frame, having heard until then", async () => {
+    const ends: boolean[] = [];
+    const t = await closing({ ended: (heard) => ends.push(heard) }, (one) => one.stop.abort());
+    t.socket().say({ op: 9, d: false });
+    expect(await t.ended).toBe("stopped");
+    // Nothing more on the page, of a session to begin least of all, and the moment is one the
+    // source heard until: its last heartbeat was answered.
+    expect(t.stood).toEqual(["connected"]);
+    expect(ends).toEqual([true]);
+    expect(t.sockets).toHaveLength(1);
+  });
 });
 
 describe("discordGateway: the runner stops", () => {

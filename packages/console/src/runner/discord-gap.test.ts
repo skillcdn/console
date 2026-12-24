@@ -1058,7 +1058,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await t.pass(2 * GAP_PASSES * GAP_AGAIN_MS);
     expect(swept(t)).toHaveLength(1);
     expect(said(t)).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it has a token Discord takes; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: 0 wakes not raised",
     ]);
     expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
     await over(t);
@@ -1088,7 +1088,7 @@ describe("the discord wake source reads what was written while nothing listened 
     // One read was refused, and nothing was asked after it: not a place every half second.
     expect(swept(t)).toHaveLength(before + 1);
     expect(said(t)).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it has a token Discord takes; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: 0 wakes not raised",
     ]);
     expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
     // The session of the token the account keeps now stands: the read goes on from what was left.
@@ -1134,7 +1134,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await t.pass(HOUR);
     expect(swept(t)).toHaveLength(before + 1);
     expect(said(t)).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it has a token Discord takes; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: 0 wakes not raised",
     ]);
     expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
     expect(t.raised).toHaveLength(0);
@@ -1641,7 +1641,7 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(discordGapOwes(left, DIRECT)).toBe(true);
     expect(discordGapOwes(left, CHANNEL)).toBe(false);
     const line =
-      "the discord wake source cannot read what was written while nothing listened for now (no_token): it reads on once it has a token Discord takes; left: 1 wake not raised";
+      "the discord wake source cannot read what was written while nothing listened for now (no_token): it reads on once it can ask again; left: 1 wake not raised";
     expect(log).toEqual([line]);
     // At the last pass too, and said once: nothing is let go for want of a token, and whoever
     // counts the passes is told that this was none.

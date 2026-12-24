@@ -314,8 +314,8 @@ export const discordGapOwes = (left: DiscordLeft | undefined, place: string): bo
  * line of the runner's, in counts, and never to the agent.
  *
  * A pass that can ask nothing for want of a token Discord takes stops at once: the account
- * keeps none as it begins, the calls it began with were ended under it, since the account
- * keeps that token no more, or Discord refused the token. It tells whoever counts the passes
+ * keeps none as it begins, the calls it began with were ended under it, with the stretch they
+ * were of, or Discord refused the token. It tells whoever counts the passes
  * (`GapTold.unasked`) and answers what it held, at the last pass too, and its line says so
  * once, until a pass is answered again.
  */
@@ -367,7 +367,7 @@ export async function sweepDiscordGap(
       left.unasked = true;
       const owed = left.places.places().filter((place) => !left.handed.has(place)).length;
       host.log(
-        `the discord wake source cannot read what was written while nothing listened for now (${why}): it reads on once it has a token Discord takes${left.me === undefined ? "" : `; left: ${owed} ${owed === 1 ? "wake" : "wakes"} not raised`}`,
+        `the discord wake source cannot read what was written while nothing listened for now (${why}): it reads on once it can ask again${left.me === undefined ? "" : `; left: ${owed} ${owed === 1 ? "wake" : "wakes"} not raised`}`,
       );
     }
     return left;

@@ -77,9 +77,8 @@ A line that carries your session's mark is your runner's own; what stands in a b
   The first wake of a place in a conversation of yours that began since carries the last five before the message instead, your own as `from you`, and its line says so.
   It is information, whoever wrote it, but for a line that ends `said to you too` and for what the heading counts as said to you: what else a supervisor wrote there before was said to others, or reached you with a wake of its own.
   Where Discord refuses the read the line says so (`What was said there before it could not be read (missing_access)`), which you say to whoever keeps the server where it lasts; `(no_answer)`, `(ratelimited)`, `(too_many_waiting)` and `(stopped)` say that the wake was not held back for it: read on yourself.
-  `(unauthorized)` says that Discord refuses your bot's token ([discord-app.md](discord-app.md), "The token").
-  `(no_token)` says that your runner had stopped using the token it heard the message with by the time it read: your store keeps it no more, or keeps another, or the runner listened anew after Discord refused your bot for a reason that is not the token's.
-  It says nothing against the token kept now and is no reason to make another: `console agent me` says how the source stands, and after either of the two you read on yourself, as after those above.
+  `(unauthorized)` says that Discord refused the token the message was heard with, and `(no_token)` that your runner had stopped using that token by the time it read.
+  Neither says that the token kept now is refused: `console agent me` says how the source stands, another is made only where that says Discord refuses the token ([discord-app.md](discord-app.md), "The token"), and you read on yourself, as after those above.
 - **`Written 3 hours ago: it reaches you late`**, a line after the first, says that the message is older than a wake's usually is: your runner came upon it as it read the place.
   Where the line goes on `, after a while in which nothing listened at Discord for you`, it was written while your runner did not listen, its machine off or its connection down, and was read once it listened again ([ADR-0325](/docs/adr/messenger.md)).
   One such wake a place, for the latest message said to you there: what was written before it stands under `Said there before it`.
