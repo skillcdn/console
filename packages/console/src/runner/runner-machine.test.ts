@@ -256,11 +256,117 @@ describe.concurrent("the runner", () => {
       await sessionOf(product);
       console.signal({ kind: "stop" });
       await until("the desk to be saved", () => log.includes("the desk was saved"));
-      expect(handedGit.get("push")).toEqual({ token });
+      expect(handedGit.get("push")).toMatchObject({ token });
       expect(handedGit.get("add")).toBeUndefined();
       expect(handedGit.get("commit")).toBeUndefined();
       expect(gitted.join("\n")).not.toContain(TOKEN);
     }
+  });
+
+  /** A git host that answers no push until a test says so, or until the push is ended: how each ended, in order. */
+  const slowHost = () => {
+    const answers: ((code: number) => void)[] = [];
+    const git: NonNullable<Over["git"]> = (args, handed) =>
+      args[0] !== "push"
+        ? ends({ diff: 1 })(args)
+        : new Promise<number | null>((resolve) => {
+            answers.push(resolve);
+            handed?.signal?.addEventListener("abort", () => resolve(null), { once: true });
+            if (handed?.timeoutMs !== undefined) {
+              setTimeout(() => resolve(null), handed.timeoutMs).unref();
+            }
+          });
+    return { git, answers };
+  };
+  const ofTheDesk = (log: readonly string[]) =>
+    log.filter((one) => one.startsWith("the desk was "));
+
+  it("ends within its time where the git host answers no push, and says that the desk was not pushed", async ({
+    setup,
+  }) => {
+    const { git, answers } = slowHost();
+    const { console, product, log, runner, done } = setup({ git, pushEndMs: 50 });
+    console.signal({ text: "Write it down." });
+    await sessionOf(product);
+    runner.stop();
+    expect(await done).toBe("stopped");
+    expect(answers).toHaveLength(1);
+    expect(ofTheDesk(log)).toEqual([
+      "the desk was committed and not pushed: the runner ended before git push did, and the next autosave pushes it",
+    ]);
+    expect(log.at(-1)).toBe("the runner stopped");
+  });
+
+  it("ends a push that began before the runner's end as it does one of its own, with no session open", async ({
+    setup,
+  }) => {
+    const { git, answers } = slowHost();
+    const { console, product, log, runner, done } = setup({ git, pushEndMs: 50 });
+    console.signal({ text: "Write it down." });
+    await sessionOf(product);
+    console.signal({ kind: "stop" });
+    await until("the push", () => answers.length === 1);
+    await sleep(100);
+    expect(ofTheDesk(log)).toEqual([]);
+    runner.stop();
+    await done;
+    expect(ofTheDesk(log)).toEqual([expect.stringContaining("the runner ended before git push")]);
+  });
+
+  it("goes on with its agent and its heartbeat while a push does, and pushes once more what was saved meanwhile", async ({
+    setup,
+  }) => {
+    const { git, answers } = slowHost();
+    const { console, product, log, gitted } = setup({ git });
+    const pushes = () => gitted.filter((step) => step.startsWith("push")).length;
+    const commits = () => gitted.filter((step) => step.startsWith("commit")).length;
+    /** A session that does what it was sent for, and is ended by a supervisor's word. */
+    const works = async (index: number) => {
+      console.signal({ text: "Write it down." });
+      const session = await sessionOf(product, index);
+      await until("the message", () => session.sent.length === 1);
+      session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+      await sleep(20);
+      console.signal({ kind: "restart" });
+      await until("the desk to be committed", () => commits() === index);
+    };
+    await works(1);
+    await until("the push", () => answers.length === 1);
+    const beats = console.beats.length;
+    await until("the heartbeats to go on", () => console.beats.length > beats + 2);
+    // Two more sessions end while the first push goes on: one push takes what both left.
+    await works(2);
+    await works(3);
+    await sleep(50);
+    expect(pushes()).toBe(1);
+    answers[0]?.(0);
+    await until("the push after", () => answers.length === 2);
+    answers[1]?.(0);
+    await until("both to be said", () => ofTheDesk(log).length === 2);
+    await sleep(50);
+    expect(pushes()).toBe(2);
+    expect(ofTheDesk(log)).toEqual(["the desk was saved", "the desk was saved"]);
+  });
+
+  it("ends a push that never ends while the runner goes on, and pushes again at the next session's end", async ({
+    setup,
+  }) => {
+    const { git, answers } = slowHost();
+    const { console, product, log, handedGit } = setup({ git, pushMs: 50 });
+    console.signal({ text: "Write it down." });
+    await sessionOf(product);
+    console.signal({ kind: "restart" });
+    await until("the push to be given up", () => ofTheDesk(log).length === 1);
+    expect(handedGit.get("push")?.timeoutMs).toBe(50);
+    expect(ofTheDesk(log)).toEqual([
+      "the desk was committed and not pushed: git push did not end by itself in the time it is given, and the next autosave pushes it",
+    ]);
+    console.signal({ text: "And that." });
+    await sessionOf(product, 2);
+    console.signal({ kind: "restart" });
+    await until("the next push", () => answers.length === 2);
+    answers[1]?.(0);
+    await until("the desk to be saved", () => log.includes("the desk was saved"));
   });
 
   it("tells its agent with the next message from when to when it did not run, once, and begins no turn for it", async ({

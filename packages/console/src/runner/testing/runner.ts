@@ -580,7 +580,17 @@ export interface Over {
   /** Where what a wake source keeps outlasts the runner; a machine that keeps nothing where left out. */
   kept?: NonNullable<RunnerOptions["wakes"]>["kept"];
   /** How git ends for the autosave, by its first words; a desk that is a repository with nothing to save where left out. */
-  git?: (args: readonly string[]) => number | null;
+  git?: (
+    args: readonly string[],
+    handed?: Parameters<NonNullable<RunnerOptions["git"]>>[1],
+  ) => number | null | Promise<number | null>;
+  /** How long a push of the desk is given while the runner goes on, and how long at its end; its own durations where left out. */
+  pushMs?: number;
+  pushEndMs?: number;
+  /** How long the runner's end waits for the console to answer what was under way, and what the end itself asks, and how long it lasts at the most; its own durations where left out. */
+  underWayMs?: number;
+  lastCallsMs?: number;
+  endMs?: number;
   /** The version of the package on the machine, read again; a runner that never looks where left out. */
   installed?: () => Promise<string | undefined>;
   /** The command that installs the console's version here. */
@@ -653,12 +663,12 @@ function start(over: Over) {
   const log: string[] = [];
   const gitted: string[] = [];
   /** What git was handed beside its arguments, by its first word. */
-  const handedGit = new Map<string, { readonly token?: string | undefined } | undefined>();
+  const handedGit = new Map<string, Parameters<NonNullable<RunnerOptions["git"]>>[1]>();
   const runner = createRunner({
     git: async (args, handed) => {
       gitted.push(args.join(" "));
       handedGit.set(args[0] ?? "", handed);
-      return over.git === undefined ? 0 : over.git(args);
+      return over.git === undefined ? 0 : over.git(args, handed);
     },
     bounds: {
       ...(over.outboxBytes === undefined ? {} : { outboxBytes: over.outboxBytes }),
@@ -744,6 +754,11 @@ function start(over: Over) {
       ...(over.signInLookMs === undefined ? {} : { signInLookMs: over.signInLookMs }),
       ...(over.sourcesEndMs === undefined ? {} : { sourcesEndMs: over.sourcesEndMs }),
       ...(over.sourcesAnswerMs === undefined ? {} : { sourcesAnswerMs: over.sourcesAnswerMs }),
+      ...(over.pushMs === undefined ? {} : { pushMs: over.pushMs }),
+      ...(over.pushEndMs === undefined ? {} : { pushEndMs: over.pushEndMs }),
+      ...(over.underWayMs === undefined ? {} : { underWayMs: over.underWayMs }),
+      ...(over.lastCallsMs === undefined ? {} : { lastCallsMs: over.lastCallsMs }),
+      ...(over.endMs === undefined ? {} : { endMs: over.endMs }),
       // The jobs' clock is looked at often, so that a test waits for no second.
       jobsMs: 10,
       ...(over.loadFirstMs === undefined ? {} : { loadFirstMs: over.loadFirstMs }),

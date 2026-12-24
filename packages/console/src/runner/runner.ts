@@ -41,6 +41,7 @@ import {
   type FoundCut,
   MAX_GOES_ON,
 } from "./cut.js";
+import { END_AT_MOST_MS, endTime, LAST_CALLS_MS, UNDER_WAY_MS } from "./end-time.js";
 import { createJobs, type JobsKept } from "./jobs.js";
 import {
   type LastingSeen,
@@ -79,7 +80,13 @@ import {
   signInWords,
   wordOwed,
 } from "./sign-in.js";
-import { SOURCES_ANSWER_MS, SOURCES_END_MS, SOURCES_MARK_MS, sourcesEnd } from "./sources-end.js";
+import {
+  SOURCES_ANSWER_MS,
+  SOURCES_END_MS,
+  SOURCES_MARK_MS,
+  type SourcesLeft,
+  sourcesEnd,
+} from "./sources-end.js";
 import type {
   AgentStatus,
   Driver,
@@ -166,6 +173,17 @@ export const SUBAGENTS_MS = 60 * 60_000;
 export const REPORT_MS = 10_000;
 /** How long the runner waits before it asks for its stream of signals again. */
 export const RECONNECT_MS = 5000;
+/**
+ * How long the push of an autosave is given while the runner goes on: a large desk on a slow line
+ * takes it, and nothing waits for it. One that never ends would keep the next from being made.
+ */
+export const PUSH_MS = 30 * 60_000;
+/**
+ * How long the runner's end waits for a push that goes on, counted from when the session is ended
+ * and the desk committed: the small one an autosave mostly is takes a second or two. It fits
+ * behind the last calls to the console, within the time the whole end has (`end-time.ts`).
+ */
+export const PUSH_END_MS = 5000;
 /** What an autosave's commit says: the runner's, and never the agent's own words. */
 export const AUTOSAVE_MESSAGE = "Autosave at the end of a session";
 /**
@@ -473,12 +491,18 @@ export interface RunnerOptions {
    * Runs git in the desk to its end and answers how it ended, for the autosave (ADR-0088); left
    * out, the runner saves nothing. It asks nobody at a terminal, and what it prints is not kept.
    * A step that reaches the git host is handed the token the account's store keeps for it,
-   * where it keeps one: for that command alone, on no command line and in no file.
+   * where it keeps one: for that command alone, on no command line and in no file. It is handed
+   * how long it has too, and what ends it before that as the runner ends: ended with whatever it
+   * started, and answered as nothing.
    */
   readonly git?:
     | ((
         args: readonly string[],
-        handed?: { readonly token?: string | undefined },
+        handed?: {
+          readonly token?: string | undefined;
+          readonly timeoutMs?: number | undefined;
+          readonly signal?: AbortSignal | undefined;
+        },
       ) => Promise<number | null>)
     | undefined;
   /** The wake sources `runner.json` names beside the console's own, and what they need of the machine. */
@@ -552,6 +576,11 @@ export interface RunnerOptions {
     loadEveryMs: number;
     sourcesEndMs: number;
     sourcesAnswerMs: number;
+    pushMs: number;
+    pushEndMs: number;
+    underWayMs: number;
+    lastCallsMs: number;
+    endMs: number;
   }>;
   /** The bounds, for a test to lower. */
   readonly bounds?: Partial<{ outboxBytes: number }>;
@@ -878,7 +907,15 @@ class Kept extends Map<string, string> {
 }
 
 export function createRunner(options: RunnerOptions): Runner {
-  const { client, driver, config, log } = options;
+  const { driver, config } = options;
+  /** Whether the time of the runner's end is over: what goes on of it writes nothing and, once all is said, says nothing. */
+  let givenUp = false;
+  let silent = false;
+  const log = (line: string): void => {
+    if (!silent) {
+      options.log(line);
+    }
+  };
   const timing = {
     heartbeatMs: HEARTBEAT_MS,
     batchMs: BATCH_MS,
@@ -900,8 +937,18 @@ export function createRunner(options: RunnerOptions): Runner {
     loadEveryMs: LOAD_EVERY_MS,
     sourcesEndMs: SOURCES_END_MS,
     sourcesAnswerMs: SOURCES_ANSWER_MS,
+    pushMs: PUSH_MS,
+    pushEndMs: PUSH_END_MS,
+    underWayMs: UNDER_WAY_MS,
+    lastCallsMs: LAST_CALLS_MS,
+    endMs: END_AT_MOST_MS,
     ...options.timing,
   };
+  /** The time the runner's end has: whatever it waits for stands under it. */
+  const time = endTime(timing);
+  const client = time.held(options.client);
+  /** What the runner is at as it ends, for the line that says what it no longer waited for. */
+  let step = "what was under way as it was told to stop";
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
   const heldFor = (before: { readonly pause: number } | undefined): number =>
     before === undefined ? timing.holdMs : Math.min(before.pause * 2, timing.maxHoldMs);
@@ -2552,6 +2599,7 @@ export function createRunner(options: RunnerOptions): Runner {
       atWork = undefined;
     }
     if (!already) {
+      step = "the end of the agent's product";
       await target.driver.stop().catch(() => undefined);
     }
     await target.pumped;
@@ -2598,8 +2646,64 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     await takeAway(target.written);
     log(`session ${target.id} ended: ${how}`);
+    step = "the save of the desk";
     await autosave();
+    step = "what was under way as it was told to stop";
     push({ t: "heartbeat" });
+  };
+
+  /** The pushes of the desk under way, one after another, which the runner's end alone waits for. */
+  let pushing: Promise<void> | undefined;
+  /** Whether the desk was saved since the push under way was begun, which may have taken none of that. */
+  let pushAgain = false;
+  /** Ends the push under way, once the runner's end waited for it as long as it does. */
+  const letPushGo = new AbortController();
+
+  /**
+   * Pushes what is committed of the desk, and holds up nothing: the loop that waited for a slow
+   * line, or for a git host that never answers, would hear nothing and say no heartbeat for as
+   * long. One push at a time, and one more where the desk was saved meanwhile. What a push that
+   * was ended did not bring goes with the next, which is made whether or not anything changed.
+   */
+  const pushDesk = (git: NonNullable<RunnerOptions["git"]>): void => {
+    pushAgain = true;
+    pushing ??= (async () => {
+      do {
+        pushAgain = false;
+        try {
+          const ended = await git(["push", "--quiet"], {
+            token: secretValues.get(GIT_TOKEN_SECRET),
+            timeoutMs: timing.pushMs,
+            signal: letPushGo.signal,
+          });
+          const next = "and the next autosave pushes it";
+          log(
+            ended === 0
+              ? "the desk was saved"
+              : `the desk was committed and not pushed: ${
+                  letPushGo.signal.aborted
+                    ? `the runner ended before git push did, ${next}`
+                    : ended === null
+                      ? `git push did not end by itself in the time it is given, ${next}`
+                      : `git push ended in ${ended}`
+                }`,
+          );
+        } catch (error) {
+          log(`the desk was not pushed (${codeOf(error)})`);
+        }
+      } while (pushAgain && !letPushGo.signal.aborted);
+      pushing = undefined;
+    })();
+  };
+
+  /** The runner's end waits for the push under way, for a while: the runner ends within the time it has. */
+  const pushLast = async (): Promise<void> => {
+    if (pushing === undefined) {
+      return;
+    }
+    const over = setTimeout(() => letPushGo.abort(), timing.pushEndMs);
+    await pushing;
+    clearTimeout(over);
   };
 
   /**
@@ -2627,14 +2731,7 @@ export function createRunner(options: RunnerOptions): Runner {
           return;
         }
       }
-      const pushed = await git(["push", "--quiet"], {
-        token: secretValues.get(GIT_TOKEN_SECRET),
-      });
-      log(
-        pushed === 0
-          ? "the desk was saved"
-          : `the desk was committed and not pushed: git push ended in ${pushed}`,
-      );
+      pushDesk(git);
     } catch (error) {
       log(`the desk was not saved (${codeOf(error)})`);
     }
@@ -5346,14 +5443,34 @@ export function createRunner(options: RunnerOptions): Runner {
     }
   };
 
-  return {
-    stop() {
-      if (!stopped) {
-        push({ t: "stop" });
-      }
-    },
+  /** The wake sources that go on, by name. */
+  const sourcing = new Map<string, Promise<void>>();
+  /**
+   * Says what the end went without: what the console did not answer, the wakes it did not take and
+   * the sources that go on; and what it no longer `waited` for, where its time is over.
+   */
+  const sayLeft = ({ untaken, going }: SourcesLeft, waited?: string): void => {
+    const asked = [...time.unanswered].join(", ");
+    const without = [
+      ...(asked === "" ? [] : [`the console to answer ${asked}`]),
+      ...(waited === undefined ? [] : [waited]),
+    ];
+    if (without.length > 0) {
+      log(`the runner ended without waiting any longer for ${without.join(", and for ")}`);
+    }
+    for (const [name, count] of untaken) {
+      log(
+        `the runner ended before the console took ${count} ${count === 1 ? "wake" : "wakes"} of the wake source ${name}: its next run raises again what it can read back at the messenger`,
+      );
+    }
+    for (const name of going) {
+      log(`the wake source ${name} did not end when it was told to: the runner goes without it`);
+    }
+  };
 
-    async run() {
+  /** The runner from its start to its end, however long that takes. */
+  const work = {
+    async run(): Promise<RunnerEnd> {
       const kept = await options.state.load().catch(() => undefined);
       delivered = kept?.delivered ?? 0;
       conversation = kept?.conversation;
@@ -5595,8 +5712,6 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       const listening = listen();
       awaitStream(timing.reconnectMs);
-      /** The wake sources that go on, by name. */
-      const sourcing = new Map<string, Promise<void>>();
       for (const source of options.wakes?.sources ?? []) {
         sourcing.set(
           source.name,
@@ -5779,6 +5894,8 @@ export function createRunner(options: RunnerOptions): Runner {
       } finally {
         stopped = true;
         ending.begin();
+        time.begin();
+        time.ends();
         clearInterval(beating);
         clearInterval(batching);
         clearInterval(jobbing);
@@ -5802,32 +5919,61 @@ export function createRunner(options: RunnerOptions): Runner {
         // A session ended for an update goes on, in the runner started after, as one a
         // supervisor restarted does: with the same conversation.
         await end(how === "stopped" ? "exited" : "restarted");
+        // Beside the wait for the wake sources, which it makes no longer.
+        const pushed = pushLast();
         await shown;
         abort.abort();
         await listening;
-        const { untaken, going } = await ending.wait(sourcing);
-        for (const [name, count] of untaken) {
-          log(
-            `the runner ended before the console took ${count} ${count === 1 ? "wake" : "wakes"} of the wake source ${name}: its next run raises again what it can read back at the messenger`,
-          );
-        }
-        for (const name of going) {
-          log(
-            `the wake source ${name} did not end when it was told to: the runner goes without it`,
-          );
-        }
+        step = "its wake sources";
+        const left = await ending.wait(sourcing);
+        step = "the end of a job";
         await jobsEnded;
-        // What the sources raised as they ended is kept too, and what of it was not taken.
-        await keepKept();
-        log(
-          how === "updated"
-            ? "the runner ended, for the update"
-            : how === "changed"
-              ? "the runner ended, for its runner.json"
-              : "the runner stopped",
-        );
+        step = "the push of the desk";
+        await pushed;
+        time.clear();
+        if (!givenUp) {
+          sayLeft(left);
+          // What the sources raised as they ended is kept too, and what of it was not taken.
+          await keepKept();
+          log(
+            how === "updated"
+              ? "the runner ended, for the update"
+              : how === "changed"
+                ? "the runner ended, for its runner.json"
+                : "the runner stopped",
+          );
+        }
       }
       return how;
+    },
+  };
+
+  return {
+    stop() {
+      // Whoever says so waits only so long: counted from here, whatever the runner is at.
+      ending.begin();
+      time.told();
+      if (!stopped) {
+        push({ t: "stop" });
+      }
+    },
+
+    async run() {
+      const how = await Promise.race([work.run(), time.over]);
+      if (how !== undefined) {
+        return how;
+      }
+      // Something the end waits for has no time of its own, git in a desk another git holds, or a
+      // product that does not say its version. The last of the run is written without it.
+      givenUp = true;
+      void session?.driver.stop().catch(() => undefined);
+      letPushGo.abort();
+      abort.abort();
+      sayLeft(await ending.giveUp(sourcing), step);
+      await keepKept();
+      log("the runner stopped");
+      silent = true;
+      return "stopped";
     },
   };
 }

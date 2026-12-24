@@ -8513,21 +8513,26 @@ function gitTokenEnv(token: string, origin: string): Record<string, string> {
  * The git of a runner's autosave: in the desk, asking nobody at a terminal, its words read and
  * let go. A step that reaches the git host is handed the account's token for it, as the clone of
  * the desk was: answered from the environment of that one command, and only to the host the
- * workspace keeps its desks at, `remote`.
+ * workspace keeps its desks at, `remote`. One that has a time to end in is run as a job is, so
+ * that it is ended with what it started: git reaches a host through a program of its own, which
+ * waits on for the host, with what git writes to held open, where git alone is ended.
  */
-export function deskGit(host: Pick<RunnerHost, "cwd" | "spawn">, remote: string | undefined) {
+export function deskGit(
+  host: Pick<RunnerHost, "cwd" | "spawn" | "run">,
+  remote: string | undefined,
+): NonNullable<RunnerOptions["git"]> {
   const origin = gitOriginOf(remote);
-  return async (
-    args: readonly string[],
-    handed?: { readonly token?: string | undefined },
-  ): Promise<number | null> => {
-    const child = host.spawn("git", args, {
-      cwd: host.cwd,
-      env:
-        handed?.token === undefined || origin === undefined
-          ? { GIT_TERMINAL_PROMPT: "0" }
-          : gitTokenEnv(handed.token, origin),
-    });
+  return async (args, handed) => {
+    const env: Record<string, string> =
+      handed?.token === undefined || origin === undefined
+        ? { GIT_TERMINAL_PROMPT: "0" }
+        : gitTokenEnv(handed.token, origin);
+    if (handed?.timeoutMs !== undefined && host.run !== undefined) {
+      const { timeoutMs, signal } = handed;
+      const ended = await host.run("git", args, { cwd: host.cwd, env, timeoutMs, signal, keep: 0 });
+      return ended.timedOut ? null : ended.code;
+    }
+    const child = host.spawn("git", args, { cwd: host.cwd, env });
     child.end();
     for await (const _ of child.lines) {
       // Nothing of what git prints is kept.

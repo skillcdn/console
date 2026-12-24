@@ -9,9 +9,8 @@
 export const SOURCES_END_MS = 3000;
 /**
  * How long it waits in all for the console to answer what its sources raise as they end, counted
- * from the end's beginning. Whatever keeps a runner kills one that takes too long to end, and
- * launchd is the first to, after twenty seconds (`EXIT_SECONDS` in `launchd.ts`): what was not
- * taken is written down before that.
+ * from when the runner was told to stop, or from the end's beginning where nobody told it. What
+ * was not taken is written down after it, within the time the whole end has (`end-time.ts`).
  */
 export const SOURCES_ANSWER_MS = 15_000;
 /** How long the sources have to keep that a wake of theirs was not taken, before what they keep is written the last time. */
@@ -21,7 +20,7 @@ export const SOURCES_MARK_MS = 500;
 export interface SourcesEndTimes {
   /** For a source with nothing on its way to the console, counted anew from each answer. */
   readonly quietMs: number;
-  /** For one that waits for the console's answer, in all, from the moment the runner's end began. */
+  /** For one that waits for the console's answer, in all, from the moment the runner's end was asked for or began. */
   readonly answerMs: number;
   /** For what is told as not taken to be kept as such by the source it was told to. */
   readonly markMs: number;
@@ -43,7 +42,7 @@ export interface SourcesEnd {
    * have it on its record all the same, as after a connection that broke.
    */
   taking<T>(source: string, ask: () => Promise<T>): Promise<T | undefined>;
-  /** The runner's end begins: what it waits for an answer in all is counted from here. */
+  /** The runner's end is asked for, or begins: what it waits for an answer in all is counted from the first of the two. */
   begin(): void;
   /**
    * Waits for the sources, each told to end before, by their names: a map a source leaves as it
@@ -52,6 +51,8 @@ export interface SourcesEnd {
    * is told, and a moment is given for that to be kept.
    */
   wait(going: ReadonlyMap<string, Promise<void>>): Promise<SourcesLeft>;
+  /** Gives the sources up without that wait, where the runner's end has no time left for it. */
+  giveUp(going: ReadonlyMap<string, Promise<void>>): Promise<SourcesLeft>;
 }
 
 export function sourcesEnd(times: SourcesEndTimes): SourcesEnd {
@@ -85,7 +86,18 @@ export function sourcesEnd(times: SourcesEndTimes): SourcesEnd {
       looks.set(source, look);
       look();
     });
+  const giveUp = async (going: ReadonlyMap<string, Promise<void>>): Promise<SourcesLeft> => {
+    letGo.abort();
+    if (going.size > 0) {
+      await Promise.race([Promise.all(going.values()), after(times.markMs)]);
+    }
+    for (const timer of timers) {
+      clearTimeout(timer);
+    }
+    return { untaken, going: [...going.keys()] };
+  };
   return {
+    giveUp,
     async taking(source, ask) {
       const { signal } = letGo;
       let over = (): void => undefined;
@@ -102,6 +114,11 @@ export function sourcesEnd(times: SourcesEndTimes): SourcesEnd {
           }
         }
         untaken.set(source, (untaken.get(source) ?? 0) + 1);
+        // After whatever else is due: a source that raises one after another without end would
+        // leave the runner no moment to end in otherwise.
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
         return undefined;
       } finally {
         signal.removeEventListener("abort", over);
@@ -117,14 +134,7 @@ export function sourcesEnd(times: SourcesEndTimes): SourcesEnd {
         // However long the end took until here, a source has the time one with nothing on its way has.
         Promise.all([whole, after(times.quietMs)]),
       ]);
-      letGo.abort();
-      if (going.size > 0) {
-        await Promise.race([Promise.all(going.values()), after(times.markMs)]);
-      }
-      for (const timer of timers) {
-        clearTimeout(timer);
-      }
-      return { untaken, going: [...going.keys()] };
+      return giveUp(going);
     },
   };
 }

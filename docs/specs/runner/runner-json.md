@@ -31,6 +31,11 @@ In the desk, the working directory the runner is started in; written by setup, t
   where the desk is a repository, everything it does not ignore is staged, and nothing under `work/` whatever the desk ignores, committed where anything changed, as `Autosave at the end of a session`, and pushed.
   The push is handed the token the account's store keeps as `git.token`, where it keeps one and the workspace names a git host: answered by a credential helper in the environment of that one command, to that host alone, on no command line and in no file, as the clone of the desk was.
   Git asks nobody at a terminal, what it prints is not kept, and a step that does not succeed is said in the runner's line by how git ended; the runner goes on.
+  The push holds nothing up: the runner hears, beats and begins the next session while it goes on.
+  One push at a time, and one more after it where the desk was saved meanwhile.
+  It has thirty minutes, for a large desk on a slow line, and the runner's end waits five seconds for it.
+  A push that is not through by then is ended with whatever it started, and the runner's line says that the desk was not pushed: what is committed goes with the next autosave, which pushes whether or not anything changed since.
+  The steps in the desk itself, staging and committing, have no such time: one cut short can leave the repository locked.
   `false` turns it off.
 - `browser`: the agent's browser, for a driver that starts its product with one ([ADR-0140](../../adr/agent-accounts.md), [ADR-0151](../../adr/agent-browser.md)).
   A name of a short list, and never words for a product's command line; `headless` where the file names none, in a desk written before there was such a name too.

@@ -272,6 +272,44 @@ describe("the git a runner saves the desk with (ADR-0088)", () => {
     }
   });
 
+  it("runs a step that has a time to end in as a job is run, to be ended with whatever it started", async () => {
+    const { host, started } = machine();
+    const ran: Parameters<NonNullable<RunnerHost["run"]>>[] = [];
+    const ending = (how: { code: number | null; timedOut?: boolean }) =>
+      deskGit(
+        {
+          ...host,
+          run: async (...asked) => {
+            ran.push(asked);
+            return { signal: null, timedOut: false, output: "", cut: false, wrote: false, ...how };
+          },
+        },
+        "https://github.com/acme/desk-mira.git",
+      );
+    const { signal } = new AbortController();
+    const handed = { token, timeoutMs: 1000, signal };
+    expect(await ending({ code: 0 })(["push", "--quiet"], handed)).toBe(0);
+    expect(await ending({ code: 128 })(["push", "--quiet"], handed)).toBe(128);
+    // One that was ended says nothing of how it ended, though a system that ends it gives a number.
+    expect(await ending({ code: 1, timedOut: true })(["push", "--quiet"], handed)).toBeNull();
+    expect(started).toEqual([]);
+    expect(ran[0]).toEqual([
+      "git",
+      ["push", "--quiet"],
+      {
+        cwd: "/home/mira/desk",
+        env: expect.objectContaining({ GIT_TERMINAL_PROMPT: "0", CONSOLE_DESK_TOKEN: token }),
+        timeoutMs: 1000,
+        signal,
+        keep: 0,
+      },
+    ]);
+    // A step of the desk alone is given no time: one cut short may leave the repository locked.
+    await ending({ code: 0 })(["commit", "--quiet", "--message", "Saved"]);
+    expect(ran).toHaveLength(3);
+    expect(started).toHaveLength(1);
+  });
+
   it("answers with how git ended", async () => {
     const { host } = machine(1);
     expect(await deskGit(host, undefined)(["diff", "--cached", "--quiet"])).toBe(1);
