@@ -515,6 +515,46 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     },
   );
 
+  // A supervisor's word lets go of what the agent had taken in the turn that was cut. What the
+  // turn had been handed and the product never took is no part of it: nobody read it yet.
+  it.for(
+    [
+      ["whose conversation holds what it took", {}, "c-1"],
+      ["whose driver vouches for no conversation", { holdsTaken: false }, "c-1"],
+      ["that was cut before it named its conversation", {}, undefined],
+    ].flatMap(([whose, driver, conversation]) =>
+      (["restart", "stop", "interrupt"] as const).map(
+        (kind) => [kind, whose, driver, conversation] as const,
+      ),
+    ) as [RestSignal["kind"], string, Over["driver"], string | undefined][],
+  )(
+    "is handed what it never took past a supervisor's %s that lets go of the cut, of an agent %s",
+    async ([kind, , driver, conversation], { setup }) => {
+      const made = setup({
+        driver,
+        state: { ...AT_WORK, delivered: 1, conversation },
+        before: (at) => {
+          meanwhile({ kind, text: "" })(at);
+          at.says.delivered = 1;
+        },
+      });
+      await until("the cut to be let go of", () =>
+        saidOfCut(made).some((line) => line.includes("is not brought back to what was cut")),
+      );
+      made.console.signal({ text: "And then this." });
+      if (kind === "stop") {
+        // A stop stands until a supervisor starts it again.
+        made.console.signal({ kind: "restart", text: "" });
+      }
+      const handed = () =>
+        made.product.sessions.flatMap(({ sent }) => sent.map(({ text }) => text)).join("\n");
+      await until("what was sent after it", () => handed().includes("And then this."));
+      expect(handed().split("Second.")).toHaveLength(2);
+      expect(handed()).not.toContain("First.");
+      expect(handed()).not.toContain("Your turn was cut");
+    },
+  );
+
   it("waits for its usage limit where it was cut as well, and is told then that it was cut alone", async ({
     setup,
   }) => {

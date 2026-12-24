@@ -5483,8 +5483,10 @@ export function createRunner(options: RunnerOptions): Runner {
           handedBefore.add(number);
           if (!holdsHanded() || cut?.summed?.includes(number) === true) {
             // Nothing says that the next conversation holds what the turn was handed, or it holds
-            // a summary of it: taken from the stream once more.
-            if (!reread.has(number)) {
+            // a summary of it: taken from the stream once more. What the product never took, which
+            // is past what is delivered, comes from the stream all the same, and stays the agent's
+            // to read where the cut is let go of.
+            if (!reread.has(number) && number <= delivered) {
               againForCut.add(number);
             }
             reread.add(number);
