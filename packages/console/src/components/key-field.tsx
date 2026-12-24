@@ -18,6 +18,8 @@ export function KeyField(props: {
   readonly most: number;
   readonly reserved?: readonly string[] | undefined;
   readonly made?: boolean | undefined;
+  /** Whether the name a key is taken from is being written: a key on its way with it is no mistake. */
+  readonly naming?: boolean | undefined;
   readonly onChange: (value: string) => void;
 }) {
   const words = useWords().common.key;
@@ -33,7 +35,7 @@ export function KeyField(props: {
   return (
     <Field
       label={props.label}
-      problem={wrongSoFar(key, takes, typing) ? problem : undefined}
+      problem={props.naming !== true && wrongSoFar(key, takes, typing) ? problem : undefined}
       hint={props.made === true ? undefined : props.hint}
     >
       {(field) => (

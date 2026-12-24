@@ -1590,7 +1590,14 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
     const reserved = /^The console uses this word itself/;
     try {
       await page.goto(`${console_.origin}/people/teams/new`);
-      await page.getByLabel("Team name", { exact: true }).fill("Design");
+      // The key goes with the name as it is written, and nothing is said of one on its way with it.
+      const name = page.getByLabel("Team name", { exact: true });
+      await name.fill("New");
+      expect(await page.getByLabel("Key", { exact: true }).inputValue()).toBe("new");
+      expect(await said.count()).toBe(0);
+      await name.blur();
+      expect(await said.textContent()).toMatch(reserved);
+      await name.fill("Design");
       await left("Key", "design-", noKey);
       await left("Key", "new", reserved);
       expect(await page.getByRole("button", { name: "Make the team" }).isDisabled()).toBe(true);
@@ -1933,16 +1940,22 @@ describe("a form two people have open at once", () => {
     };
     await page.goto(`${console_.origin}/projects/both-goals/roadmap/${id}?edit`);
     await page.getByLabel("Title", { exact: true }).fill("Ship it twice");
-    await sent(page, "PATCH", `${goals}/${id}`, { state: "active", dueOn: "2027-02-01" });
+    const body = page.getByLabel(/^What reaching it means/);
+    await body.fill("x");
+    const theirs = { state: "active", dueOn: "2027-02-01", body: "To everyone." };
+    await sent(page, "PATCH", `${goals}/${id}`, theirs);
     const state = page.getByLabel(/^State/);
     await expect.poll(() => state.inputValue(), { timeout: 10_000 }).toBe("active");
+    // Typed and taken back is no change: what the other wrote there meanwhile is shown.
+    expect(await body.inputValue()).toBe("x");
+    await body.fill("");
+    await expect.poll(() => body.inputValue()).toBe("To everyone.");
     const save = page.getByRole("button", { name: "Save", exact: true });
     expect(await patched(page, save)).toEqual({ title: "Ship it twice" });
     await page.waitForURL((address) => !address.search.includes("edit"));
     expect(await sent(page, "GET", `${goals}/${id}`)).toMatchObject({
+      ...theirs,
       title: "Ship it twice",
-      state: "active",
-      dueOn: "2027-02-01",
     });
     await page.context().close();
   });

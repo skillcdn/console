@@ -105,7 +105,8 @@ export interface Changing<T extends object> {
 /**
  * The fields of a form over `stands`, which the page reads again while the form is open. A change
  * made here ends once it stands, saved here or by somebody else: what is made of the field after
- * that is shown, and nothing is left to send.
+ * that is shown, and nothing is left to send. One taken back by hand ends too: what somebody else
+ * made of the field meanwhile is shown then, and is not undone.
  */
 export function useChanging<T extends object>(stands: T): Changing<T> {
   const [changes, setChanges] = useState<Changes<T>>({});
@@ -126,10 +127,11 @@ export function useChanging<T extends object>(stands: T): Changing<T> {
         const next: { -readonly [K in keyof T]?: Changes<T>[K] } = { ...current };
         for (const name of Object.keys(values) as (keyof T)[]) {
           const to = values[name] as T[keyof T];
-          if (sameValue(to, stands[name])) {
+          const { from } = current[name] ?? { from: stands[name] };
+          if (sameValue(to, stands[name]) || sameValue(to, from)) {
             delete next[name];
           } else {
-            next[name] = { from: (current[name] ?? { from: stands[name] }).from, to };
+            next[name] = { from, to };
           }
         }
         return next;

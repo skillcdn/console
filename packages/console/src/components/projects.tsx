@@ -192,6 +192,7 @@ export function ProjectForm(props: ProjectFormProps) {
   const [name, setName] = useState(project?.name ?? "");
   const [key, setKey] = useState(project?.key ?? "");
   const [keyTouched, setKeyTouched] = useState(project !== undefined);
+  const [naming, setNaming] = useState(false);
   const [description, setDescription] = useState(project?.description ?? "");
   const [visibility, setVisibility] = useState<ProjectVisibility>(project?.visibility ?? "private");
   const [skillsAddress, setSkillsAddress] = useState(project?.skillsAddress ?? "");
@@ -281,6 +282,8 @@ export function ProjectForm(props: ProjectFormProps) {
               value={name}
               maxLength={MAX_PROJECT_NAME_LENGTH}
               required
+              onFocus={() => setNaming(true)}
+              onBlur={() => setNaming(false)}
               onChange={(event) => {
                 setName(event.target.value);
                 if (!keyTouched) {
@@ -296,6 +299,7 @@ export function ProjectForm(props: ProjectFormProps) {
             most={MAX_PROJECT_KEY_LENGTH}
             reserved={RESERVED_PROJECT_KEYS}
             made={project !== undefined}
+            naming={naming}
             onChange={(value) => {
               setKeyTouched(true);
               setKey(value);

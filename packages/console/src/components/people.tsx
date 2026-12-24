@@ -703,6 +703,7 @@ export function TeamForm(props: TeamFormProps) {
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [keyTouched, setKeyTouched] = useState(false);
+  const [naming, setNaming] = useState(false);
   const valid = name.trim().length > 0 && isKey(key.trim(), RESERVED_TEAM_KEYS);
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -720,6 +721,8 @@ export function TeamForm(props: TeamFormProps) {
             value={name}
             maxLength={MAX_TEAM_NAME_LENGTH}
             autoComplete="off"
+            onFocus={() => setNaming(true)}
+            onBlur={() => setNaming(false)}
             onChange={(event) => {
               setName(event.target.value);
               if (!keyTouched) {
@@ -734,6 +737,7 @@ export function TeamForm(props: TeamFormProps) {
           value={key}
           most={MAX_TEAM_KEY_LENGTH}
           reserved={RESERVED_TEAM_KEYS}
+          naming={naming}
           onChange={(value) => {
             setKeyTouched(true);
             setKey(value);
