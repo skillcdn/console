@@ -1236,6 +1236,40 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     await t.ended;
   });
 
+  it("says of no message a hand-over found said to the agent less than a minute after it was written that it reaches the agent late: the line stands from a minute on", async () => {
+    for (const { after, second } of [
+      { after: 60 * MINUTE + 1, second: `> <@${BOT}> can you look?` },
+      { after: 60 * MINUTE, second: "# Written 1 minute ago: it reaches you late" },
+    ]) {
+      const by: Answers = {};
+      const answers = answering(by);
+      const t = await standing({ beats: true, listens: follows, rest: (asked) => answers(asked) });
+      await t.pass(MINUTE);
+      const first = talk(MINUTE + 1000, "Standup moved to ten.");
+      await t.event("MESSAGE_CREATE", first);
+      // Written as the hand-over is about to read, its event on its way still: none of it came.
+      const young = {
+        ...talk(after, `<@${BOT}> can you look?`),
+        mentions: [{ id: BOT }],
+      };
+      by[CHANNEL] = [young, first].map((one) => ({ ...one, guild_id: undefined }));
+      await t.pass(60 * MINUTE);
+      expect(t.now() - (AT + after)).toBe(61 * MINUTE - after);
+      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(-after)}`]);
+      expect(t.lines(0)[0]).toBe(
+        `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, outside any thread`,
+      );
+      expect(t.lines(0)[1]).toBe(second);
+      expect(t.lines(0).filter((line) => line.includes("it reaches you late"))).toHaveLength(
+        after === 60 * MINUTE ? 1 : 0,
+      );
+      // The rest of the wake is the same: what was said before the message, read by the wake.
+      expect(t.lines(0).join("\n").split("> Standup moved to ten.")).toHaveLength(2);
+      t.stop.abort();
+      await t.ended;
+    }
+  });
+
   it("raises nothing for what named the account before its own later message in the channel, as the read after a gap does", async () => {
     const by: Answers = {};
     const answers = answering(by);

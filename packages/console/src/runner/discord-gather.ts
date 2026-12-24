@@ -63,6 +63,12 @@ const READ_MESSAGES = 50;
  * said and kept as a refusal is, in a line of its own that claims no more than was answered.
  */
 const NO_MESSAGES = "no_messages";
+/**
+ * From how long after a message was written the wake a gathering raises for it says that it
+ * comes late: one younger reaches the agent as soon as a wake of its event might, which a
+ * gathering that reads while the event is on its way raises in its place.
+ */
+const LATE_FROM_MS = 60_000;
 
 /** Whether a person wrote a message, and no app's bot, as an agent account's is, nor a webhook in anyone's name. */
 const byPerson = (message: DiscordMessage): boolean =>
@@ -329,8 +335,9 @@ export async function raiseDiscordGathered(
     });
     // What was said to the agent is met as an event of it is, the oldest first, and raised as
     // a message of a gap is (ADR-0325): one wake a place, the latest such message there,
-    // which carries what was said before it, with the line that says it comes late. Where the
-    // console does not take one, nothing is handed over this time, and every note stays.
+    // which carries what was said before it, with the line that says it comes late where it
+    // was written a minute ago or longer. Where the console does not take one, nothing is
+    // handed over this time, and every note stays.
     const saidTo = saidLatest<DiscordHeard>(snowflakeBefore);
     for (const one of gathered.said) {
       take(one.message, one.type, (heard) =>
@@ -355,7 +362,7 @@ export async function raiseDiscordGathered(
       let has: boolean | "unread";
       try {
         has = await raiseDiscordWake(host, client, heard, servers, reading, state, {
-          late: true,
+          late: (host.now?.() ?? now) - heard.message.at >= LATE_FROM_MS,
           said: [...judged],
           toAgent: (message) => judged.has(message.id),
         });
