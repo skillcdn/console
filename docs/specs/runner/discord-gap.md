@@ -108,4 +108,6 @@ Written from Discord's documentation and tested against invented frames and answ
   - **What is assumed of Discord**, where its documentation says nothing.
     That a read `before` an id answers the latest messages before it, as a wake's read of what was said before a message assumes already.
     That `GET /channels/<id>` answers, for an archived thread the bot may view, its last message, and that its messages can be read while it is archived.
+    That the moment an answer says it was sent at (`Date`) is, to within the minute the read allows either side, the clock Discord makes a message's id by.
+    That the moment Discord says the bot joined a thread (`join_timestamp`) is since when the thread's messages were the bot's to hear, the latest joining where it left and came back.
     That the answer carries the bot's own thread member where the bot is one is what Discord's page says, and nothing assumed.
