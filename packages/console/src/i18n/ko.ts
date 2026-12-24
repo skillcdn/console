@@ -2745,7 +2745,8 @@ export const ko: Messages = {
         read: "입력 토큰",
         atWork: (share) => `작업 시간 · ${share}`,
         atWorkNote:
-          "작업 시간은 턴이나 서브 에이전트가 움직인 시간이고, 비율은 고른 기간에서 차지하는 몫입니다. 위의 사용량(구독 한도)과는 다른 값입니다.",
+          "작업 시간은 턴이나 서브 에이전트가 움직인 시간이고, 비율은 고른 기간에서 차지하는 몫입니다.",
+        atWorkNotUsage: "위의 사용량(구독 한도)과는 다른 값입니다.",
         cached: "캐시된 입력",
         written: "출력 토큰",
         countedOf: (counted: string, turns: string) =>

@@ -2966,8 +2966,10 @@ export const en = {
         read: "Input tokens",
         /** How long a turn or a sub-agent ran, over the figure itself, with its share of the period. */
         atWork: (share: string) => `At work · ${share}`,
-        atWorkNote:
-          "At work is how long a turn or a sub-agent ran, with its share of the period. It is another figure than the usage above, which is of the subscription's limit.",
+        atWorkNote: "At work is how long a turn or a sub-agent ran, with its share of the period.",
+        /** Behind it, where the page shows the account's usage over the figures. */
+        atWorkNotUsage:
+          "It is another figure than the usage above, which is of the subscription's limit.",
         /** Of what was read, the share the product read from its cache. */
         cached: "Cached input",
         /** What the turns' requests wrote. */

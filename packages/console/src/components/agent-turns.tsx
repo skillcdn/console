@@ -95,12 +95,15 @@ export interface AgentTurnsViewProps {
   readonly now: Date;
   /** Where the stretch was asked from; the console answers a later moment where its reader reads less far back. */
   readonly asked: string;
+  /** Whether the page shows the account's usage above them, which the time at work is not. */
+  readonly usageShown?: boolean | undefined;
 }
 
 /**
  * An account's turns over a stretch: the few figures first, how many turns, how long it was at
- * work and of how much of the stretch (ADR-0332), how many called no tool, the tokens they read, how much of that from the product's cache, the tokens they wrote
- * and the context now, each with its run, and under them of how many turns a sum is where it is
+ * work and of how much of the stretch (ADR-0332), how many called no tool, the tokens they
+ * read, how much of that from the product's cache, the tokens they wrote and the context now,
+ * each with its run, and under them of how many turns a sum is where it is
  * not of all; the turns step by step as stacked columns, those that called no tool on those
  * that called one, beside what began them as one whole in its parts; the context turn by turn;
  * and the turns themselves under their days, a row each with the day's sums at its foot. A
@@ -155,7 +158,9 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
           ),
         ]
       : []),
-    ...(time.worked > 0 ? [words.atWorkNote] : []),
+    ...(time.worked > 0
+      ? [[words.atWorkNote, ...(props.usageShown === true ? [words.atWorkNotUsage] : [])].join(" ")]
+      : []),
   ];
   const stats = (
     <Stats label={words.figures}>

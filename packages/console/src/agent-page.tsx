@@ -720,6 +720,8 @@ function AgentTurns(props: {
   readonly handle: string;
   /** Whether the reader administers the workspace, and reads 30 days back where anyone else reads a week. */
   readonly administrator: boolean;
+  /** Whether the head of the page shows the account's usage. */
+  readonly usageShown: boolean;
 }) {
   const words = useWords().agents.page.turns;
   const { client, handle } = props;
@@ -753,6 +755,7 @@ function AgentTurns(props: {
           period={period}
           now={value.now}
           asked={value.asked}
+          usageShown={props.usageShown}
         />
       ) : found.failed === undefined ? (
         <div className="sc-loading">
@@ -1407,7 +1410,12 @@ export function AgentPage(props: AgentPageProps) {
           onChanged={found.again}
         />
       ) : view === "turns" ? (
-        <AgentTurns client={client} handle={handle} administrator={props.administrator === true} />
+        <AgentTurns
+          client={client}
+          handle={handle}
+          administrator={props.administrator === true}
+          usageShown={usage.length > 0}
+        />
       ) : view === "sessions" ? (
         <AgentSessions
           client={client}

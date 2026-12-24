@@ -50,7 +50,7 @@ Decided when the work that needs them starts; a decision with lasting consequenc
     a goal is planned in days and sorted into a category as a task is, and the roadmap is read as months ([ADR-0026](../adr/board.md));
     a task with no day of its plan lies on the calendars on the days it was worked, read from the moments the board keeps and never written into the plan ([ADR-0159](../adr/board.md)).
     What stays open: a roadmap across projects, should an organization's goals outgrow one, and whether a goal has an owner of its own.
-16. Decided: the console does not claim an agent is at work; a run says when it was last heard from, an open run is one not ended, and a run begun on a task takes over the one open on it ([ADR-0020](../adr/runs-and-reviews.md)).
+16. Decided: a run does not say that its agent is at work; it says when it was last heard from, an open run is one not ended, and a run begun on a task takes over the one open on it ([ADR-0020](../adr/runs-and-reviews.md)).
     The listings are paged by `limit` and `offset` with `more`, which is enough for what a project holds (`LIST_LIMIT` a page).
     Decided since: a run not heard from for `RUN_ENDED_AFTER_HOURS` is ended by the console as abandoned, a waiting one never ([ADR-0041](../adr/runs-and-reviews.md)).
     Decided since: the end of a run leaves no task at work behind it, a failed run putting it up for review and an abandoned one putting it back as the take found it, and a task the console itself gave back wakes no agent account ([ADR-0114](../adr/runs-and-reviews.md)).

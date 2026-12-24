@@ -68,9 +68,20 @@ const read = (overrides: Partial<TurnsRead> = {}): TurnsRead => ({
   ...overrides,
 });
 
-const html = (props: { read: TurnsRead; korean?: boolean; period?: "day" | "week" }) => {
+const html = (props: {
+  read: TurnsRead;
+  korean?: boolean;
+  period?: "day" | "week";
+  usageShown?: boolean;
+}) => {
   const view = (
-    <AgentTurnsView read={props.read} period={props.period ?? "week"} now={now} asked={asked} />
+    <AgentTurnsView
+      read={props.read}
+      period={props.period ?? "week"}
+      now={now}
+      asked={asked}
+      usageShown={props.usageShown}
+    />
   );
   return drawn(
     props.korean === true ? (
@@ -120,13 +131,16 @@ describe("an account's turns on its page", () => {
     expect(html({ read: long, period: "day" })).toMatch(
       /At work · 35%<\/dt><dd class="sc-stat-value">8 h</,
     );
-    const korean = html({ read: long, korean: true });
+    const korean = html({ read: long, korean: true, usageShown: true });
     expect(korean).toMatch(/작업 시간 · 5%<\/dt><dd class="sc-stat-value">8시간</);
     expect(korean).toContain(
       "작업 시간은 턴이나 서브 에이전트가 움직인 시간이고, 비율은 고른 기간에서 차지하는 몫입니다. 위의 사용량(구독 한도)과는 다른 값입니다.",
     );
-    // With nothing at work there is nothing to tell apart from the usage.
-    expect(html({ read: read({ items: [] }) })).not.toContain("subscription");
+    // Of an account whose product says no allowance the page shows none to tell it apart from.
+    expect(short).toContain("with its share of the period.</p>");
+    expect(short).not.toContain("usage above");
+    // With nothing at work there is nothing to say of it.
+    expect(html({ read: read({ items: [] }), usageShown: true })).not.toContain("subscription");
   });
 
   it("says of how many counted turns the output and the cached input are, where a runner of before counted some (ADR-0265)", () => {
