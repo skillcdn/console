@@ -326,7 +326,7 @@ export async function sweepDiscordGap(
 ): Promise<DiscordLeft | undefined> {
   const { host, state } = running;
   // What ends the pass: the source's end, and an answer that says no token of the account's is
-  // taken (`tokenless`).
+  // taken (`bars`).
   const stopping = new AbortController();
   const until = AbortSignal.any([ending, stopping.signal]);
   const anew = (): DiscordLeft => ({
@@ -360,7 +360,6 @@ export async function sweepDiscordGap(
    * read, the line says what is owed still.
    */
   const tokenless = (why: string): DiscordLeft => {
-    stopping.abort();
     told.unasked?.();
     if (!left.unasked) {
       left.unasked = true;
@@ -404,8 +403,21 @@ export async function sweepDiscordGap(
   });
   // A token Discord takes no more is asked nothing else with: every such answer counts toward
   // what Discord shuts a bot out for. Neither is anything asked with calls that were ended,
-  // which answer at no request: the pass stops (`tokenless`).
+  // which answer at no request: the pass stops (`tokenless`), whichever asking of its met the
+  // answer, a read of its own or the read of a wake it hands over.
   let barred: DiscordRefusal | undefined;
+  /** Whether an answer says so, and stops the pass where it does. */
+  const bars = (answer: DiscordRefusal): boolean => {
+    const gone =
+      answer.why === "unauthorized" ||
+      answer.why === "not_a_token" ||
+      (answer.why === "no_token" && answer.unasked === true);
+    if (gone) {
+      barred = answer;
+      stopping.abort();
+    }
+    return gone;
+  };
   // The waits the latest answers named, each a limit longer than a pass holds for, with no
   // other answer between them. So many in a row end the pass's asking, which is how a limit on
   // every call shows: a limit on one place's reads is that place's alone. Whoever paces the
@@ -431,13 +443,8 @@ export async function sweepDiscordGap(
     }
     if (answer.ok) {
       left.unasked = false;
-    } else if (
-      answer.why === "unauthorized" ||
-      answer.why === "not_a_token" ||
-      (answer.why === "no_token" && answer.unasked === true)
-    ) {
-      barred = answer;
-      stopping.abort();
+    } else {
+      bars(answer);
     }
     return answer;
   };
@@ -530,13 +537,11 @@ export async function sweepDiscordGap(
         if (!owes(heard)) {
           return true;
         }
-        const calls = running.client();
-        if (calls === undefined) {
-          return false;
-        }
+        // With the calls the pass began with, never the source's of now, which may be
+        // another bot's by then: ended under the pass, they answer its read at no request.
         outcome.late = await raiseDiscordWake(
           host,
-          calls,
+          client,
           heard,
           [...state.servers.keys()],
           reading,
@@ -548,8 +553,9 @@ export async function sweepDiscordGap(
             unheard: told.unheard?.(heard.message.at, left.ahead ?? 0) === true,
             said: [...judged],
             // While a pass is to come, a read of what was said before that fails for now
-            // raises nothing yet.
-            patient: (read) => !last && forNow(read),
+            // raises nothing yet. Neither does one that says no token of the account's is
+            // taken, at the last pass either: the pass stops as at any asking of its.
+            patient: (read) => bars(read) || (!last && forNow(read)),
             toAgent: (message) =>
               judged.has(message.id) ||
               discordSaidInGap(running, message, heard.where.direct, left.ahead),
