@@ -1318,7 +1318,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await t.pass(2 * GAP_PASSES * GAP_AGAIN_MS);
     expect(swept(t)).toHaveLength(1);
     expect(said(t)).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: the places not read yet",
     ]);
     expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
     await over(t);
@@ -1348,7 +1348,7 @@ describe("the discord wake source reads what was written while nothing listened 
     // One read was refused, and nothing was asked after it: not a place every half second.
     expect(swept(t)).toHaveLength(before + 1);
     expect(said(t)).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: the places not read yet",
     ]);
     expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
     // The session of the token the account keeps now stands: the read goes on from what was left.
@@ -1394,7 +1394,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await t.pass(HOUR);
     expect(swept(t)).toHaveLength(before + 1);
     expect(said(t)).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: the places not read yet",
     ]);
     expect(t.kept.get(KEPT_BEHIND)).toBe(String(AT - 3 * HOUR));
     expect(t.raised).toHaveLength(0);
@@ -1552,7 +1552,7 @@ describe("the discord wake source reads what was written while nothing listened 
     // calls answer at no request, and the pass stops.
     expect(swept(t)).toEqual([DIRECT, DIRECT]);
     expect(said(t)).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (no_token): it reads on once it can ask again; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (no_token): it reads on once it can ask again; left: the places not read yet",
     ]);
     // Longer than four passes take: nothing is asked, nothing let go, nothing said twice.
     await t.pass(HOUR);
@@ -1576,7 +1576,7 @@ describe("the discord wake source reads what was written while nothing listened 
 
   it("says that it cannot read once more where a pass was answered since it last said so", async () => {
     const UNASKED =
-      "the discord wake source cannot read what was written while nothing listened for now (no_token): it reads on once it can ask again; left: 0 wakes not raised";
+      "the discord wake source cannot read what was written while nothing listened for now (no_token): it reads on once it can ask again; left: the places not read yet";
     let token: string | undefined = TOKEN;
     // The conversation whose reads Discord limits for a while, where it limits any.
     let limited: string | undefined = placeAt(1);
@@ -1646,7 +1646,7 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(DISCORD_SERVERS_WAIT_MS).toBeGreaterThan(SECOND);
     expect(swept(t)).toEqual([DIRECT]);
     expect(said(t)).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (unauthorized): it reads on once it can ask again; left: the places not read yet",
     ]);
     await over(t);
   });
@@ -3130,7 +3130,7 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(unasked).toBe(1);
     expect(left?.me).toBe(BOT);
     expect(log).toEqual([
-      "the discord wake source cannot read what was written while nothing listened for now (not_a_token): it reads on once it can ask again; left: 0 wakes not raised",
+      "the discord wake source cannot read what was written while nothing listened for now (not_a_token): it reads on once it can ask again; left: the places not read yet",
     ]);
   });
 

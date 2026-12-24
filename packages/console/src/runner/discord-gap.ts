@@ -379,8 +379,14 @@ export async function sweepDiscordGap(
     if (!left.unasked) {
       left.unasked = true;
       const owed = left.places.places().filter((place) => !left.handed.has(place)).length;
+      // Where no wake is owed, what a pass before left are places: how many is not known, the
+      // servers of the bot not being said while it can ask nothing.
+      const owes =
+        owed === 0
+          ? "the places not read yet"
+          : `${owed} ${owed === 1 ? "wake" : "wakes"} not raised`;
       host.log(
-        `the discord wake source cannot read what was written while nothing listened for now (${why}): it reads on once it can ask again${left.me === undefined ? "" : `; left: ${owed} ${owed === 1 ? "wake" : "wakes"} not raised`}`,
+        `the discord wake source cannot read what was written while nothing listened for now (${why}): it reads on once it can ask again${left.me === undefined ? "" : `; left: ${owes}`}`,
       );
     }
     return left;
