@@ -486,8 +486,24 @@ const HOST_GROUP =
   /^(?=.{1,200}$)[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*){0,7}$/;
 /** The forms of account a git host has: a person's, and the one it has for a machine. */
 const ACCOUNT_FORM = /^(?:user|service)$/;
-/** An id as a messenger that numbers everything spells one: a server's, seventeen to twenty digits. */
-const SNOWFLAKE = /^[0-9]{17,20}$/;
+/** How a parameter is spelled: a pattern, or a rule a pattern does not say. */
+interface Spelling {
+  readonly test: (value: string) => boolean;
+}
+/**
+ * An id as Discord spells one, a server's here: seventeen to nineteen digits, and no greater
+ * than 2^63 - 1, past which no number is an id of Discord's. The wake source takes nothing else
+ * for an id (`isSnowflake` in the runner, which a test holds this to), so a server named past
+ * that would be matched by nothing it is ever told of.
+ */
+const SNOWFLAKE_DIGITS = /^[0-9]{17,19}$/;
+const LAST_SNOWFLAKE = "9223372036854775807";
+const SNOWFLAKE: Spelling = {
+  // Of as many digits as the last id, the text is compared as the number is.
+  test: (value) =>
+    SNOWFLAKE_DIGITS.test(value) &&
+    (value.length < LAST_SNOWFLAKE.length || value <= LAST_SNOWFLAKE),
+};
 
 /**
  * The parameters the kinds the package knows take, in the order a form asks for them, and the
@@ -500,7 +516,7 @@ const SERVICE_SHAPES: Readonly<
     string,
     {
       readonly roles: readonly ServiceRole[];
-      readonly parameters: Readonly<Record<string, RegExp>>;
+      readonly parameters: Readonly<Record<string, Spelling>>;
     }
   >
 > = {

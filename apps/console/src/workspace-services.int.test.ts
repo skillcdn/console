@@ -170,6 +170,14 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
       "services.messenger: is no messenger service.",
     );
     expect(await said({ services: { git: {} } })).toBe("services.git: names no kind.");
+    // A server at Discord is named by an id of Discord's, the last of which is 2^63 - 1: one
+    // past it is none, and nothing the account's wake source is told of would ever match it.
+    expect(
+      await said({ services: { messenger: { kind: "discord", server: "9223372036854775808" } } }),
+    ).toBe("services.messenger: server is not spelled as one is.");
+    expect(
+      await said({ services: { messengers: [{ kind: "discord", server: "1".repeat(20) }] } }),
+    ).toBe("services.messengers: server is not spelled as one is.");
     // A kind spelled as something every object has is a kind the console does not know.
     expect((await patch(alice, { services: { git: { kind: "constructor" } } })).status).toBe(200);
     expect((await patch(alice, { services: { git: before.services?.git ?? null } })).status).toBe(

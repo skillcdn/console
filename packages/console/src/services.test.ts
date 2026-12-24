@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_MESSENGERS } from "./limits.js";
+import { isSnowflake } from "./runner/discord-rest.js";
 import {
   isDomain,
   messengersProblem,
@@ -339,9 +340,31 @@ describe("a service as an administrator names one", () => {
     expect(
       serviceProblem("messenger", { kind: "discord", server: "112233445566778899" }),
     ).toBeUndefined();
-    expect(
-      serviceProblem("messenger", { kind: "discord", server: "11223344556677889900" }),
-    ).toBeUndefined();
+    // A server's id at Discord is an id of Discord's: seventeen to nineteen digits, and no
+    // greater than 2^63 - 1. At the edge both ways, and as the wake source takes one, which
+    // matches a server by nothing else.
+    for (const [id, reads] of [
+      ["1".padEnd(17, "0"), true],
+      ["9".repeat(17), true],
+      ["9".repeat(18), true],
+      ["1".padEnd(19, "0"), true],
+      ["9223372036854775806", true],
+      ["9223372036854775807", true],
+      ["9223372036854775808", false],
+      ["9300000000000000000", false],
+      ["9".repeat(19), false],
+      ["11223344556677889900", false],
+      ["1".padEnd(16, "0"), false],
+      ["0".repeat(18), true],
+    ] as const) {
+      expect(serviceProblem("messenger", { kind: "discord", server: id }), id).toBe(
+        reads ? undefined : "server is not spelled as one is",
+      );
+      expect(isSnowflake(id), id).toBe(reads);
+      expect(serviceAsKept({ kind: "discord", server: id }), id).toEqual(
+        reads ? { kind: "discord", server: id } : { kind: "discord" },
+      );
+    }
     expect(serviceProblem("git", { kind: "gitlab" })).toBeUndefined();
     expect(
       serviceProblem("git", {
