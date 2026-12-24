@@ -62,6 +62,7 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   One the wake counts and does not carry is kept as told, and nothing raises it or counts it again in the same conversation: the agent was told of it, with the command that reads it.
   In a conversation begun anew since, which holds nothing of that, a wake may mark or count it once more: nothing raises it.
   That is kept in one name of the place (`told:<place>`) and not in a name a message: between which messages what was said to the agent there was told so, from the earliest counted to the latest.
+  Where a read after a gap judged messages there, and more was written since than the wake's own read reaches, those are two stretches: what lies between them, heard while the console took no wake say, was counted by nobody, and the read raises it.
   Within such a stretch every message said to the agent so as to wake it woke it, stands on a line that says so, was counted, or stands before the account's own later word; what would only have waited is never taken for told, and keeps its wake, and what was said to nobody is carried by the next wake as any is.
   An app's answer that was still to come as a wake counted what was written before and after it had no words to be told of: the source remembers the latest two hundred such answers it met, for as long as it runs, and one that ends as said to the agent wakes it, or is counted, as any message.
   After a restart of the runner in between, such an answer is taken for told.

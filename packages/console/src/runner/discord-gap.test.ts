@@ -5890,4 +5890,80 @@ describe("the discord wake source reads what was written while nothing listened 
       await over(t);
     },
   );
+
+  it.each([
+    ["where the read judged nothing said there", []],
+    [
+      "where the read judged two said there long before, whose wake was not taken",
+      [2 * HOUR, HOUR],
+    ],
+  ])(
+    "tells of every message of a burst the console took no wake of, whatever the next wake there reaches of it: %s",
+    async (_, gap) => {
+      const there = gap.map((ago, n) => wrote(DIRECT, ago, { content: `Message ${n + 1}` }));
+      let takes = false;
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+        rest: (asked) => discordOf({ [DIRECT]: there })(asked),
+        takes: () => takes,
+      });
+      await stand(t, serverOf());
+      await t.pass(20 * SECOND);
+      expect(swept(t)).toEqual([DIRECT]);
+      const writes = async (ago: number): Promise<void> => {
+        const one = wrote(DIRECT, ago, { content: `Message ${there.length + 1}` });
+        there.push(one);
+        await t.event("MESSAGE_CREATE", one);
+      };
+      for (let n = 0; n < 12; n += 1) {
+        await writes(-20 * SECOND - n * 10);
+      }
+      await t.pass(30 * SECOND);
+      for (let n = 0; n < 60; n += 1) {
+        await writes(-50 * SECOND - n * 10);
+      }
+      await t.pass(SECOND);
+      takes = true;
+      const before = t.raised.length;
+      await writes(-51 * SECOND);
+      await t.pass(GAP_AGAIN_MS + GAP_COOL_MS + 10 * SECOND);
+      const told = t.raised.slice(before).map((_wake, n) => {
+        const lines = t.lines(before + n);
+        const counted =
+          /(?:Of the rest, |, |Of it, )([0-9]+) (?:were|messages? w)[a-z ]* said to you/.exec(
+            lines.join("\n"),
+          );
+        return (
+          1 +
+          lines.filter((line) => /before it, from .*said to you too$/.test(line)).length +
+          Number(counted?.[1] ?? 0)
+        );
+      });
+      expect(told.reduce((sum, one) => sum + one, 0)).toBe(there.length);
+      await over(t);
+    },
+  );
+
+  it("wakes for an app's answer by the change that ends it, though another message's wake read it ended before that change arrived", async () => {
+    const answer = {
+      id: idAt(-SECOND),
+      author: { id: NOVA, username: "nova", bot: true },
+      application_id: NOVA,
+    };
+    const ended = { ...answer, content: `<@${BOT}> done`, mentions: [{ id: BOT }] };
+    const t = begin({ beats: true, rest: discordOf({ [CHANNEL]: [typed(ended)] }) });
+    await stand(t, serverOf());
+    await t.event("MESSAGE_CREATE", typed({ ...answer, content: "", flags: DISCORD_FLAG.loading }));
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-2 * SECOND), ...naming }));
+    await t.pass(SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(-2 * SECOND)}`]);
+    await t.event("MESSAGE_UPDATE", typed(ended));
+    await t.pass(SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-2 * SECOND)}`,
+      `discord:${CHANNEL}:${idAt(-SECOND)}`,
+    ]);
+    await over(t);
+  });
 });

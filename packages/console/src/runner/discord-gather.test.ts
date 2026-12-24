@@ -2151,4 +2151,92 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     t.stop.abort();
     await t.ended;
   });
+
+  it("tells of every mention of a burst the console took no wake of, where the interval is up before the read that finds them", async () => {
+    const there: Record<string, unknown>[] = [];
+    let takes = true;
+    const t = await standing({
+      beats: true,
+      listens: follows,
+      takes: () => takes,
+      rest: (asked) => {
+        const read = (one: Record<string, unknown>): boolean =>
+          asked.query.before === undefined || BigInt(String(one.id)) < BigInt(asked.query.before);
+        return answering({
+          [CHANNEL]: there
+            .filter(read)
+            .toReversed()
+            .slice(0, Number(asked.query.limit ?? 50)),
+        })(asked);
+      },
+    });
+    await t.pass(MINUTE);
+    const writes = async (after: number, over: Record<string, unknown>): Promise<void> => {
+      const one = { ...talk(after, "Standup moved to ten."), ...over };
+      there.push({ ...one, guild_id: undefined });
+      await t.event("MESSAGE_CREATE", one);
+    };
+    await writes(MINUTE + 1000, {});
+    await t.pass(58 * MINUTE);
+    takes = false;
+    const naming = { content: `<@${BOT}> can you look?`, mentions: [{ id: BOT }] };
+    // Not taken elsewhere: a read begins, and its next pass is five minutes off.
+    await t.event("MESSAGE_CREATE", {
+      ...talk(59 * MINUTE + 1000, ""),
+      ...naming,
+      channel_id: OTHER_CHANNEL,
+    });
+    await t.pass(30_000);
+    for (let n = 0; n < 70; n += 1) {
+      await writes(59 * MINUTE + 40_000 + n * 10, naming);
+    }
+    takes = true;
+    const before = t.raised.length;
+    await t.pass(MINUTE + 30_000);
+    const gathered = t.raised.length;
+    expect(gathered).toBeGreaterThan(before);
+    await t.pass(30 * MINUTE);
+    const told = t.raised.slice(before).map((wake, n) => {
+      const lines = t.lines(before + n);
+      if (!wake.key.startsWith(`discord:${CHANNEL}:`)) {
+        return 0;
+      }
+      return (
+        1 +
+        lines.filter((line) => /before it, from .*said to you too/.test(line)).length +
+        Number(/([0-9]+) (?:messages? )?were said to you/.exec(lines.join("\n"))?.[1] ?? 0)
+      );
+    });
+    expect(told.reduce((sum, one) => sum + one, 0)).toBe(70);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("wakes for an app's answer whose end is heard, where nothing but the wake a hand-over raised met it still to come", async () => {
+    const by: Answers = {};
+    const t = await standing({
+      beats: true,
+      listens: follows,
+      rest: (asked) => answering(by)(asked),
+    });
+    await t.pass(MINUTE);
+    const first = talk(MINUTE + 1000, "Standup moved to ten.");
+    await t.event("MESSAGE_CREATE", first);
+    // Written with nothing listening: no event of either came.
+    const naming = { content: `<@${BOT}> can you look?`, mentions: [{ id: BOT }] };
+    const app = { author: NOVAS, application_id: NOVA };
+    const answer = { ...talk(59 * MINUTE, ""), ...app, flags: DISCORD_FLAG.loading };
+    const named = { ...talk(60 * MINUTE, ""), ...naming };
+    by[CHANNEL] = [named, answer, first].map((one) => ({ ...one, guild_id: undefined }));
+    await t.pass(60 * MINUTE);
+    expect(t.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${idAt(-60 * MINUTE)}` });
+    const before = t.raised.length;
+    await t.event("MESSAGE_UPDATE", { ...answer, ...naming, flags: 0 });
+    await t.pass(1000);
+    expect(t.raised.slice(before).map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-59 * MINUTE)}`,
+    ]);
+    t.stop.abort();
+    await t.ended;
+  });
 });

@@ -213,8 +213,12 @@ interface Prior {
   readonly answered?: boolean | undefined;
   /** Of the messages it carries, the ids of those it says were said to the agent too (ADR-0325): kept as messages that woke. */
   readonly stood?: readonly string[] | undefined;
-  /** The ids it counts as said to the agent and does not carry: kept as told, in one name for the place (`discordToldTo`), the agent told of them with the command that reads them. */
-  readonly counted?: readonly string[] | undefined;
+  /**
+   * The ids it counts as said to the agent and does not carry: kept as told, in one name for
+   * the place (`discordToldTo`), the agent told of them with the command that reads them. In
+   * two stretches where nobody looked at what lies between them, which was told by no count.
+   */
+  readonly counted?: readonly (readonly string[])[] | undefined;
   /** And the one of another place it counts so, the message a thread was begun from: kept by its own name, as one that woke. */
   readonly elsewhere?: readonly string[] | undefined;
   /** Whether the read failed for now where whoever raises tries again (`DiscordGapTold.patient`): nothing is raised. */
@@ -400,15 +404,20 @@ async function beforeOf(
       read: false,
       carried: answer === undefined ? [] : [answer.id],
       answered: fuller,
-      counted: [...saidToo],
+      counted: [saidToo],
     };
   }
   const page = read.messages.slice(0, READ_MESSAGES);
   const before = new Map<string, DiscordMessage>();
+  /** The first written of the page, whatever it says. */
+  let oldest: string | undefined;
   for (const raw of page) {
     const one = discordMessageOf(raw, message.server);
     if (one !== undefined && (one.flags & DISCORD_FLAG.loading) !== 0) {
       gap.met?.(one);
+    }
+    if (one !== undefined && (oldest === undefined || snowflakeBefore(one.id, oldest))) {
+      oldest = one.id;
     }
     // The first message of a thread begun from a message says nothing itself: the message the
     // thread was begun from stands for it, where Discord sent it along.
@@ -421,6 +430,15 @@ async function beforeOf(
     snowflakeBefore(one.id, other.id) ? -1 : snowflakeBefore(other.id, one.id) ? 1 : 0,
   );
   const more = page.length >= READ_MESSAGES;
+  // What was judged said to the agent there and what this page holds stand apart where more was
+  // written before the page and nothing judged reaches into it: what was heard between the two,
+  // and whose wakes the console did not take, is still to be read, and is told by no count.
+  const stretchesOf = (counted: readonly string[]): readonly (readonly string[])[] => {
+    const inPage = (id: string): boolean => oldest === undefined || !snowflakeBefore(id, oldest);
+    return !more || gap.said?.some(inPage) === true
+      ? [counted]
+      : [counted.filter((id) => !inPage(id)), counted.filter(inPage)];
+  };
   // Who else writes there as an agent's bot does, the last to write first, the agent itself
   // in its place among them: the account that wrote the message is not woken by it.
   const writers: string[] = [];
@@ -553,7 +571,7 @@ async function beforeOf(
       carried: apart,
       judged: saidInFull,
       answered: fuller,
-      counted: further,
+      counted: stretchesOf(further),
     };
   }
   const found = last !== -1;
@@ -614,7 +632,7 @@ async function beforeOf(
     judged: saidInFull,
     answered: fuller,
     stood,
-    counted: [...uncarried.filter(here), ...further],
+    counted: stretchesOf([...uncarried.filter(here), ...further]),
     elsewhere: uncarried.filter((id) => !here(id)),
   };
 }
@@ -821,7 +839,7 @@ export async function raiseDiscordWake(
         parts: [{ says: unreadOf("failed", said.length, command) }],
         read: false,
         carried: [],
-        counted: said,
+        counted: [said],
       };
     });
     const { who, joined } = await leading;
@@ -867,10 +885,12 @@ export async function raiseDiscordWake(
   // with the command that reads it, and nothing raises it, or counts it again in the same
   // conversation. Kept by the place, in one name whatever the count, and the one of another
   // place by its own: nobody told the agent of what else was written there about that time.
-  discordToldTo(host.kept, where.id, prior.counted ?? []);
-  for (const one of prior.counted ?? []) {
-    // An app's answer that ended before this wake was counted with its words.
-    state?.awaited.delete(one);
+  for (const stretch of prior.counted ?? []) {
+    discordToldTo(host.kept, where.id, stretch);
+    for (const one of stretch) {
+      // An app's answer that ended before this wake was counted with its words.
+      state?.awaited.delete(one);
+    }
   }
   for (const one of prior.elsewhere ?? []) {
     keepDiscord(host.kept, carriedAs(one), "woke");
