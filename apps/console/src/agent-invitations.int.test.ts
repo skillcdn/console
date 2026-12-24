@@ -248,6 +248,8 @@ describe("the invitation that leads a machine to an agent account (ADR-0088)", (
         uid: 1001,
         self: ["/usr/bin/node", "/opt/console/dist/cli/main.js"],
         searchPath: "/usr/bin:/bin",
+        passing: ["/tmp"],
+        real: (path) => path,
         path: (...parts) => {
           const [first = "", ...rest] = parts;
           const base =

@@ -73,6 +73,9 @@ and the look for whether the service runs, five seconds after the load, which to
 Seen there that day in a home made for the trial: after `console agent setup --refresh` the runner's service and the desk's git name Node.js by the link the `PATH` leads to it through, and both go on once the folder of the older version is gone, while a git login made otherwise stays as it was.
 Not seen: the line with the words it ends with now, a real runner loaded again by it, its end where no try loads the unit, a Node.js that a version manager put there, a disk that waits to be unlocked, a runner run in a login for a step that needs a window, and the way back to the launch agent.
 
+**A refresh in an agent's own session** ([ADR-0335](/docs/adr/runner-service.md)) was seen to say the second time that nothing changed, and to lose no folder of the `PATH`: on Windows and on Linux, with the service's files alone.
+Not seen: it on a Mac, and a runner started again by its service with the `PATH` a refresh kept.
+
 **What keeps a runner** ([ADR-0292](/docs/adr/runner-service.md)) was seen said by runners under `launchd-daemon`, and a setup there that opens no page and prints the address where nobody is logged in at the screen.
 A runner under a launch agent was seen to say so too, with a second one, typed beside it in a terminal and in the agent's own shell, that ended at once.
 Not seen: a runner under systemd or under the task scheduler saying which keeps it, the line and the page's row of a runner that a login keeps, `console agent me` as an account of a live console reads itself with it from 0.8.0 on, and a setup on a Mac whose screen is the account's own.

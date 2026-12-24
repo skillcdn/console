@@ -65,6 +65,18 @@ const escaped = (text: string): string =>
     })
     .join("");
 
+/** A text inside the definition's XML, as it reads there. */
+const unescaped = (text: string): string =>
+  text
+    .replaceAll(/&#x([0-9A-F]{1,6});/gi, (whole, point: string) =>
+      Number.parseInt(point, 16) <= 0x10ffff
+        ? String.fromCodePoint(Number.parseInt(point, 16))
+        : whole,
+    )
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+
 /** The signs the shell reads as the quote of a word said as it is: the plain one, and the four curled ones. */
 const QUOTES: ReadonlySet<string> = new Set([
   "'",
@@ -84,6 +96,14 @@ const word = (text: string): string => {
   const parts = plain(text).split("%").map(quoted);
   return parts.length === 1 ? (parts[0] ?? "''") : `(${parts.join(" + [char]37 + ")})`;
 };
+
+const QUOTE = `[${[...QUOTES].join("")}]`;
+/** A stretch as `quoted` writes one, for a pattern whose group before it is the one numbered `group - 1`. */
+const stretch = (group: number): string => `'(?:[^${[...QUOTES].join("")}]|(${QUOTE})\\${group})*'`;
+/** The `PATH` a task starts the runner with, as `word` writes it: the whole statement, which no word of the line's holds. */
+const PATH_SAID = new RegExp(
+  `; \\$env:PATH = \\(?(${stretch(2)}(?: \\+ \\[char\\]37 \\+ ${stretch(3)})*)\\)?; `,
+);
 
 /**
  * What keeps a line in the log, as a function of the shell's, `Keep`: the log is put aside
@@ -232,6 +252,14 @@ export const taskScheduler: Service = {
       reload:
         "when the task is next started: when the OS account next logs on, or once the task is ended and run again.",
     };
+  },
+  pathIn(text) {
+    const said = PATH_SAID.exec(unescaped(text))?.[1];
+    return said === undefined
+      ? undefined
+      : [...said.matchAll(new RegExp(stretch(1), "g"))]
+          .map(([part]) => part.slice(1, -1).replaceAll(new RegExp(`(${QUOTE})\\1`, "g"), "$1"))
+          .join("%");
   },
   // The task's own lines name their process to the runner they start, whose parent it is; a shell
   // of the agent's is handed the name on and is no child of it. The task runs in the account's

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { LAUNCHD_LABEL, launchdUnit, underLaunchd } from "./launchd.js";
+import { LAUNCHD_LABEL, launchdUnit, pathInLaunchdUnit, underLaunchd } from "./launchd.js";
 import type { Service } from "./types.js";
 
 // The service that keeps a runner running on a Mac nobody is logged in at (ADR-0189): a launch
@@ -152,6 +152,7 @@ export const launchdDaemon: Service = {
       reload: "once an administrator of the machine has run the line that installs it.",
     };
   },
+  pathIn: pathInLaunchdUnit,
   // A daemon is the machine's own: no login of the account starts it and none ends it.
   async keeping(seen) {
     if (!USER.test(seen.user)) {

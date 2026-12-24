@@ -33,6 +33,14 @@ Why: a machine nobody sits at restarts and loses its logins with nobody asking, 
 Rejected: a mark in each service's unit, exact, but every unit written before would read as changed, an administrator's line to run again; writing the machine's own service (ADR-0189) unasked on a Mac with no screen session, which takes an administrator the setup does not have; an alarm of its own for a runner a login kept that goes unheard, since the console tells of any runner unheard already.
 Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service"; [cli/setting-a-machine-up.md](../specs/cli/setting-a-machine-up.md), "Setting a machine up"; [what-is-yours-to-keep.md](../../skills/running-an-agent/references/what-is-yours-to-keep.md), "Your machine restarts, and a login ends".
 
+## ADR-0335: A service's `PATH` goes on from the one it has, and what does not last is left out of it
+
+A setup that runs again keeps the folders in the service's file and adds what is new in the `PATH` it is run with; it never writes that `PATH` in the other's place.
+Left out are the folders that do not last, known by where they are: one for temporary files, one a product keeps its own data in, one within an installed package.
+Why: a refresh is mostly run by the agent, within its session, whose `PATH` holds what the product made for that session and may lack what the login has; written as it was, the file changed at every refresh, an administrator's line to run again on a Mac, and could lose the folder of a tool the runner needs.
+Rejected: a list of the folders products are known to add, wrong with their next version; asking a login's shell for its `PATH`, which runs the account's own start files and differs by shell; writing nothing of the `PATH` from a session, by which an agent could not add a tool it installed; dropping a folder that is not there now, which an unmounted disk is too.
+Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service".
+
 ## ADR-0293, ADR-0298, ADR-0301: A runner measures its machine and its account's share of it, and the page shows the two apart
 
 A runner looks at its machine at an interval, waited for by no turn: what its OS account holds, the work of the machine's cores, its memory, and the account's processes that have run long outside the runner's own tree.

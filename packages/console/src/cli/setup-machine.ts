@@ -31,6 +31,10 @@ export interface SetupMachine {
   readonly self: readonly string[] | undefined;
   /** Where programs are looked for, as the command was started. */
   readonly searchPath: string | undefined;
+  /** The folders whose files do not last, the system's own for temporary ones (`passingFolders`). */
+  readonly passing: readonly string[];
+  /** The file or folder a path leads to, every link followed; nothing where it leads to none. */
+  real(path: string): string | undefined;
   /** A path of this machine put together: absolute as it is, else under the first part. */
   path(...parts: readonly string[]): string;
   exists(path: string): Promise<boolean>;
@@ -103,12 +107,53 @@ export async function openInBrowser(machine: ScreenLook, url: string): Promise<b
   return (await machine.run(command, [...before, url])).code === 0;
 }
 
+/** How a system spells a path: `posix` or `win32` of `node:path`. */
+type Spelling = Pick<PlatformPath, "basename" | "delimiter" | "isAbsolute" | "join" | "relative">;
+
+/** Whether a path is a folder or under it, as the system spells the two. */
+export const within = (
+  spelled: Pick<Spelling, "isAbsolute" | "relative">,
+  folder: string,
+  path: string,
+): boolean => {
+  const away = spelled.relative(folder, path);
+  return !away.startsWith("..") && !spelled.isAbsolute(away);
+};
+
+/**
+ * The folders whose files do not last, each as it is spelled and as the links in it lead: where
+ * this process keeps its temporary files, and where the system keeps them for anyone, since a
+ * session is given a place of its own that the next one does not have.
+ */
+export function passingFolders(of: {
+  readonly platform: string;
+  readonly home: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** Where this process keeps its temporary files. */
+  readonly temporary: string;
+  readonly real: (path: string) => string | undefined;
+}): readonly string[] {
+  const { platform, home, env, temporary, real } = of;
+  const spelled = platform === "win32" ? win32 : posix;
+  const folders = [
+    temporary,
+    env.XDG_RUNTIME_DIR ?? "",
+    ...(platform === "win32"
+      ? [
+          win32.join(home, "AppData", "Local", "Temp"),
+          win32.join(env.SystemRoot ?? "C:\\Windows", "Temp"),
+        ]
+      : ["/tmp", "/var/tmp", ...(platform === "darwin" ? ["/var/folders"] : ["/run/user"])]),
+  ].filter((folder) => spelled.isAbsolute(folder));
+  return [...new Set(folders.flatMap((folder) => [folder, real(folder) ?? folder]))];
+}
+
 /** What of a machine says by which name a program is found. */
 export interface NamedLook {
   /** Where programs are looked for, as the command was started. */
   readonly searchPath: string | undefined;
-  /** How the system spells a path: `posix` or `win32` of `node:path`. */
-  readonly paths: Pick<PlatformPath, "basename" | "delimiter" | "isAbsolute" | "join" | "relative">;
+  /** How the system spells a path. */
+  readonly paths: Spelling;
   /** The file a path leads to, every link followed; nothing where it leads to none. */
   real(path: string): string | undefined;
   /** Folders that do not last, the system's own for temporary files: a name under one is passed over. */
@@ -134,13 +179,9 @@ export function namedByPath(program: string, look: NamedLook): string {
   if (file === undefined || look.searchPath === undefined) {
     return program;
   }
-  const within = (folder: string, path: string): boolean => {
-    const away = spelled.relative(folder, path);
-    return !away.startsWith("..") && !spelled.isAbsolute(away);
-  };
   for (const folder of look.searchPath.split(spelled.delimiter)) {
     // A folder said from wherever the command happens to run names nothing that lasts.
-    if (!spelled.isAbsolute(folder) || look.passing.some((gone) => within(gone, folder))) {
+    if (!spelled.isAbsolute(folder) || look.passing.some((gone) => within(spelled, gone, folder))) {
       continue;
     }
     const named = spelled.join(folder, spelled.basename(program));
@@ -196,17 +237,25 @@ export function createSetupMachine(
       });
     });
   const named = user.length === 0 ? "unknown" : user;
+  const real: SetupMachine["real"] = (path) => {
+    try {
+      return realpathSync.native(path);
+    } catch {
+      return undefined;
+    }
+  };
+  const passing = passingFolders({
+    platform: process.platform,
+    home: homedir(),
+    env,
+    temporary: tmpdir(),
+    real,
+  });
   const runtime = namedByPath(process.execPath, {
     searchPath: env.PATH,
     paths: process.platform === "win32" ? win32 : posix,
-    real: (path) => {
-      try {
-        return realpathSync.native(path);
-      } catch {
-        return undefined;
-      }
-    },
-    passing: [tmpdir(), env.XDG_RUNTIME_DIR ?? ""].filter((folder) => isAbsolute(folder)),
+    real,
+    passing,
   });
   return {
     platform: process.platform,
@@ -215,6 +264,8 @@ export function createSetupMachine(
     uid: typeof process.getuid === "function" ? process.getuid() : undefined,
     self: script === undefined ? undefined : [runtime, resolve(script)],
     searchPath: env.PATH,
+    passing,
+    real,
     path: (...parts) => {
       const [first = "", ...rest] = parts;
       return resolve(isAbsolute(first) ? first : resolve(first), ...rest);

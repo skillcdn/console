@@ -18,8 +18,9 @@ It needs no administrator.
 - **A restart of the machine,** an update's own among them, brings the runner back by itself where lingering is on, with nobody logged in.
   When the machine restarts is for whoever keeps it to say.
 - **The runner finds what the setup's shell found.**
-  The unit carries the `PATH` of the shell the setup, or the refresh, was run in: a tool that shell did not find, the runner and its sessions do not find either.
-  Run `console agent setup --refresh` in your desk from a shell that has the account's whole `PATH`; the unit is read anew, and what it says holds from when the service is next started.
+  The unit carries the `PATH` the setup was run with: a tool that was not found there, the runner and its sessions do not find.
+  Run `console agent setup --refresh` in your desk with the tool's folder in your `PATH`, from your session too: it adds the folder and loses none that is there ([ADR-0335](/docs/adr/runner-service.md)).
+  The unit is read anew, and what it says holds from when the service is next started.
 
 Its lines are in the account's journal: `journalctl --user -u skillcdn-console-runner.service`.
 In a shell entered from another account (`sudo -iu <account>`), the account's systemd is reached once the shell is told where it is: `export XDG_RUNTIME_DIR=/run/user/$(id -u)`.

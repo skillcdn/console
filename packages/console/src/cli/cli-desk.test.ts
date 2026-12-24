@@ -160,6 +160,8 @@ describe("a person's desk on the command line (ADR-0115)", () => {
       uid: 1000,
       self: undefined,
       searchPath: undefined,
+      passing: [],
+      real: (path) => path,
       path: (...parts) => {
         const [first = "", ...rest] = parts;
         const base = first === "." ? cwd : first.startsWith("/") ? first : `${cwd}/${first}`;

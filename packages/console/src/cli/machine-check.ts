@@ -16,6 +16,8 @@ interface Product {
   readonly driver: string;
   readonly name: string;
   readonly command: string;
+  /** The folder of an account's home it keeps its own data in. */
+  readonly keeps: string;
   /** What installs it for an OS account, by platform; `any` where one line does everywhere. */
   readonly install: Readonly<Record<string, string>>;
   /**
@@ -28,11 +30,12 @@ interface Product {
     | undefined;
 }
 
-const PRODUCTS: readonly Product[] = [
+export const PRODUCTS: readonly Product[] = [
   {
     driver: "claude",
     name: "Claude Code",
     command: "claude",
+    keeps: ".claude",
     install: {
       any: "npm install -g @anthropic-ai/claude-code",
       // The runner starts a program, and npm makes a script of it there.
@@ -44,6 +47,7 @@ const PRODUCTS: readonly Product[] = [
     driver: "codex",
     name: "Codex",
     command: "codex",
+    keeps: ".codex",
     install: {
       any: "npm install -g @openai/codex",
       win32: "a build of it for Windows that is a program on the PATH",

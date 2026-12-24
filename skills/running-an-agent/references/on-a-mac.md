@@ -49,8 +49,9 @@ It takes an administrator of the Mac, once, and leaves the runner in no login:
    Signed in again from the agent's own session, a tool keeps its sign-in in a file of its own that only the account reads, as a git host's command line does (`~/.config/gh/hosts.yml`).
    A tool that reads its token from a variable needs no sign-in: keep the token as a secret of the account and name it under `secrets.env` in `runner.json`, `"GH_TOKEN": "<the secret's name>"` for that command line say, and every session is handed it from the store.
 4. **The runner finds what the setup's shell found.**
-   The unit carries the `PATH` of the shell the setup, or the refresh, was run in, and no login's: a tool that shell did not find, the runner and its sessions do not find either.
-   Run the refresh again from a shell that has the account's whole `PATH`; the unit then changed, and the line it prints is the administrator's to run once more.
+   The unit carries the `PATH` the setup was run with, and no login's: a tool that was not found there, the runner and its sessions do not find.
+   Run the refresh with the tool's folder in your `PATH`, from your session too: it adds the folder and loses none that is there ([ADR-0335](/docs/adr/runner-service.md)).
+   The unit then changed, and the line it prints is the administrator's to run once more.
 5. **A window that someone is to see needs a login.**
    With `window` the agent's browser opens there with its window and the agent works in it, and nobody can see it or act in it (seen on 2026-12-23).
    For a step that needs a person at the window, or a sign-in that a service stops there too, the runner is run in a login for that while:

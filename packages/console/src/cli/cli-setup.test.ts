@@ -401,6 +401,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       readonly ran?: (command: string, args: readonly string[]) => Ran | undefined;
       /** A machine with no browser on it. */
       readonly bare?: boolean;
+      /** The PATH the command is started with, and the folders whose files do not last. */
+      readonly searchPath?: string;
+      readonly passing?: readonly string[];
     } = {},
   ) {
     // A machine that has what a setup looks for (ADR-0140), the browser among it, unless a
@@ -434,7 +437,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       home: "/Users/mira",
       uid: 502,
       self: ["/usr/local/bin/node", "/opt/console/dist/cli/main.js"],
-      searchPath: "/usr/local/bin:/usr/bin:/bin",
+      searchPath: over.searchPath ?? "/usr/local/bin:/usr/bin:/bin",
+      passing: over.passing ?? [],
+      real: (path) => path,
       path: (...parts) => {
         const [first = "", ...rest] = parts;
         const cwd = over.cwd ?? "/Users/mira";
@@ -1375,6 +1380,68 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       "A machine is refreshed by the agent account's own command",
       { exit: EXIT.failed, env, machine: fakeMachine().machine },
     );
+  });
+
+  it("goes on from the PATH the service has, whichever service that is: a refresh in a session loses no folder, takes in none of the session's and says the second time that nothing changed (ADR-0335)", async () => {
+    const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
+    const files = { "/Users/mira/desk/runner.json": "{}\n" };
+    const LOGIN = "/Users/mira/.local/bin:/usr/local/bin:/usr/bin:/bin";
+    const guard = (session: string) => `/Users/mira/.claude/rm-guard/${session}`;
+    // What the product puts ahead for a session, and a folder of the login's that the session
+    // does not have.
+    const session = (id: string) =>
+      `${guard(id)}:/tmp/${id}/bin:/Users/mira/.local/bin:/usr/bin:/bin`;
+    const passing = ["/tmp"];
+    for (const [platform, service] of [
+      ["darwin", "launchd"],
+      ["darwin", "launchd-daemon"],
+      ["linux", "systemd-user"],
+      ["win32", "task-scheduler"],
+    ] as const) {
+      const spelled = (path: string) => (platform === "win32" ? path.replaceAll(":", ";") : path);
+      const refresh = async (searchPath: string, before: Readonly<Record<string, string>>) => {
+        const at = fakeMachine({
+          platform,
+          cwd: "/Users/mira/desk",
+          files: before,
+          searchPath: spelled(searchPath),
+          passing,
+        });
+        const run = await consoleOf().cli(`agent setup --refresh --service ${service}`, {
+          env,
+          machine: at.machine,
+        });
+        const [unit = ""] = at.written.map((file) => at.files.get(file.path));
+        return { out: run.out(), unit, files: Object.fromEntries(at.files), written: at.written };
+      };
+      const first = await refresh(LOGIN, files);
+      expect(first.unit, service).toContain(spelled(LOGIN));
+      expect(first.out, service).not.toContain("Left out of the PATH");
+      // In a session, twice, and in the next one, whose folders are called otherwise: the file
+      // is not written, since nothing that lasts is new.
+      for (const id of ["one", "one", "two"]) {
+        const again = await refresh(session(id), first.files);
+        expect(again.written, `${service} ${id}`).toEqual([]);
+        expect(again.out, `${service} ${id}`).toContain(
+          service === "launchd-daemon" ? "is not that yet" : "service is as it was",
+        );
+      }
+      // A file a session was written into before is put right, with what is left out said once.
+      const [path = "", text = ""] =
+        Object.entries(first.files).find(([, one]) => one === first.unit) ?? [];
+      const mixed = {
+        ...first.files,
+        [path]: text.replace(spelled(LOGIN), spelled(`${guard("old")}:${LOGIN}`)),
+      };
+      const mended = await refresh(session("three"), mixed);
+      expect(mended.unit, service).toBe(first.unit);
+      expect(mended.out, service).toContain(
+        `Left out of the PATH the runner is started with, as folders that do not last: ${guard("old")}, ${guard("three")}, /tmp/three/bin.\n`,
+      );
+      // A folder put into the PATH on purpose afterwards gets in, where it stands there.
+      const more = await refresh(`/opt/tools:${LOGIN}`, first.files);
+      expect(more.unit, service).toContain(spelled(`/opt/tools:${LOGIN}`));
+    }
   });
 
   describe("the line of a desk's git that a setup wrote, in a desk that is there", () => {

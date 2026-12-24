@@ -24,10 +24,28 @@ interface Service {
    * that puts it there, which a setup says and never runs. Or why it cannot.
    */
   plan(input: { desk: string; home: string; uid: number | undefined; user?: string; program: string[]; path: string | undefined }): ServicePlan | { problem: string };
+  /** The `PATH` in a file it planned before, which a setup that runs again goes on from; without it, the `PATH` that setup runs with is written each time. */
+  pathIn?(text: string): string | undefined;
   /** Whether it keeps the process that asks, by what that process sees of itself, and whether a runner kept so ends with a login session; nothing where it does not keep it. */
   keeping?(seen: { env: Record<string, string | undefined>; parent: number; user: string; home: string; exists(path: string): Promise<boolean> }): Promise<{ login: boolean | null } | undefined>;
 }
 ```
+
+**The `PATH` a service starts the runner with** goes on from the one it has ([ADR-0335](../../adr/runner-service.md)), under every service alike.
+A first setup writes the `PATH` it is run with.
+A setup or a refresh after it keeps the folders the service's file has, in their order, whatever the `PATH` of that moment lacks, and adds those that are new there, each behind the folder before it in that `PATH`, so that one put in front, a newer runtime's say, is found first.
+An account moved to another service of the platform goes on with the `PATH` of the one it had.
+What does not last is left out, of the file as of the `PATH`, and is said in a line where that wrote the file again:
+
+- a folder for temporary files: this process's own, the one `XDG_RUNTIME_DIR` names, and the system's (`/tmp`, `/var/tmp`, `/var/folders` on macOS, `/run/user` on Linux, `Temp` of the account and of Windows).
+  A link there that leads to a folder that lasts, as what manages a runtime's versions makes for one shell, is written as that folder;
+- a folder a product keeps its own data in (`~/.claude`, `~/.codex`), where it puts what a session is given;
+- a folder within an installed package (`node_modules/<package>/...`), which goes with the package's version; `node_modules/.bin` is none.
+
+A folder where a product's program is found, `claude` or `codex`, is never left out.
+So a refresh the agent runs in its session writes nothing where nothing is new, in that session or the next, and one run in a terminal after it neither.
+A folder that is not there now stays, since a disk that is not mounted looks the same, and so does one the `PATH` no longer names: for a `PATH` begun anew, the service's file in the account's home is removed and the refresh is run from a shell that has the account's whole `PATH`.
+On Windows the folders Git's shell puts ahead last, so a refresh in a session of a product that runs its commands there takes them in, once.
 
 **A runner says what keeps it** ([ADR-0292](../../adr/runner-service.md)).
 As it starts, the runner asks the services of its platform whether one keeps the process it is, a service written only where it is named first, and says the first that does with every heartbeat, as `kept`: the service's name, and whether a runner kept so ends with a login session of its OS account.
@@ -75,7 +93,7 @@ It counts as said when it was handed over, as everything the runner says of its 
 The line says whom to tell, and the desk's template says nothing of it ([ADR-0146](../../adr/agent-accounts.md)): it is read when there is something to tell, in a desk written before too.
 Held by tests against a clock of their own, and not seen on a machine that slept yet.
 
-`launchd`, for macOS, plans a launch agent of the agent's own OS account: the unit `~/Library/LaunchAgents/ai.skillcdn.console.runner.plist`, which starts the runner in the desk when the account logs in (`RunAtLoad`) and again whenever it ends (`KeepAlive`), with the `PATH` setup ran with, so that the product is found where it was, and its lines in `~/Library/Logs/ai.skillcdn.console.runner.log`;
+`launchd`, for macOS, plans a launch agent of the agent's own OS account: the unit `~/Library/LaunchAgents/ai.skillcdn.console.runner.plist`, which starts the runner in the desk when the account logs in (`RunAtLoad`) and again whenever it ends (`KeepAlive`), with the `PATH` above, so that the product is found where it was, and its lines in `~/Library/Logs/ai.skillcdn.console.runner.log`;
 then `launchctl bootout gui/<uid>/ai.skillcdn.console.runner`, which fails where none was loaded, and `launchctl bootstrap gui/<uid> <unit>`.
 The unit gives the runner twenty seconds to end once it is asked to (`ExitTimeOut`).
 Nothing of it needs an administrator's rights, and so the runner runs while the account is logged in at the machine: that the account is logged in when the machine starts is for whoever prepares it.
@@ -125,7 +143,7 @@ Where FileVault is on, the disk waits to be unlocked at the machine after a rest
 A test holds the unit, the line and what is refused, and runs the line in a shell with stand-ins for `sudo`, `install`, `shasum`, `sleep` and `launchctl`: its order, what a copy that does not check stops, the tries, and each of its ends.
 What was seen of this unit on a Mac, and what was not, is in [what was not seen run yet](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
 
-`systemd-user`, for Linux, plans a unit of the agent's own OS account, kept by that account's own instance of systemd: the unit `~/.config/systemd/user/skillcdn-console-runner.service`, which starts the runner in the desk and starts it again ten seconds after it ends (`Restart=always`), with the `PATH` setup ran with;
+`systemd-user`, for Linux, plans a unit of the agent's own OS account, kept by that account's own instance of systemd: the unit `~/.config/systemd/user/skillcdn-console-runner.service`, which starts the runner in the desk and starts it again ten seconds after it ends (`Restart=always`), with the `PATH` above;
 then `loginctl enable-linger <uid>`, and `systemctl --user daemon-reload`, `enable` and `restart` of the unit, so that a unit written again is the one that runs.
 Its lines are in the account's journal (`journalctl --user -u skillcdn-console-runner.service`).
 It needs no administrator's rights.
@@ -142,7 +160,7 @@ its definition `~\AppData\Local\skillcdn-console\runner-task.xml`, then `schtask
 The task starts when the account logs on, as the account that registered it, with none of the limits a task has by itself: it is not ended after three days, not kept from a battery, and not run below everything else.
 Nothing of it needs an administrator's rights, and so the runner runs while the account is logged on at the machine, as on macOS: the system refuses an account a task of its own that runs with nobody logged on, and that the account is logged on when the machine starts is for whoever prepares it.
 The system starts a task once and in a window, gives it the account's environment, keeps nothing it writes, and ends it by ending the one process it started.
-So what the task starts is one line of the system's own shell, in no window, which starts the runner in the desk with the `PATH` setup ran with, adds what it writes to `~\AppData\Local\skillcdn-console\runner.log`, a line at a time, putting the log aside first where it is full,
+So what the task starts is one line of the system's own shell, in no window, which starts the runner in the desk with the `PATH` above, adds what it writes to `~\AppData\Local\skillcdn-console\runner.log`, a line at a time, putting the log aside first where it is full,
 starts it again ten seconds after it ends, and tells it which process keeps it (`CONSOLE_RUNNER_KEEPER`, that process's number): a runner told so looks for that process every two seconds and stops when it is gone, so that ending the task ends the runner.
 A runner that was left all the same, the same program started with the same words to their end, is ended with what it started before another begins: one runner for the account.
 A desk that is gone is a line of the log, and nothing is started.

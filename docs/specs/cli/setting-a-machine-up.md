@@ -76,7 +76,7 @@ A folder for temporary files, the system's own or the one `XDG_RUNTIME_DIR` name
 A machine whose files name the folder of a version is put right by `console agent setup --refresh`, the service and the desk's git alike.
 
 `--refresh` derives a machine again: a desk that is there, with a `runner.json` or an `AGENTS.md`, is left as it is, its `AGENTS.md` too, whatever the template says by now, but for the line of its git a setup wrote (point 3), and one that is not is settled as above;
-the service's files are written again where they changed, and the services are printed as they are now, for the agent to put its own `AGENTS.md` right.
+the service's files are written again where they changed, with the `PATH` the service has and what is new in the command's own ([runner/the-service.md](../runner/the-service.md)), and the services are printed as they are now, for the agent to put its own `AGENTS.md` right.
 It runs none of the commands that load the service and unloads nothing, since it may be running under the runner it would end: what it wrote is read when the service is next loaded.
 The service it writes is the one the account is kept by: a service written only where it is named, `launchd-daemon`, is that where its file is in the account's home, so that an account moved to it is not written a launch agent again; `--service <name>` names another, which is how an account moves.
 Where the service leaves a line to an administrator, a refresh prints it while the file the system reads does not hold what was written, and says that nothing is left to do once it does.

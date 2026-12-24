@@ -290,6 +290,7 @@ import {
   type RecordsRoot,
   RecordsRootError,
 } from "./serve.js";
+import { keptPath, servicePath } from "./service-path.js";
 import { type Ran, type SetupMachine, screenOf } from "./setup-machine.js";
 import { skillPathIn } from "./skill-path.js";
 import { SAY_KEY, type UnsentGone, type UnsentStore } from "./unsent.js";
@@ -8546,7 +8547,8 @@ async function settleDeskGit(
  * where it is named is where the machine reads its unit, in a setup as in a refresh, and on a
  * refresh where its files are there too, an account on its way to it; else the platform's own,
  * the first by name of those a setup writes without being told. What a service leaves to an
- * administrator of the machine is said as one line and never run.
+ * administrator of the machine is said as one line and never run. The `PATH` it starts the
+ * runner with goes on from the one it has (ADR-0335).
  */
 async function settleService(
   io: CliIo,
@@ -8568,7 +8570,7 @@ async function settleService(
           uid: machine.uid,
           user: machine.user,
           program: [...machine.self, "runner", "--url", url, "--account", login],
-          path: machine.searchPath,
+          path: undefined,
         };
   let service = account.named ?? here.find((one) => one.named !== true);
   if (account.named === undefined && input !== undefined) {
@@ -8598,7 +8600,10 @@ async function settleService(
     );
     return undefined;
   }
-  const plan = service.plan(input);
+  // The PATH the service has goes on, its own or that of the one the account is moved from.
+  const kept = await keptPath(machine, [service, ...here.filter((one) => one !== service)], input);
+  const looked = await servicePath(machine, kept);
+  const plan = service.plan({ ...input, path: looked.path });
   if ("problem" in plan) {
     throw failed(
       `The ${service.name} service is not written: ${plan.problem}. Start the runner yourself and keep it running: ${byHand}`,
@@ -8610,6 +8615,11 @@ async function settleService(
       await machine.write(file.path, file.text, file.mode);
       changed = true;
     }
+  }
+  if (changed && looked.left.length > 0) {
+    io.stdout(
+      `Left out of the PATH the runner is started with, as folders that do not last: ${looked.left.join(", ")}.\n`,
+    );
   }
   const where = plan.files.map((file) => file.path).join(", ");
   // What only an administrator writes: in place once the system's file holds what was planned.

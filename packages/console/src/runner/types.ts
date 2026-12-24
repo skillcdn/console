@@ -930,6 +930,12 @@ export interface Service {
   /** What to write and to run; or why it cannot, in a few words. */
   plan(input: ServiceInput): ServicePlan | { readonly problem: string };
   /**
+   * The `PATH` in a file this service planned before, for a setup that runs again and goes on
+   * from it; nothing where the file holds none. A service that has none of this is written the
+   * `PATH` the setup runs with, each time.
+   */
+  pathIn?(text: string): string | undefined;
+  /**
    * Whether it keeps the process that asks, by what that process sees of itself, and whether a
    * runner kept so ends with a login session of its OS account (ADR-0292). Nothing where it
    * does not keep the process. A service that cannot tell has none of this, and a runner on its

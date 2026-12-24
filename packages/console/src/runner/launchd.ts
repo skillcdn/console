@@ -21,6 +21,8 @@ const EXIT_SECONDS = 20;
 /** A text inside the unit's XML. */
 const escaped = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const unescaped = (text: string): string =>
+  text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 const string = (text: string, indent: string): string =>
   `${indent}<string>${escaped(text)}</string>`;
 
@@ -86,6 +88,12 @@ export function launchdUnit(
   ].join("\n");
 }
 
+/** The `PATH` in a unit, as `launchdUnit` writes one. */
+export function pathInLaunchdUnit(text: string): string | undefined {
+  const said = /<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1];
+  return said === undefined ? undefined : unescaped(said);
+}
+
 /**
  * Whether the system's launcher keeps the process that asks under `label` (ADR-0292): one that
  * is the launcher's own child, by the name the launcher hands what it starts, and where it hands
@@ -135,6 +143,7 @@ export const launchd: Service = {
       reload: "when the OS account next logs in, or the machine starts again.",
     };
   },
+  pathIn: pathInLaunchdUnit,
   // A launch agent lives in the login session it was loaded into: the session's end is its own,
   // whether the account logged out or what draws the screen ended under it.
   async keeping(seen) {

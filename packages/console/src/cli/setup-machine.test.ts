@@ -8,6 +8,7 @@ import {
   type NamedLook,
   namedByPath,
   openInBrowser,
+  passingFolders,
   type Ran,
   type ScreenLook,
   screenOf,
@@ -232,6 +233,44 @@ describe("namedByPath", () => {
         ),
       ),
     ).toBe(plain);
+  });
+});
+
+describe("passingFolders", () => {
+  it("names what each system keeps for temporary files, whatever this process was given, as it is spelled and as its links lead", () => {
+    // A session has a place of its own, and a daemon is told of none: the system's own are named too.
+    const mac = passingFolders({
+      platform: "darwin",
+      home: "/Users/mira",
+      env: {},
+      temporary: "/tmp/session-7",
+      real: (path) => (/^\/(tmp|var)\b/.test(path) ? `/private${path}` : undefined),
+    });
+    expect(mac).toEqual([
+      ...["/tmp/session-7", "/private/tmp/session-7", "/tmp", "/private/tmp"],
+      ...["/var/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders"],
+    ]);
+    const linux = passingFolders({
+      platform: "linux",
+      home: "/home/mira",
+      env: { XDG_RUNTIME_DIR: "/srv/run/mira" },
+      temporary: "/tmp",
+      real: (path) => path,
+    });
+    expect(linux).toEqual(["/tmp", "/srv/run/mira", "/var/tmp", "/run/user"]);
+    // A name the system shortened leads to the whole one.
+    const windows = passingFolders({
+      platform: "win32",
+      home: String.raw`C:\Users\mira kim`,
+      env: { SystemRoot: String.raw`D:\Windows` },
+      temporary: String.raw`C:\Users\MIRAKI~1\AppData\Local\Temp`,
+      real: (path) => path.replace("MIRAKI~1", "mira kim"),
+    });
+    expect(windows).toEqual([
+      String.raw`C:\Users\MIRAKI~1\AppData\Local\Temp`,
+      String.raw`C:\Users\mira kim\AppData\Local\Temp`,
+      String.raw`D:\Windows\Temp`,
+    ]);
   });
 });
 

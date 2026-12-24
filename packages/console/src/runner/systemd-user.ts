@@ -103,6 +103,12 @@ export const systemdUser: Service = {
       reload: "when the service is next started.",
     };
   },
+  // As `systemdUnit` quotes it, or bare, as whoever changed the unit by hand may have it.
+  pathIn(text) {
+    const said = /^Environment=(?:"PATH=((?:[^"\\]|\\.)*)"|PATH=(\S*))\s*$/m.exec(text);
+    const quoted = said?.[1]?.replaceAll(/\\(.)/g, "$1");
+    return (quoted ?? said?.[2])?.replaceAll("%%", "%");
+  },
   // The account's systemd says its own number to what it starts, in `MANAGERPID`
   // (systemd.exec(5)). What that starts is handed the word on, a shell in a terminal of the
   // desktop or the agent's own, so the process it started itself is the one whose parent it is.

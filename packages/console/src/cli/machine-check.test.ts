@@ -28,6 +28,8 @@ function machineOf(
     uid: 1000,
     self: undefined,
     searchPath: undefined,
+    passing: [],
+    real: (path) => path,
     path: (...parts) => parts.join(platform === "win32" ? "\\" : "/"),
     exists: async (path) => (over.there ?? []).includes(path),
     read: async () => undefined,
