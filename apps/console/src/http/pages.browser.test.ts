@@ -1308,6 +1308,65 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
     }
   });
 
+  it("opens the list of messengers at the first press after a link was pasted, and has nothing to send where somebody else did the same", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const change = (body: object) => sent(admin, "PATCH", "/api/v1/workspace", body);
+    await change({ services: { messengers: [] } });
+    try {
+      const page = await admin.context().newPage();
+      await page.goto(`${console_.origin}/settings?services`);
+      const add = page.getByRole("button", { name: "Add a messenger" });
+      // The button in sight and the page at rest before a press: a scroll of the page's own does
+      // close the list.
+      const inSight = async () => {
+        await add.scrollIntoViewIfNeeded();
+        await page.evaluate("new Promise((done) => setTimeout(done, 200))");
+      };
+      await inSight();
+      await add.click();
+      await page.getByRole("button", { name: "Discord", exact: true }).click();
+      const id = page.getByLabel("Server ID");
+      await expect.poll(() => id.and(page.locator(":focus")).count()).toBe(1);
+      await page.keyboard.insertText(`https://discord.com/channels/${server}/223344556677889900`);
+
+      await inSight();
+      // The press takes the focus out of the field, which puts its words back at their start:
+      // a scroll that is none of the page's, a moment after the list opened.
+      const scrolled = page.evaluate(`new Promise((done) =>
+        document.activeElement.addEventListener("scroll", () => requestAnimationFrame(done), {
+          once: true,
+        }))`);
+      await add.click();
+      await scrolled;
+      expect(await add.getAttribute("aria-expanded")).toBe("true");
+      await page.getByRole("button", { name: "Slack", exact: true }).click();
+      await expect
+        .poll(() => page.getByLabel("Workspace address").and(page.locator(":focus")).count())
+        .toBe(1);
+      await page.keyboard.insertText("Acme.slack.com");
+      expect(await page.locator('input[aria-invalid="true"]').count()).toBe(0);
+
+      // Meanwhile somebody else names the same two: the person is done all the same.
+      const told = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/v1/me",
+      );
+      await change({ services: { messengers: [{ kind: "discord", server }, slack] } });
+      await told;
+      const asked: string[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "PATCH") {
+          asked.push(request.postData() ?? "");
+        }
+      });
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.waitForURL(`${console_.origin}/settings`);
+      expect(asked).toEqual([]);
+    } finally {
+      await change({ services: { messenger: null } });
+      await admin.context().close();
+    }
+  });
+
   it("sends of the workspace's own settings what was changed there, and nothing back", async () => {
     const admin = await signedIn(BROWSER_ADMIN);
     const change = (body: object) => sent(admin, "PATCH", "/api/v1/workspace", body);

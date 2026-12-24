@@ -71,9 +71,9 @@ export interface ListPopover {
  * The list `panel` (with `popover="auto"`, and `hidden` where there are no popovers) that the
  * button `anchor` opens (with `popoverTarget` naming it, so that a click on the button is not a
  * click outside that closes the list first). Placed under the button when it opens; closed when
- * the page scrolls under it or the window changes, which would leave it where the button no
- * longer is, and when the window loses the focus, as it does to a click in a plugin's frame,
- * which the page never sees.
+ * what holds the button scrolls, the page or a row of tabs, or the window changes, which would
+ * leave it where the button no longer is, and when the window loses the focus, as it does to a
+ * click in a plugin's frame, which the page never sees.
  */
 export function useListPopover(
   anchor: RefObject<HTMLElement | null>,
@@ -115,12 +115,16 @@ export function useListPopover(
       setOpen((event as ToggleEvent).newState === "open");
     };
     // Heard from the start rather than once the page knows it opened, which comes a moment after
-    // it shows. A scroll within the list is the list's own.
+    // it shows. A scroll of what does not hold the button leaves it where it is, and the list by
+    // it: one within the list, or of a field's own words, which a browser puts back at their
+    // start as the press on the button takes the focus out of the field.
     const close = (event: Event) => {
       const shown = POPOVERS ? box.matches(":popover-open") : !box.hidden;
-      const within =
-        event.type === "scroll" && event.target instanceof Node && box.contains(event.target);
-      if (shown && !within) {
+      const elsewhere =
+        event.type === "scroll" &&
+        event.target instanceof Node &&
+        !event.target.contains(anchor.current);
+      if (shown && !elsewhere) {
         hideList(box, setOpen);
       }
     };
@@ -134,7 +138,7 @@ export function useListPopover(
       window.removeEventListener("scroll", close, true);
       window.removeEventListener("blur", close);
     };
-  }, [panel]);
+  }, [anchor, panel]);
   useEffect(() => {
     // Shown by the button itself where the browser has no popover: placed now that it shows.
     if (open && !POPOVERS) {
