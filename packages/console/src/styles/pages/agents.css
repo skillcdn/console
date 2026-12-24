@@ -767,15 +767,18 @@
   margin: 0;
   color: var(--sc-color-text-muted);
   font-size: var(--sc-text-xs);
+  text-align: center;
 }
 
 .sc-talk-bubble .sc-talk-note-line,
 .sc-talk-tool-body .sc-talk-note-line {
   justify-content: flex-start;
+  text-align: start;
 }
 
 .sc-talk-told > .sc-talk-note-line {
   justify-content: flex-end;
+  text-align: end;
 }
 
 .sc-talk-note-error .sc-talk-note-line,
