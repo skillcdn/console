@@ -17,8 +17,10 @@ Written from Discord's documentation and tested against invented events and answ
     The latest fifty are all that is looked at: the count, the few messages carried and whether a person wrote any of what is new go by them, so a person's message further back does not make the wake wake.
     Left out of what was read are the bot's own messages, what is nobody's words, a join or a pin say, and every message a wake carried already.
   - **What was said to the agent is no news.**
-    Each message left meets the rule an event of it meets ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)), by what the session said of the channel and of the bot's roles: one that names the bot, answers a message of its own, or calls everyone or a role it holds is left out of the gathered wake and handed to the path its event takes.
-    That path raises it once, as said to the agent, in the order of wakes after the gathered one, and raises nothing for a message that woke already.
+    Each message left meets the rule an event of it meets ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)), by what the session said of the channel and of the bot's roles:
+    one that names the bot, answers a message of its own, or calls everyone or a role it holds is left out of the gathered wake and raised as a message of a gap is ([ADR-0325](../../adr/messenger.md)).
+    One wake a place, for the latest such message there, with the line that says it comes late and the earlier ones as said before it, before the gathered wake and never for a message that woke already; what that wake carried is no news after it.
+    Where the console does not take it, nothing is handed over and every note stays; and a channel in which a read after a gap still owes a place its wake is not read at all, its note kept.
     So a mention no event brought, one whose event arrives while the channel is read, and one that woke before the agent's present conversation began are each said once as said to the agent, or not again, and the first line's `none of it said to you by name` holds.
     A channel no session said the server of is read as news alone: nothing there is taken as said to the agent.
   - **The wake** is one for all of it, under the key `discord:gathered`, which names no place:

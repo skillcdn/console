@@ -11,13 +11,14 @@ Written from Discord's documentation and tested against invented frames and answ
     Only the runner's stop says that the source heard until a connection's end, so only then is the moment kept at an end; every other end leaves the last one kept, up to a minute old.
     A word of Discord's on a session that stands says that its connection lives, and nothing more: where a minute came late on it, of a machine that slept, the gap is found at that word, from the moment kept before the sleep, as [Wake sources](wake-sources.md) has it for every source.
     A frame the machine took in before it slept says nothing of what was written while it slept, so only a session gone on with says that nothing was missed; what the connection brought meanwhile woke already, and is raised by nothing again.
+    A wake of a message heard on the session that the console did not take begins a gap at that message's moment, as [Wake sources](wake-sources.md) has it: the read finds the message and raises it.
   - **A sweep and its passes.**
     The whole read of a gap is a sweep, and one go of it a pass: four passes at the most, five minutes apart, each reading only what the one before could not.
     What a sweep read and raised is held in memory for as long as the runner runs.
   - **The places**, two hundred a sweep, in the order of what is said to the agent first.
     The direct conversations the source keeps by name (`direct:<channel>`), the latest heard in first and a hundred at the most: each is read, whatever was written there.
     Then the places of the bot's servers in which Discord says something was written since the gap began (`last_message_id`, as each server is said after a session begins, and as messages are heard since), the latest written in first:
-    the threads the bot is a member of that the account follows and the channels it follows;
+    the threads the account follows that the bot is a member of, or whose membership nothing said yet, and the channels it follows;
     then the places the source keeps a name of and the session names not (`brought:<place>`, `followed:<place>`, and what the account said to follow), the latest kept first, twenty a sweep:
     Discord is asked what each is (`GET /channels/<id>`), and one that is a thread of a server the bot is in, written in since the gap began, is read, which is how a thread archived in the gap is found;
     then every other channel and thread written in since, where a message that names the account or calls it would have woken it.
@@ -28,10 +29,12 @@ Written from Discord's documentation and tested against invented frames and answ
     A pass reads the direct conversations first and then waits until each server the session named was said, for as long as a message waits for them: five seconds at the most.
     A server Discord says while a pass reads is read by that pass: the places are listed once more, and nothing read is read again.
     A server Discord has not said by the end of a pass, one that was unavailable, leaves the pass something, counted against the servers whose places the pass listed: the next pass reads its places where Discord said it since, and after the last pass the runner's line says how many it never said.
+    The source keeps a hundred servers and no more (`MAX_SERVERS`): those a session named past that are never said to it, and the line counts them apart, at every pass (`2 servers past what the source keeps`).
   - **The read of a place** is of its latest hundred messages before a minute past the moment the session stood (`GET /channels/<id>/messages`, `before`), and of the hundred before those where the first hundred were all of the gap: two hundred messages a place.
     Of them the sweep takes those written since a minute before the gap began, never further back than seven days, and before that minute past the moment the session stood: what was written after it is the session's own to bring.
     Discord's documentation says that a read answers the newest first, and not which messages a read `after` an id answers where there are more than were asked for; so the sweep reads back from the end, as a wake reads what was said before a message.
     A message Discord answers of another place, or one that does not read, is none of the place's.
+    A channel or a thread that Discord says was written in before that moment and that answers no message at all is not read, and the line names it (`no_messages`): Discord answers so where a bot may view a channel and not read its history.
   - **Each message is met as its event would have been**, by the one code an event meets ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)), the oldest first:
     a direct message, a mention, a reply to a message of the bot's, a call of everyone or of a role it holds and a message of a thread followed are said to the agent;
     the account's own message has it follow the place, and a message that names it has it follow the channel or the thread, as an event's does;
@@ -45,6 +48,9 @@ Written from Discord's documentation and tested against invented frames and answ
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
     Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass.
     A wake the console did not take is not counted, nothing is kept of it, and nothing more is raised in that pass: the next pass raises it again.
+    The wake is handed the ids of what the sweep judged said to the agent there, so its count of the rest includes those its own read does not reach.
+    Where the wake's own read of what was said before fails for now, nothing is raised in that pass while another is to come, and the place is owed its wake still;
+    at the last pass, or where Discord refuses the read, the wake is raised as it stands, with how many were said to the agent (`What was said there before it could not be read (unavailable). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:<place>`).
   - **Discord's limits on requests.**
     A pass asks one request after another, half a second apart, which leaves the reads of a wake and what the account sends their share of what Discord takes.
     Where Discord answers that there were too many (status 429), the pass waits for as long as it says and asks again: three times a read and five minutes a pass in all, past either of which it asks nothing more in that pass.
@@ -52,15 +58,17 @@ Written from Discord's documentation and tested against invented frames and answ
     A limit for longer is the place's alone where it is one on that place's reads, which Discord counts apart from every other place's: the place is left to the next pass and the pass goes on.
     Where it is a limit on every call, each place after it says the same at no request, and the pass asks no more once three in a row did.
     So it does once three reads in a row went unanswered, a Discord that is not there not being asked two hundred times over, and with a token Discord takes no more it asks nothing after the first refusal: the next pass asks again.
-    A place Discord refuses, or answers with what does not read, costs that place alone, for the whole sweep.
-  - **One pass asks 420 times at the most**: two pages for each of two hundred places, and twenty questions of what a place is.
+    A place Discord refuses costs that place alone, for the whole sweep.
+    What is none of Discord's own answer, a refusal that carries no code of its (`http_403`, `http_404`) or an answer that does not read (`unreadable`), is asked again in the next pass, and three such in a row end the pass as three unanswered do.
+  - **One pass asks 420 times at the most** where each request is answered: two pages for each of two hundred places, and twenty questions of what a place is; a read asked again after a limit, three times at the most, is beside them.
     Half a second apart that is three and a half minutes of requests, beside the five seconds the servers are waited for and the five minutes a pass is held for limits at the most.
     Beside them each wake it raises reads its place as any wake does, twenty wakes a pass.
   - **The runner's line** says a pass in counts, which add up over a sweep: `the discord wake source read what was written in the last 3 hours, after nothing listened for a while: 2 direct conversations, 5 channels and 1 thread, 2 wakes raised`.
     After it, where there is any: what was not read, past the bounds or refused, by the source's short name of why (`; not read: 3 past what one sweep reads, 1 it refused (missing_access)`); how many places held more than a sweep reads of one (`; 1 longer than a sweep reads`);
     and what the next pass takes up (`; it reads again in 5 minutes: 2 places it was not answered for, 1 server Discord did not say yet, 1 wake not raised yet`).
     After the last pass it says what was never read (`2 Discord did not answer for`, `1 server Discord did not say`) and how many places got no wake (`; 1 place said to the agent got no wake`).
-    A pass that finds no token to read with says `the discord wake source could not read what was written while nothing listened (no_token): it reads again in 5 minutes`.
+    A pass that finds no token to read with says `the discord wake source could not read what was written while nothing listened (no_token): it reads again in 5 minutes`, and what is owed where a pass before it read (`; left: 1 wake not raised`).
+    What a pass leaves is the bot's it was read as: it stays while the account keeps no token, and where the token is another bot's by the next pass the read begins anew, which a line says.
     None of it is said to the agent, and nothing is kept of a refusal.
   - **What it does not find.**
     The first message ever from someone in a direct conversation, written in a gap: Discord lists a bot none of its direct conversations, so the source knows one only once it heard a message there, and this one reaches the agent with that person's next message, as what was said before it.
@@ -71,5 +79,4 @@ Written from Discord's documentation and tested against invented frames and answ
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
   - **What is assumed of Discord**, where its documentation says nothing.
     That a read `before` an id answers the latest messages before it, as a wake's read of what was said before a message assumes already.
-    That a connection which lives brought every event of its session in order, so that a word on it says nothing was missed.
     That `GET /channels/<id>` answers, for an archived thread the bot may view, its last message and whether the bot is a member, and that its messages can be read while it is archived.

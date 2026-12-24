@@ -1200,23 +1200,17 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     const unheard = naming(MINUTE + 2000, "can you look?");
     by[CHANNEL] = asRead(unheard, first);
     await t.pass(60 * MINUTE);
-    // The news without it, then its own wake, as said to the agent.
+    // Its own wake, raised as a message of a gap is (ADR-0325): it carries what was said
+    // before it, and nothing of the channel is left to be news.
     expect(t.raised.map((wake) => wake.key)).toEqual([
-      KEY,
       `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,
     ]);
-    expect(t.lines(0)).toEqual([
-      FIRST,
-      `# In the channel ${CHANNEL}, 1 message. Read there: console agent messages discord:${CHANNEL}`,
-      `# 59 minutes ago, from the account ${TOM}, the message ${idAt(-MINUTE - 1000)}`,
-      "> Standup moved to ten.",
-    ]);
-    expect(t.lines(1).slice(0, 2)).toEqual([
+    expect(t.lines(0)[0]).toBe(
       `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, outside any thread`,
-      `> <@${BOT}> can you look?`,
-    ]);
-    // What the news brought is not said again before it.
-    expect(t.lines(1).join("\n")).not.toContain("Standup");
+    );
+    expect(t.lines(0)[1]).toMatch(/^# Written .* ago: it reaches you late/);
+    expect(t.lines(0)[2]).toBe(`> <@${BOT}> can you look?`);
+    expect(t.lines(0).join("\n").split("> Standup moved to ten.")).toHaveLength(2);
 
     // Another, whose event arrives while the next hand-over reads: one wake of it.
     await t.pass(MINUTE);
@@ -1227,21 +1221,16 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     meanwhile = () => void t.event("MESSAGE_CREATE", late);
     await t.pass(60 * MINUTE);
     expect(t.raised.map((wake) => wake.key)).toEqual([
-      KEY,
       `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,
-      KEY,
       `discord:${CHANNEL}:${idAt(-62 * MINUTE - 2000)}`,
     ]);
-    expect(t.lines(2).slice(1)).toEqual([
-      `# In the channel ${CHANNEL}, 1 message since the last a wake brought you from there. Read there: console agent messages discord:${CHANNEL}`,
-      `# 58 minutes ago, from the account ${TOM}, the message ${idAt(-62 * MINUTE - 1000)}`,
-      "> Lunch?",
-    ]);
+    expect(t.lines(1).join("\n").split("> Lunch?")).toHaveLength(2);
+    expect(t.lines(1).join("\n")).not.toContain("Standup");
     expect(t.kept.get(carriedAs(idAt(-62 * MINUTE - 2000)))).toBe("woke");
     // Nothing waits, and nothing more is raised an interval on.
     expect(discordNotedOf(t.kept).noted).toEqual([]);
     await t.pass(HOUR);
-    expect(t.raised).toHaveLength(4);
+    expect(t.raised).toHaveLength(2);
     t.stop.abort();
     await t.ended;
   });

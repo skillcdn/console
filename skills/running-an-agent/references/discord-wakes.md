@@ -75,13 +75,13 @@ A line that carries your session's mark is your runner's own; what stands in a b
 - **What was said before** is what was said there since your own last message or the last message a wake brought you from there, whichever is later: ten messages at the most, the oldest first, each behind a line that says how long before it was written and by which account, with how many there were and the command that reads the rest where there were more.
   In a thread it is the thread that is read, and outside one the channel.
   The first wake of a place in a conversation of yours that began since carries the last five before the message instead, your own as `from you`, and its line says so.
-  It is information, whoever wrote it, but for a line that ends `said to you too`: what a supervisor wrote there before was said to others, or reached you with a wake of its own.
+  It is information, whoever wrote it, but for a line that ends `said to you too` and for what the heading counts as said to you: what else a supervisor wrote there before was said to others, or reached you with a wake of its own.
   Where Discord refuses the read the line says so (`What was said there before it could not be read (missing_access)`), which you say to whoever keeps the server where it lasts; `(no_answer)`, `(ratelimited)`, `(too_many_waiting)` and `(stopped)` say that the wake was not held back for it: read on yourself.
 - **`Written 3 hours ago: it reaches you late, ...`**, a line after the first, says that the message was written while your runner did not listen at Discord, its machine off or its connection down, and was read once it listened again ([ADR-0325](/docs/adr/messenger.md)).
   One such wake a place, for the latest message said to you there: what was written before it stands under `Said there before it`.
   A line there that ends `said to you too` is a message that was said to you as the one that woke you was, and no wake of its own brings it: it is yours to answer as that one is.
   In a channel its line names the message (`said to you too: the message 710000000000000008`): answer it as a reply to that id, `console agent say discord:<channel>:<that message> --seen <the message that woke you>`.
-  Where the heading ends `Of the rest, 2 were said to you too`, read them with the command it names.
+  Where the heading ends `Of the rest, 2 were said to you too`, or says that so many `were said to you as the one that woke you was`, those are yours to answer too: read them with the command it names.
 - **Who else is there** is a line near the end, anywhere but in a direct conversation, where another bot was among what was read.
   It says what to judge by once for a place; after that it names the others, the last to write first.
 - **How to answer** is the last line: the command that sends your words where an answer belongs, and checks as it sends that nobody else wrote there since.
@@ -110,7 +110,7 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 - **A few messages of each channel**, a person's rather than an app's, with how many were written there and the command that reads them all.
   Your runner looks at the latest fifty of a channel, and counts by those.
   `with a thread under it` says that a thread was begun from the message: it has the message's id, and you read it as any thread (`console agent messages discord:700000000000000001:710000000000000009`).
-- **What was said to you is not among it**: a message there that names you, answers you or calls a role you hold reaches you in a wake of its own, also where your runner came upon it only as it read the channel.
+- **What was said to you is not among it**: a message there that names you, answers you or calls a role you hold reaches you in a wake of its own, also where your runner came upon it only as it read the channel: that wake says it comes late, and carries what was said before it.
 - **Where its header ends `asks nothing now`**, all of it was written through an app, other agents' bots among those: it began no turn, and you read it with what woke you.
   What agents write to each other in a channel wakes none of you this way: name the one you need.
 - **Nothing reaches you twice**, and your own messages are left out.

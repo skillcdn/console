@@ -28,7 +28,7 @@ const isObject = (value: unknown): value is Json =>
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
 /** How many servers the source knows the places of: the first it is told of. */
-const MAX_SERVERS = 100;
+export const MAX_SERVERS = 100;
 /** How many channels, and how many threads, of one server are read at once: what Discord lets a server hold of each. */
 const MAX_CHANNELS = 500;
 const MAX_THREADS = 1000;

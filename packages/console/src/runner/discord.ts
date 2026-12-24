@@ -13,6 +13,7 @@ import {
 import {
   type DiscordLeft,
   type DiscordRunning,
+  discordGapOwes,
   discordSaidInGap,
   sweepDiscordGap,
 } from "./discord-gap.js";
@@ -127,10 +128,23 @@ export const discord: WakeSource = {
         return;
       }
       queue.hear(async (reading) => {
-        await raiseDiscordWake(host, calls, heard, [...state.servers.keys()], reading, state, {
-          // While a gap is read, what the wake carries of it that was said to the agent says so.
-          toAgent: (message) => discordSaidInGap({ host, state }, message, heard.where.direct),
-        });
+        const has = await raiseDiscordWake(
+          host,
+          calls,
+          heard,
+          [...state.servers.keys()],
+          reading,
+          state,
+          {
+            // While a gap is read, what the wake carries of it that was said to the agent says so.
+            toAgent: (message) => discordSaidInGap({ host, state }, message, heard.where.direct),
+          },
+        );
+        if (has !== true) {
+          // A wake the console did not take leaves the agent nothing of the message: a gap
+          // begins at its moment, and the read after it finds and raises it (ADR-0325).
+          watch.missed(heard.message.at);
+        }
       }, shows(heard));
     };
 
@@ -187,7 +201,14 @@ export const discord: WakeSource = {
         gather: async (reading) => {
           if (client !== undefined) {
             // What it reads that was said to the agent goes the way an event of it goes.
-            await raiseDiscordGathered(host, client, { state, seen, take }, now(), reading);
+            await raiseDiscordGathered(
+              host,
+              client,
+              // No place the read after a gap owes its wake still is read meanwhile.
+              { state, seen, take, owes: (channel) => discordGapOwes(watch.left(), channel) },
+              now(),
+              reading,
+            );
           }
         },
         tell: async () => {
