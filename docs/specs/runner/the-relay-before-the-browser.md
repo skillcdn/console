@@ -110,7 +110,7 @@ So a secret that is longer is refused before it is typed and before a host is sa
 A one-time code is typed whatever the field takes, and a secret of digits alone into a field of one character, since a page may take either in boxes of a digit each; an `input` of the type `number` has no such bound.
 A value that a page's own script cuts short is not seen so.
 
-**A field that a snapshot gives no uid is named to `fill_secret` by CSS selectors, and held to the rule of a field with a uid** (ADR-0306).
+**A field that a snapshot gives no uid is named to `fill_secret` by CSS selectors, and held to the rule of a field with a uid** ([ADR-0306](../../adr/agent-browser.md)).
 A sign-in may have its fields in a frame of the page's own host that the program's snapshot does not open: a script of the page reaches them, and no uid names them.
 `selector` names the field and `frame` its iframe, in the place of `uid`: `frame` is looked for in the page's own document and `selector` in the frame's, and `selector` alone in the page's own document.
 Each finds one element, and what is no selector finds none: no iframe or several, and no element or several, are refused, and nothing is guessed.

@@ -112,7 +112,7 @@ The unit is the launch agent's with three things more: its label names whose it 
 The runner's lines are where the launch agent's are.
 The plan's one file is that unit in the account's home, `~/.config/skillcdn-console/<label>.plist`, never in the folder a login loads its units from; it has no command;
 and it says apart what an administrator does, as one line for a shell of their own ([ADR-0199](../../adr/runner-service.md)).
-The line is plain commands, joined by `&&`, `||`, `|` and `;` and each written out word by word (ADR-0305): no script is handed to a shell, no word is a variable or what another command prints, and nothing is removed.
+The line is plain commands, joined by `&&`, `||`, `|` and `;` and each written out word by word ([ADR-0305](../../adr/runner-service.md)): no script is handed to a shell, no word is a variable or what another command prints, and nothing is removed.
 So whoever runs it reads all that root is to run, a person or an agent account that administers the Mac, and so does what checks a command before an agent's product runs it, which refuses a script it cannot read.
 First the unit is installed, and never the account's file as it stands, which whatever runs as the account could have written anew since the line was said.
 `sudo install -o root -g wheel -m 600` reads the file once into a file of root's own, `/var/root/<label>.plist.new`, which only root reads and the system loads nothing from; `sudo shasum -a 256 -c` checks that file against the SHA-256 of the unit the setup wrote, which the line carries;

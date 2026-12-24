@@ -28,7 +28,7 @@ The product calls its app server experimental; it is what its own terminal and i
 
 ## Codex and the agent's browser
 
-- **The browser** is said with the thread (ADR-0307): where `browser` is `headless` or `window`, the settings a thread is begun or gone on with carry the server `chrome-devtools` as a table of the product's own configuration (`config`, under `mcp_servers`), for that thread alone.
+- **The browser** is said with the thread ([ADR-0307](../../adr/agent-browser.md)): where `browser` is `headless` or `window`, the settings a thread is begun or gone on with carry the server `chrome-devtools` as a table of the product's own configuration (`config`, under `mcp_servers`), for that thread alone.
   Nothing of it is a word of the product's command line, and the account's own configuration is not written; a thread keeps none of it, so one gone on with is told again.
   The table says the command, its words (`runner browser`, with `--window` for a window), the desk as the server's directory, which is what the relay answers the program's question of folders with ([the relay](the-relay-before-the-browser.md)), and that it is on.
   It names, without a value, the variables the command finds its sign-in by (`XDG_CONFIG_HOME`, `CONSOLE_URL`, `CONSOLE_TOKEN`), since the product starts a server with a few variables of its own choosing, and the relay asks the store as the account the runner is signed in as.

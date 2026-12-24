@@ -27,7 +27,7 @@ Run on Windows 11 by the driver alone, with no runner around it, on 2026-11-12 a
 - **Started** as the command and the words `runner.json` names, in the desk.
   The runner says `initialize` with version 1, what it is with the command's own version (`clientInfo`), and offers no file and no terminal of its own (`fs` and `terminal` both off), so that the agent works with its own tools in the desk, and a request for one is answered as a method that is not offered.
   A product that answers with another version is `failed` with `start`.
-- **The session** is opened with `session/new`, the desk as its directory and, where `browser` is `headless` or `window`, the browser's relay as its one MCP server (ADR-0307), else none.
+- **The session** is opened with `session/new`, the desk as its directory and, where `browser` is `headless` or `window`, the browser's relay as its one MCP server ([ADR-0307](../../adr/agent-browser.md)), else none.
   A conversation is gone on with where the agent can: `session/resume` where it resumes, `session/load` where it only loads, with what it replays then left unread; an agent that does neither begins a new one, and the transcript says so.
   A conversation the agent cannot go on with, one it has no more or never kept, is said in the transcript with the agent's reason, and a new one begins, as one begins where the conversation kept was another driver's; an agent that says it is not signed in is said as that.
   The id of the session is the conversation's.
