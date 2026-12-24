@@ -568,11 +568,12 @@ export function serviceShapeOf(
 /**
  * What is wrong with a service named for a role, as a fact a page puts into its own words: its
  * kind is no kind, it has more parameters than one may or one that is no word, it is named for
- * a role it may not have, or a parameter is one the kind does not take or is not spelled as one.
+ * a role it may not have, or a parameter is one the kind does not take, is the link of an
+ * invitation, which names nothing a console could keep, or is not spelled as one.
  */
 export type ServiceProblem =
   | { readonly what: "kind" | "parameters" | "role" }
-  | { readonly what: "unknown" | "spelling"; readonly parameter: string };
+  | { readonly what: "unknown" | "invitation" | "spelling"; readonly parameter: string };
 
 /**
  * What is wrong with a service named for a role, or nothing: a kind the package knows takes its
@@ -608,8 +609,10 @@ export function serviceProblemOf(
     if (spelled === undefined) {
       return { what: "unknown", parameter: name };
     }
-    if (!spelled.test(service[name] ?? "")) {
-      return { what: "spelling", parameter: name };
+    const value = service[name] ?? "";
+    if (!spelled.test(value)) {
+      const invites = Object.hasOwn(INVITATIONS, kind) && INVITATIONS[kind]?.[name]?.test(value);
+      return { what: invites === true ? "invitation" : "spelling", parameter: name };
     }
   }
   return undefined;
@@ -678,6 +681,18 @@ const SERVICE_LINKS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> 
 };
 
 /**
+ * The links that let a person in, by the kind and the parameter they are pasted for: of all a
+ * person has at hand, and it says of the server only that there is one. What is said of it is
+ * what to paste in its place.
+ */
+const INVITATIONS: Readonly<Record<string, Readonly<Record<string, RegExp>>>> = {
+  discord: {
+    server:
+      /^(?:https?:\/\/)?(?:(?:www|canary|ptb)\.)?(?:discord\.gg|discord(?:app)?\.com\/invite)\/\S+$/i,
+  },
+};
+
+/**
  * A service as a person typed it, read as what is meant: its kind and a host in small letters,
  * as the workspace's own names are taken, since a phone's keyboard begins with a large one; and
  * each value that came as a link put as the value the link holds, where it holds one the kind
@@ -727,6 +742,8 @@ export function serviceProblem(
       return `is no ${role} service`;
     case "unknown":
       return `takes no ${problem.parameter}`;
+    case "invitation":
+      return `${problem.parameter} is an invitation's link, which names no ${problem.parameter}: the link of a channel or a message there does`;
     case "spelling":
       return `${problem.parameter} is not spelled as one is`;
   }

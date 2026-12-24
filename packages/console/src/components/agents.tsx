@@ -40,6 +40,7 @@ import {
 } from "./agent-page.js";
 import { BarList } from "./charts.js";
 import { useClock } from "./clock.js";
+import { Field, wrongSoFar } from "./field.js";
 import { supervisedBy } from "./people.js";
 import { Picker } from "./picker.js";
 import { peopleSearch } from "./searches.js";
@@ -570,6 +571,7 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
   const [chosen, setChosen] = useState<RestAgentProposal | undefined>(undefined);
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
+  const [typingHandle, setTypingHandle] = useState(false);
   const [title, setTitle] = useState("");
   // Where the workspace names the service its agents sign in through, that is the provider.
   const through =
@@ -607,7 +609,8 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
     setName(proposal.name);
     setHandle(proposal.handle);
   };
-  const handleOk = isHandle(handle) && !RESERVED_HANDLES.includes(handle);
+  const takesHandle = (value: string) => isHandle(value) && !RESERVED_HANDLES.includes(value);
+  const handleOk = takesHandle(handle);
   const loginOk = host !== undefined && isLoginAt(host, login.trim());
   // The member who signs in with the login written, if one does: a persona's proposed login may
   // spell a colleague's, and adding the account would make them it for good. An agent account
@@ -699,18 +702,31 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
               onChange={(event) => setName(event.target.value)}
             />
           </label>
-          <label className="sc-field">
-            <span className="sc-field-label">{form.handle}</span>
-            <input
-              className="sc-input"
-              value={handle}
-              maxLength={MAX_HANDLE_LENGTH}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={handle !== "" && !handleOk}
-              onChange={(event) => setHandle(event.target.value.toLowerCase())}
-            />
-          </label>
+          <Field
+            label={form.handle}
+            problem={
+              wrongSoFar(handle, takesHandle, typingHandle)
+                ? isHandle(handle)
+                  ? form.handleReserved
+                  : form.handleProblem
+                : undefined
+            }
+            hint={form.handleHint}
+          >
+            {(field) => (
+              <input
+                {...field}
+                className="sc-input"
+                value={handle}
+                maxLength={MAX_HANDLE_LENGTH}
+                autoComplete="off"
+                spellCheck={false}
+                onFocus={() => setTypingHandle(true)}
+                onBlur={() => setTypingHandle(false)}
+                onChange={(event) => setHandle(event.target.value.toLowerCase())}
+              />
+            )}
+          </Field>
           <label className="sc-field">
             <span className="sc-field-label">{form.title}</span>
             <input
@@ -723,7 +739,6 @@ export function AgentAccountForm(props: AgentAccountFormProps) {
             />
           </label>
         </div>
-        <p className="sc-field-hint">{form.handleHint}</p>
       </section>
       <section className="sc-form-part" aria-label={form.signsIn}>
         <h2 className="sc-section-title">{form.signsIn}</h2>

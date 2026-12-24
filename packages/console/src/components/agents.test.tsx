@@ -350,6 +350,13 @@ describe("the agent accounts (ADR-0084)", () => {
     expect(form).toContain("Choose a persona");
     expect(form.match(/class="sc-agent-proposal"/g)).toHaveLength(2);
     expect(form).toContain(">@mira<");
+    // What a handle is stands under its field, and is told of with it.
+    const handle =
+      /<label[^>]* for="([^"]+)">Handle<\/label><input id="\1"([^>]*)><span id="([^"]+)" class="sc-field-hint">What the pages/.exec(
+        form,
+      );
+    expect(handle?.[2]).toContain(`aria-describedby="${handle?.[3]}"`);
+    expect(handle?.[2]).toContain('aria-invalid="false"');
     // The way to roll them again stands beside the part's title, over the proposals.
     expect(form).toMatch(
       /<div class="sc-section-head"><h2 class="sc-section-title">[^<]+<\/h2><button[^>]*>Roll again<\/button><\/div>/,

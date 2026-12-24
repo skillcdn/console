@@ -500,8 +500,12 @@ describe("a service as an administrator names one", () => {
     // to read as one of theirs.
     for (const said of [
       "https://discord.com/channels/@me/223344556677889900",
-      "https://discord.gg/abcdef",
       "https://discord.com/channels/1122334455667788/223344556677889900",
+      // An invitation of somebody else's, and none at all.
+      "https://discord.gg.evil.example/abcdef",
+      "https://evil.example/discord.gg/abcdef",
+      "https://discord.gg/",
+      "https://discord.com/invite",
       "https://discord.com/channels/9999999999999999999/223344556677889900",
       `https://discord.com.evil.example/channels/${id}/1`,
       `https://evil.example/discord.com/channels/${id}/1`,
@@ -515,6 +519,26 @@ describe("a service as an administrator names one", () => {
         what: "spelling",
         parameter: "server",
       });
+    }
+    // An invitation leads into the server and names it nowhere: said as what it is, since it is
+    // what a person has at hand first.
+    for (const said of [
+      "https://discord.gg/abcdef",
+      "discord.gg/abcdef",
+      "https://discord.com/invite/abcdef?event=1",
+      "discord.com/invite/abcdef",
+      "https://discordapp.com/invite/abcdef",
+      "https://www.discord.gg/abcdef",
+      "HTTPS://Discord.GG/abcdef",
+    ]) {
+      expect(discord(said), said).toBe(said);
+      expect(serviceProblemOf("messenger", { kind: "discord", server: said }), said).toEqual({
+        what: "invitation",
+        parameter: "server",
+      });
+      expect(serviceProblem("messenger", { kind: "discord", server: said })).toBe(
+        "server is an invitation's link, which names no server: the link of a channel or a message there does",
+      );
     }
     for (const said of [
       "https://app.slack.com/client/T0ACME/C0TEAM",

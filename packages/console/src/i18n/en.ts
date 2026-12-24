@@ -1501,13 +1501,25 @@ export const en = {
       /** Why the form will not save, said under what is wrong. */
       problems: {
         handle:
-          "A short name is small letters, digits and hyphens, with a letter or a digit first and last.",
-        domain: "Not a domain: write it as acme.example.",
-        kind: "A service's name is small letters, digits and hyphens, with a letter first.",
+          "2 to 39 small letters, digits and hyphens, with a letter or a digit first and last.",
+        domain: "The domain alone, written as acme.example.",
+        kind: "Small letters, digits and hyphens, with a letter first.",
         parameters: "More values than a service takes, or one whose name is no word.",
         role: (role: string) => `This service cannot be named for ${role}.`,
         unknown: (name: string) => `This service takes no ${name}.`,
-        spelling: (name: string) => `${name}: not written as this service takes it.`,
+        /** What a value may be, by the field it stands in: said right under it, so without its label. */
+        spelling: {
+          organization:
+            "Up to 39 letters, digits and hyphens, with a letter or a digit first and last: acme.",
+          account: "Letters, digits and . _ - @ only, with {workspace}, {agent} and {domain}.",
+          workspace: "Its address, acme.slack.com, or the link of a channel or message there.",
+          server: "The link of a channel or message in the server, or its ID of 17 to 19 digits.",
+          group: "Its path alone: acme, or acme/platform.",
+          host: "The domain alone, without https://: gitlab.acme.example.",
+          form: "One of the forms in the list.",
+        },
+        invitation:
+          "An invitation does not say which server it is for. Paste the link of a channel or message in the server.",
         twice: (name: string) => `${name} is named above already: a messenger is named once.`,
       },
     },
@@ -2530,6 +2542,9 @@ export const en = {
         takenAs: (name: string) => `as ${name}`,
         state: { waiting: "Waiting", taken: "Taken", left: "Left", lapsed: "Ran out" },
       },
+      /** What the name of a secret may be: said right under a field that holds another. */
+      secretNameProblem:
+        "Small letters, digits, dots, hyphens and underscores, with a letter or a digit first and last: git.token.",
       /** A secret's value taken from a file a person chose, and the day it ends on (ADR-0184). */
       secretFile: {
         choose: "Choose a file",
@@ -3240,6 +3255,8 @@ export const en = {
             "What the agent is called at each service where it holds an account, as it or a supervisor recorded them; never a secret. What to close when the account is taken out.",
           addAria: "Add an account elsewhere",
           service: "Service",
+          serviceProblem:
+            "A service is named in small letters, digits and hyphens, with a letter first: github.",
           name: "Name there",
           add: "Add",
           remove: "Remove",
@@ -3315,7 +3332,11 @@ export const en = {
         name: "Name",
         handle: "Handle",
         handleHint:
-          "The handle is what the pages and the command call it by, as @handle: lowercase letters, digits and hyphens. It never changes.",
+          "What the pages and the command call it by, as @handle: small letters, digits and hyphens. It never changes.",
+        /** Said right under a handle that will not do. */
+        handleProblem:
+          "2 to 39 small letters, digits and hyphens, with a letter or a digit first and last.",
+        handleReserved: "The console uses this word itself. Choose another.",
         title: "Title",
         titlePlaceholder: "What it does, in a line",
         who: "Who it is",

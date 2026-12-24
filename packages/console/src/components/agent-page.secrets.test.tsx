@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isSecretName } from "../api.js";
 import { KOREAN, LanguageContext } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { ALICE, HEARD, idOf } from "../testing/fixtures.js";
@@ -12,6 +13,7 @@ import {
   SecretValueInput,
   SecretValueMore,
 } from "./agent-page.js";
+import { wrongSoFar } from "./field.js";
 import { afterRecorded, takenBy } from "./taken.js";
 
 describe("an agent account's page (ADR-0085, ADR-0086)", () => {
@@ -374,6 +376,24 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(korean).toContain(`>${state}</span>`);
     }
     expect(korean).toContain("받은 이름: git.spare");
+  });
+
+  it("takes a secret's name for wrong once nothing more typed would mend it, or its field is left", () => {
+    const wrong = (typed: string, typing: boolean) =>
+      wrongSoFar(typed.trim(), isSecretName, typing);
+    for (const typing of [true, false]) {
+      for (const fine of ["", "  ", "git", "git.token", " git.token ", "a".repeat(64)]) {
+        expect(wrong(fine, typing), fine).toBe(false);
+      }
+      for (const none of ["git token", "git/token", ".git", "깃", `${"a".repeat(63)}.`]) {
+        expect(wrong(none, typing), none).toBe(true);
+      }
+    }
+    // On the way to a name it is none yet, and no mistake.
+    for (const begun of ["git.", "git-", "git_"]) {
+      expect(wrong(begun, true), begun).toBe(false);
+      expect(wrong(begun, false), begun).toBe(true);
+    }
   });
 
   it("offers an account a secret from a form whose value is typed unseen (ADR-0169)", () => {

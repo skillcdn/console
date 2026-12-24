@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { KOREAN } from "../i18n/index.js";
+import { SERVICE_KINDS, serviceShapeOf } from "../api.js";
+import { DEFAULT_LANGUAGES, KOREAN } from "../i18n/index.js";
 import { servicesAnswerOf } from "../services.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
@@ -224,7 +225,9 @@ describe("the workspace's settings", () => {
           onSubmit={nothing}
         />,
       );
-      expect(wrong).toContain("Server ID: not written as this service takes it.");
+      expect(wrong).toContain(
+        "The link of a channel or message in the server, or its ID of 17 to 19 digits.",
+      );
     });
 
     it("takes a pasted link for the value it holds, and says why where it holds none", () => {
@@ -266,8 +269,14 @@ describe("the workspace's settings", () => {
           />,
         );
       expect(form(link)).not.toContain("sc-form-error");
+      // An invitation is what a person has at hand first, and it names no server.
+      for (const invitation of ["https://discord.gg/abcdef", "discord.com/invite/abcdef"]) {
+        expect(form(invitation)).toContain(
+          "An invitation does not say which server it is for. Paste the link of a channel or message in the server.",
+        );
+      }
       expect(form("https://discord.com/channels/@me/223344556677889900")).toContain(
-        "Server ID: not written as this service takes it.",
+        "The link of a channel or message in the server, or its ID of 17 to 19 digits.",
       );
     });
 
@@ -431,7 +440,9 @@ describe("the workspace's settings", () => {
           onSubmit={nothing}
         />,
       );
-      expect(wrong).toContain("Server ID: not written as this service takes it.");
+      expect(wrong).toContain(
+        "The link of a channel or message in the server, or its ID of 17 to 19 digits.",
+      );
       expect(wrong).toMatch(/<input [^>]*aria-invalid="true"[^>]* value="acme"\/>/);
     });
 
@@ -792,20 +803,22 @@ describe("the workspace's settings", () => {
     };
     const form = drawn(<WorkspaceServicesForm workspace={wrong} onSubmit={nothing} />);
     expect(form).toMatch(
-      /<span id="[^"]+" class="sc-form-error" role="alert">A short name is small letters, digits and hyphens, with a letter or a digit first and last.<\/span>/,
+      /<span id="[^"]+" class="sc-form-error" role="alert">2 to 39 small letters, digits and hyphens, with a letter or a digit first and last.<\/span>/,
     );
-    expect(form).toContain("Not a domain: write it as acme.example.");
-    // A value is named by its label on the form, and a kind that may not have a role by the role.
-    expect(form).toContain("Organization: not written as this service takes it.");
+    expect(form).toContain("The domain alone, written as acme.example.");
+    // What a value may be is said and not whose it is, which its label over it says; and a kind
+    // that may not have a role is named by the role.
+    expect(form).toContain("Up to 39 letters, digits and hyphens");
+    expect(form).not.toMatch(/role="alert">Organization/);
     expect(form).toContain("This service cannot be named for Messenger.");
     // Each field with a mistake is marked as one: the two names, the organization, the messenger.
     expect(form.match(/aria-invalid="true"/g)).toHaveLength(4);
     // Each says why right under it, before how its value is found, and is told of both.
     const why = [...form.matchAll(/<input [^>]*aria-invalid="true"[^>]*>(<span .*?<\/span>)/g)];
     expect(why.map(([, said]) => said?.replaceAll(/<[^>]*>/g, ""))).toEqual([
-      "A short name is small letters, digits and hyphens, with a letter or a digit first and last.",
-      "Not a domain: write it as acme.example.",
-      "Organization: not written as this service takes it.",
+      "2 to 39 small letters, digits and hyphens, with a letter or a digit first and last.",
+      "The domain alone, written as acme.example.",
+      "Up to 39 letters, digits and hyphens, with a letter or a digit first and last: acme.",
       "This service cannot be named for Messenger.",
     ]);
     for (const [field, said = ""] of why) {
@@ -816,8 +829,8 @@ describe("the workspace's settings", () => {
     // What an agent would be called there is not said of a service that will not be kept.
     expect(form).not.toContain("An agent called mira is");
     const korean = drawnIn(KOREAN, <WorkspaceServicesForm workspace={wrong} onSubmit={nothing} />);
-    expect(korean).toContain("도메인 형식이 아닙니다. acme.example처럼 적어 주세요.");
-    expect(korean).toContain("조직: 이 서비스가 받는 형식이 아닙니다.");
+    expect(korean).toContain("acme.example처럼 도메인만 적어 주세요.");
+    expect(korean).toContain('role="alert">영문자, 숫자, 하이픈으로 39자까지 쓰고');
     expect(korean).toContain("이 서비스는 메신저 용도로 쓸 수 없습니다.");
     // A form with nothing wrong says none of it.
     const fine = drawn(
@@ -828,6 +841,40 @@ describe("the workspace's settings", () => {
     );
     expect(fine).not.toContain("sc-form-error");
     expect(fine).not.toContain('aria-invalid="true"');
+  });
+
+  it("says of each wrong value of one service what it may be, none waiting for another", () => {
+    const git = {
+      kind: "gitlab",
+      group: "https://gitlab.com/acme",
+      host: "gitlab",
+      account: "{me}",
+    };
+    const form = drawn(
+      <WorkspaceServicesForm workspace={{ ...workspace, services: { git } }} onSubmit={nothing} />,
+    );
+    const why = [...form.matchAll(/<input [^>]*aria-invalid="true"[^>]*>(<span .*?<\/span>)/g)];
+    expect(why.map(([, said]) => said?.replaceAll(/<[^>]*>/g, ""))).toEqual([
+      "Its path alone: acme, or acme/platform.",
+      "The domain alone, without https://: gitlab.acme.example.",
+      "Letters, digits and . _ - @ only, with {workspace}, {agent} and {domain}.",
+    ]);
+  });
+
+  it("says of every value a service it knows takes what it may be, in each language, and never begins with its label", () => {
+    for (const { label, messages } of DEFAULT_LANGUAGES) {
+      const { parameters, problems, handle, domain } = messages.settings.services;
+      const labels: Readonly<Record<string, string>> = parameters;
+      const spelling: Readonly<Record<string, string>> = problems.spelling;
+      const taken = SERVICE_KINDS.flatMap((kind) => serviceShapeOf(kind)?.parameters ?? []);
+      expect(taken).toContain("server");
+      for (const name of taken) {
+        expect(spelling[name], `${label}: ${name}`).toBeDefined();
+        expect(spelling[name]?.startsWith(labels[name] ?? "?"), `${label}: ${name}`).toBe(false);
+      }
+      expect(problems.handle.startsWith(handle), label).toBe(false);
+      expect(problems.domain.startsWith(domain), label).toBe(false);
+    }
   });
 
   it("shows the settings as rows, the zone with its offset and the device's beside it", () => {

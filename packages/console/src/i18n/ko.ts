@@ -1375,13 +1375,24 @@ export const ko: Messages = {
       shownForms: { user: "일반 계정", service: "서비스 계정" },
       problems: {
         handle:
-          "짧은 이름은 영문 소문자, 숫자, 하이픈으로 쓰고, 글자나 숫자로 시작하고 끝나야 합니다.",
-        domain: "도메인 형식이 아닙니다. acme.example처럼 적어 주세요.",
-        kind: "서비스 이름은 영문 소문자, 숫자, 하이픈으로 쓰고, 글자로 시작해야 합니다.",
+          "영문 소문자, 숫자, 하이픈으로 2~39자를 쓰고, 영문자나 숫자로 시작하고 끝나야 합니다.",
+        domain: "acme.example처럼 도메인만 적어 주세요.",
+        kind: "영문 소문자, 숫자, 하이픈으로 쓰고, 영문자로 시작해야 합니다.",
         parameters: "값이 너무 많거나, 이름이 맞지 않는 값이 있습니다.",
         role: (role) => `이 서비스는 ${role} 용도로 쓸 수 없습니다.`,
         unknown: (name) => `이 서비스에는 ${name} 값을 쓸 수 없습니다.`,
-        spelling: (name) => `${name}: 이 서비스가 받는 형식이 아닙니다.`,
+        spelling: {
+          organization:
+            "영문자, 숫자, 하이픈으로 39자까지 쓰고, 영문자나 숫자로 시작하고 끝나야 합니다: acme.",
+          account: "영문자, 숫자, . _ - @와 {workspace}, {agent}, {domain}만 쓸 수 있습니다.",
+          workspace: "acme.slack.com 같은 주소나, 채널 또는 메시지의 링크를 넣어 주세요.",
+          server: "서버에 있는 채널이나 메시지의 링크, 또는 17~19자리 숫자 ID를 넣어 주세요.",
+          group: "경로만 적어 주세요: acme 또는 acme/platform.",
+          host: "https:// 없이 도메인만 적어 주세요: gitlab.acme.example.",
+          form: "목록에 있는 형태 중에서 골라 주세요.",
+        },
+        invitation:
+          "초대 링크로는 어느 서버인지 알 수 없습니다. 서버에 있는 채널이나 메시지의 링크를 붙여 넣으세요.",
         twice: (name) => `${asTopic(name)} 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.`,
       },
     },
@@ -2362,6 +2373,8 @@ export const ko: Messages = {
         takenAs: (name: string) => `받은 이름: ${name}`,
         state: { waiting: "대기 중", taken: "받음", left: "받지 않음", lapsed: "기한 지남" },
       },
+      secretNameProblem:
+        "영문 소문자, 숫자, 점, 하이픈, 밑줄로 쓰고, 영문자나 숫자로 시작하고 끝나야 합니다: git.token.",
       secretFile: {
         choose: "파일 선택",
         remove: (name) => `${name} 빼기`,
@@ -2985,6 +2998,8 @@ export const ko: Messages = {
             "에이전트가 다른 서비스에서 쓰는 계정 이름을 에이전트나 감독자가 적어 둔 목록입니다. 비밀번호나 토큰은 적지 않습니다. 이 계정을 없앨 때 함께 닫을 외부 계정을 여기서 확인하세요.",
           addAria: "외부 계정 추가",
           service: "서비스",
+          serviceProblem:
+            "서비스는 영문 소문자, 숫자, 하이픈으로 쓰고, 영문자로 시작해야 합니다: github.",
           name: "그곳에서의 이름",
           add: "추가",
           remove: "삭제",
@@ -3054,7 +3069,10 @@ export const ko: Messages = {
         name: "이름",
         handle: "핸들",
         handleHint:
-          "핸들은 페이지와 명령에서 이 계정을 부르는 이름입니다(@handle). 영문 소문자, 숫자, 하이픈을 쓰며, 한번 정하면 바뀌지 않습니다.",
+          "페이지와 명령에서 이 계정을 부르는 이름입니다(@handle). 영문 소문자, 숫자, 하이픈을 쓰며, 한번 정하면 바뀌지 않습니다.",
+        handleProblem:
+          "영문 소문자, 숫자, 하이픈으로 2~39자를 쓰고, 영문자나 숫자로 시작하고 끝나야 합니다.",
+        handleReserved: "콘솔이 직접 쓰는 단어입니다. 다른 이름을 적어 주세요.",
         title: "직함",
         titlePlaceholder: "하는 일을 한 줄로",
         who: "누구인가",

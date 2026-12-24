@@ -1,10 +1,12 @@
 import {
+  type ChangeEvent,
   type FormEvent,
   memo,
   type NamedExoticComponent,
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -66,6 +68,7 @@ import type { SecretApprovalAsked } from "../router.js";
 import { placeHrefOf } from "../services.js";
 import { FigureTable } from "./charts.js";
 import { useClock } from "./clock.js";
+import { Field, wrongSoFar } from "./field.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { RECORD_PAGE_SIZE, SHORT_PAGE_SIZE, ShowMore, useMoreWords, usePaged } from "./paged.js";
@@ -3279,10 +3282,12 @@ export function AgentElsewhereList(props: AgentElsewhereListProps) {
   const [name, setName] = useState("");
   const busy = props.busy === true;
   const { onRecord, onRemove } = props;
+  const problem = useId();
   // Held to what the console takes of one, by the schema its route reads the change with.
-  const ready = restAgentPatchSchema.safeParse({
-    accounts: { [service.trim()]: name.trim() },
-  }).success;
+  const takes = (at: string, called: string) =>
+    restAgentPatchSchema.safeParse({ accounts: { [at.trim()]: called } }).success;
+  const ready = takes(service, name.trim());
+  const wrong = service.trim() !== "" && !takes(service, "mira");
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (onRecord === undefined || busy || !ready) {
@@ -3329,7 +3334,8 @@ export function AgentElsewhereList(props: AgentElsewhereListProps) {
             value={service}
             autoComplete="off"
             spellCheck={false}
-            aria-invalid={service.trim() !== "" && name.trim() !== "" && !ready}
+            aria-invalid={wrong}
+            aria-describedby={wrong ? problem : undefined}
             onChange={(event) => setService(event.target.value.toLowerCase())}
           />
           <input
@@ -3345,6 +3351,11 @@ export function AgentElsewhereList(props: AgentElsewhereListProps) {
           <Button type="submit" disabled={busy || !ready}>
             {words.add}
           </Button>
+          {wrong && (
+            <span id={problem} className="sc-form-error" role="alert">
+              {words.serviceProblem}
+            </span>
+          )}
         </form>
       )}
       <p className="sc-field-hint">{words.intro}</p>
@@ -3717,6 +3728,27 @@ export function SecretFileProblemLine(props: { readonly problem: SecretFileProbl
   );
 }
 
+/** The name of a secret as it is typed, `git.` on the way to `git.token` no mistake yet: what the field holds, and what it is given. */
+function useSecretName() {
+  const [name, setName] = useState("");
+  const [typing, setTyping] = useState(false);
+  return {
+    name,
+    setName,
+    wrong: wrongSoFar(name.trim(), isSecretName, typing),
+    field: {
+      className: "sc-input",
+      value: name,
+      maxLength: MAX_AGENT_SECRET_NAME_LENGTH,
+      autoComplete: "off",
+      spellCheck: false,
+      onChange: (event: ChangeEvent<HTMLInputElement>) => setName(event.target.value.toLowerCase()),
+      onFocus: () => setTyping(true),
+      onBlur: () => setTyping(false),
+    },
+  };
+}
+
 export interface AgentSecretOfferFormProps {
   /** What the account is called, for the line that says what becomes of an offer. */
   readonly account: string;
@@ -3742,8 +3774,9 @@ export interface AgentSecretOfferFormProps {
  * what it is for.
  */
 export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
-  const words = useWords().agents.page.offers;
-  const [name, setName] = useState("");
+  const page = useWords().agents.page;
+  const words = page.offers;
+  const { name, setName, wrong, field: named } = useSecretName();
   const secret = useSecretValue();
   const [expiresOn, setExpiresOn] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -3779,19 +3812,9 @@ export function AgentSecretOfferForm(props: AgentSecretOfferFormProps) {
   return (
     <form className="sc-form" aria-label={words.offerAria} onSubmit={submit}>
       <div className="sc-field-row">
-        <label className="sc-field">
-          <span className="sc-field-label">{words.name}</span>
-          <input
-            className="sc-input"
-            placeholder={words.namePlaceholder}
-            value={name}
-            maxLength={MAX_AGENT_SECRET_NAME_LENGTH}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={name.trim() !== "" && !isSecretName(name.trim())}
-            onChange={(event) => setName(event.target.value.toLowerCase())}
-          />
-        </label>
+        <Field label={words.name} problem={wrong ? page.secretNameProblem : undefined}>
+          {(field) => <input {...named} {...field} placeholder={words.namePlaceholder} />}
+        </Field>
         <ValueField className="sc-field">
           <span className="sc-field-label">{words.value}</span>
           <SecretValueInput
@@ -3850,8 +3873,10 @@ export interface AgentSecretListProps {
  * `--file` (ADR-0184). Never a value.
  */
 export function AgentSecretList(props: AgentSecretListProps) {
-  const words = useWords().agents.page.settings.secrets;
-  const [name, setName] = useState("");
+  const page = useWords().agents.page;
+  const words = page.settings.secrets;
+  const { name, setName, wrong, field: named } = useSecretName();
+  const problem = useId();
   const secret = useSecretValue();
   const [expiresOn, setExpiresOn] = useState<string | null>(null);
   const busy = props.busy === true;
@@ -3903,17 +3928,20 @@ export function AgentSecretList(props: AgentSecretListProps) {
         </ul>
       )}
       <form className="sc-agent-secret-form" aria-label={words.seedAria} onSubmit={submit}>
-        <input
-          className="sc-input"
-          aria-label={words.name}
-          placeholder={words.namePlaceholder}
-          value={name}
-          maxLength={MAX_AGENT_SECRET_NAME_LENGTH}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={name.trim() !== "" && !isSecretName(name.trim())}
-          onChange={(event) => setName(event.target.value.toLowerCase())}
-        />
+        <div className="sc-field">
+          <input
+            {...named}
+            aria-label={words.name}
+            placeholder={words.namePlaceholder}
+            aria-invalid={wrong}
+            aria-describedby={wrong ? problem : undefined}
+          />
+          {wrong && (
+            <span id={problem} className="sc-form-error" role="alert">
+              {page.secretNameProblem}
+            </span>
+          )}
+        </div>
         <SecretValueInput
           label={words.value}
           placeholder={words.value}

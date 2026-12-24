@@ -23,6 +23,7 @@ for a messenger `slack`, with `workspace`, the address of the workspace there, a
 Any other kind is kept as it came, with up to `MAX_SERVICE_PARAMETERS` parameters, each a word and a line of up to `MAX_SERVICE_VALUE_LENGTH`; no secret belongs among them.
 A service is answered as its kind takes it: a parameter kept while the kind was any word, which the kind the package knows since does not take or spells otherwise, is left out (`serviceAsKept` in the package), and is gone from what is kept at the next change of a service.
 A service that does not read is `request.invalid`, and the message says which and why (`services.git: takes no org.`), naming a parameter at most; of the list it says which of them (`services.messengers: the second is no messenger service.`), or that a kind is named twice (`services.messengers: names slack twice.`).
+The link of an invitation to a Discord server is refused as what it is, since it does not say which server it is for.
 The service named for `identity` is one the deployment signs people in through, since an agent account signs in to the console with it (`workspace.identity_unavailable`).
 The workspace answers them, `handle` and `domain` `null` for none and `services` with the roles that are named, on `GET /api/v1/me` for every member, and leaves the three out for nobody signed in, who is told the board's name, its language and the ways in and not what its accounts are named from;
 `workspace.updated` says which changed, a service by its role (`services.git`), and the list of messengers as `services.messenger`.

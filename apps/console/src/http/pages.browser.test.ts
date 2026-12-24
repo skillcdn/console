@@ -351,6 +351,48 @@ describe("a form the console refused", () => {
     await member.context().close();
   });
 
+  it("says right under a name that is none what one may be, and nothing of one on its way", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await mira(admin);
+    const member = await signedIn("bob");
+    for (const [page, title] of [
+      [admin, "Seed a secret"],
+      [member, "Offer a secret"],
+    ] as const) {
+      await page.goto(`${console_.origin}/agents/mira/settings`);
+      const form = page.getByRole("form", { name: title });
+      const name = form.getByLabel("Name", { exact: true });
+      const said = form.getByRole("alert");
+      await name.pressSequentially("git.");
+      expect(await said.count(), title).toBe(0);
+      await name.pressSequentially("to ken");
+      expect(await said.textContent()).toBe(
+        "Small letters, digits, dots, hyphens and underscores, with a letter or a digit first and last: git.token.",
+      );
+      expect(await name.getAttribute("aria-invalid")).toBe("true");
+      expect(await name.getAttribute("aria-describedby")).toBe(await said.getAttribute("id"));
+      // Left as it is on the way to one, it is none.
+      await name.fill("git.");
+      expect(await said.count(), title).toBe(0);
+      await name.blur();
+      await expect.poll(() => said.count()).toBe(1);
+      await name.fill("git.token");
+      expect(await said.count(), title).toBe(0);
+      expect(await name.getAttribute("aria-invalid")).toBe("false");
+    }
+    // The service an account elsewhere is at, before the name there is said.
+    const elsewhere = admin.getByRole("form", { name: "Add an account elsewhere" });
+    const service = elsewhere.getByLabel("Service");
+    await service.fill("git hub");
+    const said = elsewhere.getByRole("alert");
+    expect(await said.textContent()).toContain("A service is named in small letters");
+    expect(await service.getAttribute("aria-describedby")).toBe(await said.getAttribute("id"));
+    await service.fill("github");
+    expect(await said.count()).toBe(0);
+    await member.context().close();
+    await admin.context().close();
+  });
+
   /** A refusal of the console's own, by its code, as it answers what is one too many. */
   const refused = (code: string) => ({
     status: 409,
@@ -1251,8 +1293,11 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
       await page.getByRole("button", { name: "Discord", exact: true }).press("Enter");
       await expect.poll(() => focused(card("Discord").getByLabel("Server ID"))).toBe(true);
       await page.keyboard.type("acme");
-      expect(await card("Discord").getByRole("alert").textContent()).toContain("Server ID");
+      expect(await card("Discord").getByRole("alert").textContent()).toMatch(/^The link of a/);
       expect(await card("Discord").locator('input[aria-invalid="true"]').count()).toBe(1);
+      expect(await save.isDisabled()).toBe(true);
+      await card("Discord").getByLabel("Server ID").fill("https://discord.gg/acme");
+      expect(await card("Discord").getByRole("alert").textContent()).toMatch(/^An invitation/);
       expect(await save.isDisabled()).toBe(true);
       await card("Discord").getByLabel("Server ID").fill(server);
       expect(await card("Discord").getByRole("alert").count()).toBe(0);
@@ -1399,6 +1444,23 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
       expect(await login.inputValue()).toBe("acme-mi ra");
       expect(await handle.getAttribute("aria-invalid")).toBe("true");
       expect(await login.getAttribute("aria-invalid")).toBe("false");
+      // Why stands under the handle, before what one is, and is told of with it.
+      const said = page.getByRole("alert");
+      expect(await said.textContent()).toMatch(/^2 to 39 small letters/);
+      expect((await handle.getAttribute("aria-describedby"))?.split(" ")[0]).toBe(
+        await said.getAttribute("id"),
+      );
+      // A name on its way is no mistake until its field is left, nor is a word of the console's own.
+      for (const [begun, why] of [
+        ["m", /^2 to 39 small letters/],
+        ["mira-", /^2 to 39 small letters/],
+        ["stop", /^The console uses this word itself/],
+      ] as const) {
+        await handle.fill(begun);
+        expect(await said.count(), begun).toBe(0);
+        await handle.blur();
+        expect(await said.textContent()).toMatch(why);
+      }
       // One typed is marked, whatever the handle is.
       await login.fill("acme mira");
       expect(await login.getAttribute("aria-invalid")).toBe("true");

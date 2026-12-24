@@ -1171,7 +1171,7 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
                 defaultValue="acme"
               />
               <span id="dev-form-payslips-wrong" className="sc-form-error" role="alert">
-                Not a domain: write it as acme.example.
+                The domain alone, written as acme.example.
               </span>
               <span id="dev-form-payslips-hint" className="sc-field-hint">
                 The domain the payslips are sent from.

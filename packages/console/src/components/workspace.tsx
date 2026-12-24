@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   isDomain,
   isHandle,
@@ -31,6 +31,7 @@ import {
   serviceProviderOf,
 } from "../services.js";
 import { CONSOLE_LANGUAGES } from "../vocabulary.js";
+import { Field } from "./field.js";
 import { Icon } from "./icon.js";
 import { Picker } from "./picker.js";
 import { POPOVERS, useListPopover } from "./popover.js";
@@ -802,7 +803,10 @@ interface ServiceFields {
   readonly onChange: (held: ServiceHeld) => void;
 }
 
-/** Why a service will not be kept as it is typed, in the pack's words. */
+/**
+ * Why a service will not be kept as it is typed, in the pack's words: what is said of a value
+ * stands under its field, so it says what the field takes and not whose value it is.
+ */
 function problemWords(
   words: Messages["settings"]["services"],
   serves: ServiceRole,
@@ -812,8 +816,9 @@ function problemWords(
     case "role":
       return words.problems.role(words.roles[serves]);
     case "unknown":
+      return words.problems.unknown(shownWord(words.parameters, problem.parameter));
     case "spelling":
-      return words.problems[problem.what](shownWord(words.parameters, problem.parameter));
+      return shownWord(words.problems.spelling, problem.parameter);
     case "twice":
       return words.problems.twice(serviceProviderOf(problem.kind).name);
     default:
@@ -830,54 +835,10 @@ const fieldOf = (problem: HeldProblem): string | undefined => {
 };
 
 /**
- * One value a service is asked for: its label, its field, and right under it what is wrong with
- * it, which stands before how the value is found: under that, on a phone with its keyboard up,
- * it was out of the window. Both are told of with the field to whoever hears the page.
- */
-function ServiceField(props: {
-  readonly label: string;
-  readonly problem: string | undefined;
-  readonly hint?: ReactNode;
-  readonly children: (field: {
-    readonly id: string;
-    readonly "aria-invalid": boolean;
-    readonly "aria-describedby": string | undefined;
-  }) => ReactNode;
-}) {
-  const ids = { field: useId(), problem: useId(), hint: useId() };
-  const { problem, hint } = props;
-  const told = [
-    ...(problem === undefined ? [] : [ids.problem]),
-    ...(hint === undefined ? [] : [ids.hint]),
-  ].join(" ");
-  return (
-    <div className="sc-field">
-      <label className="sc-field-label" htmlFor={ids.field}>
-        {props.label}
-      </label>
-      {props.children({
-        id: ids.field,
-        "aria-invalid": problem !== undefined,
-        "aria-describedby": told === "" ? undefined : told,
-      })}
-      {problem !== undefined && (
-        <span id={ids.problem} className="sc-form-error" role="alert">
-          {problem}
-        </span>
-      )}
-      {hint !== undefined && (
-        <span id={ids.hint} className="sc-field-hint">
-          {hint}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/**
  * What a service is asked for: its name, for one the form does not know, as long as it stands,
  * and what its kind takes, as its shape among the schemas names it. Why it will not be kept
- * stands at the field it is about, and before them all where it is about none of them.
+ * stands at the field it is about, at each that is wrong and not at the first alone, and before
+ * them all where it is about none of them.
  */
 function ServiceAsked(props: ServiceFields & { readonly serves: ServiceRole }) {
   const words = useWords().settings.services;
@@ -895,7 +856,15 @@ function ServiceAsked(props: ServiceFields & { readonly serves: ServiceRole }) {
   ];
   const said = problem === undefined ? undefined : problemWords(words, serves, problem);
   const about = problem === undefined ? undefined : fieldOf(problem);
-  const wrong = (name: string): string | undefined => (name === about ? said : undefined);
+  const wrong = (name: string): string | undefined => {
+    const value = serviceOf(draft)?.[name];
+    if (name === about || value === undefined) {
+      return name === about ? said : undefined;
+    }
+    // The problem is the first there is: another value's is what it would be of that one alone.
+    const its = serviceProblemOf(serves, { kind: typed, [name]: value });
+    return its === undefined ? undefined : problemWords(words, serves, its);
+  };
   const set = (name: string, value: string) =>
     onChange({ ...held, draft: { ...draft, [name]: value } });
   return (
@@ -906,7 +875,7 @@ function ServiceAsked(props: ServiceFields & { readonly serves: ServiceRole }) {
         </span>
       )}
       {held.other && (
-        <ServiceField label={words.otherKind} problem={wrong("kind")}>
+        <Field label={words.otherKind} problem={wrong("kind")}>
           {(field) => (
             <input
               {...field}
@@ -917,10 +886,10 @@ function ServiceAsked(props: ServiceFields & { readonly serves: ServiceRole }) {
               onChange={(event) => onChange(serviceNamed(held, event.target.value))}
             />
           )}
-        </ServiceField>
+        </Field>
       )}
       {parameters.map((name) => (
-        <ServiceField
+        <Field
           key={name}
           label={shownWord(words.parameters, name)}
           problem={wrong(name)}
@@ -957,10 +926,10 @@ function ServiceAsked(props: ServiceFields & { readonly serves: ServiceRole }) {
               />
             )
           }
-        </ServiceField>
+        </Field>
       ))}
       {template !== undefined && (
-        <ServiceField
+        <Field
           label={words.parameters.account}
           problem={wrong("account")}
           hint={
@@ -986,7 +955,7 @@ function ServiceAsked(props: ServiceFields & { readonly serves: ServiceRole }) {
               onChange={(event) => set("account", event.target.value)}
             />
           )}
-        </ServiceField>
+        </Field>
       )}
     </>
   );

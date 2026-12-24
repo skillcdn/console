@@ -1390,6 +1390,18 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
 }
 
+/* What is wrong with the name of a secret stands under its field, and the value and the button
+   beside it stay as tall as they are. */
+.sc-agent-secret-form:has(.sc-form-error) {
+  align-items: start;
+}
+
+/* What is wrong with the service named stands under the whole row: on a phone its field is too
+   narrow for a sentence. */
+.sc-agent-elsewhere-form > .sc-form-error {
+  grid-column: 1 / -1;
+}
+
 /* What the account is called at a service takes the room of its line, the way to take it off
    at the end; a long name breaks, never the line. */
 .sc-agent-elsewhere-name {
