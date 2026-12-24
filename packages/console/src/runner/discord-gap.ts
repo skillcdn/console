@@ -20,7 +20,7 @@ import {
   type DiscordClient,
   type DiscordRefusal,
   discordForNow,
-  discordUnowned,
+  discordLasts,
   isDiscordThread,
   isSnowflake,
   momentOfSnowflake,
@@ -251,8 +251,8 @@ export interface DiscordLeft {
 const inTime = (one: string, other: string): number =>
   snowflakeBefore(one, other) ? -1 : snowflakeBefore(other, one) ? 1 : 0;
 
-/** Whether an answer is none of Discord's own: a refusal with no code of its, or an answer that does not read. It may last. */
-const lasts = (why: string): boolean => discordUnowned(why) || why === "unreadable";
+/** Whether an answer is none of Discord's own, and so may last. */
+const lasts = discordLasts;
 /** The names a read goes unanswered by, beside what is none of Discord's own answer. */
 const UNANSWERED: readonly string[] = ["failed", "no_answer", "unavailable", LIMITED_LONG];
 /** What a place that Discord says was written in answers where it holds no message for the bot: the name a gathering has for it. */

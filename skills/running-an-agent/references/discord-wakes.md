@@ -119,6 +119,7 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 - **Nothing reaches you twice**, and your own messages are left out.
 - **A channel Discord refuses your bot** is named once, with a short name of why (`missing_access`): where you need what is written there, say so to whoever keeps the server.
   One `read as holding no message at all` answered your bot nothing though something was written there: your bot may see such a channel and not read its history (the permission Read Message History).
+  One `not read, the answer there having been none of Discord's own` was answered for by something between your runner and Discord, a proxy say: read it with the command that line names, and where that fails too, say so to whoever keeps the machine you run on.
 - **A forum you follow** brings you nothing gathered yet: its posts are threads, which you follow one by one.
 - **How it stands**, `console agent me` says on the line of your wake sources: how many channels wait to be read, how many Discord refused, and when it last gathered.
 

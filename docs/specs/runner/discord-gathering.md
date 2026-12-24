@@ -51,12 +51,16 @@ Written from Discord's documentation and tested against invented events and answ
   - **What cannot be read.**
     A channel Discord refuses the bot is named in the wake by the source's short name of why (`Written in too, and refused to your bot by Discord: 700000000000000001 (missing_access)`), in a wake of its own that waits where nothing else is handed over, and said in a line of the runner's.
     The source keeps the name under the channel (`refused:<channel>`), and the channel is noted no more until something is written there again: it is then read again, and said again only where Discord answers otherwise, or refuses again after a read that it answered.
-    An answer in which nothing reads as a message is taken as a refusal (`unreadable`), and said once as one is.
+    A page of messages in which nothing reads as one is taken as a refusal (`unreadable`), and said once as one is.
     A channel that answers no message at all, though one was heard there, is said in a line of its own: `Written in too, and read as holding no message at all: 700000000000000001. Discord answers so where a bot may see a channel and not read its history (the permission Read Message History)`.
     Discord's documentation says a bot without that permission is answered no messages and no refusal, and the source claims no more than the answer; it keeps the channel as one refused (`refused:<channel>`, under `no_messages`), counts it among those refused, and says it again only after a read that answered messages.
     What a wake would have said of a channel it could not read stays noted until the console took a wake that says it: the name is kept, and the note let go, only then.
     A channel whose read came to nothing for now stays noted: no answer in time, a limit, whichever Discord names and however long it asks to be left alone, a failure of Discord's own, and a token Discord takes no more, which the account may replace.
-    Where no read was answered at all, nothing is raised and every note stays, however many channels wait and whether or not some would only have been named.
+    So does one whose read was answered by none of Discord's own answers, a refusal that carries no code of Discord's (`http_<status>`), which a door before Discord may give, or an answer that is no page of messages (`unreadable`), for three hand-overs:
+    at the fourth in a row it is said once, as a refused one is and under the same name kept, in a line of its own that says nothing of Discord,
+    `Written in too, and not read, the answer there having been none of Discord's own 4 times in a row: 700000000000000001 (http_407). Read one: console agent messages discord:<channel>`, and noted no more until something is written there again.
+    An answer of Discord's own begins the count anew, and a read that came to nothing otherwise neither counts nor does; the hand-overs are counted in memory, across a session that ends, so only a runner started again counts anew.
+    Where no read was answered at all, and no channel is said as not read, nothing is raised and every note stays, however many channels wait and whether or not some would only have been named.
     The source reads with the token it listens with, so nothing here is the counterpart of what Slack's source says where the member's token is missing.
   - **How it stands** is said to the runner each time the source looks, and once it gathered ([Wake sources](wake-sources.md)): how many channels wait, how many Discord refused, and when it last gathered or began to; that it reads, for as long as it holds the calls of a token.
   - **A restart loses nothing that was noted.**

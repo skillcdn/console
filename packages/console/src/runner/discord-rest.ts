@@ -127,7 +127,14 @@ export interface DiscordRefusal {
  * Whether a refusal carries no code of Discord's, whatever its status: not Discord's own
  * answer, a door before it say.
  */
-export const discordUnowned = (why: string): boolean => why.startsWith("http_");
+const discordUnowned = (why: string): boolean => why.startsWith("http_");
+
+/**
+ * Whether an answer is none of Discord's own: a refusal with no code of its, or an answer that
+ * does not read. Unlike what else comes to nothing for now it may last, so whoever asks again
+ * for it bounds how often.
+ */
+export const discordLasts = (why: string): boolean => discordUnowned(why) || why === "unreadable";
 
 /**
  * Whether what was asked of a place came to nothing for now, and may not the next time: a
@@ -135,7 +142,8 @@ export const discordUnowned = (why: string): boolean => why.startsWith("http_");
  * Discord's own, a token Discord takes no more, which the account may replace, and what is not
  * Discord's own answer, a refusal with no code of its and an answer that does not read.
  * Anything else Discord answered is its refusal of the place. One notion for whoever asks
- * Discord what a place is and then leaves the place alone: a read after a gap, and a wake.
+ * Discord of a place and then leaves the place alone: a read after a gap, a wake, and a
+ * gathering.
  */
 export const discordForNow = (read: DiscordRefusal): boolean =>
   read.after !== undefined ||
