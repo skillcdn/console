@@ -9,7 +9,8 @@ Written from Discord's documentation and tested against invented frames and answ
     After a session begun anew, where the moment kept (`listened`) is ten seconds or more before the moment the session stood: the runner was down, its machine asleep, or Discord took the session no more.
     And however soon the session stands, where a connection of this runner ended before it in any way but the runner's own stop: nothing says for how long such a connection had heard nothing.
     Only the runner's stop says that the source heard until a connection's end, so only then is the moment kept at an end; every other end leaves the last one kept, up to a minute old.
-    A word of Discord's on a session that stands says that its connection lives, and a connection that lives missed nothing: a minute that came late on it, of a machine that slept, is no gap then.
+    A word of Discord's on a session that stands says that its connection lives, and nothing more: where a minute came late on it, of a machine that slept, the gap is found at that word, from the moment kept before the sleep, as [Wake sources](wake-sources.md) has it for every source.
+    A frame the machine took in before it slept says nothing of what was written while it slept, so only a session gone on with says that nothing was missed; what the connection brought meanwhile woke already, and is raised by nothing again.
   - **A sweep and its passes.**
     The whole read of a gap is a sweep, and one go of it a pass: four passes at the most, five minutes apart, each reading only what the one before could not.
     What a sweep read and raised is held in memory for as long as the runner runs.
@@ -25,7 +26,8 @@ Written from Discord's documentation and tested against invented frames and answ
     A channel Discord hides from the bot (the flag `1 << 17`, of a channel it may not view) is asked nothing: Discord says nothing to go by of such a channel but its id, and a read there would be refused, which counts toward what Discord shuts a bot out for.
   - **The servers** of a session are said one by one after its first word.
     A pass reads the direct conversations first and then waits until each server the session named was said, for as long as a message waits for them: five seconds at the most.
-    A server Discord has not said by the end of a pass, one that was unavailable, leaves the pass something: the next pass reads its places where Discord said it since, and after the last pass the runner's line says how many it never said.
+    A server Discord says while a pass reads is read by that pass: the places are listed once more, and nothing read is read again.
+    A server Discord has not said by the end of a pass, one that was unavailable, leaves the pass something, counted against the servers whose places the pass listed: the next pass reads its places where Discord said it since, and after the last pass the runner's line says how many it never said.
   - **The read of a place** is of its latest hundred messages before a minute past the moment the session stood (`GET /channels/<id>/messages`, `before`), and of the hundred before those where the first hundred were all of the gap: two hundred messages a place.
     Of them the sweep takes those written since a minute before the gap began, never further back than seven days, and before that minute past the moment the session stood: what was written after it is the session's own to bring.
     Discord's documentation says that a read answers the newest first, and not which messages a read `after` an id answers where there are more than were asked for; so the sweep reads back from the end, as a wake reads what was said before a message.

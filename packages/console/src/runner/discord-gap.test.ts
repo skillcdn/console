@@ -306,6 +306,74 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("takes an event on a connection that slept for a sign of life and nothing more: the gap is read from the moment kept before the sleep, and what the connection itself brought wakes once", async () => {
+    const t = begin({
+      beats: true,
+      kept: new Map([
+        [KEPT_LISTENED, String(AT - SECOND)],
+        [directAs(DIRECT), idAt(5 * HOUR)],
+      ]),
+      // Written an hour into the sleep, and as the machine woke.
+      rest: discordOf({
+        [DIRECT]: [
+          wrote(DIRECT, -HOUR, { content: "Are you there?" }),
+          wrote(DIRECT, -3 * HOUR, { content: "Back yet?" }),
+        ],
+      }),
+    });
+    await stand(t);
+    await t.pass(SECOND);
+    expect(swept(t)).toEqual([]);
+    // The machine sleeps three hours: the minute comes late, and the connection is doubted.
+    t.sleeps(3 * HOUR - SECOND);
+    await t.pass(0);
+    expect(t.kept.get(KEPT_LISTENED)).toBe(String(AT));
+    // A message arrives on the connection: it lives, and says nothing of the three hours.
+    await t.event("MESSAGE_CREATE", wrote(DIRECT, -3 * HOUR, { content: "Back yet?" }));
+    await t.pass(10 * SECOND);
+    expect(swept(t)).toEqual([DIRECT]);
+    expect(said(t).map((line) => line.startsWith(LINE))).toEqual([true]);
+    // Each of the two reaches the agent once: the one heard wakes, and the one of the sleep
+    // is said to it too, by that wake or by one of its own.
+    const all = t.raised.map((_, n) => t.lines(n).join("\n")).join("\n");
+    expect(all.split("> Back yet?")).toHaveLength(2);
+    expect(t.kept.get(carriedAs(idAt(-3 * HOUR)))).toBe("woke");
+    expect(t.kept.get(carriedAs(idAt(-HOUR)))).toBe("woke");
+    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    await over(t);
+  });
+
+  it("reads from before a sleep where an event was read as the machine woke and the session is then begun anew", async () => {
+    const t = begin({
+      beats: true,
+      kept: new Map([
+        [KEPT_LISTENED, String(AT - SECOND)],
+        [directAs(DIRECT), idAt(5 * HOUR)],
+      ]),
+      rest: discordOf({ [DIRECT]: [wrote(DIRECT, -HOUR)] }),
+    });
+    await stand(t);
+    await t.pass(SECOND);
+    t.sleeps(3 * HOUR - SECOND);
+    await t.pass(0);
+    // A frame the machine took in before it slept is read now, and then Discord takes the
+    // session no more: the next is begun anew, and is sent nothing of the three hours.
+    await t.event("TYPING_START", { channel_id: CHANNEL, user_id: TOM, timestamp: 0 });
+    t.socket().say({ op: 9, d: false });
+    await t.pass(6 * SECOND);
+    t.socket().say(hello());
+    t.socket().say(ready(1, { session_id: "session-two" }));
+    t.socket().say(dispatch("GUILD_CREATE", serverOf(), 2));
+    await t.pass(GAP_AGAIN_MS);
+    expect(swept(t)).toContain(DIRECT);
+    expect(t.raised).toHaveLength(1);
+    expect(t.lines().slice(0, 2)).toEqual([
+      `# A direct message at Discord, from the account ${TOM}, in the conversation ${DIRECT}`,
+      `# ${late("2 hours")}`,
+    ]);
+    await over(t);
+  });
+
   it("reads after a session begun anew ten seconds or more after the moment kept, and nothing at a first run, at a shorter while, at a clock set back or at a moment that is none", async () => {
     const cases: readonly (readonly [string, Map<string, string>, boolean])[] = [
       ["a first run", new Map(), false],
@@ -449,6 +517,50 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(said(t).at(-1)).toBe(
       `${LINE}0 direct conversations, 2 channels and 0 threads, 1 wake raised`,
     );
+    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    await over(t);
+  });
+
+  it("reads the places of a server Discord says while a pass reads, in that pass, and counts what it did not say against what was listed", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({ [OTHER_CHANNEL]: [wrote(OTHER_CHANNEL, HOUR, naming)] }),
+    });
+    await t.settle();
+    t.socket().say(hello());
+    t.socket().say(
+      ready(1, {
+        guilds: [
+          { id: SERVER, unavailable: true },
+          { id: OTHER_SERVER, unavailable: true },
+        ],
+      }),
+    );
+    // A server with places enough for a pass to take a while over them.
+    const places = [CHANNEL, placeAt(1), placeAt(2), placeAt(3)];
+    t.socket().say(
+      dispatch(
+        "GUILD_CREATE",
+        serverOf({ channels: places.map((id) => channelOf(id, idAt(HOUR))) }),
+        2,
+      ),
+    );
+    // The other server was waited for as long as one is, and the pass began to read.
+    await t.pass(DISCORD_SERVERS_WAIT_MS + SECOND);
+    expect(swept(t).length).toBeGreaterThan(0);
+    expect(swept(t).length).toBeLessThan(places.length);
+    // Discord says it in the middle of the pass.
+    await t.event(
+      "GUILD_CREATE",
+      serverOf({ id: OTHER_SERVER, channels: [channelOf(OTHER_CHANNEL, idAt(HOUR))] }),
+    );
+    await t.pass(10 * SECOND);
+    expect(swept(t).toSorted()).toEqual([...places, OTHER_CHANNEL].toSorted());
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${OTHER_CHANNEL}:${idAt(HOUR)}`]);
+    expect(said(t)).toEqual([
+      `${LINE}0 direct conversations, 5 channels and 0 threads, 1 wake raised`,
+    ]);
     expect(t.kept.has(KEPT_BEHIND)).toBe(false);
     await over(t);
   });

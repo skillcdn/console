@@ -211,8 +211,10 @@ const forNow = (read: DiscordRefusal): boolean =>
  *
  * - The direct conversations the source keeps by name, the latest heard in first: Discord
  *   lists a bot none of them, so one nobody wrote in before the gap is not found.
- * - Once the servers the session named were said, their channels and threads in which Discord
- *   says something was written since the gap began (`last_message_id`): first the threads the
+ * - Once the servers the session named were said, or were waited for as long as they are, the
+ *   channels and threads of those said in which Discord says something was written since the
+ *   gap began (`last_message_id`), listed again where Discord says a server while the pass
+ *   reads, so that a pass reads the places of every server said by its end: first the threads the
  *   bot is a member of and the channels the account follows, then the places the source keeps
  *   a name of and the session names not, a thread archived since say, then every other channel
  *   and thread, where a message that names the account or calls it would have woken it. A
@@ -469,115 +471,131 @@ export async function sweepDiscordGap(
   while (running.waits() && !until.aborted) {
     await host.wait(SERVERS_LOOK_MS, until);
   }
-  const hears = discordHearsOf(host.listens(), host.kept, state);
-  /** The places of the servers in which Discord says something was written since the gap began, the latest written in first. */
-  const written = (
-    places: ReadonlyMap<string, DiscordPlace>,
-    kind: "channel" | "thread",
-  ): (Swept & { readonly followed: boolean; readonly last: string })[] =>
-    [...places].flatMap(([id, place]) =>
-      place.last === undefined ||
-      !snowflakeBefore(from, place.last) ||
-      left.done.has(id) ||
-      // A forum holds threads and no message of its own.
-      place.type === DISCORD_CHANNEL.forum ||
-      place.type === DISCORD_CHANNEL.media
-        ? []
-        : [
-            {
-              id,
-              server: place.server,
-              type: place.type,
-              kind,
-              last: place.last,
-              followed:
-                kind === "thread" ? place.member && hears.followsThread(id) : hears.follows(id),
-            },
-          ],
+  /** The servers whose places this pass listed: one Discord says after that has them listed again. */
+  const listed = new Set<string>();
+  /** Lists the places of the servers said by now and reads them, and the places the source keeps a name of. */
+  const readServers = async (): Promise<void> => {
+    for (const server of state.servers.keys()) {
+      listed.add(server);
+    }
+    const hears = discordHearsOf(host.listens(), host.kept, state);
+    /** The places of the servers in which Discord says something was written since the gap began, the latest written in first. */
+    const written = (
+      places: ReadonlyMap<string, DiscordPlace>,
+      kind: "channel" | "thread",
+    ): (Swept & { readonly followed: boolean; readonly last: string })[] =>
+      [...places].flatMap(([id, place]) =>
+        place.last === undefined ||
+        !snowflakeBefore(from, place.last) ||
+        left.done.has(id) ||
+        // A forum holds threads and no message of its own.
+        place.type === DISCORD_CHANNEL.forum ||
+        place.type === DISCORD_CHANNEL.media
+          ? []
+          : [
+              {
+                id,
+                server: place.server,
+                type: place.type,
+                kind,
+                last: place.last,
+                followed:
+                  kind === "thread" ? place.member && hears.followsThread(id) : hears.follows(id),
+              },
+            ],
+      );
+    const all = [...written(state.threads, "thread"), ...written(state.channels, "channel")].sort(
+      (one, other) => inTime(other.last, one.last),
     );
-  const all = [...written(state.threads, "thread"), ...written(state.channels, "channel")].sort(
-    (one, other) => inTime(other.last, one.last),
-  );
-  // Those an earlier pass took keep their place among what one sweep reads; of the others,
-  // what is followed first, and so many of the rest whatever is followed.
-  const fresh = all.filter((one) => !left.taken.has(one.id));
-  const room = Math.max(0, DISCORD_GAP_PLACES - left.taken.size);
-  const kept = Math.min(DISCORD_GAP_OTHERS, room);
-  const [followed = [], others = []] = sharedOut(
-    [fresh.filter((one) => one.followed), fresh.filter((one) => !one.followed)],
-    [room - kept, kept],
-    room,
-  );
-  const chosen = new Set([...followed, ...others].map((one) => one.id));
-  for (const one of fresh) {
-    if (!chosen.has(one.id)) {
-      left.past.add(one.id);
-    }
-  }
-  const taken = all.filter((one) => left.taken.has(one.id));
-  for (const one of [...taken, ...followed]) {
-    if (within(one.id)) {
-      await read(one);
-    }
-  }
-  // What the source keeps a name of and the session names not: a thread archived since the
-  // agent was brought from it or the account wrote in it, or one the account said to follow.
-  // Discord is asked what it is: so many places a sweep, one it did not answer for again.
-  const unnamed = [
-    ...discordKeptPlaces(host.kept, "brought"),
-    ...discordKeptPlaces(host.kept, "followed"),
-    ...host
-      .listens()
-      .filter((word) => !word.off)
-      .map((word) => word.thread ?? word.conversation),
-  ].filter(
-    (place, at, places) =>
-      isSnowflake(place) &&
-      places.indexOf(place) === at &&
-      !state.channels.has(place) &&
-      !state.threads.has(place) &&
-      !host.kept.has(directAs(place)) &&
-      !left.asked.has(place),
-  );
-  for (const place of unnamed.slice(0, Math.max(0, DISCORD_GAP_ASKED - left.asked.size))) {
-    if (until.aborted) {
-      break;
-    }
-    const answer = await ask((signal) => client.channel(place, { until: signal }));
-    if (!answer.ok) {
-      // Not answered for now: asked again by the next pass. Refused: not a place of the bot's.
-      if (forNow(answer)) {
-        pending.add(place);
-      } else {
-        left.asked.add(place);
+    // Those an earlier pass took keep their place among what one sweep reads; of the others,
+    // what is followed first, and so many of the rest whatever is followed.
+    const fresh = all.filter((one) => !left.taken.has(one.id));
+    const room = Math.max(0, DISCORD_GAP_PLACES - left.taken.size);
+    const kept = Math.min(DISCORD_GAP_OTHERS, room);
+    const [followed = [], others = []] = sharedOut(
+      [fresh.filter((one) => one.followed), fresh.filter((one) => !one.followed)],
+      [room - kept, kept],
+      room,
+    );
+    const chosen = new Set([...followed, ...others].map((one) => one.id));
+    for (const one of fresh) {
+      if (!chosen.has(one.id)) {
+        left.past.add(one.id);
       }
-      continue;
     }
-    const { channel } = answer;
-    if (
-      channel.server !== undefined &&
-      !state.servers.has(channel.server) &&
-      running.named().includes(channel.server)
-    ) {
-      // Of a server the session named and Discord did not say yet: asked again once it did.
-      continue;
+    const taken = all.filter((one) => left.taken.has(one.id));
+    for (const one of [...taken, ...followed]) {
+      if (within(one.id)) {
+        await read(one);
+      }
     }
-    left.asked.add(place);
-    if (
-      isDiscordThread(channel.type) &&
-      channel.last !== undefined &&
-      snowflakeBefore(from, channel.last) &&
-      discordStateLearns(state, channel) &&
-      within(place)
-    ) {
-      await read({ id: place, server: channel.server, type: channel.type, kind: "thread" });
+    // What the source keeps a name of and the session names not: a thread archived since the
+    // agent was brought from it or the account wrote in it, or one the account said to follow.
+    // Discord is asked what it is: so many places a sweep, one it did not answer for again.
+    const unnamed = [
+      ...discordKeptPlaces(host.kept, "brought"),
+      ...discordKeptPlaces(host.kept, "followed"),
+      ...host
+        .listens()
+        .filter((word) => !word.off)
+        .map((word) => word.thread ?? word.conversation),
+    ].filter(
+      (place, at, places) =>
+        isSnowflake(place) &&
+        places.indexOf(place) === at &&
+        !state.channels.has(place) &&
+        !state.threads.has(place) &&
+        !host.kept.has(directAs(place)) &&
+        !left.asked.has(place) &&
+        // Not answered for in this pass: asked again by the next, and not twice by this one.
+        !pending.has(place),
+    );
+    for (const place of unnamed.slice(0, Math.max(0, DISCORD_GAP_ASKED - left.asked.size))) {
+      if (until.aborted) {
+        break;
+      }
+      const answer = await ask((signal) => client.channel(place, { until: signal }));
+      if (!answer.ok) {
+        // Not answered for now: asked again by the next pass. Refused: not a place of the bot's.
+        if (forNow(answer)) {
+          pending.add(place);
+        } else {
+          left.asked.add(place);
+        }
+        continue;
+      }
+      const { channel } = answer;
+      if (
+        channel.server !== undefined &&
+        !state.servers.has(channel.server) &&
+        running.named().includes(channel.server)
+      ) {
+        // Of a server the session named and Discord did not say yet: asked again once it did.
+        continue;
+      }
+      left.asked.add(place);
+      if (
+        isDiscordThread(channel.type) &&
+        channel.last !== undefined &&
+        snowflakeBefore(from, channel.last) &&
+        discordStateLearns(state, channel) &&
+        within(place)
+      ) {
+        await read({ id: place, server: channel.server, type: channel.type, kind: "thread" });
+      }
     }
-  }
-  for (const one of others) {
-    if (within(one.id)) {
-      await read(one);
+    for (const one of others) {
+      if (within(one.id)) {
+        await read(one);
+      }
     }
-  }
+  };
+  // A server Discord says while the pass reads is read by the same pass: the places are listed
+  // once more, and nothing read is read again. What Discord did not say by the pass's end is
+  // counted against what was listed, and is the next pass's.
+  do {
+    await readServers();
+  } while (!until.aborted && [...state.servers.keys()].some((server) => !listed.has(server)));
   // A place past what one pass raises, or after a wake the console did not take.
   for (const place of left.places.places()) {
     await handOver(place);
@@ -585,7 +603,7 @@ export async function sweepDiscordGap(
   if (until.aborted) {
     return left;
   }
-  const missing = running.named().filter((server) => !state.servers.has(server)).length;
+  const missing = running.named().filter((server) => !listed.has(server)).length;
   const wakeless = left.places.places().filter((place) => !left.handed.has(place)).length;
   const through = pending.size === 0 && wakeless === 0 && missing === 0;
   const again = !through && !pass.last;

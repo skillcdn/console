@@ -350,10 +350,13 @@ export const discord: WakeSource = {
           // an app's answer that was still to come.
           event: (name, data) => {
             // A word on a session that stands says that the connection lives, which matters to
-            // one a minute came late on (`gapWatch`): Discord numbers what it sends, so a
-            // connection that lives missed nothing.
+            // one a minute came late on (`gapWatch`), and nothing more: a frame the machine
+            // took in before it slept says nothing of what was written while it slept. So the
+            // doubt is lifted with the gap found, from the moment kept before it, and what the
+            // connection brought meanwhile is told apart by what woke. Only a session gone on
+            // with says that nothing was missed (`resumed`).
             if (up) {
-              watch.stands(true);
+              watch.stands();
             }
             if (name === "MESSAGE_CREATE" || name === "MESSAGE_UPDATE") {
               const message = discordMessageOf(data);

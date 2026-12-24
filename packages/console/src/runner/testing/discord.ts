@@ -322,6 +322,10 @@ export function fakeDiscord(
     now: () => clock,
     settle,
     pass,
+    /** The machine sleeps: the clock moves, and nothing that waits is over until time passes again. */
+    sleeps: (ms: number): void => {
+      clock += ms;
+    },
     /** The socket opened last. */
     socket: (): DiscordSocket => {
       const last = sockets.at(-1);
