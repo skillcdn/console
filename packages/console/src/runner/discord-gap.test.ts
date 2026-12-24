@@ -4769,4 +4769,62 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(t.lines()).toContain("> And now?");
     await over(t);
   });
+
+  it("finds a thread archived since by what a wake that could not read it kept of it, and carries the message it was begun from still", async () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    const root = wrote(CHANNEL, 0, { id: THREAD, content: "The release is on Friday." });
+    const first = typed({ id: idAt(-SECOND), channel_id: THREAD, content: "Are you on it?" });
+    const t = begin({
+      beats: true,
+      kept: listened(5 * SECOND),
+      // Discord answers no read as the message is heard.
+      rest: (asked) => (asked.path.endsWith("/messages") ? { status: 503, json: {} } : undefined),
+    });
+    await stand(t, serverOf({ threads: [threadOf({ member })] }));
+    await t.event("MESSAGE_CREATE", first);
+    await t.pass(5 * MINUTE);
+    expect(t.lines()).toContain("# What was said there before it could not be read (unavailable)");
+    await over(t);
+    // The runner is away for three hours, in which someone writes there and the thread is
+    // archived: no session names it any more.
+    const now = t.now() + 3 * HOUR;
+    const last = snowflakeAt(now - 2 * HOUR);
+    const archived = threadOf({
+      member,
+      last_message_id: last,
+      thread_metadata: { archived: true, locked: false },
+    });
+    const u = begin({
+      beats: true,
+      kept: new Map(t.kept),
+      now,
+      rest: discordOf(
+        {
+          [THREAD]: [
+            wrote(THREAD, 0, {
+              id: String(BigInt(THREAD) + 1n),
+              type: 21,
+              content: "",
+              referenced_message: root,
+            }),
+            { ...first, guild_id: undefined },
+            wrote(THREAD, 0, { id: last, content: "Please ship it today." }),
+          ],
+        },
+        (asked) =>
+          asked.method === "GET" && asked.path === `/channels/${THREAD}`
+            ? { json: archived }
+            : undefined,
+      ),
+    });
+    await stand(u);
+    await u.pass(MINUTE);
+    expect(u.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+    expect(u.lines()).toContain("> Please ship it today.");
+    // No wake brought the agent anything from there but the one message: what the thread was
+    // begun from is carried as ever.
+    expect(u.lines()).toContain("> The release is on Friday.");
+    expect(u.lines().join("\n")).not.toContain("since the last message a wake brought you");
+    await over(u);
+  });
 });

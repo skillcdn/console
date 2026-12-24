@@ -23,6 +23,7 @@ import {
   discordWoke,
   judgedAs,
   keepDiscord,
+  NOTHING_BROUGHT,
 } from "./discord-kept.js";
 import {
   type DiscordMessage,
@@ -674,8 +675,9 @@ async function placed(
  * asked within one wait, and keeps what the agent was brought by it, once the console took it:
  * the message itself, so that it is not raised again where its event comes again; each message
  * it carries of what was said before, so that none is carried twice; the message as the last a
- * wake brought from its place, where what was said before it was read; and that a wake said in
- * full, of that place, what the agent judges by and how it answers. A message the wake carried
+ * wake brought from its place, where what was said before it was read, and otherwise a thread by
+ * its name alone (`NOTHING_BROUGHT`); and that a wake said in full, of that place, what the
+ * agent judges by and how it answers. A message the wake carried
  * as said to the agent too (`beforeOf`, ADR-0325) is kept as one that woke: nothing raises it
  * again. What it counted so and did not carry is kept by the place, in one name whatever the
  * count (`discordToldTo`), and the message a thread was begun from, which is of another place,
@@ -840,8 +842,14 @@ export async function raiseDiscordWake(
   if (prior.answered === true) {
     keepDiscord(host.kept, answeredAs(where.id), message.id);
   }
-  if (prior.read) {
-    const place = broughtAs(where.id);
+  const place = broughtAs(where.id);
+  if (!prior.read) {
+    // Nothing of the place was brought: a thread is kept by name all the same, which is how a
+    // read after a gap finds it where no session names it any more (ADR-0325).
+    if (where.thread && !host.kept.has(place)) {
+      keepDiscord(host.kept, place, NOTHING_BROUGHT);
+    }
+  } else {
     const was = host.kept.get(place);
     keepDiscord(
       host.kept,

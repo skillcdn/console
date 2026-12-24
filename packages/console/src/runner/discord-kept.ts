@@ -18,6 +18,12 @@ export { toldAs } from "./messenger-kept.js";
 
 /** The id of the last message a wake brought from a place: a channel outside its threads, a direct conversation, or a thread. */
 export const broughtAs = (place: string): string => `brought:${place}`;
+/**
+ * What stands under that name for a thread whose wake could not read what was said before its
+ * message: the first id there is, before every message, so that the thread is found again by its
+ * name, archived since say, and nothing there counts as brought.
+ */
+export const NOTHING_BROUGHT = "10000000000000000";
 /** A message a wake carried: `woke`, or `said` among what was said before another. */
 export const carriedAs = (message: string): string => `carried:${message}`;
 /**

@@ -292,7 +292,7 @@ What is read back is held to these shapes before anything is compared with it, a
 |---|---|
 | `carried:<message>` | `woke` for a message a wake was raised for, `said` for one carried among what was said before another |
 | `told:<place>` | between which messages a wake counted what was said to the agent in a place without carrying it ([What a wake from Discord says](discord-wake-text.md)): `<message>-<message>`, four such stretches at the most, the oldest first |
-| `brought:<place>` | the last message a wake brought from a channel outside its threads, a direct conversation or a thread |
+| `brought:<place>` | the last message a wake brought from a channel outside its threads, a direct conversation or a thread; the first id there is (`10000000000000000`) for a thread whose wake could not read what was said before its message |
 | `judged:<place>`, `answered:<place>` | the message whose wake last said in full what to judge by, and how an answer is sent there |
 | `followed:<place>` | the message that had the account follow a channel; for a thread, the latest message of the account's own or that names it there |
 | `said:<thread>` | the moment of the account's word of the thread that was done with last: the latest two hundred and fifty, let go with the word |
