@@ -84,7 +84,7 @@ it is tested against invented answers, and was not seen in a workspace.
     What a sweep listed, read and raised is held in memory from one run of the source to its next, the source ending its run at every socket that breaks.
   - **A wake the console did not take of what was heard on the socket**, a message or a joining, is held in memory for that run with its place, the latest twenty messages a place and a hundred places, and begins a read at its moment.
     Of the messages of a place before those twenty the moments are held, two hundred in all: the wake raised again counts them as said to the agent, though its own read does not reach as far.
-    So does the wake of the next event there, where one comes before anything is raised again: the read that would have raised them finds the agent told.
+    So does the wake of the next event there, and one a gathering raises there, where it comes before anything is raised again: the read that would have raised them finds the agent told.
     It counts none it could not read the place for, and none that stands there no more: those are raised again, with their words.
     Where nothing else began that read, nothing is listed and nothing read: what was heard is raised again by the rules below, one wake a place and twenty a pass, the wake's own read of what was said before it the only request, and no `slack.user_token` needed.
     A console that takes nothing costs a try a pass, since the first wake it does not take ends that pass's tries: four passes, five minutes apart, and the place is let go.

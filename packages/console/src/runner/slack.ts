@@ -3182,6 +3182,8 @@ interface Among {
   readonly owed: (channel: string) => boolean;
   /** Whether a wake of the message is on its way from the connection, heard and not yet raised. */
   readonly awaited: (channel: string, ts: string) => boolean;
+  /** What the console did not take of what the connection heard in a place (`heldThere`). */
+  readonly held: (place: string) => readonly string[];
 }
 
 /**
@@ -3302,7 +3304,7 @@ async function raiseGathered(
   meanwhile: NotedMeanwhile,
   now: number,
   reading: AbortSignal,
-  among: Among = { owed: () => false, awaited: () => false },
+  among: Among = { owed: () => false, awaited: () => false, held: () => [] },
   again: GatherHeld = { unread: new Map(), own: new Map() },
 ): Promise<void> {
   const hears = hearsOf(host.listens(), host.kept);
@@ -3388,6 +3390,7 @@ async function raiseGathered(
       try {
         has = await raiseOf(host, late ? lateOf(host, heard, false) : heard, reading, {
           said: saidIn(place),
+          held: among.held(place),
           // Patient once: a read of what was said before that failed the last time too does
           // not hold the wake back again.
           patient: again.unread.get(place)?.unread !== true,
@@ -5144,6 +5147,7 @@ export const slack: WakeSource = {
     const onTheWay = new Set<string>();
     // What the console did not take of what this run heard, for the read that raises it again.
     const unraised: Unraised = { heard: new Map(), joined: new Map() };
+    const held = (place: string): string[] => heldThere(unraised, place, gatherHeld.own.get(place));
     const hear = (heard: Heard): void => {
       // Whoever wrote sees that the agent has the message from this moment (ADR-0170), and not
       // once the wake went up: before that the conversation is read and the console asked who
@@ -5162,8 +5166,8 @@ export const slack: WakeSource = {
             // than its own read reaches, and what the console did not take of what was heard.
             const place = broughtOf(heard);
             const said = watch.left()?.places.woke(place) ?? [];
-            const held = heldThere(unraised, place, gatherHeld.own.get(place));
-            if (!(await raiseOf(host, heard, reading, { said, held, patient: false }))) {
+            const told = { said, held: held(place), patient: false };
+            if (!(await raiseOf(host, heard, reading, told))) {
               watch.missed(Math.floor(Number(heard.ts) * 1000), unraisedOf(unraised, heard));
             }
           } finally {
@@ -5291,6 +5295,7 @@ export const slack: WakeSource = {
           .some((place) => place.startsWith(`brought:${channel}:`) && !left.handed.has(place));
       },
       awaited: (channel, ts) => onTheWay.has(markedAs(channel, ts)),
+      held,
     };
     // Once a minute the source looks whether the interval has passed since it last handed over,
     // and hands over in the one order of wakes (`gatherClock`): not while a pass of a sweep

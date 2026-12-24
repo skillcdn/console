@@ -198,6 +198,20 @@ describe("the slack wake source, over hours in which anything may happen", () =>
     expect(world.wrongs()).toEqual([]);
   });
 
+  it("counts in the wake of a gathering what the console did not take of what was heard in its place", async () => {
+    const { world, writes } = await started();
+    await world.pass(5 * MINUTE);
+    world.write("C0OPS", "U0TOM", "plain");
+    await world.pass(36 * MINUTE);
+    world.takes = false;
+    // The read that begins for this one raises again nothing of what comes a minute later.
+    await writes("C0DEV", 1, MINUTE);
+    await writes("C0OPS", 70, SECOND);
+    world.takes = true;
+    await world.pass(100 * MINUTE);
+    expect(world.wrongs()).toEqual([]);
+  });
+
   it.each(
     (Object.keys(SEEDS) as (keyof typeof SEEDS)[]).flatMap((kind) =>
       SEEDS[kind].map((seed) => [kind, seed] as const),
