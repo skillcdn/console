@@ -36,15 +36,17 @@ Rejected: opening the board project to the workspace, where everyone reads and a
 Open: an identity of the plugin's own on the board; what its jobs and hooks do there is recorded as done by the administrator who enabled it.
 Spec: [plugins/board.md](../specs/plugins/board.md), "The board"; [plugins/security-and-limits.md](../specs/plugins/security-and-limits.md), "Security model".
 
-## ADR-0251, ADR-0259: An event names its comment or run, and `board:read` reaches that comment and a decision's files
+## ADR-0251, ADR-0259: An event names its comment or run, and `board:read` reaches its words, their pictures and a decision's files
 
 An event names what it is about by its id, the comment written or given with a verdict (ADR-0215) and the run whose end moved a task, alike for every reader of the feed.
 A plugin reads that one comment whole, and one file put on a decision (ADR-0055), its bytes or its preview (ADR-0287), as it reads any item named by its id: of a project it reaches, in a person's call one the person may read, and as nothing otherwise, so that what is out of reach is not learned of.
-Both are read under `board:read`, with no capability of their own.
-Why: the feed's line and a file's name are too little for a plugin that carries the board to where people are, where the words or the picture are the question; a capability stands for a kind of thing consented to apart, and a task's discussion is the task's, a decision's file part of what was asked.
-Rejected: the comment's body whole in the event, a feed's line kept and replayed, so the discussion written twice; a listing of a task's comments, a whole discussion read for one line told; a capability for either, a line of consent that opens nothing the first did not; a URL for the file, a credential for the plugin to hold or an address open to anyone;
-a longer excerpt, since any length is too short for some comment and the feed's line is what the pages show.
-Open: whether a plugin reads the bytes of the files of a comment, of a run or of a page.
+Of the pictures in a comment and in a run's closing words it reads the preview alone, and of what a run handed in only what those words place.
+All are read under `board:read`, with no capability of their own.
+Why: the feed's line and a file's name are too little for a plugin that carries the board to where people are; a capability stands for a kind of thing consented to apart, and a comment is part of its task, a file of what was asked, a picture of the words that show it.
+Rejected: the comment's body whole in the event, a feed's line kept and replayed, so the discussion written twice; a listing of a task's comments, read whole for one line told; a capability for either, which opens nothing new; a URL for the file, a credential to hold or an address open to anyone;
+the console fetching a picture elsewhere, whose address the plugin may have written, so reaching hosts nobody consented to;
+a longer excerpt, since any length is too short for some comment.
+Open: whether a plugin reads those files whole, and a page's.
 Spec: [plugins/context.md](../specs/plugins/context.md), "The context"; [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities"; [plugins/events-hooks-and-jobs.md](../specs/plugins/events-hooks-and-jobs.md), "Events, hooks and jobs".
 
 ## ADR-0168: A plugin that holds the whole directory reads the people its caller may see where it asks

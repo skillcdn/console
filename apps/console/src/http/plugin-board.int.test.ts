@@ -16,10 +16,14 @@ import {
   restPluginRecordSchema,
   restProjectSchema,
   restReachedDecisionSchema,
+  restRunSchema,
   restTasksSchema,
   restWorkSchema,
 } from "@skillcdn/console/api";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "../db/client.js";
+import { pluginInstalls } from "../db/schema.js";
 import { pictureSizeOf } from "../picture-size.js";
 import { apiOf, errorOf } from "../testing/api.js";
 import { SIGN_IN_URL } from "../testing/harness.js";
@@ -584,6 +588,247 @@ describe("a plugin on the board", () => {
     const refused = await preview(member, photo, 700);
     expect(refused.status).toBe(400);
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.invalid_args");
+  });
+
+  describe("the pictures in what a plugin reads beside a decision (ADR-0259)", () => {
+    const EDGE = 512;
+    /** What is sent as a form, by whoever the cookie is of. */
+    const formOf = async (cookie: string, path: string, form: FormData) => {
+      const response = await h.request(path, {
+        method: "POST",
+        headers: { cookie, origin: SIGN_IN_URL },
+        body: form,
+      });
+      expect(response.status, await response.clone().text()).toBe(201);
+      return response.json();
+    };
+    const photo = () => jpegOf(1200, 800, quarters(1200, 800), { orientation: 6 });
+    const attach = (form: FormData, name: string, bytes: Uint8Array, type = "image/jpeg") =>
+      form.append("file", new File([bytes], name, { type }), name);
+    const taskOn = async (project: string) =>
+      (
+        (await (
+          await send(admin, "POST", projectPath(project, "tasks"), { title: "Draw the page" })
+        ).json()) as { id: string }
+      ).id;
+    /** A comment of bob's with files, as the pages send one. */
+    const commented = async (
+      project: string,
+      files: readonly (readonly [string, Uint8Array, string?])[],
+    ) => {
+      const form = new FormData();
+      form.set("body", "See what I drew.");
+      for (const [name, bytes, type] of files) {
+        attach(form, name, bytes, type);
+      }
+      const comment = restCommentSchema.parse(
+        await formOf(
+          member,
+          `${projectPath(project, "tasks", await taskOn(project))}/comments`,
+          form,
+        ),
+      );
+      return { id: comment.id, files: comment.files.map((file) => file.id) };
+    };
+    /** A run of bob's that handed files in and ended with the words given. */
+    const ended = async (project: string, names: readonly string[], summary: string) => {
+      const begun = await sendAs(
+        restRunSchema,
+        member,
+        "POST",
+        projectPath(project, "runs"),
+        { taskId: await taskOn(project) },
+        201,
+      );
+      const at = projectPath(project, "runs", begun.id);
+      for (const name of names) {
+        const form = new FormData();
+        attach(form, name, photo());
+        await formOf(member, `${at}/files`, form);
+      }
+      const run = await sendAs(
+        restRunSchema,
+        member,
+        "POST",
+        `${at}/end`,
+        { status: "finished", summary },
+        200,
+      );
+      return { id: run.id, files: run.artifacts.map((artifact) => artifact.id) };
+    };
+    const asked = (
+      cookie: string,
+      of: "comments" | "runs",
+      id: string,
+      file: string,
+      edge: number | null = EDGE,
+    ) =>
+      invoke(cookie, "audit", [
+        "picture",
+        "--of",
+        of,
+        "--id",
+        id,
+        "--file",
+        file,
+        ...(edge === null ? [] : ["--edge", String(edge)]),
+      ]);
+    const read = async (...args: Parameters<typeof asked>) => {
+      const response = await asked(...args);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return restPluginInvocationSchema.parse(await response.json()).data as {
+        contentType: string;
+        width: number;
+        height: number;
+        bytes: number[];
+      } | null;
+    };
+    const refused = async (response: Response) => ({
+      status: response.status,
+      code: restErrorSchema.parse(await response.json()).error.code,
+    });
+    /** One item of each kind on the board, each with a picture its words or its files name. */
+    const both = async () => {
+      const comment = await commented(BOARD, [["drawn.jpg", photo()]]);
+      const run = await ended(BOARD, ["done.jpg"], "Drawn: ![the page](done.jpg)");
+      return [
+        ["comments", comment],
+        ["runs", run],
+      ] as const;
+    };
+
+    it("answers the preview of a picture in a comment and in a run's closing words, drawn as the console draws one", async () => {
+      for (const [of, item] of await both()) {
+        const got = await read(member, of, item.id, item.files[0] ?? "");
+        expect(got, of).toMatchObject({ contentType: "image/jpeg", width: 341, height: 512 });
+        // Drawn again and upright: none of what the camera wrote beside the picture is left.
+        expect(pictureSizeOf(Uint8Array.from(got?.bytes ?? [])), of).toMatchObject({
+          type: "image/jpeg",
+          width: 341,
+          height: 512,
+          turn: 1,
+        });
+        // The id in capitals is the same file, as at a decision.
+        expect(await read(member, of, item.id, (item.files[0] ?? "").toUpperCase())).not.toBeNull();
+      }
+    });
+
+    it("answers none where the project is closed to the person who asks", async () => {
+      const carol = await h.signIn("carol");
+      for (const [of, item] of await both()) {
+        expect(await read(carol, of, item.id, item.files[0] ?? ""), of).toBeNull();
+      }
+    });
+
+    it("answers none of a project the plugin is not placed on, an administrator asking", async () => {
+      const comment = await commented("leave-elsewhere", [["drawn.jpg", photo()]]);
+      expect(await read(admin, "comments", comment.id, comment.files[0] ?? "")).toBeNull();
+      const run = await ended("leave-elsewhere", ["done.jpg"], "![the page](done.jpg)");
+      expect(await read(admin, "runs", run.id, run.files[0] ?? "")).toBeNull();
+    });
+
+    it("answers none of a file that is not that item's own, whatever else of the board it is", async () => {
+      const [[, comment], [, run]] = await both();
+      const other = await commented(BOARD, [["other.jpg", photo()]]);
+      const another = await ended(BOARD, ["done.jpg"], "![the page](done.jpg)");
+      const form = new FormData();
+      form.set(
+        "decision",
+        JSON.stringify({ question: "This one?", options: [{ label: "Yes" }, { label: "No" }] }),
+      );
+      attach(form, "asked.jpg", photo());
+      const decision = restDecisionSchema.parse(
+        await formOf(admin, projectPath(BOARD, "decisions"), form),
+      );
+      const decided = decision.files?.[0]?.id ?? "";
+      for (const file of [other.files[0], run.files[0], decided]) {
+        expect(await read(member, "comments", comment.id, file ?? "")).toBeNull();
+      }
+      for (const file of [another.files[0], comment.files[0], decided]) {
+        expect(await read(member, "runs", run.id, file ?? "")).toBeNull();
+      }
+    });
+
+    it("answers none of a file a run handed in that its closing words do not place", async () => {
+      const run = await ended(
+        BOARD,
+        ["done.jpg", "draft.jpg"],
+        "Drawn: ![the page](./done.jpg). The first try is draft.jpg.",
+      );
+      expect(await read(member, "runs", run.id, run.files[0] ?? "")).not.toBeNull();
+      expect(await read(member, "runs", run.id, run.files[1] ?? "")).toBeNull();
+      // One still at work has no closing words, whatever it handed in.
+      const begun = await sendAs(
+        restRunSchema,
+        member,
+        "POST",
+        projectPath(BOARD, "runs"),
+        { taskId: await taskOn(BOARD) },
+        201,
+      );
+      const form = new FormData();
+      attach(form, "done.jpg", photo());
+      const open = restRunSchema.parse(
+        await formOf(member, `${projectPath(BOARD, "runs", begun.id)}/files`, form),
+      );
+      expect(open.artifacts).toHaveLength(1);
+      expect(await read(member, "runs", open.id, open.artifacts[0]?.id ?? "")).toBeNull();
+    });
+
+    it("answers none of a file no preview is drawn of, and of what is no id or an id of nothing", async () => {
+      const notes = await commented(BOARD, [
+        ["notes.txt", Uint8Array.from(Buffer.from("a\n")), "text/plain"],
+        ["said.png", Uint8Array.from(Buffer.from("<svg/>")), "text/plain"],
+      ]);
+      for (const file of notes.files) {
+        expect(await read(member, "comments", notes.id, file)).toBeNull();
+      }
+      for (const [of, item] of await both()) {
+        const file = item.files[0] ?? "";
+        expect(await read(member, of, "the latest", file), of).toBeNull();
+        expect(await read(member, of, "01900000-0000-7000-8000-000000000000", file)).toBeNull();
+        expect(await read(member, of, item.id, "drawn.jpg"), of).toBeNull();
+        expect(await read(member, of, item.id, "01900000-0000-7000-8000-000000000000")).toBeNull();
+      }
+    });
+
+    it("refuses the file whole, and a size outside the list", async () => {
+      for (const [of, item] of await both()) {
+        const file = item.files[0] ?? "";
+        for (const edge of [null, 700]) {
+          expect(await refused(await asked(member, of, item.id, file, edge)), of).toEqual({
+            status: 400,
+            code: "plugin.invalid_args",
+          });
+        }
+      }
+    });
+
+    it("refuses a plugin that does not hold board:read", async () => {
+      const items = await both();
+      const installs = drizzleOf(h.database);
+      const [install] = await installs
+        .select({ consent: pluginInstalls.consent })
+        .from(pluginInstalls)
+        .where(eq(pluginInstalls.key, "audit"));
+      const held = install?.consent ?? [];
+      const consented = (consent: readonly string[]) =>
+        installs
+          .update(pluginInstalls)
+          .set({ consent: [...consent] })
+          .where(eq(pluginInstalls.key, "audit"));
+      await consented(held.filter((name) => name !== "board:read"));
+      try {
+        for (const [of, item] of items) {
+          expect(await refused(await asked(member, of, item.id, item.files[0] ?? "")), of).toEqual({
+            status: 403,
+            code: "plugin.forbidden",
+          });
+        }
+      } finally {
+        await consented(held);
+      }
+    });
   });
 
   it("takes no control character in what a plugin writes, and line breaks in a body", async () => {

@@ -89,7 +89,7 @@ export const CAPABILITY_WORDS: Readonly<Record<PluginCapability, CapabilityWords
   },
   "board:read": {
     opens:
-      "the tasks, decisions, runs, documents and events of its board project and of the projects it is placed on",
+      "the tasks, decisions, runs, documents and events of its board project and of the projects it is placed on, and the pictures in comments, decisions and runs",
     reach: "the content of those boards, to its role holders",
   },
   "board:tasks": {

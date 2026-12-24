@@ -537,7 +537,7 @@ export const en = {
       "board:read": {
         name: "Board",
         opens:
-          "Reads the tasks, decisions, runs, pages and events of its board project and of the projects it is placed on.",
+          "Reads the tasks, decisions, runs, pages and events of its board project and of the projects it is placed on, and the pictures in comments, decisions and runs.",
       },
       "board:tasks": {
         name: "Tasks",

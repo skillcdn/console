@@ -19,9 +19,10 @@ import {
   type RestTask,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { placesFile } from "../placed-files.js";
 import { errorWords } from "../use-action.js";
 import { DecisionCard, type DecisionCardProps } from "./decision-list.js";
-import { isPicture, namedFile, placed, placing, unusedName } from "./files.js";
+import { isPicture, namedFile, placing, unusedName } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
@@ -55,7 +56,7 @@ export function CommentCard(props: CommentCardProps) {
     );
     return file === undefined ? undefined : hrefOf(file);
   };
-  const following = comment.files.filter((file) => !placed(comment.body, file.file.name));
+  const following = comment.files.filter((file) => !placesFile(comment.body, file.file.name));
   return (
     <article
       className="sc-panel sc-panel-small sc-comment"

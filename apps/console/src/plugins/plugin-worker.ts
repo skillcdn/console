@@ -240,9 +240,11 @@ function contextOf(
       runs: {
         list: group("console.runs")("list") as never,
         get: group("console.runs")("get") as never,
+        file: group("console.runs")("file") as never,
       },
       comments: {
         get: group("console.comments")("get") as never,
+        file: group("console.comments")("file") as never,
       },
     },
     events: { emit: group("events")("emit") as never },

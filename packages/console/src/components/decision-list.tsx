@@ -12,8 +12,9 @@ import {
   type RestTask,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { placesFile } from "../placed-files.js";
 import { DecidersField } from "./decision-form.js";
-import { isPicture, namedFile, placed } from "./files.js";
+import { isPicture, namedFile } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Pager, pageOf, RECORD_PAGE_SIZE } from "./paged.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
@@ -420,7 +421,7 @@ export function DecisionCard(props: DecisionCardProps) {
     );
     return file === undefined ? undefined : hrefOf(file);
   };
-  const following = files.filter((file) => !placed(decision.body, file.file.name));
+  const following = files.filter((file) => !placesFile(decision.body, file.file.name));
 
   return (
     <article

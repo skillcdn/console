@@ -664,8 +664,8 @@ function refusingConsole(given: TestConsoleOptions | undefined): PluginConsole {
     },
     decisions: { ...decisions, ask: written(decisions.ask) },
     documents: { ...documents, write: written(documents.write) },
-    runs: fill("runs", ["list", "get"], given?.runs),
-    comments: fill("comments", ["get"], given?.comments),
+    runs: fill("runs", ["list", "get", "file"], given?.runs),
+    comments: fill("comments", ["get", "file"], given?.comments),
   };
 }
 

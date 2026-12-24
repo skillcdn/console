@@ -300,6 +300,7 @@ export {
   type ProposeOptions,
   proposeAgents,
 } from "./persona.js";
+export { placesFile } from "./placed-files.js";
 export * from "./plugin/rest-schemas.js";
 export {
   checkRecords,

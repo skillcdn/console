@@ -17,7 +17,7 @@ The last column is the reach of a plugin that turns out malicious and holds the 
 | `people:act` | acting for a person who did something elsewhere ([ADR-0072](../../adr/plugin-permissions.md)): `ctx.plugins.get(key).for(personId)` and `ctx.console.decisions.answer(id, answer, { for })`, within what the person may do as a member, whatever they administer, and what the plugin was granted, both | what its role holders may do as members, done in their name from elsewhere; the decisions on their plates answered |
 | `projects:read` | the projects and members the caller may see | what the person sees |
 | `projects:read:all` | every project and its members | the projects and who is in them |
-| `board:read` | the tasks, a task's comment by its id, the decisions with the files put on them, the runs, documents and events of its board project and the projects it is placed on, for a person those among them the person may see | the content of those boards, to its role holders |
+| `board:read` | the tasks, a task's comment by its id, the decisions with the files put on them, the runs, the pictures in a comment and in a run's closing words, the documents and events of its board project and the projects it is placed on, for a person those among them the person may see | the content of those boards, to its role holders |
 | `board:tasks` | tasks created in its projects; its own changed, closed, commented | tasks that mislead; each marked as the plugin's, put away by anyone |
 | `board:decisions` | decisions raised in its projects; the answers to its own read | questions that mislead; never an answer of its own (an answer for a person is `people:act`) |
 | `board:documents` | pages written under `plugins/<key>/` in its projects | pages that mislead, in its folder |

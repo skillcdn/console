@@ -408,9 +408,10 @@ export interface DecisionFile {
 }
 
 /**
- * A picture's preview as a plugin reads it (`ctx.console.decisions.file` with `preview`): drawn by
- * the console from the picture's bytes (ADR-0287), its longer side the size asked for at most,
- * upright, with the picture's colour profile and nothing else of what was written beside it.
+ * A picture's preview as a plugin reads it (`file` of `ctx.console.decisions`, `comments` and
+ * `runs`, with `preview`): drawn by the console from the picture's bytes (ADR-0287), its longer
+ * side the size asked for at most, upright, with the picture's colour profile and nothing else of
+ * what was written beside it.
  */
 export interface PicturePreview {
   /** What the bytes are, read from them: a PNG, or a JPEG. */
@@ -557,6 +558,18 @@ export interface PluginConsole {
   runs: {
     list(project: string): Promise<readonly RestRun[]>;
     get(id: string): Promise<RestRun | null>;
+    /**
+     * The preview of a picture a run's closing words place, as `![words](its name)`: by the run's
+     * id and the id of one of its `artifacts`, at a size of `PREVIEW_EDGES`, as a decision's
+     * picture is previewed. For a call that may read the run, and `null` otherwise, as for a file
+     * that is not that run's, one its `summary` does not place (`placesFile`) and one no preview
+     * is drawn of. The file itself is read by no call: without `preview`, `plugin.invalid_args`.
+     */
+    file(
+      runId: string,
+      fileId: string,
+      options: { readonly preview: PreviewEdge },
+    ): Promise<PicturePreview | null>;
   };
   /**
    * One comment of a task by its id (`board:read`), which a `task.commented` and the
@@ -567,6 +580,18 @@ export interface PluginConsole {
    */
   comments: {
     get(id: string): Promise<RestComment | null>;
+    /**
+     * The preview of a picture put in a comment: by the comment's id and the id of one of its
+     * `files`, at a size of `PREVIEW_EDGES`, as a decision's picture is previewed. For a call that
+     * may read the comment, and `null` otherwise, as for a file that is not that comment's and one
+     * no preview is drawn of. The file itself is read by no call: without `preview`,
+     * `plugin.invalid_args`.
+     */
+    file(
+      commentId: string,
+      fileId: string,
+      options: { readonly preview: PreviewEdge },
+    ): Promise<PicturePreview | null>;
   };
 }
 

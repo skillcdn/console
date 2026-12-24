@@ -20,11 +20,6 @@ export function namedFile(source: string): string {
   return source.startsWith("./") ? source.slice(2) : source;
 }
 
-/** Whether the text places a file by its name, as `![words](name)` or `![words](./name)`. */
-export function placed(body: string, name: string): boolean {
-  return body.includes(`](${name})`) || body.includes(`](./${name})`);
-}
-
 /** The text with the pictures named placed after what is written, one `![](name)` a line. */
 export function placing(body: string, names: readonly string[]): string {
   const lines = names.map((name) => `![](${name})`).join("\n");

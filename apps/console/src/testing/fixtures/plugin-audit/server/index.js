@@ -146,6 +146,35 @@ export default {
         };
       },
     ),
+    picture: command(
+      "Reads the preview of a picture in a comment or in a run's closing words, and says what it read of it.",
+      {
+        of: argument("text"),
+        id: argument("text"),
+        file: argument("text"),
+        edge: argument("number", { integer: true, optional: true }),
+      },
+      async (ctx, args) => {
+        // Without an edge the file is asked for whole, which the console answers of neither.
+        const preview = await ctx.console[args.of].file(
+          args.id,
+          args.file,
+          args.edge === undefined || args.edge === null ? undefined : { preview: args.edge },
+        );
+        return {
+          text: preview === null ? "none" : preview.contentType,
+          data:
+            preview === null
+              ? null
+              : {
+                  contentType: preview.contentType,
+                  width: preview.width,
+                  height: preview.height,
+                  bytes: Array.from(preview.bytes),
+                },
+        };
+      },
+    ),
     held: command("The roles granted to this plugin in other plugins.", {}, async (ctx) => ({
       text: String(ctx.plugin.grants.length),
       data: ctx.plugin.grants,

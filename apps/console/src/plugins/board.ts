@@ -15,6 +15,8 @@ import {
   MIN_OPTIONS,
   OPTION_KEY_PATTERN,
   PREVIEW_EDGES,
+  type PreviewEdge,
+  placesFile,
   type RestTask,
   restTaskInputSchema,
   restTaskPatchSchema,
@@ -26,6 +28,7 @@ import {
   isCalendarDay,
   MAX_MESSENGER_ACCOUNTS,
   MAX_MESSENGER_ID_LENGTH,
+  type PicturePreview,
   PLUGIN_LIST_LIMIT,
   type PluginCaller,
   type PluginManifest,
@@ -74,7 +77,7 @@ import {
   listProjectsFor,
   seesProject,
 } from "../db/queries/projects.js";
-import { findRun, listRuns } from "../db/queries/runs.js";
+import { type FileRecord, findRun, listRuns } from "../db/queries/runs.js";
 import {
   createTask,
   findTaskByNumber,
@@ -298,8 +301,19 @@ function refusalOf(error: unknown): never {
   throw error;
 }
 
-/** How a file is read: whole, or as a picture's preview at one of the sizes. */
-const fileReadSchema = z.strictObject({ preview: z.literal(PREVIEW_EDGES) }).optional();
+/** How a picture is read: as the preview the console draws of it, at one of the sizes. */
+const previewReadSchema = z.strictObject({ preview: z.literal(PREVIEW_EDGES) });
+/** How a file is read: whole, or as a picture's preview. */
+const fileReadSchema = previewReadSchema.optional();
+
+/** The size a picture is asked for at, where its preview is all that is read of it. */
+function previewAsked(value: unknown): PreviewEdge {
+  const read = previewReadSchema.safeParse(value);
+  if (!read.success) {
+    throw invalid(`a picture is read with { preview: ${PREVIEW_EDGES.join(" | ")} }`);
+  }
+  return read.data.preview;
+}
 
 function text(value: unknown, what: string): string {
   if (typeof value !== "string" || value.length === 0) {
@@ -611,21 +625,22 @@ export class PluginBoard {
         return this.documents(context, workspace, method, args, needs);
       case "console.comments": {
         needs("board:read");
+        // One comment by the id an event names it by (`commentId`).
+        const read = async () =>
+          this.itemRead(context, workspace, text(args[0], "the comment's id"), (id) =>
+            findComment(this.options.database, workspace.id, id),
+          );
         if (method === "get") {
-          // One comment by the id an event names it by (`commentId`): of a project the plugin
-          // reaches, and for a person of one they may see, as an item named by its id is read.
-          const id = text(args[0], "the comment's id");
-          const comment = UUID.test(id)
-            ? await findComment(this.options.database, workspace.id, id)
-            : undefined;
-          if (
-            comment === undefined ||
-            !(await this.reaches(context, workspace, comment.projectId)) ||
-            !(await this.seenBy(context, workspace, comment.projectId))
-          ) {
-            return null;
-          }
-          return restComment(comment);
+          const comment = await read();
+          return comment === undefined ? null : restComment(comment);
+        }
+        if (method === "file") {
+          // The preview of a picture put in the comment (ADR-0259), for a call that may read the
+          // comment, and of a file of that comment alone; the file itself no call reads.
+          const edge = previewAsked(args[2]);
+          const fileId = text(args[1], "the file's id").toLowerCase();
+          const put = (await read())?.files.find((candidate) => candidate.id === fileId);
+          return put === undefined ? null : this.previewOf(context, put.file, edge);
         }
         break;
       }
@@ -642,19 +657,24 @@ export class PluginBoard {
           );
           return items.map(restRun);
         }
+        const read = async () =>
+          this.itemRead(context, workspace, text(args[0], "the run's id"), (id) =>
+            findRun(this.options.database, workspace.id, id),
+          );
         if (method === "get") {
-          const id = text(args[0], "the run's id");
-          const run = UUID.test(id)
-            ? await findRun(this.options.database, workspace.id, id)
-            : undefined;
-          if (
-            run === undefined ||
-            !(await this.reaches(context, workspace, run.projectId)) ||
-            !(await this.seenBy(context, workspace, run.projectId))
-          ) {
-            return null;
-          }
-          return restRun(run);
+          const run = await read();
+          return run === undefined ? null : restRun(run);
+        }
+        if (method === "file") {
+          // The preview of a picture the run's closing words place (ADR-0259), for a call that may
+          // read the run: what it handed in besides is the run's work, and no call reads it.
+          const edge = previewAsked(args[2]);
+          const fileId = text(args[1], "the file's id").toLowerCase();
+          const run = await read();
+          const file = run?.artifacts.find((candidate) => candidate.id === fileId)?.file;
+          return file === undefined || !placesFile(run?.summary ?? "", file.name)
+            ? null
+            : this.previewOf(context, file, edge);
         }
         break;
       }
@@ -838,36 +858,10 @@ export class PluginBoard {
         if (attached === undefined) {
           return null;
         }
-        const load = async (): Promise<Uint8Array> => {
-          const bytes = await this.options.blobs?.get(attached.file.sha256);
-          if (bytes === undefined) {
-            throw new PluginRefusal(
-              "plugin.unavailable",
-              "the bytes of the file are not where this console keeps its files",
-            );
-          }
-          return bytes;
-        };
-        const edge = read.data?.preview;
-        if (edge !== undefined) {
-          // Drawn for this plugin as for anyone who may read the file, its share of the queue
-          // its own (ADR-0287); none, and the plugin is told so, where none is drawn.
-          const preview = await this.options.previews?.of(
-            attached.file.sha256,
-            load,
-            edge,
-            `plugin:${context.key}`,
-          );
-          return preview?.kind !== "preview"
-            ? null
-            : {
-                contentType: preview.type,
-                width: preview.width,
-                height: preview.height,
-                bytes: new Uint8Array(preview.bytes),
-              };
+        if (read.data !== undefined) {
+          return this.previewOf(context, attached.file, read.data.preview);
         }
-        const bytes = await load();
+        const bytes = await this.bytesOf(attached.file);
         return {
           id: attached.id,
           name: attached.file.name,
@@ -1087,6 +1081,62 @@ export class PluginBoard {
       default:
         throw invalid(`console.documents.${method} is not a call on ctx`);
     }
+  }
+
+  /** The bytes of a file of the board the call was let read. */
+  private async bytesOf(file: FileRecord): Promise<Uint8Array> {
+    const bytes = await this.options.blobs?.get(file.sha256);
+    if (bytes === undefined) {
+      throw new PluginRefusal(
+        "plugin.unavailable",
+        "the bytes of the file are not where this console keeps its files",
+      );
+    }
+    return bytes;
+  }
+
+  /**
+   * The preview of a picture the call was let read: drawn for this plugin as for anyone who may
+   * read the file, its share of the queue its own (ADR-0287); none, and the plugin is told so,
+   * where none is drawn.
+   */
+  private async previewOf(
+    context: BoardContext,
+    file: FileRecord,
+    edge: PreviewEdge,
+  ): Promise<PicturePreview | null> {
+    const preview = await this.options.previews?.of(
+      file.sha256,
+      () => this.bytesOf(file),
+      edge,
+      `plugin:${context.key}`,
+    );
+    return preview?.kind !== "preview"
+      ? null
+      : {
+          contentType: preview.type,
+          width: preview.width,
+          height: preview.height,
+          bytes: new Uint8Array(preview.bytes),
+        };
+  }
+
+  /**
+   * A comment or a run as a call may read it by its id: of a project the plugin reaches, and for
+   * a person of one they may see; one out of reach is nothing, so that it is not learned of.
+   */
+  private async itemRead<Item extends { readonly projectId: string }>(
+    context: BoardContext,
+    workspace: WorkspaceRecord,
+    id: string,
+    find: (id: string) => Promise<Item | undefined>,
+  ): Promise<Item | undefined> {
+    const item = UUID.test(id) ? await find(id) : undefined;
+    return item !== undefined &&
+      (await this.reaches(context, workspace, item.projectId)) &&
+      (await this.seenBy(context, workspace, item.projectId))
+      ? item
+      : undefined;
   }
 
   /**

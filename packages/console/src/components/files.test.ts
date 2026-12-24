@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isPicture, namedFile, placed, placing, unusedName } from "./files.js";
+import { placesFile } from "../placed-files.js";
+import { isPicture, namedFile, placing, unusedName } from "./files.js";
 
 describe("the files put on the board", () => {
   it("knows a picture by its type, a file a text names, the way to place one, and a name not taken", () => {
@@ -12,9 +13,9 @@ describe("the files put on the board", () => {
     expect(namedFile("./board.png")).toBe("board.png");
     expect(namedFile("board.png")).toBe("board.png");
 
-    expect(placed("See ![the board](board.png).", "board.png")).toBe(true);
-    expect(placed("See ![the board](./board.png).", "board.png")).toBe(true);
-    expect(placed("The file board.png is attached.", "board.png")).toBe(false);
+    expect(placesFile("See ![the board](board.png).", "board.png")).toBe(true);
+    expect(placesFile("See ![the board](./board.png).", "board.png")).toBe(true);
+    expect(placesFile("The file board.png is attached.", "board.png")).toBe(false);
 
     expect(placing("", ["a.png"])).toBe("![](a.png)");
     expect(placing("Words.\n", ["a.png", "b.png"])).toBe("Words.\n\n![](a.png)\n![](b.png)");
