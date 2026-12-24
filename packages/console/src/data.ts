@@ -91,7 +91,7 @@ import { followChanges } from "./changes-stream.js";
 import { compareVersions, parseVersion } from "./compat.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import { whileFeedSettles } from "./feed-settles.js";
-import { type Keeper, type Kept, type KeptOptions, keeperOf } from "./kept.js";
+import { KEPT_AGAIN_MS, type Keeper, type Kept, type KeptOptions, keeperOf } from "./kept.js";
 import { type OtherWindows, otherWindows } from "./other-windows.js";
 import { BOARDS_OWN, keepProject, type ProjectKept } from "./project-data.js";
 
@@ -134,8 +134,8 @@ export interface ConsoleActions {
   refreshMe(): Promise<void>;
   /** Makes a project, whose owner the person becomes, with an image for its mark when one is given. */
   createProject(input: RestProjectInput, icon?: FileUpload): Promise<RestProject>;
-  /** Changes the settings of the project the page is on; for an owner. */
-  updateProject(patch: RestProjectPatch): Promise<RestProject>;
+  /** Changes the settings of the project the page is on, and its mark with them: `null` takes it away; for an owner. */
+  updateProject(patch: RestProjectPatch, icon?: FileUpload | null): Promise<RestProject>;
   /** Archives the project the page is on, or restores it (ADR-0193); for an administrator. */
   archiveProject(): Promise<RestProject>;
   restoreProject(): Promise<RestProject>;
@@ -598,8 +598,8 @@ export function keepWorkspace(
    */
   let shownTo: string | undefined;
   let over = false;
-  /** Whether a request that was refused had who is signed in asked, and no answer came since. */
-  let asking = false;
+  /** When a request that was refused last had who is signed in asked, where no answer came since. */
+  let askedAt: number | undefined;
   const show = (to: string | undefined): void => {
     shownTo = to;
     over = false;
@@ -695,14 +695,14 @@ export function keepWorkspace(
     person = undefined;
     byToken = false;
     stood = false;
-    asking = false;
+    askedAt = undefined;
   };
   const me = keeper.keep({
     again: "told",
     on: ["me"],
     read: (signal) => client.me(signal),
     take: (answer) => {
-      asking = false;
+      askedAt = undefined;
       if (answer.person !== null && shownTo !== undefined && shownTo !== answer.person.id) {
         // Another person than the one every piece was read for, whose session may have ended
         // before: nothing of it is theirs. All of it is let be, what the pages keep by
@@ -772,8 +772,14 @@ export function keepWorkspace(
       }
     },
     doubted() {
-      if (!asking && shownTo !== undefined) {
-        asking = true;
+      if (shownTo === undefined) {
+        return;
+      }
+      // Once a beat, where nothing answers: what stands in front of the console may refuse that
+      // question too, for a moment, and the session end after it. Said of a clock set back too.
+      const at = keeper.now();
+      if (askedAt === undefined || Math.abs(at - askedAt) >= KEPT_AGAIN_MS) {
+        askedAt = at;
         ask();
       }
     },
@@ -1131,9 +1137,16 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         await refreshWorkspace();
         return marked;
       },
-      async updateProject(patch) {
-        const changed = await scope().update(patch);
+      async updateProject(patch, icon) {
+        // Both are written before the lists are read again: while they are, somebody else may
+        // sign in at another window, and what is sent then goes in their name.
+        const project = scope();
+        let changed = await project.update(patch);
         onProject.current?.wrote.project(changed);
+        if (icon !== undefined) {
+          changed = await (icon === null ? project.removeIcon() : project.setIcon(icon));
+          onProject.current?.wrote.project(changed);
+        }
         await refreshWorkspace();
         return changed;
       },

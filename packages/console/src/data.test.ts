@@ -729,7 +729,7 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
     }
   });
 
-  it("ask who is signed in once, and no more until it is answered, where what stands in front refuses it", async () => {
+  it("ask who is signed in once a beat, until it is answered, where what stands in front refuses it", async () => {
     for (const refused of ["who is signed in", "everything", "nothing, out of reach"] as const) {
       for (const inView of [true, false]) {
         const said = `${refused}, ${inView ? "in view" : "out of view"}`;
@@ -760,9 +760,9 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
           await console_.client.projects().catch(() => undefined);
           await page.pass(1_000);
         }
-        // Once by the beat and once for the doubt; one that could not be reached is tried
-        // again after the keeper's own pause, which doubles.
-        const most = refused === "nothing, out of reach" ? 6 : 2;
+        // Twice for the doubt and once by the keeper's beat; one that could not be reached is
+        // tried again after the keeper's own pause, which doubles.
+        const most = refused === "nothing, out of reach" ? 7 : 3;
         expect(console_.count(who) - before, said).toBeLessThanOrEqual(most);
         // What stood in front lets go, and the next answer is taken: a doubt is heard again.
         console_.fail(who, 0);
@@ -777,6 +777,25 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
         expect(page.shown.me?.person?.login, said).toBe("ben");
       }
     }
+  });
+
+  it("hear that a session ended within a beat, where who is signed in was refused once before", async () => {
+    const console_ = fakeConsole();
+    const page = windowOn(console_.client);
+    await page.open();
+    // What stands in front refuses for a moment, and lets everything through again.
+    console_.refuse("GET /api/v1/me", 401, "proxy.sign_in");
+    page.workspace.doubted();
+    await settled();
+    console_.allow("GET /api/v1/me");
+    console_.so.signedIn = false;
+    page.workspace.doubted();
+    await settled();
+    expect(page.shown.ended).toBeUndefined();
+    await page.pass(KEPT_AGAIN_MS);
+    page.workspace.doubted();
+    await settled();
+    expect(page.shown.ended?.person).toBeNull();
   });
 
   it("show nothing of the person before while what the next one sees is on its way", async () => {

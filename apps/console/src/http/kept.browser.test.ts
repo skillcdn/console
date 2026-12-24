@@ -3,6 +3,7 @@ import type { Page, Route } from "playwright";
 import { describe, expect, it } from "vitest";
 import { browserOn, holding, reads, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
+import { tinyPng } from "../testing/picture-bytes.js";
 
 // What the pages show is kept current (ADR-0304), seen where it was found wanting: the number
 // beside My decisions and the list on its page, which two reads answer. They agree after the
@@ -667,6 +668,37 @@ describe("a browser at whose other window another person signs in (ADR-0334)", (
     await first.getByRole("button", { name: "Comment", exact: true }).click();
     await first.locator(".sc-comment", { hasText: "Bob's own words." }).waitFor();
     await first.context().close();
+  });
+
+  it("saves a project's name and its mark in one go, with nothing read between the two", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "kept-mark", name: "Kept mark" });
+    await page.goto(`${console_.origin}/projects/kept-mark/settings?edit`);
+    const form = page.locator(".sc-main form");
+    await form.locator("input").first().fill("Kept and marked");
+    await form
+      .locator('input[type="file"]')
+      .setInputFiles({ name: "mark.png", mimeType: "image/png", buffer: Buffer.from(tinyPng()) });
+    // The lists read after a write are held: somebody else may sign in at another window before
+    // they are in, and a mark sent then would be set in their name.
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    await page.route("**/api/v1/people", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const marked = page.waitForResponse(
+      (answer) =>
+        answer.request().method() === "POST" && answer.url().endsWith("/projects/kept-mark/icon"),
+      { timeout: 10_000 },
+    );
+    await form.locator('button[type="submit"]').click();
+    expect((await marked).status()).toBe(200);
+    letGo();
+    await page.waitForURL((address) => !address.search.includes("edit"));
+    await page.context().close();
   });
 
   it("shows them nothing of what the person before saved, where it is answered once they are in", async () => {

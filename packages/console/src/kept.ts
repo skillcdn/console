@@ -121,6 +121,8 @@ export interface Keeper {
   told(names: readonly string[], all?: boolean): void;
   /** Whether the window hears the names of what changes, and which of them it is never told. */
   live(hears: boolean, untold?: readonly string[]): void;
+  /** The moment it is, in milliseconds, by the clock the keeper goes by. */
+  now(): number;
   /**
    * Lets everything be, the pages' own pieces among it: whoever the pages were shown to is
    * signed in no more. Nothing is read until it is asked for again.
@@ -649,6 +651,7 @@ export function createKeeper(options: KeeperOptions = {}): Keeper {
         },
       };
     },
+    now,
     rest() {
       for (const entry of [...entries]) {
         rest(entry);

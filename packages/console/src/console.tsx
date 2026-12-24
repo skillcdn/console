@@ -2449,14 +2449,11 @@ function ProjectSettingsPage(props: {
             organizationAddress={skills?.address ?? null}
             onSubmit={(input, icon) =>
               void act(
-                async () => {
-                  await data.actions.updateProject(input as RestProjectPatch);
-                  if (icon === null) {
-                    await data.actions.removeProjectIcon();
-                  } else if (icon !== undefined) {
-                    await data.actions.setProjectIcon(uploadOf(icon));
-                  }
-                },
+                () =>
+                  data.actions.updateProject(
+                    input as RestProjectPatch,
+                    icon == null ? icon : uploadOf(icon),
+                  ),
                 () => navigation.replace(here),
               )
             }
