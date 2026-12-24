@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { discordGateway } from "./discord-gateway.js";
 import { discordClient } from "./discord-rest.js";
@@ -1610,6 +1611,89 @@ describe("where words are cut at Discord, past what the first review held (ADR-0
         for (const part of parts) {
           expect(part.content.replaceAll(glyph, "").replaceAll("a", ""), `${before}`).toBe("");
         }
+      }
+    }
+  });
+});
+
+describe("the cut of words at Discord always ends (ADR-0326)", () => {
+  /**
+   * The cut under a bound of the test's own: one that never ends is stopped after two seconds
+   * and fails its test, and holds up no run.
+   */
+  const cut = (words: string): ReturnType<typeof discordPartsOf> =>
+    runInNewContext("cut(words)", { cut: discordPartsOf, words }, { timeout: 2_000 }) as ReturnType<
+      typeof discordPartsOf
+    >;
+  /** One glyph longer than a message: a letter with so many marks over it. */
+  const glyph = `a${"\u0301".repeat(2100)}`;
+
+  it("ends for a block of code whose first glyph is longer than a message", () => {
+    const words = `\`\`\`ts\n${glyph}\n\`\`\``;
+    const parts = holds(words, cut(words));
+    // The glyph is cut where a message is full, since nothing keeps it whole.
+    expect(parts.map((part) => part.content.length)).toEqual([2000, 121]);
+    // Each shows as code, and none is a block with nothing in it.
+    for (const part of parts) {
+      expect(part.content.startsWith("```ts\na") || part.content.startsWith("```ts\n\u0301")).toBe(
+        true,
+      );
+      expect(part.content.split("```").length % 2).toBe(1);
+    }
+  });
+
+  it("makes no message of a fence with nothing in it where a block names no language", () => {
+    const words = `\`\`\`\n${glyph}\n\`\`\``;
+    const parts = holds(words, cut(words));
+    expect(parts).toHaveLength(2);
+    for (const part of parts) {
+      expect(part.content).not.toMatch(/^```[^\n]*\s*```$/);
+      expect(part.content.split("```").length % 2).toBe(1);
+    }
+  });
+
+  it("begins a block in the next message where this one would hold only empty lines of it", () => {
+    const code = "const a = 1;\n".repeat(8);
+    const words = `${"x".repeat(1985)}\n\`\`\`ts\n\n\n${code}\`\`\``;
+    const parts = holds(words, cut(words));
+    expect(parts.map((part) => part.content)).toEqual([
+      "x".repeat(1985),
+      `\`\`\`ts\n\n\n${code}\`\`\``,
+    ]);
+  });
+
+  it("ends, with every message within the bound and none that shows nothing, whatever the words are made of", () => {
+    const fence = "```ts\n";
+    const hostile = [
+      // A run of joiners, and of letters that join into one glyph, behind a fence.
+      `${fence}${"\u200D".repeat(2100)}`,
+      `${fence}${"\u1100".repeat(2100)}`,
+      // Nothing but blank space before the fence, and nothing but empty lines inside it.
+      `${" ".repeat(1970)}${fence}${glyph}`,
+      `${fence}${"\n".repeat(2500)}done`,
+      // A fence that opens where a message is full, after words.
+      `${"x".repeat(1990)}\n${fence}${glyph}`,
+      // A block that holds nothing, and a glyph after it.
+      `${fence}\`\`\`${glyph}`,
+      // Fences alone, and a glyph of many parts again and again.
+      "```".repeat(1400),
+      "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}".repeat(500),
+      `${fence}${"\u{1F468}\u200D".repeat(1500)}`,
+    ];
+    for (const [index, words] of hostile.entries()) {
+      const parts = cut(words);
+      expect(parts, `${index}`).toBeDefined();
+      for (const part of parts ?? []) {
+        expect(part.content.length, `${index}`).toBeLessThanOrEqual(2000);
+        expect(part.content.trim(), `${index}`).not.toBe("");
+        expect(part.content.isWellFormed(), `${index}`).toBe(true);
+      }
+      expect((parts ?? []).length, `${index}`).toBeLessThanOrEqual(DISCORD_PARTS_MOST);
+    }
+    // A fence the cut adds never stands around nothing.
+    for (const words of hostile.slice(0, 5)) {
+      for (const part of cut(words) ?? []) {
+        expect(part.content).not.toMatch(/^```[^\n]*\s*```$/);
       }
     }
   });

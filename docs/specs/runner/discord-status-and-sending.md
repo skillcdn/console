@@ -62,6 +62,8 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   Where it is full, the cut moves back to before what it would cut in two.
   That is a mark Discord reads as one thing (`<@id>`, `<@&id>`, `<#id>`, an emoji of a server, a moment, a command), since half of one calls nobody; an address that began within the three hundred characters before it, with the angle bracket before it where one is; and what one glyph is made of, a face with its colour, a letter with its accent, a flag.
   A block of code (three backticks) that is open where a message ends is closed in it and opened again in the next with the language it named, whether its line ended with a break or with a carriage return before it, so that each message shows as code what was written as code; a block that would only begin or only end there is kept whole on one side.
+  No message is a block with nothing in it: empty lines that would be all a message holds of a block are left out.
+  Every message takes some of the words, so the cutting ends whatever they are made of: a glyph longer than a message, which nothing keeps whole, is cut where the message is full.
   The first message alone is the reply.
   A length is counted as a text's length is, which is never fewer than Discord counts.
   More than 12,000 characters are refused before anything is sent (`too_long`).

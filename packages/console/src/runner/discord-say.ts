@@ -148,6 +148,12 @@ const MARK =
   /<(?:@[!&]?[0-9]{17,20}|#[0-9]{17,20}|a?:[A-Za-z0-9_]{2,32}:[0-9]{17,20}|t:-?[0-9]{1,13}(?::[tTdDfFR])?|\/[^<>\n]{1,100}:[0-9]{17,20})>/y;
 const GLYPHS = new Intl.Segmenter("en", { granularity: "grapheme" });
 
+/** Where a message is full, between two characters: never inside the pair that is one. */
+function hardAt(text: string, limit: number): number {
+  const last = text.charCodeAt(limit - 1);
+  return last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit;
+}
+
 /**
  * Where a message that is full ends, with no line's end and no space near: at the place it is
  * full, moved back to before whatever would be cut in two there. A mark of Discord's is kept
@@ -192,8 +198,7 @@ function fullAt(text: string, from: number, limit: number): number {
     return glyph;
   }
   // One glyph longer than a message: cut where the message is full, between two characters.
-  const last = text.charCodeAt(limit - 1);
-  return last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit;
+  return hardAt(text, limit);
 }
 
 /** Where a message ends and the next begins: at the end of a line where one is near, else at a space, else where the message is full (`fullAt`). */
@@ -227,7 +232,11 @@ export interface DiscordPart {
  * it, else at a space there, else where it is full. A block of code open where a message ends
  * is closed in it and opened again in the next with its language, so that each message shows
  * as code what was written as code; one that would only begin or only end there is kept whole
- * on one side. Nothing for words that come to more messages than one sending goes as.
+ * on one side, and no message is a block with nothing in it. Every message takes some of the
+ * words, so the cutting ends whatever they are made of: where keeping something whole would
+ * leave a message nothing, a glyph longer than a message behind the line that opens a block,
+ * the words are cut where the message is full. Nothing for words that come to more messages
+ * than one sending goes as.
  */
 export function discordPartsOf(words: string): DiscordPart[] | undefined {
   const blocks = blocksOf(words);
@@ -241,32 +250,74 @@ export function discordPartsOf(words: string): DiscordPart[] | undefined {
       break;
     }
     // Room is kept for the fence that closes a block, should the message end inside one.
-    let { end, next } = cutAt(words, from, from + room - FENCE.length - 1);
-    const block = blocks.find((one) => one.start < end && end < one.end);
-    let content: string;
-    let then = "";
-    if (block !== undefined && end <= block.body) {
-      // Within the line that opens it: the block begins the next message.
-      next = block.start;
-      end = words.charCodeAt(block.start - 1) === 0x0a ? block.start - 1 : block.start;
-      content = `${opens}${words.slice(from, end).trimEnd()}`;
-    } else if (block !== undefined) {
-      const kept = words.slice(from, Math.min(end, block.close));
-      const closed = `${opens}${kept.trimEnd()}\n${FENCE}`;
-      if (end > block.close || words.slice(next, block.close).trim() === "") {
+    const limit = from + room - FENCE.length - 1;
+    const begins = from;
+    const fence = opens;
+    /**
+     * The message that ends at a place, and where the next begins. Nothing where the message
+     * begins with a block and would end before anything of it: such a cut moves nothing.
+     */
+    const endingAt = (
+      end: number,
+      after: number,
+    ): { content: string; next: number; reopens: string } | undefined => {
+      const block = blocks.find((one) => one.start < end && end < one.end);
+      if (block === undefined) {
+        return {
+          content: `${fence}${words.slice(begins, end).trimEnd()}`,
+          next: after,
+          reopens: "",
+        };
+      }
+      const shows =
+        words.slice(Math.max(begins, block.body), Math.min(end, block.close)).trim() !== "";
+      if (!shows && begins < block.start) {
+        // Within the line that opens it, or before anything it holds: the block begins the
+        // next message.
+        return {
+          content: `${fence}${words.slice(begins, block.start).trimEnd()}`,
+          next: block.start,
+          reopens: "",
+        };
+      }
+      if (end <= block.body) {
+        return undefined;
+      }
+      const left = end <= block.close && words.slice(after, block.close).trim() !== "";
+      if (!shows) {
+        // Empty lines of the block alone: they make no message, and no fence stands around
+        // nothing.
+        return left
+          ? { content: "", next: after, reopens: block.opens }
+          : { content: "", next: block.end, reopens: "" };
+      }
+      const kept = words.slice(begins, Math.min(end, block.close));
+      if (!left) {
         // Nothing of the block is left for the next message: it ends here, by a fence in
         // place of its own.
-        next = block.end;
-        content = closed;
-      } else {
-        content = kept.endsWith("\n") ? `${opens}${kept}${FENCE}` : `${opens}${kept}\n${FENCE}`;
-        then = block.opens;
+        return { content: `${fence}${kept.trimEnd()}\n${FENCE}`, next: block.end, reopens: "" };
       }
-    } else {
-      content = `${opens}${words.slice(from, end).trimEnd()}`;
-    }
+      return {
+        content: kept.endsWith("\n") ? `${fence}${kept}${FENCE}` : `${fence}${kept}\n${FENCE}`,
+        next: after,
+        reopens: block.opens,
+      };
+    };
+    const near = cutAt(words, from, limit);
+    const full = hardAt(words, limit);
+    // A cut that moves nothing gives way to the place the message is full, which is past the
+    // line that opens any block, and that place to the words as they are up to it: every turn
+    // takes some of the words.
+    const ending = endingAt(near.end, near.next) ??
+      endingAt(full, full) ?? {
+        content: `${fence}${words.slice(from, full)}`,
+        next: full,
+        reopens: "",
+      };
+    const { content, reopens } = ending;
+    let { next } = ending;
     // Between two messages the empty lines say nothing: outside a block they are left out.
-    if (then === "") {
+    if (reopens === "") {
       while (words.charCodeAt(next) === 0x0a || words.charCodeAt(next) === 0x0d) {
         next += 1;
       }
@@ -278,7 +329,7 @@ export function discordPartsOf(words: string): DiscordPart[] | undefined {
       parts.push({ content, from, opens });
     }
     from = next;
-    opens = then;
+    opens = reopens;
   }
   return parts.length > DISCORD_PARTS_MOST ? undefined : parts;
 }
