@@ -13,6 +13,7 @@ import {
   PLUGIN_API_MAJORS,
   type PluginManifest,
   parsePluginManifest,
+  widgetSizesOf,
 } from "../plugin/manifest.js";
 import { NOTICES_FILE } from "../plugin/notices.js";
 import { forbiddenImportsIn, removedGlobalsIn } from "../plugin/sandbox.js";
@@ -617,6 +618,13 @@ export async function checkPlugin(
     warnings.push(
       `console-plugin.json: ${path} is the same as en: translate it, or leave the language out`,
     );
+  }
+  for (const widget of manifest.widgets) {
+    if (widget.size !== undefined) {
+      warnings.push(
+        `console-plugin.json: the widget ${widget.key} says its size in the words of before (size): name the sizes it comes in, as "sizes": ${JSON.stringify(widgetSizesOf(widget).sizes)}`,
+      );
+    }
   }
   if (
     manifest.console !== undefined &&

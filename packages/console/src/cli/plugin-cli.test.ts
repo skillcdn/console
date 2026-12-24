@@ -406,6 +406,19 @@ describe("console-plugin check", () => {
     expect((await checked(root)).out).not.toContain(said);
   });
 
+  it("warns of a widget's size in the words of before, and says the sizes it means", async () => {
+    const root = await pluginDir();
+    await built(root);
+    await changed(root, "console-plugin.json", {
+      widgets: [{ key: "latest", name: { en: "Latest" }, place: "home:top", size: "full" }],
+    });
+    const { code, out } = await checked(root);
+    expect(code).toBe(0);
+    expect(out).toContain(
+      'warning: console-plugin.json: the widget latest says its size in the words of before (size): name the sizes it comes in, as "sizes": ["medium","wide"]',
+    );
+  });
+
   it("names a server module that does not load, and one that names what the manifest lacks", async () => {
     const root = await pluginDir();
     await built(root);
