@@ -23,6 +23,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Discord is asked what each is (`GET /channels/<id>`), and one that is a thread of a server the bot is in, written in since the gap began, is read, which is how a thread archived in the gap is found.
     One the pass leaves to the next is left with Discord's answer kept in what the pass leaves, however it came to be left: of a server the session named and Discord did not say yet, its read not answered for now or answered by a page that does not read, or not judged against a session begun anew.
     The next pass judges it by that answer at no second question, whatever took the place out of what the source knows in between, a session begun anew say, and it takes no second of the twenty.
+    An answer that names another place is none of the place's and is not kept: the place is left to the next pass as one Discord did not answer for, and is asked of again there.
     How many such places were past the twenty is said in the runner's line (`6 past what one sweep asks Discord of`);
     then every other channel and thread written in since, where a message that names the account or calls it would have woken it.
     Forty of the two hundred are held for those last, and what either kind leaves unused goes to the other.

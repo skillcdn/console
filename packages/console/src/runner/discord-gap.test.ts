@@ -2980,4 +2980,36 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(t.asked.filter((one) => one.path === `/channels/${THREAD}`)).toHaveLength(1);
     await over(t);
   });
+
+  it("takes an answer that names another place for none of the place it asked of: nothing is read, and the next pass asks again", async () => {
+    let other = true;
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, { [broughtAs(THREAD)]: idAt(5 * HOUR) }),
+      rest: discordOf({ [THREAD]: [wrote(THREAD, HOUR, { content: "Shipped." })] }, (asked) =>
+        asked.method === "GET" && asked.path === `/channels/${THREAD}`
+          ? {
+              json: threadOf({
+                ...(other ? { id: placeAt(7) } : {}),
+                last_message_id: idAt(HOUR),
+                member: { id: THREAD, user_id: BOT },
+              }),
+            }
+          : undefined,
+      ),
+    });
+    await stand(t);
+    await t.pass(MINUTE);
+    expect(swept(t)).toEqual([]);
+    expect(t.raised).toHaveLength(0);
+    expect(said(t)).toEqual([
+      `${LINE}0 direct conversations, 0 channels and 0 threads, 0 wakes raised; it reads again in 5 minutes: 1 place it was not answered for`,
+    ]);
+    other = false;
+    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+    expect(t.asked.filter((one) => one.path === `/channels/${THREAD}`)).toHaveLength(2);
+    expect(swept(t)).toEqual([THREAD]);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+    await over(t);
+  });
 });

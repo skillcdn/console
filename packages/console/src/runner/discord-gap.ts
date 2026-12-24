@@ -853,6 +853,12 @@ export async function sweepDiscordGap(
         continue;
       }
       const { channel } = answer;
+      if (channel.id !== place) {
+        // An answer that names another place is none of this one's: not answered for, as
+        // where an answer does not read, and asked again by the next pass.
+        pending.add(place);
+        continue;
+      }
       // Judged against a session whose servers were said, as a place read is.
       await said();
       if (
