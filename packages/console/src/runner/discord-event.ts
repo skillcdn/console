@@ -64,6 +64,7 @@ const id = z.string().check(z.refine(isSnowflake));
 const serverSchema = z.object({
   id,
   unavailable: z.optional(z.unknown()),
+  joined_at: z.optional(z.unknown()),
   channels: z.optional(z.unknown()),
   threads: z.optional(z.unknown()),
   members: z.optional(z.unknown()),
@@ -157,6 +158,12 @@ export interface DiscordState {
   me: string | undefined;
   /** The servers the bot is in, each with the roles the bot holds there. */
   readonly servers: Map<string, Set<string>>;
+  /**
+   * When the bot joined each of them, in milliseconds since the epoch, where Discord said
+   * (`joined_at`): what was written there before that was said to its members of then
+   * (`discordMeantOf`).
+   */
+  readonly added: Map<string, number>;
   /** The channels of those servers that hold messages, and their threads that are not archived or that the source heard of since. */
   readonly channels: Map<string, DiscordPlace>;
   readonly threads: Map<string, DiscordPlace>;
@@ -200,6 +207,7 @@ export const discordState = (now?: () => number): DiscordState => ({
   now,
   me: undefined,
   servers: new Map(),
+  added: new Map(),
   channels: new Map(),
   threads: new Map(),
   joins: new Map(),
@@ -222,11 +230,11 @@ const saying = (state: DiscordState): number => {
 export const discordStateAsks = (state: Pick<DiscordState, "sayings">): number => state.sayings;
 
 /**
- * The moment Discord says the bot last joined a thread, as the source takes it: none said where
- * it lies ahead of Discord's own clock (`DiscordState.now`) by more than a minute. A
- * membership the source hears of has begun; a moment still to come would leave everything
- * written in the thread until then to nobody (`discordMeantOf`), and stand against every word
- * the account says of the thread, for as long as the membership is known.
+ * The moment Discord says the bot last joined a thread, or a server, as the source takes it:
+ * none said where it lies ahead of Discord's own clock (`DiscordState.now`) by more than a
+ * minute. A membership the source hears of has begun; a moment still to come would leave
+ * everything written there until then to nobody (`discordMeantOf`), and stand against every
+ * word the account says of the thread, for as long as the membership is known.
  */
 const joinedBy = (
   state: Pick<DiscordState, "now">,
@@ -281,6 +289,7 @@ const madeOf = (
 export function discordStateBegins(state: DiscordState, me: string): void {
   state.me = me;
   state.servers.clear();
+  state.added.clear();
   state.channels.clear();
   state.threads.clear();
   state.joins.clear();
@@ -550,6 +559,7 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
     forget(state.channels, (one) => one.server === server);
     forget(state.threads, (one) => one.server === server);
     state.servers.delete(server);
+    state.added.delete(server);
     if (
       name === "GUILD_DELETE" ||
       parsed.data.unavailable === true ||
@@ -562,6 +572,10 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
       .slice(0, MAX_MEMBERS_READ)
       .find((one) => isObject(one) && isObject(one.user) && one.user.id === me);
     state.servers.set(server, new Set(isObject(own) ? idsOf(own.roles, MAX_ROLES) : []));
+    const added = joinedBy(state, momentOfTimestamp(parsed.data.joined_at));
+    if (added !== undefined) {
+      state.added.set(server, added);
+    }
     // A session's server said for the first time was asked for as the session began, before
     // anything the source heard of since: a join of its own that Discord answered meanwhile
     // stands against a list made before it. A server said again is weighed as it arrives.
@@ -1111,6 +1125,9 @@ export function discordWaitsForThread(
  *   waits (ADR-0214). What was written there before the bot joined is nobody's, as a call of
  *   everyone there is, where Discord said when the membership began (`DiscordPlace.joined`):
  *   a read after a gap meets such messages, and no member heard them.
+ * - Of a server, what was written before the bot joined it is nobody's in the same way
+ *   (`DiscordState.added`): no call, and nothing the account follows. What names the account
+ *   wakes it whenever it was written.
  *
  * No channel is heard whole: what else is written in a channel the account follows wakes
  * nobody and is noted, and anything else is nobody's. Only someone's words count: an edit, a
@@ -1195,6 +1212,10 @@ export function discordMeantOf(
     const word = hears.threadWord(where.id);
     const again = !followed && !(word?.off === true && message.at <= word.at);
     return heard(named, { begins: again ? "thread" : undefined, joins: again && !isMember });
+  }
+  if (message.at < (state.added.get(where.server) ?? 0)) {
+    // Written before the bot was in the server: a call was one of its members of then.
+    return undefined;
   }
   const roles = state.servers.get(where.server);
   // Inside a thread a call of everyone is a call of its members.

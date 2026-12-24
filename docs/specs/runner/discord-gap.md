@@ -59,6 +59,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Not noted is what the agent has by then, which the place's wake or one before it carried or brought it past: a gathering would read the channel for it and find nothing new.
     A read that waits for a connection owes nothing meanwhile, since no pass of it begins: a gathering reads the channel then and raises what was said to the agent itself, and the read that follows tells that apart by what woke.
     A channel a gathering leaves for a read that owes it its wake, and a wake of what a gathering found said to the agent that the console did not take, each cost a whole interval, since the gathering marks its moment before it reads.
+    What stands in a server from before the bot was added to it is nobody's, but for what names the account.
     A message of a thread the source does not know as the bot's waits for no event to come after it.
     An app's answer that is still to come as the read meets it has no words yet: it is remembered as one heard is, and the change that ends it wakes the agent where it was said to it ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)).
     One that was still to come as the source last heard or met it, and has its words by the read, is of the gap whenever it was posted: its place is read for it too, though nothing was written there since.
@@ -115,7 +116,7 @@ Written from Discord's documentation and tested against invented frames and answ
   - **What it does not find.**
     The first message ever from someone in a direct conversation, written in a gap: Discord lists a bot none of its direct conversations, so the source knows one only once it heard a message there, and this one reaches the agent with that person's next message, as what was said before it.
     A thread archived in the gap that the source keeps no name of: one the bot is a member of in which no wake brought the agent, the account never wrote and nobody named it.
-    What was written in a thread during an earlier membership of the bot's, read after the bot left the thread and was added again: Discord says the latest joining alone (`join_timestamp`), and what was written before that is nobody's.
+    What was written in a thread, or in a server, during an earlier membership of the bot's, read after the bot left it and was added again: Discord says the latest joining alone (`join_timestamp`, `joined_at`), and what was written before that is nobody's, but for what names the account.
     What was written in a channel Discord hides from the bot, which an event would not have brought either.
     What was written in a channel the bot may view and not read the history of, which answers no message at all (`no_messages`).
     The places of the servers past the hundred the source keeps, for a bot in more than that.

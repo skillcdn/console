@@ -64,7 +64,15 @@ import {
   TOKEN,
   TOM,
 } from "./testing/discord.js";
-import { AT, idAt, OTHER_CHANNEL, serverOf, threadOf, typed } from "./testing/discord-frames.js";
+import {
+  AT,
+  idAt,
+  OTHER_CHANNEL,
+  ROLE,
+  serverOf,
+  threadOf,
+  typed,
+} from "./testing/discord-frames.js";
 import { begin, place, stand } from "./testing/discord-source.js";
 
 // The `discord` wake source: what was written while nothing listened, read once a session
@@ -5213,6 +5221,65 @@ describe("the discord wake source reads what was written while nothing listened 
       await t.pass(MINUTE);
       expect(t.raised).toHaveLength(1);
       expect(t.lines()).toContain(`> <@${BOT}> the export is ready`);
+      await over(t);
+    });
+  });
+
+  describe("in a server the bot was added to in the gap", () => {
+    const everyone = { content: "@everyone the stand-up moves to ten", mention_everyone: true };
+    const role = { content: `<@&${ROLE}> who is in?`, mention_roles: [ROLE] };
+    const readIn = async (
+      joined: unknown,
+      messages: readonly Record<string, unknown>[],
+      kept: Record<string, string> = {},
+    ): Promise<Running> => {
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, kept),
+        rest: discordOf({ [CHANNEL]: messages }),
+      });
+      await stand(t, serverOf({ joined_at: joined, channels: [channelOf(CHANNEL, idAt(MINUTE))] }));
+      await t.pass(MINUTE);
+      expect(swept(t)).toEqual([CHANNEL]);
+      return t;
+    };
+    const added = new Date(AT - HOUR).toISOString().replace("Z", "000+00:00");
+
+    it("takes a call of everyone or of a role from before that for nobody's, and notes nothing of a channel followed", async () => {
+      const t = await readIn(
+        added,
+        [
+          wrote(CHANNEL, 2 * HOUR, everyone),
+          wrote(CHANNEL, 110 * MINUTE, role),
+          wrote(CHANNEL, 100 * MINUTE, { content: "Anyone?" }),
+        ],
+        { [followedAs(CHANNEL)]: idAt(5 * HOUR) },
+      );
+      expect(t.raised).toHaveLength(0);
+      expect(t.kept.has(freshAs(CHANNEL))).toBe(false);
+      await over(t);
+    });
+
+    it("wakes for what stands after it, with none of what stands before it as said to the agent, and for what names the account whenever it was written", async () => {
+      const t = await readIn(added, [
+        wrote(CHANNEL, 2 * HOUR, everyone),
+        wrote(CHANNEL, 30 * MINUTE, role),
+      ]);
+      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(30 * MINUTE)}`]);
+      expect(t.lines().join("\n")).not.toContain("said to you too");
+      await over(t);
+      const u = await readIn(added, [wrote(CHANNEL, 2 * HOUR, naming)]);
+      expect(u.raised).toHaveLength(1);
+      await over(u);
+    });
+
+    it.each([
+      ["says no moment", undefined],
+      ["says one that does not read", "last week"],
+      ["says one ahead of its own clock", new Date(AT + HOUR).toISOString()],
+    ])("bounds nothing where Discord %s", async (_, joined) => {
+      const t = await readIn(joined, [wrote(CHANNEL, 2 * HOUR, everyone)]);
+      expect(t.raised).toHaveLength(1);
       await over(t);
     });
   });

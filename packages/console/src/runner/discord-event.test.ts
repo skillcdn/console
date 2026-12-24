@@ -123,6 +123,21 @@ describe("what the source knows of where its bot is", () => {
     expect(state.servers.size + state.channels.size).toBe(0);
   });
 
+  it("remembers when the bot joined each server, for as long as it is in it and the session stands", () => {
+    const joined = new Date(AT - 90_000).toISOString().replace("Z", "000+00:00");
+    const state = known({ joined_at: joined });
+    expect([...state.added]).toEqual([[SERVER, AT - 90_000]]);
+    // Said again with no moment, or one that does not read, nothing is known of it.
+    discordStateTakes(state, "GUILD_CREATE", serverOf({ joined_at: 7 }));
+    expect(state.added.size).toBe(0);
+    discordStateTakes(state, "GUILD_CREATE", serverOf({ joined_at: joined }));
+    discordStateTakes(state, "GUILD_DELETE", { id: SERVER });
+    expect(state.added.size).toBe(0);
+    discordStateTakes(state, "GUILD_CREATE", serverOf({ joined_at: joined }));
+    discordStateBegins(state, BOT);
+    expect(state.added.size).toBe(0);
+  });
+
   it("knows nothing of a session before once a new one begins", () => {
     const state = known({ threads: [threadOf()] });
     discordStateBegins(state, BOT);
