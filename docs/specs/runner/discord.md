@@ -288,6 +288,7 @@ What is read back is held to these shapes before anything is compared with it, a
 | Name | Under it |
 |---|---|
 | `carried:<message>` | `woke` for a message a wake was raised for, `said` for one carried among what was said before another |
+| `told:<place>` | between which messages a wake counted what was said to the agent in a place without carrying it ([What a wake from Discord says](discord-wake-text.md)): `<message>-<message>`, four such stretches at the most, the oldest first |
 | `brought:<place>` | the last message a wake brought from a channel outside its threads, a direct conversation or a thread |
 | `judged:<place>`, `answered:<place>` | the message whose wake last said in full what to judge by, and how an answer is sent there |
 | `followed:<place>` | the message that had the account follow a channel; for a thread, the latest message of the account's own or that names it there |
@@ -298,7 +299,7 @@ What is read back is held to these shapes before anything is compared with it, a
 | `gathered` | the moment the source last handed over what it gathered, or first listened, in milliseconds |
 | `refused:<channel>` | the source's short name of why Discord refused the bot the read of a channel it gathers, or `no_messages` for one that answered no message at all |
 | `listened`, `behind` | the moment the source last knew itself to listen, and where a gap began whose read is not through, each in milliseconds ([Wake sources](wake-sources.md)) |
-| `late:<message>` | `woke` for a message that woke while a gap is read: the latest two hundred, let go with the gap |
+| `late:<message>`, `late:told:<place>` | `woke` for a message that woke while a gap is read, and what the place was told of in a count meanwhile: the latest two hundred together, let go with the gap |
 
 The names are the latest two thousand, the oldest let go; a channel that waits to be handed over, the moment of the last hand-over, a direct conversation and a word of a thread, done with or waiting for the sight of its thread, are kept apart from that bound.
 Of those are kept the latest two hundred direct conversations, the latest two hundred and fifty words of each kind and the latest five hundred channels noted in: a channel past those waits no more, and is noted again by the next message written there.

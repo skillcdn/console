@@ -11,7 +11,7 @@ import {
   discordThreadPlaced,
   MAX_SERVERS,
 } from "./discord-event.js";
-import { broughtAs, carriedAs, directAs, discordKeptPlaces, discordWoke } from "./discord-kept.js";
+import { broughtAs, carriedAs, directAs, discordHas, discordKeptPlaces } from "./discord-kept.js";
 import { type DiscordMessage, discordMessageOf } from "./discord-message.js";
 import {
   DISCORD_CHANNEL,
@@ -506,11 +506,12 @@ export async function sweepDiscordGap(
   /** The places whose wake came back unread in this pass: each is tried once a pass. */
   const unreadNow = new Set<string>();
   /**
-   * Whether a wake is owed a message still: nothing woke for it, nor was it, said to others,
-   * carried since among what was said before another, which is read already.
+   * Whether a wake is owed a message still: nothing woke for it, no wake counted it as said to
+   * the agent, nor was it, said to others, carried since among what was said before another,
+   * which is read already.
    */
   const owes = (one: DiscordHeard): boolean =>
-    !discordWoke(host.kept, one.message.id) &&
+    !discordHas(host.kept, one) &&
     !(one.waits && host.kept.get(carriedAs(one.message.id)) === "said");
   /** Raises the one wake of a place, where one is owed it and this pass still raises. */
   const handOver = async (place: string): Promise<void> => {

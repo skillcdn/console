@@ -75,7 +75,7 @@ Written from Discord's documentation and tested against invented frames and answ
     The wake is handed the ids of what the sweep judged said to the agent there, so its count of the rest includes those its own read does not reach.
     Where the wake's own read of what was said before fails for now, nothing is raised in that pass while another is to come, the place is owed its wake still, and the try is one of the pass's twenty;
     at the last pass, or where Discord refuses the read, the wake is raised as it stands, with how many were said to the agent (`What was said there before it could not be read (unavailable). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:<place>`).
-    A place whose wake came back unread is tried no more in that pass; and a message a wake counted as said to the agent without carrying it is kept as one that woke, the agent having been told of it with the command that reads it.
+    A place whose wake came back unread is tried no more in that pass; and a message a wake counted as said to the agent without carrying it is kept as told, the agent having been told of it with the command that reads it: in one name of its place, whatever the count, so that nothing raises or counts it again ([what a wake says](discord-wake-text.md)).
   - **Discord's limits on requests.**
     A pass asks one request after another, half a second apart, which leaves the reads of a wake and what the account sends their share of what Discord takes.
     Where Discord answers that there were too many (status 429), the pass waits for as long as it says and asks again: three times a read and five minutes a pass in all, past either of which it asks nothing more in that pass.

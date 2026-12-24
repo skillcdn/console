@@ -13,6 +13,7 @@ import {
   KEPT_GATHERED,
   keepDiscord,
   refusedAs,
+  toldAs,
 } from "./discord-kept.js";
 import type { DiscordMessage } from "./discord-message.js";
 import { discordClient } from "./discord-rest.js";
@@ -1424,6 +1425,47 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
       expect(t.lines(0)[1]).toMatch(/^# Written .* ago: it reaches you late$/);
       // Nothing of the later one, which the agent has: not as said before it, and not as counted.
       expect(t.lines(0).join("\n")).not.toContain("and at this?");
+      expect(t.lines(0).filter((line) => line.includes("said to you"))).toEqual([]);
+      expect(discordNotedOf(t.kept).noted).toEqual([]);
+      t.stop.abort();
+      await t.ended;
+    }
+  });
+
+  it("raises and counts nothing again of what a wake counted, by the name of its place, and wakes as before for a message said there after it, which carries nothing of it", async () => {
+    const named = (ago: number, content: string): Record<string, unknown> =>
+      written(ago, `<@${BOT}> ${content}`, { mentions: [{ id: BOT }] });
+    const counted = named(40 * MINUTE, "can you look?");
+    for (const [read, keys] of [
+      [[counted], []],
+      [[named(10 * MINUTE, "and at this?"), counted], [`discord:${CHANNEL}:${idAt(10 * MINUTE)}`]],
+    ] as const) {
+      const answers = answering({ [CHANNEL]: read });
+      const t = begin({
+        beats: true,
+        listens: follows,
+        kept: new Map([
+          [KEPT_LISTENED, String(AT - 5000)],
+          [KEPT_GATHERED, String(AT - 2 * HOUR)],
+          [freshAs(CHANNEL), idAt(45 * MINUTE)],
+          [toldAs(CHANNEL), `${idAt(50 * MINUTE)}-${idAt(30 * MINUTE)}`],
+        ]),
+        rest: (asked) => answers(asked),
+      });
+      let shown = 0;
+      Object.assign(t.host, {
+        heard: () => {
+          shown += 1;
+          return () => undefined;
+        },
+      });
+      await stand(t);
+      await t.pass(2 * MINUTE);
+      expect(t.asks()).toContain(`GET /channels/${CHANNEL}/messages`);
+      expect(t.raised.map((wake) => wake.key)).toEqual(keys);
+      // Nobody is shown that a message is on its way to the agent that the agent was told of.
+      expect(shown).toBe(keys.length);
+      expect(t.lines(0).join("\n")).not.toContain("can you look?");
       expect(t.lines(0).filter((line) => line.includes("said to you"))).toEqual([]);
       expect(discordNotedOf(t.kept).noted).toEqual([]);
       t.stop.abort();

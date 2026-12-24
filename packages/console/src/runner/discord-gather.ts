@@ -8,8 +8,8 @@ import {
 import {
   broughtAs,
   carriedAs,
+  discordHas,
   discordNotedOf,
-  discordWoke,
   freshAs,
   keepDiscord,
   refusedAs,
@@ -351,8 +351,9 @@ export async function raiseDiscordGathered(
     }
     for (const place of saidTo.places()) {
       // The latest there that is owed a wake, as the read after a gap chooses it: one that
-      // woke already leaves the wake to the latest before it that nothing woke for.
-      const heard = saidTo.of(place, (one) => !discordWoke(host.kept, one.message.id));
+      // woke already, or that a wake counted as said to the agent, leaves the wake to the
+      // latest before it that the agent has nothing of.
+      const heard = saidTo.of(place, (one) => !discordHas(host.kept, one));
       if (heard === undefined) {
         continue;
       }

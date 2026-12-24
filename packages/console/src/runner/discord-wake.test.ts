@@ -12,7 +12,7 @@ import {
   discordStateBegins,
   discordStateTakes,
 } from "./discord-event.js";
-import { answeredAs, broughtAs, carriedAs, followedAs, judgedAs } from "./discord-kept.js";
+import { answeredAs, broughtAs, carriedAs, followedAs, judgedAs, toldAs } from "./discord-kept.js";
 import { discordMessageOf } from "./discord-message.js";
 import { discordClient } from "./discord-rest.js";
 import { discordWakeOf, raiseDiscordWake } from "./discord-wake.js";
@@ -626,21 +626,33 @@ describe("a wake from Discord, raised", () => {
     expect(t.kept.get(carriedAs(M))).toBe("woke");
   });
 
-  it("goes as it stands where its read of what was said before fails in a way of its own, with how many of those messages were said to the agent, each kept as one that woke", async () => {
+  it("carries the message an answer answers though a wake counted it, the count having told the agent of it and not what it says", async () => {
+    const told = `${idAt(120_000)}-${idAt(60_000)}`;
+    const answered = typed({ id: idAt(90_000), content: "Shall I deploy?" });
+    const t = machine([], { kept: new Map([[toldAs(CHANNEL), told]]) });
+    await t.raise(mention({ type: 19, referenced_message: answered }));
+    expect(t.lines().slice(2, 4)).toEqual([
+      `# It answers a message of 1 minute before it, from the account ${TOM}`,
+      "> Shall I deploy?",
+    ]);
+    expect(t.kept.get(toldAs(CHANNEL))).toBe(told);
+  });
+
+  it("goes as it stands where its read of what was said before fails in a way of its own, with how many of those messages were said to the agent, kept as told in the one name of their place", async () => {
     const line = "# What was said there before it could not be read (failed)";
     const read = `console agent messages discord:${CHANNEL}`;
     for (const [said, says, counted] of [
-      [[], line, []],
+      [[], line, undefined],
       [
         [idAt(60_000)],
         `${line}. Of it, 1 message was said to you as the one that woke you was: ${read}`,
-        [idAt(60_000)],
+        `${idAt(60_000)}-${idAt(60_000)}`,
       ],
       // Not one written after the message, nor one that woke already.
       [
         [idAt(120_000), idAt(90_000), idAt(60_000), idAt(-1000)],
         `${line}. Of it, 2 messages were said to you as the one that woke you was: ${read}`,
-        [idAt(120_000), idAt(60_000)],
+        `${idAt(120_000)}-${idAt(60_000)}`,
       ],
     ] as const) {
       const t = machine([], { kept: new Map([[carriedAs(idAt(90_000)), "woke"]]) });
@@ -668,10 +680,7 @@ describe("a wake from Discord, raised", () => {
         `> <@${BOT}> hello`,
         says,
       ]);
-      for (const one of counted) {
-        expect(t.kept.get(carriedAs(one)), one).toBe("woke");
-      }
-      expect(t.kept.has(carriedAs(idAt(-1000)))).toBe(false);
+      expect(t.kept.get(toldAs(CHANNEL))).toBe(counted);
       expect(JSON.stringify(t.log)).not.toContain("the read of the test");
     }
   });

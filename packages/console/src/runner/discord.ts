@@ -21,9 +21,9 @@ import { DISCORD_REFUSED_WAIT_MS, discordConnectionOf, discordGateway } from "./
 import { type DiscordSeen, noteDiscord, raiseDiscordGathered } from "./discord-gather.js";
 import { discordHold } from "./discord-hold.js";
 import {
+  discordHas,
   discordKeptFits,
   discordNotedOf,
-  discordWoke,
   followedAs,
   KEPT_GATHERED,
   keepDirect,
@@ -109,8 +109,8 @@ export const discord: WakeSource = {
 
     // Whoever wrote sees that the agent has the message from the moment its wake is on its way
     // (ADR-0170, ADR-0327), and not once the wake went up. Not for a message that woke already
-    // and whose event came again, nor for one whose wake waits, which is on its way to nobody's
-    // turn (ADR-0214).
+    // and whose event came again, nor for one a wake counted as said to the agent, nor for one
+    // whose wake waits, which is on its way to nobody's turn (ADR-0214).
     const types = (heard: DiscordHeard): void => {
       // The bot is shown as typing where something was said to the agent itself, and nowhere else.
       if (heard.kind === "direct" || heard.kind === "mention" || heard.kind === "reply") {
@@ -120,7 +120,7 @@ export const discord: WakeSource = {
     // A wake of a read after a gap may come back with nothing raised: whoever raises it says
     // that the bot types once it went up (`typed` false, then `types`).
     const shows = (heard: DiscordHeard, typed = true): boolean => {
-      const shown = !(heard.waits || discordWoke(host.kept, heard.message.id));
+      const shown = !(heard.waits || discordHas(host.kept, heard));
       if (shown && typed) {
         types(heard);
       }

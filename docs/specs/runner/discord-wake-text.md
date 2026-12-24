@@ -54,7 +54,13 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   and so does the line of a read that failed (`What was said there before it could not be read (unavailable). Of it, 1 message was said to you as the one that woke you was: console agent messages ...`).
   Where the wake carries nothing of what was said before, a wake before it having brought the agent all of it as information, a line of its own stands in the heading's place and says the count (`Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages ...`).
   A wake that waits marks none and counts none: it wakes nobody, and such a message keeps the wake of its own.
-  Such a message is kept as one that woke, so nothing raises it again; a wake of an event raised while the gap is read marks what it carries of the gap the same way, and no other wake is changed by this.
+  One on a line of the wake is kept as one that woke, and nothing raises it again.
+  One the wake counts and does not carry is kept as told, and nothing raises or counts it again: the agent was told of it, with the command that reads it.
+  That is kept in one name of the place (`told:<place>`) and not in a name a message: between which messages what was said to the agent there was told so, from the earliest counted to the latest.
+  Within such a stretch every message said to the agent so as to wake it woke it, stands on a line that says so, was counted, or stands before the account's own later word; what would only have waited is never taken for told, and keeps its wake, and what was said to nobody is carried by the next wake as any is.
+  A place holds four stretches apart at the most, the two oldest becoming one past them, and the message a thread was begun from is told in the channel it was written in.
+  So a wake keeps no more names than it carries lines and a few, however many messages it counts.
+  A wake of an event raised while the gap is read marks what it carries of the gap the same way, and no other wake is changed by this.
 - **A message is carried once.**
   The source keeps, for each place, the last message a wake brought from it, once the console took that wake and where what was said before it was read, and the next wake carries what was said since that message or since the agent's own last one, whichever is later, its line saying which (`Said there before it, since the last message a wake brought you from there: 1 message`).
   It keeps each message a wake carried too, so that one whose event comes again, as after a session gone on with, wakes nobody again; one carried among what was said before another is raised still when its own event comes.

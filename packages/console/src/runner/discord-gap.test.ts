@@ -18,12 +18,14 @@ import { DISCORD_SERVERS_WAIT_MS } from "./discord-hold.js";
 import {
   broughtAs,
   carriedAs,
+  DISCORD_TOLD_SPANS,
   directAs,
   discordKeptFits,
   discordKeptPlaces,
   followedAs,
   freshAs,
   KEPT_GATHERED,
+  toldAs,
 } from "./discord-kept.js";
 import { DISCORD_READ_MOST, type DiscordClient, snowflakeAt } from "./discord-rest.js";
 import {
@@ -2266,6 +2268,314 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(again);
   });
 
+  // What a wake counted as said to the agent without carrying it (ADR-0325) is kept as one name
+  // of its place, between which messages it counted, and marked so while a gap is read.
+  /** Two hundred direct messages of one minute of a gap, the first an hour before the tests' moment, seven milliseconds apart. */
+  const manyId = (index: number): string => idAt(HOUR - index * 7);
+  const many = Array.from({ length: 200 }, (_, index) =>
+    wrote(DIRECT, HOUR - index * 7, { content: `Question ${index + 1}` }),
+  );
+
+  it("keeps what a wake counted and did not carry under one name of its place, however many: the marks of the other places' wakes stay, and so do the names kept before", async () => {
+    // Ten direct conversations with a message each, one with two hundred, one more, and one
+    // Discord does not answer for: the gap is not let go meanwhile, nor its marks.
+    const few = Array.from({ length: 10 }, (_, index) => ({
+      id: placeAt(index + 1),
+      ago: 2 * HOUR - index * MINUTE,
+    }));
+    const [last, silent] = [placeAt(20), placeAt(30)];
+    const kept = listened(3 * HOUR, {
+      // A channel followed long ago: the oldest of names enough that two hundred more let it go.
+      [followedAs(CHANNEL)]: idAt(10 * DAY),
+      ...Object.fromEntries(
+        Array.from({ length: 1900 }, (_, index) => [
+          carriedAs(idAt(9 * DAY + index * SECOND)),
+          "said",
+        ]),
+      ),
+      // Read in the order they were heard in last: the ten first, the long one after them.
+      ...Object.fromEntries(
+        [silent, last, DIRECT, ...few.map((one) => one.id).toReversed()].map((id) => [
+          directAs(id),
+          idAt(5 * HOUR),
+        ]),
+      ),
+    });
+    const t = begin({
+      beats: true,
+      kept,
+      rest: discordOf(
+        {
+          ...Object.fromEntries(few.map((one) => [one.id, [wrote(one.id, one.ago)]])),
+          [DIRECT]: many,
+          [last]: [wrote(last, 30 * MINUTE)],
+        },
+        (asked) =>
+          asked.path === `/channels/${silent}/messages` ? { status: 503, json: {} } : undefined,
+      ),
+    });
+    await stand(t);
+    await t.pass(30 * SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual(
+      [...few.map((one) => one.id), DIRECT, last].map((id) => `discord:${id}`),
+    );
+    expect(t.lines(10).find((line) => line.startsWith("# Said there before it"))).toBe(
+      `# Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT}. Information, whoever wrote them${TOO}. Of the rest, 189 were said to you too`,
+    );
+    // The message that woke and the ten on its lines are kept each, as before, and the 189 it
+    // counted as one name: from the first of them to the last.
+    expect(
+      many.map((_, index) => index).filter((index) => kept.has(carriedAs(manyId(index)))),
+    ).toEqual(Array.from({ length: 11 }, (_, index) => 189 + index));
+    expect(kept.get(toldAs(DIRECT))).toBe(`${manyId(0)}-${manyId(188)}`);
+    // So with the marks: one for what was counted, and those of the other wakes stand.
+    expect([...kept.keys()].filter((name) => name.startsWith("late:")).toSorted()).toEqual(
+      [
+        ...few.map((one) => `late:${idAt(one.ago)}`),
+        ...Array.from({ length: 11 }, (_, index) => `late:${manyId(189 + index)}`),
+        `late:told:${DIRECT}`,
+        `late:${idAt(30 * MINUTE)}`,
+      ].toSorted(),
+    );
+    expect(kept.get(followedAs(CHANNEL))).toBe(idAt(10 * DAY));
+    await over(t);
+  });
+
+  it("raises and counts nothing again of what a wake counted, by the mark of its place, where a runner started again reads the gap anew after two thousand names more", async () => {
+    // What is left of the wake above once its names were let go for others: the marks.
+    const again = async (
+      written: readonly Record<string, unknown>[],
+      told = `${manyId(0)}-${manyId(188)}`,
+    ) => {
+      const t = begin({
+        beats: true,
+        kept: listened(MINUTE, {
+          [KEPT_BEHIND]: String(AT - 3 * HOUR),
+          [directAs(DIRECT)]: idAt(5 * HOUR),
+          ...Object.fromEntries(
+            Array.from({ length: 11 }, (_, index) => [`late:${manyId(189 + index)}`, "woke"]),
+          ),
+          [`late:told:${DIRECT}`]: told,
+        }),
+        rest: discordOf({ [DIRECT]: written }),
+      });
+      await stand(t);
+      await t.pass(10 * SECOND);
+      expect(swept(t)).toContain(DIRECT);
+      await over(t);
+      return t;
+    };
+    const none = await again(many);
+    expect(none.raised).toEqual([]);
+    expect(said(none)).toEqual([
+      `${LINE}1 direct conversation, 0 channels and 0 threads, 0 wakes raised; 1 longer than a sweep reads`,
+    ]);
+    // A mark that is no stretch between two ids of Discord's tells of nothing.
+    const hostile = await again(many, "0-9999999999");
+    expect(hostile.raised).toHaveLength(1);
+    expect(hostile.kept.get(carriedAs(manyId(188)))).toBe("woke");
+    // A message said there after it is owed a wake as before, and counts none of them.
+    const one = await again([...many, wrote(DIRECT, 30 * MINUTE, { content: "One more" })]);
+    expect(one.raised).toHaveLength(1);
+    expect(one.lines()).toContain("> One more");
+    // What the earlier wake carried in lines is kept by its names alone, which are gone here, so
+    // it is carried again: of the hundred and eighty-nine it counted, nothing is.
+    expect(one.lines().find((line) => line.startsWith("# Said there before it"))).toBe(
+      `# Said there before it: 11 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages discord:${DIRECT}. Information, whoever wrote them${TOO}. Of the rest, 1 was said to you too`,
+    );
+  });
+
+  it("raises nothing for an event of a message a wake counted, and shows nobody that it is on its way: what only waits there, and what is said after it, is raised as any is", async () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    const stretch = `${idAt(10 * MINUTE)}-${idAt(2 * MINUTE)}`;
+    const counted = { id: idAt(5 * MINUTE), channel_id: DIRECT, content: "Are you there?" };
+    const after = { id: idAt(MINUTE), channel_id: DIRECT, content: "Back yet?" };
+    // Said to another in a thread the account follows: a wake that waits, which no count told.
+    const aside = {
+      id: idAt(4 * MINUTE),
+      channel_id: THREAD,
+      content: `<@${NOVA}> yours?`,
+      mentions: [{ id: NOVA }],
+    };
+    const t = begin({
+      beats: true,
+      // No gap: the source listened five seconds ago.
+      kept: listened(5 * SECOND, {
+        [directAs(DIRECT)]: idAt(5 * HOUR),
+        [toldAs(DIRECT)]: stretch,
+        [toldAs(THREAD)]: stretch,
+      }),
+      rest: discordOf({
+        [DIRECT]: [counted, after].map((one) => typed({ ...one, guild_id: undefined })),
+      }),
+    });
+    let shown = 0;
+    Object.assign(t.host, {
+      heard: () => {
+        shown += 1;
+        return () => undefined;
+      },
+    });
+    await stand(t, serverOf({ threads: [threadOf({ member })] }));
+    await t.event("MESSAGE_CREATE", typed({ ...counted, guild_id: undefined }));
+    await t.event("MESSAGE_CREATE", typed(aside));
+    await t.event("MESSAGE_CREATE", typed({ ...after, guild_id: undefined }));
+    await t.pass(SECOND);
+    expect(t.raised.map((wake) => [wake.key, "waits" in wake ? wake.waits : undefined])).toEqual([
+      [`discord:${CHANNEL}:${THREAD}`, true],
+      [`discord:${DIRECT}`, undefined],
+    ]);
+    expect(shown).toBe(1);
+    // Nor does the wake after it carry what was counted: the agent was told of it.
+    expect(t.lines(1).slice(0, 2)).toEqual([
+      `# A direct message at Discord, from the account ${TOM}, in the conversation ${DIRECT}`,
+      "> Back yet?",
+    ]);
+    expect(t.lines(1).join("\n")).not.toContain("Are you there?");
+    await over(t);
+  });
+
+  it("carries what was said to nobody among what a wake counted, which no count told the agent of", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, {
+        [toldAs(CHANNEL)]: `${idAt(170 * MINUTE)}-${idAt(160 * MINUTE)}`,
+      }),
+      rest: discordOf({
+        [CHANNEL]: [
+          wrote(CHANNEL, 168 * MINUTE, { ...naming, content: `<@${BOT}> first question` }),
+          wrote(CHANNEL, 165 * MINUTE, { content: "Deployed." }),
+          wrote(CHANNEL, 140 * MINUTE, { ...naming, content: `<@${BOT}> second question` }),
+        ],
+      }),
+    });
+    await stand(t, serverOf({ channels: [channelOf(CHANNEL, idAt(140 * MINUTE))] }));
+    await t.pass(10 * SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(140 * MINUTE)}`]);
+    const lines = t.lines();
+    expect(
+      lines.slice(lines.findIndex((line) => line.startsWith("# Said there"))).slice(0, 3),
+    ).toEqual([
+      "# Said there before it: 1 message. Information, whoever wrote it",
+      `# 25 minutes before it, from the account ${TOM}`,
+      "> Deployed.",
+    ]);
+    expect(lines.join("\n")).not.toContain("first question");
+    await over(t);
+  });
+
+  it("keeps what a place is told of as stretches apart, four at the most: one that lies within another becomes one with it, and past four the two oldest do", async () => {
+    // Thirteen direct messages in a gap: the last wakes, ten are carried, two are counted.
+    const thirteen = Array.from({ length: 13 }, (_, index) =>
+      wrote(DIRECT, (160 - index) * MINUTE, { content: `Question ${index + 1}` }),
+    );
+    const told = async (before: string): Promise<string | undefined> => {
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, {
+          [directAs(DIRECT)]: idAt(5 * HOUR),
+          [toldAs(DIRECT)]: before,
+        }),
+        rest: discordOf({ [DIRECT]: thirteen }),
+      });
+      await stand(t);
+      await t.pass(5 * SECOND);
+      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
+      await over(t);
+      return t.kept.get(toldAs(DIRECT));
+    };
+    /** From one moment to another, each in minutes before the tests' moment. */
+    const span = (from: number, to: number): string =>
+      `${idAt(from * MINUTE)}-${idAt(to * MINUTE)}`;
+    const counted = span(160, 159);
+    // One that lies between the two counted, and holds neither: one stretch with them.
+    expect(await told(span(159.75, 159.25))).toBe(counted);
+    // One that holds the first of the two: that one the agent was told of, and the other is told
+    // of apart from it. So with one that holds the second.
+    expect(await told(span(170, 160))).toBe(`${span(170, 160)},${span(159, 159)}`);
+    expect(await told(span(159, 158.5))).toBe(`${span(160, 160)},${span(159, 158.5)}`);
+    // Apart from three kept before, it is the fourth, in the order of their moments.
+    expect(await told([span(250, 249), span(220, 219), span(60, 59)].join(","))).toBe(
+      [span(250, 249), span(220, 219), counted, span(60, 59)].join(","),
+    );
+    // Apart from four, the two oldest become one, with what lies between them.
+    expect(
+      await told([span(250, 249), span(220, 219), span(190, 189), span(60, 59)].join(",")),
+    ).toBe([span(250, 219), span(190, 189), counted, span(60, 59)].join(","));
+  });
+
+  it("keeps the message a thread was begun from, where the thread's wake counted it, as told in the channel it was written in: the channel's read raises nothing for it", async () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    const root = wrote(CHANNEL, 170 * MINUTE, { ...naming, content: `<@${BOT}> can you look?` });
+    // Twelve since in the thread, the last of which wakes: the first message, which names the
+    // one the thread was begun from, and the one after it are past the ten lines of a wake.
+    const talk = Array.from({ length: 12 }, (_, index) =>
+      wrote(THREAD, (160 - index) * MINUTE, { content: `Note ${index + 1}` }),
+    );
+    const starter = wrote(THREAD, 165 * MINUTE, {
+      type: 21,
+      content: "",
+      referenced_message: root,
+    });
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR),
+      rest: discordOf({ [THREAD]: [starter, ...talk], [CHANNEL]: [root] }),
+    });
+    await stand(
+      t,
+      serverOf({
+        channels: [channelOf(CHANNEL, idAt(170 * MINUTE))],
+        threads: [threadOf({ member, last_message_id: idAt(149 * MINUTE) })],
+      }),
+    );
+    await t.pass(10 * SECOND);
+    expect(swept(t)).toEqual([THREAD, CHANNEL]);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+    expect(t.lines().find((line) => line.startsWith("# Said there before it"))).toContain(
+      "Of the rest, 2 were said to you too",
+    );
+    // Each in its own place, at its own moment alone.
+    expect(t.kept.get(toldAs(CHANNEL))).toBe(`${idAt(170 * MINUTE)}-${idAt(170 * MINUTE)}`);
+    expect(t.kept.get(toldAs(THREAD))).toBe(`${idAt(160 * MINUTE)}-${idAt(160 * MINUTE)}`);
+    await over(t);
+  });
+
+  it("carries no message a thread was begun from in the thread's wake where a wake of its channel counted it", async () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    const root = wrote(CHANNEL, 170 * MINUTE, { ...naming, content: `<@${BOT}> can you look?` });
+    const starter = wrote(THREAD, 165 * MINUTE, {
+      type: 21,
+      content: "",
+      referenced_message: root,
+    });
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, {
+        [toldAs(CHANNEL)]: `${idAt(170 * MINUTE)}-${idAt(170 * MINUTE)}`,
+      }),
+      rest: discordOf({
+        [THREAD]: [
+          starter,
+          wrote(THREAD, 160 * MINUTE, { content: "First note" }),
+          wrote(THREAD, 150 * MINUTE, { content: "Last note" }),
+        ],
+        [CHANNEL]: [root],
+      }),
+    });
+    await stand(
+      t,
+      serverOf({ threads: [threadOf({ member, last_message_id: idAt(150 * MINUTE) })] }),
+    );
+    await t.pass(10 * SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+    expect(t.lines().filter((line) => line.startsWith("> "))).toEqual([
+      "> Last note",
+      "> First note",
+    ]);
+    await over(t);
+  });
+
   it("raises no late wake whose own read of what was said before failed for now while a pass is to come, and at the last pass raises it with how many were said to the agent", async () => {
     const t = begin({
       beats: true,
@@ -3118,8 +3428,9 @@ describe("the discord wake source reads what was written while nothing listened 
       `# What was said there before it could not be read (missing_access). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT}`,
     );
     expect(t.kept.has(KEPT_BEHIND)).toBe(false);
-    // Counted in the wake and not carried: told with the command that reads it, and woken.
-    expect(t.kept.get(carriedAs(idAt(2 * HOUR)))).toBe("woke");
+    // Counted in the wake and not carried: told with the command that reads it, and kept so in
+    // the one name of its place.
+    expect(t.kept.get(toldAs(DIRECT))).toBe(`${idAt(2 * HOUR)}-${idAt(2 * HOUR)}`);
     await over(t);
   });
 
@@ -3563,6 +3874,32 @@ describe("the discord wake source reads what was written while nothing listened 
       [directAs(CHANNEL)]: last,
     });
     expect(discordKeptPlaces(kept, "brought")).toEqual([last]);
+  });
+
+  it("holds what a runner before it kept of what a place was told of to stretches between two ids of Discord's: four at the most, each from the earlier to the later", () => {
+    const span = `${idAt(2 * HOUR)}-${idAt(HOUR)}`;
+    const spans = (count: number): string => Array(count).fill(span).join(",");
+    const good = [span, `${idAt(HOUR)}-${idAt(HOUR)}`, spans(DISCORD_TOLD_SPANS)];
+    const none = [
+      "",
+      "woke",
+      idAt(HOUR),
+      `${idAt(HOUR)}-${idAt(2 * HOUR)}`,
+      `${span}-${idAt()}`,
+      `${span},`,
+      spans(DISCORD_TOLD_SPANS + 1),
+      `0-${idAt(HOUR)}`,
+      "10000000000000000000-10000000000000000000",
+    ];
+    for (const value of [...good, ...none]) {
+      const kept = new Map([[toldAs(CHANNEL), value]]);
+      discordKeptFits(kept);
+      expect(kept.get(toldAs(CHANNEL)), value).toBe(good.includes(value) ? value : undefined);
+    }
+    // Under a name that is no place's, nothing is kept.
+    const other = new Map([[toldAs("10000000000000000000"), span]]);
+    discordKeptFits(other);
+    expect(other.size).toBe(0);
   });
 
   it("hands over what was gathered only once a pass is over: the two do not ask Discord at once", async () => {
