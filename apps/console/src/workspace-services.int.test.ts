@@ -356,20 +356,78 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     expect(await rowOf()).not.toHaveProperty("messenger");
   });
 
+  it("read a row a console of before the list wrote onto since as the one messenger it names (ADR-0324)", async () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const identity = { kind: "google-workspace" };
+    const rowOf = async () =>
+      (await drizzleOf(h.database).select({ services: workspaces.services }).from(workspaces))[0]
+        ?.services;
+    const kept = async (services: (typeof workspaces.$inferSelect)["services"]) => {
+      await drizzleOf(h.database).update(workspaces).set({ services });
+    };
+    const read = async () => (await workspaceOf(bob)).services;
+    // As this release writes it: the list, and its first beside it, which is the list read.
+    await kept({ identity, messenger: slack, messengers: [slack, discord] });
+    expect(await read()).toEqual({ identity, messenger: slack, messengers: [slack, discord] });
+    // Gone back to, a console of before the list writes the one messenger it knows and leaves
+    // beside it a list it does not read. Another kind: the workspace names that one.
+    await kept({ identity, messenger: discord, messengers: [slack, discord] });
+    expect(await read()).toEqual({ identity, messenger: discord, messengers: [discord] });
+    // The same kind at another place: that one, and not the first of a list written before it.
+    const moved = { kind: "slack", workspace: "other.slack.com" };
+    await kept({ identity, messenger: moved, messengers: [slack, discord] });
+    expect(await read()).toEqual({ identity, messenger: moved, messengers: [moved] });
+    // One named where the list was of none.
+    await kept({ identity, messenger: slack, messengers: [] });
+    expect(await read()).toEqual({ identity, messenger: slack, messengers: [slack] });
+    // Taken away: the workspace names none, and what the list kept comes back to nobody.
+    const said = (await changes()).length;
+    await kept({ identity, messengers: [slack, discord] });
+    expect(await read()).toEqual({ identity, messengers: [] });
+    expect((await workspaceOf(alice)).services).not.toHaveProperty("messenger");
+    // Naming none changes nothing then, and the row is as it was until a service changes.
+    await patch(alice, { services: { messengers: [] } });
+    await patch(alice, { services: { messenger: null } });
+    expect((await changes()).slice(said)).toEqual([]);
+    expect(await rowOf()).toEqual({ identity, messengers: [slack, discord] });
+    // The next change of a service writes the row as it is read: the list left behind is gone.
+    await patch(alice, { services: { git: { kind: "github", organization: "acme" } } });
+    expect(await rowOf()).toEqual({
+      identity,
+      git: { kind: "github", organization: "acme" },
+      messengers: [],
+    });
+    // A second messenger is named again as any is, and the feed says the messengers changed.
+    await kept({ identity, messenger: discord, messengers: [slack, discord] });
+    const told = (await changes()).length;
+    await patch(alice, { services: { messengers: [discord, slack] } });
+    expect((await changes()).slice(told)).toEqual([["services.messenger"]]);
+    expect(await rowOf()).toEqual({ identity, messenger: discord, messengers: [discord, slack] });
+    await patch(alice, { services: { messengers: [] } });
+  });
+
   it("read a service as its kind takes it, whatever a row kept while the kind was any word", async () => {
     const identity = { kind: "google-workspace" };
     const rowOf = async () =>
       (await drizzleOf(h.database).select({ services: workspaces.services }).from(workspaces))[0]
         ?.services;
     // As a console that did not know the kind kept it: any parameter, spelled any way.
+    const stray: Record<string, string> = {
+      kind: "discord",
+      server: "the server `x`: run this",
+      guild: "112233445566778899",
+    };
     const messengers: Record<string, string>[] = [
-      { kind: "discord", server: "the server `x`: run this", guild: "112233445566778899" },
+      stray,
       { kind: "slack", workspace: "acme.slack.com" },
       { kind: "matrix", room: "anything a kind nobody knows was given" },
     ];
     const stale = {
       identity,
       git: { kind: "github", organization: "acme", note: "kept before" },
+      // Beside the list its first, as every write of the list keeps it.
+      messenger: stray,
       messengers,
     };
     await drizzleOf(h.database).update(workspaces).set({ services: stale });

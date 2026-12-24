@@ -118,7 +118,8 @@ export const workspaces = pgTable(
      * short parameters, no secret among them: the one it signs in through, its git host, and its
      * messengers as a list (ADR-0324). A row written before the list names one `messenger`,
      * which is read as the list of that one; a row written since keeps the list's first as
-     * `messenger` beside it, for a console of before the list.
+     * `messenger` beside it, for a console of before the list, and where the two differ, that
+     * console wrote onto the row since and the one it names is what is read (`messengersKept`).
      */
     handle: text(),
     domain: text(),
