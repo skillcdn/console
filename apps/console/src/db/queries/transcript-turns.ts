@@ -16,7 +16,7 @@ import {
   type TurnSignal,
   turnCost,
 } from "../../transcript-turns.js";
-import { isSignalNumber } from "../../transcript-work.js";
+import { isSignalNumber, momentOf } from "../../transcript-work.js";
 import { type Database, drizzleOf } from "../client.js";
 import { agentSignals, transcriptEvents, transcriptSessions } from "../schema.js";
 import { attachedMonths } from "./transcript.js";
@@ -130,6 +130,9 @@ const costOf = (row: {
 /** An answer that says the sub-agent its call started goes on in the background (ADR-0161). */
 const goesOn = sql`${kind} = 'tool_result' and coalesce(${data}->>'background' = 'true', false)`;
 
+/** The line of a cut of the session's own (ADR-0321), and not that the agent is brought back to it. */
+const cut = sql`${kind} = 'status' and ${data}->>'parent' is null and coalesce(jsonb_typeof(${data}->'cut') = 'string' and ${data}->>'cut' <> 'back', false)`;
+
 /** An event as a turn is read off it: its kind, its facts and its moments. */
 const COLUMNS = {
   session: transcriptEvents.sessionId,
@@ -143,7 +146,8 @@ const COLUMNS = {
   starts: sql<boolean>`(${kind} = 'tool_call' and ${data} ? 'starts')`,
   background: sql<boolean>`(${goesOn})`,
   over: sql<boolean>`(${kind} = 'status' and ${data} ? 'over')`,
-  cut: sql<boolean>`coalesce(${kind} = 'status' and ${data}->>'parent' is null and jsonb_typeof(${data}->'cut') = 'string' and ${data}->>'cut' <> 'back', false)`,
+  cut: sql<boolean>`(${cut})`,
+  cutAt: sql<string | null>`case when ${cut} then ${data}->>'at' end`,
   again: sql<boolean>`(${kind} = 'error' and ${data} ? 'attempt')`,
   unread,
   completed,
@@ -156,10 +160,10 @@ const COLUMNS = {
   source: sql<string | null>`case when ${handed} then ${data}->>'source' end`,
   signalKind: sql<string | null>`case when ${handed} then ${data}->>'kind' end`,
   key: sql<string | null>`case when ${handed} then ${data}->>'key' end`,
-  /** A `status` of the session's own that says the runner began a turn with a word of its own (ADR-0237): `woken`, or the end of a usage limit. */
+  /** A `status` of the session's own that says the runner began a turn with a word of its own (ADR-0237): `woken`, or the way back from a usage limit or a cut. */
   runner: sql<
     string | null
-  >`case when ${kind} = 'status' and ${data}->>'parent' is null then coalesce(${data}->>'woken', case when ${data}->>'limit' = 'back' then 'back' end) end`,
+  >`case when ${kind} = 'status' and ${data}->>'parent' is null then coalesce(${data}->>'woken', case when ${data}->>'limit' = 'back' or ${data}->>'cut' = 'back' then 'back' end) end`,
 };
 
 /** The events as rows the query answered, each session's in order. */
@@ -177,6 +181,7 @@ function eventsBySession(
     background: boolean;
     over: boolean;
     cut: boolean;
+    cutAt: string | null;
     again: boolean;
     unread: boolean;
     completed: boolean;
@@ -206,7 +211,7 @@ function eventsBySession(
       starts: row.starts === true,
       background: row.background === true,
       over: row.over === true,
-      cut: row.cut === true,
+      cut: row.cut === true ? { at: momentOf(row.cutAt) } : undefined,
       again: row.again === true,
       unread: row.unread === true,
       completed: row.completed === true,
@@ -611,7 +616,7 @@ export async function readAccountTurns(
                 eq(transcriptEvents.month, last.month),
                 eq(transcriptEvents.sessionId, last.id),
                 gt(transcriptEvents.n, until.n),
-                sql`${transcriptEvents.n} <= coalesce((select min(next.n) from ${transcriptEvents} as next where next.month = ${last.month} and next.session_id = ${last.id} and next.n > ${until.n} and next.data->>'parent' is null and (next.kind in ('assistant', 'thinking', 'tool_call', 'tool_result') or (next.kind in ('wake', 'person') and next.data->>'unread' is distinct from 'true') or (next.kind = 'status' and (next.data ? 'woken' or next.data->>'limit' = 'back')))), 2147483647)`,
+                sql`${transcriptEvents.n} <= coalesce((select min(next.n) from ${transcriptEvents} as next where next.month = ${last.month} and next.session_id = ${last.id} and next.n > ${until.n} and next.data->>'parent' is null and (next.kind in ('assistant', 'thinking', 'tool_call', 'tool_result') or (next.kind in ('wake', 'person') and next.data->>'unread' is distinct from 'true') or (next.kind = 'status' and (next.data ? 'woken' or next.data->>'limit' = 'back' or next.data->>'cut' = 'back')))), 2147483647)`,
               ),
             )
             .orderBy(asc(transcriptEvents.n));

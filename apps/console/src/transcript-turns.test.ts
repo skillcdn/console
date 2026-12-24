@@ -21,7 +21,7 @@ function events(...said: (readonly [TranscriptKind, Partial<TurnEvent>?])[]): Tu
     starts: false,
     background: false,
     over: false,
-    cut: false,
+    cut: undefined,
     again: false,
     unread: false,
     completed: false,
@@ -199,11 +199,19 @@ describe("an account's turns", () => {
 
     it("ends with the last that was heard before it was cut, and not when its runner was back to say so", () => {
       const left = [["wake"], starts("c1"), goesOn("c1"), done(), ["assistant", { parent: "c1" }]];
-      const cut = ["status", { cut: true, at: at(605) }] as const;
-      expect(stretches([...(left as Parameters<typeof events>), cut])).toEqual([[[3, 4]]]);
+      // With what its runner says of the session's end behind it.
+      const ends = (moment?: Date) =>
+        [
+          ["status", { cut: { at: moment }, at: at(605) }],
+          ["status", { at: at(606) }],
+        ] as const;
+      expect(stretches([...(left as Parameters<typeof events>), ...ends()])).toEqual([[[3, 4]]]);
       // The same past the last turn read.
-      const later = events(...(left as Parameters<typeof events>), cut).slice(4);
+      const later = events(...(left as Parameters<typeof events>), ...ends()).slice(4);
       expect(stretches([["wake"], done()], { beyond: later, running: ["c1"] })).toEqual([[[1, 4]]]);
+      // It went on in silence until its runner says that it was cut.
+      const said = [...(left as Parameters<typeof events>), ...ends(at(39))] as const;
+      expect(stretches(said)).toEqual([[[3, 39]]]);
     });
 
     it("is none of a sub-agent whose answer a failed turn did not see", () => {
@@ -225,12 +233,35 @@ describe("an account's turns", () => {
       readTurns([{ session: session("s1", { ended: true }), events: events(...said) }]).turns.map(
         (turn) => [turn.how, (turn.last.getTime() - turn.begun.getTime()) / 60_000],
       );
-    const cut = ["status", { cut: true, at: at(605) }] as const;
-    expect(turnOf(["wake"], ["tool_call", { call: "c1", at: at(5) }], cut)).toEqual([["ended", 5]]);
+    const cut = ["status", { cut: { at: undefined }, at: at(605) }] as const;
+    const heard = ["tool_call", { call: "c1", at: at(5) }] as const;
+    expect(turnOf(["wake"], heard, cut)).toEqual([["ended", 5]]);
+    // At the moment its runner says, held between the last that was heard and the line itself.
+    const cutAt = (moment: number) =>
+      turnOf(["wake"], heard, ["status", { cut: { at: at(moment) }, at: at(605) }]);
+    expect([cutAt(39), cutAt(2), cutAt(900)]).toEqual([
+      [["ended", 39]],
+      [["ended", 5]],
+      [["ended", 605]],
+    ]);
     // Its product gone while the runner lived, which says that first.
     expect(turnOf(["wake"], ["assistant"], ["error"], cut)).toEqual([["failed", 2]]);
     // With no turn under way it begins none, and ends none.
     expect(turnOf(["wake"], done(), cut)).toEqual([["completed", 1]]);
+  });
+
+  it("ends a turn an error ended with the last that was heard of it, and not with its session hours after", () => {
+    const lengths = (...said: Parameters<typeof events>) =>
+      readTurns([{ session: session("s1", { ended: true }), events: events(...said) }]).turns.map(
+        (turn) => [turn.how, (turn.last.getTime() - turn.begun.getTime()) / 60_000],
+      );
+    const over = ["status", { at: at(200) }] as const;
+    expect(lengths(["wake"], ["error"], over)).toEqual([["failed", 1]]);
+    // The product goes on after an error of its own, and one that did not fail ends with its session.
+    expect(lengths(["wake"], ["error"], ["assistant"], over)).toEqual([["failed", 2]]);
+    expect(lengths(["wake"], ["assistant"], over)).toEqual([["ended", 200]]);
+    const back = ["status", { runner: "back", at: at(200) }] as const;
+    expect(lengths(["wake"], ["error"], back, done())[0]).toEqual(["failed", 1]);
   });
 
   it("reads a turn's counts as data: none where nothing read was counted, and no more from the cache than was read", () => {

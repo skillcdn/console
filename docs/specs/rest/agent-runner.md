@@ -20,7 +20,9 @@ It is `null` until a runner has said anything of the account, and answered to wh
 `subagents` is the sub-agents at work, `{ "count", "since" }`, a hundred at most and since the oldest of them; `null` where none is: they may go on past the turn that started them.
 `lastAt` is when anything was last heard of its session, `turnEndedAt` when its last turn ended, and `endedAt` when the last of its work did, `null` while any is under way; each `null` where nothing says.
 The moments are the console's own, of when it received what says so.
-A turn and a sub-agent are under way only in the open session its runner names, so that nothing is of an account whose runner died in the middle of one, and nothing is while its runner waits to go on with work that was cut, which ended with the last that was heard of it and not when its runner was back to say so.
+A turn and a sub-agent are under way only in the open session its runner names, so that nothing is of an account whose runner died in the middle of one, and nothing is while its runner waits to go on with work that was cut.
+What was cut ended when its runner says it was and not when it was back to say so: a moment between the last the console heard of it and that word, or the last it heard where the runner says none.
+A turn an error ended, a usage limit say, ended with the last that was heard of it, and not when the agent was back.
 The pages and the command show an account as at work from the first of its work until a minute after `endedAt`, and as free from then on: that minute is counted where it is shown, and no answer says it.
 `usage` is what its product last said of what its subscription allows ([ADR-0156](../../adr/transcript-and-usage.md)), a window each, `{ "name", "used", "resetsAt", "near"?, "at" }`:
 the name its driver gives the window, the share used from 0 to 1 and the moment it resets, `null` each where the product does not say, whether the product calls it near its limit, and when the product said so.

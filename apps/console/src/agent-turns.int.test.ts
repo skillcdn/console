@@ -287,11 +287,14 @@ describe("an agent account's turns (ADR-0233)", () => {
       ["tool_call", "Explore", { tool: "Agent", id: "c1", starts: "Explore" }],
       ["tool_result", "It looks.", { id: "c1", background: true }],
       ["tool_call", "src/", { tool: "Glob", id: "s1", parent: "c1" }],
-      done(100),
-    ] as const);
+    ]);
+    // Its end comes with the turn after it, as a runner sends what came close together. That one
+    // is brought back to what was cut, by a word of its runner's that comes before what waited.
     await batch(one, [
-      ["wake", "Two.", woken],
+      done(100),
+      ["status", "It goes on.", { line: "cut_back", cut: "back", by: "stopped" }],
       ["tool_call", "lib/", { tool: "Glob", id: "s2", parent: "c1" }],
+      ["wake", "Two.", woken],
       ["assistant", "Two."],
       done(200),
     ] as const);
@@ -341,7 +344,7 @@ describe("an agent account's turns (ADR-0233)", () => {
       whole.items.map((turn) =>
         turn.subagentsAfter?.map(({ from, to }) => [second(from), second(to)]),
       ),
-    ).toEqual([undefined, undefined, [[18, 19]], [[15, 16]], [[9, 12]], [[5, 6]]]);
+    ).toEqual([undefined, undefined, [[19, 20]], [[16, 17]], [[10, 13]], [[5, 6]]]);
     expect(whole.conversation).toMatchObject({ from: "compacted", sessions: 2 });
     // The last counted turn ended after the compaction: it says how large the conversation is.
     expect(whole.conversation?.last).toMatchObject({ read: 400, context: 200 });
@@ -447,6 +450,13 @@ describe("an agent account's turns (ADR-0233)", () => {
       moment(65, 0),
       undefined,
     ]);
+    // A command that said nothing from the first minute on: it ran until its runner says it was cut.
+    expect(await cutAfter(wake, [61, "tool_call", { tool: "Bash", id: "b2" }])).toEqual([
+      "ended",
+      moment(60, 0),
+      moment(65, 0),
+      undefined,
+    ]);
     expect(
       await cutAfter(
         wake,
@@ -493,6 +503,10 @@ describe("an agent account's turns (ADR-0233)", () => {
       ],
       ["assistant", "Back."],
       ["status", "The turn completed.", { turn: "completed" }],
+      // Back to what was cut (ADR-0321), and by whom it was is no word of what for.
+      ["status", "It goes on with what was cut.", { cut: "back", by: "machine" }],
+      ["assistant", "Back at it."],
+      ["status", "The turn completed.", { turn: "completed" }],
       // Ahead of the end of its product's sign-in (ADR-0261).
       [
         "status",
@@ -508,7 +522,8 @@ describe("an agent account's turns (ADR-0233)", () => {
     expect(
       read.items.filter((turn) => turn.session === own).map((turn) => [turn.n, turn.woke]),
     ).toEqual([
-      [7, [{ number: null, source: "runner", kind: "sign_in", key: null, waited: false }]],
+      [10, [{ number: null, source: "runner", kind: "sign_in", key: null, waited: false }]],
+      [7, [{ number: null, source: "runner", kind: "back", key: null, waited: false }]],
       [4, [{ number: null, source: "runner", kind: "back", key: null, waited: false }]],
       [1, [{ number: null, source: "runner", kind: "product", key: null, waited: false }]],
     ]);

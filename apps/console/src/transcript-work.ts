@@ -30,8 +30,12 @@ export interface SessionWork {
     readonly by: TurnWaker;
     /** Whether all it was handed so far had waited for another signal (ADR-0214): the next one names what began it. */
     readonly waited?: true;
-    /** An error of the product's own came in it: where it says no completion, what is handed next begins another. */
-    readonly failed?: true;
+    /**
+     * An error of the product's own came in it, and when the last was heard of it: where it says
+     * no completion it ended then, and what is handed next begins another, hours after, where a
+     * usage limit stopped it. A word of its runner's behind the error is none of it.
+     */
+    readonly failedAt?: string;
   };
   readonly agents: readonly WorkingSubagent[];
   /** When the last turn ended; and when the last of all it was at did, where nothing runs. */
@@ -84,10 +88,12 @@ const callOf = (value: WorkEvent["data"][string] | undefined): string | undefine
 const isHanded = (event: WorkEvent): boolean =>
   (event.kind === "wake" || event.kind === "person") && event.data.unread !== true;
 
-/** Whether an event is the runner's word that it began a turn itself (ADR-0237). */
+/** Whether an event is the runner's word that it began a turn itself (ADR-0237): after a usage limit or a cut, or as `woken` says. */
 const isRunners = (event: WorkEvent): boolean =>
   event.kind === "status" &&
-  (event.data.limit === "back" || RUNNER_WAKES.some((wake) => wake === event.data.woken));
+  (event.data.limit === "back" ||
+    event.data.cut === "back" ||
+    RUNNER_WAKES.some((wake) => wake === event.data.woken));
 
 /** What an event that begins a turn, or joins one, says began it. */
 const wakerOfEvent = (event: WorkEvent): TurnWaker => {
@@ -100,6 +106,20 @@ const wakerOfEvent = (event: WorkEvent): TurnWaker => {
 /** Whether a number a fact says is one a signal can have: the database is asked for no other. */
 export const isSignalNumber = (value: unknown): value is number =>
   Number.isInteger(value) && Number(value) >= 1 && Number(value) <= MAX_SIGNAL;
+
+/** The moment a fact of a runner's names, read as data: nothing for one that names none. */
+export const momentOf = (value: unknown): Date | undefined => {
+  const moment = new Date(typeof value === "string" ? value : Number.NaN);
+  return Number.isNaN(moment.getTime()) ? undefined : moment;
+};
+
+/**
+ * When what was cut ended (ADR-0332): as its runner says, which alone knows how long a command
+ * that said nothing went on, held between the last that was heard and the line that says so. A
+ * runner that names no moment knows of no more than was heard.
+ */
+export const cutEnd = (said: Date | undefined, heard: Date, line: Date): Date =>
+  new Date(Math.max(heard.getTime(), Math.min((said ?? heard).getTime(), line.getTime())));
 
 /** The numbers of the signals among events: whether each waited is the signal's own record. */
 export const signalsIn = (events: readonly WorkEvent[]): number[] =>
@@ -184,29 +204,30 @@ function taken(
   const { kind, data } = event;
   const parent = callOf(data.parent);
   // The line of a cut (ADR-0321) is written once its runner is back, which may be hours after
-  // the machine went down, and nobody was at work meanwhile: all of it ended with the last that
-  // was heard before. The line that the agent is brought back to it says `back` there.
+  // the machine went down, and nobody was at work meanwhile: all of it ended when it was cut.
+  // The line that the agent is brought back to it says `back` there.
   const cut =
     kind === "status" &&
     parent === undefined &&
     typeof data.cut === "string" &&
     data.cut !== "back";
-  const end = cut ? before : at;
+  const end = cut ? cutEnd(momentOf(data.at), new Date(before), new Date(at)).toISOString() : at;
+  let last = end;
   /** What a turn started and did not see answered ends with it, but for what goes on past it. */
   const left = (): void => {
     agents = agents.filter((one) => one.on === true);
   };
-  const over = (): void => {
+  const over = (when: string): void => {
     if (turn !== undefined) {
-      turnEnded = end;
+      turnEnded = when;
     }
     turn = undefined;
     left();
   };
   if (parent === undefined) {
     const begins = isHanded(event) || isRunners(event);
-    if (turn?.failed === true && begins) {
-      over();
+    if (turn?.failedAt !== undefined && begins) {
+      over(turn.failedAt);
     }
     if (turn === undefined && (begins || AT_WORK.has(kind))) {
       turn = { at, by: "itself" };
@@ -218,21 +239,27 @@ function taken(
         turn = { ...rest, by: wakerOfEvent(event), ...(waits ? { waited: true } : {}) };
       }
     }
-    // Not the error of a request the product makes again, whose fact says which try it is.
-    if (kind === "error" && data.attempt === undefined && turn !== undefined) {
-      turn = { ...turn, failed: true };
-    }
     if (kind === "status" && data.turn === "completed") {
-      over();
+      over(at);
     } else if (saysTurnOver(event)) {
       // The product's turn is over and the agent is not done: the next begins at once with what
       // waited, as after a stop for a message, so the account is at work without a pause.
       left();
     }
     if (cut || (kind === "status" && typeof data.ended === "string")) {
-      over();
+      const failedAt = turn?.failedAt;
+      over(failedAt ?? end);
+      if (failedAt !== undefined && agents.length === 0) {
+        last = failedAt;
+      }
       agents = [];
     }
+  }
+  // Not the error of a request the product makes again, whose fact says which try it is.
+  const fails = kind === "error" && parent === undefined && data.attempt === undefined;
+  const goesOn = turn?.failedAt !== undefined && (kind !== "status" || parent !== undefined);
+  if (turn !== undefined && (fails || goesOn)) {
+    turn = { ...turn, failedAt: at };
   }
   agents = subagentsAfter(
     agents,
@@ -249,7 +276,7 @@ function taken(
   );
   const running = turn !== undefined || agents.length > 0;
   const ran = work.turn !== undefined || work.agents.length > 0;
-  const ended = running ? undefined : ran ? end : work.ended;
+  const ended = running ? undefined : ran ? last : work.ended;
   return {
     ...(turn === undefined ? {} : { turn }),
     agents,

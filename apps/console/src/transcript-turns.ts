@@ -4,7 +4,7 @@ import {
   type TranscriptKind,
   type TurnEnd,
 } from "@skillcdn/console/api";
-import { subagentsAfter, type WorkingSubagent } from "./transcript-work.js";
+import { cutEnd, subagentsAfter, type WorkingSubagent } from "./transcript-work.js";
 
 // The turns of an agent account, read off its transcript without its content (ADR-0233): what
 // each was handed, that its runner began it with a word of its own (ADR-0237), or that the
@@ -48,9 +48,9 @@ export interface TurnEvent {
   readonly over: boolean;
   /**
    * The line of a cut (ADR-0321), which its runner writes once it is back: hours after a machine
-   * went down, and nobody was at work meanwhile.
+   * went down, and nobody was at work meanwhile. `at` is when it was cut, where it says so.
    */
-  readonly cut: boolean;
+  readonly cut: { readonly at: Date | undefined } | undefined;
   /** An error of a request the product makes again: the turn goes on. */
   readonly again: boolean;
   /** A signal the session ended on before the product took it. */
@@ -230,13 +230,15 @@ export function readTurns(
     let ended: ReadTurn | undefined;
     let stretch: { readonly from: Date; to: Date } | undefined;
     const ranOn = (event: TurnEvent): void => {
-      if (event.cut) {
-        // Each ended with the last that was heard before.
+      const ran = agents.length > 0;
+      if (event.cut !== undefined) {
+        if (stretch !== undefined && ran) {
+          stretch.to = cutEnd(event.cut.at, stretch.to, event.at);
+        }
         agents = [];
         stretch = undefined;
         return;
       }
-      const ran = agents.length > 0;
       agents = subagentsAfter(
         agents,
         {
@@ -319,13 +321,18 @@ export function readTurns(
         stretch = undefined;
       }
       ranOn(event);
-      if (event.cut && open !== undefined) {
+      if (event.cut !== undefined && open !== undefined) {
+        if (!failed) {
+          open.last = cutEnd(event.cut.at, open.last, event.at);
+        }
         open.how = failed ? "failed" : "ended";
         ended = open;
         open = undefined;
         failed = false;
       }
-      if (open !== undefined) {
+      // What an error ended is over with the last that was heard of it: a word of its runner's
+      // behind that, its session's end hours after a usage limit say, is none of it.
+      if (open !== undefined && !(failed && own && event.kind === "status" && !event.completed)) {
         open.last = event.at;
       }
       if (own && handed(event) && open !== undefined && event.signal !== undefined) {

@@ -412,9 +412,10 @@ export type TurnEnd = (typeof TURN_ENDS)[number];
 /**
  * What an agent account's runner began a turn for with a word of its own, where no signal began
  * it (ADR-0237): `newer`, a newer command (ADR-0204); `product`, to keep its product current
- * (ADR-0206); `back`, the end of a usage limit; `sign_in`, ahead of the end of its product's
- * sign-in (ADR-0261). The runner's `status` says which, as the fact
- * `woken` or as `limit: "back"`, and the turn names it among what woke it, from `RUNNER_SOURCE`.
+ * (ADR-0206); `back`, the end of a usage limit, or the way back to what was cut (ADR-0321);
+ * `sign_in`, ahead of the end of its product's sign-in (ADR-0261). The runner's `status` says
+ * which, as the fact `woken`, as `limit: "back"` or as `cut: "back"`, and the turn names it
+ * among what woke it, from `RUNNER_SOURCE`.
  */
 export const RUNNER_WAKES = ["newer", "product", "back", "sign_in"] as const;
 
