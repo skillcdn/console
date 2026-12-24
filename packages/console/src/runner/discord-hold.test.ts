@@ -262,7 +262,7 @@ describe("a message of a thread, before the event that says the bot is a member 
 
   it("says how many gave way to later ones, in counts, once their interval is over with no later one needed, and as the source ends", async () => {
     const line = (count: number): string =>
-      `the discord wake source held more than ${DISCORD_THREAD_HELD_MOST} messages of threads at once for the news of a membership, and let go of ${count} before it came: one of a thread the account follows wakes nobody then`;
+      `the discord wake source held more than ${DISCORD_THREAD_HELD_MOST} messages of threads at once for the news of a membership, and let go of ${count} before it came`;
     const t = standing(threadOf());
     const pass = (from: number, count: number): void => {
       for (let n = from; n < from + count; n += 1) {

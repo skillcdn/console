@@ -285,6 +285,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
 
 Not said by Discord's documentation of which messages wake and of a thread's members, and assumed:
 that a call of everyone inside a thread notifies the thread's members and nobody else;
+that a session brings what is written in a thread the bot may view and is no member of, by which the plain messages between the message that has the account follow a thread and the bot's joining are heard;
 that a message is sent for an app's answer still to come, and that the change that ends it no longer carries the mark;
 in which order a message arrives and the events of its thread, for which the source holds a message a moment;
 that the moment Discord says of a thread's member and the moment the console keeps of a word, each by its own clock, are near enough to be compared, as the runner's own clock is for a thread the bot joined by a call of the source's;

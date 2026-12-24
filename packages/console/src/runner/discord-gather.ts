@@ -556,7 +556,7 @@ export async function raiseDiscordGathered(
       return;
     }
     const first: WakePart = {
-      says: "Gathered from Discord: what was written in channels you follow since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>",
+      says: "Gathered from Discord: what was written in channels you follow since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>",
     };
     const rest: WakePart[] = [];
     // Of those noted past what one wake reads, so many are named; the others wait on.

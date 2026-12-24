@@ -54,7 +54,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const KEY = "discord:gathered";
 const FIRST =
-  "# Gathered from Discord: what was written in channels you follow since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>";
+  "# Gathered from Discord: what was written in channels you follow since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>";
 const NOVAS = { id: NOVA, bot: true, username: "nova" };
 const OWN = { id: BOT, bot: true, username: "bot" };
 const THIRD = "700000000000000010";

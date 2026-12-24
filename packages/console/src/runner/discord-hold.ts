@@ -135,7 +135,7 @@ export function discordHold(options: {
     saying = undefined;
     if (gaveWay > 0) {
       host.log(
-        `the discord wake source held more than ${DISCORD_THREAD_HELD_MOST} messages of threads at once for the news of a membership, and let go of ${gaveWay} before it came: one of a thread the account follows wakes nobody then`,
+        `the discord wake source held more than ${DISCORD_THREAD_HELD_MOST} messages of threads at once for the news of a membership, and let go of ${gaveWay} before it came`,
       );
       gaveWay = 0;
     }

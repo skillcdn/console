@@ -104,7 +104,7 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 
 ```
 [console k3f9a2 #8815 · wake · messenger: discord:gathered · 15:00]
-[console k3f9a2 · Gathered from Discord: what was written in channels you follow since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>]
+[console k3f9a2 · Gathered from Discord: what was written in channels you follow since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>]
 [console k3f9a2 · In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages discord:700000000000000001]
 [console k3f9a2 · 42 minutes ago, from the account 600000000000000001 (@kim in the console, a supervisor of yours: your manager), the message 710000000000000009, with a thread under it]
 (a block: what that account wrote)
