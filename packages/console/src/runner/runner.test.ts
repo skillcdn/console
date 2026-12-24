@@ -187,8 +187,11 @@ describe.concurrent("the runner", () => {
     expect(session.sent[1]?.text).toMatch(
       /^\[console [a-z0-9]{6} #3 · tell · Jane · 14:02\]\nSecond\.$/,
     );
+    // The record is sent beside the work, in its own time.
+    await until("the wake on the record", () =>
+      console.events().some((event) => event[1] === "wake"),
+    );
     expect(console.begun).toHaveLength(1);
-    expect(console.events().map((event) => event[1])).toContain("wake");
   });
 
   it("writes what a turn read and wrote on the status it ends with, where the product counted it (ADR-0233, ADR-0265)", async ({

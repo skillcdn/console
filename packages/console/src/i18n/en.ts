@@ -2800,11 +2800,11 @@ export const en = {
             lost: "The runner ended, and nothing says why.",
           },
           cut_booted: (at: string) => `The machine started again at ${at}.`,
-          /** Cut again and again: until when the runner waits, or that it goes on no more by itself. */
+          /** Cut again and again: until when the runner waits, or that it brings the agent back no more by itself. */
           cut_again: (times: number, until: string | undefined) =>
             until === undefined
-              ? `That is ${times} cuts in a row: the runner no longer goes on by itself.`
-              : `That is ${times} cuts in a row: the runner goes on after ${until}.`,
+              ? `That is ${times} cuts in a row: the runner no longer brings the agent back by itself.`
+              : `That is ${times} cuts in a row: the runner brings the agent back after ${until}.`,
           sent_again: (numbers: string) =>
             `The session ended before the agent took ${numbers}. It is sent again.`,
           never_taken: (numbers: string) =>

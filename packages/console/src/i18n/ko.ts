@@ -2558,7 +2558,7 @@ export const ko: Messages = {
           product_updated: (from, to) =>
             `제품이 ${from}에서 ${asWay(to)} 업데이트되었습니다. 하던 일이 끝나면 새 버전으로 대화를 이어 갑니다.`,
           signed_anew:
-            "제품이 로그인하는 시크릿이 새로 저장되었습니다. 하던 일이 끝나면 새 시크릿으로 대화를 이어 갑니다.",
+            "제품이 로그인에 쓰는 시크릿이 새로 저장되었습니다. 하던 일이 끝나면 새 시크릿으로 대화를 이어 갑니다.",
           runner_updated: (from, to) =>
             `러너의 명령이 ${from}에서 ${asWay(to)} 업데이트되어 러너가 다시 시작됩니다.`,
           runner_changed: "데스크의 runner.json이 바뀌어 러너가 다시 시작됩니다.",
@@ -2571,7 +2571,7 @@ export const ko: Messages = {
               `제품의 로그인을 갱신하게 하려고 러너가 에이전트를 깨웠습니다. 로그인은 ${until}에 끝납니다.`,
           },
           update_told: (from, to, file) =>
-            `러너의 명령이 ${from === undefined ? "" : `${from}에서 `}${asWay(to)} 업데이트되면서 할 일을, 패키지의 변경 기록에 적힌 대로${file === undefined ? "" : `(${file})`} 러너가 에이전트에게 알렸습니다.`,
+            `러너의 명령 업데이트(${from === undefined ? "" : `${from}에서 `}${asWay(to)})에 따라 할 일을, 패키지의 변경 기록에 적힌 대로${file === undefined ? "" : `(${file})`} 러너가 에이전트에게 알렸습니다.`,
           update_unread: (from, to) =>
             `러너의 명령이 ${from === undefined ? "" : `${from}에서 `}${asWay(to)} 업데이트되었다고 러너가 에이전트에게 알렸습니다. 러너가 패키지의 변경 기록을 읽지 못해, 할 일을 어디에서 읽는지 알려 주었습니다.`,
           usage_near: (window, used, resets) =>
@@ -2579,7 +2579,7 @@ export const ko: Messages = {
           limit_met: "제품의 사용량 한도에 닿았습니다.",
           limit_reached: (until) =>
             until === undefined
-              ? "제품의 사용량 한도에 닿았고, 제품이 언제 풀리는지 알려 주지 않았습니다. 그동안 온 것은 보관하고, 러너가 잠시 뒤 다시 시도합니다."
+              ? "제품의 사용량 한도에 닿았고, 한도가 언제 풀리는지는 제품이 알려 주지 않았습니다. 그동안 온 것은 보관하고, 러너가 잠시 뒤 다시 시도합니다."
               : `제품의 사용량 한도에 닿았습니다. ${until}까지 온 것은 보관했다가 그때 전달합니다.`,
           limit_back: (since) =>
             `${since}부터 사용량 한도로 멈춰 있던 에이전트를 러너가 다시 깨우고, 그동안 온 것을 전달했습니다.`,

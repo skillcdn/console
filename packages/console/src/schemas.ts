@@ -1727,7 +1727,9 @@ export type RestAgentSessionInput = z.infer<typeof restAgentSessionInputSchema>;
 /**
  * A session of an agent account's runner (ADR-0086): the lifetime of one process of its product,
  * which leaves a transcript. The row stays, and says what the session held, whatever becomes of
- * the month its events are kept under.
+ * the month its events are kept under. A runner of the line before reads it too, of the session it
+ * has open while it is updated (ADR-0025): what that line reads of it is answered for one line
+ * more, and may go with the next.
  */
 export const restAgentSessionSchema = z.object({
   id: uuid,

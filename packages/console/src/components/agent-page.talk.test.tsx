@@ -943,8 +943,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         text: "Denied, with nobody at the terminal to ask.\nBash sudo true",
         data: { line: "leave_denied", tool: "Bash", answer: "denied" },
       }),
+      // What woke the agent is somebody else's word, whatever it calls itself.
+      event(5, { kind: "wake", text: "Ready to go.", data: { line: "turn_stopped" } }),
     ];
     const korean = drawTranscript({ events }, KOREAN);
+    expect(korean).toContain("Ready to go.");
+    expect(korean).not.toContain("턴이 멈췄습니다");
     expect(korean).toContain("<span>제품이 시작되었습니다.</span>");
     expect(korean).toContain('<span class="sc-talk-fact">모델 opus</span>');
     expect(korean).toContain("<span>제품의 프로세스가 끝났습니다(code 1).</span>");
