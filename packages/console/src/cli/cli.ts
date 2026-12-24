@@ -7589,7 +7589,15 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
       : { url: session.url, account, key: at };
   const place = placeOf(key);
   const kept =
-    again && store !== undefined && place !== undefined ? await store.load(place) : undefined;
+    again && store !== undefined && place !== undefined
+      ? await store.load(place).catch(() => {
+          // Not known to be nothing, so never said to be: held by another program for a moment,
+          // the words are there when it is asked again.
+          throw failed(
+            "What is kept on this machine could not be read just now, so nothing was sent: run the same line again.",
+          );
+        })
+      : undefined;
   if (again && kept === undefined) {
     // Any words of the account's sent there take away what was kept, so nothing kept is never
     // said to be sent. What a reply left is taken away by words sent to its conversation too
@@ -7643,11 +7651,16 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     taken.length === 0
       ? ""
       : `The words kept under ${taken.join(" and ")} before this sending are taken away: if this sending was other words, send the rest of ${taken.length === 1 ? "that reply" : "those replies"} to ${conversation} on standard input.`;
-  /** That words which should be gone are kept still, where the machine would not take them away. */
-  const staleSaid = (stale: readonly string[]): string =>
+  /**
+   * That words which should be gone are kept still, where the machine would not take them away,
+   * or may be, where it could not read what it keeps: that is known of the place named alone.
+   */
+  const staleSaid = (stale: readonly string[], unread: boolean): string =>
     stale.length === 0
       ? ""
-      : `The words kept ${stale.length === 1 && stale[0] === key ? `for ${key}` : `under ${stale.join(" and ")}`} could not be taken away on this machine: send none there with --again until another sending there is refused.`;
+      : unread
+        ? `What is kept on this machine could not be read: words kept for ${stale.join(" and ")} may be kept still. Send none there with --again until another sending there is refused.`
+        : `The words kept ${stale.length === 1 && stale[0] === key ? `for ${key}` : `under ${stale.join(" and ")}`} could not be taken away on this machine: send none there with --again until another sending there is refused.`;
   /** Both for a program: `taken` and `stale`, each where there is any. */
   const goneOf = (taken: readonly string[], stale: readonly string[]) => ({
     ...(taken.length === 0 ? {} : { taken }),
@@ -7663,7 +7676,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         ? NOTHING_GONE
         : await store.sent(place, thread !== undefined);
     const taken = takenOf(gone.marked);
-    const beside = [takenSaid(taken), staleSaid(gone.kept)]
+    const beside = [takenSaid(taken), staleSaid(gone.kept, gone.unread === true)]
       .filter((line) => line !== "")
       .map((line) => `\n${line}`)
       .join("");
@@ -7733,10 +7746,11 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         : NOTHING_GONE;
     // What a sending that opened a thread finds kept under the place named, where what is
     // left is kept there too, the thread hanging from the message named: what is left takes
-    // its room, which is said where it was what a reply left.
+    // its room, which is said where it was what a reply left. Where it could not be read,
+    // nothing is known to be said, and the keeping fails the same way and has its line.
     const was =
       store !== undefined && place !== undefined && thread !== undefined && under === key
-        ? await store.load(place)
+        ? await store.load(place).catch(() => undefined)
         : undefined;
     const saved =
       store !== undefined &&
@@ -7780,7 +7794,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // What a reply left under the place named went too, where what is left of this sending
     // has its room or it was taken away: a thread's place is never one a reply's words are for.
     const taken = takenOf(gone.marked, was?.to !== undefined && cleared ? [key] : []);
-    const beside = [takenSaid(taken), staleSaid(stale)]
+    const unread = gone.unread === true || behind.unread === true;
+    const beside = [takenSaid(taken), staleSaid(stale, unread)]
       .filter((line) => line !== "")
       .map((line) => `${line}\n`)
       .join("");

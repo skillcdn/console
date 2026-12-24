@@ -8,10 +8,10 @@ import * as z from "zod/mini";
 // account that meant to send it, so that the refusal's own line sends them (`--again`) and
 // nobody writes them out a second time. They are an account's words to a conversation, so the file is the OS account's
 // alone to read, as the credentials are, and nothing of it is ever printed but by the sending.
-// Keeping them is a convenience: a file that cannot be read or written is as good as none, and
-// the command says then that the words go on standard input again. A file that is there and
-// could not be read is never written over: what it keeps for the other places would be gone
-// with it, and nobody would be told.
+// Keeping them is a convenience: where they cannot be kept, the command says that the words go
+// on standard input again. A file that is there and could not be read is never written over,
+// since what it keeps for the other places would be gone with it and nobody would be told, and
+// is never taken for one that keeps nothing: whoever asks is told that it is not known.
 
 /** Where words were meant to go, and as whom: a console, the account's login there, and the place as a wake's header names it. */
 export interface UnsentPlace {
@@ -34,6 +34,7 @@ export interface Unsent {
 }
 
 export interface UnsentStore {
+  /** What is kept for a place, nothing where nothing is; rejects where what is kept could not be read, which is not known to be nothing. */
   load(place: UnsentPlace): Promise<Unsent | undefined>;
   /** Keeps the words for a place, in the room of what was kept there; `false` where they could not be kept. */
   save(place: UnsentPlace, unsent: Unsent): Promise<boolean>;
@@ -63,6 +64,8 @@ export interface UnsentGone {
    * under: what a reply left for its conversation, which the line of the sending says is gone.
    */
   readonly marked: readonly string[];
+  /** What is kept could not be read: `kept` names the place the words were sent to, where some may be kept. */
+  readonly unread?: true | undefined;
 }
 
 /** The most places words are kept for at once: past it, the oldest kept goes. */
@@ -192,7 +195,8 @@ export function unsentAt(entries: readonly Entry[], place: UnsentPlace): Unsent 
  * `read` answers what is kept, nothing where no file is there or the file is not one the
  * command wrote, and throws where a file is there and could not be read; `write` keeps the
  * entries whole, and throws where it cannot. What could not be read is never written over, so
- * a keeping, a taking away and a sending answer then as where the writing failed.
+ * a keeping and a taking away answer then as where the writing failed, a sending says that it
+ * was not read, and a load goes on as the failure it is.
  */
 export function unsentStoreOver(
   read: () => Promise<readonly Entry[]>,
@@ -200,11 +204,7 @@ export function unsentStoreOver(
 ): UnsentStore {
   return {
     async load(place) {
-      try {
-        return unsentAt(await read(), place);
-      } catch {
-        return undefined;
-      }
+      return unsentAt(await read(), place);
     },
     async save(place, unsent) {
       // Nor words under a key, at a moment or marked for anywhere but the conversation of
@@ -244,7 +244,7 @@ export function unsentStoreOver(
       } catch {
         // What is kept could not be read: whatever is kept to go to the place is kept still,
         // and the one place that can be named is the place itself.
-        return { took: [], kept: [place.key], marked: [] };
+        return { took: [], kept: [place.key], marked: [], unread: true };
       }
       const before = alone
         ? entries.filter((entry) => at(entry, place))

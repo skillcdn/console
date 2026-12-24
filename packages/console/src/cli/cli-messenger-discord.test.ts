@@ -2202,9 +2202,10 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         throw new Error("never written over");
       },
     );
-    const stale = `The words kept for ${channel} could not be taken away on this machine: send none there with --again until another sending there is refused.`;
+    const stale = `What is kept on this machine could not be read: words kept for ${channel} may be kept still. Send none there with --again until another sending there is refused.`;
     const counted = `The message that stands holds the first ${(parts[1]?.from ?? 0).toLocaleString("en-US")} characters of the words sent: what is left begins after them. To send what is left of your words after what stands, on standard input:`;
-    // Sent whole: the one place that can be named is said, as where a writing failed.
+    // Sent whole: the one place that can be named is said, and that it is not known whether
+    // anything is kept there.
     const whole = await run(["agent", "say", channel], "All of it.", { unsent: unread });
     expect(whole.out()).toBe(
       [`Sent to ${channel}, as the message ${messages.get(CHANNEL)?.at(-1)?.id}.`, stale, ""].join(
@@ -2246,6 +2247,32 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       },
       stale: [channel],
     });
+  });
+
+  it("asks nothing of Discord and never says that nothing is kept, where --again finds what is kept and cannot read it", async () => {
+    const { run, asked: ofDiscord, wrote, unsent, under, stands } = await asked();
+    const seen = wrote(CHANNEL, TOM, "Who writes it up?", 600);
+    const channel = `discord:${CHANNEL}`;
+    unsent.kept.set(under(channel), { words: KEPT_FOR_THE_CHANNEL, keptAt: WHEN });
+    const again = ["agent", "say", channel, "--seen", seen, "--again"];
+    const held = await run(again, "", {
+      exit: EXIT.failed,
+      unsent: {
+        ...unsent.store,
+        load: async () => {
+          throw new Error("held by another program");
+        },
+      },
+    });
+    expect(held.err()).toBe(
+      "What is kept on this machine could not be read just now, so nothing was sent: run the same line again.\n",
+    );
+    expect(held.out()).toBe("");
+    expect(ofDiscord).toEqual([]);
+    // As it says: the same line, once the file reads, sends them.
+    await run(again);
+    expect(stands(CHANNEL).at(-1)).toBe(KEPT_FOR_THE_CHANNEL);
+    expect(unsent.kept.size).toBe(0);
   });
 
   it("says that a thread hangs from the message, and claims no opening, where the first message is not sent into it", async () => {

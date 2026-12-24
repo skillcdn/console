@@ -323,8 +323,14 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
     // failed, a sending by the one place it can name.
     expect(await store.save(THREAD, { ...KEPT, words: "Newer." })).toBe(false);
     expect(await store.remove(CHANNEL)).toBe(false);
-    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [CHANNEL.key], marked: [] });
-    expect(await store.load(CHANNEL)).toBeUndefined();
+    expect(await store.sent(CHANNEL)).toEqual({
+      took: [],
+      kept: [CHANNEL.key],
+      marked: [],
+      unread: true,
+    });
+    // Asked what is kept, it never answers nothing: it is not known.
+    await expect(store.load(CHANNEL)).rejects.toThrow("held by another program");
     expect(written).toBe(0);
     fails = false;
     expect(await store.load(CHANNEL)).toEqual(KEPT);
@@ -440,8 +446,13 @@ describe("the file the unsent words are kept in", () => {
         async () => expect(await store.save(third, KEPT)).toBe(false),
         async () => expect(await store.remove(PLACE)).toBe(false),
         async () =>
-          expect(await store.sent(PLACE)).toEqual({ took: [], kept: [PLACE.key], marked: [] }),
-        async () => expect(await store.load(PLACE)).toBeUndefined(),
+          expect(await store.sent(PLACE)).toEqual({
+            took: [],
+            kept: [PLACE.key],
+            marked: [],
+            unread: true,
+          }),
+        async () => expect(store.load(PLACE)).rejects.toThrow("EBUSY"),
       ]) {
         reading.fails = 1;
         await asks();
