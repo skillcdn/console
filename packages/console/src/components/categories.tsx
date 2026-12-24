@@ -9,6 +9,7 @@ import {
   type RestCategoryPatch,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { isKey, KeyField } from "./key-field.js";
 import { keyOf } from "./projects.js";
 import { afterRecorded, takenBy } from "./taken.js";
 import { Button, CategoryBadge, cx } from "./ui.js";
@@ -119,7 +120,7 @@ export function CategoryList(props: CategoryListProps) {
   const [color, setColor] = useState<CategoryColor>("gray");
   const add = (event: FormEvent) => {
     event.preventDefault();
-    if (name.trim() === "" || key.trim() === "") {
+    if (name.trim() === "" || !isKey(key.trim())) {
       return;
     }
     const sent = { key: key.trim(), name: name.trim(), color };
@@ -171,26 +172,21 @@ export function CategoryList(props: CategoryListProps) {
                   onChange={(event) => {
                     setName(event.target.value);
                     if (!keyTouched) {
-                      setKey(keyOf(event.target.value).slice(0, MAX_CATEGORY_KEY_LENGTH));
+                      setKey(keyOf(event.target.value, MAX_CATEGORY_KEY_LENGTH));
                     }
                   }}
                 />
               </label>
-              <label className="sc-field">
-                <span className="sc-field-label">{form.key}</span>
-                <input
-                  className="sc-input"
-                  value={key}
-                  maxLength={MAX_CATEGORY_KEY_LENGTH}
-                  pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
-                  required
-                  title={form.keyHint}
-                  onChange={(event) => {
-                    setKeyTouched(true);
-                    setKey(event.target.value);
-                  }}
-                />
-              </label>
+              <KeyField
+                label={form.key}
+                hint={form.keyHint}
+                value={key}
+                most={MAX_CATEGORY_KEY_LENGTH}
+                onChange={(value) => {
+                  setKeyTouched(true);
+                  setKey(value);
+                }}
+              />
               <label className="sc-field">
                 <span className="sc-field-label">{form.color}</span>
                 <select
@@ -206,12 +202,11 @@ export function CategoryList(props: CategoryListProps) {
                 </select>
               </label>
             </div>
-            <p className="sc-field-hint">{form.keyHint}</p>
             <div className="sc-form-actions">
               <Button
                 type="submit"
                 variant="primary"
-                disabled={props.busy === true || name.trim() === "" || key.trim() === ""}
+                disabled={props.busy === true || name.trim() === "" || !isKey(key.trim())}
               >
                 {form.add}
               </Button>

@@ -1,3 +1,4 @@
+import { parseAddress } from "@skillcdn/core/address";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import {
   COLOR_NAMES,
@@ -18,6 +19,7 @@ import {
   projectGlyphOf,
   projectIconPath,
   projectSymbolOf,
+  RESERVED_PROJECT_KEYS,
   type RestMember,
   type RestMemberInput,
   type RestPerson,
@@ -27,7 +29,9 @@ import {
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { changedOf } from "./changed.js";
+import { Field, unlessTold } from "./field.js";
 import { Icon, IconPicker } from "./icon.js";
+import { KeyField } from "./key-field.js";
 import { Picker } from "./picker.js";
 import { peopleSearch } from "./searches.js";
 import { Badge, Button, cx, PersonChip, PersonOption, personName, Time } from "./ui.js";
@@ -138,12 +142,13 @@ export interface ProjectFormProps {
 }
 
 /** A key as a person types a name: lowercase letters, digits and hyphens, from what they typed. */
-export function keyOf(name: string): string {
+export function keyOf(name: string, most = MAX_PROJECT_KEY_LENGTH): string {
   return name
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, MAX_PROJECT_KEY_LENGTH);
+    .replace(/^-/, "")
+    .slice(0, most)
+    .replace(/-$/, "");
 }
 
 /** A project's settings as its form holds them and as they are sent, but for the image of its mark. */
@@ -192,6 +197,13 @@ export function ProjectForm(props: ProjectFormProps) {
   const [skillsAddress, setSkillsAddress] = useState(project?.skillsAddress ?? "");
   const [color, setColor] = useState<ColorName | "">(project?.color ?? "");
   const [symbol, setSymbol] = useState(project?.symbol ?? "");
+  /** Whether the skills address is being written: one on its way is no mistake. */
+  const [writing, setWriting] = useState(false);
+  const addressProblem =
+    skillsAddress.trim() === "" || parseAddress(skillsAddress.trim()).ok
+      ? undefined
+      : form.skillsAddressProblem;
+  const symbolProblem = /\s/.test(symbol.trim()) ? form.symbolProblem : undefined;
   /** The icon the project has, where this page's pack has it. */
   const [glyph, setGlyph] = useState<IconName | null>(
     project === undefined ? null : (projectGlyphOf(project) ?? null),
@@ -277,23 +289,18 @@ export function ProjectForm(props: ProjectFormProps) {
               }}
             />
           </label>
-          <label className="sc-field">
-            <span className="sc-field-label">{form.key}</span>
-            <input
-              className="sc-input"
-              value={key}
-              maxLength={MAX_PROJECT_KEY_LENGTH}
-              pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
-              required
-              disabled={project !== undefined}
-              title={form.keyHint}
-              onChange={(event) => {
-                setKeyTouched(true);
-                setKey(event.target.value);
-              }}
-            />
-            {project === undefined && <span className="sc-field-hint">{form.keyHint}</span>}
-          </label>
+          <KeyField
+            label={form.key}
+            hint={form.keyHint}
+            value={key}
+            most={MAX_PROJECT_KEY_LENGTH}
+            reserved={RESERVED_PROJECT_KEYS}
+            made={project !== undefined}
+            onChange={(value) => {
+              setKeyTouched(true);
+              setKey(value);
+            }}
+          />
         </div>
         <label className="sc-field">
           <span className="sc-field-label">{form.description}</span>
@@ -324,24 +331,31 @@ export function ProjectForm(props: ProjectFormProps) {
               ))}
             </select>
           </label>
-          <label className="sc-field">
-            <span className="sc-field-label">{form.skillsAddress}</span>
-            <span className="sc-input-group">
-              {props.skillsSource !== undefined && (
-                <span className="sc-input-prefix">{props.skillsSource}</span>
-              )}
-              <input
-                className="sc-input"
-                value={skillsAddress}
-                maxLength={MAX_SKILLS_ADDRESS_LENGTH}
-                placeholder={form.skillsAddressPlaceholder}
-                onChange={(event) => setSkillsAddress(event.target.value)}
-              />
-            </span>
-            <span className="sc-field-hint">
-              {form.skillsAddressHint(props.organizationAddress ?? null)}
-            </span>
-          </label>
+          <Field
+            label={form.skillsAddress}
+            problem={writing ? undefined : addressProblem}
+            hint={form.skillsAddressHint(props.organizationAddress ?? null)}
+          >
+            {(field) => (
+              <span className="sc-input-group">
+                {props.skillsSource !== undefined && (
+                  <span className="sc-input-prefix">{props.skillsSource}</span>
+                )}
+                <input
+                  {...field}
+                  ref={unlessTold(addressProblem)}
+                  className="sc-input"
+                  value={skillsAddress}
+                  maxLength={MAX_SKILLS_ADDRESS_LENGTH}
+                  placeholder={form.skillsAddressPlaceholder}
+                  spellCheck={false}
+                  onFocus={() => setWriting(true)}
+                  onBlur={() => setWriting(false)}
+                  onChange={(event) => setSkillsAddress(event.target.value)}
+                />
+              </span>
+            )}
+          </Field>
         </div>
       </section>
       <section className="sc-form-part" aria-label={form.parts.look}>
@@ -352,17 +366,19 @@ export function ProjectForm(props: ProjectFormProps) {
             <span className="sc-field-label">{form.icon}</span>
             <IconPicker value={glyph} label={form.icon} onChange={setGlyph} />
           </div>
-          <label className="sc-field">
-            <span className="sc-field-label">{form.symbol}</span>
-            <input
-              className="sc-input"
-              value={symbol}
-              maxLength={MAX_PROJECT_SYMBOL_LENGTH}
-              pattern="\S*"
-              placeholder={projectSymbolOf({ name: preview.name, symbol: null })}
-              onChange={(event) => setSymbol(event.target.value)}
-            />
-          </label>
+          <Field label={form.symbol} problem={symbolProblem}>
+            {(field) => (
+              <input
+                {...field}
+                ref={unlessTold(symbolProblem)}
+                className="sc-input"
+                value={symbol}
+                maxLength={MAX_PROJECT_SYMBOL_LENGTH}
+                placeholder={projectSymbolOf({ name: preview.name, symbol: null })}
+                onChange={(event) => setSymbol(event.target.value)}
+              />
+            )}
+          </Field>
           <label className="sc-field">
             <span className="sc-field-label">{form.color}</span>
             <select

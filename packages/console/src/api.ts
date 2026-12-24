@@ -412,6 +412,7 @@ export {
   messengersProblem,
   OPTION_KEY_PATTERN,
   RESERVED_HANDLES,
+  RESERVED_PROJECT_KEYS,
   type RestAgent,
   type RestAgentChoice,
   type RestAgentConversation,

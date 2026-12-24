@@ -39,10 +39,15 @@
 /* A mark with what says it: its icon, its symbol, its colour, its image. The mark stands in a
    column of its own and the fields beside it, one under the other, each as wide as the pane
    leaves, so that a file's name has room on a phone too. What follows the fields, the way to
-   take the image away, stands under them and never under the mark, whose column it would widen. */
+   take the image away, stands under them and never under the mark, whose column it would widen.
+   The fields begin at one height, so that what is said under one moves none of the others, and
+   the mark ends where the field beside it does, under its label. */
 .sc-mark-row {
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: end;
+}
+
+.sc-mark-row > .sc-mark {
+  margin-top: 1.125rem;
 }
 
 .sc-mark-row > * {

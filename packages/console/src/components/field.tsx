@@ -21,6 +21,16 @@ export function wrongSoFar(
 }
 
 /**
+ * What is wrong with a value, said to the browser with the field (`ref`): a form that holds it
+ * is not sent, and the browser brings the field into view with the focus and says why.
+ */
+export const unlessTold =
+  (problem: string | undefined) =>
+  (field: HTMLInputElement | null): void => {
+    field?.setCustomValidity(problem ?? "");
+  };
+
+/**
  * One value a form asks for: its label, its field, and right under it what is wrong with it,
  * which stands before how the value is found: under that, on a phone with its keyboard up, it
  * was out of the window. Both are told of with the field to whoever hears the page. The words

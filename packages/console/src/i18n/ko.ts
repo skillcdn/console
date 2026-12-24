@@ -62,6 +62,10 @@ export const ko: Messages = {
     change: "변경",
     edit: "편집",
     done: "확인",
+    key: {
+      problem: "영문 소문자, 숫자, 하이픈으로 쓰고, 영문자나 숫자로 시작하고 끝나야 합니다.",
+      reserved: "콘솔이 직접 쓰는 단어입니다. 다른 키를 적어 주세요.",
+    },
     loading: "불러오는 중",
     tryAgain: "다시 시도",
     somethingWentWrong: "문제가 생겼습니다. 다시 시도하세요.",
@@ -579,7 +583,9 @@ export const ko: Messages = {
         address === null
           ? "비우면 이 프로젝트에 스킬이 없습니다. 콘솔에 조직의 주소가 없습니다."
           : `비우면 조직의 스킬: ${address}`,
+      skillsAddressProblem: "주소는 /로 시작하고 소유자와 저장소를 적습니다: /gh/<owner>/<repo>.",
       symbol: "마크",
+      symbolProblem: "마크에는 띄어쓰기를 넣을 수 없습니다.",
       icon: "아이콘",
       image: "이미지",
       imageRemove: "이미지 지우기",
@@ -2232,7 +2238,7 @@ export const ko: Messages = {
       name: "팀 이름",
       key: "키",
       keyHint:
-        "소문자, 숫자, 하이픈. 부여, 플러그인, 명령이 팀을 부르는 이름입니다. 다른 팀이나 프로젝트와 겹칠 수 없고 바뀌지 않습니다.",
+        "소문자, 숫자, 하이픈. 부여, 플러그인, 명령이 팀을 부르는 이름입니다. 다른 팀이나 프로젝트와 겹칠 수 없습니다.",
       hint: "이름은 사람이 읽는 것이라 바꿀 수 있고, 키는 바뀌지 않습니다. 사람은 팀을 만든 뒤 팀 카드에서 추가합니다.",
       submit: "팀 만들기",
     },

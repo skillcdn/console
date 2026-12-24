@@ -1,10 +1,5 @@
 /* Sources: components/people.tsx, components/projects.tsx */
 
-.sc-listing-form .sc-field-row,
-.sc-team-form .sc-field-row {
-  align-items: end;
-}
-
 /* The teams (ADR-0073): a card each in a grid, as the people are; the name and how many at the
    head, who is in it as chips with the way to add one at the end, the way to delete it at the
    foot. The name, for an administrator, is a quiet field in the name's own words. */

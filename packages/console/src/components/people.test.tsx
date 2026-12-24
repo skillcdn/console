@@ -305,8 +305,10 @@ describe("people", () => {
     const form = drawn(<TeamForm onSubmit={nothing} onCancel={nothing} />);
     expect(form).toContain('aria-label="New team"');
     expect(form).toContain("Team name");
-    // The key is asked beside the name, in a project key's shape, and stays once the team is made.
-    expect(form).toMatch(/<span class="sc-field-label">Key<\/span><input[^>]*pattern="\[a-z0-9\]/);
+    // The key is asked beside the name, with what one may be under it, and stays once the team is made.
+    expect(form).toMatch(
+      /Key<\/label><input[^>]*><span[^>]*class="sc-field-hint">Lowercase letters/,
+    );
     expect(form).toMatch(/<button disabled="" type="submit"[^>]*>Make the team</);
     expect(form).toContain(">Cancel<");
   });

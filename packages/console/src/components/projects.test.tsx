@@ -37,14 +37,17 @@ describe("projects", () => {
     expect(changing).toMatch(/<input[^>]*maxLength="40"[^>]*disabled/);
     expect(changing).toContain("/gh/acme/skills");
     // What a key may be is said under it while it may be typed, and not once it is kept.
-    expect(making).toContain(`<span class="sc-field-hint">${en.projects.form.keyHint}</span>`);
-    expect(changing).not.toContain(`<span class="sc-field-hint">${en.projects.form.keyHint}`);
+    expect(making).toContain(`class="sc-field-hint">${en.projects.form.keyHint}</span>`);
+    expect(changing).not.toContain(en.projects.form.keyHint);
     // What the project is first, then who is in it with its skills, then its mark, each titled.
     expect(making).toMatch(
       /Description[\s\S]*<h2 class="sc-section-title">Members and skills<\/h2>[\s\S]*Skills address[\s\S]*<h2 class="sc-section-title">Appearance<\/h2>[\s\S]*sc-mark-row/,
     );
     expect(keyOf("The Web App, v2!")).toBe("the-web-app-v2");
     expect(keyOf("---")).toBe("");
+    // Cut to what a key holds, it is a key still: none ends in the hyphen the cut left.
+    expect(keyOf("The Web App", 4)).toBe("the");
+    expect(keyOf("The Web App", 5)).toBe("the-w");
   });
 
   it("sends of a project's settings what was changed on the form, and nothing back that somebody else changed", () => {

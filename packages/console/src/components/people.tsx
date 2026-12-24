@@ -23,6 +23,8 @@ import {
 } from "../limits.js";
 import { PERSON_ROLES } from "../vocabulary.js";
 import { AgentUsageFact } from "./agent-page.js";
+import { Field } from "./field.js";
+import { isKey, KeyField } from "./key-field.js";
 import { Picker } from "./picker.js";
 import { keyOf } from "./projects.js";
 import { listSearch, peopleSearch } from "./searches.js";
@@ -687,8 +689,8 @@ export interface TeamFormProps {
   readonly onCancel?: (() => void) | undefined;
 }
 
-/** A key as the pages accept one: a project key's shape (ADR-0074). */
-const TEAM_KEY = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+/** The words under `/teams/` that are the pages' own, which no team may be called. */
+const RESERVED_TEAM_KEYS: readonly string[] = ["new"];
 
 /**
  * Where an administrator makes a team: its name, one in the workspace, and its key, taken from
@@ -701,7 +703,7 @@ export function TeamForm(props: TeamFormProps) {
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [keyTouched, setKeyTouched] = useState(false);
-  const valid = name.trim().length > 0 && TEAM_KEY.test(key.trim()) && key.trim() !== "new";
+  const valid = name.trim().length > 0 && isKey(key.trim(), RESERVED_TEAM_KEYS);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (valid) {
@@ -709,7 +711,7 @@ export function TeamForm(props: TeamFormProps) {
     }
   };
   return (
-    <form className="sc-form sc-team-form" aria-label={words.teams.newAria} onSubmit={submit}>
+    <form className="sc-form" aria-label={words.teams.newAria} onSubmit={submit}>
       <div className="sc-field-row">
         <label className="sc-field">
           <span className="sc-field-label">{form.name}</span>
@@ -721,38 +723,34 @@ export function TeamForm(props: TeamFormProps) {
             onChange={(event) => {
               setName(event.target.value);
               if (!keyTouched) {
-                setKey(keyOf(event.target.value).slice(0, MAX_TEAM_KEY_LENGTH));
+                setKey(keyOf(event.target.value, MAX_TEAM_KEY_LENGTH));
               }
             }}
           />
         </label>
-        <label className="sc-field">
-          <span className="sc-field-label">{form.key}</span>
-          <input
-            className="sc-input"
-            value={key}
-            maxLength={MAX_TEAM_KEY_LENGTH}
-            pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"
-            autoComplete="off"
-            title={form.keyHint}
-            onChange={(event) => {
-              setKeyTouched(true);
-              setKey(event.target.value);
-            }}
-          />
-        </label>
-        <div className="sc-form-actions">
-          <Button type="submit" variant="primary" disabled={props.busy === true || !valid}>
-            {form.submit}
-          </Button>
-          {props.onCancel !== undefined && (
-            <Button type="button" variant="ghost" onClick={props.onCancel}>
-              {words.common.cancel}
-            </Button>
-          )}
-        </div>
+        <KeyField
+          label={form.key}
+          hint={form.keyHint}
+          value={key}
+          most={MAX_TEAM_KEY_LENGTH}
+          reserved={RESERVED_TEAM_KEYS}
+          onChange={(value) => {
+            setKeyTouched(true);
+            setKey(value);
+          }}
+        />
       </div>
       <p className="sc-field-hint">{form.hint}</p>
+      <div className="sc-form-actions">
+        <Button type="submit" variant="primary" disabled={props.busy === true || !valid}>
+          {form.submit}
+        </Button>
+        {props.onCancel !== undefined && (
+          <Button type="button" variant="ghost" onClick={props.onCancel}>
+            {words.common.cancel}
+          </Button>
+        )}
+      </div>
     </form>
   );
 }
@@ -771,12 +769,18 @@ export function ListingForm(props: ListingFormProps) {
   const form = words.people.form;
   const [login, setLogin] = useState("");
   const [chosen, setChosen] = useState<ProviderKey | "">("");
+  const [typing, setTyping] = useState(false);
   const only = props.providers.length === 1 ? props.providers[0]?.key : undefined;
   /** The provider named, else the one the login's shape says, else the only one. */
   const host: ProviderKey | undefined =
     chosen !== "" ? chosen : only !== undefined ? only : hostOfLogin(login.trim());
   const offered = props.providers.some((provider) => provider.key === host);
   const valid = host !== undefined && offered && isLoginAt(host, login.trim());
+  /** What a login at the provider is, once the field was left with something else: an address on its way is no mistake. */
+  const problem =
+    login.trim() === "" || valid || typing || host === undefined
+      ? undefined
+      : words.agents.accounts.form.loginAt[host].invalid;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (valid && host !== undefined) {
@@ -784,18 +788,23 @@ export function ListingForm(props: ListingFormProps) {
     }
   };
   return (
-    <form className="sc-form sc-listing-form" aria-label={words.people.letInAria} onSubmit={submit}>
+    <form className="sc-form" aria-label={words.people.letInAria} onSubmit={submit}>
       <div className="sc-field-row">
-        <label className="sc-field">
-          <span className="sc-field-label">{form.login}</span>
-          <input
-            className="sc-input"
-            value={login}
-            maxLength={MAX_LOGIN_LENGTH}
-            autoComplete="off"
-            onChange={(event) => setLogin(event.target.value)}
-          />
-        </label>
+        <Field label={form.login} problem={problem}>
+          {(field) => (
+            <input
+              {...field}
+              className="sc-input"
+              value={login}
+              maxLength={MAX_LOGIN_LENGTH}
+              autoComplete="off"
+              spellCheck={false}
+              onFocus={() => setTyping(true)}
+              onBlur={() => setTyping(false)}
+              onChange={(event) => setLogin(event.target.value)}
+            />
+          )}
+        </Field>
         {props.providers.length > 1 && (
           <label className="sc-field">
             <span className="sc-field-label">{form.provider}</span>
@@ -813,18 +822,18 @@ export function ListingForm(props: ListingFormProps) {
             </select>
           </label>
         )}
-        <div className="sc-form-actions">
-          <Button type="submit" variant="primary" disabled={props.busy === true || !valid}>
-            {form.submit}
-          </Button>
-          {props.onCancel !== undefined && (
-            <Button type="button" variant="ghost" onClick={props.onCancel}>
-              {words.common.cancel}
-            </Button>
-          )}
-        </div>
       </div>
       <p className="sc-field-hint">{form.hint}</p>
+      <div className="sc-form-actions">
+        <Button type="submit" variant="primary" disabled={props.busy === true || !valid}>
+          {form.submit}
+        </Button>
+        {props.onCancel !== undefined && (
+          <Button type="button" variant="ghost" onClick={props.onCancel}>
+            {words.common.cancel}
+          </Button>
+        )}
+      </div>
     </form>
   );
 }

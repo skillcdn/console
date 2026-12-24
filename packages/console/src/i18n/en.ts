@@ -101,6 +101,11 @@ export const en = {
     change: "Change",
     edit: "Edit",
     done: "Done",
+    /** Said right under the key of a new project, team or category that will not do. */
+    key: {
+      problem: "Lowercase letters, digits and hyphens, with a letter or a digit first and last.",
+      reserved: "The console uses this word itself. Choose another.",
+    },
     loading: "Loading",
     tryAgain: "Try again",
     somethingWentWrong: "Something went wrong. Try again.",
@@ -654,7 +659,11 @@ export const en = {
         address === null
           ? "Left empty, the project has no skills: the console names no address for the organization's."
           : `Left empty, the organization's: ${address}`,
+      /** Said right under an address that is none, and under a mark that will not do. */
+      skillsAddressProblem:
+        "The address begins with a slash and names an owner and a repository: /gh/<owner>/<repo>.",
       symbol: "Mark",
+      symbolProblem: "A mark has no space in it.",
       icon: "Icon",
       image: "Image",
       imageRemove: "Remove the image",
@@ -2386,7 +2395,7 @@ export const en = {
       name: "Team name",
       key: "Key",
       keyHint:
-        "Lowercase letters, digits and hyphens: what a grant, a plugin and the command call the team by. No other team and no project has it, and it never changes.",
+        "Lowercase letters, digits and hyphens: what a grant, a plugin and the command call the team by. No other team and no project has it.",
       hint: "The name is what people read, and can change; the key stays. People are added on the team's card once it is made.",
       submit: "Make the team",
     },

@@ -21,6 +21,9 @@ describe("the categories", () => {
     expect(html).toContain('value="Engineering"');
     expect(html).toContain("Remove");
     expect(html).toContain("Teal");
-    expect(html).toContain('pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?"');
+    // What a key may be stands right under it.
+    expect(html).toMatch(
+      /Key<\/label><input[^>]*><span[^>]*class="sc-field-hint">Lowercase letters/,
+    );
   });
 });

@@ -1561,6 +1561,73 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
     }
   });
 
+  it("says right under a wrong key, login, mark or address of a new thing what one may be, and sends none", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const said = page.getByRole("alert");
+    const posted: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST") {
+        posted.push(new URL(request.url()).pathname);
+      }
+    });
+    /** Writes in a field: nothing is said of what is on its way, and why it will not do once it is left. */
+    const left = async (label: string, begun: string, why: RegExp | undefined) => {
+      const field = page.getByLabel(label, { exact: true });
+      await field.fill(begun);
+      expect(await said.count(), begun).toBe(0);
+      await field.blur();
+      expect(await field.getAttribute("aria-invalid"), begun).toBe(String(why !== undefined));
+      if (why === undefined) {
+        expect(await said.count(), begun).toBe(0);
+      } else {
+        expect(await said.textContent()).toMatch(why);
+        expect((await field.getAttribute("aria-describedby"))?.split(" ")[0]).toBe(
+          await said.getAttribute("id"),
+        );
+      }
+    };
+    const noKey = /^Lowercase letters, digits and hyphens, with/;
+    const reserved = /^The console uses this word itself/;
+    try {
+      await page.goto(`${console_.origin}/people/teams/new`);
+      await page.getByLabel("Team name", { exact: true }).fill("Design");
+      await left("Key", "design-", noKey);
+      await left("Key", "new", reserved);
+      expect(await page.getByRole("button", { name: "Make the team" }).isDisabled()).toBe(true);
+      await left("Key", "design", undefined);
+
+      await page.goto(`${console_.origin}/people/new`);
+      await left("Login, or address", "octo_cat", /^A GitHub login/);
+      await left("Login, or address", "octo-cat", undefined);
+
+      await page.goto(`${console_.origin}/categories`);
+      const category = page.getByRole("form", { name: "Add a category" });
+      await category.getByLabel("Name", { exact: true }).fill("Research");
+      await left("Key", "research-", noKey);
+      expect(await category.getByRole("button", { name: "Add" }).isDisabled()).toBe(true);
+      // No page of the categories is called by a word, so none is kept from them.
+      await left("Key", "new", undefined);
+
+      await page.goto(`${console_.origin}/projects/new`);
+      await page.getByLabel("Name", { exact: true }).fill("Web");
+      await left("Key", "new", reserved);
+      await left("Key", "web-wrong", undefined);
+      await page.getByLabel("Mark", { exact: true }).fill("a b");
+      expect(await said.textContent()).toBe("A mark has no space in it.");
+      await page.getByLabel("Mark", { exact: true }).fill("");
+      await left("Skills address", "gh/acme", /^The address begins with a slash/);
+      // Pressed all the same, the field is brought into view with the focus, and nothing is sent.
+      await page.getByRole("button", { name: "Make the project" }).click();
+      await expect
+        .poll(() => page.locator("input:focus").getAttribute("placeholder"))
+        .toBe("/gh/<owner>/<repo>");
+      await left("Skills address", "/gh/acme/skills", undefined);
+      expect(posted).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it("says a refusal where it is seen, however far under it the button is", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     await page.setViewportSize({ width: 390, height: 700 });
