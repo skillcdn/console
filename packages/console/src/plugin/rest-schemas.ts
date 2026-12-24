@@ -219,7 +219,15 @@ export type RestPluginSetting = z.infer<typeof restPluginSettingSchema>;
 export const restPluginGrantSchema = z.object({
   id: uuid,
   role: z.string(),
-  person: z.nullable(z.object({ id: uuid, login: z.string(), name: z.nullable(z.string()) })),
+  person: z.nullable(
+    z.object({
+      id: uuid,
+      login: z.string(),
+      name: z.nullable(z.string()),
+      /** An agent account's handle; `null` for a person, and left out by a console of before. */
+      handle: z.optional(z.nullable(z.string())),
+    }),
+  ),
   project: z.nullable(z.object({ key: z.string(), name: z.string() })),
   everyone: z.boolean(),
   /** The plugin the role went to (ADR-0072), by key, or `null`. */

@@ -121,6 +121,14 @@ export function personName(person: {
   return name === "" ? person.login : name;
 }
 
+/** What a member is addressed by: an agent account's handle, `@mira`, or a person's login. */
+export function personAddress(person: {
+  readonly login: string;
+  readonly handle?: string | null | undefined;
+}): string {
+  return typeof person.handle === "string" ? `@${person.handle}` : person.login;
+}
+
 /**
  * The sets the avatars of agent accounts are drawn from (ADR-0084, ADR-0097): the package's,
  * unless a console built on it brings its own (`createConsole`'s `persona.avatarSets`).
@@ -265,7 +273,6 @@ export function PersonChip(props: { readonly person: RestPerson; readonly size?:
 export function PersonOption(props: { readonly person: RestPerson }) {
   const { person } = props;
   const title = person.title ?? "";
-  const handle = typeof person.handle === "string" ? `@${person.handle}` : person.login;
   return (
     <span className="sc-person sc-person-option" title={person.login}>
       <Avatar person={person} size="sm" />
@@ -274,7 +281,9 @@ export function PersonOption(props: { readonly person: RestPerson }) {
           <span className="sc-person-login">{personName(person)}</span>
           <KindMark person={person} />
         </span>
-        <span className="sc-person-option-note">{title === "" ? handle : title}</span>
+        <span className="sc-person-option-note">
+          {title === "" ? personAddress(person) : title}
+        </span>
       </span>
     </span>
   );

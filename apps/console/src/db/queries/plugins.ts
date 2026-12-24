@@ -51,7 +51,13 @@ export interface PluginGrantRecord {
   readonly pluginKey: string;
   readonly role: string;
   readonly person:
-    | { readonly id: string; readonly login: string; readonly name: string | undefined }
+    | {
+        readonly id: string;
+        readonly login: string;
+        readonly name: string | undefined;
+        /** An agent account's handle; none for a person. */
+        readonly handle: string | undefined;
+      }
     | undefined;
   readonly project:
     | { readonly id: string; readonly key: string; readonly name: string }
@@ -499,6 +505,7 @@ const grantColumns = {
   personId: pluginGrants.personId,
   personLogin: people.login,
   personName: people.name,
+  personHandle: people.handle,
   projectId: pluginGrants.projectId,
   projectKey: projects.key,
   projectName: projects.name,
@@ -519,6 +526,7 @@ function toGrant(row: {
   personId: string | null;
   personLogin: string | null;
   personName: string | null;
+  personHandle: string | null;
   projectId: string | null;
   projectKey: string | null;
   projectName: string | null;
@@ -538,7 +546,12 @@ function toGrant(row: {
     person:
       row.personId === null
         ? undefined
-        : { id: row.personId, login: row.personLogin ?? "", name: row.personName ?? undefined },
+        : {
+            id: row.personId,
+            login: row.personLogin ?? "",
+            name: row.personName ?? undefined,
+            handle: row.personHandle ?? undefined,
+          },
     project:
       row.projectId === null
         ? undefined

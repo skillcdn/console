@@ -35486,6 +35486,12 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "handle": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -36125,6 +36131,12 @@
                     "string",
                     "null"
                   ]
+                },
+                "handle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -36243,6 +36255,12 @@
                         "type": "string"
                       },
                       "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "handle": {
                         "type": [
                           "string",
                           "null"

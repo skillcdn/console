@@ -1218,7 +1218,12 @@ export class Plugins {
       person:
         grant.person === undefined
           ? null
-          : { id: grant.person.id, login: grant.person.login, name: grant.person.name ?? null },
+          : {
+              id: grant.person.id,
+              login: grant.person.login,
+              name: grant.person.name ?? null,
+              handle: grant.person.handle ?? null,
+            },
       project:
         grant.project === undefined ? null : { key: grant.project.key, name: grant.project.name },
       everyone: grant.everyone,

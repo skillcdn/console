@@ -1082,8 +1082,10 @@ export function formatMore(more: boolean, limit: number, offset: number): string
  * takes wherever it takes a login (ADR-0084), so that a line tells an agent account from a
  * person; a person by their login.
  */
-export const calledOf = (person: Pick<RestPerson, "login" | "handle">): string =>
-  person.handle === null ? person.login : `@${person.handle}`;
+export const calledOf = (person: {
+  readonly login: string;
+  readonly handle?: string | null | undefined;
+}): string => (typeof person.handle === "string" ? `@${person.handle}` : person.login);
 
 /** The members at work on a task as a line calls them, in the order they came to it. */
 const logins = (people: readonly RestPerson[]): string => people.map(calledOf).join(", ");
@@ -2117,7 +2119,7 @@ export function formatPluginGrantLine(grant: RestPluginGrant): string {
       : grant.team !== null
         ? `the team ${grant.team.key}`
         : grant.person !== null
-          ? `person ${grant.person.login}`
+          ? `person ${calledOf(grant.person)}`
           : grant.project !== null
             ? `the members of ${grant.project.key}`
             : "everyone";

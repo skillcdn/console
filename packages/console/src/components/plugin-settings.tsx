@@ -35,6 +35,7 @@ import {
   EmptyState,
   formatInstant,
   LinkButton,
+  personAddress,
   personName,
   Spinner,
 } from "./ui.js";
@@ -1457,15 +1458,20 @@ function holderOf(grant: RestPluginGrant, words: Messages["plugins"]["settings"]
     return words.grantTeam(grant.team.name);
   }
   if (grant.person !== null) {
-    return personName(grant.person);
+    return memberName(grant.person);
   }
   return grant.role;
 }
 
-/** A person as the choice names them: the name, with the login where it is another word. */
+/** A member by the name they have, or by what they are addressed by where they have none. */
+function memberName(person: NonNullable<RestPluginGrant["person"]>): string {
+  return (person.name ?? "").trim() === "" ? personAddress(person) : personName(person);
+}
+
+/** A member as the choice names them: the name, with what they are addressed by where it is another word. */
 function personChoice(person: RestPerson): string {
-  const name = personName(person);
-  return name === person.login ? name : `${name} (${person.login})`;
+  const [name, address] = [memberName(person), personAddress(person)];
+  return name === address ? name : `${name} (${address})`;
 }
 
 /**

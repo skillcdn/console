@@ -220,6 +220,45 @@ function render(detail: RestPluginDetail): string {
   );
 }
 
+describe("an agent account among the plugin's people", () => {
+  const MIRA = "0199c4d8-0000-7000-8000-000000000005";
+  const mira = { id: MIRA, login: "dana", handle: "mira", kind: "agent", status: "active" };
+  const [first] = DETAIL.grants ?? [];
+  if (first === undefined) {
+    throw new Error("the fixture has no grant");
+  }
+  const seen = (name: string | null) =>
+    drawnIn(
+      KOREAN,
+      <PluginSettingsView
+        plugins={PLUGINS}
+        detail={{
+          ...DETAIL,
+          settings: [
+            field({ key: "hr", type: "person", name: { en: "HR" }, set: true, value: MIRA }),
+          ],
+          grants: [{ ...first, person: { id: MIRA, login: "dana", name, handle: "mira" } }],
+        }}
+        projects={PROJECTS}
+        people={[...PEOPLE, { ...mira, name } as unknown as RestPerson]}
+        language="ko"
+        client={client}
+        onChanged={() => Promise.resolve()}
+        onPurged={nothing}
+      />,
+    );
+
+  it("goes by its name and its handle, never by the login behind it", () => {
+    const named = seen("Mira");
+    expect(named).toMatch(/sc-picker-chosen[\s\S]*?Mira \(@mira\)/);
+    expect(named).toContain('aria-label="회수: Mira"');
+    expect(named).not.toContain("dana");
+    const nameless = seen(null);
+    expect(nameless).toContain('aria-label="회수: @mira"');
+    expect(nameless).not.toContain("dana");
+  });
+});
+
 describe("a plugin's settings page", () => {
   it("reads an enabled plugin at a glance: what it holds, who holds its roles, and the purge kept for later", () => {
     const html = render(DETAIL);

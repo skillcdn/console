@@ -435,6 +435,15 @@ describe("a grant in a line", () => {
     expect(formatPluginGrantLine({ ...grant, team: null, everyone: true })).toContain(
       "approver to everyone",
     );
+    // An agent account by its handle, as the command takes it, and a person by their login.
+    const to = (person: { readonly login: string; readonly handle: string | null }) =>
+      formatPluginGrantLine({
+        ...grant,
+        team: null,
+        person: { id: "0199c4d8-0000-7000-8000-000000000091", name: null, ...person },
+      });
+    expect(to({ login: "dana", handle: "mira" })).toContain("approver to person @mira ");
+    expect(to({ login: "bob", handle: null })).toContain("approver to person bob ");
   });
 });
 

@@ -30,7 +30,7 @@ const h = pluginsOn(
     ),
   },
 );
-const { get, send, readAs, sendAs, idOf } = apiOf(h);
+const { get, send, readAs, sendAs, idOf, makeAgent } = apiOf(h);
 const { callerOf, detailOf, enable, grantTo } = pluginApiOf(h);
 let admin: string;
 let member: string;
@@ -204,7 +204,7 @@ describe("the plugins' routes", () => {
       role: "greeter",
       team: { key: "greeters", name: "Greeters" },
     });
-    // Whoever is in the team holds the role as the membership stands: plugin-board.int.test.ts
+    // Whoever is in the team holds the role as the membership stands: plugin-people.int.test.ts
     // shows it on a role that is not everyone's; greeter is hello's default role.
     const granted = await grantTo(admin, "hello", { role: "greeter", person: bobId });
     expect(granted).toMatchObject({
@@ -237,6 +237,22 @@ describe("the plugins' routes", () => {
       expect.objectContaining({ role: "greeter", team: "Greeters", everyone: false }),
       expect.objectContaining({ role: "greeter", grantee: "evil", everyone: false }),
     ]);
+  });
+
+  it("answers a grant to an agent account with its handle, as it is given, listed and taken back", async () => {
+    const id = await makeAgent(admin, { login: "greeting-bot", handle: "mira", name: "Mira" });
+    const mira = { id, login: "greeting-bot", handle: "mira", name: "Mira" };
+    const granted = await grantTo(admin, "hello", { role: "greeter", person: id });
+    expect(granted.person).toEqual(mira);
+    const listed = await readAs(restPluginGrantsSchema, admin, pluginPath("hello", "grants"));
+    expect(listed.items.at(-1)?.person).toEqual(mira);
+    expect((await detailOf(admin, "hello")).grants?.at(-1)?.person).toEqual(mira);
+    const revoked = await send(admin, "DELETE", pluginPath("hello", "grants", granted.id));
+    expect(await revoked.json()).toMatchObject({ person: mira });
+    // A person has none, and the answer says so.
+    const bob = await grantTo(admin, "hello", { role: "greeter", person: await idOf(member) });
+    expect(bob.person).toMatchObject({ login: "bob", handle: null });
+    expect((await send(admin, "DELETE", pluginPath("hello", "grants", bob.id))).status).toBe(200);
   });
 
   it("keeps a secret sealed, never shown, and signs with it for the plugin", async () => {
