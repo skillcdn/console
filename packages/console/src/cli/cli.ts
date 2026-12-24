@@ -7792,7 +7792,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   const takenSaid = (taken: readonly string[]): string =>
     taken.length === 0
       ? ""
-      : `The words kept under ${taken.join(" and ")} before this sending are taken away: if this sending was other words, send ${taken.includes(conversation) ? "them" : `the rest of ${taken.length === 1 ? "that reply" : "those replies"}`} to ${conversation} on standard input.`;
+      : `The words kept under ${taken.join(" and ")} before this sending are taken away: if this sending was other words, send ${taken.includes(conversation) ? "those kept words" : `the rest of ${taken.length === 1 ? "that reply" : "those replies"}`} to ${conversation} on standard input.`;
   /**
    * That words which should be gone are kept still, where the machine would not take them away,
    * or may be, where it could not read what it keeps: that is known of the place named alone.

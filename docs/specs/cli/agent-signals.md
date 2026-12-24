@@ -84,7 +84,7 @@ Some commands need more than their row:
   `The words kept under <key> before this sending are taken away: if this sending was other words, send the rest of that reply to <conversation> on standard input.`
   It says so of what was kept under the key named itself too, where a second reply to the message, or a thread from it, took away what the first reply left; words kept for the key itself, which a check refused there, go with no line where the words went there.
   Where the words stand in a thread opened under the conversation named, none went to it, so the line says that what was kept for it went too:
-  `The words kept under <key> before this sending are taken away: if this sending was other words, send them to <key> on standard input.`
+  `The words kept under <key> before this sending are taken away: if this sending was other words, send those kept words to <key> on standard input.`
   The sentences that keep what a reply left name every end, `until words of yours are sent there or to that conversation, or another sending there is refused`, there being the reply's place.
   `--again` with nothing kept names them too, `until words of yours are sent there or, for what a reply left, to <conversation> itself`, at every place inside a conversation of Discord's, a thread's key among them, since nothing tells a thread's id from a message's without asking.
   What is left is kept and what it leaves behind is taken away in one writing of the file: where that does not come through, both are as they were.

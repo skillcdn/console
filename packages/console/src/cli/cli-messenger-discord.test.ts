@@ -1839,7 +1839,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const { run, wrote, posted, messages, unsent, under } = await asked({ rest: refusedAt(4) });
     const seen = wrote(CHANNEL, TOM, "Who writes it up?", 600);
     const channel = `discord:${CHANNEL}`;
-    const gone = `The words kept under ${channel} before this sending are taken away: if this sending was other words, send them to ${channel} on standard input.`;
+    const gone = `The words kept under ${channel} before this sending are taken away: if this sending was other words, send those kept words to ${channel} on standard input.`;
     const keep = () =>
       unsent.kept.set(under(channel), { words: KEPT_FOR_THE_CHANNEL, keptAt: WHEN });
     // No word went to the channel itself, which the line that kept them names.
