@@ -261,6 +261,7 @@ export const ko: Messages = {
     "plugin.required_by":
       "이 플러그인이 필요한 다른 플러그인이 있습니다. 그 플러그인을 먼저 비활성화하세요.",
     "plugin.requires": "이 플러그인에 필요한 다른 플러그인이 비활성 상태입니다.",
+    "plugin.secret_unset": "플러그인에 필요한 시크릿이 없거나 만료되었습니다.",
     "plugin.timeout": "플러그인의 응답이 너무 늦습니다.",
     "plugin.too_many": "플러그인이 한도에 도달했습니다.",
     "plugin.unavailable": "지금은 플러그인을 쓸 수 없습니다.",

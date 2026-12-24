@@ -90,7 +90,8 @@ An `api` call between plugins is a line there too, with the plugin called, the n
 | 400 | `plugin.invalid_args` | the words or the arguments do not fit the definition; the message names the first at fault |
 | 504 | `plugin.timeout` | the plugin's code ran past its bound |
 | 409 | `plugin.too_many` | a quota of the plugin is reached, a thousand calls on `ctx` waiting among them |
-| 409 | `plugin.conflict` | the record moved on since `baseVersion` |
+| 409 | `plugin.conflict` | the record moved on since `baseVersion`, or since the update read it |
+| 409 | `plugin.secret_unset` | a call that uses a secret with no value to use: never set, forgotten, past its expiry, or sealed under a key this deployment no longer has; `data.secret` is the setting's name |
 | 409 | `plugin.needs_consent` | enabling, or a call, before the capabilities are consented to |
 | 409 | `plugin.requires` | a required plugin is not enabled or not in range |
 | 409 | `plugin.required_by` | another enabled plugin requires this one |

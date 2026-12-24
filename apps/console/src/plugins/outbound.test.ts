@@ -43,6 +43,8 @@ const SETTINGS: Readonly<
     string,
     {
       readonly value?: string;
+      /** When the value stops being one to use, by the test's clock. */
+      readonly expiresAt?: Date;
       readonly hosts?: readonly string[];
       readonly keyed?: { readonly max: number };
       readonly keys?: Readonly<Record<string, string>>;
@@ -51,6 +53,8 @@ const SETTINGS: Readonly<
 > = {
   apiToken: { value: "t0k/3n" },
   pair: { value: "client:s3cr3t" },
+  // Past its expiry since the very moment the test's clock says.
+  lapsed: { value: "l4psed", expiresAt: new Date("2026-11-08T12:00:00.000Z") },
   botToken: { hosts: ["api.example.test"] },
   pinned: { value: "p1n", hosts: ["*.elsewhere.test"] },
   teamToken: { hosts: ["api.example.test"], keyed: { max: 2 }, keys: { T1: "xoxb-t1-s3cret" } },
@@ -108,7 +112,7 @@ function harness(
       const value = key === undefined ? setting?.value : kept.get(name)?.get(key);
       return value === undefined
         ? undefined
-        : { value, expiresAt: undefined, hosts: setting?.hosts };
+        : { value, expiresAt: setting?.expiresAt, hosts: setting?.hosts };
     },
     seal: async (name, key, value, _expiresAt, host) => {
       if (options.keepsNothingMore === true) {
@@ -558,6 +562,30 @@ describe("the hosts a secret is sealed from", () => {
     );
     expect(sent).toHaveLength(2);
   });
+});
+
+describe("a secret with no value to use", () => {
+  it.each([
+    ["one never set", { name: "botToken", as: "bearer" }],
+    ["one past its expiry", { name: "lapsed", as: "bearer" }],
+    ["a keyed one with nothing under the key", { name: "teamToken", key: "T9", as: "bearer" }],
+  ] as const)(
+    "is refused by a code of its own, which names it, and nothing is sent: %s",
+    async (_, secret) => {
+      const { fetch, sent } = harness(echo);
+      // Beside one that has a value, so that the refusal says which of the two is missing.
+      await expect(
+        fetch("https://api.example.test/", {
+          secrets: [{ name: "apiToken", as: "header:x-api-key" }, secret],
+        }),
+      ).rejects.toMatchObject({
+        code: "plugin.secret_unset",
+        status: 409,
+        data: { secret: secret.name },
+      });
+      expect(sent).toEqual([]);
+    },
+  );
 });
 
 describe("a secret kept per key (ADR-0111)", () => {

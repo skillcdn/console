@@ -202,7 +202,7 @@ describe("what a plugin asks of a host outside", () => {
         (await invoked(member, "leave", ["standing", "--name", "botToken"])).data,
       ).toMatchObject({ set: false, source: "api.example.test" });
       expect((await invoked(member, "leave", ["misuse"])).data).toMatchObject({
-        botToken: "plugin.forbidden",
+        botToken: "plugin.secret_unset",
       });
     } finally {
       time.skewMs = 0;

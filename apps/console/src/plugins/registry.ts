@@ -3649,8 +3649,9 @@ export class Plugins {
         return false;
       }
       throw new PluginRefusal(
-        "plugin.forbidden",
+        "plugin.secret_unset",
         expired ? `the secret ${name} expired` : `the secret ${name} is not set`,
+        { secret: name },
       );
     }
     const payload = args[1];

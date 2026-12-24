@@ -115,7 +115,7 @@ describe("a secret kept per key", () => {
     const nobody = await send(admin, "POST", pluginPath("chat", "invoke"), {
       argv: ["post", "T-nobody"],
     });
-    expect(restErrorSchema.parse(await nobody.json()).error.code).toBe("plugin.forbidden");
+    expect(restErrorSchema.parse(await nobody.json()).error.code).toBe("plugin.secret_unset");
   });
 
   it("keeps as many keys as its bound, and seals none where the answer names no key", async () => {
@@ -146,6 +146,7 @@ describe("a secret kept per key", () => {
       keysOfOne: "plugin.invalid_args",
       forgetWithoutKey: "plugin.invalid_args",
       sign: "plugin.forbidden",
+      signWithNoValue: "plugin.secret_unset apiKey",
     });
   });
 

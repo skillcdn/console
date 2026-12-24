@@ -14,6 +14,8 @@ export const PLUGIN_REFUSALS = {
   "plugin.timeout": 504,
   "plugin.too_many": 409,
   "plugin.conflict": 409,
+  /** A call that uses a secret with no value to use: never set, forgotten, or past its expiry; `data.secret` names it. */
+  "plugin.secret_unset": 409,
   "plugin.needs_consent": 409,
   "plugin.requires": 409,
   "plugin.required_by": 409,
@@ -81,10 +83,10 @@ export function ownRefusalCode(pluginKey: string, code: string): string {
 
 /**
  * What a call on `ctx` throws when the console refuses it: the console's code (`plugin.forbidden`
- * for a capability or a role the plugin lacks, `plugin.conflict` for a record that moved on,
- * `plugin.too_many` for a quota reached, `project.archived` for a write in an archived project,
- * ...) and a message a person can read. Plugin code may let it through, and the console answers
- * the caller with it as it is.
+ * for a capability or a role the plugin lacks, `plugin.secret_unset` for a secret with no value
+ * to use, `plugin.conflict` for a record that moved on, `plugin.too_many` for a quota reached,
+ * `project.archived` for a write in an archived project, ...) and a message a person can read.
+ * Plugin code may let it through, and the console answers the caller with it as it is.
  */
 export class PluginRefusal extends Error {
   readonly code: string;

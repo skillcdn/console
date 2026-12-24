@@ -311,6 +311,7 @@ export const en = {
     "plugin.rate_limited": "The plugin is sending too many requests. Try again in a moment.",
     "plugin.required_by": "Another plugin needs this one. Turn that one off first.",
     "plugin.requires": "This plugin needs another plugin that is not on.",
+    "plugin.secret_unset": "A secret the plugin needs is not set, or has expired.",
     "plugin.timeout": "The plugin took too long to answer.",
     "plugin.too_many": "The plugin has reached a limit.",
     "plugin.unavailable": "The plugin can't be reached right now.",

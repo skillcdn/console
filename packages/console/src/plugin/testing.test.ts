@@ -310,6 +310,11 @@ describe("createTestContext", () => {
     await expect(ctx.secrets.sign("botToken", "payload", "hmac-sha256")).rejects.toMatchObject({
       code: "plugin.forbidden",
     });
+    // A secret with no value signs nothing either, and that refusal is told apart by its code.
+    await expect(ctx.secrets.sign("nobodySet", "payload", "hmac-sha256")).rejects.toMatchObject({
+      code: "plugin.secret_unset",
+      data: { secret: "nobodySet" },
+    });
     expect(await ctx.secrets.move("legacy", "T0")).toBe(true);
     expect(await ctx.secrets.has("legacy")).toBe(false);
     expect(await ctx.secrets.has("legacy", "T0")).toBe(true);

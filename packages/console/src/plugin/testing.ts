@@ -791,7 +791,9 @@ function build(store: Store, options: TestContextOptions, caller: PluginCaller):
       sign: async (name, payload) => {
         const secret = signingSecret(name);
         if (secret === undefined) {
-          throw new PluginRefusal("plugin.forbidden", `the secret ${name} is not set`);
+          throw new PluginRefusal("plugin.secret_unset", `the secret ${name} is not set`, {
+            secret: name,
+          });
         }
         return hmacSha256(secret, payload);
       },

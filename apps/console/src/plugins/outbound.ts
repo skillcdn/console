@@ -310,12 +310,15 @@ export class Outbound {
     for (const use of secretsOf(init)) {
       const secret = await secrets.open(use.name, use.key);
       if (secret === undefined) {
-        throw new PluginRefusal("plugin.forbidden", `the secret ${use.name} is not set`);
+        throw new PluginRefusal("plugin.secret_unset", `the secret ${use.name} is not set`, {
+          secret: use.name,
+        });
       }
       if (secret.expiresAt !== undefined && secret.expiresAt.getTime() <= now.getTime()) {
         throw new PluginRefusal(
-          "plugin.forbidden",
+          "plugin.secret_unset",
           `the secret ${use.name} expired at ${secret.expiresAt.toISOString()}`,
+          { secret: use.name },
         );
       }
       // A secret pinned to hosts goes to those and no other, whatever else the plugin may reach.

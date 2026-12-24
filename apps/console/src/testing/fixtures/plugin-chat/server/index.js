@@ -100,6 +100,11 @@ export default {
         keysOfOne: await codeOf(() => ctx.secrets.keys("apiKey")),
         forgetWithoutKey: await codeOf(() => ctx.secrets.forget("tokens")),
         sign: await codeOf(() => ctx.secrets.sign("tokens", "x", "hmac-sha256")),
+        // The code, and the setting the refusal names, as the plugin's own thread reads both.
+        signWithNoValue: await ctx.secrets.sign("apiKey", "x", "hmac-sha256").then(
+          () => "signed",
+          (error) => `${error?.code} ${error?.data?.secret}`,
+        ),
       },
     })),
   },
