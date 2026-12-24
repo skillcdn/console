@@ -6024,16 +6024,17 @@ describe("the slack wake source", () => {
       expect(one.gathered.at(-1)).toMatchObject({ waiting: 1, refused: failing.length });
     });
 
-    it("lets go of the word of a conversation said as failing with its note, and of no refusal's: left out by the account's word, or with no token to read it", async () => {
-      for (const over of [
+    it("lets go of the word of a conversation said as failing with its note, and of no refusal's: left out by the account's word, which counts none left out, or with no token to read it", async () => {
+      for (const { refused, ...over } of [
         {
           member: TOKEN,
           listens: () => [
             { conversation: "C0OPS", off: true, at: 0 },
             { conversation: "C0DEV", off: true, at: 0 },
           ],
+          refused: 0,
         },
-        {},
+        { refused: 1 },
       ]) {
         let now = T0 + 3 * HOUR;
         const one = await ran({
@@ -6058,7 +6059,9 @@ describe("the slack wake source", () => {
         expect([...one.host.kept].filter(([name]) => /^(?:fresh|refused):/.test(name))).toEqual([
           ["refused:C0DEV", "missing_scope"],
         ]);
-        expect(one.gathered.at(-1)).toMatchObject({ waiting: 0, refused: 1 });
+        // Said from the account's word on, and before the next hand-over looks at its note.
+        expect(one.gathered[0]).toMatchObject({ waiting: refused, refused: 2 * refused });
+        expect(one.gathered.at(-1)).toMatchObject({ waiting: 0, refused });
       }
     });
 

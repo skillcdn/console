@@ -68,6 +68,7 @@ The body:
   Up to ten.
   A source that gathers ([ADR-0216](../../adr/messenger.md)) says how that stands too, while it listens, as `gathering`:
   `{ "token", "waiting", "refused", "at" }`, whether the account's store keeps the token the source reads a conversation with, how many conversations hold something that waits to be read, how many could not be read, refused by the messenger or failing, each said as 9999 at most, and when it last gathered or began to, `null` where it has not.
+  At Slack a conversation the account left out by its word is in neither count.
   Counts and a moment, never a conversation's name or a word said in one; it is said with the next heartbeat, none of its own, and `console agent <handle>` says it to the account and its supervisors, so that whether gathering runs for an account is read with no look at its machine.
   The console keeps what was last said with the runner's row and answers it to the account's supervisors and the account; where the runner says none, none stand.
 - `jobs` says the jobs the runner runs by itself ([Jobs](jobs.md), [ADR-0295](../../adr/runner.md)), ten at the most, each as `{ "name", "every", "command", "wake", "ranAt", "ended", "code"?, "since", "skipped" }`: its name; the minutes between two runs;

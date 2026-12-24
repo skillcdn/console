@@ -5261,18 +5261,21 @@ export const slack: WakeSource = {
       return last === undefined ? undefined : Math.round(Number(last) * 1000);
     };
     // How the gathering stands, for whoever asks the console of the account: counts and a
-    // moment, said each time the source looks whether it is time and once it gathered.
+    // moment, said each time the source looks whether it is time and once it gathered. A
+    // conversation left out by the account's word is counted nowhere: nothing reads it.
     const tell = async (): Promise<void> => {
       if (host.gathers === undefined) {
         return;
       }
       let waiting = 0;
       let refused = 0;
+      const hears = hearsOf(host.listens(), host.kept);
       for (const name of host.kept.keys()) {
-        if (KEPT_FRESH.test(name)) {
+        const channel = name.slice(name.indexOf(":") + 1);
+        if (KEPT_FRESH.test(name) && !hears.leftOut(channel)) {
           // One that was said to fail is counted by the word kept for it, and once.
-          waiting += saidToFail(host.kept, name.slice("fresh:".length)) ? 0 : 1;
-        } else if (KEPT_REFUSED.test(name)) {
+          waiting += saidToFail(host.kept, channel) ? 0 : 1;
+        } else if (KEPT_REFUSED.test(name) && !hears.leftOut(channel)) {
           refused += 1;
         }
       }

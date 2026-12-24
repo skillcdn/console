@@ -135,6 +135,15 @@ export function gatherClock(
 ): { end(): Promise<void> } {
   const gathers = host.now !== undefined;
   const now = (): number => host.now?.() ?? 0;
+  // How the gathering stands is said beside its wakes: where that fails, no wake and no look
+  // to come is lost by it, and the next look says it again.
+  const tell = async (): Promise<void> => {
+    try {
+      await gathering.tell();
+    } catch {
+      // Said a minute later.
+    }
+  };
   let under = false;
   const look = (): void => {
     if (under) {
@@ -171,7 +180,7 @@ export function gatherClock(
         );
       } finally {
         under = false;
-        await gathering.tell();
+        await tell();
       }
     });
   };
@@ -180,7 +189,7 @@ export function gatherClock(
     ? (async (): Promise<void> => {
         while (!looking.signal.aborted && !signal.aborted) {
           look();
-          await gathering.tell();
+          await tell();
           await host.wait(GATHER_LOOK_MS, looking.signal);
         }
       })()
