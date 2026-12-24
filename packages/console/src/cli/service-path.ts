@@ -22,6 +22,19 @@ const spellingOf = (machine: SetupMachine): typeof posix =>
   machine.platform === "win32" ? win32 : posix;
 
 /**
+ * Whether a path that leads to `real` is there by a link of its own, beyond the way to the home,
+ * which on some systems is one itself (`/home` for `/var/home`).
+ */
+function linked(machine: SetupMachine, path: string, real: string): boolean {
+  const { join, relative } = spellingOf(machine);
+  const { home } = machine;
+  const plain = within(spellingOf(machine), home, path)
+    ? join(machine.real(home) ?? home, relative(home, path))
+    : path;
+  return relative(plain, real).length > 0;
+}
+
+/**
  * Whether a folder is where a program the agent works with is found: a product's own, or this
  * command, which may be installed in a project, but not one that was fetched for one run.
  */
@@ -146,8 +159,10 @@ export async function servicePath(
           absent.add(folder);
           continue;
         }
-        const real = machine.real(named);
-        there = folders.findIndex((one) => same(machine.real(one), real) && !same(one, real));
+        const real = machine.real(named) ?? named;
+        there = folders.findIndex(
+          (one) => same(machine.real(one), real) && linked(machine, one, real),
+        );
         const as = folders[there];
         if (as !== undefined) {
           doubled.set(folder, as);
@@ -217,5 +232,5 @@ export function serviceRuntime(
   const { real, passing } = machine;
   const named = namedByPath(runtime, { searchPath: path, paths: spelled, real, passing });
   const file = real(named);
-  return file !== undefined && spelled.relative(file, named).length === 0 ? runtime : named;
+  return file === undefined || linked(machine, named, file) ? named : runtime;
 }

@@ -36,6 +36,7 @@ A first setup writes the `PATH` it is run with.
 A setup or a refresh after it keeps the folders the service's file has, in their order, whatever the `PATH` of that moment lacks, and adds those that are new there, each behind the folder before it in that `PATH`, so that one put in front, a newer runtime's say, is found first.
 One that is new comes in only where it is there now, and where no link the service has leads to it: a link that is made anew for every shell is the same folder by another name.
 Where the service has that folder itself, a version's say, the link to it comes in: the folder goes with the version, and the link stays.
+A home that is itself reached through a link, `/home` for `/var/home` on some systems, makes no folder in it a link.
 Where what starts the runner would so be longer than the system's command line carries, the folders of the service that are not there now make room, those behind first and no more than it takes; where that is not enough, the `PATH` stands as it is.
 An account moved to another service of the platform goes on with the `PATH` of the one it had.
 A `PATH` changed by hand is read as the system reads it; one written in a way this does not know is written anew from the `PATH` of the moment.

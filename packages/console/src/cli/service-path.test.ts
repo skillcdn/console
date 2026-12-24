@@ -302,6 +302,33 @@ describe("the PATH of the runner's service", () => {
     }
   });
 
+  it("tells the link that stays from the folder of a version in a home that is itself reached through a link", async () => {
+    // As some systems have it: `/home` leads to `/var/home`, and every folder of the home with it.
+    const version = "/home/mira/.local/node-v24.1.0/bin";
+    const link = "/home/mira/.local/node/bin";
+    const shells = ["/home/mira/.local/state/1/bin", "/home/mira/.local/state/2/bin"] as const;
+    const real = `/var${version}`;
+    const links = {
+      [HOME]: `/var${HOME}`,
+      ...Object.fromEntries([version, link, ...shells].map((folder) => [folder, real])),
+      ...Object.fromEntries([version, link].map((folder) => [`${folder}/node`, `${real}/node`])),
+    };
+    const now = machineOf("linux", `/usr/bin:${link}`, { links });
+    const first = await servicePath(now, `${version}:/usr/bin`);
+    const path = `${version}:/usr/bin:${link}`;
+    expect(first).toMatchObject({ path, added: [link], doubled: [] });
+    expect(await servicePath(now, path)).toMatchObject({ path, added: [], doubled: [] });
+    // The runtime is named by the link there too, though the folder of the version stands before it.
+    expect(serviceRuntime(now, `${link}/node`, path)).toBe(`${link}/node`);
+    // A link of the service's own is one there as anywhere: that of the next shell adds nothing.
+    const next = machineOf("linux", `${shells[1]}:/usr/bin`, { links });
+    expect(await servicePath(next, `${shells[0]}:/usr/bin`)).toMatchObject({
+      path: `${shells[0]}:/usr/bin`,
+      added: [],
+      doubled: [{ folder: shells[1], as: shells[0] }],
+    });
+  });
+
   it("leaves out a folder that is no whole path, which is another wherever a service is started", async () => {
     const bare = ["node_modules/.bin", "./bin", ".", "~/bin"];
     const whole = { path: "/usr/bin:/bin", relative: bare };
