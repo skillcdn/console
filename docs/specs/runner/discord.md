@@ -16,12 +16,15 @@ Where that documentation says nothing, the source takes the careful side, and th
 
 - **The token** is the bot's own, kept by the account in its store as `discord.bot_token`.
   Where there is none the source says so and stands as `waiting`.
-  What the account keeps is what the source goes by: it looks at the token every thirty seconds, while it listens and while it waits for one, and at once where Discord refuses the token on a call.
+  What the account keeps is what the source goes by: it looks at the token every thirty seconds, while it listens, while it waits for one and while Discord refuses it, and at once where Discord refuses the token on a call.
   A look asks the console nothing: the runner reads the account's store again with its own heartbeat, half a minute apart, and answers the source from what it read last, so a token taken out or put in is gone by within a minute or so.
-  Where the token is gone or another, the source closes its connection as one that is over, so that Discord shows the bot as away, and asks nothing more with the token that was.
+  Where the token is gone or another, the source closes its connection as one that is over, so that Discord shows the bot as away, and asks nothing more with the token that was: the calls made with it answer `no_token` from then on with no request, or `unauthorized` as before where Discord had refused it.
+  Where no connection stands then, between two of them or after one the source closed to go on with its session, there is nothing to close: Discord shows the bot as there until it lets the session go by itself, as where the runner stops then (below).
   With none kept it stands as it does at its start with none; with another it begins a session with that one, within the count of sessions below.
   A token Discord refused on a call (`401`) is asked nothing more with, by the calls themselves: each later call answers `unauthorized` with no request, since every such answer counts against the bot.
-  While the account keeps that same token, the connection stands until Discord closes it.
+  Where the account keeps that same token still, or the look fails, Discord refuses the token the source listens with, and the source takes it as it takes a connection closed for the token (`4004`, below):
+  it closes its connection as one that is over, says so in a line and on the account's page, and looks again after five minutes, with calls that remember nothing.
+  However many calls were refused at once, it is said once.
   It goes in the `authorization` header of a call (`Bot <token>`) and in the two frames that say who connects, and in no address, line, log, wake or kept file.
   What is kept under that name and is no token by its shape, printable characters with no space among them and three hundred at the most, is sent nowhere, in a header or in a frame (`not_a_token`).
 - **Every call** the bot makes goes through one function, to `https://discord.com/api/v10`, as JSON, with the `user-agent` Discord asks of a bot (`DiscordBot (<address>, <version>)`, the package's own address and a version of how it calls).
@@ -34,7 +37,8 @@ Where that documentation says nothing, the source takes the careful side, and th
 - **The limits on requests are kept to**, by what Discord says of them.
   Where an answer says that it was the last a route takes for now (`x-ratelimit-remaining: 0`), the next call of that route waits until Discord takes one again (`x-ratelimit-reset-after`).
   Where Discord refuses one for a limit (`429`), that route is held for the seconds it names (`retry_after`), or every call where it says the limit is on the whole bot (`global`): an hour at the most, and a second where it names none.
-  A refusal for a limit that is none of Discord's own answers, with no body of the shape it refuses with and no header that says whose limit it is, is of no one route: it holds every call, for the seconds its `Retry-After` names or a minute where it names none, within the hour.
+  A refusal for a limit that is none of the answers Discord refuses a route or the bot with is of no one route: no body that says how long (`retry_after`) or whose (`global`), no number of Discord's own for a limit (`code`, of which 0 is none), and no header that says whose limit it is.
+  It holds every call, for the seconds its `Retry-After` names or a minute where it names none, within the hour.
   Whoever calls says how long it waits: a hold within that is waited out and the call made once more, and a longer one is answered `ratelimited`, with the seconds.
   A limit Discord gives a number of its own is answered by the source's name for that number, with the seconds the same, and held and waited out as any other: a channel's slow mode (`slowmode`), a channel written in too fast (`write_limit`), direct conversations opened too fast (`direct_conversations_too_fast`).
   A hold is kept by route as the source spells one, the method and the path with every id left out but the channel's or the server's it is under, and not by the bucket Discord names (`X-RateLimit-Bucket`): where two routes share a bucket, each is refused once before it is held, which is all it costs a single bot.
@@ -47,6 +51,8 @@ Where that documentation says nothing, the source takes the careful side, and th
   One Discord asked for is counted on for no answer, so that it never makes a connection look dead.
   A connection on which Discord says nothing for thirty seconds is given up the same, and so is one whose socket fails, takes no more of what the source sends, or cannot be opened: each said in a line.
   One that was closed from the other side is said in a line too, by the number it was closed with and never by the words with it, which are the other side's.
+  And so is one Discord ends in a frame, by the frame's number and nothing of what it holds: a frame that asks for a new connection (`7`), one that says whether the session may be gone on with (`9`), and a first word of a session that does not say who the bot is; and one whose heartbeat failed on the machine.
+  Each end is said in one line, whatever came on the connection after it.
 - **A session begins** with the bot's token, with what the source asks to be sent, the servers and their threads, the messages of servers and of direct conversations, and what they say (`GUILDS`, `GUILD_MESSAGES`, `DIRECT_MESSAGES`, `MESSAGE_CONTENT`, the last of which is turned on in the app's settings), and with [the status](discord-status-and-sending.md) the bot shows.
   Discord lets a bot begin so many sessions within a day and takes the token of one that begins more away, so the source reads the count before each (`session_start_limit`):
   with twenty or fewer left it begins none, says so in a line and on the account's page, in counts, and asks again once the count is given back, an hour later at the most.
@@ -61,15 +67,16 @@ Where that documentation says nothing, the source takes the careful side, and th
   A session begun anew is sent nothing of what was written before it stood: the source reads that itself, after a gap ([What was written at Discord while nothing listened](discord-gap.md)).
   Between two connections the source waits one to five seconds, a time of its own so that not every bot returns at once, and where connections keep ending within a minute twice as long each time, five minutes at the most; it stands as `waiting` meanwhile, with what ended the connection before as why, in the source's own words and with the number of a close.
 - **Refused for good**, the source does not connect again at once, since a bot that goes on asking loses its token: it looks again after five minutes.
-  Discord closes with a number of its own for it: `4004` for a token it refuses, which a `401` to the question for the address says too, `4014` for an intent the app may not ask for, and `4010` to `4013` for a connection it takes in no case.
+  Discord closes with a number of its own for it: `4004` for a token it refuses, which a `401` says too, to the question for the address or to any other call while the account keeps that token (above), `4014` for an intent the app may not ask for, and `4010` to `4013` for a connection it takes in no case.
   The source says it in a line by a short name (`authentication_failed`, `disallowed_intents`, `invalid_shard`, `sharding_required`, `invalid_version`, `invalid_intents`), stands as `waiting` with why on the account's page,
   `Discord refuses the token kept as discord.bot_token` or `the app's Message Content intent is off: it is turned on in the app's settings at Discord, under Bot`, and looks again after five minutes, with the token the account keeps then, or as soon as it keeps another.
-  A token Discord refuses is refused again by the question for the address, and no connection is opened.
+  A token Discord refuses is refused again by the question for the address, and no connection is opened: for as long as Discord refuses it, that one question every five minutes is all the source asks, twelve an hour.
+  Where the question is answered, after a refusal that was one call's alone, a session is begun as any other, within the count of sessions.
   For the other numbers the token passes that question, so the source begins a session every five minutes and is closed again for as long as the reason stands: twelve sessions an hour, within its own count of twenty.
 - **As the runner stops**, the source closes the connection as one that is over, so that Discord shows the bot as away at once.
   Where it stops while no connection stands, between two of them or after one the source closed to go on with its session, there is nothing to close: Discord shows the bot as there until it lets the session go by itself, after a few minutes by its documentation.
   Nothing of a session is kept on disk: a runner that starts begins a new one.
-- **Once the source closed a connection**, as the runner stops, for a token the account keeps no more or to connect again, it takes nothing more of what Discord had sent over it: no connection stands by it, and of a session gone on with Discord sends again what was not taken.
+- **Once the source closed a connection**, as the runner stops, for a token the account keeps no more or Discord refuses on a call, or to connect again, it takes nothing more of what Discord had sent over it: no connection stands by it, and of a session gone on with Discord sends again what was not taken.
   What whoever takes an event throws, at once or later, costs the connection nothing: the source says it in a line, by the event's name alone.
 - **What the source sends on a connection** stays within what Discord takes, a hundred and twenty frames a minute: a presence is sent only while fewer than a hundred frames went out within the minute, and the rest is left to the heartbeat.
   A frame Discord sends is read up to sixteen mebibytes, and an event is handed on by its name only where the name is spelled as Discord spells one.
@@ -77,7 +84,8 @@ Where that documentation says nothing, the source takes the careful side, and th
 Not said by Discord's documentation, and assumed:
 how long to wait before a new session after Discord says one is over, where the source waits the one to five seconds and the five and a half above;
 that Discord shows a bot as there for as long as it holds a session whose connection nobody closed as over;
-and what Discord answers an address it shuts out for too many refused requests, taken here as a `429` with no body of Discord's own and no header that says whose limit it is, which holds every call.
+and what Discord answers an address it shuts out for too many refused requests, taken here as a `429` with no header that says whose limit it is and either no body of Discord's own or one of words and the number 0 with no `retry_after`, which holds every call;
+and that Discord answers a call `401` for a token it takes no more and for nothing else, so that one such answer is taken as a close with `4004` is.
 
 Said by Discord's documentation, and gone by:
 that a connection closed with any number but `1000` and `1001` keeps its session, so one the source closes with a number of an app's own to go on with its session does;

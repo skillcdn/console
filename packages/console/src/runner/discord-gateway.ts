@@ -159,6 +159,13 @@ export interface DiscordGatewayOptions {
   readonly client: DiscordClient;
   /** Ends the connection for good: the runner stops. */
   readonly signal: AbortSignal;
+  /**
+   * Ends once Discord refused the token on a call while the account keeps that token still. The
+   * listening then ends as it does on a close with `4004`: the connection is closed as one that
+   * is over, the source says so in its line and on the account's page, and waits before the
+   * token is looked at again. Where it is refused for good already, nothing more is said.
+   */
+  readonly refused?: AbortSignal | undefined;
   /** The presence a session begins with: asked at the moment it is sent. */
   presence?(): DiscordPresence | undefined;
   /**
@@ -177,10 +184,11 @@ export interface DiscordGatewayOptions {
    */
   resumed?(): void;
   /**
-   * A connection that stood is over. `heard` where the source ended it itself as its signal
-   * ended, with the last heartbeat it sent answered: it heard until then. Otherwise nothing says
-   * when it last heard, a connection that had died without a word among them: a session gone on
-   * with brings what was written since, and one begun anew brings none of it.
+   * A connection that stood is over. `heard` where the source ended it itself, as its signal
+   * ended or as the token was refused on a call, with the last heartbeat it sent answered: it
+   * heard until then. Otherwise nothing says when it last heard, a connection that had died
+   * without a word among them: a session gone on with brings what was written since, and one
+   * begun anew brings none of it.
    */
   ended?(heard: boolean): void;
   /** An event of Discord's, by its name, with its data as it came: read by schema by whoever takes it. */
@@ -228,8 +236,9 @@ function gatewayOf(url: string): string | undefined {
  * Listens at Discord's gateway until the signal ends or Discord refuses the bot for good,
  * connection after connection: a session is gone on with where it can be, and begun anew
  * otherwise, never more often than Discord takes. Answers why it ended, in a short name:
- * `stopped`, or what Discord refused it for, after the source has said so on the account's page
- * and waited before it is looked at again.
+ * `stopped`, or what Discord refused it for, by the number of a close or on a call
+ * (`options.refused`), after the source has said so on the account's page and waited before it
+ * is looked at again.
  */
 export async function discordGateway(
   host: Host,
@@ -247,17 +256,40 @@ export async function discordGateway(
     clients.set(host.kept, options.client);
     options.signal.addEventListener("abort", gone, { once: true });
   }
+  // What ends a connection and every wait between two: the end of the listening, or the token
+  // refused on a call. The calls stay found through the wait after such a refusal, as after any
+  // other: whoever is handed them asks with calls that ask nothing, and makes none of its own.
+  const ending = new AbortController();
+  const ends = (): void => ending.abort();
+  options.signal.addEventListener("abort", ends, { once: true });
+  options.refused?.addEventListener("abort", ends, { once: true });
+  if (options.signal.aborted || options.refused?.aborted === true) {
+    ends();
+  }
   try {
-    return await listen(host, token, options);
+    return await listen(host, token, options, ending.signal);
   } finally {
+    options.signal.removeEventListener("abort", ends);
+    options.refused?.removeEventListener("abort", ends);
     options.signal.removeEventListener("abort", gone);
     gone();
   }
 }
 
-/** The listening itself, for as long as `discordGateway` holds the calls it is made with. */
-async function listen(host: Host, token: string, options: DiscordGatewayOptions): Promise<string> {
-  const { client, signal } = options;
+/**
+ * The listening itself, for as long as `discordGateway` holds the calls it is made with.
+ * `signal` ends what is under way, a connection or a wait between two: the end of the listening
+ * (`options.signal`), or the token refused on a call (`options.refused`).
+ */
+async function listen(
+  host: Host,
+  token: string,
+  options: DiscordGatewayOptions,
+  signal: AbortSignal,
+): Promise<string> {
+  const { client } = options;
+  /** The end of the listening itself, which alone ends the wait after a refusal. */
+  const stopped = options.signal;
   const random = (): number => {
     let one: number;
     try {
@@ -319,9 +351,18 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
   const refusedFor = async (why: string, words: string): Promise<string> => {
     host.log(`the discord wake source is refused by Discord (${why}); it looks again in a while`);
     host.stands("waiting", words);
-    await host.wait(DISCORD_REFUSED_WAIT_MS, signal);
-    return signal.aborted ? "stopped" : why;
+    await host.wait(DISCORD_REFUSED_WAIT_MS, stopped);
+    return stopped.aborted ? "stopped" : why;
   };
+  /**
+   * What the listening answers once what was under way ended: `stopped` where the listening
+   * itself ended, and otherwise the token was refused on a call, which is said and waited out as
+   * the same refusal by the number of a close is.
+   */
+  const endedAs = async (): Promise<string> =>
+    stopped.aborted
+      ? "stopped"
+      : refusedFor("authentication_failed", NEVER[4004]?.words ?? "unauthorized");
 
   /** One connection, from its opening to its end. */
   const connect = async (address: string): Promise<Ended> => {
@@ -459,6 +500,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
           // What the beating throws ends the connection, and is nobody's failure to hear of.
           beating = beats(every).catch(() => {
             if (!over.signal.aborted) {
+              host.log("the discord wake source's heartbeat failed; it connects again");
               close("resume", "the heartbeat of the connection to Discord failed");
             }
           });
@@ -495,15 +537,26 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
           send({ op: OP.heartbeat, d: session?.seq ?? null });
           continue;
         }
+        // What Discord ends a connection with in a frame is said in a line as what it ends one
+        // with by a number is: by the number of the frame, and nothing of what the frame holds.
         if (op === OP.reconnect) {
+          host.log(
+            `the discord wake source was asked by Discord for a new connection (${OP.reconnect}); it connects again`,
+          );
           close("resume", "Discord asked for a new connection");
           continue;
         }
         if (op === OP.invalidSession) {
           // Gone on with only where Discord says in so many words that it may be.
           if (d === true && session !== undefined) {
+            host.log(
+              `the discord wake source was asked by Discord for a new connection (${OP.invalidSession}); it connects again`,
+            );
             close("resume", "Discord asked for a new connection");
           } else {
+            host.log(
+              `the discord wake source's session was ended by Discord (${OP.invalidSession}); it begins another`,
+            );
             close("anew", "Discord ended the session");
           }
           continue;
@@ -528,6 +581,9 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
           const id = data.session_id;
           if (user === undefined || typeof id !== "string" || id === "" || id.length > 200) {
             // A session nothing can be told of is none to go on with.
+            host.log(
+              "the discord wake source was given a session that does not say who the bot is; it begins another",
+            );
             close("anew", "Discord began a session that does not say who the bot is");
             continue;
           }
@@ -592,8 +648,9 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       shut(closedByUs === "resume" ? CLOSE_TO_RESUME : undefined);
       await beating;
       if (stood !== undefined) {
-        // Ended from this side as the signal ended, it heard until now, unless the last
-        // heartbeat went unanswered: then the connection may have been dead since before that.
+        // Ended from this side, as the listening ended or the token was refused on a call, it
+        // heard until now, unless the last heartbeat went unanswered: then the connection may
+        // have been dead since before that.
         const heard = (signal.aborted || closedByUs === "stopped") && acknowledged;
         taken("the end of a connection", () => options.ended?.(heard));
       }
@@ -650,14 +707,14 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
 
   for (;;) {
     if (signal.aborted) {
-      return "stopped";
+      return endedAs();
     }
     let address: string | undefined;
     if (session === undefined) {
       // A session is begun anew: Discord is asked where, and how many it still lets the bot begin.
       const asked = await ask();
       if (signal.aborted) {
-        return "stopped";
+        return endedAs();
       }
       if (!asked.ok) {
         if (asked.why === "unauthorized") {
@@ -725,7 +782,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
         );
         await host.wait(UNSAID_WAIT_MS, signal);
         if (signal.aborted) {
-          return "stopped";
+          return endedAs();
         }
       }
       // Apart from the last one begun, by this run of the source or by one before it.
@@ -734,7 +791,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       if (apart > 0) {
         await host.wait(apart, signal);
         if (signal.aborted) {
-          return "stopped";
+          return endedAs();
         }
       }
     } else {
@@ -742,7 +799,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
     }
     const ended = await connect(address);
     if (ended.next === "stopped") {
-      return "stopped";
+      return endedAs();
     }
     if (ended.next === "never") {
       return refusedFor(ended.why, ended.words);

@@ -516,6 +516,57 @@ describe("a call of Discord", () => {
     expect(held.asked).toHaveLength(1);
   });
 
+  it("answers a request under way as it is ended with what Discord answered, done or not, and asks nothing after", async () => {
+    for (const [status, json, answered] of [
+      [200, { id: ACCOUNT }, { ok: true, id: ACCOUNT }],
+      // Discord says that it refused: nothing was done, and the answer says so.
+      [403, { message: "Missing Access", code: 50001 }, { why: "missing_access", refused: true }],
+      // A failure of Discord's own: nothing says whether what was asked was done.
+      [502, undefined, { ok: false, why: "unavailable", refused: false }],
+    ] as const) {
+      let answer: (() => void) | undefined;
+      let asked = 0;
+      const host: DiscordHost = {
+        fetch: async () => {
+          asked += 1;
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          return {
+            status,
+            headers: { get: () => null },
+            json: async () => {
+              if (json === undefined) {
+                throw new SyntaxError("Unexpected end of JSON input");
+              }
+              return json;
+            },
+          };
+        },
+        wait: async () => undefined,
+        now: () => 1_800_000_000_000,
+      };
+      const client = discordClient(host, TOKEN);
+      const going = client.me({ until: until() });
+      await Promise.resolve();
+      expect(asked, String(status)).toBe(1);
+      // The account keeps the token no more while Discord is still to answer.
+      client.end();
+      answer?.();
+      const said = await going;
+      expect(said, String(status)).toMatchObject(answered);
+      // Never as a call that was not made: that would say that nothing was done.
+      expect(said, String(status)).not.toHaveProperty("unasked");
+      expect(await client.me({ until: until() }), String(status)).toEqual({
+        ok: false,
+        why: "no_token",
+        refused: false,
+        unasked: true,
+      });
+      expect(asked, String(status)).toBe(1);
+    }
+  });
+
   it("reads an answer with no status by its shape, as a host that says none hands it over", async () => {
     const at = fakeHost(
       [
@@ -778,7 +829,39 @@ describe("Discord's limit on requests", () => {
       expect(await calls.channel(OTHER, { until: until() }), named).toMatchObject({ after });
       expect(other.asked, named).toHaveLength(1);
     }
-    // An answer of Discord's own that names no number is a route's, for a second, as before.
+    // What Discord answers an address it shuts out for a while, as far as is known of it: words
+    // and the number 0 it writes where it has none to give, a wait in a header, and nothing
+    // that says how long in the body or whose limit it is. Of no one route either.
+    for (const [named, after] of [
+      ["300", 300],
+      ["99999", 3600],
+      [undefined, 60],
+    ] as const) {
+      const shut = fakeHost([
+        {
+          status: 429,
+          ...(named === undefined ? {} : { headers: { "retry-after": named } }),
+          json: { message: "You are being blocked from accessing our API temporarily.", code: 0 },
+        },
+      ]);
+      const calls = discordClient(shut.host, TOKEN);
+      const held = { ok: false, why: "ratelimited", refused: true, after };
+      expect(await calls.typing(CHANNEL, { until: until() }), String(named)).toEqual(held);
+      expect(await calls.me({ until: until() }), String(named)).toEqual(held);
+      expect(await calls.typing(OTHER, { until: until() }), String(named)).toEqual(held);
+      expect(shut.asked, String(named)).toHaveLength(1);
+    }
+    // A number that is none says no more than no number does.
+    for (const code of [null, "20016", -1, 2.5]) {
+      const none = fakeHost([{ status: 429, json: { message: "no", code } }]);
+      const calls = discordClient(none.host, TOKEN);
+      await calls.typing(CHANNEL, { until: until() });
+      expect(await calls.me({ until: until() }), String(code)).toMatchObject({ after: 60 });
+      expect(none.asked, String(code)).toHaveLength(1);
+    }
+    // An answer of Discord's own that names no number is a route's, for a second, as before:
+    // one that says whose limit it is, one that says how long in what does not read, and one
+    // with a number Discord gives a limit of its own, which stays the route's.
     for (const own of [
       { status: 429, headers: { "x-ratelimit-scope": "user" }, json: undefined },
       { status: 429, json: { message: "You are being rate limited.", retry_after: "soon" } },

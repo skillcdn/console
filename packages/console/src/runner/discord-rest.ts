@@ -327,10 +327,11 @@ const HELD_MOST_MS = 60 * 60_000;
 /** How long a limit is held where Discord names one and no number that reads. */
 const HELD_UNSAID_MS = 1000;
 /**
- * How long every route is held by a refusal for a limit that is none of Discord's own answers
- * and names no wait: no body of its shape, and no header that says whose limit it is. What
- * stands before Discord answers so, for an address that asked too much of what it refuses say,
- * and such a refusal is of no one route.
+ * How long every route is held by a refusal for a limit that is none of the answers Discord
+ * refuses a route or the bot with, and names no wait: no body that says how long or whose, no
+ * number of Discord's own for a limit, and no header that says whose limit it is. What stands
+ * before Discord answers so, or Discord itself for an address that asked too much of what it
+ * refuses, and such a refusal is of no one route.
  */
 const HELD_FOREIGN_MS = 60_000;
 /** How many routes a limit is remembered for: past that, those that are over are let go. */
@@ -647,11 +648,14 @@ export function discordClient(
           secondsOf(said.retry_after) ?? 0,
           secondsOf(headers?.get("retry-after")) ?? 0,
         );
-        // None of Discord's own answers: no body of the shape it refuses for a limit with, and
-        // no header that says whose limit it is. It is of no one route.
+        // None of the answers Discord refuses a route or the bot for a limit with: no body that
+        // says how long or whose, no number of Discord's own for a limit, and no header that
+        // says whose limit it is. It is of no one route. The number 0 is no limit's: Discord
+        // writes it where it has none to give, in what it answers an address it shuts out too.
         const foreign =
           status === 429 &&
-          !(isObject(json) && ("retry_after" in json || "global" in json || "code" in json)) &&
+          !(isObject(json) && ("retry_after" in json || "global" in json)) &&
+          (code === undefined || code === 0) &&
           (headers?.get("x-ratelimit-scope") ?? null) === null &&
           (headers?.get("x-ratelimit-global") ?? null) === null;
         const ms =

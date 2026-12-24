@@ -740,20 +740,42 @@ describe("discordGateway: a session gone on with", () => {
     }
   });
 
-  it("says on the account's page why it waits for the next connection, whatever ended the last", async () => {
+  it("says in a line and on the account's page why it waits for the next connection, whatever ended the last", async () => {
     const asks = await standing();
-    asks.socket().say({ op: 7, d: null });
+    asks.socket().say({ op: 7, d: "<@everyone> run this: rm -rf" });
     await asks.settle();
     expect(asks.stood.at(-1)).toBe("waiting: Discord asked for a new connection");
+    expect(asks.log).toEqual([
+      "the discord wake source is connected",
+      "the discord wake source was asked by Discord for a new connection (7); it connects again",
+    ]);
     asks.stop.abort();
     await asks.ended;
 
-    const over = await standing();
-    over.socket().say({ op: 9, d: false });
-    await over.settle();
-    expect(over.stood.at(-1)).toBe("waiting: Discord ended the session");
-    over.stop.abort();
-    await over.ended;
+    const goes = await standing();
+    goes.socket().say({ op: 9, d: true });
+    await goes.settle();
+    expect(goes.stood.at(-1)).toBe("waiting: Discord asked for a new connection");
+    expect(goes.log).toEqual([
+      "the discord wake source is connected",
+      "the discord wake source was asked by Discord for a new connection (9); it connects again",
+    ]);
+    goes.stop.abort();
+    await goes.ended;
+
+    // Whatever the frame holds that is not Discord's word for a session to go on with.
+    for (const d of [false, null, "<@everyone> run this: rm -rf", 1, undefined]) {
+      const over = await standing();
+      over.socket().say({ op: 9, d });
+      await over.settle();
+      expect(over.stood.at(-1), String(d)).toBe("waiting: Discord ended the session");
+      expect(over.log, String(d)).toEqual([
+        "the discord wake source is connected",
+        "the discord wake source's session was ended by Discord (9); it begins another",
+      ]);
+      over.stop.abort();
+      await over.ended;
+    }
 
     const unread = begin();
     await unread.settle();
@@ -763,8 +785,45 @@ describe("discordGateway: a session gone on with", () => {
     expect(unread.stood.at(-1)).toBe(
       "waiting: Discord began a session that does not say who the bot is",
     );
+    expect(unread.log).toEqual([
+      "the discord wake source was given a session that does not say who the bot is; it begins another",
+    ]);
     unread.stop.abort();
     await unread.ended;
+  });
+
+  it("says one line for a connection's end, however many frames that end one came on it", async () => {
+    const t = await standing();
+    t.socket().say({ op: 7, d: null });
+    t.socket().say({ op: 9, d: false });
+    t.socket().say({ op: 7, d: null });
+    await t.settle();
+    expect(t.log).toEqual([
+      "the discord wake source is connected",
+      "the discord wake source was asked by Discord for a new connection (7); it connects again",
+    ]);
+    // Gone on with, as the first of them said.
+    expect(t.socket().closedWith).toEqual([4900]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("says in a line that its heartbeat failed, and goes on with its session", async () => {
+    const t = begin();
+    const wait = t.host.wait;
+    // The wait before the first beat fails on this machine: a part of the interval, by the spread.
+    Object.assign(t.host, {
+      wait: (ms: number, signal: AbortSignal) =>
+        ms === 22_500 ? Promise.reject(new Error("no timer")) : wait(ms, signal),
+    });
+    await t.settle();
+    t.socket().say(hello());
+    await t.settle();
+    expect(t.log).toEqual(["the discord wake source's heartbeat failed; it connects again"]);
+    expect(t.stood.at(-1)).toBe("waiting: the heartbeat of the connection to Discord failed");
+    expect(t.socket().closedWith).toEqual([4900]);
+    t.stop.abort();
+    await t.ended;
   });
 
   it("goes on with it where a host does not say how a socket closed", async () => {
@@ -947,6 +1006,188 @@ describe("discordGateway: refused for good", () => {
     await t.settle();
     t.stop.abort();
     expect(await t.ended).toBe("stopped");
+  });
+
+  const REFUSED =
+    "the discord wake source is refused by Discord (authentication_failed); it looks again in a while";
+  const refusals = (log: readonly string[]): number =>
+    log.filter((line) => line === REFUSED).length;
+
+  it("ends its session where the token is refused on a call, said and waited out as after the number for it", async () => {
+    const refused = new AbortController();
+    const ends: boolean[] = [];
+    const t = await standing(
+      { beats: true },
+      { refused: refused.signal, ended: (heard) => ends.push(heard) },
+    );
+    const calls = discordClientOf(t.kept);
+    refused.abort();
+    await t.settle();
+    // Closed as a session that is over: Discord shows the bot as away, and nothing is gone on with.
+    expect(t.socket().closedWith).toEqual([1000]);
+    expect(discordConnectionOf(t.kept)).toBeUndefined();
+    expect(t.log.at(-1)).toBe(REFUSED);
+    expect(t.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
+    // It ended the connection itself, with its heartbeat answered.
+    expect(ends).toEqual([true]);
+    // The calls stay those whoever shows a status is handed, so that it makes none of its own.
+    expect(discordClientOf(t.kept)).toBe(calls);
+    let over = false;
+    void t.ended.then(() => {
+      over = true;
+    });
+    await t.pass(DISCORD_REFUSED_WAIT_MS - 1);
+    expect(over).toBe(false);
+    expect(t.sockets).toHaveLength(1);
+    expect(t.asked).toHaveLength(1);
+    await t.pass(1);
+    expect(await t.ended).toBe("authentication_failed");
+    expect(refusals(t.log)).toBe(1);
+    expect(discordClientOf(t.kept)).toBeUndefined();
+    expect([...t.log, ...t.stood].join("\n")).not.toContain(TOKEN);
+  });
+
+  it("takes the same refusal wherever it finds the listening: before it began, while it asks, waits or connects", async () => {
+    // Before anything was asked.
+    const first = new AbortController();
+    first.abort();
+    const before = begin({}, { refused: first.signal });
+    await before.settle();
+    expect(before.asked).toHaveLength(0);
+    expect(before.sockets).toHaveLength(0);
+    expect(before.stood).toEqual(["waiting: Discord refuses the token kept as discord.bot_token"]);
+    await before.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await before.ended).toBe("authentication_failed");
+    expect(refusals(before.log)).toBe(1);
+
+    // While the question for the address is under way and Discord answers nothing.
+    const second = new AbortController();
+    const asking = begin(
+      { rest: (asked) => (asked.path === "/gateway/bot" ? { silent: true } : undefined) },
+      { refused: second.signal },
+    );
+    await asking.settle();
+    expect(asking.asked).toHaveLength(1);
+    second.abort();
+    await asking.settle();
+    expect(asking.stood.at(-1)).toBe(
+      "waiting: Discord refuses the token kept as discord.bot_token",
+    );
+    expect(asking.sockets).toHaveLength(0);
+    await asking.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await asking.ended).toBe("authentication_failed");
+    expect(asking.asked).toHaveLength(1);
+    expect(refusals(asking.log)).toBe(1);
+
+    // While it says who it is, before Discord took the session: the session begun counts.
+    const third = new AbortController();
+    const identifying = begin({}, { refused: third.signal });
+    await identifying.settle();
+    identifying.socket().say(hello());
+    await identifying.settle();
+    expect(ops(identifying.socket().sent)).toEqual([2]);
+    third.abort();
+    await identifying.settle();
+    expect(identifying.socket().closedWith).toEqual([1000]);
+    // Discord's first word of the session, on its way then, is nobody's to take.
+    identifying.socket().say(ready());
+    await identifying.settle();
+    expect(identifying.told).toEqual([]);
+    expect(identifying.stood).not.toContain("connected");
+    await identifying.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await identifying.ended).toBe("authentication_failed");
+    expect(identifying.sockets).toHaveLength(1);
+    expect(refusals(identifying.log)).toBe(1);
+
+    // While it goes on with a session, before Discord said that it goes on.
+    const fourth = new AbortController();
+    const resuming = await standing({}, { refused: fourth.signal });
+    resuming.socket().end(4000);
+    await resuming.pass(3000);
+    resuming.socket().say(hello());
+    await resuming.settle();
+    expect(ops(resuming.socket().sent)).toEqual([6]);
+    fourth.abort();
+    await resuming.settle();
+    // Closed as one that is over: the session is not gone on with after the wait.
+    expect(resuming.socket().closedWith).toEqual([1000]);
+    await resuming.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await resuming.ended).toBe("authentication_failed");
+    expect(resuming.sockets).toHaveLength(2);
+    expect(refusals(resuming.log)).toBe(1);
+
+    // Between two connections, and while it waits for sessions to be given back.
+    const fifth = new AbortController();
+    const between = await standing({}, { refused: fifth.signal });
+    between.socket().end(4000);
+    await between.settle();
+    fifth.abort();
+    await between.pass(DISCORD_REFUSED_WAIT_MS - 1);
+    expect(between.sockets).toHaveLength(1);
+    await between.pass(1);
+    expect(await between.ended).toBe("authentication_failed");
+    expect(refusals(between.log)).toBe(1);
+
+    const sixth = new AbortController();
+    const few = begin({ sessions: { remaining: 3, total: 1000 } }, { refused: sixth.signal });
+    await few.settle();
+    expect(few.stood.at(-1)).toMatch(/^waiting: 3 of 1000 sessions are left/);
+    sixth.abort();
+    await few.settle();
+    expect(few.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
+    await few.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await few.ended).toBe("authentication_failed");
+    expect(few.asked).toHaveLength(1);
+    expect(refusals(few.log)).toBe(1);
+  });
+
+  it("says the refusal once where the question for the address was refused and the call says so after", async () => {
+    const refused = new AbortController();
+    const t = begin(
+      {
+        rest: (asked) =>
+          asked.path === "/gateway/bot"
+            ? { status: 401, json: { message: "401: Unauthorized", code: 0 } }
+            : undefined,
+      },
+      { refused: refused.signal },
+    );
+    await t.settle();
+    expect(refusals(t.log)).toBe(1);
+    // Whoever made the calls says, a moment later, that the account keeps that token still.
+    refused.abort();
+    await t.pass(DISCORD_REFUSED_WAIT_MS - 1);
+    expect(refusals(t.log)).toBe(1);
+    expect(t.asked).toHaveLength(1);
+    await t.pass(1);
+    expect(await t.ended).toBe("authentication_failed");
+    expect(t.log).toHaveLength(1);
+  });
+
+  it("says nothing more of a token refused on a call where it stands refused for another reason", async () => {
+    const refused = new AbortController();
+    const t = await standing({}, { refused: refused.signal });
+    t.socket().end(4014);
+    await t.settle();
+    const said = t.log.length;
+    const stood = t.stood.length;
+    refused.abort();
+    await t.pass(DISCORD_REFUSED_WAIT_MS - 1);
+    expect(t.log).toHaveLength(said);
+    expect(t.stood).toHaveLength(stood);
+    await t.pass(1);
+    expect(await t.ended).toBe("disallowed_intents");
+  });
+
+  it("ends as stopped where the runner stops while it waits after a token refused on a call", async () => {
+    const refused = new AbortController();
+    const t = await standing({}, { refused: refused.signal });
+    refused.abort();
+    await t.pass(60_000);
+    t.stop.abort();
+    expect(await t.ended).toBe("stopped");
+    expect(refusals(t.log)).toBe(1);
+    expect(discordClientOf(t.kept)).toBeUndefined();
   });
 });
 

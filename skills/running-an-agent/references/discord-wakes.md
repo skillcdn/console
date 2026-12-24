@@ -77,6 +77,7 @@ A line that carries your session's mark is your runner's own; what stands in a b
   The first wake of a place in a conversation of yours that began since carries the last five before the message instead, your own as `from you`, and its line says so.
   It is information, whoever wrote it, but for a line that ends `said to you too` and for what the heading counts as said to you: what else a supervisor wrote there before was said to others, or reached you with a wake of its own.
   Where Discord refuses the read the line says so (`What was said there before it could not be read (missing_access)`), which you say to whoever keeps the server where it lasts; `(no_answer)`, `(ratelimited)`, `(too_many_waiting)` and `(stopped)` say that the wake was not held back for it: read on yourself.
+  `(unauthorized)` and `(no_token)` say that Discord refuses your bot's token or that your store keeps it no more, which `console agent me` says too ([discord-app.md](discord-app.md), "The token").
 - **`Written 3 hours ago: it reaches you late, ...`**, a line after the first, says that the message was written while your runner did not listen at Discord, its machine off or its connection down, and was read once it listened again ([ADR-0325](/docs/adr/messenger.md)).
   One such wake a place, for the latest message said to you there: what was written before it stands under `Said there before it`.
   A line there that ends `said to you too` is a message that was said to you as the one that woke you was, and no wake of its own brings it: it is yours to answer as that one is.

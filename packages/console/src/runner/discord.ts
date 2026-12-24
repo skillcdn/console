@@ -351,19 +351,30 @@ export const discord: WakeSource = {
     // for one, for a stretch that ends with the runner and once the account keeps that token no
     // more, or another: a session that stands is ended at Discord then, so that the bot is
     // shown as away, and nothing more is asked with the token that was. The token is looked at
-    // every `TOKEN_LOOK_MS`, and at once where Discord refused it on a call: the calls ask
-    // nothing more with it by themselves, and the account may keep another by then.
+    // every `TOKEN_LOOK_MS`, and at once where Discord refused it on a call: the account may
+    // keep another by then. Where it keeps the same one still, Discord refuses the token the
+    // source listens with: the calls ask nothing more by themselves, by the refusal they
+    // remember, and the listening is told (`refused`), which ends the session and waits as it
+    // does where Discord closes a connection for the token. The stretch goes on through that
+    // wait, so a token kept meanwhile cuts it.
     const stretchOf = (token: string | undefined) => {
       const over = new AbortController();
+      const refused = new AbortController();
       const ends = (): void => over.abort(signal.reason);
       signal.addEventListener("abort", ends, { once: true });
       if (signal.aborted) {
         ends();
       }
-      const look = async (): Promise<void> => {
-        // A look that fails says nothing: the next one does.
+      const look = async (onCall = false): Promise<void> => {
+        // A look that fails says nothing of what is kept: the next one does.
         const kept = await host.secret(DISCORD_BOT_TOKEN).catch(() => token);
-        if (kept === token || over.signal.aborted) {
+        if (over.signal.aborted) {
+          return;
+        }
+        if (kept === token) {
+          if (onCall) {
+            refused.abort();
+          }
           return;
         }
         calls?.end();
@@ -377,7 +388,7 @@ export const discord: WakeSource = {
       const calls =
         token === undefined
           ? undefined
-          : discordClient(host, token, { unauthorized: () => void look() });
+          : discordClient(host, token, { unauthorized: () => void look(true) });
       const looked = (async (): Promise<void> => {
         while (!over.signal.aborted) {
           await host.wait(TOKEN_LOOK_MS, over.signal);
@@ -386,7 +397,9 @@ export const discord: WakeSource = {
       })();
       return {
         signal: over.signal,
+        refused: refused.signal,
         calls,
+        /** Ends the stretch's looks. Its calls are ended apart, once nothing waits to be raised with them. */
         end: async (): Promise<void> => {
           signal.removeEventListener("abort", ends);
           over.abort();
@@ -397,7 +410,10 @@ export const discord: WakeSource = {
     let stretch: ReturnType<typeof stretchOf> | undefined;
     try {
       while (!signal.aborted) {
+        // No calls outlive their stretch, whichever way it ended: with the token gone or
+        // another, or after the wait Discord's refusal for good is followed by.
         await stretch?.end();
+        stretch?.calls?.end();
         const token = await host.secret(DISCORD_BOT_TOKEN);
         stretch = stretchOf(token);
         const calls = stretch.calls;
@@ -415,6 +431,7 @@ export const discord: WakeSource = {
         await discordGateway(host, token, {
           client: calls,
           signal: stretch.signal,
+          refused: stretch.refused,
           presence: () => discordPresenceOf(host.kept),
           ready: (bot) => {
             discordStateBegins(state, bot.user);
@@ -428,13 +445,16 @@ export const discord: WakeSource = {
             stood("resumed");
             discordShowsAgain(host.kept);
           },
-          // Only an end of the source's own, as the runner stops or the account keeps the token
-          // no more, with the last heartbeat answered, says that the source heard until a
-          // connection's end: after any other, a session gone on with brings what was written
-          // since, and one begun anew finds a gap, however soon it stands.
+          // Only the runner's stop, with the last heartbeat answered, says that the source
+          // heard until a connection's end, and keeps that moment for the runner that follows.
+          // After any other end a session gone on with brings what was written since, and one
+          // begun anew finds a gap, however soon it stands: so too where the source ended the
+          // session itself within a run, for a token the account keeps no more or Discord
+          // refuses, since the session that follows is another and is sent nothing of what was
+          // written between the two.
           ended: (heard) => {
             up = false;
-            watch.ended(heard);
+            watch.ended(heard && signal.aborted);
           },
           // Every event is read by schema by whatever takes it, and one that does not read
           // is passed over. A message is taken by the rules (`running.take`) at once, or once
@@ -489,6 +509,9 @@ export const discord: WakeSource = {
       hold.end();
       await threads.end();
       await queue.end();
+      // Ended last: what was heard before the runner stopped says of what it could not read
+      // that the runner stopped, and not that the account keeps no token.
+      stretch?.calls?.end();
     }
   },
   place: discordPlaceOf,

@@ -293,6 +293,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.show({ state: "thinking" });
     expect(t.log).toEqual([
       "the discord wake source shows no status while it is not connected to Discord",
+      "the discord wake source's session was ended by Discord (9); it begins another",
     ]);
     // The next session is begun with it again, and once that stands it is shown.
     await t.pass(3000 + 2500);
@@ -305,6 +306,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     expect(t.presences()).toEqual([]);
     expect(t.log).toEqual([
       "the discord wake source shows no status while it is not connected to Discord",
+      "the discord wake source's session was ended by Discord (9); it begins another",
       "the discord wake source is connected",
       "the discord wake source shows the agent's status again",
     ]);
