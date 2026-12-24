@@ -91,11 +91,18 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   In a channel outside any thread, where an answer to it goes in another thread than the wake's own, the line names that thread: `, said to you too: a reply begins the thread 1762800600.000100`, or `: in the thread 1762800000.000100` for a reply sent to its channel too.
   Where more were said to the agent than the wake carries, the heading ends `. Of the rest, 2 were said to you too`, and where it carries none of them, `. Of the rest, 1 was said to you as the one that woke you was`: the command the heading names reads them.
   Where no message fits in the wake at all, the heading says the count before the command (`..., none of which fits in this wake, and 2 of those messages were said to you as the one that woke you was: console agent messages ...`),
-  and so does the line of a read that failed (`What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages ...`).
+  and so do the line of a read that failed (`What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages ...`), `(failed)` where it failed in a way of its own,
+  and the line of a thread longer than a wake reads (`..., so what was said there before it is not carried, and 1 of those messages was said to you as the one that woke you was: console agent messages ...`).
+  One that this wake may not carry, the last message a wake brought the agent from there being later, as where a wake that waited carried it as information, is counted all the same, in a line of its own after what is carried:
+  `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0123ABCD:1762800000.000100`.
+  None is counted that stands before the account's own later message there, the account having been there since.
   A wake that waits marks none and counts none: it wakes nobody, and such a message keeps the wake of its own.
-  That costs a wake 135 characters once and 17 a line, 50 to 62 in a channel outside any thread, and nothing where no earlier message of the gap was said to the agent.
-  Which were is told by the rules an event of each would have met, for what was written in the gap, and only where the event says which member it was delivered for.
+  That costs a wake 135 characters once and 17 a line, 50 to 62 in a channel outside any thread, 88 before its command for the line of its own, and nothing where no earlier message was said to the agent.
+  Which were is told by the rules an event of each would have met, twice over.
+  The read that found the message, a read of a gap or a gather's, says it of all it read in the place: so a wake a gather raises marks and counts them though no gap is read.
+  The wake's own read says it while a gap is read, of what was written in the gap, and only where the event says which member it was delivered for.
   A message carried so is kept as one that woke, and nothing raises it again; so it is where a wake of the socket's carries it while the gap is read.
+  So is one a wake counts and does not carry: the agent was told of it, with the command that reads it.
   A message is carried once: the source keeps, for each conversation outside its threads and for each thread, the moment of the last message a wake brought, once the console took that wake and where what was said before it was read,
   and the next wake carries what was said since that message or since the agent's own last one, whichever is later, its line saying which (`Said there before it, since the last message a wake brought you from there: 1 message`).
   It keeps each message a wake carried too, by its conversation and its moment, so that one whose event comes again wakes nobody again, and the message that began a thread is not carried in the thread after a wake carried it from its channel.

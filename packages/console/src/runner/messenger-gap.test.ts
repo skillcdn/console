@@ -9,7 +9,9 @@ import {
   GAP_LIMITED_MOST_MS,
   GAP_MARGIN_MS,
   GAP_MARKS,
+  GAP_MISSED,
   GAP_MOST_MS,
+  GAP_OWED,
   GAP_PASSES,
   GAP_SAID,
   type GapPass,
@@ -629,6 +631,130 @@ describe("a gap in a messenger's source's listening", () => {
     expect([...kept]).toEqual([]);
   });
 
+  it("hands the read the places of the wakes the console did not take, each once, and says that nothing else began it", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - 5000) });
+    at.watch.stands();
+    await at.pass(30_000);
+    at.watch.missed(T0 + 20_000, "brought:C0OPS:");
+    await settled();
+    expect(at.sweeps.map((one) => one.pass)).toEqual([
+      {
+        since: T0 + 20_000 - GAP_MARGIN_MS,
+        stood: T0 + 30_000,
+        left: undefined,
+        last: false,
+        missed: { places: ["brought:C0OPS:"], only: true },
+      },
+    ]);
+    // The same through all the passes of the read, whatever is said meanwhile.
+    at.watch.missed(T0 + 25_000, "brought:D0MIRA:");
+    at.watch.missed(T0 + 26_000, "brought:D0MIRA:");
+    at.sweeps[0]?.through("one place");
+    await at.pass(GAP_AGAIN_MS);
+    expect(at.sweeps[1]?.pass.missed).toEqual({ places: ["brought:C0OPS:"], only: true });
+    // And what was said meanwhile is the next read's.
+    at.sweeps[1]?.through();
+    await at.pass(GAP_COOL_MS);
+    expect(at.sweeps[2]?.pass.missed).toEqual({ places: ["brought:D0MIRA:"], only: true });
+    at.sweeps[2]?.through();
+    await settled();
+    expect(at.kept.has(KEPT_BEHIND)).toBe(false);
+    await at.watch.end();
+  });
+
+  it("has everything read where a gap was found beside such a wake, where one names no place or none that reads as one, or more than so many do", async () => {
+    // A connection that broke and stood again while the wake's read was still to begin.
+    const beside = since({ [KEPT_LISTENED]: String(T0 - 5000) });
+    beside.watch.stands();
+    await settled();
+    beside.watch.ended(false);
+    beside.watch.missed(T0 - 1000, "brought:C0OPS:");
+    await beside.pass(1000);
+    beside.watch.stands();
+    await settled();
+    expect(beside.sweeps[0]?.pass.missed).toEqual({ places: ["brought:C0OPS:"], only: false });
+    beside.sweeps[0]?.through();
+    await beside.watch.end();
+
+    // A wake that names no place, alone and beside one that does.
+    const unnamed = since({ [KEPT_LISTENED]: String(T0 - 5000) });
+    unnamed.watch.stands();
+    await settled();
+    unnamed.watch.missed(T0 - 1000);
+    await settled();
+    expect(unnamed.sweeps[0]?.pass.missed).toBeUndefined();
+    unnamed.watch.missed(T0 - 900, "brought:C0OPS:");
+    unnamed.watch.missed(T0 - 800);
+    unnamed.sweeps[0]?.through();
+    await unnamed.pass(GAP_COOL_MS);
+    expect(unnamed.sweeps[1]?.pass.missed).toEqual({ places: ["brought:C0OPS:"], only: false });
+    // One that does not read as a place is none: nothing of it is handed on.
+    unnamed.watch.missed(T0, "a place\nwith a line of its own");
+    unnamed.watch.missed(T0, "x".repeat(201));
+    unnamed.sweeps[1]?.through();
+    await unnamed.pass(GAP_COOL_MS);
+    expect(unnamed.sweeps[2]?.pass.missed).toBeUndefined();
+    unnamed.sweeps[2]?.through();
+    await unnamed.watch.end();
+
+    // More places than a read is handed: the first so many, and everything is read.
+    const many = since({ [KEPT_LISTENED]: String(T0 - 5000) });
+    many.watch.stands();
+    await settled();
+    many.watch.ended(true);
+    for (let place = 0; place <= GAP_MISSED; place += 1) {
+      many.watch.missed(T0, `brought:C0N${place}:`);
+    }
+    many.watch.stands();
+    await settled();
+    expect(many.sweeps[0]?.pass.missed?.only).toBe(false);
+    expect(many.sweeps[0]?.pass.missed?.places).toHaveLength(GAP_MISSED);
+    many.sweeps[0]?.through();
+    await many.watch.end();
+  });
+
+  it("keeps the beginning of a wake not taken once the source's listening ended, and begins nothing: the source's next run reads it, for that place", async () => {
+    const kept = new Map([[KEPT_LISTENED, String(T0 - 5000)]]);
+    const at = watched({ kept });
+    at.watch.stands();
+    await at.pass(30_000);
+    at.watch.ended(true);
+    await at.watch.end();
+    // What was heard before the end is raised still, and the console does not take it.
+    at.watch.missed(T0 + 20_000, "brought:C0OPS:");
+    await settled();
+    expect(at.sweeps).toEqual([]);
+    expect(kept.get(KEPT_BEHIND)).toBe(String(T0 + 20_000));
+    // The source's next run in the same runner, on a connection that stands at once.
+    const next = watched({ kept, at: T0 + 32_000 });
+    next.watch.stands();
+    await settled();
+    expect(next.sweeps.map((one) => one.pass)).toEqual([
+      {
+        since: T0 + 20_000 - GAP_MARGIN_MS,
+        stood: T0 + 30_000,
+        left: undefined,
+        last: false,
+        missed: { places: ["brought:C0OPS:"], only: true },
+      },
+    ]);
+    next.sweeps[0]?.through();
+    await next.watch.end();
+    // A runner started again knows the beginning alone, and reads everything.
+    const again = watched({
+      kept: new Map([
+        [KEPT_LISTENED, String(T0 + 30_000)],
+        [KEPT_BEHIND, String(T0 + 20_000)],
+      ]),
+      at: T0 + 32_000,
+    });
+    again.watch.stands();
+    await settled();
+    expect(again.sweeps.map((one) => one.pass.missed)).toEqual([undefined]);
+    again.sweeps[0]?.through();
+    await again.watch.end();
+  });
+
   it("reads a gap found while a read ran though that read then fails in a way of its own", async () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     at.watch.stands();
@@ -999,6 +1125,57 @@ describe("the one wake a place of what a read of a gap read", () => {
     places.own("ops", "15");
     places.said("ops", "20", "a reply to others", true);
     expect(places.of("ops")).toBe("a reply to others");
+  });
+
+  it("is the latest that is owed a wake still, by a test the caller hands it: one that woke already leaves the wake to the latest before it that did not", () => {
+    const places = saidLatest<string>(before);
+    places.said("ops", "20", "second");
+    places.said("ops", "10", "first");
+    places.said("ops", "30", "third");
+    const woke = new Set(["third"]);
+    const owed = (one: string): boolean => !woke.has(one);
+    expect(places.of("ops", owed)).toBe("second");
+    woke.add("second");
+    expect(places.of("ops", owed)).toBe("first");
+    // None is owed one: the place is done.
+    woke.add("first");
+    expect(places.of("ops", owed)).toBeUndefined();
+    // With no test, the latest as ever.
+    expect(places.of("ops")).toBe("third");
+    expect(places.of("elsewhere", owed)).toBeUndefined();
+  });
+
+  it("answers nothing owed of before the account's own last word there, and what would only have waited where nothing else was said", () => {
+    const places = saidLatest<string>(before);
+    places.said("ops", "10", "asked first");
+    places.own("ops", "15");
+    places.said("ops", "20", "asked again");
+    // The later one woke: the earlier stands before the account's own word, and is let go.
+    expect(places.of("ops", (one) => one !== "asked again")).toBeUndefined();
+    expect(places.of("ops", () => true)).toBe("asked again");
+    // What would only have waited is never the wake behind one said so as to wake, owed or not.
+    places.said("dev", "10", "a mention");
+    places.said("dev", "20", "a reply to others", true);
+    expect(places.of("dev", (one) => one !== "a mention")).toBeUndefined();
+    // Where nothing else was said there it is the wake, and owed by the same test.
+    places.said("web", "10", "a reply to others", true);
+    expect(places.of("web", () => true)).toBe("a reply to others");
+    expect(places.of("web", () => false)).toBeUndefined();
+  });
+
+  it("holds the message itself of the latest so many a place to choose among, whichever order they are told in", () => {
+    const places = saidLatest<string>(before);
+    for (let moment = GAP_OWED + 5; moment >= 1; moment -= 1) {
+      places.said("ops", String(moment), `message ${moment}`);
+    }
+    const below =
+      (least: number) =>
+      (one: string): boolean =>
+        Number(one.slice("message ".length)) < least;
+    expect(places.of("ops", below(GAP_OWED + 5))).toBe(`message ${GAP_OWED + 4}`);
+    // The earliest held, and none of before it.
+    expect(places.of("ops", below(7))).toBe("message 6");
+    expect(places.of("ops", below(6))).toBeUndefined();
   });
 
   it("says nothing of a read that read nothing said to the agent", () => {

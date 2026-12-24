@@ -14,8 +14,14 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   - **The read.**
     The source then reads each noted conversation with the member's own token (`conversations.history`, fifty messages), the twelve noted first, all of them within the five seconds a wake has for what it reads: from the last message a wake brought the agent from there where its present conversation holds one, and from the first message noted otherwise.
     A conversation in which a read after a gap still owes a place its wake ([ADR-0325](../../adr/messenger.md)) is not read, and its note stays.
-    What a read answers that was said to the agent, a mention no event came of say, is no news: it is left out, and raised as a message of a gap is, one wake a place with the line that says it comes late, before the news and where nothing woke for it already; where the console does not take that wake, nothing is handed over and every note stays.
+    What a read answers that was said to the agent, a mention no event came of say, is no news: it is left out, and raised as a message of a gap is, one wake a place with the line that says it comes late, before the news.
+    The wake is for the latest such message there that is owed one: not one that woke already, nor one whose wake is on its way from the socket, so that an earlier one nothing woke for is lost behind neither.
+    Where the console does not take that wake, nothing is handed over and every note stays.
+    Where the wake's own read of what was said before it fails for now, it is not raised that time, and its conversation alone is neither handed over nor brought further: the others are.
+    The next time it is raised as it stands, with the line that says what could not be read and how many of those messages were said to the agent; which places wait so is held in memory.
     Left out of what was read are the member's own messages, told by the member an event of this run named or, where none did, by whose the token is (`auth.test`), and every message a wake carried already.
+    Where neither says whose the token is, what was said to the account is not told from the rest and stays in what is handed over, and the wake's first line claims nothing of names:
+    it says `what was said to you by name not told apart from the rest this time. Read it, and answer where it was said to you or your word is needed` in place of `none of it said to you by name. It is news: read it, and answer only where your word is needed`.
   - **The wake** is one for all of it, under the key `slack:gathered`, which names no place:
 
     ```
@@ -46,6 +52,9 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     the source keeps the word under the conversation (`refused:<conversation>`), and it is noted no more until something is written there again, then read again and said again only where the messenger answers with another word, or refuses again after a read that it answered.
     One the messenger refuses stays noted until the console took the wake that says so.
     One whose read failed for now, no answer in time or a limit on requests, stays noted.
+    So does one the messenger answers an error of its own for (`internal_error`, `fatal_error`, `service_unavailable`, `request_timeout`), for three hand-overs: at the fourth in a row it is said once, as a refused one is and under the same name kept,
+    in a line of its own (`Written in too, and not read, the messenger having answered an error of its own there 4 times in a row: C0123ABCD (internal_error). Read one: console agent messages slack:<conversation>`), and noted no more until something is written there again.
+    The hand-overs are counted in memory, so a runner started again counts anew.
     Where no read was answered at all, nothing is raised and every note stays, however many conversations wait and whether or not some would only have been named.
   - **A restart loses nothing that was noted.**
     The notes and the moment of the last hand-over are among what the source keeps from one runner to the next, so a runner started after the interval passed hands over within a minute.

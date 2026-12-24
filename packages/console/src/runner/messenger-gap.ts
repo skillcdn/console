@@ -62,6 +62,12 @@ export const GAP_LIMITED_MOST_MS = 30 * 60_000;
 export const GAP_CLOCKS_MOST_MS = 24 * 60 * 60_000;
 /** Of how many messages said to the agent so as to wake it a read holds the moments, a place: the latest (`saidLatest`). */
 export const GAP_SAID = 200;
+/** Of how many of them it holds the message itself, a place, to choose the one that wakes among: the latest (`saidLatest`). */
+export const GAP_OWED = 20;
+/** Of how many wakes the console did not take a read is handed the places (`GapWatch.missed`): past them, everything is read. */
+export const GAP_MISSED = 20;
+/** How long a place is named at the most, as a source names one of a wake not taken. */
+const MISSED_PLACE = /^[\x21-\x7e]{1,200}$/;
 
 const MOMENT = /^[0-9]{1,15}$/;
 /** The name a message is marked under that woke while a gap is read: an id of the source's own after it, held to this. */
@@ -138,6 +144,13 @@ export interface GapPass<Left> {
   readonly left: Left | undefined;
   /** Whether the gap is let go after this pass, whatever it leaves. */
   readonly last: boolean;
+  /**
+   * The places of the wakes the console did not take that the read is for, as the source named
+   * them (`GapWatch.missed`), where it is for any. `only` where nothing else began the read: no
+   * connection found a gap, and every such wake named its place, so a source that holds what it
+   * heard there raises it again and reads nothing else. The same through all the passes of a read.
+   */
+  readonly missed?: { readonly places: readonly string[]; readonly only: boolean } | undefined;
 }
 
 /** What a pass tells whoever watches the source's listening, of the read it is a pass of. */
@@ -190,9 +203,13 @@ export interface GapWatch<Left = unknown> {
    * nothing of it: a gap begins at the moment it was written at, in milliseconds since the
    * epoch, and is read as any is, at once where a connection stands and no read was begun in
    * the last `GAP_COOL_MS`. The read finds the message where it was written and raises it by
-   * the rules that stand, with the line that says it comes late.
+   * the rules that stand, with the line that says it comes late. With `place`, the place of the
+   * message as the source names it, which the read is handed (`GapPass.missed`): so many of
+   * them, and a read that only such wakes began is for those places alone. Said once the
+   * source's listening ended, the gap's beginning is kept and nothing begins: the source's
+   * next run reads it.
    */
-  missed(at: number): void;
+  missed(at: number, place?: string): void;
   /**
    * What the read holds from its last pass, as the source left it; nothing where no read is
    * taken up again. Whoever reads the same messenger for what can wait sees there which places
@@ -218,6 +235,9 @@ export interface GapWatch<Left = unknown> {
  * read ran, with the beginning of the earliest such (`later`); `broke` where the connection
  * before the next broke; `due` since when a read has been waiting for a connection to stand;
  * `limited` the moment before which the messenger said it answers nothing, so no pass begins.
+ * `places` the places of the wakes not taken since the last read began, for the read that begins
+ * next, and `whole` whether that read reads everything, a gap having been found otherwise than
+ * by such a wake; `missed` what the read under way was handed of them.
  */
 interface Reading {
   left: unknown;
@@ -231,6 +251,9 @@ interface Reading {
   broke: boolean;
   due: number | undefined;
   limited: number | undefined;
+  places: string[];
+  whole: boolean;
+  missed: { readonly places: readonly string[]; readonly only: boolean } | undefined;
 }
 
 /** By what a source keeps, which a runner hands every run of the source as the same map. */
@@ -291,6 +314,10 @@ export function gapWatch<Left>(
     broke: false,
     due: undefined,
     limited: undefined,
+    places: [],
+    // A beginning a runner before this one kept is a gap of which nothing more is known.
+    whole: host.kept.has(KEPT_BEHIND),
+    missed: undefined,
   };
   READINGS.set(host.kept, state);
   state.due ??= now();
@@ -364,6 +391,12 @@ export function gapWatch<Left>(
           // connection of this one.
           state.stood = state.found ?? state.stood ?? now();
           state.found = undefined;
+          // What this read is for: the places of the wakes not taken since the one before it
+          // began, and those alone where nothing else found a gap.
+          state.missed =
+            state.places.length === 0 ? undefined : { places: state.places, only: !state.whole };
+          state.places = [];
+          state.whole = false;
         }
         const since = gapSince(host.kept, now());
         if (since === undefined || since >= now()) {
@@ -385,6 +418,7 @@ export function gapWatch<Left>(
               stood: state.stood ?? now(),
               left: state.left as Left | undefined,
               last,
+              ...(state.missed === undefined ? {} : { missed: state.missed }),
             },
             ending.signal,
             told,
@@ -451,6 +485,7 @@ export function gapWatch<Left>(
         // holds the moment of its own, and what it has read by now is read again once it is
         // through.
         state.found = at;
+        state.whole = true;
         if (sweeping !== undefined || state.left !== undefined) {
           state.again = true;
           state.later = Math.min(state.later ?? was, was);
@@ -493,8 +528,8 @@ export function gapWatch<Left>(
       }
       state.broke ||= !heard;
     },
-    missed(at) {
-      if (!clocked || ending.signal.aborted || !Number.isFinite(at)) {
+    missed(at, place) {
+      if (!clocked || !Number.isFinite(at)) {
         return;
       }
       // Never a moment still to come: a messenger's clock ahead of the machine's says one.
@@ -502,10 +537,22 @@ export function gapWatch<Left>(
       const behind = momentOf(host.kept.get(KEPT_BEHIND));
       gap.keep(KEPT_BEHIND, String(behind !== undefined && behind < moment ? behind : moment));
       state.found = now();
+      // The read that begins next is handed the place, so many of them: a wake that names
+      // none, or one more than that, has it read everything.
+      if (place === undefined || !MISSED_PLACE.test(place)) {
+        state.whole = true;
+      } else if (!state.places.includes(place)) {
+        if (state.places.length >= GAP_MISSED) {
+          state.whole = true;
+        } else {
+          state.places.push(place);
+        }
+      }
       if (sweeping !== undefined || state.left !== undefined) {
         state.again = true;
         state.later = Math.min(state.later ?? moment, moment);
-      } else if (standing !== undefined) {
+      } else if (standing !== undefined && !ending.signal.aborted) {
+        // Once the listening ended nothing begins: the beginning is kept for the next run.
         begin();
       }
     },
@@ -552,8 +599,15 @@ export function saidLatest<Said>(before: (one: string, other: string) => boolean
   said(place: string, moment: string, one: Said, waits?: boolean): void;
   /** A message the account wrote there itself. */
   own(place: string, moment: string): void;
-  /** The message that wakes in a place, or nothing where none does. */
-  of(place: string): Said | undefined;
+  /**
+   * The message that wakes in a place, or nothing where none does. With `owed`, which says of a
+   * message whether a wake is owed it still, the latest that is, among the latest `GAP_OWED`
+   * said to the agent there so as to wake it: one that woke already, by an event that came
+   * after all say, leaves the wake to the latest before it that did not, and nothing where
+   * none is owed one. What would only have waited is answered where nothing else was said
+   * there, and is owed.
+   */
+  of(place: string, owed?: (one: Said) => boolean): Said | undefined;
   /**
    * The moments of all that was said to the agent in a place so as to wake it, each once in the
    * order it was told, the latest `GAP_SAID`, and none of before the account's own last
@@ -568,9 +622,23 @@ export function saidLatest<Said>(before: (one: string, other: string) => boolean
   const said = new Map<string, { woke: Latest; waited: Latest }>();
   const mine = new Map<string, string>();
   const all = new Map<string, Set<string>>();
+  const ones = new Map<string, Map<string, Said>>();
   return {
     said(place, moment, one, waits = false) {
       if (!waits) {
+        // The message itself of the latest few, whichever order they are told in.
+        const held = ones.get(place) ?? new Map<string, Said>();
+        held.set(moment, one);
+        if (held.size > GAP_OWED) {
+          let oldest: string | undefined;
+          for (const other of held.keys()) {
+            oldest = oldest === undefined || before(other, oldest) ? other : oldest;
+          }
+          if (oldest !== undefined) {
+            held.delete(oldest);
+          }
+        }
+        ones.set(place, held);
         const moments = all.get(place) ?? new Set<string>();
         moments.add(moment);
         if (moments.size > GAP_SAID) {
@@ -595,14 +663,24 @@ export function saidLatest<Said>(before: (one: string, other: string) => boolean
         mine.set(place, moment);
       }
     },
-    of(place) {
+    of(place, owed) {
       const wrote = mine.get(place);
       const since = (latest: Latest): Latest =>
         latest !== undefined && wrote !== undefined && before(latest.moment, wrote)
           ? undefined
           : latest;
       const was = said.get(place);
-      return (since(was?.woke) ?? since(was?.waited))?.one;
+      if (owed === undefined) {
+        return (since(was?.woke) ?? since(was?.waited))?.one;
+      }
+      if (since(was?.woke) === undefined) {
+        const waited = since(was?.waited)?.one;
+        return waited !== undefined && owed(waited) ? waited : undefined;
+      }
+      return [...(ones.get(place) ?? [])]
+        .filter(([moment]) => wrote === undefined || !before(moment, wrote))
+        .sort(([one], [other]) => (before(one, other) ? 1 : before(other, one) ? -1 : 0))
+        .find(([, one]) => owed(one))?.[1];
     },
     woke(place) {
       const wrote = mine.get(place);

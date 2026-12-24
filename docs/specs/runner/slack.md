@@ -104,10 +104,11 @@ it is tested against invented answers, and was not seen in a workspace.
     A reply sent to its conversation too is read by both reads and is its thread's: the thread has one wake, raised once the thread was read.
     What was said there before it is read as the wake is raised, as for any wake, so the earlier messages of the gap stand in it once, each that was said to the agent too behind a line that says so ([What was said before a message at Slack](slack-wake-text.md#what-was-said-before-a-message-at-slack)).
     A message that woke already, in the minute before the gap or on the socket since, is raised by nothing, and neither is a place where the member wrote after the latest said to it, nor a message whose wake would wait that another wake carried since.
+    Where the latest of a place woke already, by an event whose wake could read nothing of what was said before it say, the wake is for the latest before it that nothing woke for, among the latest twenty said to the agent there.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
     Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass, and is never handed to what is gathered, whose words say that none of it was said to the agent by name.
     A wake the console did not take is not counted, nothing is kept of it, and nothing more is raised in that pass: the next pass raises it again.
-    A wake whose own read of what was said before fails for now is not raised while a pass is to come, and at the last pass it is raised with how many of those messages were said to the agent ([Wake sources](wake-sources.md)).
+    A wake whose own read of what was said before fails for now is not raised while a pass is to come, tried once a pass, and at the last pass it is raised with how many of those messages were said to the agent ([Wake sources](wake-sources.md)).
   - **The messenger's limit on requests.**
     Where it answers that there were too many (status 429), to any of the four methods, the source waits for as long as it says (`Retry-After`, thirty seconds where it says none) and asks again: a minute at the most at a time, three times a read, and five minutes a pass in all.
     A wait it names for longer than a minute holds the next pass back for as long, thirty minutes at the most, and is told by the status alone, whatever the answer's body reads as.
