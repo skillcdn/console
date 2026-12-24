@@ -569,6 +569,8 @@ export interface Over {
   /** What reads what is the account's own; a runner that reads none where left out. */
   own?: RunnerOptions["own"];
   driver?: Parameters<typeof fakeDriver>[0];
+  /** A driver as it ships, over a process the test speaks for, in the place of the product it speaks for. */
+  ships?: Driver;
   state?: RunnerState;
   /** Whether the machine gives the runner's state back, and takes it; both where left out. */
   stateFails?: "load" | "save";
@@ -657,7 +659,7 @@ function start(over: Over) {
       ...(over.outboxBytes === undefined ? {} : { outboxBytes: over.outboxBytes }),
     },
     client: console.client,
-    driver: product.driver,
+    driver: over.ships ?? product.driver,
     config: { ...DEFAULT_RUNNER_CONFIG, ...over.config },
     account: over.account,
     own: over.own,

@@ -934,8 +934,12 @@ function sessionOf(
               ),
         );
       }
-      // The agent is done when nothing it was sent still waits: what arrived meanwhile is its next turn.
+      // The agent is done when nothing it was sent still waits: what arrived meanwhile is its next
+      // turn, and none is begun in a session that is being stopped, as where it opens.
       if (waiting.length > 0) {
+        if (stopping) {
+          return;
+        }
         const next = waiting;
         waiting = [];
         prompt(next);
@@ -1069,7 +1073,10 @@ function sessionOf(
     emit({ type: "conversation", id: session, ...(anew ? { anew: true } : {}) });
     ready = true;
     runs();
-    if (waiting.length > 0) {
+    // Nothing is begun in a session that is being stopped: what it was handed and did not take is
+    // the runner's to settle, and a message said taken here would be counted as read by an agent
+    // that never got it.
+    if (waiting.length > 0 && !stopping) {
       const next = waiting;
       waiting = [];
       prompt(next);
