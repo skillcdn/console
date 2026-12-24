@@ -753,6 +753,36 @@ describe("a page of the documents that is written again", () => {
     await page.context().close();
   });
 
+  it("stands as a change of it was answered, whatever a read begun before says of it after", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "late-read", name: "Late read" });
+    const docs = "/api/v1/projects/late-read/docs";
+    await sent(page, "PUT", `${docs}/notes`, { title: "Notes", body: "The first words." });
+    await sent(page, "POST", `${docs}/notes/archive`);
+    await page.goto(`${console_.origin}/projects/late-read/docs/notes`);
+    const notice = page.locator("text=This page is archived");
+    await notice.waitFor();
+    // Another page of the project is written, so that this one is read again, on a slow line.
+    const read = await holding(
+      page,
+      (method, url) => method === "GET" && url.pathname === `${docs}/notes`,
+    );
+    await sent(page, "PUT", `${docs}/other`, { title: "Other", body: "Something else." });
+    await read.went;
+    // Nothing else tells the page of its own press meanwhile.
+    const feed = await holding(
+      page,
+      (method, url) => method === "GET" && url.pathname === "/api/v1/projects/late-read/events",
+    );
+    await page.locator('.sc-doc :text-is("Restore")').click();
+    await page.waitForSelector('.sc-doc :text-is("Edit")');
+    await read.letGo();
+    expect(await notice.count()).toBe(0);
+    await feed.letGo();
+    expect(await notice.count()).toBe(0);
+    await page.context().close();
+  });
+
   it("is written over by no new page: what stands at the path is said, with the way to it, and the words are kept", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     await sent(page, "POST", "/api/v1/projects", { key: "first", name: "First" });

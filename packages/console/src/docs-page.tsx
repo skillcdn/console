@@ -195,9 +195,20 @@ export function DocsPage(props: DocsPageProps) {
   const wanted = view.kind === "read" ? view.version : undefined;
   const query = view.kind === "search" ? view.q : undefined;
   const latest = document?.version;
-  /** Shows a page as a change of it was answered: not over another one the person went on to meanwhile. */
-  const show = (changed: RestDocument) =>
+  /** The read of the folder and the page that is under way. */
+  const reading = useRef<AbortController | undefined>(undefined);
+  /**
+   * Shows a page as a change of it was answered: not over another one the person went on to
+   * meanwhile. A read under way may hold the page as it was before: it is given up for another.
+   */
+  const show = (changed: RestDocument) => {
     setDocument((shown) => (shown?.path === changed.path ? changed : shown));
+    if (reading.current !== undefined) {
+      reading.current.abort();
+      reading.current = undefined;
+      setAsked((count) => count + 1);
+    }
+  };
 
   // The folder and the page at the path, asked for again whenever a page of the project changed,
   // and when a person asks after a read that failed.
@@ -205,6 +216,7 @@ export function DocsPage(props: DocsPageProps) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    reading.current = controller;
     setUnreadAs(undefined);
     const load = async () => {
       const [folder, found] = await Promise.all([
@@ -221,6 +233,7 @@ export function DocsPage(props: DocsPageProps) {
       if (signal.aborted) {
         return;
       }
+      reading.current = undefined;
       setListing(folder);
       setDocument(found);
       if (found !== null && found !== undefined) {
