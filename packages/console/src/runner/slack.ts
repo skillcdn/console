@@ -1040,7 +1040,13 @@ const secondsOf = (moment: string): number => Number(moment.split(".")[0]);
 
 /** What a read of a conversation came to: its messages that are someone's words, the oldest first, and whether there are more before them; or why none. */
 type Read =
-  | { readonly ok: true; readonly messages: readonly HeardMessage[]; readonly more: boolean }
+  | {
+      readonly ok: true;
+      readonly messages: readonly HeardMessage[];
+      readonly more: boolean;
+      /** Who joined the conversation and left it meanwhile, as its page shows (`movesOf`): nothing of a thread's, which shows none. */
+      readonly moves?: readonly Move[];
+    }
   | Unread;
 
 /**
@@ -1179,6 +1185,65 @@ function inOrder(messages: readonly unknown[]): HeardMessage[] {
   );
 }
 
+/** A member's joining of a conversation, or its leaving, as a channel shows one among its messages. */
+interface Move {
+  readonly user: string;
+  readonly ts: string;
+  readonly joined: boolean;
+}
+
+/** The kinds of message a channel shows a joining by, and a leaving, a private one among them under names of its own. */
+const JOINS: readonly unknown[] = ["channel_join", "group_join"];
+const LEAVES: readonly unknown[] = ["channel_leave", "group_leave"];
+
+/** The joinings and leavings among the messages of a page, in whatever order it has them. */
+function movesOf(messages: readonly unknown[]): Move[] {
+  return messages.flatMap((raw) => {
+    if (!isObject(raw)) {
+      return [];
+    }
+    const joined = JOINS.includes(raw.subtype);
+    const { user, ts } = raw;
+    return (joined || LEAVES.includes(raw.subtype)) &&
+      typeof user === "string" &&
+      typeof ts === "string" &&
+      KEPT_MOMENT.test(ts)
+      ? [{ user, ts, joined }]
+      : [];
+  });
+}
+
+/**
+ * Whether a member was in a conversation as a message there was written, so that an event of
+ * it would have come: where the first move of its own after that moment is a joining, it was
+ * not, and so the latest joining counts for what stands before it, back to a leaving before
+ * that. By the moves a page showed, and by the joining the agent was told of (`joinedAs`),
+ * which may be later than the page goes. Where nothing says of a move, it was there.
+ */
+function thereAt(
+  kept: ReadonlyMap<string, string>,
+  channel: string,
+  moves: readonly Move[],
+  member: string,
+  ts: string,
+): boolean {
+  const told = kept.get(joinedAs(channel));
+  let next: Move | undefined;
+  for (const move of [
+    ...moves,
+    ...(told === undefined ? [] : [{ user: member, ts: told, joined: true }]),
+  ]) {
+    if (
+      move.user === member &&
+      before(ts, move.ts) &&
+      (next === undefined || before(move.ts, next.ts))
+    ) {
+      next = move;
+    }
+  }
+  return next?.joined !== true;
+}
+
 /**
  * The latest of a conversation outside its threads: so many messages, before a moment where one
  * is given, or after one, that moment's own message among them where `from` says so. The
@@ -1209,7 +1274,14 @@ async function conversationOf(
     },
     until,
   );
-  return page.ok ? { ok: true, messages: inOrder(page.messages), more: page.more } : page;
+  return page.ok
+    ? {
+        ok: true,
+        messages: inOrder(page.messages),
+        more: page.more,
+        moves: movesOf(page.messages),
+      }
+    : page;
 }
 
 /**
@@ -1937,11 +2009,15 @@ async function beforeOf(
   const anew = last === -1 && earlier.some((message) => !held(message.ts));
   // Whether a message read here would have woken the agent at once, by the rules an event of
   // it meets as a read judges them, and as what: told only where the event says which member
-  // it was delivered for, without which those rules cannot tell what is said to it. The rules
-  // are asked for once, and only where a message is judged.
+  // it was delivered for, without which those rules cannot tell what is said to it, and of
+  // nothing written while the account was not in the conversation. The rules are asked for
+  // once, and only where a message is judged.
   let hears: Hears | undefined;
   const wakes = (message: HeardMessage): Heard | undefined => {
-    if (heard.member === undefined) {
+    if (
+      heard.member === undefined ||
+      !thereAt(host.kept, heard.channel, read.moves ?? [], heard.member, message.ts)
+    ) {
       return undefined;
     }
     hears ??= hearsOf(host.listens(), host.kept);
@@ -3394,6 +3470,10 @@ async function raiseGathered(
         mine(broughtOf({ channel: one.channel, thread: replied }), message.ts);
         continue;
       }
+      if (!thereAt(host.kept, one.channel, one.read.moves ?? [], member, message.ts)) {
+        // Written while the account was not in the channel: said to nobody there, and news.
+        continue;
+      }
       meet(
         host,
         eventOf(message, where, installed),
@@ -3810,7 +3890,7 @@ const eventOf = (message: HeardMessage, where: Swept, me: Installed): unknown =>
 
 /** The message a channel shows of a member joining, where a read answered one, in the shape its event had; the rules say whether it is the account's own joining. */
 const joinOf = (raw: unknown, where: Swept, me: Installed): unknown =>
-  isObject(raw) && raw.subtype === "channel_join"
+  isObject(raw) && JOINS.includes(raw.subtype)
     ? {
         event: {
           type: "message",
@@ -3885,6 +3965,8 @@ interface SlackLeft {
    * to the agent by then.
    */
   readonly found: { readonly where: Swept; readonly thread: string }[];
+  /** Who joined the conversations read and left them in the gap, as their pages show (`thereAt`): by conversation. */
+  readonly moves: Map<string, readonly Move[]>;
   /** What was said to the agent, by place (`saidLatest`), and the places that are owed no wake any more: raised, or nothing to raise. */
   readonly places: ReturnType<typeof saidLatest<Heard>>;
   readonly handed: Set<string>;
@@ -3932,6 +4014,7 @@ const leftAnew = (kept: ReadonlyMap<string, string>): SlackLeft => ({
   threads: new Set(),
   past: new Set(),
   found: [],
+  moves: new Map(),
   places: saidLatest<Heard>(before, (one) => toldAlready(kept, one)),
   handed: new Set(),
   heard: new Set(),
@@ -4617,7 +4700,9 @@ async function sweepOf(
       if (
         !before(from, message.ts) ||
         (latest !== undefined && !before(message.ts, latest)) ||
-        (thread !== undefined && replied !== thread)
+        (thread !== undefined && replied !== thread) ||
+        // Written while the account was not there: no event of it would have come.
+        !thereAt(host.kept, where.id, left.moves.get(where.id) ?? [], me.member, message.ts)
       ) {
         continue;
       }
@@ -4724,6 +4809,7 @@ async function sweepOf(
       }
     }
     await tellJoined(where.id);
+    left.moves.set(where.id, movesOf(page.messages));
     const messages = inOrder(page.messages);
     const followedFrom = (thread: string): string | undefined =>
       host.kept.get(followedAs(where.id, thread));

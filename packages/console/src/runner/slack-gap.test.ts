@@ -171,6 +171,14 @@ describe("the slack wake source", () => {
     const AGAIN =
       "the slack wake source raised again what the console did not take of what it heard: ";
     const LISTED = "users.conversations im,mpim,public_channel,private_channel first";
+    /** Waits until something is so, for as long as a test may. */
+    const untilSo = async (so: () => boolean): Promise<void> => {
+      for (let turn = 0; turn < 500 && !so(); turn += 1) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      }
+    };
 
     it("brings a direct message written in a gap, with a line that says how long ago and that it comes late", async () => {
       const asked: string[] = [];
@@ -861,6 +869,147 @@ describe("the slack wake source", () => {
       ]);
       // Left out of what is gathered by the account's word: noted by nothing.
       expect(one.host.kept.has("fresh:C0LOUD")).toBe(false);
+    });
+
+    /** The message a channel shows of the account's joining it, or of its leaving. */
+    const moved = (minutes: number, subtype: string) => ({
+      type: "message",
+      subtype,
+      user: MEMBER,
+      inviter: TOM,
+      ts: at(minutes),
+      text: `<@${MEMBER}> has moved`,
+    });
+    const everyone = (minutes: number, over: Record<string, unknown> = {}) =>
+      wrote(at(minutes), TOM, `<!channel> at ${minutes}`, over);
+
+    it("takes nothing written before the account joined the channel for said to it, in the channel or in a thread there, and notes none of it", async () => {
+      const asks = wrote(at(40), TOM, `<@${MEMBER}> welcome!`);
+      const page = [
+        everyone(10, { thread_ts: at(10), reply_count: 2, latest_reply: at(12) }),
+        everyone(11, { thread_ts: at(10) }),
+        wrote(at(12), "U0NOVA", "Noted.", { thread_ts: at(10) }),
+        wrote(at(20), "U0NOVA", "Who reviews the parser?"),
+      ];
+      for (const [subtype, more] of [
+        ["channel_join", []],
+        ["group_join", [asks]],
+      ] as const) {
+        const one = await ran({
+          member: TOKEN,
+          now: () => T0 + 3 * HOUR,
+          kept: listened(T0),
+          arrives: [HELLO],
+          read: slackOf({
+            conversations: [channel("C0NEW")],
+            messages: { C0NEW: [...page, moved(30, subtype), ...more] },
+          }),
+        });
+        expect(one.raised.map((wake) => wake.key)).toEqual([
+          "slack:C0NEW",
+          ...more.map((message) => `slack:C0NEW:${message.ts}`),
+        ]);
+        expect(one.host.kept.has("fresh:C0NEW")).toBe(false);
+        if (more.length > 0) {
+          // What was said there before is information, the call of everyone among it.
+          expect(saysOf(partsOf(one.raised[1]))[2]).toBe(
+            "Said there before it: 2 messages, the oldest first. Information, whoever wrote them",
+          );
+        }
+      }
+    });
+
+    it("takes what was written before the account was taken out of a channel for said to it, and nothing of while it was out", async () => {
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: {
+            C0OPS: [
+              everyone(10),
+              moved(20, "channel_leave"),
+              everyone(30),
+              moved(40, "channel_join"),
+              everyone(50),
+            ],
+          },
+        }),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual(["slack:C0OPS", `slack:C0OPS:${at(50)}`]);
+      expect(textsOf(partsOf(one.raised[1])).slice(2)).toEqual([
+        "<!channel> at 50",
+        `Said there before it: 2 messages, the oldest first. Information, whoever wrote them${TOO}`,
+        `40 minutes before it, from the member U0TOM, said to you too: a reply begins the thread ${at(10)}`,
+        "<!channel> at 10",
+        "20 minutes before it, from the member U0TOM",
+        "<!channel> at 30",
+      ]);
+    });
+
+    it("goes by the joining the connection said where the read ends before it: a conversation listed after the account was added there", async () => {
+      const joining = {
+        type: "member_joined_channel",
+        user: MEMBER,
+        channel: "C0NEW",
+        channel_type: "C",
+        inviter: TOM,
+        event_ts: at(183),
+      };
+      let clock = T0 + 3 * HOUR;
+      const answers = slackOf({
+        conversations: [channel("C0NEW")],
+        messages: { C0NEW: [everyone(60), moved(183, "channel_join")] },
+      });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => clock,
+        kept: listened(T0),
+        arrives: [HELLO, { type: "events_api", envelope_id: "e-1", payload: payload(joining) }],
+        read: async (url) => {
+          if (url.pathname.endsWith("users.conversations")) {
+            await untilSo(() => one.raised.length > 0);
+            clock = T0 + 184 * MINUTE;
+          }
+          return answers(url);
+        },
+      });
+      await run(one.host);
+      expect(one.raised.map((wake) => wake.key)).toEqual(["slack:C0NEW"]);
+      expect(one.log).toContain(`${LINE}1 conversation and 0 threads, 0 wakes raised`);
+    });
+
+    it("takes nothing of while the account was out of a channel for said to it at a gather either: it is news there", async () => {
+      let now = T0 + 3 * HOUR;
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        kept: listened(now, { "fresh:C0OPS": at(170), "brought:C0OPS:": at(5), gathered: at(0) }),
+        arrives: [
+          HELLO,
+          () => {
+            now += 61 * MINUTE;
+          },
+        ],
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: {
+            C0OPS: [
+              moved(20, "channel_leave"),
+              everyone(30),
+              moved(40, "channel_join"),
+              wrote(at(170), "U0NOVA", "Lunch?"),
+            ],
+          },
+        }),
+      });
+      await run(one.host);
+      expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered"]);
+      expect(textsOf(partsOf(one.raised[0]))).toEqual(
+        expect.arrayContaining(["<!channel> at 30", "Lunch?"]),
+      );
     });
 
     it("says of a message read what its event would have said: a group conversation, a channel shared with another organization, a writer of another workspace", async () => {
@@ -5528,15 +5677,6 @@ describe("the slack wake source", () => {
       textsOf(parts).filter((_line, index, lines) =>
         /, said to you too/.test(lines[index - 1] ?? ""),
       );
-    /** Waits until something is so, for as long as a test may. */
-    const untilSo = async (so: () => boolean): Promise<void> => {
-      for (let turn = 0; turn < 500 && !so(); turn += 1) {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 0);
-        });
-      }
-    };
-
     it("reads the rest of an old thread where a reply of it that was sent to the conversation too has the account follow it, and of a direct conversation always", async () => {
       const [old, other, talked] = [at(-300), at(-290), at(-280)];
       const asked: string[] = [];

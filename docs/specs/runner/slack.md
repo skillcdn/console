@@ -123,6 +123,8 @@ it is tested against invented answers, and was not seen in a workspace.
     The rules of [which messages wake](#which-slack-messages-wake-the-agent) say the rest: a direct message, a mention, a call of everyone, a message of a group conversation and a reply in a thread followed are said to the agent;
     the member's own message has it follow its thread; the message a channel shows of the member's joining tells the agent that it was added, once where the socket said it too, and again in a later pass where the console did not take it, as one of that pass's wakes;
     and what wakes nobody is noted by its conversation for [what is gathered](slack-gathering.md), which hands it over at its interval, and not while a pass reads.
+    What was written in a channel while the account was not in it, by the joinings and leavings its page shows and the joining the source was told of, had no event: it wakes nobody, is noted by nothing, and no line says that it was said to the agent, a call of everyone among it.
+    So the joining after a message counts for it, but where the account left in between: what was written before it left was said to it.
     A channel the account left out is read all the same, since a mention there wakes as ever, and nothing of it is noted.
   - **One wake a place** for the whole sweep, under the key an event's wake has, with the line that says it comes late ([What a wake from Slack says](slack-wake-text.md#the-key-and-the-first-line-of-a-wake-from-slack)):
     for the latest message there that would have woken the agent at once, and where every one would only have waited, a reply in a thread followed that names others say, for the latest of those, which waits.
