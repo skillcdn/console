@@ -49,6 +49,10 @@ export function systemdUnit(input: ServiceInput): string {
     ...(input.path === undefined ? [] : [`Environment=${quoted(`PATH=${input.path}`)}`]),
     "Restart=always",
     "RestartSec=10",
+    // A stop tells the runner alone, which ends its product, its jobs and an install in its own
+    // order; what is left once it ended, or after the system's own limit, is killed. Told all at
+    // once, as the system does by itself, an install is cut between the old command and the new.
+    "KillMode=mixed",
     "",
     "[Install]",
     "WantedBy=default.target",

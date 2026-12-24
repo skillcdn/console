@@ -94,6 +94,8 @@ describe("the systemd-user service", () => {
       'Environment="PATH=/usr/local/bin:/usr/bin:/bin"',
       "Restart=always",
       "RestartSec=10",
+      // The runner alone is told to stop, and ends what it started in its own order.
+      "KillMode=mixed",
       "",
       "[Install]",
       "WantedBy=default.target",

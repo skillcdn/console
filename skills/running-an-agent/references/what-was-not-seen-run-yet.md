@@ -89,7 +89,8 @@ Not seen: a look on Linux, a meter in its warning or its danger tone from a runn
 it looked at what was done, went on from there and ran that command no second time.
 Seen on a Mac that day, by Claude Code 2.1.356 under a runner started by hand: its process killed in a turn, a command of it that went on without it, a stop sent meanwhile, and four cuts in a row.
 Under a launch agent there: the runner started again in a turn, by which the product ended its command, and the runner killed with its product, by which the command went on, since the system's launcher ends nothing a runner left.
-With a stand-in for the product: a runner told to end, and on Linux what becomes of a command, which goes on where the product is killed, and ends with a runner that systemd keeps and not with one started by hand.
+With a stand-in for the product: a runner told to end, and on Linux what becomes of a command, which goes on where the product is killed, and is killed with a runner that systemd keeps, once that ended, and not with one started by hand.
+Seen so too, on Linux (2026-12-25): a unit of systemd's stopped with the stand-in at work and an install under way, both of which came to their end first.
 Not seen: a machine that restarted in a turn, sub-agents at work at the cut, any of it with an agent on Linux or under `launchd-daemon`, and any of it with Codex or an agent over the protocol.
 
 ## An update

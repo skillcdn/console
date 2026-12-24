@@ -77,6 +77,7 @@ It works the same, and ends in two ways its keeper has to be set for:
 It also takes its time to end where the console is slow to take what its wake sources heard last: a keeper that kills what it asked to stop gives it twenty seconds, and a container's gives ten where nothing else is said (`stop_grace_period`).
 
 In a unit of systemd's that is `Restart=always` and `RestartSec=10`: with a delay of its own, a tenth of a second, systemd gives up after five starts within ten seconds.
+With `KillMode=mixed` beside them a stop tells the runner alone, which ends the rest in its own order.
 A container's `restart: always` does it as it is.
 
 **The machine is held awake while the runner runs** ([ADR-0140](../../adr/agent-accounts.md)), by the runner itself and not by its service, so that a runner started by hand holds it too: a helper of the system's own, started when the runner starts and ended when its process is gone, which needs no administrator and changes no setting.
@@ -157,6 +158,10 @@ What was seen of this unit on a Mac, and what was not, is in [what was not seen 
 then `loginctl enable-linger <uid>`, and `systemctl --user daemon-reload`, `enable` and `restart` of the unit, so that a unit written again is the one that runs.
 Its lines are in the account's journal (`journalctl --user -u skillcdn-console-runner.service`).
 It needs no administrator's rights.
+A stop tells the runner alone (`KillMode=mixed`), which ends its product, its jobs and an install of its own in its own order; by itself systemd tells everything its unit started at once, and an install told so is cut between the old command and the new, which leaves the machine none.
+What the runner did not end is killed once it ended, however it ended, with no word before: a command the agent left running, say.
+So is all of it, the runner among it, after the ninety seconds systemd gives a stop where the account's own settings say no other time.
+A unit written before this line was has it from a refresh on (`console agent setup --refresh`), and a runner that runs is stopped so from then on; until then a stop tells everything at once, and nothing says so to anybody.
 The account's systemd is there while the account has a session, or always once lingering is on for it, which also starts it with the machine: the account asks for lingering itself, which Ubuntu allows, and where a system keeps that for an administrator the service is loaded all the same and setup says what is left to do and who does it.
 The system answers that request before the account's systemd is there, so the command after it is tried for ten seconds; and that systemd is reached through the folder the system keeps for the account (`XDG_RUNTIME_DIR=/run/user/<uid>`), which a shell entered from another account is not told of.
 A refresh that wrote the unit again runs `systemctl --user daemon-reload`, which ends nothing that runs: without it the system goes on with the unit it read before.
@@ -164,6 +169,7 @@ What a path or a login holds is written as words of the unit: on one line, quote
 A dollar sign is a variable to the system in the command line alone, and is said twice there; the desk's directory, which is the rest of its line, and the `PATH` carry one as it is.
 The `PATH` of a unit changed by hand is read as the system reads it, the last one said and `%h` for the home folder; one said with another specifier, or quoted in a way the setup does not know, is not read, and the setup writes its own as if there were none.
 Run on Ubuntu 24.04 with systemd 255 (2026-11-11, under WSL), from the command installed with npm and an invitation's line: the unit loaded, the runner heard from, started again ten seconds after its process was ended from outside, lingering turned on by the account itself, and a unit changed by hand written again and read.
+The stop was run there too (2026-12-25), the unit as it is written under another name, with stand-ins for the console, the product and the package manager: with a product at work, an install under way and a command of the agent's still running; with the runner killed, and ended for an update; past the time a stop is given; and with the line read anew under a runner that ran.
 Not seen there: a restart of the machine, an OS account with no session at all, and a product, none being signed in on that system.
 
 `task-scheduler`, for Windows, plans a scheduled task of the agent's own OS account, called by whose it is, `SkillCDN Console Runner (<account>)`, since a task is the machine's and one list holds every account's:
