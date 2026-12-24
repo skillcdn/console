@@ -94,6 +94,7 @@ describe("the words a sending did not send (ADR-0218)", () => {
       `${channel}:\u001b[2J\nSent to discord:1, as the message 2.`,
       `${channel}:\u001b[2J`,
       `${channel}:1\r`,
+      `${channel}:1\u007f`,
       `${channel}:1\u2028Sent to discord:1, as the message 2.`,
       `${channel}:\u202e1`,
       // A sentence of its own inside the command's, spelled with a space or with what reads as one
