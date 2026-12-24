@@ -6,6 +6,7 @@ import {
   type DiscordState,
   discordHearsOf,
   discordMeantOf,
+  discordStateAsks,
   discordStateLearns,
   MAX_SERVERS,
 } from "./discord-event.js";
@@ -170,6 +171,8 @@ interface Swept {
   readonly last?: string | undefined;
   /** What Discord answered of it, where no session names it and the pass asked: what the source knows it by. */
   readonly answered?: DiscordChannel | undefined;
+  /** The source's count as that question was sent (`discordStateAsks`): what the answer is weighed by where it is taken again. */
+  readonly asked?: number | undefined;
 }
 
 /**
@@ -482,7 +485,8 @@ export async function sweepDiscordGap(
     (state.servers.has(place.server) &&
       (place.kind !== "thread" ||
         state.threads.get(place.id)?.server === place.server ||
-        (place.answered !== undefined && discordStateLearns(state, place.answered))));
+        (place.answered !== undefined &&
+          discordStateLearns(state, place.answered, place.asked ?? 0))));
   /** Reads a place, the latest of the gap first and a page at a time back to its beginning, and hands what it read over. */
   const read = async (place: Swept): Promise<void> => {
     if (left.done.has(place.id) || pending.has(place.id)) {
@@ -685,6 +689,7 @@ export async function sweepDiscordGap(
       if (until.aborted) {
         break;
       }
+      const sent = discordStateAsks(state);
       const answer = await ask((signal) => client.channel(place, { until: signal }));
       if (!answer.ok) {
         // Not answered for now: asked again by the next pass. Refused: not a place of the bot's.
@@ -711,7 +716,7 @@ export async function sweepDiscordGap(
         isDiscordThread(channel.type) &&
         channel.last !== undefined &&
         snowflakeBefore(from, channel.last) &&
-        discordStateLearns(state, channel) &&
+        discordStateLearns(state, channel, sent) &&
         within(place)
       ) {
         await read({
@@ -720,6 +725,7 @@ export async function sweepDiscordGap(
           type: channel.type,
           kind: "thread",
           answered: channel,
+          asked: sent,
         });
       }
     }

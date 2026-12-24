@@ -37,6 +37,13 @@ export const followedAs = (place: string): string => `followed:${place}`;
 /** The moment of the account's word of a thread that the source brought about last, in milliseconds: a word is acted on once. */
 export const saidAs = (thread: string): string => `said:${thread}`;
 const SAID = "said:";
+/**
+ * The moment of the account's word that lets a thread go, where Discord refused the bot the
+ * sight of that thread: the word waits until Discord says the thread again, a runner started
+ * again asks nothing of it, and its line was said.
+ */
+export const unseenAs = (thread: string): string => `unseen:${thread}`;
+const UNSEEN = "unseen:";
 /** A direct conversation the source heard in, with the id of the last message heard there: Discord lists a bot none of them. */
 export const directAs = (channel: string): string => `direct:${channel}`;
 /** A channel in which something was written that woke nobody and was not handed over yet (ADR-0216), with the id of the first such message. */
@@ -54,6 +61,7 @@ const ID = "[0-9]{17,20}";
 const KEPT_ID = new RegExp(`^(?:brought|judged|answered|followed|direct|fresh):${ID}$`);
 const KEPT_MESSAGE = new RegExp(`^carried:${ID}$`);
 const KEPT_SAID = new RegExp(`^said:${ID}$`);
+const KEPT_UNSEEN = new RegExp(`^unseen:${ID}$`);
 const KEPT_DIRECT = new RegExp(`^direct:${ID}$`);
 const KEPT_FRESH = new RegExp(`^fresh:${ID}$`);
 const KEPT_REFUSED = new RegExp(`^refused:${ID}$`);
@@ -84,7 +92,8 @@ export function discordKeptFits(kept: Map<string, string>): void {
           ? value === "woke" || value === "said"
           : KEPT_REFUSED.test(name)
             ? KEPT_WHY.test(value)
-            : (name === KEPT_GATHERED || KEPT_SAID.test(name)) && MOMENT.test(value));
+            : (name === KEPT_GATHERED || KEPT_SAID.test(name) || KEPT_UNSEEN.test(name)) &&
+              MOMENT.test(value));
     if (!fits) {
       kept.delete(name);
     }
@@ -94,17 +103,19 @@ export function discordKeptFits(kept: Map<string, string>): void {
 /**
  * Whether a name is kept apart from the latest so many: a channel that waits to be handed over
  * gathered, when that was last done, a direct conversation, what a gap is told by (`gapKept`),
- * and a word of a thread that was brought about. They are written seldom, a busy hour's names
- * would let them go, and without them what was noted would be lost, gathering would begin
- * again from nothing at every interval, a direct conversation would not be found again after a
- * gap, a gap would not be read from its beginning, and a word done with would be asked of
- * Discord again, a thread someone took the bot out of joined once more.
+ * and a word of a thread that was brought about or that waits for the sight of its thread. They
+ * are written seldom, a busy hour's names would let them go, and without them what was noted
+ * would be lost, gathering would begin again from nothing at every interval, a direct
+ * conversation would not be found again after a gap, a gap would not be read from its
+ * beginning, and a word done with would be asked of Discord again, a thread someone took the
+ * bot out of joined once more, a thread Discord refuses the sight of asked of at every start.
  */
 const keptApart = (name: string): boolean =>
   name === KEPT_GATHERED ||
   KEPT_FRESH.test(name) ||
   KEPT_DIRECT.test(name) ||
   KEPT_SAID.test(name) ||
+  KEPT_UNSEEN.test(name) ||
   gapKept(name);
 
 /**
@@ -160,10 +171,27 @@ export function keepSaid(kept: Map<string, string>, thread: string, moment: stri
   }
 }
 
-/** Lets go of what was kept of the words the account says no more: `stands` answers whether a thread has a word still. */
+/** Keeps the moment of a word that waits for the sight of its thread, and lets go of the oldest such past the bound the words brought about have. */
+export function keepUnseen(kept: Map<string, string>, thread: string, moment: string): void {
+  keepDiscord(kept, unseenAs(thread), moment);
+  const unseen = [...kept.keys()].filter((name) => KEPT_UNSEEN.test(name));
+  for (const oldest of unseen.slice(0, Math.max(0, unseen.length - DISCORD_SAID_MOST))) {
+    kept.delete(oldest);
+  }
+}
+
+/**
+ * Lets go of what was kept of the words the account says no more, brought about or waiting for
+ * the sight of their thread: `stands` answers whether a thread has a word still.
+ */
 export function forgetSaid(kept: Map<string, string>, stands: (thread: string) => boolean): void {
   for (const name of [...kept.keys()]) {
-    if (KEPT_SAID.test(name) && !stands(name.slice(SAID.length))) {
+    const thread = KEPT_SAID.test(name)
+      ? name.slice(SAID.length)
+      : KEPT_UNSEEN.test(name)
+        ? name.slice(UNSEEN.length)
+        : undefined;
+    if (thread !== undefined && !stands(thread)) {
       kept.delete(name);
     }
   }

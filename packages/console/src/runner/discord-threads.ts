@@ -4,11 +4,20 @@ import {
   discordHearsOf,
   discordJoinedSince,
   discordMadeFor,
+  discordStateAsks,
   discordStateJoined,
   discordStateLearns,
   discordStateLeft,
 } from "./discord-event.js";
-import { followedAs, forgetSaid, keepDiscord, keepSaid, saidAs } from "./discord-kept.js";
+import {
+  followedAs,
+  forgetSaid,
+  keepDiscord,
+  keepSaid,
+  keepUnseen,
+  saidAs,
+  unseenAs,
+} from "./discord-kept.js";
 import {
   type DiscordClient,
   type DiscordRefusal,
@@ -31,8 +40,9 @@ import type { WakeHost, WakeListen } from "./types.js";
 //   that no waiting mends; a thread that is archived, or that does not exist yet, is asked
 //   again once it is heard of, however many sessions begin meanwhile, and so is a thread to
 //   leave that Discord refuses the bot the sight of, since it takes nobody out of a thread for
-//   that; and a call that got no answer, met a limit or a refused token is asked again after a
-//   wait that doubles, so many times in all;
+//   that: kept from one run to the next, since Discord refuses the sight of a private thread
+//   the bot is no member of the same, which nothing says again; and a call that got no answer,
+//   met a limit or a refused token is asked again after a wait that doubles, so many times;
 // - no thread is left on what the source merely does not know: where nothing says whether the
 //   bot is a member of a thread the account let go, Discord is asked of the thread first, and
 //   the bot leaves only where it has been a member since before the word;
@@ -105,7 +115,10 @@ const waitOf = (count: number, answer: DiscordRefusal): number =>
 /**
  * The refusals that say the bot may not see a thread or its channel, by Discord's number or by
  * a 403 that names none. Discord takes nobody out of a thread for that (its page on threads):
- * the bot may be a member still, so a word that lets such a thread go is not done with.
+ * the bot may be a member still, so a word that lets such a thread go is not done with. It
+ * answers the same of a private thread the bot is no member of, where there is nothing to
+ * leave and nothing says the thread again: so the wait is kept from one run to the next
+ * (`unseenAs`), and no start of the runner asks of that thread again.
  */
 const NO_SIGHT: ReadonlySet<string> = new Set([
   "missing_access",
@@ -204,6 +217,7 @@ export function discordThreads(options: {
 
   const settle = (thread: string, word: WakeListen): void => {
     keepSaid(host.kept, thread, momentOf(word));
+    host.kept.delete(unseenAs(thread));
     waits.delete(thread);
     tried.delete(thread);
   };
@@ -217,20 +231,35 @@ export function discordThreads(options: {
     return isSnowflake(since) ? momentOfSnowflake(since) : undefined;
   };
 
-  /** A word waits for its thread to be heard of, said in a line once while the source runs. */
-  const wait = (thread: string, word: WakeListen, line?: string): void => {
+  /**
+   * A word waits for its thread to be heard of, said in a line once while the source runs. One
+   * that waits for the sight of its thread (`unseen`) is kept from one run to the next: a
+   * runner started again asks nothing of it, and its line is said once a word.
+   */
+  const wait = (thread: string, word: WakeListen, line?: string, unseen = false): void => {
     const known = state.threads.get(thread);
     waits.set(thread, {
       at: word.at,
       seen: known !== undefined && !known.archived ? known : undefined,
     });
+    if (line === undefined) {
+      return;
+    }
+    const said = `${line}; it is asked again once the thread is heard of`;
+    if (unseen) {
+      if (host.kept.get(unseenAs(thread)) !== momentOf(word)) {
+        keepUnseen(host.kept, thread, momentOf(word));
+        host.log(said);
+      }
+      return;
+    }
     const name = `${thread}:${word.at}`;
-    if (line !== undefined && !waitSaid.has(name)) {
+    if (!waitSaid.has(name)) {
       if (waitSaid.size >= MAX_WROTE) {
         waitSaid.clear();
       }
       waitSaid.add(name);
-      host.log(`${line}; it is asked again once the thread is heard of`);
+      host.log(said);
     }
   };
 
@@ -309,12 +338,13 @@ export function discordThreads(options: {
       // word of a thread to leave that the bot may not see, at the question or at the leave:
       // it may be a member still, and leaves once Discord says the thread again. A thread to
       // leave that Discord does not know is none the bot is in.
+      const unseen = does !== "join" && NO_SIGHT.has(answer.why);
       if (
+        unseen ||
         answer.why === "thread_archived" ||
-        (does === "join" && answer.why === "unknown_channel") ||
-        (does !== "join" && NO_SIGHT.has(answer.why))
+        (does === "join" && answer.why === "unknown_channel")
       ) {
-        wait(thread, word, line);
+        wait(thread, word, line, unseen);
         return;
       }
       settle(thread, word);
@@ -340,9 +370,12 @@ export function discordThreads(options: {
    * member, and answers what is to do by what it says: nothing to leave where it names no
    * member of the bot's, or no thread; nothing to do where the bot has been a member since
    * after the word, which then waits for the thread to be heard of; and the leave otherwise.
-   * What is answered is taken into what the source knows, where it is of a server it knows.
+   * What is answered is taken into what the source knows, where it is of a server it knows,
+   * and weighed by when it was asked: what the source heard of the membership while the
+   * question was on its way stands against it.
    */
   const asked = async (calls: DiscordClient, thread: string, word: WakeListen): Promise<Deed> => {
+    const sent = discordStateAsks(state);
     const answer = await within(host, stopping.signal, (until) =>
       calls.channel(thread, { until, patience: PATIENCE_MS }),
     );
@@ -358,17 +391,25 @@ export function discordThreads(options: {
       failed(thread, "ask", word, { ok: false, why: "unreadable", refused: false });
       return NOTHING;
     }
-    discordStateLearns(state, place);
-    if (!isDiscordThread(place.type) || !place.member) {
+    const learned = discordStateLearns(state, place, sent);
+    if (!isDiscordThread(place.type)) {
       return { does: "settled", word };
     }
-    // A join of the source's own stands behind the membership where it made one, whatever it
-    // knows of the thread: the answer alone names the moment Discord took the join.
-    const since = discordJoinedSince(
-      { member: true, joined: place.joined, made: discordMadeFor(state, thread, place.joined) },
-      word.at,
-    );
-    if (since || hears().followsThread(thread)) {
+    // The membership as the source knows it now, the answer weighed. Of a thread it knows
+    // nothing of still, by the answer, and by a join of its own that Discord answered while
+    // the question was on its way, which an answer that names no member leaves standing: that
+    // join stands behind the membership whatever the source knows of the thread.
+    const join = state.joins.get(thread);
+    const joined = place.member ? place.joined : join?.at;
+    const mine: Pick<DiscordPlace, "member" | "joined" | "made"> | undefined = learned
+      ? state.threads.get(thread)
+      : place.member || join !== undefined
+        ? { member: true, joined, made: discordMadeFor(state, thread, joined) }
+        : undefined;
+    if (mine?.member !== true) {
+      return { does: "settled", word };
+    }
+    if (discordJoinedSince(mine, word.at) || hears().followsThread(thread)) {
       wait(thread, word);
       return NOTHING;
     }
@@ -519,7 +560,13 @@ export function discordThreads(options: {
         settle(thread, deed.word);
         continue;
       }
-      const waiting = waits.get(thread);
+      let waiting = waits.get(thread);
+      if (waiting === undefined && word.off && host.kept.get(unseenAs(thread)) === momentOf(word)) {
+        // Refused the sight of in a run before this one: the word waits on, as it does where
+        // a session begins anew, and nothing is asked until Discord says the thread.
+        waiting = { at: word.at, seen: undefined };
+        waits.set(thread, waiting);
+      }
       if (waiting?.at === word.at) {
         // Heard of since: the source knows the thread as one that is not archived, by another
         // saying of Discord's than when the wait began. A session's own list of its threads

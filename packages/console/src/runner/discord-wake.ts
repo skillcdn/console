@@ -5,6 +5,7 @@ import {
   discordHeardKnown,
   discordPlaceNamed,
   discordPlaceUnsure,
+  discordStateAsks,
   discordStateJoined,
   discordStateLearns,
 } from "./discord-event.js";
@@ -550,11 +551,12 @@ async function placed(
   if (refused.has(heard.where.id)) {
     return heard;
   }
+  const asked = discordStateAsks(state);
   const answer = await client.channel(heard.where.id, { until });
   if (answer.ok) {
     // A place of another server than the message's, or of none, is nothing the source takes.
     if (answer.channel.id === heard.where.id && answer.channel.server === heard.where.server) {
-      discordStateLearns(state, answer.channel);
+      discordStateLearns(state, answer.channel, asked);
     }
   } else if (
     answer.refused &&

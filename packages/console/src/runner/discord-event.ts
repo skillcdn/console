@@ -46,10 +46,13 @@ const MAX_THREAD_MEMBERS = 100;
 /** How many threads the source remembers having joined itself since a session began: the latest. */
 const MAX_JOINS = 1000;
 /**
- * How long after Discord answered the source's own join, by the runner's clock, Discord may say
- * the membership began, by its own, for the two to be one membership.
+ * How far apart the moment Discord answered the source's own join, by the runner's clock, and
+ * the moment Discord says the membership began, by its own, may be for the two to be one
+ * membership: so long before the answer, and so long after it.
  */
 const JOIN_APART_MS = 60_000;
+/** How many servers the source remembers Discord to have said since a session began: one past them counts as said for the first time. */
+const MAX_SERVERS_SAID = 1000;
 /** Discord's number for the kind of message that answers another. */
 const REPLY = 19;
 
@@ -112,6 +115,12 @@ export interface DiscordPlace {
    */
   made?: number | undefined;
   /**
+   * For a thread: the source's count (`DiscordState.sayings`) as the bot's membership of it
+   * was last said, either way: by an event, by a list or an answer of Discord's, or by a call
+   * of the source's own. What was asked for before that says nothing of the membership.
+   */
+  said?: number | undefined;
+  /**
    * For a thread: set where nothing said whether the bot is a member of it, the thread first
    * heard of in an event that carries no membership (a thread made, or changed). `member` is
    * false then, and says nothing: no word of the account's is done with by it.
@@ -134,11 +143,23 @@ export interface DiscordState {
   /**
    * The threads the bot joined by a call of the source's own since the session began, by the
    * thread's id and whatever else is known of the thread: the moment of what the call was made
-   * for (`DiscordPlace.made`), and the moment Discord answered it by the runner's clock. A
-   * thread the source knew nothing of as it joined, and one Discord says again, is weighed by
-   * it (`discordMadeFor`). It ends with the membership, wherever the source hears of that.
+   * for (`DiscordPlace.made`), the moment Discord answered it by the runner's clock, and the
+   * source's count as it did (`sayings`). A thread the source knew nothing of as it joined,
+   * and one Discord says again, is weighed by it (`discordMadeFor`). It ends with the
+   * membership, wherever the source hears of that.
    */
-  readonly joins: Map<string, { readonly made: number; readonly at: number }>;
+  readonly joins: Map<
+    string,
+    { readonly made: number; readonly at: number; readonly said: number }
+  >;
+  /**
+   * How many times the source heard of the bot's membership of a thread, by anything that says
+   * one, for as long as the source runs: the order by which what Discord answers is weighed
+   * against what the source heard while the question was on its way (`discordStateAsks`).
+   */
+  sayings: number;
+  /** The servers Discord said since the session began: the first saying of one was asked for as the session began. */
+  readonly listed: Set<string>;
 }
 
 export const discordState = (): DiscordState => ({
@@ -147,13 +168,33 @@ export const discordState = (): DiscordState => ({
   channels: new Map(),
   threads: new Map(),
   joins: new Map(),
+  sayings: 0,
+  listed: new Set(),
 });
+
+/** Counts one more saying of a membership, and answers the count. */
+const saying = (state: DiscordState): number => {
+  state.sayings += 1;
+  return state.sayings;
+};
+
+/**
+ * The source's count as a question of a thread is sent, taken before it goes out: what Discord
+ * answers is weighed by it, since the source may hear of the membership while the question is
+ * on its way (`discordStateLearns`).
+ */
+export const discordStateAsks = (state: Pick<DiscordState, "sayings">): number => state.sayings;
+
+/** Whether Discord says a membership began well before it answered the source's own join of the thread: that join found the bot a member and began nothing. */
+const beganBefore = (at: number, joined: number | undefined): boolean =>
+  joined !== undefined && joined < at - JOIN_APART_MS;
 
 /**
  * What a membership of a thread that Discord says began at `joined` was made for, where the
  * source began it itself since the session began (`DiscordState.joins`). A membership that
  * began well after Discord answered the source's own join is another, which someone gave the
- * bot since, the first having ended unheard: nothing of the source's stands behind that one.
+ * bot since, the first having ended unheard; one that began well before it is another too,
+ * which the join found there and did nothing to. Nothing of the source's stands behind either.
  */
 export const discordMadeFor = (
   state: Pick<DiscordState, "joins">,
@@ -161,9 +202,28 @@ export const discordMadeFor = (
   joined: number | undefined,
 ): number | undefined => {
   const join = state.joins.get(thread);
-  return join !== undefined && (joined === undefined || joined <= join.at + JOIN_APART_MS)
+  return join !== undefined &&
+    !beganBefore(join.at, joined) &&
+    (joined === undefined || joined <= join.at + JOIN_APART_MS)
     ? join.made
     : undefined;
+};
+
+/**
+ * What stands behind a membership the source knew already, as Discord says when it began:
+ * what stood, but where that is well before Discord answered the source's own join, which
+ * began nothing then.
+ */
+const madeOf = (
+  state: DiscordState,
+  thread: string,
+  stood: number | undefined,
+  joined: number | undefined,
+): number | undefined => {
+  const join = state.joins.get(thread);
+  return stood !== undefined && !(join !== undefined && beganBefore(join.at, joined))
+    ? stood
+    : discordMadeFor(state, thread, joined);
 };
 
 /** A session began anew, as this account: nothing known before it stands, and Discord says every server again. */
@@ -173,6 +233,7 @@ export function discordStateBegins(state: DiscordState, me: string): void {
   state.channels.clear();
   state.threads.clear();
   state.joins.clear();
+  state.listed.clear();
 }
 
 /** The ids of a list that read as ids, so many at the most. */
@@ -268,10 +329,16 @@ function channelTaken(
  * alone. The bot is a member where the event says so, or where it was one already and the
  * event says nothing of it.
  */
-function takeThread(state: DiscordState, value: unknown, says: boolean, of?: string): void {
+function takeThread(
+  state: DiscordState,
+  value: unknown,
+  says: boolean,
+  of?: string,
+  asked?: number,
+): void {
   const thread = discordChannelOf(value);
   if (thread !== undefined) {
-    threadTaken(state, thread, of ?? thread.server, says);
+    threadTaken(state, thread, of ?? thread.server, says, asked);
   }
 }
 
@@ -282,12 +349,19 @@ function takeThread(state: DiscordState, value: unknown, says: boolean, of?: str
  * where it is one, so a thread without it is one the bot is no member of, whatever was known
  * before. A thread made or changed carries none, and says nothing of it: what was known stands,
  * and where nothing was, the membership is unsaid (`unsure`).
+ *
+ * `asked` is the source's count as what says the membership was asked for, where it was: an
+ * answer by the question, and the first saying of a session's server by the session's
+ * beginning. It may have been made before the source heard of the membership by something
+ * else, and is taken after: what the source heard since then stands, a join of its own that
+ * Discord answered among it. What Discord sends unasked is weighed by when it arrives.
  */
 function threadTaken(
   state: DiscordState,
   thread: DiscordChannel,
   server: string | undefined,
   says: boolean,
+  asked?: number,
 ): void {
   if (server === undefined || !state.servers.has(server) || !isDiscordThread(thread.type)) {
     return;
@@ -298,9 +372,23 @@ function threadTaken(
     thread.parent !== undefined && state.channels.get(thread.parent)?.server === server
       ? thread.parent
       : undefined;
-  const member = thread.member || (!says && was?.member === true);
+  const join = state.joins.get(thread.id);
+  const since =
+    asked === undefined
+      ? undefined
+      : was?.said !== undefined && was.said > asked
+        ? was
+        : !thread.member && join !== undefined && join.said > asked
+          ? { member: true, joined: join.at, said: join.said }
+          : undefined;
+  const member =
+    since === undefined ? thread.member || (!says && was?.member === true) : since.member;
   // What says the membership now says when it began; what says nothing of it leaves what was known.
-  const joined = member ? (thread.joined ?? was?.joined) : undefined;
+  const joined = !member
+    ? undefined
+    : since === undefined
+      ? (thread.joined ?? was?.joined)
+      : since.joined;
   if (says && !member) {
     // No member of the bot's: a membership the source began itself is over.
     state.joins.delete(thread.id);
@@ -313,14 +401,19 @@ function threadTaken(
     member,
     archived: thread.archived,
     joined,
-    made: member ? (was?.made ?? discordMadeFor(state, thread.id, joined)) : undefined,
+    made: member ? madeOf(state, thread.id, was?.made, joined) : undefined,
+    said: since !== undefined ? since.said : says || thread.member ? saying(state) : was?.said,
     ...(!member && !says && (was === undefined || was.unsure === true)
       ? { unsure: true as const }
       : {}),
   });
 }
 
-/** Whether the bot is a member of a thread, as an event says of it: a thread the source knew nothing of is known from here, under no channel. */
+/**
+ * Whether the bot is a member of a thread, as an event says of it, either way: a thread the
+ * source knew nothing of is known from here, under no channel, as one the bot is a member of
+ * or as one it was taken out of, which is then none to leave.
+ */
 function member(
   state: DiscordState,
   thread: string,
@@ -336,21 +429,23 @@ function member(
   if (was !== undefined) {
     was.member = is;
     was.joined = is ? (joined ?? was.joined) : undefined;
-    was.made = is ? (was.made ?? discordMadeFor(state, thread, was.joined)) : undefined;
+    was.made = is ? madeOf(state, thread, was.made, was.joined) : undefined;
     was.unsure = undefined;
+    was.said = saying(state);
     return;
   }
   const of = snowflakeOf(server);
-  if (is && of !== undefined && state.servers.has(of)) {
+  if (of !== undefined && state.servers.has(of)) {
     putThread(state.threads, thread, {
       server: of,
       type: DISCORD_CHANNEL.publicThread,
       parent: undefined,
       last: undefined,
-      member: true,
+      member: is,
       archived: false,
-      joined,
-      made: discordMadeFor(state, thread, joined),
+      joined: is ? joined : undefined,
+      made: is ? discordMadeFor(state, thread, joined) : undefined,
+      said: saying(state),
     });
   }
 }
@@ -389,11 +484,18 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
       .slice(0, MAX_MEMBERS_READ)
       .find((one) => isObject(one) && isObject(one.user) && one.user.id === me);
     state.servers.set(server, new Set(isObject(own) ? idsOf(own.roles, MAX_ROLES) : []));
+    // A session's server said for the first time was asked for as the session began, before
+    // anything the source heard of since: a join of its own that Discord answered meanwhile
+    // stands against a list made before it. A server said again is weighed as it arrives.
+    const asked = state.listed.has(server) ? undefined : 0;
+    if (state.listed.size < MAX_SERVERS_SAID) {
+      state.listed.add(server);
+    }
     for (const channel of listOf(parsed.data.channels).slice(0, MAX_CHANNELS)) {
       takeChannel(state, channel, server);
     }
     for (const thread of listOf(parsed.data.threads).slice(0, MAX_THREADS)) {
-      takeThread(state, thread, true, server);
+      takeThread(state, thread, true, server, asked);
     }
     return;
   }
@@ -528,6 +630,8 @@ export function discordStateTakes(state: DiscordState, name: string, data: unkno
  * and the event came first; a thread the source knows nothing of stays unknown until an event
  * names it, and is weighed then by what the call was made for, which is kept by the thread's
  * id until the session begins anew (`DiscordState.joins`), so many threads and no more.
+ * Where Discord said the bot a member since well before the call, the call began nothing:
+ * what stood behind that membership stands, and nothing of this call does.
  */
 export function discordStateJoined(
   state: DiscordState,
@@ -535,9 +639,16 @@ export function discordStateJoined(
   at: number,
   made?: number,
 ): void {
+  const said = saying(state);
+  const known = state.threads.get(thread);
+  if (known?.member === true && beganBefore(at, known.joined)) {
+    known.unsure = undefined;
+    known.said = said;
+    return;
+  }
   state.joins.delete(thread);
   if (made !== undefined) {
-    state.joins.set(thread, { made, at });
+    state.joins.set(thread, { made, at, said });
     for (const oldest of state.joins.keys()) {
       if (state.joins.size <= MAX_JOINS) {
         break;
@@ -545,7 +656,6 @@ export function discordStateJoined(
       state.joins.delete(oldest);
     }
   }
-  const known = state.threads.get(thread);
   if (known === undefined) {
     return;
   }
@@ -555,15 +665,18 @@ export function discordStateJoined(
   }
   known.made = made;
   known.unsure = undefined;
+  known.said = said;
 }
 export function discordStateLeft(state: DiscordState, thread: string): void {
   state.joins.delete(thread);
+  const said = saying(state);
   const known = state.threads.get(thread);
   if (known !== undefined) {
     known.member = false;
     known.joined = undefined;
     known.made = undefined;
     known.unsure = undefined;
+    known.said = said;
   }
 }
 
@@ -571,15 +684,33 @@ export function discordStateLeft(state: DiscordState, thread: string): void {
  * Takes a channel or a thread as Discord answered it to a question of the source's own
  * (`GET /channels/{id}`), by the rules an event of one meets: of a server the source knows, a
  * thread under a channel it knows. Answers whether the source knows the place now.
+ *
+ * `asked` is the source's count as the question was sent (`discordStateAsks`). What the source
+ * heard of the bot's membership of the thread after that, by an event or by a call of its own
+ * that Discord answered, stands against the answer, which may have been made before it: the
+ * answer ends no membership that began since, and brings back none that ended since.
  */
-export function discordStateLearns(state: DiscordState, place: DiscordChannel): boolean {
+export function discordStateLearns(
+  state: DiscordState,
+  place: DiscordChannel,
+  asked: number,
+): boolean {
   const server = place.server;
-  if (server === undefined) {
+  if (isDiscordThread(place.type)) {
+    if (server !== undefined && state.servers.has(server)) {
+      threadTaken(state, place, server, true, asked);
+      return state.threads.get(place.id)?.server === server;
+    }
+    // Of a server the source does not know nothing is taken, but that an answer that names
+    // no member of the bot's ends a join of the source's own answered before it was asked.
+    const join = state.joins.get(place.id);
+    if (!place.member && join !== undefined && join.said <= asked) {
+      state.joins.delete(place.id);
+    }
     return false;
   }
-  if (isDiscordThread(place.type)) {
-    threadTaken(state, place, server, true);
-    return state.threads.get(place.id)?.server === server;
+  if (server === undefined) {
+    return false;
   }
   channelTaken(state, place, server);
   return state.channels.get(place.id)?.server === server;

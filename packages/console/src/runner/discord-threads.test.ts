@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { discordState, discordStateBegins, discordStateTakes } from "./discord-event.js";
-import { DISCORD_SAID_MOST, followedAs, keepDiscord, keepSaid, saidAs } from "./discord-kept.js";
-import { type DiscordClient, discordClient } from "./discord-rest.js";
+import {
+  discordState,
+  discordStateAsks,
+  discordStateBegins,
+  discordStateJoined,
+  discordStateLearns,
+  discordStateTakes,
+} from "./discord-event.js";
+import {
+  DISCORD_SAID_MOST,
+  discordKeptFits,
+  followedAs,
+  keepDiscord,
+  keepSaid,
+  keepUnseen,
+  saidAs,
+  unseenAs,
+} from "./discord-kept.js";
+import { type DiscordClient, discordChannelOf, discordClient } from "./discord-rest.js";
 import { DISCORD_WORD_TRIES, DISCORD_WORD_WAIT_MS, discordThreads } from "./discord-threads.js";
 import { MAX_KEPT } from "./messenger-kept.js";
 import {
@@ -802,6 +818,111 @@ describe("a thread to leave that Discord refuses the bot the sight of", () => {
       await t.threads.end();
     }
   });
+
+  it("waits where the question is refused so under any of its names, kept by a name of its own", async () => {
+    for (const [json, why] of [
+      [DENIED, "missing_access"],
+      [{ code: 50013, message: "Missing Permissions" }, "missing_permissions"],
+      [{ message: "Forbidden" }, "http_403"],
+    ] as const) {
+      const t = part({ said: [word(THREAD, true)], rest: refuses("GET", 403, json) });
+      await t.look();
+      for (let looks = 0; looks < 20; looks += 1) {
+        await t.pass(15_000);
+        await t.look();
+      }
+      expect(t.asks(), why).toEqual([get()]);
+      expect(t.kept.has(saidAs(THREAD)), why).toBe(false);
+      expect(t.kept.get(unseenAs(THREAD)), why).toBe(String(AT - 60_000));
+      expect(t.log, why).toEqual([
+        `the discord wake source could not ask Discord of a thread the account let go (${why}); it is asked again once the thread is heard of`,
+      ]);
+      await t.threads.end();
+    }
+  });
+
+  it("asks nothing of it again where nothing says the thread, in a session begun anew and in a runner started again, and says its line once a word", async () => {
+    // Discord refuses the sight of a private thread the bot is no member of the same, and
+    // nothing says that thread again.
+    const line =
+      "the discord wake source could not ask Discord of a thread the account let go (missing_access); it is asked again once the thread is heard of";
+    const said = [word(THREAD, true)];
+    const t = part({ said, rest: refuses("GET", 403, DENIED) });
+    await t.look();
+    expect(t.asks()).toEqual([get()]);
+    expect(t.log).toEqual([line]);
+    // A session begins anew and names no such thread.
+    discordStateBegins(t.state, BOT);
+    discordStateTakes(t.state, "GUILD_CREATE", serverOf());
+    t.threads.anew();
+    await t.look();
+    await t.pass(60 * 60_000);
+    await t.look();
+    expect(t.asks()).toEqual([get()]);
+    expect(t.log).toEqual([line]);
+    await t.threads.end();
+    // A runner started again, with what the one before it kept: no question, no line.
+    const again = part({ said, kept: t.kept, rest: refuses("GET", 403, DENIED) });
+    for (let looks = 0; looks < 20; looks += 1) {
+      await again.look();
+      await again.pass(15_000);
+    }
+    expect(again.asks()).toEqual([]);
+    expect(again.log).toEqual([]);
+    // Discord says something of the thread to that run: asked once more, and no line twice.
+    discordStateTakes(again.state, "THREAD_UPDATE", threadOf());
+    again.threads.heardOf(THREAD);
+    await again.settle();
+    await again.pass(60 * 60_000);
+    await again.look();
+    expect(again.asks()).toEqual([get()]);
+    expect(again.log).toEqual([]);
+    // The account says the word again: that word is asked of, and its line said.
+    said.push(word(THREAD, true, AT + 5000));
+    await again.look();
+    await again.look();
+    expect(again.asks()).toEqual([get(), get()]);
+    expect(again.log).toEqual([line]);
+    expect(again.kept.get(unseenAs(THREAD))).toBe(String(AT + 5000));
+    // What was kept of the wait is let go with the word.
+    said.splice(0, said.length, word(OTHER, true));
+    await again.look();
+    expect(again.kept.has(unseenAs(THREAD))).toBe(false);
+    await again.threads.end();
+  });
+
+  it("is done with where Discord says the bot taken out of the thread, of one the source does not know too", async () => {
+    const out = { id: THREAD, guild_id: SERVER, removed_member_ids: [BOT] };
+    const t = part({ said: [word(THREAD, true)], rest: refuses("GET", 403, DENIED) });
+    await t.look();
+    expect(t.asks()).toEqual([get()]);
+    expect(t.state.threads.has(THREAD)).toBe(false);
+    // There is nothing to leave: the word is done with, and nothing is asked.
+    discordStateTakes(t.state, "THREAD_MEMBERS_UPDATE", out);
+    t.threads.heardOf(THREAD);
+    await t.settle();
+    await t.pass(60 * 60_000);
+    await t.look();
+    expect(t.asks()).toEqual([get()]);
+    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    expect(t.kept.has(unseenAs(THREAD))).toBe(false);
+    expect(t.log).toHaveLength(1);
+    await t.threads.end();
+    // So where the wait is one a run before this one kept, and the next look is the first.
+    const again = part({
+      said: [word(THREAD, true)],
+      kept: new Map([[unseenAs(THREAD), String(AT - 60_000)]]),
+      rest: refuses("GET", 403, DENIED),
+    });
+    discordStateTakes(again.state, "THREAD_MEMBERS_UPDATE", out);
+    again.threads.heardOf(THREAD);
+    await again.look();
+    expect(again.asks()).toEqual([]);
+    expect(again.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    expect(again.kept.has(unseenAs(THREAD))).toBe(false);
+    expect(again.log).toEqual([]);
+    await again.threads.end();
+  });
 });
 
 describe("the question before a leave, where Discord answers it otherwise than asked", () => {
@@ -860,6 +981,66 @@ describe("the question before a leave, where Discord answers it otherwise than a
     expect(t.asks()).toEqual([get(), get(), leave()]);
     expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
     await t.threads.end();
+  });
+
+  it("goes by what the source heard of the membership while the question was on its way", async () => {
+    /** Has Discord answer the question of a thread only when the test says so. */
+    const held = (t: ReturnType<typeof part>): { answer(): void } => {
+      let answer = (): void => undefined;
+      const fetch = t.host.fetch;
+      t.host.fetch = async (url, init) => {
+        if (init.method === "GET") {
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+        }
+        return fetch(url, init);
+      };
+      return { answer: () => answer() };
+    };
+    // The answer names no member of the bot's, as Discord made it before the bot was one. An
+    // event says the bot a member since before the word while the question is on its way:
+    // the answer ends nothing of that, and the bot leaves as the account said.
+    const t = part({ said: [word(THREAD, true)], rest: answers(() => threadOf()) });
+    discordStateTakes(t.state, "THREAD_UPDATE", threadOf());
+    const question = held(t);
+    await t.look();
+    discordStateTakes(t.state, "THREAD_MEMBER_UPDATE", memberSince(90_000));
+    question.answer();
+    await t.settle();
+    expect(t.asks()).toEqual([get(), leave()]);
+    expect(t.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    await t.threads.end();
+    // The bot is named in a thread the source knows nothing of, after the word, and the wake's
+    // join is answered while the question is on its way: the account follows the thread
+    // again, the word is not done with, and the source knows the bot a member.
+    const named = part({ said: [word(THREAD, true)], rest: answers(() => threadOf()) });
+    const asked = held(named);
+    await named.look();
+    discordStateJoined(named.state, THREAD, named.now(), AT - 30_000);
+    asked.answer();
+    await named.settle();
+    await named.look();
+    expect(named.asks()).toEqual([get()]);
+    expect(named.kept.has(saidAs(THREAD))).toBe(false);
+    expect(named.state.threads.get(THREAD)).toMatchObject({ member: true, made: AT - 30_000 });
+    await named.threads.end();
+    // Asked after the bot was a member, an answer that names none ends that: nothing to leave.
+    const after = part({
+      said: [word(THREAD, true)],
+      threads: [since(90_000)],
+      rest: answers(() => threadOf()),
+    });
+    discordStateTakes(after.state, "THREAD_UPDATE", threadOf());
+    const answer = discordChannelOf(threadOf());
+    expect(
+      answer !== undefined &&
+        discordStateLearns(after.state, answer, discordStateAsks(after.state)),
+    ).toBe(true);
+    await after.look();
+    expect(after.asks()).toEqual([]);
+    expect(after.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    await after.threads.end();
   });
 });
 
@@ -1029,6 +1210,56 @@ describe("a word that waits for its thread", () => {
     expect(t.log).toEqual([line]);
     await t.threads.end();
   });
+
+  it("is asked once Discord says the thread's server again while the session stands, and once an answer of Discord's names the thread", async () => {
+    for (const how of ["a server said again", "an answer"] as const) {
+      let unknown = true;
+      const t = part({
+        said: [word(THREAD, false)],
+        rest: (asked) =>
+          unknown && asked.method === "PUT"
+            ? { status: 404, json: { code: 10003, message: "Unknown Channel" } }
+            : undefined,
+      });
+      await t.look();
+      await t.pass(60 * 60_000);
+      await t.look();
+      expect(t.asks(), how).toEqual([join()]);
+      unknown = false;
+      if (how === "an answer") {
+        // What Discord answers of the thread to another question of the source's, a wake's say.
+        const answer = discordChannelOf(threadOf());
+        expect(
+          answer !== undefined && discordStateLearns(t.state, answer, discordStateAsks(t.state)),
+          how,
+        ).toBe(true);
+      } else {
+        discordStateTakes(t.state, "GUILD_CREATE", serverOf({ threads: [threadOf()] }));
+      }
+      await t.look();
+      await t.look();
+      expect(t.asks(), how).toEqual([join(), join()]);
+      expect(t.state.threads.get(THREAD)?.member, how).toBe(true);
+      await t.threads.end();
+    }
+    // A thread the source knew as the wait began is heard of the same, said again with its
+    // server: the bot may not leave it for now, and is asked to once more.
+    const seen = part({
+      said: [word(THREAD, true)],
+      threads: [since(90_000)],
+      rest: refuses("DELETE", 403, { code: 50001, message: "Missing Access" }),
+    });
+    await seen.look();
+    await seen.pass(60 * 60_000);
+    await seen.look();
+    expect(seen.asks()).toEqual([leave()]);
+    discordStateTakes(seen.state, "GUILD_CREATE", serverOf({ threads: [since(90_000)] }));
+    await seen.look();
+    await seen.look();
+    expect(seen.asks()).toEqual([leave(), leave()]);
+    expect(seen.log).toHaveLength(1);
+    await seen.threads.end();
+  });
 });
 
 describe("a join for what the account follows by itself", () => {
@@ -1193,6 +1424,61 @@ describe("joins for what the account follows by itself, many and refused", () =>
     expect(t.state.threads.get(THREAD)?.member).toBe(true);
     await t.threads.end();
   });
+
+  it("tries the join back Discord refused for good where the account writes there again, a try a message", async () => {
+    let refused = true;
+    let answer = (): void => undefined;
+    const t = part({
+      said: [word(THREAD, true)],
+      threads: [since(90_000)],
+      rest: (asked) =>
+        refused && asked.method === "PUT"
+          ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+          : undefined,
+    });
+    const fetch = t.host.fetch;
+    t.host.fetch = async (url, init) => {
+      if (init.method === "DELETE") {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+      }
+      return fetch(url, init);
+    };
+    await t.look();
+    // The account writes in the thread while the bot is leaving it: the bot goes back, and
+    // Discord refuses that for good.
+    keepDiscord(t.kept, followedAs(THREAD), idAt(-1000));
+    answer();
+    await t.settle();
+    const back =
+      "the discord wake source could not join again a thread the account followed again as the bot left it (missing_access)";
+    expect(t.asks()).toEqual([leave(), join()]);
+    expect(t.log).toEqual([back]);
+    // No look tries it again, however long.
+    await t.pass(60 * 60_000);
+    await t.look();
+    expect(t.asks()).toEqual([leave(), join()]);
+    // A message of the account's own does, once, as the join for a message it is by then.
+    const own =
+      "the discord wake source could not join a thread the account wrote in (missing_access)";
+    t.threads.wrote(THREAD);
+    await t.settle();
+    await t.pass(60 * 60_000);
+    await t.look();
+    expect(t.asks()).toEqual([leave(), join(), join()]);
+    expect(t.log).toEqual([back, own]);
+    t.threads.wrote(THREAD);
+    await t.settle();
+    expect(t.asks()).toEqual([leave(), join(), join(), join()]);
+    expect(t.log).toEqual([back, own]);
+    refused = false;
+    t.threads.wrote(THREAD);
+    await t.settle();
+    expect(t.asks()).toEqual([leave(), join(), join(), join(), join()]);
+    expect(t.state.threads.get(THREAD)?.member).toBe(true);
+    await t.threads.end();
+  });
 });
 
 describe("what is kept of a word brought about", () => {
@@ -1262,6 +1548,28 @@ describe("what is kept of a word brought about", () => {
     const names = [...kept.keys()];
     expect(names).toHaveLength(DISCORD_SAID_MOST);
     expect(names[0]).toBe(saidAs(String(720_000_000_000_000_010n)));
+  });
+
+  it("keeps a word that waits for the sight of its thread the same: so many, apart from the latest names, held to its shape", () => {
+    const thread = (n: number): string => String(720_000_000_000_000_000n + BigInt(n));
+    const kept = new Map<string, string>();
+    for (let n = 0; n < DISCORD_SAID_MOST + 10; n += 1) {
+      keepUnseen(kept, thread(n), String(AT + n));
+    }
+    expect([...kept.keys()]).toHaveLength(DISCORD_SAID_MOST);
+    expect([...kept.keys()][0]).toBe(unseenAs(thread(10)));
+    // A busy day's names let none of them go, or a start would ask Discord again.
+    for (let n = 0; n < MAX_KEPT + 10; n += 1) {
+      keepDiscord(kept, `carried:${idAt(0, n)}`, "said");
+    }
+    expect(kept.get(unseenAs(thread(10)))).toBe(String(AT + 10));
+    // Read back from the desk's file, what is no moment under an id is nothing kept.
+    kept.set(unseenAs(THREAD), "soon");
+    kept.set("unseen:general", String(AT));
+    discordKeptFits(kept);
+    expect(kept.has(unseenAs(THREAD))).toBe(false);
+    expect(kept.has("unseen:general")).toBe(false);
+    expect(kept.get(unseenAs(thread(10)))).toBe(String(AT + 10));
   });
 });
 
