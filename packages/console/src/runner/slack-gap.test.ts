@@ -1005,6 +1005,76 @@ describe("the slack wake source", () => {
       expect(textsOf(partsOf(one.raised[1]))).toContain("<!channel> at 12");
     });
 
+    it("reads a followed thread after its channel where the account was added there since the gap began: the page says that it was there as the thread named it, and was taken out after", async () => {
+      const thread = at(-20);
+      // The page is answered at once, or in the second pass: the thread waits for it.
+      for (const failing of [0, 1]) {
+        const asked: string[] = [];
+        let pages = 0;
+        const answers = slackOf(
+          {
+            conversations: [channel("C0OPS")],
+            messages: {
+              C0OPS: [
+                wrote(thread, "U0NOVA", "Shipping.", { thread_ts: thread }),
+                wrote(at(10), TOM, `<@${MEMBER}> can you?`, { thread_ts: thread }),
+                moved(20, "channel_leave"),
+                wrote(at(30), TOM, `<@${MEMBER}> while out`, { thread_ts: thread }),
+                moved(180, "channel_join"),
+              ],
+            },
+          },
+          asked,
+        );
+        const one = await ran({
+          member: TOKEN,
+          now: () => T0 + 3 * HOUR,
+          // The joining was heard on the connection before the read began.
+          kept: listened(T0, { [`followed:C0OPS:${thread}`]: thread, "joined:C0OPS": at(180) }),
+          arrives: [HELLO],
+          read: (url) => {
+            pages += url.pathname.endsWith("conversations.history") ? 1 : 0;
+            return url.pathname.endsWith("conversations.history") && pages <= failing
+              ? { ok: false, error: "internal_error" }
+              : answers(url);
+          },
+        });
+        expect(swept(asked).slice(2)).toEqual([history("C0OPS"), replies("C0OPS", thread)]);
+        expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${thread}`]);
+        expect(textsOf(partsOf(one.raised[0]))).toContain(`<@${MEMBER}> can you?`);
+        expect(textsOf(partsOf(one.raised[0]))).not.toContain(`<@${MEMBER}> while out`);
+      }
+    });
+
+    it("reads a followed thread of a channel the account was added to since the gap began in the last pass, where the messenger answered for the channel's page in none", async () => {
+      const thread = at(-20);
+      const answers = slackOf({
+        conversations: [channel("C0OPS")],
+        messages: {
+          C0OPS: [
+            wrote(thread, "U0NOVA", "Shipping.", { thread_ts: thread }),
+            wrote(at(120), TOM, `<@${MEMBER}> can you?`, { thread_ts: thread }),
+          ],
+        },
+      });
+      let pages = 0;
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0, { [`followed:C0OPS:${thread}`]: thread, "joined:C0OPS": at(100) }),
+        arrives: [HELLO],
+        read: (url) => {
+          if (url.pathname.endsWith("conversations.history")) {
+            pages += 1;
+            return { ok: false, error: "internal_error" };
+          }
+          return answers(url);
+        },
+      });
+      expect(pages).toBe(GAP_PASSES);
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${thread}`]);
+    });
+
     it("marks nothing as said to the agent of before the account's own later message, in a conversation begun anew that carries both", async () => {
       const one = await ran({
         member: TOKEN,

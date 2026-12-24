@@ -115,11 +115,12 @@ it is tested against invented answers, and was not seen in a workspace.
     A conversation or a thread the messenger was not there for, by no answer or an error of its own, is asked after the others in the passes that follow, the ones that failed least often first: three such answers in a row end a pass's asking, and a few places that keep failing would otherwise keep those behind them from ever being asked.
   - **The order** is what is said to the agent first.
     Direct conversations, then group conversations.
-    Then threads: those of a direct conversation a wake was raised of before, taken or not, and those its page names, those of the messages heard whose wake the console did not take, and those the account followed as the gap began, by its word and then by itself, the latest heard in first.
+    Then threads: those of a direct conversation a wake was raised of before, taken or not, and those its page names, those of the messages heard whose wake the console did not take, and those the account followed all through the gap, by its word and then by itself, the latest heard in first.
     Then channels, the ones the account left out of what is gathered last.
     Then the threads the page of a group conversation or a channel names that the account follows by then, the others it follows, from a moment in the gap or after it, and last those named that it does not follow.
     A page names a thread begun since that has answers written since, and an older one by a reply of it that was sent to the conversation too, which is read where the account follows it.
     A thread followed from a moment in the gap alone waits so for its channel, whose page may say that the account followed it before.
+    So does any thread of a channel the account was added to since the gap began, by the joining the source heard: the page says until when it was there before that.
     Where that page is read after the thread all the same, the messenger not having answered for it, the thread is read once more.
   - **Each message is met as its event would have been**, by the one code an event meets.
     The source writes of it what the event said: the conversation and its kind as the list names them, whether it is shared with another organization where the list says either way, and in place of the event's `authorizations` the member, the workspace and the organization the token is of.
@@ -128,6 +129,7 @@ it is tested against invented answers, and was not seen in a workspace.
     and what wakes nobody is noted by its conversation for [what is gathered](slack-gathering.md), which hands it over at its interval, and not while a pass reads.
     What was written in a channel while the account was not in it, by the joinings and leavings its page shows and the joining the source was told of, had no event: it wakes nobody, is noted by nothing, and no line says that it was said to the agent, a call of everyone among it.
     So the joining after a message counts for it, but where the account left in between: what was written before it left was said to it.
+    Nothing says so yet of a thread it followed all through the gap, read before that page where the source heard no joining: what was said to the account there while it was out wakes it.
     A channel the account left out is read all the same, since a mention there wakes as ever, and nothing of it is noted.
   - **One wake a place** for the whole sweep, under the key an event's wake has, with the line that says it comes late ([What a wake from Slack says](slack-wake-text.md#the-key-and-the-first-line-of-a-wake-from-slack)):
     for the latest message there that would have woken the agent at once, and where every one would only have waited, a reply in a thread followed that names others say, for the latest of those, which waits.

@@ -4874,9 +4874,21 @@ async function sweepOf(
       );
     }
   };
+  /**
+   * Whether the account was added to a channel since the gap began, as the source was told. It
+   * was out of it before that: until when it was there, the channel's page alone says, and what
+   * is said in a thread there is judged by it.
+   */
+  const addedSince = (channel: string): boolean =>
+    before(from, host.kept.get(joinedAs(channel)) ?? NOTHING_BROUGHT);
   const readThread = async (channel: string, thread: string): Promise<void> => {
     const where = known.get(channel);
     const place = broughtOf({ channel, thread });
+    const page = broughtOf({ channel, thread: undefined });
+    if (addedSince(channel) && left.lasting.has(page) && !(last && asksLast)) {
+      // Once the messenger answered for that page, or no pass asks for it any more.
+      return;
+    }
     // Of a conversation the member is in, as far as the list says, and each thread once.
     if (where === undefined || left.done.has(place) || pending.has(place)) {
       return;
@@ -5022,8 +5034,11 @@ async function sweepOf(
       await readThread(missed[1], missed[2]);
     }
   }
-  /** Reads the threads the account follows, by its word and by itself: those it followed as the gap began, or the others. */
-  const readFollowed = async (sinceBefore: boolean): Promise<void> => {
+  /** Whether the account followed a thread all through the gap, and nothing says that it was out of the channel meanwhile (`addedSince`). */
+  const followedThrough = (channel: string, thread: string): boolean =>
+    follows(channel, thread, from) && !addedSince(channel);
+  /** Reads the threads the account follows, by its word and by itself: those it followed all through the gap, or the others. */
+  const readFollowed = async (through: boolean): Promise<void> => {
     const threads = [
       ...host.listens().map((one) => [one.conversation, one.thread]),
       ...names.map((name) => KEPT_FOLLOWED_THREAD.exec(name)?.slice(1) ?? []),
@@ -5033,7 +5048,7 @@ async function sweepOf(
         channel !== undefined &&
         thread !== undefined &&
         follows(channel, thread) &&
-        follows(channel, thread, from) === sinceBefore
+        followedThrough(channel, thread) === through
       ) {
         await readThread(channel, thread);
       }
@@ -5065,6 +5080,8 @@ async function sweepOf(
       await readThread(one.where.id, one.thread);
     }
   }
+  // And the threads that waited for such a page.
+  await readFollowed(false);
   if (barred !== undefined && !until.aborted) {
     // The messenger does not take the token: the read is held as for a token gone, with what
     // this pass read and raised before that answer kept, and nothing dropped.
