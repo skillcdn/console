@@ -108,7 +108,10 @@ export async function openInBrowser(machine: ScreenLook, url: string): Promise<b
 }
 
 /** How a system spells a path: `posix` or `win32` of `node:path`. */
-type Spelling = Pick<PlatformPath, "basename" | "delimiter" | "isAbsolute" | "join" | "relative">;
+type Spelling = Pick<
+  PlatformPath,
+  "basename" | "delimiter" | "dirname" | "isAbsolute" | "join" | "relative"
+>;
 
 /** Whether a path is a folder or under it, as the system spells the two. */
 export const within = (
@@ -193,6 +196,31 @@ export function namedByPath(program: string, look: NamedLook): string {
   return program;
 }
 
+/**
+ * The command's own file by the name that lasts, as `namedByPath` has it: in the folder `runtime`
+ * is named in where that holds it too, which is where npm puts a command beside the runtime of a
+ * version. The runtime says of itself where its file is, and a script is named by the link it was
+ * started by, which may be one shell's own: what a setup wrote by that starts nothing once the
+ * shell is gone. A file that stands in no such folder keeps its name.
+ */
+export const commandByPath = (file: string, runtime: string, look: NamedLook): string => {
+  const { delimiter, dirname } = look.paths;
+  return namedByPath(file, {
+    ...look,
+    searchPath: [dirname(runtime), look.searchPath ?? ""].join(delimiter),
+  });
+};
+
+/** This command as what a setup writes starts it, both by the names that last: the runtime, whose file is known, and the command's own file, as it was started. */
+export function startedBy(
+  runtime: string,
+  file: string,
+  look: NamedLook,
+): readonly [runtime: string, file: string] {
+  const named = namedByPath(runtime, look);
+  return [named, commandByPath(file, named, look)];
+}
+
 export function createSetupMachine(
   env: Readonly<Record<string, string | undefined>>,
   script: string | undefined,
@@ -251,18 +279,20 @@ export function createSetupMachine(
     temporary: tmpdir(),
     real,
   });
-  const runtime = namedByPath(process.execPath, {
-    searchPath: env.PATH,
-    paths: process.platform === "win32" ? win32 : posix,
-    real,
-    passing,
-  });
   return {
     platform: process.platform,
     user: named,
     home: homedir(),
     uid: typeof process.getuid === "function" ? process.getuid() : undefined,
-    self: script === undefined ? undefined : [runtime, resolve(script)],
+    self:
+      script === undefined
+        ? undefined
+        : startedBy(process.execPath, resolve(script), {
+            searchPath: env.PATH,
+            paths: process.platform === "win32" ? win32 : posix,
+            real,
+            passing,
+          }),
     searchPath: env.PATH,
     passing,
     real,

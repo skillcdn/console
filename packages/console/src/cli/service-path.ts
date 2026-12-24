@@ -2,7 +2,7 @@ import { posix, win32 } from "node:path";
 import type { Service, ServiceInput } from "../runner/types.js";
 import { fetchedForRun } from "./install.js";
 import { PRODUCTS } from "./machine-check.js";
-import { namedByPath, type SetupMachine, within } from "./setup-machine.js";
+import { commandByPath, namedByPath, type SetupMachine, within } from "./setup-machine.js";
 
 // The `PATH` a setup writes into the runner's service (ADR-0335). A setup is run from wherever
 // it is typed, and a refresh mostly by the agent, within its session: the PATH of that moment
@@ -233,4 +233,31 @@ export function serviceRuntime(
   const named = namedByPath(runtime, { searchPath: path, paths: spelled, real, passing });
   const file = real(named);
   return file === undefined || linked(machine, named, file) ? named : runtime;
+}
+
+/**
+ * What a service starts, by the names that last under the `PATH` it is written with: the runtime,
+ * and the command's own file, which goes with the runtime where it stood in the runtime's folder,
+ * itself or, as npm starts a command on Windows, by the package's file under it.
+ */
+export function serviceProgram(
+  machine: SetupMachine,
+  program: readonly string[],
+  path: string | undefined,
+): readonly string[] {
+  const [first = "", file, ...words] = program;
+  const { real, passing } = machine;
+  const spelled = spellingOf(machine);
+  const { dirname, join, relative } = spelled;
+  const runtime = serviceRuntime(machine, first, path);
+  if (file === undefined) {
+    return [runtime];
+  }
+  const leads = real(file);
+  const beside = join(dirname(runtime), relative(dirname(first), file));
+  const named =
+    leads !== undefined && real(beside) === leads
+      ? beside
+      : commandByPath(file, runtime, { searchPath: path, paths: spelled, real, passing });
+  return [runtime, named, ...words];
 }

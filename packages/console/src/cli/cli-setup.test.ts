@@ -1,8 +1,9 @@
+import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
 import { launchdDaemon } from "../runner/launchd-daemon.js";
 import { type CliIo, EXIT } from "./cli.js";
 import type { Credentials } from "./credentials.js";
-import type { Ran, SetupMachine } from "./setup-machine.js";
+import { type Ran, type SetupMachine, startedBy } from "./setup-machine.js";
 import { BOB, COMMAND_SESSION, CONNECTION, ME, PERSON, TASK, WHEN } from "./testing/board.js";
 import {
   type Answer,
@@ -405,7 +406,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       /** The PATH the command is started with, and the folders whose files do not last. */
       readonly searchPath?: string;
       readonly passing?: readonly string[];
-      /** What this command is started by, and where folders that are links lead. */
+      /** What this command is started by, and where files and folders that are links lead, one behind another. */
       readonly self?: readonly string[];
       readonly links?: Readonly<Record<string, string>>;
     } = {},
@@ -444,11 +445,12 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       searchPath: over.searchPath ?? "/usr/local/bin:/usr/bin:/bin",
       passing: over.passing ?? [],
       real: (path) => {
-        const [link, leads] =
-          Object.entries(over.links ?? {}).find(
-            ([one]) => path === one || path.startsWith(`${one}/`),
-          ) ?? [];
-        return link === undefined ? path : `${leads}${path.slice(link.length)}`;
+        const links = Object.entries(over.links ?? {});
+        const step = (at: string): string => {
+          const [link, leads] = links.find(([one]) => at === one || at.startsWith(`${one}/`)) ?? [];
+          return link === undefined ? at : step(`${leads}${at.slice(link.length)}`);
+        };
+        return step(path);
       },
       path: (...parts) => {
         const [first = "", ...rest] = parts;
@@ -1603,6 +1605,56 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     );
     expect(right.out).not.toContain("does not read");
   });
+
+  // Where npm and what manages a runtime's versions put the two: the runtime in the folder of its
+  // version, the command beside it as a link to a file of its package, and both reached through a
+  // link that was made for one shell, among the system's temporary files on Linux and in the home
+  // on a Mac.
+  it.each([
+    ["linux", "/run/user/502/shells", ["/run/user/502", "/tmp"], undefined],
+    ["darwin", "/Users/mira/.local/state/shells", ["/tmp"], "one"],
+  ])(
+    "names the command's own file as it does the runtime, so that the service outlives the shell it was written in, and the next one's refresh writes nothing: %s",
+    async (platform, shells, passing, kept) => {
+      const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
+      const version = "/Users/mira/.local/share/versions/v24.1.0/installation";
+      const links = {
+        [`${shells}/one`]: version,
+        [`${shells}/two`]: version,
+        [`${version}/bin/console`]: `${version}/lib/node_modules/@skillcdn/console/dist/cli/main.js`,
+      };
+      const refresh = async (shell: string, files: Readonly<Record<string, string>>) => {
+        const at = fakeMachine({
+          platform,
+          cwd: "/Users/mira/desk",
+          files,
+          searchPath: `${shells}/${shell}/bin:/usr/bin:/bin`,
+          passing,
+          links,
+        });
+        // As the command finds itself started: the runtime by its file, itself by the link.
+        const machine: SetupMachine = {
+          ...at.machine,
+          self: startedBy(`${version}/bin/node`, `${shells}/${shell}/bin/console`, {
+            searchPath: at.machine.searchPath,
+            paths: posix,
+            real: at.machine.real,
+            passing,
+          }),
+        };
+        await consoleOf().cli("agent setup --refresh", { env, machine });
+        return { written: at.written, files: Object.fromEntries(at.files) };
+      };
+      const first = await refresh("one", { "/Users/mira/desk/runner.json": "{}\n" });
+      expect(first.written).toHaveLength(1);
+      const file = first.files[first.written[0]?.path ?? ""] ?? "";
+      const folder = kept === undefined ? version : `${shells}/${kept}`;
+      expect(file).toContain(`${folder}/bin/node`);
+      expect(file).toContain(`${folder}/bin/console`);
+      expect((await refresh("two", first.files)).written).toEqual([]);
+      expect((await refresh("one", first.files)).written).toEqual([]);
+    },
+  );
 
   it("names the runtime as the PATH a service has does, whatever link this shell was given", async () => {
     const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };

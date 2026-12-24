@@ -12,6 +12,7 @@ import {
   type Ran,
   type ScreenLook,
   screenOf,
+  startedBy,
 } from "./setup-machine.js";
 
 /** A machine that answers each program from a table, and keeps what was run. */
@@ -271,6 +272,59 @@ describe("passingFolders", () => {
       String.raw`C:\Users\mira kim\AppData\Local\Temp`,
       String.raw`D:\Windows\Temp`,
     ]);
+  });
+});
+
+describe("startedBy", () => {
+  const VERSION = "/home/mira/.local/share/versions/v24.1.0/installation";
+  const MAIN = `${VERSION}/lib/node_modules/@skillcdn/console/dist/cli/main.js`;
+  /** What npm puts beside a runtime, in the folder of its version, reached through a link as well. */
+  const lookOf = (searchPath: string, folder: string, passing: readonly string[]): NamedLook => {
+    const leads: Readonly<Record<string, string>> = {
+      ...Object.fromEntries(
+        [folder, `${VERSION}/bin`].flatMap((at) => [
+          [`${at}/node`, `${VERSION}/bin/node`],
+          [`${at}/console`, MAIN],
+        ]),
+      ),
+      [MAIN]: MAIN,
+      "/usr/local/bin/console": "/usr/local/lib/node_modules/@skillcdn/console/dist/cli/main.js",
+      "/run/user/1000/console": "/usr/local/lib/node_modules/@skillcdn/console/dist/cli/main.js",
+    };
+    return { searchPath, paths: posix, passing, real: (path) => leads[path] };
+  };
+
+  it("names the command in the folder its runtime is named in, where that holds it: what one shell was given is gone with it", () => {
+    const shell = "/run/user/1000/shells/one/bin";
+    const file = `${VERSION}/bin/node`;
+    expect(
+      startedBy(file, `${shell}/console`, lookOf(`${shell}:/usr/bin`, shell, ["/run/user/1000"])),
+    ).toEqual([`${VERSION}/bin/node`, `${VERSION}/bin/console`]);
+    // A link that stays is what both are named by, whichever way the shell came to them.
+    const stays = "/home/mira/.local/node/bin";
+    const look = lookOf(`${stays}:/usr/bin`, stays, []);
+    for (const by of [`${stays}/console`, `${VERSION}/bin/console`, MAIN]) {
+      expect(startedBy(file, by, look)).toEqual([
+        `${stays}/node`,
+        by === MAIN ? MAIN : `${stays}/console`,
+      ]);
+    }
+  });
+
+  it("names it as it was started where it stands elsewhere, and never by a file of the name that is another", () => {
+    const look = lookOf("/usr/local/bin:/usr/bin", "/nowhere", []);
+    const file = `${VERSION}/bin/node`;
+    expect(startedBy(file, MAIN, look)).toEqual([file, MAIN]);
+    expect(startedBy(file, "/opt/console/dist/cli/main.js", look)[1]).toBe(
+      "/opt/console/dist/cli/main.js",
+    );
+    // Found on the PATH, past the folder of a runtime that holds none.
+    for (const by of ["/usr/local/bin/console", "/run/user/1000/console"]) {
+      expect(startedBy("/usr/bin/node", by, look)).toEqual([
+        "/usr/bin/node",
+        "/usr/local/bin/console",
+      ]);
+    }
   });
 });
 

@@ -305,7 +305,7 @@ import {
   type RecordsRoot,
   RecordsRootError,
 } from "./serve.js";
-import { keptPath, servicePath, serviceRuntime, shortened } from "./service-path.js";
+import { keptPath, servicePath, serviceProgram, shortened } from "./service-path.js";
 import { type Ran, type SetupMachine, screenOf } from "./setup-machine.js";
 import { skillPathIn } from "./skill-path.js";
 import { NOTHING_GONE, SAY_KEY, type UnsentGone, type UnsentStore } from "./unsent.js";
@@ -8741,11 +8741,10 @@ async function settleService(
     input,
   );
   const looked = await servicePath(machine, kept);
-  const [runtime = "", ...command] = input.program;
   const planned = (path: string | undefined) =>
     service.plan({
       ...input,
-      program: [serviceRuntime(machine, runtime, path), ...command],
+      program: serviceProgram(machine, input.program, path),
       path,
     });
   let plan = planned(looked.path);

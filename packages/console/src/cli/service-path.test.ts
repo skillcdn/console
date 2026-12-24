@@ -1,7 +1,8 @@
+import { win32 } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ownRunnerModules } from "../runner/modules.js";
 import { systemdUser } from "../runner/systemd-user.js";
-import { servicePath, serviceRuntime, shortened } from "./service-path.js";
+import { servicePath, serviceProgram, serviceRuntime, shortened } from "./service-path.js";
 import type { SetupMachine } from "./setup-machine.js";
 
 // The PATH a setup writes into the runner's service (ADR-0335), by the folders alone: what is
@@ -432,6 +433,30 @@ describe("the PATH of the runner's service", () => {
     expect(serviceRuntime(machine, now, "/Users/mira/v24/bin:/usr/bin")).toBe(now);
     expect(serviceRuntime(machine, now, "/usr/bin")).toBe(now);
     expect(serviceRuntime(machine, now, undefined)).toBe(now);
+  });
+
+  it("names the command's own file where it stood beside the runtime, by the package's file on Windows as npm starts it there", () => {
+    const { join } = win32;
+    const shell = (id: string) => join(String.raw`C:\Users\mira\AppData\Local\shells`, id);
+    const version = String.raw`C:\Users\mira\AppData\Roaming\versions\v24.1.0`;
+    const main = String.raw`node_modules\@skillcdn\console\dist\cli\main.js`;
+    const links = Object.fromEntries(
+      ["one", "two"].flatMap((id) =>
+        ["node.exe", main].map((file) => [join(shell(id), file), join(version, file)]),
+      ),
+    );
+    const machine = machineOf("win32", undefined, { links });
+    const started = (id: string) => [join(shell(id), "node.exe"), join(shell(id), main), "runner"];
+    const path = `${shell("one")};C:\\Windows\\system32`;
+    expect(serviceProgram(machine, started("two"), path)).toEqual(started("one"));
+    expect(serviceProgram(machine, started("one"), path)).toEqual(started("one"));
+    // One that stands elsewhere keeps its name, and so does one the other folder has none of.
+    for (const apart of [String.raw`C:\console\main.js`, join(shell("two"), "local.js")]) {
+      expect(serviceProgram(machine, [join(shell("two"), "node.exe"), apart], path)).toEqual([
+        join(shell("one"), "node.exe"),
+        apart,
+      ]);
+    }
   });
 
   it("reads a PATH of Windows as the system does: its delimiter, a letter's case and a last backslash", async () => {
