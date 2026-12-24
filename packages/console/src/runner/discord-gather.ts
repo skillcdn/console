@@ -5,6 +5,7 @@ import {
   discordHearsOf,
   discordMeantOf,
 } from "./discord-event.js";
+import { discordSaidInGap } from "./discord-gap.js";
 import {
   broughtAs,
   carriedAs,
@@ -385,7 +386,11 @@ export async function raiseDiscordGathered(
         has = await raiseDiscordWake(host, client, heard, servers, reading, state, {
           late: (host.now?.() ?? now) - heard.message.at >= LATE_FROM_MS,
           said: [...judged],
-          toAgent: (message) => judged.has(message.id),
+          // What it read of the channel, and what was written there before that in a gap still
+          // being read, which no event of it brings either.
+          toAgent: (message) =>
+            judged.has(message.id) ||
+            discordSaidInGap({ host, state }, message, heard.where.direct, client.ahead()),
         });
       } finally {
         over?.();

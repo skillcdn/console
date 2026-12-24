@@ -2951,6 +2951,50 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("says of a message of the gap that a hand-over's wake carries that it was said to the agent, though it was written before the first noted", async () => {
+    const earlier = wrote(CHANNEL, HOUR, naming);
+    const noted = { id: idAt(-15 * SECOND), content: "Shipped." };
+    const mention = { id: idAt(-16 * SECOND), ...naming };
+    const written = [earlier];
+    let takes = true;
+    const t = begin({
+      beats: true,
+      every: MINUTE,
+      listens: () => [place(CHANNEL, undefined, false, AT - DAY)],
+      // A hand-over is due a minute on: every fifteen, at the most often.
+      kept: listened(3 * HOUR, { [KEPT_GATHERED]: String(AT - 14 * MINUTE) }),
+      // The read after the gap is not answered for the channel for now.
+      rest: (asked) =>
+        asked.query.limit === String(DISCORD_READ_MOST)
+          ? { status: 503, json: {} }
+          : discordOf({ [CHANNEL]: written })(asked),
+      takes: () => takes,
+    });
+    await stand(t, serverOf({ channels: [channelOf(CHANNEL, idAt(HOUR))] }));
+    await t.pass(15 * SECOND);
+    // One that wakes nobody is noted, and the console does not take the wake of the mention after it.
+    written.push(wrote(CHANNEL, 0, noted), wrote(CHANNEL, 0, mention));
+    await t.event("MESSAGE_CREATE", typed(noted));
+    takes = false;
+    await t.pass(SECOND);
+    await t.event("MESSAGE_CREATE", typed(mention));
+    await t.pass(SECOND);
+    takes = true;
+    const before = t.raised.length;
+    await t.pass(2 * MINUTE);
+    // The hand-over reads from the noted one on, and its wake what was said there before that.
+    expect(t.raised[before]?.key).toBe(`discord:${CHANNEL}:${mention.id}`);
+    expect(t.lines(before).filter((line) => line.includes("before it, from"))).toEqual([
+      `# 1 hour before it, from the account ${TOM}, said to you too: the message ${earlier.id}`,
+      `# 1 second before it, from the account ${TOM}`,
+    ]);
+    // The read of the gap finds it told, and raises nothing for it.
+    const raised = t.raised.length;
+    await t.pass(GAP_PASSES * GAP_AGAIN_MS);
+    expect(t.raised).toHaveLength(raised);
+    await over(t);
+  });
+
   it("keeps what a pass left where the account keeps no token by the next and says what is owed, and begins anew where the token is another bot's", async () => {
     const log: string[] = [];
     const places = saidLatest<DiscordHeard>((one, other) => BigInt(one) < BigInt(other));

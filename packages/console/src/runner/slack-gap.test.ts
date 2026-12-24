@@ -4438,6 +4438,47 @@ describe("the slack wake source", () => {
       expect(kept.has(KEPT_BEHIND)).toBe(false);
     });
 
+    it("says of a message of the gap that a gather's wake carries that it was said to the agent, though it was written before the first noted", async () => {
+      let now = T0 + 3 * HOUR;
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        // A gap a run before left open, whose read goes on once the messenger says a word on
+        // its connection, which it does not before the gather.
+        kept: listened(T0, {
+          [KEPT_BEHIND]: String(T0),
+          gathered: moment(T0 - 2 * HOUR),
+          "fresh:C0OPS": at(50, 0),
+        }),
+        arrives: [
+          () => undefined,
+          () => {
+            now += 2 * HOUR;
+          },
+          HELLO,
+        ],
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: {
+            C0OPS: [
+              wrote(at(10), TOM, `<@${MEMBER}> is the parser yours?`),
+              wrote(at(50), TOM, "Shipped."),
+              wrote(at(60), TOM, `<@${MEMBER}> can you?`),
+            ],
+          },
+        }),
+      });
+      await run(one.host);
+      // The read that goes on finds both told.
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(60)}`]);
+      expect(
+        saysOf(partsOf(one.raised[0])).filter((line) => line.includes("before it, from")),
+      ).toEqual([
+        `50 minutes before it, from the member U0TOM, said to you too: a reply begins the thread ${at(10)}`,
+        "10 minutes before it, from the member U0TOM",
+      ]);
+    });
+
     it("says of no message a gather found said to the agent less than a minute after it was written that it reaches the agent late: the line stands from a minute on", async () => {
       const young = at(-20, 250_000);
       for (const { age, line } of [
