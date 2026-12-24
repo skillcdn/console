@@ -4,6 +4,7 @@ import {
   type DiscordState,
   discordHeardKnown,
   discordPlaceNamed,
+  discordPlaceSaid,
   discordPlaceUnsure,
   discordStateAsks,
   discordStateJoined,
@@ -541,15 +542,24 @@ async function beforeOf(
   };
 }
 
-/** How many places Discord refused the question of are remembered for each source, before all are forgotten. */
-const MAX_REFUSED = 500;
-/** The places Discord refused the question of, by what each source knows: none of them is asked of twice. */
-const refusedOf = new WeakMap<object, Set<string>>();
+/** How many places are remembered for each source as asked of no more, before all are forgotten. */
+const MAX_NO_MORE = 500;
+/**
+ * The places asked of no more, by what each source knows: those Discord refused the question
+ * of, and those it answered of and left the source no wiser, whose next answer would say no
+ * other. None of them is asked of twice.
+ */
+const noMoreOf = new WeakMap<object, Set<string>>();
 
 /**
  * A message that wakes, by what Discord answers of its place where the source knows too little
  * of it: asked once, and taken into what the source knows. As it was heard, where nothing is
  * to ask or nothing was answered.
+ *
+ * What Discord answers of the place and the source cannot take, a place of another server
+ * than the message's or of none, or of a kind the source keeps none of, settles the question
+ * as a refusal does: one request, and not one a wake. A thread the source knew there by a word
+ * of the bot's membership alone is known no more for such an answer (`discordPlaceSaid`).
  */
 async function placed(
   client: DiscordClient,
@@ -565,28 +575,41 @@ async function placed(
     // the same key, and asks nothing.
     return discordHeardKnown(heard, state);
   }
-  const refused = refusedOf.get(state) ?? new Set<string>();
-  refusedOf.set(state, refused);
-  if (refused.has(heard.where.id)) {
+  const { id, server } = heard.where;
+  const noMore = noMoreOf.get(state) ?? new Set<string>();
+  noMoreOf.set(state, noMore);
+  if (noMore.has(id)) {
     // By what the source knows now here too, which may be more than as the message was heard:
     // a word of the bot's membership of the thread, say, that came before this wake's turn.
     return discordHeardKnown(heard, state);
   }
   const asked = discordStateAsks(state);
-  const answer = await client.channel(heard.where.id, { until });
-  if (answer.ok) {
-    // A place of another server than the message's, or of none, is nothing the source takes.
-    if (answer.channel.id === heard.where.id && answer.channel.server === heard.where.server) {
-      discordStateLearns(state, answer.channel, asked);
-    }
-  } else if (!discordForNow(answer)) {
+  const answer = await client.channel(id, { until });
+  let settled: boolean;
+  if (!answer.ok) {
     // Discord's own refusal of the place, as a read after a gap counts one: a token Discord
     // refuses says nothing of the place, nor does a refusal that carries no code of Discord's,
     // which a door before it may answer, and the next wake from there asks again.
-    if (refused.size >= MAX_REFUSED) {
-      refused.clear();
+    settled = !discordForNow(answer);
+  } else if (answer.channel.id !== id) {
+    // An answer that names another place says nothing of this one.
+    settled = false;
+  } else {
+    if (answer.channel.server === server) {
+      discordStateLearns(state, answer.channel, asked);
+    } else {
+      // A place of another server than the message's, or of none, is nothing the source
+      // takes: only a word of membership that named it a thread of this server stands no more.
+      discordPlaceSaid(state, answer.channel, answer.channel.server);
     }
-    refused.add(heard.where.id);
+    // Answered of the place, and the source knows it no better: the next would say no other.
+    settled = discordPlaceUnsure(heard, state);
+  }
+  if (settled) {
+    if (noMore.size >= MAX_NO_MORE) {
+      noMore.clear();
+    }
+    noMore.add(id);
   }
   return discordHeardKnown(heard, state);
 }

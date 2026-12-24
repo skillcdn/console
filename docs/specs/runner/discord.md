@@ -153,6 +153,10 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   A wake from a thread so refused goes under the thread's own id (`discord:<thread>`), until an event of the thread says its channel.
   A token Discord refuses says nothing of the place, and marks none as refused.
   Neither does a refusal that carries no code of Discord's (`http_403`, `http_404`), which a door before Discord may answer: the next wake from there asks again, as the read after a gap asks again of such a place ([What was written at Discord while nothing listened](discord-gap.md)).
+  What Discord answers of the place itself and the source cannot take settles the question as a refusal does, among the same five hundred: a place of another server than the message's or of none, or of a kind the source keeps none of, whose next answer would say no other.
+  An answer that names another place says nothing of this one, and the next wake from there asks again.
+  A word of the bot's membership never stands against what Discord says of the place: none makes a thread of an id the source knows as a channel, and a thread known by such a word alone is known no more once Discord says the place a channel, in an event or in an answer, or answers it as a thread of another server than the word named.
+  Where it said a channel, the wake that asked is the channel's and so is every message after it; where it answered a thread of another server, that wake goes as its message was heard, under the thread's own id, and the messages after it are of a place nothing says the kind of.
 - **What the source knows of where the bot is** it holds in memory for as long as a session is gone on with, from the events Discord sends:
   each server with its channels, its threads that are not archived and the bot's own member (`GUILD_CREATE`, sent for every server as a session begins, when one is available again and when the bot joins one), a server gone or unavailable (`GUILD_DELETE`),
   a channel or a thread made, changed or deleted, the threads of channels the bot came to see (`THREAD_LIST_SYNC`), and the id of the last message heard in each.

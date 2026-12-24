@@ -138,7 +138,10 @@ export interface DiscordPlace {
    * bot added to it or taken out of it, and nothing said the thread itself: its kind, the
    * channel it is under, whether it is archived and what was last written there are not known.
    * For a wake's place and for a read after a gap it is a thread the source does not know, and
-   * Discord is asked of it (`discordThreadPlaced`); whatever says the thread ends it.
+   * Discord is asked of it (`discordThreadPlaced`); whatever says the thread ends it. It never
+   * stands against what Discord says of the place: none is made of an id the source knows as a
+   * channel, and one ends where Discord says the place a channel, or a thread of another
+   * server than the word named (`discordPlaceSaid`).
    */
   bare?: true | undefined;
 }
@@ -302,6 +305,24 @@ function forget(places: Map<string, DiscordPlace>, gone: (one: DiscordPlace) => 
   }
 }
 
+/**
+ * Discord said a place itself, in an event of it or in an answer, as of a server or of none. A
+ * thread the source knows under that id by a word of the bot's membership alone
+ * (`DiscordPlace.bare`) stands only where that says a thread of the same server: the word
+ * named an id and nothing else, and never stands against what Discord says of the place.
+ * Nothing else changes by it: what the source takes of the place is its caller's to say.
+ */
+export function discordPlaceSaid(
+  state: Pick<DiscordState, "threads">,
+  place: Pick<DiscordChannel, "id" | "type">,
+  server: string | undefined,
+): void {
+  const known = state.threads.get(place.id);
+  if (known?.bare === true && !(isDiscordThread(place.type) && server === known.server)) {
+    state.threads.delete(place.id);
+  }
+}
+
 /** A channel that holds messages, as an event carries one, of a server the source knows. */
 function takeChannel(state: DiscordState, value: unknown, of?: string): void {
   const channel = discordChannelOf(value);
@@ -315,6 +336,7 @@ function channelTaken(
   channel: DiscordChannel,
   server: string | undefined,
 ): void {
+  discordPlaceSaid(state, channel, server);
   if (
     server === undefined ||
     !state.servers.has(server) ||
@@ -431,7 +453,9 @@ function threadTaken(
  * source knew nothing of is known from here, under no channel, as one the bot is a member of
  * or as one it was taken out of, which is then none to leave. Nothing else is known of such a
  * thread (`DiscordPlace.bare`): its kind and that it is not archived are taken for granted
- * until Discord says the thread itself.
+ * until Discord says the thread itself. An id the source knows as a channel names no thread:
+ * a word of membership that names one is not taken, so that no thread stands before a channel
+ * Discord said.
  */
 function member(
   state: DiscordState,
@@ -454,7 +478,7 @@ function member(
     return;
   }
   const of = snowflakeOf(server);
-  if (of !== undefined && state.servers.has(of)) {
+  if (of !== undefined && state.servers.has(of) && !state.channels.has(thread)) {
     putThread(state.threads, thread, {
       server: of,
       type: DISCORD_CHANNEL.publicThread,
@@ -709,6 +733,10 @@ export function discordStateLeft(state: DiscordState, thread: string): void {
  * heard of the bot's membership of the thread after that, by an event or by a call of its own
  * that Discord answered, stands against the answer, which may have been made before it: the
  * answer ends no membership that began since, and brings back none that ended since.
+ *
+ * A thread the source knows by a word of the bot's membership alone (`DiscordPlace.bare`) is
+ * known from the answer where that says a thread of the same server, and known no more where
+ * it says anything else of the place, whatever is taken of it (`discordPlaceSaid`).
  */
 export function discordStateLearns(
   state: DiscordState,
@@ -716,6 +744,7 @@ export function discordStateLearns(
   asked: number,
 ): boolean {
   const server = place.server;
+  discordPlaceSaid(state, place, server);
   if (isDiscordThread(place.type)) {
     if (server !== undefined && state.servers.has(server)) {
       threadTaken(state, place, server, true, asked);
@@ -960,6 +989,8 @@ export const discordPlaceUnsure = (heard: DiscordHeard, state: DiscordState): bo
   }
   const thread = state.threads.get(where.id);
   if (thread !== undefined) {
+    // Of the same server: an id is of one place in all of Discord, so the test tells nothing
+    // apart but an id said of two servers, which no test here makes up.
     return thread.bare === true && thread.server === where.server;
   }
   return where.unknown === true

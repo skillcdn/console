@@ -1561,4 +1561,88 @@ describe("a place the source knows too little of", () => {
     // And one the source knows nothing of is not placed.
     expect(discordThreadPlaced(known(), THREAD)).toBe(false);
   });
+
+  it("lets no word of the bot's membership stand against what Discord says of the place itself", () => {
+    const added = (id: string) => ({
+      id,
+      guild_id: SERVER,
+      added_members: [{ id, user_id: BOT, join_timestamp: stamp(5000) }],
+    });
+    const learn = (state: DiscordState, answered: Record<string, unknown>): boolean => {
+      const place = discordChannelOf(answered);
+      return place !== undefined && discordStateLearns(state, place, discordStateAsks(state));
+    };
+    // An id the source knows as a channel names no thread, whichever event says the bot a
+    // member of one or taken out of it: no record is made, and a message there is the
+    // channel's, in which a plain one wakes nobody.
+    const state = known();
+    discordStateTakes(state, "THREAD_MEMBERS_UPDATE", added(CHANNEL));
+    discordStateTakes(state, "THREAD_MEMBER_UPDATE", { id: CHANNEL, guild_id: SERVER });
+    discordStateTakes(state, "THREAD_MEMBERS_UPDATE", {
+      id: CHANNEL,
+      guild_id: SERVER,
+      removed_member_ids: [BOT],
+    });
+    expect(state.threads.size).toBe(0);
+    expect(meant(state)).toBeUndefined();
+    expect(heard(state, { mentions: [{ id: BOT }] })?.key).toBe(`discord:${CHANNEL}:${idAt()}`);
+
+    // Known as a thread by such a word, and then said a channel: in an event of the channel,
+    // or in an answer. The record ends, and the place is the channel.
+    const says: readonly (readonly [string, (state: DiscordState) => void])[] = [
+      [
+        "an event of the channel",
+        (to) => discordStateTakes(to, "CHANNEL_UPDATE", { id: THREAD, type: 0, guild_id: SERVER }),
+      ],
+      ["an answer", (to) => void learn(to, { id: THREAD, type: 0, guild_id: SERVER })],
+    ];
+    for (const [how, say] of says) {
+      const one = known();
+      discordStateTakes(one, "THREAD_MEMBERS_UPDATE", added(THREAD));
+      expect(one.threads.get(THREAD)?.bare, how).toBe(true);
+      expect(meant(one, { channel_id: THREAD })?.what, how).toBe("wakes");
+      say(one);
+      expect(one.threads.has(THREAD), how).toBe(false);
+      expect(one.channels.get(THREAD)?.server, how).toBe(SERVER);
+      expect(meant(one, { channel_id: THREAD }), how).toBeUndefined();
+      // And no later word makes a thread of it.
+      discordStateTakes(one, "THREAD_MEMBERS_UPDATE", added(THREAD));
+      expect(one.threads.has(THREAD), how).toBe(false);
+    }
+
+    // Answered as a place of a kind the source keeps none of, as a thread of a server it does
+    // not know, or as one of none: nothing is taken, and the record ends all the same.
+    for (const answered of [
+      { id: THREAD, type: 4, guild_id: SERVER },
+      threadOf({ guild_id: "800000000000000009", member: {} }),
+      threadOf({ guild_id: undefined, member: {} }),
+    ]) {
+      const one = known();
+      discordStateTakes(one, "THREAD_MEMBERS_UPDATE", added(THREAD));
+      expect(learn(one, answered), JSON.stringify(answered)).toBe(false);
+      expect(one.threads.size, JSON.stringify(answered)).toBe(0);
+      expect(one.channels.has(THREAD), JSON.stringify(answered)).toBe(false);
+    }
+
+    // Answered as a thread of another server the source knows, it is that server's thread,
+    // by the answer alone: nothing of the word is carried over.
+    const OTHER_SERVER = "800000000000000002";
+    const two = known();
+    discordStateTakes(
+      two,
+      "GUILD_CREATE",
+      serverOf({
+        id: OTHER_SERVER,
+        channels: [{ id: OTHER_CHANNEL, type: 0, last_message_id: null }],
+      }),
+    );
+    discordStateTakes(two, "THREAD_MEMBERS_UPDATE", added(THREAD));
+    expect(learn(two, threadOf({ guild_id: OTHER_SERVER, parent_id: OTHER_CHANNEL }))).toBe(true);
+    expect(two.threads.get(THREAD)).toMatchObject({
+      server: OTHER_SERVER,
+      parent: OTHER_CHANNEL,
+      member: false,
+    });
+    expect(two.threads.get(THREAD)?.bare).toBeUndefined();
+  });
 });

@@ -28,7 +28,15 @@ import {
   TOKEN,
   TOM,
 } from "./testing/discord.js";
-import { AT, idAt, ROLE, serverOf, threadOf, typed } from "./testing/discord-frames.js";
+import {
+  AT,
+  idAt,
+  OTHER_CHANNEL,
+  ROLE,
+  serverOf,
+  threadOf,
+  typed,
+} from "./testing/discord-frames.js";
 
 // Every message and every answer here is invented. Nothing asks Discord anything.
 
@@ -671,6 +679,12 @@ describe("a wake from a place the source knows too little of", () => {
     return { ...t, state, heard, raise, first, asks, anew };
   }
   const place = `GET /channels/${THREAD}`;
+  /** A second server the source knows, where a test has Discord say it, with a channel of its own. */
+  const OTHER_SERVER = "800000000000000002";
+  const otherServer = serverOf({
+    id: OTHER_SERVER,
+    channels: [{ id: OTHER_CHANNEL, type: 0, last_message_id: null }],
+  });
   const answers =
     (json: unknown, status = 200) =>
     (asked: AskedOfDiscord): DiscordAnswer | undefined =>
@@ -853,6 +867,48 @@ describe("a wake from a place the source knows too little of", () => {
         `# A mention at Discord, from the account ${TOM}, in ${THREAD}, a channel or a thread`,
       );
     }
+    // Nor of another server than the message's that the source knows as well: the place is
+    // none it takes, of that server or of this one.
+    const other = unsure(
+      answers(threadOf({ guild_id: OTHER_SERVER, parent_id: OTHER_CHANNEL, member: {} })),
+    );
+    discordStateTakes(other.state, "GUILD_CREATE", otherServer);
+    await other.raise(other.heard());
+    expect(other.state.threads.has(THREAD) || other.state.channels.has(THREAD)).toBe(false);
+    expect(other.raised[0]).toMatchObject({ key: `discord:${THREAD}:${M}` });
+  });
+
+  it("asks no second time of a place Discord answered of and left the source no wiser, and again where the answer named another place", async () => {
+    // Answered of the place itself, as one the source cannot take: of another server than the
+    // message's, known to it or not, of none, or of a kind it keeps none of. The next answer
+    // would say no other, so the question is settled as a refusal settles it.
+    for (const json of [
+      threadOf({ guild_id: OTHER_SERVER, parent_id: OTHER_CHANNEL }),
+      threadOf({ guild_id: "800000000000000009" }),
+      threadOf({ guild_id: undefined }),
+      { id: THREAD, type: 4, guild_id: SERVER },
+    ]) {
+      const t = unsure(answers(json));
+      discordStateTakes(t.state, "GUILD_CREATE", otherServer);
+      await t.raise(t.heard());
+      await t.raise(t.heard({ id: idAt(-1000) }));
+      await t.raise(t.heard({ id: idAt(-2000), channel_type: 11 }));
+      expect(
+        t.asks().filter((one) => one === place),
+        JSON.stringify(json),
+      ).toHaveLength(1);
+      expect(t.raised.map((wake) => wake.key)).toEqual([
+        `discord:${THREAD}:${M}`,
+        `discord:${THREAD}:${idAt(-1000)}`,
+        `discord:${THREAD}`,
+      ]);
+    }
+    // An answer that names another place says nothing of this one: asked again at the next.
+    const elsewhere = unsure(answers(threadOf({ id: "700000000000000012" })));
+    await elsewhere.raise(elsewhere.heard());
+    await elsewhere.raise(elsewhere.heard({ id: idAt(-1000) }));
+    expect(elsewhere.asks().filter((one) => one === place)).toHaveLength(2);
+    expect(elsewhere.state.threads.size).toBe(0);
   });
 
   it("asks nothing where the place is known, of a server it does not know, or with nothing to keep it in", async () => {
@@ -1010,5 +1066,86 @@ describe("a wake from a place the source knows too little of", () => {
     await said.raise(said.heard());
     expect(said.asks().filter((one) => one === place)).toEqual([]);
     expect(said.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+  });
+
+  it("lets no word of the bot's membership stand against what Discord answers of the place: one question, and the thread known no more", async () => {
+    // Answered as a channel of the server: the place is that channel from then on, each
+    // message that names the account under a key of its own, whatever an event says the kind
+    // of, and a later word of membership makes no thread of it.
+    const channel = unsure(answers({ id: THREAD, type: 0, guild_id: SERVER }));
+    discordStateTakes(channel.state, "THREAD_MEMBERS_UPDATE", added);
+    await channel.raise(channel.heard());
+    discordStateTakes(channel.state, "THREAD_MEMBERS_UPDATE", added);
+    await channel.raise(channel.heard({ id: idAt(-1000) }));
+    await channel.raise(channel.heard({ id: idAt(-2000), channel_type: 11 }));
+    expect(channel.asks().filter((one) => one === place)).toHaveLength(1);
+    expect(channel.raised.map((wake) => wake.key)).toEqual([
+      `discord:${THREAD}:${M}`,
+      `discord:${THREAD}:${idAt(-1000)}`,
+      `discord:${THREAD}:${idAt(-2000)}`,
+    ]);
+    expect(channel.state.threads.has(THREAD)).toBe(false);
+    expect(channel.state.channels.has(THREAD)).toBe(true);
+    // A plain message there is a channel's: nobody's, where the word alone had it wake.
+    expect(() => channel.heard({ id: idAt(-3000), mentions: [] })).toThrow("wakes nobody");
+
+    // Answered as a thread of another server, one the source knows or not, or of none:
+    // nothing of it is taken, the thread the word named is known no more, and nothing is
+    // asked again. The wake that asked goes as its message was heard, in a thread by that
+    // word; the next are of a place nothing says the kind of, and wake by a name alone.
+    for (const json of [
+      threadOf({ guild_id: OTHER_SERVER, parent_id: OTHER_CHANNEL, member: {} }),
+      threadOf({ guild_id: "800000000000000009", member: {} }),
+      threadOf({ guild_id: undefined, member: {} }),
+    ]) {
+      const other = unsure(answers(json));
+      discordStateTakes(other.state, "GUILD_CREATE", otherServer);
+      discordStateTakes(other.state, "THREAD_MEMBERS_UPDATE", added);
+      await other.raise(other.heard());
+      await other.raise(other.heard({ id: idAt(-1000) }));
+      await other.raise(other.heard({ id: idAt(-2000) }));
+      const how = JSON.stringify(json);
+      expect(
+        other.asks().filter((one) => one === place),
+        how,
+      ).toHaveLength(1);
+      expect(other.state.threads.has(THREAD) || other.state.channels.has(THREAD), how).toBe(false);
+      expect(
+        other.raised.map((wake) => wake.key),
+        how,
+      ).toEqual([
+        `discord:${THREAD}`,
+        `discord:${THREAD}:${idAt(-1000)}`,
+        `discord:${THREAD}:${idAt(-2000)}`,
+      ]);
+      expect(() => other.heard({ id: idAt(-3000), mentions: [] }), how).toThrow("wakes nobody");
+    }
+  });
+
+  it("makes no thread of a channel it knows for a word of the bot's membership that names the channel's id", async () => {
+    const t = unsure();
+    for (const event of [
+      { id: CHANNEL, guild_id: SERVER, removed_member_ids: [BOT] },
+      {
+        id: CHANNEL,
+        guild_id: SERVER,
+        added_members: [{ id: CHANNEL, user_id: BOT, join_timestamp: JOINED }],
+      },
+    ]) {
+      discordStateTakes(t.state, "THREAD_MEMBERS_UPDATE", event);
+      expect(t.state.threads.has(CHANNEL)).toBe(false);
+    }
+    // A message that names the account there is the channel's, under a key of its own, and
+    // nothing is asked of the place; a plain one wakes nobody, as in any channel.
+    await t.raise(t.heard({ channel_id: CHANNEL }));
+    await t.raise(t.heard({ channel_id: CHANNEL, id: idAt(-1000) }));
+    expect(t.asks().filter((one) => one === `GET /channels/${CHANNEL}`)).toEqual([]);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${M}`,
+      `discord:${CHANNEL}:${idAt(-1000)}`,
+    ]);
+    expect(() => t.heard({ channel_id: CHANNEL, id: idAt(-2000), mentions: [] })).toThrow(
+      "wakes nobody",
+    );
   });
 });
