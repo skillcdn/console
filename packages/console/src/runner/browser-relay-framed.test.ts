@@ -425,7 +425,11 @@ describe("a field in a frame within a page beside its host", () => {
     (read: (address: string) => string): Answers =>
     (_nth, around, address) =>
       back(read(address) === around ? around : "");
-  it.each<readonly [string, string, Answers, number]>([
+  /** The end of the name of the frame's own host, so that the address holds it by itself. */
+  const END = "https://d.example.com";
+  /** A name in letters of another script, as a browser writes it. */
+  const SCRIPT = "https://xn--bcher-kva.example.com";
+  it.for<readonly [string, string, Answers, number, string?]>([
     ["has one list for everybody", "/login", () => back(`https://other.example.com ${EVIL}`), 2],
     ["writes back whoever asks", "/login", (_n, around) => back(around), 2],
     [
@@ -516,6 +520,27 @@ describe("a field in a frame within a page beside its host", () => {
       (_n, _a, address) => back(mayBe(told(address))),
       2,
     ],
+    // A changed address gets a page that says so and names nobody: that is no word on who asks.
+    [
+      "writes back what the address says under a signature of its own",
+      `/login?parent=${EVIL}&sig=7f3a`,
+      (_n, _a, address) => back(told(address) === EVIL ? EVIL : ""),
+      3,
+    ],
+    [
+      "kept it, and takes no other address of its own to go on to",
+      `/login?flow=7f3a&continue=https://${ID}/home`,
+      (_n, _a, address) => back(told(address, "continue") === `https://${ID}/home` ? END : ""),
+      3,
+      END,
+    ],
+    [
+      "writes back whoever asks by a name the standard allows, which keeps two hyphens there for xn--",
+      "/login",
+      (_n, around) => back(/^https:\/\/(?!xn)..--/.test(around) ? "" : around),
+      0,
+      SCRIPT,
+    ],
     // Named to the very page alone, the first answer is as one of a service that knows it is, and
     // so is the second, but where the address tells of the page that is not there: nothing is
     // asked where it could not be made to.
@@ -543,25 +568,37 @@ describe("a field in a frame within a page beside its host", () => {
       toItself((address) => parentIn(told(address, "s"))),
       0,
     ],
-  ])("takes no word of a service that %s", async (_why, path, answers, questions) => {
-    // It does name the page that asks.
-    expect(await answers(1, EVIL, `https://${ID}${path}`)).toEqual([expect.stringContaining(EVIL)]);
-    const { asked, framing } = service(answers);
-    const { made } = framed({ framing, page: { above: [EVIL], path } });
-    expect(await fill(made)).toMatchObject({ isError: true, text: unapproved("evil.example.com") });
-    expect(asked).toHaveLength(questions);
-    expect(made.storeCalls).toEqual(TURNED_AWAY);
-    expect(handed(made, PLAIN)).toBe(false);
-    await made.end();
-  });
+  ])(
+    "takes no word of a service that %s",
+    async ([_why, path, answers, questions, stranger = EVIL]) => {
+      // It does name the page that asks.
+      expect(await answers(1, stranger, `https://${ID}${path}`)).toEqual([
+        expect.stringContaining(stranger),
+      ]);
+      const { asked, framing } = service(answers);
+      const { made } = framed({ framing, page: { above: [stranger], path } });
+      const { host } = new URL(stranger);
+      expect(await fill(made)).toMatchObject({ isError: true, text: unapproved(host) });
+      expect(asked).toHaveLength(questions);
+      expect(made.storeCalls).toEqual(TURNED_AWAY);
+      expect(handed(made, PLAIN)).toBe(false);
+      await made.end();
+    },
+  );
 
-  it("asks of a page the address tells of as for the other there too", async () => {
+  it("asks of a page the address tells of as for the other there too, and of the address as it is", async () => {
     const { asked, framing } = service(tells(STORE));
-    const { made } = framed({ framing, page: { path: `/login?parent=${STORE}&k=1` } });
+    const login = (parent: string) => `/login?parent=${parent}&k=1`;
+    const { made } = framed({ framing, page: { path: `${login(STORE)}#top` } });
     expect((await fill(made)).isError).toBe(false);
-    const [, [address = "", around = ""] = []] = asked;
+    const around = asked[1]?.[1] ?? "";
     expect(around).toEqual(nobody("store"));
-    expect(address).toBe(`https://id.example.com/login?parent=${around}&k=1`);
+    // Each as from the same page that is not there.
+    expect(asked).toEqual([
+      [`https://id.example.com${login(STORE)}#top`, STORE],
+      [`https://id.example.com${login(around)}`, around],
+      [`https://id.example.com${login(STORE)}`, around],
+    ]);
     await made.end();
   });
 

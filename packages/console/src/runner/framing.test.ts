@@ -196,6 +196,15 @@ describe("the question asked as for a page that is not there", () => {
     });
   });
 
+  it("is none for a page whose own name is an xn-- one, whose shape no made-up name has", () => {
+    expect(asked("/login", "https://xn--bcher-kva.example.com")).toBeUndefined();
+    expect(asked("/login", "https://xn--bcher-kva.example.com:8443")).toBeUndefined();
+    // Under such a domain a page has a name of its own.
+    expect(around("https://store.xn--bcher-kva.example")).toMatch(
+      /^https:\/\/[a-z]{5}\.xn--bcher-kva\.example$/,
+    );
+  });
+
   it("is none where the address holds the page's host in a way it is not taken out of", () => {
     const hidden = (text: string, how: BufferEncoding) => Buffer.from(text).toString(how);
     const every = (text: string) =>

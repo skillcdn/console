@@ -43,9 +43,9 @@ Spec: [runner/the-relay-before-the-browser.md](../specs/runner/the-relay-before-
 
 ADR-0226 stays the rule, with two exceptions, neither for a page by plain http off the agent's machine.
 With nobody asked: both stand under one domain, and the frame's own service, asked by the relay itself, lists that page's exact origin in `frame-ancestors`.
-Asked again as from a made-up page beside it, by a name of the same shape, the service answers and lets neither in, by name or by a wildcard: one that writes back or kept what it was told names one of the two.
+Asked again as from a made-up page beside it, by a name of the same shape, of the address as it is and with that name for the page's, the service lets neither in, by name or by a wildcard: one that writes back or kept what it was told names one of the two.
 Otherwise: a supervisor approved it, once, for that secret and those two hosts, by a link the refusal carries or by a command.
-Whatever is not known for certain is refused: any answer but a 200, an address that spells the page's host in another way, in base64 or hex among them.
+Whatever is not known for certain is refused: any answer but a 200, an address that spells the page's host in another way, a page of an `xn--` name.
 Why: a company's sign-in in a frame is an empty page opened alone, and only its service knows which pages may hold it; a page forges what it says of its frame, and nobody forges the holder of the host's certificate.
 What is left: a service that knows a stranger's page as one of its customers', or that names the page it was told of only where that page asks, or only for a time; under its own domain, or under a name many share, as a hosting service's, where anybody has a page.
 A page let be and then broken into takes the keys, as it takes a person's; a look-alike address is told by its reader alone.

@@ -1175,9 +1175,13 @@ export async function relayBrowser(options: RelayOptions): Promise<number> {
       return unnamed;
     }
     for (const [origin, question] of asks) {
-      const again = await asked(question.address, question.around);
-      if (again === undefined || !tellsApart(again, origin, question.around)) {
-        return origin;
+      // The address as it is too: one that was changed may be answered as a wrong one by whoever asks.
+      const asItIs = `${frame.origin}${frame.pathname}${frame.search}`;
+      for (const address of new Set([question.address, asItIs])) {
+        const again = await asked(address, question.around);
+        if (again === undefined || !tellsApart(again, origin, question.around)) {
+          return origin;
+        }
       }
     }
     return undefined;

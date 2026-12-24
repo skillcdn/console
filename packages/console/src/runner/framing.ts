@@ -157,7 +157,8 @@ export interface FramingQuestion {
  *
  * Nothing where the address holds the page's host spelled in another way, or a sign that a reader
  * of addresses or of JSON takes for another or for none: a service that names the page it was
- * told of to that very page alone would name nobody then, as one that knows its pages does.
+ * told of to that very page alone would name nobody then, as one that knows its pages does. And
+ * nothing for a page whose name begins with `xn--`, whose shape no made-up name has.
  */
 export function askedForNobody(
   address: URL,
@@ -171,7 +172,7 @@ export function askedForNobody(
     [labelLike(labels[0] ?? "", random), ...beside].join("."),
   ).find((one) => one !== name && one !== partsOf(address.host).name);
   const said = `${address.pathname}${address.search}`;
-  if (nobody === undefined || /[^ -~]|\\/.test(plainly(said))) {
+  if (nobody === undefined || name.startsWith("xn--") || /[^ -~]|\\/.test(plainly(said))) {
     return undefined;
   }
   const told = said.replaceAll(name, nobody);
