@@ -454,20 +454,24 @@ export async function sweepDiscordGap(
    * Leaves a place to the next pass. One the pass asked Discord of itself (`Swept.answered`)
    * is a place nothing else names: the answer is kept, with the count it was asked at, and the
    * next pass judges the place by it at no question, whatever emptied what the source knew of
-   * the place in between.
+   * the place in between. `why` is the source's short name of the answer that left it, where one
+   * did: whether the place lasted follows the latest answer, so that one answered otherwise
+   * since is asked of in its turn again, and the last line names no reason that holds no more.
    */
-  const later = (place: Swept): void => {
+  const later = (place: Swept, why?: string): void => {
     pending.add(place.id);
     if (place.answered !== undefined) {
       left.answers.set(place.id, { channel: place.answered, asked: place.asked ?? 0 });
     }
+    if (why !== undefined && LASTING.includes(why)) {
+      left.lasting.set(place.id, why);
+    } else {
+      left.lasting.delete(place.id);
+    }
   };
   const unread = (place: Swept, read: DiscordRefusal): void => {
     if (forNow(read)) {
-      later(place);
-      if (LASTING.includes(read.why)) {
-        left.lasting.set(place.id, read.why);
-      }
+      later(place, read.why);
     } else {
       left.done.add(place.id);
       left.lasting.delete(place.id);

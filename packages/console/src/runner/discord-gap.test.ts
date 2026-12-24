@@ -2454,6 +2454,90 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("takes a place for one that lasted by its latest answer alone: answered otherwise since, it is asked of in its turn again, and the last line names no reason that holds no more", async () => {
+    let pass = 0;
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({}, (asked) => {
+        const first = asked.path === `/channels/${placeAt(0)}/messages`;
+        if (!first && asked.path !== `/channels/${placeAt(1)}/messages`) {
+          return undefined;
+        }
+        pass += first ? 1 : 0;
+        // A door before Discord refuses the first once, with no code of Discord's; from then
+        // on, as the second from the start, Discord answers that it cannot now.
+        return first && pass === 1
+          ? { status: 403, json: { message: "Forbidden" } }
+          : { status: 503, json: { message: "Service Unavailable" } };
+      }),
+    });
+    await stand(
+      t,
+      serverOf({ channels: [0, 1].map((n) => channelOf(placeAt(n), idAt(HOUR + n))) }),
+    );
+    await t.pass(10 * SECOND);
+    expect(swept(t)).toEqual([0, 1].map(placeAt));
+    // What lasted is asked of after the other.
+    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+    expect(swept(t).slice(2)).toEqual([1, 0].map(placeAt));
+    // Answered otherwise at that pass, it lasted no more: in its turn again.
+    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+    expect(swept(t).slice(4)).toEqual([0, 1].map(placeAt));
+    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+    expect(said(t).at(-1)).toBe(
+      `${LINE}0 direct conversations, 0 channels and 0 threads, 0 wakes raised; not read: 2 Discord did not answer for`,
+    );
+    await over(t);
+  });
+
+  it("takes a place that lasted for one that lasts no more once its read was answered, though it could not be judged, its server gone meanwhile: asked of in its turn at the next pass", async () => {
+    let reads = 0;
+    const slow = held();
+    const t = begin({
+      beats: true,
+      kept: listened(),
+      rest: discordOf({}, (asked) => {
+        if (asked.path === `/channels/${placeAt(1)}/messages`) {
+          return { status: 503, json: { message: "Service Unavailable" } };
+        }
+        if (asked.path !== `/channels/${placeAt(0)}/messages`) {
+          return undefined;
+        }
+        reads += 1;
+        // A door before Discord refuses the first read, with no code of Discord's; the second
+        // Discord is slow to answer, and answers.
+        return reads === 1
+          ? { status: 403, json: { message: "Forbidden" } }
+          : reads === 2
+            ? slow.next()
+            : undefined;
+      }),
+    });
+    const server = serverOf({
+      channels: [0, 1].map((n) => channelOf(placeAt(n), idAt(HOUR + n))),
+    });
+    await stand(t, server);
+    await t.pass(10 * SECOND);
+    expect(swept(t)).toEqual([0, 1].map(placeAt));
+    // What lasted is asked of after the other. Discord says the server unavailable while it is
+    // slow to answer for the place, so that the place is read and cannot be judged.
+    for (let look = 0; look < 1300 && swept(t).length < 4; look += 1) {
+      await t.pass(250);
+    }
+    expect(swept(t).slice(2)).toEqual([1, 0].map(placeAt));
+    await t.event("GUILD_DELETE", { id: SERVER, unavailable: true });
+    slow.answer();
+    await t.pass(2 * SECOND);
+    expect(said(t)).toHaveLength(2);
+    // Its read was answered: it lasted no more, and is asked of in its turn once the server
+    // is said again.
+    await t.event("GUILD_CREATE", server);
+    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+    expect(swept(t).slice(4)).toEqual([0, 1].map(placeAt));
+    await over(t);
+  });
+
   it("keeps what Discord answered of a place whose server it did not say yet, and judges it by that once it did: no second question", async () => {
     const asked: string[] = [];
     const t = begin({
