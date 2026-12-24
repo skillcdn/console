@@ -185,7 +185,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
 
 - **A thread is followed by the bot being a member of it** ([ADR-0322](../../adr/messenger-discord.md)), which Discord keeps and shows everyone, and tells the source, with the moment the bot last joined (`join_timestamp`):
   with the threads of a server (`member`), where the bot is added to one (`THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `THREAD_MEMBER_UPDATE`) or taken out of one, and with the threads of channels it came to see.
-  A moment of joining that lies more than a minute ahead of the runner's clock is taken for none said, since a membership the source hears of has begun: it leaves nothing written in the thread to nobody, and stands against no word of the account's.
+  A moment of joining that lies more than a minute ahead of Discord's own clock, as its answers say it, is taken for none said, since a membership the source hears of has begun: it leaves nothing written in the thread to nobody, and stands against no word of the account's.
   A thread made or changed that carries no member of the bot's (`THREAD_CREATE`, `THREAD_UPDATE`) says nothing of the membership: what the source knew stands, and where it knew nothing the membership is unsaid, which is neither a member nor none.
   The threads of a server, those of channels the bot came to see and the answer to a question of a thread do say it: a thread they name without the bot's member is none of the bot's.
   What was asked for before the source last heard of a membership says nothing of it, since Discord may have made it before: an answer is weighed by when its question was sent, and the first saying of a server in a session, which was asked for as the session began, by that beginning.

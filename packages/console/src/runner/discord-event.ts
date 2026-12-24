@@ -179,8 +179,9 @@ export interface DiscordState {
   /** The servers Discord said since the session began: the first saying of one was asked for as the session began. */
   readonly listed: Set<string>;
   /**
-   * The runner's clock, where whoever made this gave one: what a moment Discord says the bot
-   * joined a thread at is held against as it is taken (`joinedBy`).
+   * Discord's clock as its answers say it, or the runner's where none said it, where whoever
+   * made this gave one: what a moment Discord says the bot joined a thread at is held against
+   * as it is taken (`joinedBy`).
    */
   readonly now?: (() => number) | undefined;
 }
@@ -211,10 +212,10 @@ export const discordStateAsks = (state: Pick<DiscordState, "sayings">): number =
 
 /**
  * The moment Discord says the bot last joined a thread, as the source takes it: none said where
- * it lies ahead of the runner's clock by more than the two clocks may be apart. A membership
- * the source hears of has begun; a moment still to come would leave everything written in the
- * thread until then to nobody (`discordMeantOf`), and stand against every word the account
- * says of the thread, for as long as the membership is known.
+ * it lies ahead of Discord's own clock (`DiscordState.now`) by more than a minute. A
+ * membership the source hears of has begun; a moment still to come would leave everything
+ * written in the thread until then to nobody (`discordMeantOf`), and stand against every word
+ * the account says of the thread, for as long as the membership is known.
  */
 const joinedBy = (
   state: Pick<DiscordState, "now">,

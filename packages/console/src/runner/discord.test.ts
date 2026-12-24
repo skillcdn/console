@@ -1226,6 +1226,59 @@ describe("the discord wake source, a thread let go and followed again", () => {
     await t.ended;
   });
 
+  it.each([
+    ["ahead of", 90_000],
+    ["behind", -90_000],
+  ])(
+    "wakes for what is written in a thread the bot was added to again after the word that let it go, with Discord's clock a minute and a half %s the runner's",
+    async (_, ahead) => {
+      /** The moment it is by Discord's clock. */
+      let clock = AT + ahead;
+      const passes = async (ms: number): Promise<void> => {
+        await t.pass(ms);
+        clock += ms;
+      };
+      const t = await standing({
+        ahead,
+        listens: () => [place(CHANNEL, THREAD, true, AT + ahead - 60_000)],
+      });
+      await t.event("THREAD_CREATE", threadOf());
+      const added = (joined: number) => ({
+        id: THREAD,
+        guild_id: SERVER,
+        added_members: [
+          { id: THREAD, user_id: BOT, join_timestamp: new Date(joined).toISOString(), flags: 0 },
+        ],
+      });
+      const writes = async (content: string): Promise<void> => {
+        await t.event(
+          "MESSAGE_CREATE",
+          typed({ id: idAt(AT - clock), channel_id: THREAD, content }),
+        );
+        await passes(1000);
+      };
+      // A moment that lies more than a minute ahead of Discord's own clock is none said, however
+      // it stands to the runner's: nothing says that the bot was added since the word, so it leaves.
+      await t.event("THREAD_MEMBERS_UPDATE", added(clock + 61_000));
+      await passes(16_000);
+      await writes("Before it is said when.");
+      expect(t.raised).toEqual([]);
+      expect(t.asks().filter((one) => one === LEAVE)).toEqual([LEAVE]);
+      // One that is now, by Discord's clock, is taken: the account follows the thread again.
+      await t.event("THREAD_MEMBERS_UPDATE", added(clock));
+      await passes(16_000);
+      for (let n = 1; n <= 3; n += 1) {
+        await writes(`Note ${n}`);
+      }
+      expect(t.raised.map((wake) => wake.key)).toEqual(
+        Array.from({ length: 3 }, () => `discord:${CHANNEL}:${THREAD}`),
+      );
+      expect(t.asks().filter((one) => one === LEAVE)).toEqual([LEAVE]);
+      t.stop.abort();
+      await t.ended;
+    },
+  );
+
   it("weighs a mention against a word that reaches it later, and keeps what outweighs the word through a busy day", async () => {
     const said: ReturnType<typeof place>[] = [];
     const t = await standing(
