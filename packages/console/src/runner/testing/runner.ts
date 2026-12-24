@@ -616,6 +616,8 @@ export interface Over {
   reportMs?: number;
   /** How long after the agent was told to keep its product current it is told again; a week where left out. */
   productEveryMs?: number;
+  /** How long before the runner asks for the stream of signals again, and how long it gives it to bring what was sent before; 10 milliseconds where left out. */
+  reconnectMs?: number;
   /** How long the first cool-down lasts; 200 milliseconds where left out. */
   coolDownMs?: number;
   /** How long the longest lasts; half a second, or the first where that is longer, where left out. */
@@ -727,7 +729,7 @@ function start(over: Over) {
       groupWindowMs: 25,
       coolDownMs: over.coolDownMs ?? 200,
       maxCoolDownMs: over.maxCoolDownMs ?? Math.max(500, over.coolDownMs ?? 0),
-      reconnectMs: 10,
+      reconnectMs: over.reconnectMs ?? 10,
       holdMs: 150,
       maxHoldMs: 300,
       resetMarginMs: 30,

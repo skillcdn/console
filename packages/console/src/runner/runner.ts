@@ -770,6 +770,8 @@ type Message =
   /** The agent answered again, after it was handed word that it is back. */
   | { readonly t: "answered"; readonly session: OpenSession }
   | { readonly t: "deliver" }
+  /** The moment the runner gives the stream to bring what was sent before is over: behind all it brought until then. */
+  | { readonly t: "streamed" }
   | { readonly t: "flush" }
   /** A wake source raised something, or what it raised was not taken: how the agent stands to it is looked at again. */
   | { readonly t: "shown" }
@@ -1053,26 +1055,34 @@ export function createRunner(options: RunnerOptions): Runner {
   let atWork: AtWork | undefined;
   let cut: Cut | undefined;
   let cutWord: "owed" | "handed" | "read" = "owed";
+  /** The number of the last signal there was when the console first answered this runner: the stream is waited for to bring the signals up to it (ADR-0321). */
+  let sentMeanwhile: number | undefined;
   /**
-   * The number of the last signal there was when the console first answered this runner, and
-   * until when the stream is waited for to bring the signals up to it (ADR-0321).
+   * How many waits for the stream are under way: a moment from when it is first asked, and from
+   * when a console that was away first answers, the time in which it is asked again and a moment
+   * more. Each ends as a message of the queue, so that all the stream brought until then is acted
+   * on first, however late the runner comes to it: no look at the clock says that of a busy
+   * machine.
    */
-  let sentMeanwhile: { readonly number: number; readonly until: number } | undefined;
+  let streamAwaited = 0;
+  const awaitStream = (ms: number): void => {
+    streamAwaited += 1;
+    later(ms, { t: "streamed" });
+  };
   /** What the agent was told of each window of its product's allowance: the mark it had reached, and when that window resets. */
   let usageTold = new Map<string, ToldOfUsage>();
   /** What the product last said of each window of its allowance, which the console is told with the heartbeat (ADR-0156). */
   const usageSeen: UsageSeen = new Map();
   /**
    * The signals a runner before this one kept unread, by number: taken from the stream once
-   * more, and until when the runner waits for them before it brings the agent back. And what
-   * the state file last said is kept so.
+   * more, which the runner waits for before it brings the agent back. And what the state file
+   * last said is kept so.
    */
   const reread = new Set<number>();
   /** The signals that a turn which was cut under a runner before this one had been handed (ADR-0321): acted on then. */
   const handedBefore = new Set<number>();
   /** Those the agent took in a turn that was cut, handed over again with the word of it alone: let go where nothing is gone on with. */
   const againForCut = new Set<number>();
-  let rereadBy = 0;
   let keptSaved = "";
   /** The next session begins a new conversation, and says who reset it, and under which header why. */
   let resetBy: { by: string; own?: boolean; number?: number } | undefined;
@@ -2026,8 +2036,7 @@ export function createRunner(options: RunnerOptions): Runner {
    * with it. Waited for no longer than a moment once the console answered, and until it does.
    */
   const caughtUp = (): boolean =>
-    sentMeanwhile !== undefined &&
-    (handled >= sentMeanwhile.number || options.now() >= sentMeanwhile.until);
+    sentMeanwhile !== undefined && (handled >= sentMeanwhile || streamAwaited === 0);
 
   /**
    * Notes that the agent was cut (ADR-0321): how many times in a row, and from the second on
@@ -2713,7 +2722,7 @@ export function createRunner(options: RunnerOptions): Runner {
     (waits === undefined || (wakeOwed && options.now() >= waits.until)) &&
     !pending.some((signal) => !signalWaits(signal)) &&
     deliverAt === undefined &&
-    (reread.size === 0 || options.now() >= rereadBy) &&
+    (reread.size === 0 || streamAwaited === 0) &&
     (session === undefined || (!session.turn && !goesOn(session)));
 
   /**
@@ -2774,8 +2783,8 @@ export function createRunner(options: RunnerOptions): Runner {
     const back = limited !== undefined && !limited.handed;
     // What a runner before this one kept unread comes from the stream first: the agent is not
     // brought back without it, for the moment the stream takes.
-    if (reread.size > 0 && options.now() < rereadBy) {
-      scheduleDeliver(rereadBy);
+    if (reread.size > 0 && streamAwaited > 0) {
+      scheduleDeliver();
       return;
     }
     // One that was cut is brought back so too (ADR-0321), once what was sent meanwhile is here.
@@ -4838,7 +4847,10 @@ export function createRunner(options: RunnerOptions): Runner {
       tooOldSaid = false;
       refused = false;
       sayOver("heartbeat", "the console takes the heartbeat again");
-      sentMeanwhile ??= { number: answer.latest, until: options.now() + timing.reconnectMs };
+      if (sentMeanwhile === undefined) {
+        sentMeanwhile = answer.latest;
+        awaitStream(2 * timing.reconnectMs);
+      }
       await noteCut();
       // A stop that stands at the console and that this runner did not see: it was sent before
       // the runner started. One still on its way down the stream is acted on when it arrives,
@@ -5539,7 +5551,7 @@ export function createRunner(options: RunnerOptions): Runner {
           held = true;
           stands = { state: "stopped", reason: "stop", at: options.now() };
         }
-        sentMeanwhile = { number: first.latest, until: options.now() + timing.reconnectMs };
+        sentMeanwhile = first.latest;
         await noteCut();
         if (held) {
           letCutGo("a supervisor stopped it");
@@ -5555,7 +5567,6 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       // From before what a runner before this one kept unread, where it kept any.
       received = reread.size === 0 ? delivered : Math.min(delivered, Math.min(...reread) - 1);
-      rereadBy = options.now() + timing.reconnectMs;
       handled = delivered;
       said = standing();
       goOn();
@@ -5563,6 +5574,7 @@ export function createRunner(options: RunnerOptions): Runner {
         scheduleDeliver(waits.until);
       }
       const listening = listen();
+      awaitStream(timing.reconnectMs);
       const sourcing = (options.wakes?.sources ?? []).map((source) => keepSource(source));
       // Counted from here: what the runner waited for before it began is no time it did not run in.
       lookedAt = options.now();
@@ -5643,6 +5655,8 @@ export function createRunner(options: RunnerOptions): Runner {
                 sending = flush(session).then(over, over);
               }
               await keepKept();
+            } else if (message.t === "streamed") {
+              streamAwaited -= 1;
             } else if (message.t === "shown") {
               // Looked at below, as after anything else.
             } else if (message.t === "installed") {

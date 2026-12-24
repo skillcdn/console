@@ -47,6 +47,7 @@ A page of [the runner's specification](../runner.md).
   - What the turn was handed and the product took is named by its number, forty at the most, where the conversation goes on and the driver vouches for it (`can.holdsTaken`), and is said whole again otherwise; what the product never took is said whole, and so is what it had put in fewer words before the cut (`summed` in the state file), which its conversation holds a summary of.
     A conversation that does not go on is said to hold nothing of the one before.
   - A `stop`, a `restart`, a `reset`, the account's own among them, or an `interrupt` without words that was sent meanwhile is taken first, and the agent is told nothing of the cut: somebody decided what it does since.
+    The few seconds the runner gives the stream count from when it listens, or from when a console that was away answers, and all the stream brought in them is taken before the agent is brought back, however late a busy machine comes to it.
     What the product never took is no part of what is let go: the agent reads it with whatever comes next, after a `stop` once it is restarted.
     The account's own reset, sent in the turn that was cut, begins the new conversation at once, however often the agent was cut.
     A reset that the turn had begun with was taken then: its words are said again, and the cut is counted as any other.

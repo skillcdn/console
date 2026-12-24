@@ -416,6 +416,100 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     expect(session.sent[0]?.text).not.toContain("was cut");
   });
 
+  // A machine that has just started again is busy, and a console may take its time over what the
+  // runner notes of the cut first: by the clock the moment the runner gives the stream is over
+  // before it was read. What the stream brought is taken first all the same.
+  it.for<[string, Partial<RestSignal>, Partial<RunnerState>, (text: string) => void]>([
+    [
+      "a wake",
+      { kind: "wake", source: "board", key: "#12", text: "Task 12 is yours." },
+      {},
+      (text) => {
+        expect(text).toContain("What reached you meanwhile follows, in the order it came.");
+        expect(text).toContain("Task 12 is yours.");
+      },
+    ],
+    [
+      "a supervisor's reset",
+      { kind: "reset", text: "Begin with task 7." },
+      {},
+      (text) => {
+        expect(text).toContain("Begin with task 7.");
+        expect(text).not.toContain("was cut");
+      },
+    ],
+    [
+      "the account's own reset",
+      { kind: "reset", by: MIRA, text: "Begin with task 7." },
+      { delivered: 3, kept: [3] },
+      (text) => {
+        expect(text).toContain("Begin with task 7.");
+        expect(text).not.toContain("was cut");
+      },
+    ],
+  ])(
+    "is not brought back ahead of what was sent meanwhile, however late it is by the clock: %s",
+    async ([, signal, state, holds], { setup }) => {
+      let clock = SEEN + 60_000;
+      const made = setup({
+        state: { ...AT_WORK, ...state },
+        account: MIRA.id,
+        // So busy that a moment goes by between any two looks at the clock.
+        now: () => {
+          clock += 50;
+          return clock;
+        },
+        before: (at) => {
+          meanwhile(signal)(at);
+          at.says.delivered = state.delivered ?? 2;
+        },
+      });
+      const session = await sessionOf(made.product);
+      await until("the message", () => session.sent.length === 1);
+      holds(session.sent[0]?.text ?? "");
+      expect(session.options.resume).toBe(signal.kind === "reset" ? undefined : "c-1");
+    },
+  );
+
+  it("is brought back all the same where the stream brings nothing, once a console that was away answered and was asked for it again", async ({
+    setup,
+  }) => {
+    let answered = 0;
+    let started = 0;
+    const made = setup({
+      state: AT_WORK,
+      reconnectMs: 250,
+      driver: {
+        onStart: () => {
+          started = performance.now();
+        },
+      },
+      before: (at) => {
+        meanwhile({ text: "And then this." })(at);
+        const beat = at.client.runnerHeartbeat;
+        let beats = 0;
+        Object.assign(at.client, {
+          runnerHeartbeat: async (input: Parameters<typeof beat>[0]) => {
+            beats += 1;
+            if (beats === 1) {
+              throw new ApiError(0, "network", "The server could not be reached.");
+            }
+            answered ||= performance.now();
+            return beat(input);
+          },
+          signalStream: async function* () {
+            yield* [];
+          },
+        });
+      },
+    });
+    const session = await sessionOf(made.product);
+    await until("the message", () => session.sent.length === 1);
+    expect(session.sent[0]?.text).toContain("Nothing reached you meanwhile.");
+    // A timer may ring a moment before its time by another clock.
+    expect(started - answered).toBeGreaterThan(490);
+  });
+
   it("is gone on with at once, then after a cool-down and one twice as long, across runners, and then no more by itself", async ({
     setup,
   }) => {
