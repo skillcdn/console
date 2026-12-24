@@ -444,6 +444,9 @@ interface Place {
   readonly answered: DiscordMessage | undefined;
 }
 
+/** The refusals of the server's own moderation for what the words say: the same words are refused again. */
+const FILTERED: ReadonlySet<string> = new Set(["blocked_by_moderation", "blocked_link"]);
+
 /** What was asked of Discord when it refused, by which the source says what the account can do. */
 type Act = "find" | "read" | "send" | "open" | "open-private" | "post";
 
@@ -1367,6 +1370,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
           // After the last message that stands; in a thread just opened, after the thread itself.
           seen: last ?? target,
           rest: `${part.opens}${words.slice(part.from)}`,
+          ...(FILTERED.has(sent.why) ? { otherwise: true } : {}),
           // How many characters of the words given stand: where the rest cannot be kept, this
           // says where it begins.
           chars: options.words.length - given.length + part.from,

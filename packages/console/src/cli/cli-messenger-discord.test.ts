@@ -385,6 +385,68 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     );
   });
 
+  it("asks for what a filter refused to be written otherwise, and never prints the line that sends it as it is", async () => {
+    /** Discord's side where the server's own moderation refuses the message of this number, and no other. */
+    const filtered = (which: number, code = 200_000) => {
+      let posts = 0;
+      return asked({
+        rest: (one) =>
+          one.method === "POST" && one.path.endsWith("/messages") && ++posts === which
+            ? refuses(400, code)
+            : undefined,
+      });
+    };
+    const from = (discordCut(LONG) ?? [])[1]?.from ?? 0;
+    const HOLDS = `The message that stands holds the first ${from.toLocaleString("en-US")} characters of the words sent: what is left begins after them.`;
+    const ON = "Write them otherwise, and send them on standard input:";
+    const KEPT =
+      "The words not sent are kept on this machine, and as they are they would be refused again.";
+    // In a channel, and after a reply, where what is left goes to the channel itself.
+    for (const answers of [false, true]) {
+      const at = await filtered(2);
+      const channel = `discord:${CHANNEL}`;
+      const place = answers
+        ? `${channel}:${at.wrote(CHANNEL, TOM, "What was done?", 600)}`
+        : channel;
+      const stopped = await at.run(["agent", "say", place], LONG, { exit: EXIT.failed });
+      const first = String(at.messages.get(CHANNEL)?.at(-1)?.id);
+      expect(stopped.out(), place).toBe(
+        [
+          `Sent in part: 1 of the 3 messages your words go as stands at ${channel}, the last the message ${first}. The next was not sent (blocked_by_moderation): the server's own moderation refused the words. Say it otherwise.`,
+          `${KEPT} ${HOLDS} ${ON}`,
+          `console agent say ${channel} --seen ${first}`,
+          "",
+        ].join("\n"),
+      );
+      expect(at.keptAt(place)).toBe(LONG.slice(from));
+      await at.run(["agent", "say", channel, "--seen", first], "The rest, in other words.");
+      expect(at.stands(CHANNEL).at(-1)).toBe("The rest, in other words.");
+      expect(at.unsent.kept.size).toBe(0);
+    }
+    // A link so refused, in a thread none of the words stand in.
+    const opened = await filtered(1, 240_000);
+    const none = await opened.run(
+      ["agent", "say", `discord:${CHANNEL}`, "--thread", "Plan"],
+      "See https://example.test/a.",
+      { exit: EXIT.failed },
+    );
+    expect(none.out()).toMatch(
+      new RegExp(
+        `^The thread (discord:${CHANNEL}:([0-9]+)) was opened, and none of your words stand in it\\. The first was not sent \\(blocked_link\\): .+\\n${KEPT} ${ON}\\nconsole agent say \\1 --seen \\2\\n$`,
+      ),
+    );
+    // Where nothing is kept, the same is asked for.
+    const pair = await filtered(2);
+    const unkept = await pair.run(["agent", "say", `discord:${CHANNEL}`], LONG, {
+      exit: EXIT.failed,
+      store: memoryStore().store,
+      env: { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_t_secret" },
+    });
+    expect(unkept.out()).toContain(
+      `\nAs they are, the words not sent would be refused again. ${HOLDS} ${ON}\nconsole agent say `,
+    );
+  });
+
   it("says that it is not known whether the next message was sent where Discord answered it neither time", async () => {
     let posts = 0;
     const { run, messages, keptAt } = await asked({

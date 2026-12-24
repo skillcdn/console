@@ -483,7 +483,8 @@ export type WakeRead =
  * a thread it opened, as a wake's key names one after the source's name. Where one of several
  * messages was not sent, or the first into a thread just opened, `stands` says what does:
  * how many of how many, the moment to send the rest after, and the words not sent, which the
- * command keeps as it keeps words a check refused (ADR-0218); `chars`, how many characters of
+ * command keeps as it keeps words a check refused (ADR-0218); `otherwise`, that they were
+ * refused for what they say and are to be written otherwise; `chars`, how many characters of
  * the words given stand, for where the command cannot keep the rest; and `place`, where the
  * rest goes where that is another place than the one named, a thread the sending opened or the
  * conversation itself where the first message alone was an answer to one of it. `says` is the
@@ -512,6 +513,7 @@ export type WakeSaid =
             readonly of: number;
             readonly seen: string;
             readonly rest: string;
+            readonly otherwise?: true | undefined;
             readonly chars?: number | undefined;
             readonly place?: string | undefined;
           }

@@ -7924,12 +7924,12 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
       said.unknown === true
         ? `It is not known whether the ${which} was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and it may stand there. Read what stands there before you send again:\n${lineToRun(`console agent messages ${there} --after ${stands.seen}`, values)}`
         : `The ${which} was not sent (${said.why})${said.says === undefined ? "." : `: ${said.says}`}`;
-    // Where the rest is not kept, the agent cuts its own words: by how many characters of
-    // them stand, never by the words printed back (ADR-0218).
+    // Where the rest is not kept, or is to be written otherwise, the agent cuts its own words:
+    // by how many characters of them stand, never by the words printed back (ADR-0218).
     // Beside a message nothing is known of, the count is of what is known to stand: the next
     // may stand too, and words cut after the count would then be sent twice.
     const cut =
-      keeps || stands.parts === 0 || stands.chars === undefined
+      (keeps && stands.otherwise !== true) || stands.parts === 0 || stands.chars === undefined
         ? ""
         : said.unknown === true
           ? `At least the first ${stands.chars.toLocaleString("en-US")} characters of the words sent stand: whether the message after them stands too is known only once the place is read, and what is left begins after whatever stands. `
@@ -7946,11 +7946,14 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
             ? `What was not known to be sent, and what follows it, goes to ${there} itself, after your reply. It is kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. Where it does not stand in that conversation, the line below sends it as it is:\n${sayLine(`${next} --again`, values, false)}\nWhere it does, send what is left of your words to that conversation on standard input, by the moment of the last message that stands.`
             : `What was not known to be sent, and what follows it, is kept on this machine. Where it does not stand there, send it as it is:\n${sayLine(`${next} --again`, values, false)}\nWhere it does, send what is left of your words on standard input, by the moment of the last message that stands.`
           : `${stillSaid}${cut}Send what is left of your words on standard input, by the moment of the last message that stands:\n${sayLine(`console agent say ${there} --seen <moment>`, values, false)}`
-        : keeps
-          ? marked
-            ? `The words not sent go to ${there} itself, after your reply. They are kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. The line below sends them as they are:\n${sayLine(`${next} --again`, values, false)}`
-            : `The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:\n${sayLine(`${next} --again`, values, false)}`
-          : `${stillSaid}${cut}To send what is left of your words after what stands, on standard input:\n${sayLine(next, values, false)}`;
+        : stands.otherwise === true
+          ? // Refused for what they say: never the line that sends the same words again.
+            `${keeps ? "The words not sent are kept on this machine, and as they are they" : `${stillSaid}As they are, the words not sent`} would be refused again. ${cut}Write them otherwise, and send them on standard input:\n${sayLine(`console agent say ${there} --seen ${stands.seen}`, values, false)}`
+          : keeps
+            ? marked
+              ? `The words not sent go to ${there} itself, after your reply. They are kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. The line below sends them as they are:\n${sayLine(`${next} --again`, values, false)}`
+              : `The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:\n${sayLine(`${next} --again`, values, false)}`
+            : `${stillSaid}${cut}To send what is left of your words after what stands, on standard input:\n${sayLine(next, values, false)}`;
     answer(
       io,
       session,
