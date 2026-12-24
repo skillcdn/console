@@ -502,8 +502,11 @@ export interface DiscordClient {
    */
   ahead(): number | undefined;
   /**
-   * Has the calls ask nothing more: the account keeps their token no more. Every call from then
-   * on, one that waits a limit out among them, answers `no_token` with no request made.
+   * Has the calls ask nothing more: the source ended them, since the account keeps their token
+   * no more or keeps another, after the wait that follows a refusal of Discord's for good, or
+   * as its own run ends. Every call from then on, one that waits a limit out among them,
+   * answers `no_token` with no request made, or `unauthorized` as before where Discord had
+   * refused the token.
    */
   end(): void;
 }
@@ -567,7 +570,7 @@ export function discordClient(
     }
     routes.set(route, later(routes.get(route) ?? NOT_HELD, held));
   };
-  /** Why the calls ask nothing more, once they do not: Discord refused the token, or the account keeps it no more. */
+  /** Why the calls ask nothing more, once they do not: Discord refused the token, or the source ended the calls. */
   let over: DiscordRefusal | undefined;
   /** How far Discord's clock was ahead of the machine's at the latest answer that said its moment. */
   let ahead: number | undefined;

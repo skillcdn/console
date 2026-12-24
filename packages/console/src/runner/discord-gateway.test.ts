@@ -1347,6 +1347,21 @@ describe("discordGateway: refused for good", () => {
     expect(ends).toEqual([true]);
     expect(t.sockets).toHaveLength(1);
   });
+
+  it("says of a connection a token refused on a call ended, while it closed one Discord ended in a frame, that it heard until then", async () => {
+    const ends: boolean[] = [];
+    const refused = new AbortController();
+    const t = await closing({ refused: refused.signal, ended: (heard) => ends.push(heard) }, () =>
+      refused.abort(),
+    );
+    t.socket().say({ op: 9, d: false });
+    await t.settle();
+    // Ended from this side as by a stop, its last heartbeat answered: whoever listens is told
+    // so, whatever it keeps the moment for.
+    expect(ends).toEqual([true]);
+    t.stop.abort();
+    expect(await t.ended).toBe("stopped");
+  });
 });
 
 describe("discordGateway: the runner stops", () => {
