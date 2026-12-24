@@ -1628,6 +1628,56 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     });
   });
 
+  it("keeps other words kept for a channel where a thread opened under it takes none of the words sent, which are kept beside them", async () => {
+    let refusing = true;
+    const { run, wrote, posted, unsent, under, keptAt, stands } = await asked({
+      rest: (one) =>
+        refusing &&
+        one.method === "POST" &&
+        one.path.endsWith("/messages") &&
+        one.path !== `/channels/${CHANNEL}/messages`
+          ? refuses(403, 50013)
+          : undefined,
+    });
+    const seen = wrote(CHANNEL, TOM, "Who writes it up?", 600);
+    const channel = `discord:${CHANNEL}`;
+    unsent.kept.set(under(channel), { words: KEPT_FOR_THE_CHANNEL, keptAt: WHEN });
+    const none = await run(["agent", "say", channel, "--thread", "Plan"], "The plan.", {
+      exit: EXIT.failed,
+    });
+    const opened = String(posted().at(-1)?.channel);
+    const thread = `${channel}:${opened}`;
+    // None of the words stands anywhere, so nothing kept is of before: those of this sending are
+    // kept for the thread, and those a check refused in the channel are kept for the channel
+    // still. No line says that anything went, since nothing did.
+    expect(none.out()).toBe(
+      [
+        `The thread ${thread} was opened, and none of your words stand in it. The first was not sent (missing_permissions): ${NO_PERMISSION}`,
+        "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
+        `console agent say ${thread} --seen ${opened} --again`,
+        "",
+      ].join("\n"),
+    );
+    expect(keptAt(thread)).toBe("The plan.");
+    expect(unsent.kept.get(under(channel))).toEqual({ words: KEPT_FOR_THE_CHANNEL, keptAt: WHEN });
+    // Each goes where it was kept for, by its own line.
+    refusing = false;
+    await run(["agent", "say", thread, "--seen", opened, "--again"]);
+    await run(["agent", "say", channel, "--seen", seen, "--again"]);
+    expect(stands(opened)).toEqual(["The plan."]);
+    expect(stands(CHANNEL).at(-1)).toBe(KEPT_FOR_THE_CHANNEL);
+    expect(unsent.kept.size).toBe(0);
+    // Where the words are the ones kept there, they are kept for the thread now and no more for
+    // the channel: sent from both, they would stand twice.
+    refusing = true;
+    unsent.kept.set(under(channel), { words: "The plan again.", keptAt: WHEN });
+    await run(["agent", "say", channel, "--seen", seen, "--again", "--thread", "Again"], "", {
+      exit: EXIT.failed,
+    });
+    expect(keptAt(`${channel}:${posted().at(-1)?.channel}`)).toBe("The plan again.");
+    expect(keptAt(channel)).toBeUndefined();
+  });
+
   it("keeps the one copy of the words where --again opened a thread, none of them stands in it and what is left could not be kept", async () => {
     const { run, wrote, posted, stands } = await asked({
       rest: (one) =>

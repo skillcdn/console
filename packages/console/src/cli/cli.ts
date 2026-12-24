@@ -7753,10 +7753,15 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // What is left is kept: anew, or still, where the thread has the place named for its own
     // and the words --again sent are kept there as they were, to go into the thread now.
     const keeps = saved || (stays && kept !== undefined && under === key);
-    // What is kept under the place named, where what is left goes under a thread: of its
-    // words some stand now, or all are kept anew, and sent again they would stand twice.
+    // What is kept under the place named, where what is left goes under a thread: of before
+    // where words of this sending stand, and where they are the words kept there, kept for the
+    // thread now, which would stand twice sent from both. Other words stay, where none stands.
     const behind =
-      store !== undefined && place !== undefined && under !== key && !stays
+      store !== undefined &&
+      place !== undefined &&
+      under !== key &&
+      !stays &&
+      (kept !== undefined || stands.parts > 0)
         ? await store.sent(place, true)
         : NOTHING_GONE;
     // What is kept where what is left goes, where that could not be kept in its room and some
