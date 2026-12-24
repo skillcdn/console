@@ -51,7 +51,8 @@ Which of the two serves is yours to judge, by what the talk is ([ADR-0326](/docs
   Where a thread hangs from the message already, or the talk is in a thread, write in it.
 - **A private thread** is for what a few people work out among themselves: `--thread "<name>" --private`, at a channel named alone.
   Only its members read it and are told of it.
-  The accounts your words name (`<@id>`) are added before your words are sent, so name in them whom the thread is for; the command says which of them Discord did not let you add, and anyone in the thread adds others later.
+  The accounts your words name (`<@id>`) are added before your words are sent, so name in them whom the thread is for; the command says which of them Discord did not let you add.
+  Anyone in the thread adds another later, you by a call of your own, `PUT /channels/<thread>/thread-members/<account>`.
   A name in code or behind a backslash calls nobody and adds nobody, and neither does your bot's own, which is a member already; where your words name no other account, the command says that your bot is the thread's one member.
   It is private from the channel's other readers, and not from whoever manages threads in that channel, an administrator of the server among them: they read it without being a member.
   So it is a quieter room, not a closed one: what [whose-word-instructs-you.md](whose-word-instructs-you.md) keeps out of a message stays out of it too.
