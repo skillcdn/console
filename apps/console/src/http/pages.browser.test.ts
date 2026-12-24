@@ -1552,8 +1552,12 @@ describe("who judges a task, and its verdict, on the pages (ADR-0215, ADR-0219)"
 
     // Someone moves the task out of review meanwhile: the verdict's place stays, with the words
     // and the refusal, says that the task is no longer up for review, and offers no verdict.
+    // The board was just read, after the verdict: what others change is read no sooner than
+    // three seconds after that (`KEPT_PACE_MS`).
     await sent(page, "PATCH", `/api/v1/projects/moved/tasks/${task.id}`, { state: "ready" });
-    await expect.poll(() => page.locator('select[aria-label="State"]').inputValue()).toBe("ready");
+    await expect
+      .poll(() => page.locator('select[aria-label="State"]').inputValue(), { timeout: 10_000 })
+      .toBe("ready");
     await verdict.locator("text=The task is no longer up for review").waitFor();
     expect(await box.inputValue()).toBe("The rota misses the weekend.");
     expect(await verdict.locator("text=The task is not up for review.").count()).toBe(1);
