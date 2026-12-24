@@ -90,13 +90,21 @@ const momentOf = (value: string | undefined): number | undefined =>
 /**
  * Whether what a source kept under a name fits what this part keeps there, for the source's
  * own check of what it reads back from a file; nothing where the name is none of this part's.
+ * `told` is the source's own test of what a place was told of (`toldBy`), which a mark of that
+ * is held to as the name it is of.
  */
-export const gapKeptFits = (name: string, value: string): boolean | undefined =>
+export const gapKeptFits = (
+  name: string,
+  value: string,
+  told: (value: string) => boolean = () => true,
+): boolean | undefined =>
   name === KEPT_LISTENED || name === KEPT_BEHIND
     ? MOMENT.test(value)
     : gapMarked(name)
       ? MARK.test(name) &&
-        (name.startsWith(`${MARKED}${TOLD}`) ? TOLD_VALUE.test(value) : value === "woke")
+        (name.startsWith(`${MARKED}${TOLD}`)
+          ? TOLD_VALUE.test(value) && told(value)
+          : value === "woke")
       : undefined;
 
 /**

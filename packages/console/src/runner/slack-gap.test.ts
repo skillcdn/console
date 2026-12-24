@@ -1054,6 +1054,36 @@ describe("the slack wake source", () => {
       ]);
     });
 
+    it("reads a stretch told of that ends after now as nothing kept, in a file written by hand say: what is written there wakes, in the gap and after it", async () => {
+      const endless = "0.0-999999999999.9";
+      for (const name of ["told:D0TOM:", "late:told:D0TOM:"]) {
+        const live = wrote(at(181), TOM, "And now?");
+        const one = await ran({
+          member: TOKEN,
+          now: () => T0 + 3 * HOUR,
+          kept: listened(T0 + 2 * HOUR, { [KEPT_BEHIND]: String(T0), [name]: endless }),
+          arrives: [
+            HELLO,
+            () => {},
+            {
+              type: "events_api",
+              envelope_id: "e-1",
+              payload: payload({ ...live, channel: "D0TOM", channel_type: "im" }),
+            },
+          ],
+          read: slackOf({
+            conversations: [im("D0TOM")],
+            messages: { D0TOM: [wrote(at(60), TOM, "Are you there?"), live] },
+          }),
+        });
+        expect(
+          one.raised.map((wake) => wake.key),
+          name,
+        ).toEqual([`slack:D0TOM:${at(60)}`, `slack:D0TOM:${at(181)}`]);
+        expect([...one.host.kept.values()]).not.toContain(endless);
+      }
+    });
+
     it("goes by the joining the connection said where the read ends before it: a conversation listed after the account was added there", async () => {
       const joining = {
         type: "member_joined_channel",

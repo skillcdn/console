@@ -2447,6 +2447,22 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("reads a stretch told of that ends after now as nothing kept, in a file written by hand say: what is written there wakes", async () => {
+    const t = begin({
+      beats: true,
+      kept: listened(5 * SECOND, {
+        [directAs(DIRECT)]: idAt(5 * HOUR),
+        [toldAs(DIRECT)]: `${idAt(5 * HOUR)}-9223372036854775807`,
+      }),
+      rest: discordOf({}),
+    });
+    await stand(t, serverOf());
+    await t.event("MESSAGE_CREATE", wrote(DIRECT, 0, { content: "Are you there?" }));
+    await t.pass(SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
+    await over(t);
+  });
+
   it("carries what was said to nobody among what a wake counted, which no count told the agent of", async () => {
     const t = begin({
       beats: true,

@@ -17,6 +17,9 @@ import { GAP_MARKS, gapMark, KEPT_BEHIND, KEPT_LISTENED } from "./messenger-gap.
 import { MAX_KEPT } from "./messenger-kept.js";
 import { AT, idAt } from "./testing/discord-frames.js";
 
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
 /** The id of the `n`th place of a file: a thread, a channel or a direct conversation. */
 const placeAt = (n: number): string => String(710_000_000_000_000_000n + BigInt(n));
 
@@ -102,6 +105,25 @@ describe("what the discord wake source keeps, read back from a file of the desk"
     // A name of another kind lets go of none of them.
     keepDiscord(kept, broughtAs(placeAt(1)), idAt());
     expect(kept.size).toBe(DISCORD_FRESH_MOST + 1);
+  });
+
+  it("holds what a place was told of to have been written: a stretch that ends more than a day after now is nothing kept, under its name and under its mark", () => {
+    const told = (to: string): Map<string, string> =>
+      new Map([
+        [`told:${placeAt(1)}`, `${idAt(DAY)}-${to}`],
+        [`late:told:${placeAt(1)}`, `${idAt(DAY)}-${to}`],
+      ]);
+    // Discord's clock may be a day ahead of the machine's, and no further.
+    for (const [to, now, stays] of [
+      [idAt(), AT, 2],
+      [idAt(), AT - DAY, 2],
+      [idAt(), AT - DAY - 1000, 0],
+      ["9223372036854775807", AT, 0],
+    ] as const) {
+      const kept = told(to);
+      discordKeptFits(kept, now);
+      expect(kept.size, `${to} at ${now}`).toBe(stays);
+    }
   });
 
   it("counts the two moments a gap is told by among no marks: both stay, with the latest marks, wherever they stand in the file", () => {

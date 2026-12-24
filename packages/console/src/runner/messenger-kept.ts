@@ -1,4 +1,4 @@
-import { gapMarkTold, gapTold } from "./messenger-gap.js";
+import { GAP_CLOCKS_MOST_MS, gapMarkTold, gapTold } from "./messenger-gap.js";
 
 // What a wake source keeps from one run of its own to the next (`WakeHost.kept`, ADR-0166):
 // names of its own with an id, a moment or a word under each, never a secret and never a word
@@ -51,6 +51,8 @@ export interface ToldOwn {
   readonly place: (place: string) => string | undefined;
   /** Whether a text is what the messenger names a message by, its moment or its id: one end of a stretch. */
   readonly end: (text: string) => boolean;
+  /** When the message such an end names was written, in milliseconds since the epoch by the messenger's clock. */
+  readonly writtenAt: (end: string) => number;
   /** Whether the one message was written before the other. */
   readonly before: (one: string, other: string) => boolean;
   /** How the source keeps a name as the latest: `keep`, with what it keeps apart. */
@@ -59,8 +61,14 @@ export interface ToldOwn {
 
 /** What a place was told of in a count, as a source keeps and reads it. */
 export interface Told {
-  /** Whether a value is one kept under such a name: so many stretches at the most, each between two messages, the first written no later than the second. */
-  readonly toldFits: (value: string) => boolean;
+  /**
+   * Whether a value is one kept under such a name: so many stretches at the most, each between
+   * two messages, the first written no later than the second, and none after `now`, the
+   * machine's moment, by more than a messenger's clock may differ from it. A stretch that ends
+   * later was told by no wake, and every message written until then would be taken for told.
+   * Without a moment, at a host with no clock, by the shape alone.
+   */
+  readonly toldFits: (value: string, now?: number) => boolean;
   /**
    * Between which messages what was said to the agent in a place was told to it in a count: by
    * the name kept among the latest, and while a gap is read by the place's mark, which
@@ -94,7 +102,7 @@ export interface Told {
  * source: the messenger's own is its name of a place, what it names a message by, and the
  * order two of those are in (`ToldOwn`).
  */
-export function toldBy({ place: named, end, before, keep: keepIn }: ToldOwn): Told {
+export function toldBy({ place: named, end, writtenAt, before, keep: keepIn }: ToldOwn): Told {
   const spansOf = (value: string): ToldSpan[] | undefined => {
     const spans: ToldSpan[] = [];
     for (const one of value.split(",", TOLD_SPANS + 1)) {
@@ -113,7 +121,8 @@ export function toldBy({ place: named, end, before, keep: keepIn }: ToldOwn): To
     return (value === undefined ? undefined : spansOf(value)) ?? [];
   };
   return {
-    toldFits: (value) => spansOf(value) !== undefined,
+    toldFits: (value, now = Number.POSITIVE_INFINITY) =>
+      spansOf(value)?.every(([, to]) => writtenAt(to) <= now + GAP_CLOCKS_MOST_MS) ?? false,
     toldOf,
     toldIn: (spans, message) =>
       spans.some(([from, to]) => !before(message, from) && !before(to, message)),

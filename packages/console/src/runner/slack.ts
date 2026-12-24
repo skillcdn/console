@@ -1410,6 +1410,7 @@ const placeAfter = (place: string): string => place.slice("brought:".length);
 const { toldFits, toldOf, toldIn, toldTo } = toldBy({
   place: placeAfter,
   end: (text) => KEPT_MOMENT.test(text),
+  writtenAt: (end) => Number(end) * 1000,
   before,
   keep: (kept, name, value) => keep(kept, name, value),
 });
@@ -1486,22 +1487,25 @@ const KEPT_MOMENT = /^[0-9]{1,12}\.[0-9]{1,9}$/;
  * or `said` under a message, a few stretches between two such moments under a place told of
  * (`toldTo`). It is read back from a file of the desk, where anything may stand, and compared
  * as it is: a moment that is none, a number without end say, would count everything said in a
- * place as brought, for good. Anything else is nothing kept for that name. Beside them, until when a status of the source's own stands (ADR-0170), and, each a
- * moment, where something waits to be handed over gathered, when that was last done and when
- * the agent was told that nothing is, and under a conversation refused, the messenger's word
- * (ADR-0216); and the two moments of the source's listening (ADR-0325), as every messenger's
- * source keeps them (`gapKeptFits`).
+ * place as brought, for good. Anything else is nothing kept for that name, and so is a place
+ * told of what is written after `now`, the machine's moment (`toldFits`). Beside them, until
+ * when a status of the source's own stands (ADR-0170), and, each a moment, where something
+ * waits to be handed over gathered, when that was last done and when the agent was told that
+ * nothing is, and under a conversation refused, the messenger's word (ADR-0216); and the two
+ * moments of the source's listening (ADR-0325), as every messenger's source keeps them
+ * (`gapKeptFits`).
  */
-function ownShapes(kept: Map<string, string>): void {
+function ownShapes(kept: Map<string, string>, now: number | undefined): void {
+  const toldThen = (value: string): boolean => toldFits(value, now);
   for (const [name, value] of [...kept]) {
     const fits =
-      gapKeptFits(name, value) ??
+      gapKeptFits(name, value, toldThen) ??
       (name === KEPT_STATUS
         ? keptStatusFits(value)
         : KEPT_REFUSED.test(name)
           ? KEPT_WHY.test(value)
           : KEPT_TOLD.test(name)
-            ? toldFits(value)
+            ? toldThen(value)
             : KEPT_PLACE.test(name) ||
                 KEPT_FOLLOWED.test(name) ||
                 KEPT_JOINED.test(name) ||
@@ -5022,7 +5026,7 @@ export const slack: WakeSource = {
   async run(host: WakeHost, signal: AbortSignal): Promise<void> {
     // What a runner before this one kept comes from a file: held to the source's own shapes
     // before anything is compared with it.
-    ownShapes(host.kept);
+    ownShapes(host.kept, host.now?.());
     const token = await host.secret(SLACK_APP_TOKEN);
     if (token === undefined) {
       host.log(`the slack wake source finds no ${SLACK_APP_TOKEN} in the account's store`);

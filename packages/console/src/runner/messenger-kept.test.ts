@@ -9,9 +9,13 @@ import { keep, MAX_KEPT, TOLD_SPANS, toldAs, toldBy } from "./messenger-kept.js"
 const { toldFits, toldOf, toldIn, toldTo } = toldBy({
   place: (place) => (/^[a-z]+$/.test(place) ? place : undefined),
   end: (text) => /^[0-9]{1,6}$/.test(text),
+  // Its numbers count the hours since the epoch.
+  writtenAt: (end) => Number(end) * HOUR,
   before: (one, other) => Number(one) < Number(other),
   keep,
 });
+
+const HOUR = 60 * 60_000;
 
 /** What is kept of a place once it was told of these messages, each list by a wake of its own. */
 const after = (...wakes: string[][]): string | undefined => {
@@ -64,6 +68,23 @@ describe("what a place was told of in a count, as every messenger's source keeps
     const kept = new Map<string, string>();
     toldTo(kept, "No place", ["9"]);
     expect(kept.size).toBe(0);
+  });
+
+  it("takes a stretch that ends after now, by more than two clocks may be apart, for none: it would count every message still to come as told", () => {
+    const now = 1000 * HOUR;
+    for (const [value, fits] of [
+      ["9-1000", true],
+      // A day is what a messenger's clock may be ahead of the machine's.
+      ["9-1024", true],
+      ["9-1025", false],
+      ["0-999999", false],
+      ["9-20,30-1025", false],
+      ["1025-1030", false],
+    ] as const) {
+      expect(toldFits(value, now), value).toBe(fits);
+      // A host with no clock of its own has the shape alone to go by.
+      expect(toldFits(value), value).toBe(true);
+    }
   });
 
   it("reads a value that is none of its own as nothing: anything but one to four stretches, each from the earlier message to the later", () => {

@@ -3,7 +3,7 @@ import {
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
 } from "../limits.js";
-import { discordFails, isSnowflake, snowflakeBefore } from "./discord-rest.js";
+import { discordFails, isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
 import { GAP_MARKS, gapKept, gapKeptFits, gapMarked, gapWoke } from "./messenger-gap.js";
 import { keep as keepLatest, toldBy } from "./messenger-kept.js";
 
@@ -35,6 +35,7 @@ export const discordWoke = (kept: ReadonlyMap<string, string>, message: string):
 const told = toldBy({
   place: (place) => (isSnowflake(place) ? place : undefined),
   end: isSnowflake,
+  writtenAt: momentOfSnowflake,
   before: snowflakeBefore,
   keep: (kept, name, value) => keepDiscord(kept, name, value),
 });
@@ -170,21 +171,24 @@ function holdApart(kept: Map<string, string>, name?: string): void {
  * Holds what the source kept to its own shapes and bounds (ADR-0166): it is read back from a
  * file of the desk, where anything may stand, and compared as it is. An id that is none under a
  * place would count everything said there as brought, for good; anything that does not fit is
- * nothing kept for that name. And a kind kept apart is held to the bound it has where a name of
- * it is kept (`APART_MOST`), the oldest let go: a file full of one of them would leave the
- * latest names no room, and each name kept after it would cost the one kept before.
+ * nothing kept for that name. So is a place told of what is written after `now`, the machine's
+ * moment (`toldFits`): nothing said there would wake until then. And a kind kept apart is held
+ * to the bound it has where a name of it is kept (`APART_MOST`), the oldest let go: a file full
+ * of one of them would leave the latest names no room, and each name kept after it would cost
+ * the one kept before.
  */
-export function discordKeptFits(kept: Map<string, string>): void {
+export function discordKeptFits(kept: Map<string, string>, now?: number): void {
+  const toldThen = (value: string): boolean => told.toldFits(value, now);
   for (const [name, value] of [...kept]) {
     // The moments a gap is told by, and the marks of what woke while one is read (ADR-0325).
     const fits =
-      gapKeptFits(name, value) ??
+      gapKeptFits(name, value, toldThen) ??
       (KEPT_ID.test(name)
         ? SNOWFLAKE.test(value)
         : KEPT_MESSAGE.test(name)
           ? value === "woke" || value === "said"
           : KEPT_TOLD.test(name)
-            ? told.toldFits(value)
+            ? toldThen(value)
             : KEPT_REFUSED.test(name)
               ? KEPT_WHY.test(value)
               : (name === KEPT_GATHERED || KEPT_SAID.test(name) || KEPT_UNSEEN.test(name)) &&

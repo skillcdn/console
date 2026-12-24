@@ -99,7 +99,7 @@ export const discord: WakeSource = {
   async run(host: WakeHost, signal: AbortSignal): Promise<void> {
     // What a runner before this one kept comes from a file: held to the source's own shapes
     // before anything is compared with it.
-    discordKeptFits(host.kept);
+    discordKeptFits(host.kept, host.now?.());
     const now = (): number => host.now?.() ?? Date.now();
     // What the source knows is held against Discord's clock, as Discord's own answers say it: a
     // machine whose clock is behind would take every joining of a thread for one still to come.

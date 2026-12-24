@@ -199,6 +199,7 @@ The connection that stands next finds the gap, and so does the one that slept, w
   The wake of an event heard in such a place before the read raised that place's own counts them too (`GapWatch.left`): it is then the one wake there, and nothing is left behind it.
   What a wake counts so and does not carry is kept as told to the agent, as what it carries on a line is kept as a message that woke: the agent was told of it, with the command that reads it, and nothing raises it, or counts it again in the same conversation.
   How it is kept is the source's own: a name a message, or one name of the place that says what was told there, so that a wake which counts two hundred keeps one name and not two hundred.
+  Read back from the source's file, a stretch told of that ends more than a day after now is nothing kept: no wake told it, and nothing written there until then would wake.
   A wake that waits says so of none: it wakes nobody, and a message said to the agent keeps the wake of its own.
   Where the wake's own read of what was said before fails for now, nothing is raised in that pass while another is to come; at the last pass it is raised as it stands, with a line that says how many of those messages were said to the agent.
   What was written there after it was said to others: it reaches the agent with the next wake there, as what was said before it, and what would have woken nobody is noted as ever.
