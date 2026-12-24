@@ -102,6 +102,9 @@ describe("a turn under way", () => {
     // What it had started and did not see answered ended with it.
     const waiting = [board(1), starts("a"), event("error")];
     expect(after([...waiting, event("person", { source: "person" })]).agents).toEqual([]);
+    // A sub-agent's error is none of the account's turn.
+    const inside = [board(1), starts("a"), event("error", { parent: "a" })];
+    expect(after(inside).turn).toEqual({ at: iso(0), by: "board" });
   });
 
   it("ended, where a usage limit stopped it, when it did, and not when the agent was back or its session over", () => {
@@ -396,6 +399,13 @@ describe("what an account is answered to be at", () => {
       ended: iso(1),
     });
     expect(workEnded(session(undefined))).toEqual({});
+    // A turn an error ended, and its session with it, but for what goes on past it.
+    const failed = [board(1), starts("a"), goesOn("a"), event("error")];
+    expect(workEnded(session(after([board(1), event("error")])))).toEqual({
+      turnEnded: iso(1),
+      ended: iso(1),
+    });
+    expect(workEnded(session(after(failed)))).toEqual({ turnEnded: iso(3), ended: iso(9) });
   });
 });
 

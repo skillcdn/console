@@ -245,7 +245,10 @@ describe("an account's turns", () => {
       [["ended", 605]],
     ]);
     // Its product gone while the runner lived, which says that first.
-    expect(turnOf(["wake"], ["assistant"], ["error"], cut)).toEqual([["failed", 2]]);
+    const cutLater = ["status", { cut: { at: at(39) }, at: at(605) }] as const;
+    for (const said of [cut, cutLater]) {
+      expect(turnOf(["wake"], ["assistant"], ["error"], said)).toEqual([["failed", 2]]);
+    }
     // With no turn under way it begins none, and ends none.
     expect(turnOf(["wake"], done(), cut)).toEqual([["completed", 1]]);
   });

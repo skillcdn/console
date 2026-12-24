@@ -339,7 +339,8 @@ export interface WorkedSession {
 /**
  * When the work of a session that goes on no more ended: its turn's end and the end of all of
  * it. What no event said the end of ended as the last was heard of it, and not when the console
- * noted that the session was over, which is when its runner came back.
+ * noted that the session was over, which is when its runner came back; and a turn an error ended
+ * then, whatever its runner said behind it.
  */
 export function workEnded(
   session: Pick<WorkedSession, "endedAt" | "lastEventAt" | "work">,
@@ -347,8 +348,9 @@ export function workEnded(
   const work = session.work ?? NO_WORK;
   const end = (session.lastEventAt ?? session.endedAt)?.toISOString();
   const running = work.turn !== undefined || work.agents.length > 0;
-  const turnEnded = work.turn === undefined ? work.turnEnded : end;
-  const ended = running ? end : work.ended;
+  const failedAt = work.turn?.failedAt;
+  const turnEnded = work.turn === undefined ? work.turnEnded : (failedAt ?? end);
+  const ended = running ? (work.agents.length === 0 ? (failedAt ?? end) : end) : work.ended;
   return {
     ...(turnEnded === undefined ? {} : { turnEnded }),
     ...(ended === undefined ? {} : { ended }),

@@ -131,6 +131,7 @@ export function agentAccountGroups(
 function useHeldOrder(agents: readonly RestAgent[]) {
   const [order, setOrder] = useState<readonly string[]>();
   const inside = useRef({ pointer: false, focus: false });
+  const list = useRef<HTMLUListElement>(null);
   const hold = (by: "pointer" | "focus", is: boolean): void => {
     inside.current[by] = is;
     const { pointer, focus } = inside.current;
@@ -138,6 +139,12 @@ function useHeldOrder(agents: readonly RestAgent[]) {
       pointer || focus ? (held ?? agents.map((agent) => agent.person.id)) : undefined,
     );
   };
+  // A card that leaves the list takes the focus with it, and a browser says no word of that.
+  useEffect(() => {
+    if (inside.current.focus && list.current?.contains(document.activeElement) !== true) {
+      hold("focus", false);
+    }
+  });
   const place = (agent: RestAgent): number => {
     const at = order?.indexOf(agent.person.id) ?? 0;
     return at === -1 ? agents.length : at;
@@ -145,6 +152,7 @@ function useHeldOrder(agents: readonly RestAgent[]) {
   return {
     agents: order === undefined ? agents : [...agents].sort((a, b) => place(a) - place(b)),
     holds: {
+      ref: list,
       onPointerEnter: () => hold("pointer", true),
       onPointerLeave: () => hold("pointer", false),
       onFocus: () => hold("focus", true),
@@ -174,7 +182,8 @@ export interface AgentAccountListProps {
 /**
  * How the agent accounts of a list stand, in one line over it (ADR-0332): how many are at work
  * and how many are free, and, only where there are any, how many stand otherwise, each by the
- * word of its card, those someone has to look at under one: the line adds up to the list.
+ * word of its card, those someone has to look at under one, and one invited among those not set
+ * up: the line adds up to the list.
  * Nothing for one account, whose card says it, and nothing where no runner was heard from yet.
  */
 export function AgentAccountCounts(props: {

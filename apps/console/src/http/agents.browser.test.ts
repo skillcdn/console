@@ -161,6 +161,37 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await page.context().close();
   });
 
+  it("is held for no focus that left with its card", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.clock.install();
+    const ZED = "0190a000-0000-7000-8000-0000000000ed";
+    // Three accounts, the first of which leaves the list while the last comes to need a look.
+    let left = false;
+    await page.route("**/api/v1/agents", async (route) => {
+      const response = await route.fetch();
+      const read = (await response.json()) as { items: { person: { handle: string } }[] };
+      const since = new Date().toISOString();
+      const state = { state: "refused", reason: "model_refused", since, reasonAt: since };
+      const [mira, nell] = read.items;
+      const zed = {
+        ...nell,
+        person: { ...nell?.person, id: ZED, handle: "zed", name: "Zed" },
+        ...(left ? { state: { ...state, heardAt: since, until: null } } : {}),
+      };
+      const items = left ? [nell, zed] : [mira, nell, zed];
+      await route.fulfill({ response, json: { ...read, items } });
+    });
+    await page.goto(`${console_.origin}/agents`);
+    const cards = page.locator(".sc-agent-card-link");
+    await expect.poll(() => cards.allTextContents()).toEqual(["Mira", "Nell", "Zed"]);
+    await cards.first().focus();
+    left = true;
+    await events(WOKEN, DONE);
+    await page.clock.fastForward(31_000);
+    await expect.poll(() => cards.allTextContents(), { timeout: 15_000 }).toEqual(["Zed", "Nell"]);
+    await page.context().close();
+  });
+
   it("is free on the list a minute after the last of its work, by the page's own clock", async () => {
     await events(WOKEN, DONE);
     const page = await signedIn(BROWSER_ADMIN);
