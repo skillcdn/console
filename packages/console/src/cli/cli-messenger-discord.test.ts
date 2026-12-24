@@ -1764,6 +1764,48 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(keptAt(channel)).toBeUndefined();
   });
 
+  it("says that other words kept for a channel went where words stand in a thread opened under it, and never of those --again sent", async () => {
+    const { run, wrote, posted, messages, unsent, under } = await asked({ rest: refusedAt(4) });
+    const seen = wrote(CHANNEL, TOM, "Who writes it up?", 600);
+    const channel = `discord:${CHANNEL}`;
+    const gone = `The words kept under ${channel} before this sending are taken away: if this sending was other words, send them to ${channel} on standard input.`;
+    const keep = () =>
+      unsent.kept.set(under(channel), { words: KEPT_FOR_THE_CHANNEL, keptAt: WHEN });
+    // No word went to the channel itself, which the line that kept them names.
+    keep();
+    const whole = await run(["agent", "say", channel, "--thread", "Plan"], "The plan.");
+    const thread = `${channel}:${posted().at(-1)?.channel}`;
+    const last = (at: string) => messages.get(at)?.at(-1)?.id;
+    expect(whole.out()).toBe(
+      `Opened the thread ${thread} and sent there, as the message ${last(thread.slice(channel.length + 1))}.\n${gone}\n`,
+    );
+    expect(unsent.kept.size).toBe(0);
+    // A program is told the place, as `taken`.
+    keep();
+    const json = await run(["agent", "say", channel, "--thread", "More", "--json"], "And more.");
+    expect(JSON.parse(json.out())).toMatchObject({ sent: true, taken: [channel] });
+    // Where part of the words stands in the thread too.
+    keep();
+    const part = await run(["agent", "say", channel, "--thread", "All"], LONG, {
+      exit: EXIT.failed,
+    });
+    expect(part.out().split("\n")[1]).toBe(gone);
+    // The words --again sent into a thread are those kept there: nothing else went.
+    unsent.kept.clear();
+    keep();
+    const again = await run(
+      ["agent", "say", channel, "--seen", seen, "--again", "--thread", "Kept"],
+      "",
+    );
+    expect(again.out()).not.toContain("taken away");
+    expect(unsent.kept.size).toBe(0);
+    // A thread from a message has the message's place: words went where the ones kept were to go.
+    unsent.kept.set(under(`${channel}:${seen}`), { words: "An answer.", keptAt: WHEN });
+    const from = await run(["agent", "say", `${channel}:${seen}`, "--thread", "Answer"], "I do.");
+    expect(from.out()).not.toContain("taken away");
+    expect(unsent.kept.size).toBe(0);
+  });
+
   it("keeps the one copy of the words where --again opened a thread, none of them stands in it and what is left could not be kept", async () => {
     const { run, wrote, posted, stands } = await asked({
       rest: (one) =>

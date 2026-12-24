@@ -79,7 +79,9 @@ Some commands need more than their row:
   Words that come to stand in a conversation named alone, all of them or the first messages of them, take away what was kept to go there, what replies left among it; a sending named at a reply or a thread, and one whose words stand in a thread it opened, take away what is kept under the key named alone.
   The command cannot tell what a reply left, sent by hand, from other words, so the line of a sending that took such words away says so, by the places and never the words, where all of it stands and where it stops among its messages:
   `The words kept under <key> before this sending are taken away: if this sending was other words, send the rest of that reply to <conversation> on standard input.`
-  It says so of what was kept under the key named itself too, where a second reply to the message, or a thread from it, took away what the first reply left; words kept for the key itself, which a check refused there, go with no line, as they did.
+  It says so of what was kept under the key named itself too, where a second reply to the message, or a thread from it, took away what the first reply left; words kept for the key itself, which a check refused there, go with no line where the words went there.
+  Where the words stand in a thread opened under the conversation named, none went to it, so the line says that what was kept for it went too:
+  `The words kept under <key> before this sending are taken away: if this sending was other words, send them to <key> on standard input.`
   The sentences that keep what a reply left name every end, `until words of yours are sent there or to that conversation, or another sending there is refused`, there being the reply's place.
   `--again` with nothing kept names them too, `until words of yours are sent there or, for what a reply left, to <conversation> itself`, at every place inside a conversation of Discord's, a thread's key among them, since nothing tells a thread's id from a message's without asking.
   What is left is kept and what it leaves behind is taken away in one writing of the file: where that does not come through, both are as they were.
@@ -109,7 +111,8 @@ Some commands need more than their row:
   `parts`, `of`, `seen`, `place`, `chars` where the source counts them, `kept`, whether what is left is kept on the machine to go there, `under`, the place it is kept under where that is not the one it stands in,
   and `still`, the key named, where the words `--again` sent stay kept under it, to go to that place itself and not into the thread;
   with `to`, where words kept went to another place than the key names;
-  and, where it sent or stopped among its messages, with `taken`, the places under which what a reply left was kept until the sending took it away, the one named among them, and `stale`, the places whose kept words should be gone and could not be taken away, or the place named where what is kept could not be read, each where there is any.
+  and, where it sent or stopped among its messages, with `taken`, the places under which what a reply left was kept until the sending took it away, the one named among them, or the conversation named where a thread opened under it took its words,
+  and `stale`, the places whose kept words should be gone and could not be taken away, or the place named where what is kept could not be read, each where there is any.
 - `agent listen [<source>:<conversation>[:<thread>]] [--off]`: A thread named as a wake's header names it after `messenger:` (`slack:C0123ABCD:1762800000.000100`) is followed, and a reply there wakes the agent; `--off` lets it go.
   At Discord (`discord:<channel>:<thread or message>`) a thread followed is one the bot is a member of: its runner joins it within three quarters of a minute, the heartbeat and then its look, and leaves it with `--off`, until the account writes there, is named there, or someone adds the bot to it again.
   A message's id no thread hangs from yet stands for a thread begun from it later; an archived thread is joined or left once it is written in again, and the runner's lines say why where Discord does not take the word.

@@ -7637,21 +7637,24 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   const noted = (notes: readonly string[] | undefined): string =>
     (notes ?? []).map((note) => `\n${note}.`).join("");
   /**
-   * The places whose kept words a sending took away that were what a reply left, to go to the
-   * conversation and not where they were kept (ADR-0326): under another place, or under the
-   * place named itself, but never that one where its kept words are what this sending sent.
+   * The places whose kept words a sending took away though they were to go elsewhere than its
+   * own words went. What a reply left goes to the conversation and not where it is kept
+   * (ADR-0326), under another place or the place named itself; and where the words went
+   * `elsewhere`, into a thread opened under the place, so it is of all that was kept there.
+   * Never the place named where its kept words are what this sending sent.
    */
-  const takenOf = (gone: UnsentGone): readonly string[] =>
-    gone.marked.filter((one) => kept === undefined || one !== key);
+  const takenOf = (gone: UnsentGone, elsewhere: boolean): readonly string[] =>
+    (elsewhere ? gone.took : gone.marked).filter((one) => kept === undefined || one !== key);
   /**
-   * That what a reply left went with this sending, by the place and never by the words: the
-   * command cannot tell such words, sent by hand, from other words, so it says what is gone
-   * and where what is left of that reply goes where the two were not the same.
+   * That such words went with this sending, by the place and never by the words: the command
+   * cannot tell what a reply left, sent by hand, from other words, so it says what is gone and
+   * where that goes where the two were not the same. What is kept under the conversation
+   * itself is never what a reply left.
    */
   const takenSaid = (taken: readonly string[]): string =>
     taken.length === 0
       ? ""
-      : `The words kept under ${taken.join(" and ")} before this sending are taken away: if this sending was other words, send the rest of ${taken.length === 1 ? "that reply" : "those replies"} to ${conversation} on standard input.`;
+      : `The words kept under ${taken.join(" and ")} before this sending are taken away: if this sending was other words, send ${taken.includes(conversation) ? "them" : `the rest of ${taken.length === 1 ? "that reply" : "those replies"}`} to ${conversation} on standard input.`;
   /**
    * That words which should be gone are kept still, where the machine would not take them away,
    * or may be, where it could not read what it keeps: that is known of the place named alone.
@@ -7675,13 +7678,13 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
       store === undefined || place === undefined
         ? NOTHING_GONE
         : await store.sent(place, { alone: thread !== undefined });
-    const taken = takenOf(gone);
+    // The place the source made by opening a thread, named whole, as the next line names it.
+    const opened = said.place === undefined ? undefined : `${named[1]}:${said.place}`;
+    const taken = takenOf(gone, opened !== undefined && opened !== key);
     const beside = [takenSaid(taken), staleSaid(gone.kept, gone.unread === true)]
       .filter((line) => line !== "")
       .map((line) => `\n${line}`)
       .join("");
-    // The place the source made by opening a thread, named whole, as the next line names it.
-    const opened = said.place === undefined ? undefined : `${named[1]}:${said.place}`;
     const from =
       kept === undefined
         ? ""
@@ -7762,7 +7765,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // What is left is kept: anew, or still, where the thread has the place named for its own
     // and the words --again sent are kept there as they were, to go into the thread now.
     const keeps = gone.saved || (asWas && !still);
-    const taken = takenOf(gone);
+    const taken = takenOf(gone, under !== key);
     const stale = stays ? [] : gone.kept;
     const beside = [takenSaid(taken), staleSaid(stale, gone.unread === true)]
       .filter((line) => line !== "")
