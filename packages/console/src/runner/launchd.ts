@@ -88,10 +88,10 @@ export function launchdUnit(
   ].join("\n");
 }
 
-/** The `PATH` in a unit, as `launchdUnit` writes one. */
-export function pathInLaunchdUnit(text: string): string | undefined {
+/** The `PATH` in a unit, as `launchdUnit` writes one; `null` for one that is written otherwise. */
+export function pathInLaunchdUnit(text: string): string | null | undefined {
   const said = /<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1];
-  return said === undefined ? undefined : unescaped(said);
+  return said !== undefined ? unescaped(said) : text.includes("<key>PATH</key>") ? null : undefined;
 }
 
 /**

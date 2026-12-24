@@ -254,12 +254,14 @@ export const taskScheduler: Service = {
     };
   },
   pathIn(text) {
-    const said = PATH_SAID.exec(unescaped(text))?.[1];
-    return said === undefined
-      ? undefined
-      : [...said.matchAll(new RegExp(stretch(1), "g"))]
-          .map(([part]) => part.slice(1, -1).replaceAll(new RegExp(`(${QUOTE})\\1`, "g"), "$1"))
-          .join("%");
+    const line = unescaped(text);
+    const said = PATH_SAID.exec(line)?.[1];
+    if (said === undefined) {
+      return line.includes("$env:PATH = ") ? null : undefined;
+    }
+    return [...said.matchAll(new RegExp(stretch(1), "g"))]
+      .map(([part]) => part.slice(1, -1).replaceAll(new RegExp(`(${QUOTE})\\1`, "g"), "$1"))
+      .join("%");
   },
   // The task's own lines name their process to the runner they start, whose parent it is; a shell
   // of the agent's is handed the name on and is no child of it. The task runs in the account's

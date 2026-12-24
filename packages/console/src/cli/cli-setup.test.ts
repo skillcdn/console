@@ -1506,25 +1506,102 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const kept = folders("kept", 120);
     const first = refresh(kept, files);
     expect((await first.run).out()).toContain("service is written again");
-    const before = Object.fromEntries(first.at.files);
+    const written = Object.fromEntries(first.at.files);
+    const thereOf = (path: string) =>
+      Object.fromEntries(path.split(";").map((folder) => [`${folder}/x`, ""]));
+    const before = { ...written, ...thereOf(kept) };
     // Within the bound both come in, and past it neither does.
     const one = "C:\\one";
     const little = refresh(`${one};${kept}`, { ...before, [`${one}/x`]: "" });
     expect((await little.run).out()).not.toContain("Not added");
     expect(little.at.written).toHaveLength(1);
     const more = folders("more", 40);
-    const there = Object.fromEntries(more.split(";").map((folder) => [`${folder}/x`, ""]));
-    const again = refresh(`${more};${kept}`, { ...before, ...there });
+    const guard = "/Users/mira/.claude/rm-guard/one";
+    const again = refresh(`${guard};${more};${kept}`, { ...before, ...thereOf(more) });
     const said = (await again.run).out();
     expect(again.at.written).toEqual([]);
     expect(said).toContain(
       `Not added to the PATH the runner is started with, since what starts the runner is longer than a task's command line carries: ${more.replaceAll(";", ", ")}.\n`,
     );
     expect(said).toContain("service is as it was");
+    // What does not last is left out of the file there too.
+    const [unit = "", text = ""] =
+      Object.entries(written).find(([path]) => path.endsWith(".xml")) ?? [];
+    expect(text).toContain("'C:\\kept");
+    const mixed = refresh(`${more};${kept}`, {
+      ...before,
+      ...thereOf(more),
+      [unit]: text.replace("'C:\\kept", `'${guard};C:\\kept`),
+    });
+    expect((await mixed.run).out()).toContain("Not added to the PATH");
+    expect(mixed.at.files.get(unit)).toBe(text);
+    // Where folders the service has are not there any more, they make room first, those behind
+    // before the others and no more than it takes.
+    const old = kept.split(";");
+    const room = refresh(`${more};${kept}`, {
+      ...written,
+      ...thereOf(old.slice(0, 60).join(";")),
+      ...thereOf(more),
+    });
+    const told = (await room.run).out();
+    const out = old.filter((folder) => !(room.at.files.get(unit) ?? "").includes(folder));
+    expect(out.length).toBeGreaterThan(0);
+    expect(out).toEqual(old.slice(-out.length));
+    expect(told).toContain(
+      `Taken out of the PATH the runner is started with, as folders that are not there, since what starts the runner is longer than a task's command line carries: ${out.reverse().join(", ")}.\n`,
+    );
+    expect(told).not.toContain("Not added to the PATH");
+    for (const folder of more.split(";")) {
+      expect(room.at.files.get(unit)).toContain(folder);
+    }
     // A first setup has none to go on with: it is told what does not fit.
     await expect(refresh(folders("kept", 200), files).run).rejects.toThrow(
       "longer than a task's command line carries",
     );
+  });
+
+  it("puts a service that names the folder of a version right by a link that stays, and says what it did not take over of its PATH", async () => {
+    const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
+    const version = "/Users/mira/.local/node-v24.1.0/bin";
+    const link = "/Users/mira/.local/node/bin";
+    const other = "/Users/mira/shell/bin";
+    const refresh = async (folder: string, files: Readonly<Record<string, string>>) => {
+      const at = fakeMachine({
+        platform: "linux",
+        cwd: "/Users/mira/desk",
+        files: { ...files, [`${link}/node`]: "", [`${other}/node`]: "" },
+        searchPath: `node_modules/.bin:${folder}:/usr/bin:/bin`,
+        self: [`${folder}/node`, "/opt/console/dist/cli/main.js"],
+        links: { [link]: version, [other]: version },
+      });
+      const run = await consoleOf().cli("agent setup --refresh", { env, machine: at.machine });
+      const kept = Object.fromEntries(at.files);
+      const unit = Object.keys(kept).find((path) => path.endsWith(".service")) ?? "";
+      return { out: run.out(), written: at.written, files: kept, unit };
+    };
+    const before = await refresh(version, { "/Users/mira/desk/runner.json": "{}\n" });
+    const right = await refresh(link, before.files);
+    expect(right.files[right.unit]).toContain(`PATH=${link}:${version}:/usr/bin:/bin"`);
+    expect(right.files[right.unit]).toContain(`"${link}/node"`);
+    expect(right.out).toContain(
+      "Left out of the PATH the runner is started with, as folders without their whole path: node_modules/.bin.\n",
+    );
+    expect((await refresh(link, right.files)).written).toEqual([]);
+    const shell = await refresh(other, right.files);
+    expect(shell.written).toEqual([]);
+    expect(shell.out).toContain(
+      `Not added to the PATH the runner is started with, as folders it has by another name: ${other} (there as ${link}).\n`,
+    );
+    // A PATH somebody wrote in a way the command does not read is not lost without a word.
+    const unread = await refresh(link, {
+      ...right.files,
+      [right.unit]: "[Service]\nEnvironment=PATH=%t/bin:/usr/bin\n",
+    });
+    expect(unread.files[right.unit]).toContain(`PATH=${link}:/usr/bin:/bin"`);
+    expect(unread.out).toContain(
+      `The PATH in ${right.unit} is written in a way this command does not read, so none of its folders was kept.\n`,
+    );
+    expect(right.out).not.toContain("does not read");
   });
 
   it("names the runtime as the PATH a service has does, whatever link this shell was given", async () => {

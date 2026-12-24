@@ -923,11 +923,11 @@ export interface Service {
   plan(input: ServiceInput): ServicePlan | { readonly problem: string };
   /**
    * The `PATH` in a file this service planned before, for a setup that runs again and goes on
-   * from it; nothing where the file holds none, or says one in a way that is not known for sure,
-   * as whoever changed it by hand may have. `home` is that of the OS account. A service that has
-   * none of this is written the `PATH` the setup runs with, each time.
+   * from it; nothing where the file holds none, and `null` where it says one in a way that is not
+   * known for sure, as whoever changed it by hand may have. `home` is that of the OS account. A
+   * service that has none of this is written the `PATH` the setup runs with, each time.
    */
-  pathIn?(text: string, home: string): string | undefined;
+  pathIn?(text: string, home: string): string | null | undefined;
   /**
    * Whether it keeps the process that asks, by what that process sees of itself, and whether a
    * runner kept so ends with a login session of its OS account (ADR-0292). Nothing where it

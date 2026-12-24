@@ -1,5 +1,6 @@
 import { posix, win32 } from "node:path";
 import type { Service, ServiceInput } from "../runner/types.js";
+import { fetchedForRun } from "./install.js";
 import { PRODUCTS } from "./machine-check.js";
 import { namedByPath, type SetupMachine, within } from "./setup-machine.js";
 
@@ -20,11 +21,15 @@ const OF_ANYONE = /^[a-z]:[\\/]+node_modules[\\/]/i;
 const spellingOf = (machine: SetupMachine): typeof posix =>
   machine.platform === "win32" ? win32 : posix;
 
-/** Whether a folder is where a product's own program is found. */
-async function holdsProduct(machine: SetupMachine, folder: string): Promise<boolean> {
+/**
+ * Whether a folder is where a program the agent works with is found: a product's own, or this
+ * command, which may be installed in a project, but not one that was fetched for one run.
+ */
+async function holdsProgram(machine: SetupMachine, folder: string): Promise<boolean> {
   const { join } = spellingOf(machine);
   const ends = machine.platform === "win32" ? [".exe", ".cmd", ""] : [""];
-  for (const { command } of PRODUCTS) {
+  const own = fetchedForRun(folder) ? [] : ["console"];
+  for (const command of [...PRODUCTS.map((product) => product.command), ...own]) {
     for (const end of ends) {
       if (await machine.exists(join(folder, `${command}${end}`))) {
         return true;
@@ -38,8 +43,8 @@ async function holdsProduct(machine: SetupMachine, folder: string): Promise<bool
  * A folder of a PATH by the name that lasts, or nothing where it does not last: one for
  * temporary files, one a product keeps its own data in, and one of installed packages. A link in
  * a folder for temporary files, as what manages a runtime's versions makes for one shell, stands
- * for the folder it leads to. Where a product's program is found is not left out, but where
- * anyone may have put it.
+ * for the folder it leads to. Where a product's program or this command is found is not left
+ * out, but where anyone may have put it.
  */
 async function lasting(machine: SetupMachine, folder: string): Promise<string | undefined> {
   const spelled = spellingOf(machine);
@@ -52,15 +57,19 @@ async function lasting(machine: SetupMachine, folder: string): Promise<string | 
     OF_PACKAGES.test(named) ||
     PRODUCTS.some(({ keeps }) => within(spelled, spelled.join(machine.home, keeps), named));
   const anyones = machine.platform === "win32" && OF_ANYONE.test(named);
-  return goes && (anyones || !(await holdsProduct(machine, named))) ? undefined : named;
+  return goes && (anyones || !(await holdsProgram(machine, named))) ? undefined : named;
 }
 
-/** The `PATH` in the files a service has in the account's home, the first of `services` that has one. */
+/**
+ * The `PATH` in the files a service has in the account's home, the first of `services` that has
+ * one; and the file before it that says one nobody here reads, the first of those.
+ */
 export async function keptPath(
   machine: SetupMachine,
   services: readonly Service[],
   input: ServiceInput,
-): Promise<string | undefined> {
+): Promise<{ readonly path: string | undefined; readonly unread: string | undefined }> {
+  let unread: string | undefined;
   for (const service of services) {
     const planned = service.plan({ ...input, path: undefined });
     if ("problem" in planned) {
@@ -69,12 +78,15 @@ export async function keptPath(
     for (const file of planned.files) {
       const text = await machine.read(file.path);
       const path = text === undefined ? undefined : service.pathIn?.(text, machine.home);
-      if (path !== undefined) {
-        return path;
+      if (typeof path === "string") {
+        return { path, unread };
+      }
+      if (path === null) {
+        unread ??= file.path;
       }
     }
   }
-  return undefined;
+  return { path: undefined, unread };
 }
 
 /** The `PATH` to write into a service, and what became of the folders of the one it was asked with. */
@@ -84,16 +96,21 @@ export interface ServicePath {
   readonly added: readonly string[];
   /** What was left out, as what does not last. */
   readonly left: readonly string[];
+  /** What was left out, as no whole path: a service finds another folder by it wherever it is started. */
+  readonly relative: readonly string[];
   /** What was not added, since it is not there. */
   readonly absent: readonly string[];
+  /** What was not added, since it is there by another name, and by which. */
+  readonly doubled: readonly { readonly folder: string; readonly as: string }[];
 }
 
 /**
  * The `PATH` to write: the folders `kept` has, in their order, and those of the PATH the command
  * was started with that it lacks, each behind the one before it there, so that a folder put in
  * front, a newer runtime's say, is found first. A folder is written once. One comes in beside
- * those that are kept only where it is there now, and leads where none of them does: a link made
- * anew for every shell is the same folder by another name.
+ * those that are kept only where it is there now, and where no link among them leads to it: a
+ * link made anew for every shell is the same folder by another name. The folder itself is no
+ * such name: that of a version goes with the version, and the link to it, which stays, comes in.
  */
 export async function servicePath(
   machine: SetupMachine,
@@ -103,13 +120,19 @@ export async function servicePath(
   const folders: string[] = [];
   const added: string[] = [];
   const left = new Set<string>();
+  const relative = new Set<string>();
   const absent = new Set<string>();
+  const doubled = new Map<string, string>();
   const same = (one: string | undefined, other: string | undefined): boolean =>
     one !== undefined && other !== undefined && spelled.relative(one, other).length === 0;
   const add = async (path: string | undefined, beside: boolean): Promise<void> => {
     let at = 0;
     for (const folder of path?.split(spelled.delimiter) ?? []) {
       if (folder.length === 0) {
+        continue;
+      }
+      if (!spelled.isAbsolute(folder)) {
+        relative.add(folder);
         continue;
       }
       const named = await lasting(machine, folder);
@@ -124,7 +147,11 @@ export async function servicePath(
           continue;
         }
         const real = machine.real(named);
-        there = folders.findIndex((one) => same(machine.real(one), real));
+        there = folders.findIndex((one) => same(machine.real(one), real) && !same(one, real));
+        const as = folders[there];
+        if (as !== undefined) {
+          doubled.set(folder, as);
+        }
       }
       if (there === -1) {
         folders.splice(at, 0, named);
@@ -143,8 +170,37 @@ export async function servicePath(
     path: folders.length === 0 ? undefined : folders.join(spelled.delimiter),
     added,
     left: [...left],
+    relative: [...relative],
     absent: [...absent],
+    doubled: [...doubled].map(([folder, as]) => ({ folder, as })),
   };
+}
+
+/**
+ * A `PATH` that does not fit, without as many of the folders that are not there now as it takes,
+ * those behind first: what is new comes in ahead, so that the names of before stand behind it.
+ * Nothing where it does not fit without every one of them either.
+ */
+export async function shortened(
+  machine: SetupMachine,
+  path: string,
+  fits: (path: string) => boolean,
+): Promise<{ readonly path: string; readonly gone: readonly string[] } | undefined> {
+  const { delimiter } = spellingOf(machine);
+  const folders = path.split(delimiter);
+  const gone: string[] = [];
+  for (const folder of folders.toReversed()) {
+    if (await machine.exists(folder)) {
+      continue;
+    }
+    folders.splice(folders.lastIndexOf(folder), 1);
+    gone.push(folder);
+    const less = folders.join(delimiter);
+    if (fits(less)) {
+      return { path: less, gone };
+    }
+  }
+  return undefined;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ownRunnerModules } from "../runner/modules.js";
 import { systemdUser } from "../runner/systemd-user.js";
-import { servicePath, serviceRuntime } from "./service-path.js";
+import { servicePath, serviceRuntime, shortened } from "./service-path.js";
 import type { SetupMachine } from "./setup-machine.js";
 
 // The PATH a setup writes into the runner's service (ADR-0335), by the folders alone: what is
@@ -33,9 +33,9 @@ function machineOf(
       ? [String.raw`C:\Users\mira\AppData\Local\Temp`]
       : ["/tmp", "/private/tmp", "/run/user"],
     real: (path) => (over.gone?.includes(path) === true ? undefined : (over.links?.[path] ?? path)),
-    // A folder is there unless the test says otherwise; a product's program where it says so.
+    // A folder is there unless the test says otherwise; a program where it says so.
     exists: async (path) =>
-      /[\\/](?:claude|codex)(?:\.exe|\.cmd)?$/.test(path)
+      /[\\/](?:claude|codex|console)(?:\.exe|\.cmd)?$/.test(path)
         ? over.there?.includes(path) === true
         : over.gone?.includes(path) !== true,
     path: unused,
@@ -79,10 +79,20 @@ describe("the PATH in a file of each service", () => {
           service.name,
         ).toEqual([path]);
       }
-      // A file that says none, one of another kind and one cut in the middle hold none.
-      for (const text of ["", "<plist></plist>", "Environment=HOME=/x", "$env:PATH = 'C:"]) {
+      // A file that says none holds none, and one cut in the middle one that is not read.
+      for (const text of ["", "<plist></plist>", "Environment=HOME=/x"]) {
         expect(service.pathIn?.(text, HOME), service.name).toBeUndefined();
       }
+      const cut = {
+        launchd: "<key>PATH</key><string>/usr",
+        "launchd-daemon": "<key>PATH</key><string>/usr",
+        "systemd-user": '[Service]\nEnvironment="PATH=/usr',
+        "task-scheduler": "; $env:PATH = 'C:",
+      };
+      expect(
+        service.pathIn?.(cut[service.name as keyof typeof cut], HOME),
+        service.name,
+      ).toBeNull();
     }
   });
 
@@ -105,15 +115,23 @@ describe("the PATH in a file of each service", () => {
       // A line that goes on in the next, past a remark, and one that is a remark itself.
       [["Environment=LANG=C \\", "# the account's own", "  PATH=/usr/bin:/bin"], BIN],
       [["Environment=PATH=/usr/bin:/bin", "# Environment=PATH=/old \\", "Restart=always"], BIN],
+      // Two backslashes at the end of a line are one of the value's: the next line is its own.
+      [
+        ["Environment=PATH=/usr/bin:/bin", "ExecStartPre=/bin/echo \\\\", "Environment=PATH=/new"],
+        "/new",
+      ],
+      // Quotes within a word, as many write it by hand: they hold what is between them.
+      [['Environment=PATH="/usr/bin:/bin"'], BIN],
+      [["Environment=PATH='/a b':/usr/bin LANG=C"], "/a b:/usr/bin"],
       // What the reading does not know: another of systemd's words, a sign spelled by its
-      // number, a quote in the middle of a word or left open.
-      [["Environment=PATH=%t/bin:/usr/bin"], undefined],
-      [["Environment=PATH=/opt/100%:/usr/bin"], undefined],
-      [["Environment=PATH=/usr/bin", String.raw`Environment="PATH=/a\x20b:/usr/bin"`], undefined],
-      [["Environment=PATH=/usr/bin", 'Environment=PATH="/a b":/usr/bin'], undefined],
-      [["Environment=PATH=/usr/bin", 'Environment="PATH=/a b:/usr/bin'], undefined],
-      // Another variable that ends so, or one read by no word of the environment.
+      // number, a quote left open.
+      [["Environment=PATH=%t/bin:/usr/bin"], null],
+      [["Environment=PATH=/opt/100%:/usr/bin"], null],
+      [["Environment=PATH=/usr/bin", String.raw`Environment="PATH=/a\x20b:/usr/bin"`], null],
+      [["Environment=PATH=/usr/bin", 'Environment="PATH=/a b:/usr/bin'], null],
+      // Another variable that ends so, and a line that is not read and says no PATH.
       [["Environment=GOPATH=/go XPATH=/x"], undefined],
+      [["Environment=PATH=/usr/bin:/bin", String.raw`Environment="GOPATH=/a\x20b"`], BIN],
     ] as const) {
       expect(pathIn("[Service]", ...lines), lines.join(" | ")).toBe(path);
     }
@@ -205,13 +223,13 @@ describe("the PATH of the runner's service", () => {
     }
     // Any account of a Windows machine may make a folder at a drive's root, and put a program of
     // that name into it.
-    const root = String.raw`C:\node_modules\.bin`;
-    expect(
-      await servicePath(
-        machineOf("win32", `${root};C:\\tools`, { there: [`${root}\\claude.exe`] }),
+    for (const root of [String.raw`C:\node_modules\.bin`, String.raw`d:\node_modules\.bin`]) {
+      const there = ["claude.exe", "console.cmd"].map((program) => `${root}\\${program}`);
+      expect(
+        await servicePath(machineOf("win32", `${root};C:\\tools`, { there }), root),
         root,
-      ),
-    ).toMatchObject({ path: "C:\\tools", left: [root] });
+      ).toMatchObject({ path: "C:\\tools", left: [root] });
+    }
     // What manages the runtime's versions links them anew for every shell: the next shell's link
     // is the same folder, and adds none.
     const lasting = "/home/mira/.local/share/versions/v24/bin";
@@ -221,6 +239,90 @@ describe("the PATH of the runner's service", () => {
     const first = await servicePath(shell("41_7"), undefined);
     expect(first).toMatchObject({ path: `${lasting}:/usr/bin`, left: [] });
     expect(await servicePath(shell("52_9"), first.path)).toEqual(first);
+  });
+
+  it("keeps where this command itself is installed in a project, by which the agent finds it", async () => {
+    const own = "/home/mira/tools/node_modules/.bin";
+    const once = "/home/mira/.npm/_npx/9f1c/node_modules/.bin";
+    const path = `${own}:/usr/bin`;
+    const machine = machineOf("linux", path, { there: [`${own}/console`] });
+    for (const kept of [undefined, path, "/usr/bin"]) {
+      expect(await servicePath(machine, kept), kept).toMatchObject({ path, left: [] });
+    }
+    const windows = String.raw`C:\tools\node_modules\.bin`;
+    expect(
+      await servicePath(
+        machineOf("win32", windows, { there: [`${windows}\\console.cmd`] }),
+        undefined,
+      ),
+    ).toMatchObject({ path: windows, left: [] });
+    // Fetched for one run, it is gone after it, and would stand before the one that is installed.
+    expect(
+      await servicePath(
+        machineOf("linux", `${once}:/usr/bin`, { there: [`${once}/console`] }),
+        undefined,
+      ),
+    ).toMatchObject({ path: "/usr/bin", left: [once] });
+  });
+
+  it("takes in the link that stays where the service has the folder of a version, once, and says which folder it has by another name", async () => {
+    const version = "/home/mira/.local/node-v24.1.0/bin";
+    const link = "/home/mira/.local/node/bin";
+    const links = { [link]: version };
+    const now = machineOf("linux", `${link}:/usr/bin:/bin`, { links });
+    const first = await servicePath(now, `${version}:/usr/bin:/bin`);
+    expect(first).toMatchObject({
+      path: `${link}:${version}:/usr/bin:/bin`,
+      added: [link],
+      doubled: [],
+    });
+    // Nothing is new after it, in the login and once the link leads to the next version.
+    expect(await servicePath(now, first.path)).toMatchObject({ path: first.path, added: [] });
+    const next = machineOf("linux", `${link}:/usr/bin:/bin`, {
+      links: { [link]: "/home/mira/.local/node-v26.0.0/bin" },
+      gone: [version],
+    });
+    expect(await servicePath(next, first.path)).toMatchObject({ path: first.path, added: [] });
+    // A link anew for every shell beside such a folder: the first comes in, and no other.
+    const shells = Array.from(
+      { length: 10 },
+      (_, id) => `/home/mira/.local/state/shells/${id}/bin`,
+    );
+    let path: string | undefined = `${version}:/usr/bin`;
+    for (const shell of shells) {
+      const all = Object.fromEntries([...shells, link].map((one) => [one, version]));
+      const machine = machineOf("linux", `${shell}:/usr/bin`, { links: all });
+      const looked = await servicePath(machine, path);
+      path = looked.path;
+      expect(path).toBe(`${shells[0]}:${version}:/usr/bin`);
+      expect(looked.doubled).toEqual(shell === shells[0] ? [] : [{ folder: shell, as: shells[0] }]);
+      // Which of two links stays is not known by their names: the one kept out is said.
+      const lasting = await servicePath({ ...machine, searchPath: `${link}:/usr/bin` }, path);
+      expect(lasting).toMatchObject({ path, doubled: [{ folder: link, as: shells[0] }] });
+    }
+  });
+
+  it("leaves out a folder that is no whole path, which is another wherever a service is started", async () => {
+    const bare = ["node_modules/.bin", "./bin", ".", "~/bin"];
+    const whole = { path: "/usr/bin:/bin", relative: bare };
+    const all = ["/usr/bin", ...bare, "/bin"].join(":");
+    expect(await servicePath(machineOf("linux", all), undefined)).toMatchObject(whole);
+    expect(await servicePath(machineOf("linux", all), "/usr/bin:/bin")).toMatchObject(whole);
+    expect(await servicePath(machineOf("linux", "/usr/bin"), all)).toMatchObject(whole);
+    expect(
+      await servicePath(machineOf("win32", String.raw`bin;C:\tools;D:here`), undefined),
+    ).toMatchObject({ path: String.raw`C:\tools`, relative: ["bin", "D:here"] });
+  });
+
+  it("is made short enough by the folders that are not there, those behind first, and by no more of them than it takes", async () => {
+    const machine = machineOf("linux", undefined, { gone: ["/dead/2", "/dead/1", "/dead/0"] });
+    const path = "/new:/dead/2:/usr/bin:/dead/1:/dead/0:/bin";
+    const upTo = (length: number) => (one: string) => one.length <= length;
+    expect(await shortened(machine, path, upTo(path.length - 10))).toEqual({
+      path: "/new:/dead/2:/usr/bin:/bin",
+      gone: ["/dead/0", "/dead/1"],
+    });
+    expect(await shortened(machine, path, upTo(5))).toBeUndefined();
   });
 
   it("adds no folder that leads where one that is there leads, a link for each shell say, whatever it is called", async () => {
@@ -273,7 +375,9 @@ describe("the PATH of the runner's service", () => {
       path: kept,
       added: [],
       left: bins,
+      relative: [],
       absent: [String.raw`D:\gone`],
+      doubled: [],
     });
     // The first setup writes the PATH it is run with.
     expect(await servicePath(machineOf("win32", now, { gone }), undefined)).toMatchObject({

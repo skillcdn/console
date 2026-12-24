@@ -84,16 +84,23 @@ function environmentIn(text: string): readonly string[] {
   return said;
 }
 
-/** The words of such a line, each whole in quotes or bare; nothing where one is spelled another way. */
+/** What stands in quotes in such a line, anywhere in a word: what is between them is of the word. */
+const QUOTED = /"((?:[^"\\]|\\["'\\])*)"|'((?:[^'\\]|\\["'\\])*)'/;
+
+/** The words of such a line, bare or with quotes; nothing where one is spelled another way. */
 function wordsOf(value: string): readonly string[] | undefined {
-  const word = /\s*(?:"((?:[^"\\]|\\["'\\])*)"|'((?:[^'\\]|\\["'\\])*)'|([^\s"'\\]+))(?=\s|$)/y;
+  const word = new RegExp(`\\s*((?:${QUOTED.source}|[^\\s"'\\\\])+)(?=\\s|$)`, "y");
   const words: string[] = [];
   while (word.lastIndex < value.length) {
-    const said = word.exec(value);
-    if (said === null) {
+    const said = word.exec(value)?.[1];
+    if (said === undefined) {
       return undefined;
     }
-    words.push(said[3] ?? (said[1] ?? said[2] ?? "").replaceAll(/\\(.)/g, "$1"));
+    words.push(
+      said.replaceAll(new RegExp(QUOTED, "g"), (_, one?: string, other?: string) =>
+        (one ?? other ?? "").replaceAll(/\\(.)/g, "$1"),
+      ),
+    );
   }
   return words;
 }
@@ -150,18 +157,24 @@ export const systemdUser: Service = {
   // systemd's words, or a line spelled in a way this does not know, leaves the `PATH` unread: a
   // folder misread is written back as one that is not there.
   pathIn(text, home) {
-    let path: string | undefined;
+    let path: string | null | undefined;
     for (const value of environmentIn(text)) {
       const words = wordsOf(value);
-      if (words === undefined ? value.includes("PATH=") : words.length === 0) {
-        path = undefined;
+      if (words === undefined) {
+        path = /\bPATH=/.test(value) ? null : path;
         continue;
       }
-      path = words?.findLast((word) => word.startsWith("PATH="))?.slice("PATH=".length) ?? path;
+      path =
+        words.length === 0
+          ? undefined
+          : (words.findLast((word) => word.startsWith("PATH="))?.slice("PATH=".length) ?? path);
     }
-    return path?.replaceAll(/%[%h]/g, "").includes("%") === true
-      ? undefined
-      : path?.replaceAll(/%([%h])/g, (_, sign: string) => (sign === "h" ? home : "%"));
+    if (path === undefined || path === null) {
+      return path;
+    }
+    return path.replaceAll(/%[%h]/g, "").includes("%")
+      ? null
+      : path.replaceAll(/%([%h])/g, (_, sign: string) => (sign === "h" ? home : "%"));
   },
   // The account's systemd says its own number to what it starts, in `MANAGERPID`
   // (systemd.exec(5)). What that starts is handed the word on, a shell in a terminal of the

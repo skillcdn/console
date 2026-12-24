@@ -34,10 +34,12 @@ interface Service {
 **The `PATH` a service starts the runner with** goes on from the one it has ([ADR-0335](../../adr/runner-service.md)), under every service alike.
 A first setup writes the `PATH` it is run with.
 A setup or a refresh after it keeps the folders the service's file has, in their order, whatever the `PATH` of that moment lacks, and adds those that are new there, each behind the folder before it in that `PATH`, so that one put in front, a newer runtime's say, is found first.
-One that is new comes in only where it is there now, and leads to no folder the service has already: a link that is made anew for every shell is the same folder by another name.
-Where what starts the runner would so be longer than the system's command line carries, the `PATH` stands as it is.
+One that is new comes in only where it is there now, and where no link the service has leads to it: a link that is made anew for every shell is the same folder by another name.
+Where the service has that folder itself, a version's say, the link to it comes in: the folder goes with the version, and the link stays.
+Where what starts the runner would so be longer than the system's command line carries, the folders of the service that are not there now make room, those behind first and no more than it takes; where that is not enough, the `PATH` stands as it is.
 An account moved to another service of the platform goes on with the `PATH` of the one it had.
-What was left out or not added is said in a line, whether or not the file was written.
+A `PATH` changed by hand is read as the system reads it; one written in a way this does not know is written anew from the `PATH` of the moment.
+What was left out, not added or not read is said in a line, whether or not the file was written.
 What does not last is left out, of the file as of the `PATH`:
 
 - a folder for temporary files: this process's own, the one `XDG_RUNTIME_DIR` names, and the system's (`/tmp`, `/var/tmp`, `/var/folders` on macOS, `/run/user` on Linux, `Temp` of the account and of Windows).
@@ -45,7 +47,9 @@ What does not last is left out, of the file as of the `PATH`:
 - a folder a product keeps its own data in (`~/.claude`, `~/.codex`), where it puts what a session is given;
 - a folder of installed packages (`node_modules/<package>/...`, `node_modules/.bin`), which goes with the package or the project: npm puts the `.bin` of the folder a command is run in, and of each one above it, ahead of the `PATH` of what it runs.
 
-A folder where a product's program is found, `claude` or `codex`, is not left out, but for one of `node_modules` at a drive's root of Windows, where any account of the machine may put a program.
+A folder where a program the agent works with is found is not left out: `claude`, `codex`, and `console`, which may be installed in a project, but not one that `npx` or its kind fetched for one run.
+One of `node_modules` at a drive's root of Windows is left out all the same, since any account of the machine may put a program there.
+A folder that is no whole path is left out too: what a service finds by it depends on where it is started.
 So a refresh the agent runs in its session writes nothing where nothing is new, in that session or the next, and one run in a terminal after it neither.
 A folder the service has that is not there now stays, since a disk that is not mounted looks the same, and so does one the `PATH` no longer names: for a `PATH` begun anew, the service's file in the account's home is removed and the refresh is run from a shell that has the account's whole `PATH`.
 On Windows the folders Git's shell puts ahead last, so a refresh in a session of a product that runs its commands there takes them in, once.

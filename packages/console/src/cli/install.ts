@@ -25,6 +25,10 @@ const PACKAGE = "@skillcdn/console";
 
 const slashes = (path: string): string => path.replaceAll("\\", "/").replace(/\/+$/, "");
 
+/** Whether a folder is of the cache that `npx`, `pnpm dlx`, `yarn dlx` and `bunx` fetch into, which lives only for the run. */
+export const fetchedForRun = (folder: string): boolean =>
+  /\/(_npx|dlx|dlx-[^/]*|\.bun\/install\/cache)\//i.test(`${slashes(folder)}/`);
+
 /** The package manager that ran this command, when one did: `pnpm exec`, `npx` and their kind say so. */
 function managerRunning(env: InstallClues["env"]): PackageManager | undefined {
   const agent = env.npm_config_user_agent ?? "";
@@ -46,8 +50,7 @@ export function detectInstall(clues: InstallClues): Install {
   const root = dir.slice(0, at);
   const lower = dir.toLowerCase();
   const running = managerRunning(clues.env);
-  // What `npx`, `pnpm dlx`, `yarn dlx` and `bunx` fetch into a cache lives only for the run.
-  if (/\/(_npx|dlx|dlx-[^/]*)\//.test(lower) || lower.includes("/.bun/install/cache/")) {
+  if (fetchedForRun(dir)) {
     const manager =
       running ??
       (lower.includes("/_npx/") ? "npm" : lower.includes("/.bun/install/cache/") ? "bun" : "pnpm");

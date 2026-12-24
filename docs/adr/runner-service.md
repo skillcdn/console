@@ -37,7 +37,8 @@ Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service"; [c
 
 A setup that runs again keeps the folders in the service's file and adds what is new in the `PATH` it is run with; it never writes that `PATH` in the other's place.
 Left out are the folders that do not last, known by where they are: one for temporary files, one a product keeps its own data in, one of installed packages.
-A new one comes in only where it is there and is not one that is kept by another name, and never at the cost of the refresh: where the system's command line would not carry it, the `PATH` stands.
+A new one comes in only where it is there and no link that is kept leads to it, and never at the cost of the refresh: where the system's command line would not carry it and no folder that is gone makes room, the `PATH` stands.
+A link beside the folder it leads to does come in: the folder of a version is gone with the next update, and the service would name nothing that is there.
 Why: a refresh is mostly run by the agent, within its session, whose `PATH` holds what the product made for that session and may lack what the login has; written as it was, the file changed at every refresh, an administrator's line to run again on a Mac, and could lose the folder of a tool the runner needs.
 Rejected: a list of the folders products are known to add, wrong with their next version; asking a login's shell for its `PATH`, which runs the account's own start files and differs by shell; writing nothing of the `PATH` from a session, by which an agent could not add a tool it installed; dropping a folder that is not there now, which an unmounted disk is too.
 Spec: [runner/the-service.md](../specs/runner/the-service.md), "The service".
