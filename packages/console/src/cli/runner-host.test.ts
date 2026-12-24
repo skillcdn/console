@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   lstat,
   mkdir,
@@ -12,9 +13,12 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prepareBrowserHome } from "../runner/browser-home.js";
 import { restRunnerHeartbeatInputSchema } from "../schemas.js";
@@ -312,4 +316,108 @@ describe("the runner's host", () => {
       }
     },
   );
+});
+
+// The one socket the package gives the wake sources, against a server that speaks the protocol by
+// its bytes: a messenger closes with a number a source goes by, or is gone without a word.
+describe("the socket of a wake source", () => {
+  /** A frame of the server's: words, or the word to close. */
+  const frame = (kind: 0x81 | 0x88, body: Buffer): Buffer =>
+    Buffer.concat([Buffer.from([kind, body.length]), body]);
+  const closing = (code: number, words: string): Buffer => {
+    const body = Buffer.alloc(2 + Buffer.byteLength(words));
+    body.writeUInt16BE(code);
+    body.write(words, 2);
+    return frame(0x88, body);
+  };
+  /** The number in a word to close of the client's, whose bytes it masks; none where it gives none. */
+  const numberIn = (chunk: Buffer): number | undefined => {
+    const [a = 0, b = 0, , , high = 0, low = 0] = chunk.subarray(2);
+    return ((chunk[1] ?? 0) & 127) < 2 ? undefined : ((high ^ a) << 8) | (low ^ b);
+  };
+  /** What the server does by the address it is asked at, once it said two things. */
+  const WAYS: Readonly<Record<string, (socket: Duplex) => void>> = {
+    "/closes": (socket) => void socket.write(closing(4004, "w".repeat(123))),
+    "/drops": (socket) => void socket.destroy(),
+  };
+  /** The numbers the server was closed with, in order. */
+  let heard: (number | undefined)[];
+  const open = new Set<Duplex>();
+  const server = createServer().on("upgrade", (request, socket) => {
+    open.add(socket);
+    socket.on("error", () => undefined);
+    const accept = createHash("sha1")
+      .update(`${request.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest("base64");
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    socket.write(frame(0x81, Buffer.from("one")));
+    socket.write(frame(0x81, Buffer.from("two")), () => WAYS[request.url ?? ""]?.(socket));
+    socket.on("data", (chunk: Buffer) => {
+      if (chunk[0] === 0x88) {
+        heard.push(numberIn(chunk));
+        if (request.url !== "/silent") {
+          socket.end(frame(0x88, Buffer.alloc(0)));
+        }
+      }
+    });
+  });
+  const at = (way: string): string =>
+    `ws://127.0.0.1:${(server.address() as AddressInfo).port}${way}`;
+  const host = createRunnerHost("/nowhere", {});
+  beforeEach(async () => {
+    heard = [];
+    await new Promise<void>((done) => void server.listen(0, "127.0.0.1", done));
+  });
+  afterEach(async () => {
+    for (const socket of open) {
+      socket.destroy();
+    }
+    open.clear();
+    await new Promise<void>((done) => void server.close(() => done()));
+  });
+  /** All a socket says, to its end; with `code`, closed by the client once it said two things. */
+  const read = async (way: string, close?: { readonly code: number | undefined }) => {
+    const socket = host.socket(at(way));
+    const said: string[] = [];
+    for await (const text of socket.messages) {
+      said.push(text);
+      if (said.length === 2 && close !== undefined) {
+        socket.close(close.code);
+      }
+    }
+    return { said, closed: socket.closed };
+  };
+
+  it("says what came, and how the other side closed it: its number and its words, or that it was dropped or never opened", async () => {
+    const closed = await read("/closes");
+    expect(closed.said).toEqual(["one", "two"]);
+    // The most words the protocol lets a side close with.
+    expect(await closed.closed).toEqual({ code: 4004, reason: "w".repeat(123) });
+    const dropped = await read("/drops");
+    expect(dropped.said).toEqual(["one", "two"]);
+    expect(await dropped.closed).toMatchObject({ code: 1006 });
+    const refused = host.socket("ws://127.0.0.1:1/");
+    expect(await refused.messages[Symbol.asyncIterator]().next()).toMatchObject({ done: true });
+    expect(await refused.closed).toMatchObject({ code: 1006 });
+  });
+
+  it("closes with the number it is given where a client may give it, and with none otherwise", async () => {
+    for (const code of [4000, 1000, 1001, 2999, 99_999, undefined]) {
+      expect((await read("/", { code })).said).toEqual(["one", "two"]);
+    }
+    await expect
+      .poll(() => heard)
+      .toEqual([4000, 1000, undefined, undefined, undefined, undefined]);
+  });
+
+  it("is over for whoever reads it once it is closed, also where the other side never answers, or it had not opened", async () => {
+    const silent = await within(read("/silent", { code: 4000 }), 1000);
+    expect(silent).toMatchObject({ said: ["one", "two"] });
+    await expect.poll(() => heard).toEqual([4000]);
+    const early = host.socket(at("/"));
+    early.close(4000);
+    expect(await early.messages[Symbol.asyncIterator]().next()).toMatchObject({ done: true });
+  });
 });
