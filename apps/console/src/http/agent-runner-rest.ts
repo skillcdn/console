@@ -500,7 +500,7 @@ export function registerAgentRunnerRest(
       database,
       caller.person,
       await readWorkspaceSettings(database, caller.person.workspaceId),
-      plugins.loaded(),
+      await plugins.loaded(),
       parsed.data.messenger,
       parsed.data.accounts,
     );

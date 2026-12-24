@@ -2,12 +2,19 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { pluginPath, REST_ROUTES, restPluginsSchema } from "@skillcdn/console/api";
+import {
+  agentPath,
+  pluginPath,
+  REST_ROUTES,
+  restPluginsSchema,
+  restWritersSchema,
+} from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { apiOf, errorOf } from "../testing/api.js";
+import type { Plugins } from "../plugins/registry.js";
+import { apiOf, bearer, errorOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
-import { createHarness } from "../testing/harness.js";
+import { createHarness, type Harness } from "../testing/harness.js";
 import { pluginApiOf, pluginsOn, startPlugins } from "../testing/plugin-console.js";
 import { writePluginsDir } from "../testing/plugins.js";
 
@@ -91,6 +98,28 @@ const HOOKS: Written = {
     },`,
 };
 
+/** Works by itself too, by a hook and a job, says whose an account at a messenger is, and keeps a line as it is disabled. */
+const GROWS: Written = {
+  manifest: { capabilities: ["events:console", "jobs", "people:accounts"] },
+  server: `
+    collections: [${LINES}],
+    on: { "console:task.created": async () => {} },
+    jobs: { sweep: { about: "Sweeps.", every: "PT1H", run: async () => {} } },
+    commands: {
+      say: { kind: "command", about: "Says it.", args: {}, roles: null,
+        run: async () => ({ text: "said" }) },
+      vouch: { kind: "command", about: "Says whose an account is.", args: {}, roles: null,
+        run: async (ctx) => {
+          await ctx.console.accounts.put({ messenger: "slack", workspace: "T0ACME", account: "U0BOB",
+            personId: ctx.caller.person.id });
+          return { text: "vouched" };
+        } },
+    },
+    onDisable: async (ctx) => {
+      await ctx.records("lines").create({ line: "disabled" });
+    },`,
+};
+
 const h = pluginsOn(
   process.env,
   {},
@@ -102,12 +131,12 @@ const h = pluginsOn(
         ahead: { manifest: { requires: { base: "^2.0.0" } } },
         broken: { module: "throw new Error('it does not load');" },
         hooks: HOOKS,
-        grows: {},
+        grows: GROWS,
       });
     },
   },
 );
-const { get, send, readAs } = apiOf(h);
+const { get, send, readAs, makeAgent, commandOf } = apiOf(h);
 const { enable, detailOf, invoke, invoked } = pluginApiOf(h);
 let admin: string;
 let member: string;
@@ -188,54 +217,119 @@ describe("what a plugin does as it is enabled and disabled", () => {
 });
 
 describe("a new version of a plugin that asks more than was consented to", () => {
-  it("does nothing until an administrator consents, on a console that starts with it", async () => {
-    await enable(admin, "grows", { consent: [] });
-    expect((await invoked(member, "grows", ["say"])).text).toBe("said");
+  const before = ["events:console", "jobs", "people:accounts"];
+  const more = [...before, "people:read"];
+  /** A console that starts with the new version, on the database of the one that runs the version before. */
+  let later: Harness;
+  let plugins: Plugins;
+  let api: ReturnType<typeof apiOf>;
+  /** The credential of an agent account's command, which asks who wrote to it. */
+  let mira: string;
+
+  beforeAll(async () => {
+    await enable(admin, "grows", { consent: before });
+    expect((await invoked(member, "grows", ["vouch"])).text).toBe("vouched");
+    await makeAgent(admin, { login: "carol", handle: "mira", name: "Mira" });
+    mira = await commandOf(await h.signIn("carol"));
     const root = await mkdtemp(join(tmpdir(), "console-plugins-"));
     sources.push(root);
-    const { plugins } = await startPlugins({
+    ({ plugins } = await startPlugins({
       database: h.database,
       workspace: h.workspace,
       root: await install(root, {
-        grows: { version: "1.1.0", manifest: { capabilities: ["people:read"] } },
+        grows: { ...GROWS, version: "1.1.0", manifest: { capabilities: more } },
       }),
       env: process.env,
       clock: { now: () => new Date() },
       logger: pino({ level: "silent" }),
-    });
-    const later = createHarness(h.testDatabase, {
+    }));
+    later = createHarness(h.testDatabase, {
       providers: [createFixtureProvider("gh")],
       admins: ["alice"],
       plugins,
     });
-    try {
-      const api = apiOf(later);
-      const say = () => api.send(member, "POST", pluginPath("grows", "invoke"), { argv: ["say"] });
-      const { items } = await api.readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
-      expect(items.map(({ key, state }) => [key, state])).toEqual([["grows", "needs_consent"]]);
-      expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
-      const consented = await api.send(admin, "POST", pluginPath("grows", "enable"), {
-        consent: ["people:read"],
-        board: null,
-        projects: "all",
-      });
-      expect(consented.status, await consented.clone().text()).toBe(200);
-      expect((await say()).status).toBe(200);
-      // A process of the version before, still up beside this one, enables it with what that
-      // version asks: here it waits again, with nothing started anew.
-      await enable(admin, "grows", { consent: [] });
-      expect((await invoked(member, "grows", ["say"])).text).toBe("said");
-      expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
-      const after = await api.readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
-      expect(after.items.map(({ key, state }) => [key, state])).toEqual([
-        ["grows", "needs_consent"],
-      ]);
-      // And a member is told of none, as of any plugin that is not enabled.
-      const theirs = await api.readAs(restPluginsSchema, member, REST_ROUTES.plugins);
-      expect(theirs.items).toEqual([]);
-    } finally {
-      await plugins.stop();
-      await later.close();
-    }
+    api = apiOf(later);
+  }, 120_000);
+  afterAll(async () => {
+    await plugins?.stop();
+    await later?.close();
+  });
+
+  const say = () => api.send(member, "POST", pluginPath("grows", "invoke"), { argv: ["say"] });
+  const states = async (as: string) =>
+    (await api.readAs(restPluginsSchema, as, REST_ROUTES.plugins)).items.map(({ key, state }) => [
+      key,
+      state,
+    ]);
+  /** Whether a console was told whose Bob's account at the messenger is. */
+  const told = async (on: ReturnType<typeof apiOf>) =>
+    (
+      await on.sendAs(
+        restWritersSchema,
+        bearer(mira),
+        "POST",
+        agentPath("me", "writers"),
+        { messenger: "slack", accounts: [{ workspace: "T0ACME", account: "U0BOB" }] },
+        200,
+      )
+    ).items.map((one) => one.told);
+  /** What the plugin does with nobody asking: the hooks and the jobs it is run for, and what a run of one answers. */
+  const byItself = async (on: Plugins) => ({
+    hooks: (await on.hookTargets())
+      .filter(({ key }) => key === "grows")
+      .flatMap((one) => one.hooks),
+    jobs: (await on.jobTargets())
+      .filter(({ key }) => key === "grows")
+      .flatMap((one) => Object.keys(one.jobs)),
+    ran: (await on.runJob("grows", "sweep")).ok,
+  });
+  const running = { hooks: ["console:task.created"], jobs: ["sweep"], ran: true };
+  const still = { hooks: [], jobs: [], ran: false };
+
+  it("does nothing until an administrator consents, on a console that starts with it", async () => {
+    expect(await states(admin)).toEqual([["grows", "needs_consent"]]);
+    expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
+    expect(await byItself(plugins)).toEqual(still);
+    expect(await told(api)).toEqual([false]);
+    const consented = await api.send(admin, "POST", pluginPath("grows", "enable"), {
+      consent: more,
+      board: null,
+      projects: "all",
+    });
+    expect(consented.status, await consented.clone().text()).toBe(200);
+    expect((await say()).status).toBe(200);
+    expect(await byItself(plugins)).toEqual(running);
+    expect(await told(api)).toEqual([true]);
+  });
+
+  it("waits again, with nothing started anew, where the version before is enabled beside it", async () => {
+    // A process of the version before, still up beside this one, enables it with what that
+    // version asks, and runs it.
+    await enable(admin, "grows", { consent: before });
+    expect((await invoked(member, "grows", ["say"])).text).toBe("said");
+    expect(await byItself(h.plugins)).toEqual(running);
+    expect(await told(apiOf(h))).toEqual([true]);
+    // Here nothing of it does anything: no command, no hook, no job, and no word of its counts.
+    expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
+    expect(await states(admin)).toEqual([["grows", "needs_consent"]]);
+    expect(await byItself(plugins)).toEqual(still);
+    expect(await told(api)).toEqual([false]);
+    // And a member is told of none, as of any plugin that is not enabled.
+    expect(await states(member)).toEqual([]);
+  });
+
+  it("is disabled before it is purged where another console still runs it, and runs its end", async () => {
+    const at = (route: string) => pluginPath("grows", route);
+    const purge = () => api.send(admin, "POST", at("purge"), { confirm: "grows" });
+    expect(await refused(await purge())).toEqual([409, "plugin.conflict"]);
+    expect((await invoked(member, "grows", ["say"])).text).toBe("said");
+    expect((await api.send(admin, "POST", at("disable"), {})).status).toBe(200);
+    expect(await refused(await invoke(member, "grows", ["say"]))).toEqual([409, "plugin.disabled"]);
+    await enable(admin, "grows", { consent: before });
+    const answer = await get(member, pluginPath("grows", "records", "lines"));
+    const { items } = (await answer.json()) as { items: { data: { line: string } }[] };
+    expect(items.map(({ data }) => data.line)).toEqual(["disabled"]);
+    expect((await disabling("grows")).status).toBe(200);
+    expect((await purge()).status).toBe(204);
   });
 });

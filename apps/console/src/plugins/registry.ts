@@ -831,11 +831,20 @@ export class Plugins {
     entry.schemaProblem = undefined;
   }
 
-  /** The plugins whose packages this console has and reads, by key: an install of any other says nothing. */
-  loaded(): string[] {
-    return [...this.entries.values()]
-      .filter((entry) => entry.manifest !== undefined)
-      .map((entry) => entry.key);
+  /**
+   * The plugins enabled whose packages this console has and reads, by key: what any other said
+   * counts for nothing, one that waits for consent among them, whoever enabled it.
+   */
+  async loaded(): Promise<readonly string[]> {
+    if (!this.any) {
+      return [];
+    }
+    const workspace = await this.options.workspace();
+    return (await this.installsOf(workspace.id))
+      .filter(
+        ({ key, state }) => state === "enabled" && this.entries.get(key)?.manifest !== undefined,
+      )
+      .map(({ key }) => key);
   }
 
   /** Whether this console has any plugin at all. */
@@ -1665,17 +1674,21 @@ export class Plugins {
     return detail;
   }
 
-  /** Disables a plugin: `onDisable` runs, then nothing of it does; its data stays. An administrator's. */
+  /**
+   * Disables a plugin: `onDisable` runs, then nothing of it does; its data stays. An
+   * administrator's. The state is the one kept, not the one `met` here: a plugin that waits for
+   * consent in this process may run in another, by the version before, and is ended there too.
+   */
   async disable(key: string, by: Administrator): Promise<RestPluginDetail> {
     const entry = this.entryOf(key);
     const workspace = await this.options.workspace();
-    const install = await this.installOf(workspace.id, key);
+    const install = await findInstall(this.options.database, workspace.id, key);
     if (install === undefined || install.state === "disabled") {
       throw new PluginRefusal("plugin.disabled", "the plugin is not enabled");
     }
     for (const [required, other] of this.entries) {
       if (required !== key && other.manifest !== undefined && key in other.manifest.requires) {
-        const dependent = await this.installOf(workspace.id, required);
+        const dependent = await findInstall(this.options.database, workspace.id, required);
         if (dependent?.state === "enabled") {
           throw new PluginRefusal(
             "plugin.required_by",
@@ -3106,7 +3119,7 @@ export class Plugins {
   /**
    * Removes everything the console keeps of the plugin: its records with their versions, files
    * and links, its uploads, its grants, its secrets and its install. The plugin must be disabled,
-   * and the key named again. What it put on the board stays, marked.
+   * for every process (`disable`), and the key named again. What it put on the board stays, marked.
    */
   async purge(key: string, confirm: string, by: Administrator): Promise<void> {
     this.entryOf(key);
@@ -3114,7 +3127,7 @@ export class Plugins {
       throw new PluginRefusal("plugin.invalid_args", "confirm names the plugin's key again");
     }
     const workspace = await this.options.workspace();
-    const install = await this.installOf(workspace.id, key);
+    const install = await findInstall(this.options.database, workspace.id, key);
     if (install?.state === "enabled") {
       throw new PluginRefusal("plugin.conflict", "the plugin is enabled; disable it first");
     }

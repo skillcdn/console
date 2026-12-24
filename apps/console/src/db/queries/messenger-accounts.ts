@@ -30,8 +30,9 @@ export const ACCOUNTS_CAPABILITY = "people:accounts";
 
 /**
  * On a `messenger_accounts` row: whether what it says counts now, which is while the plugin that
- * said it is enabled and holds the capability, and is one of `loaded`, the plugins this console
- * has: one whose package left the image says nothing, and stands in nobody's way.
+ * said it is enabled and holds the capability, and is one of `loaded`, the plugins that run on
+ * this console: one whose package left the image, or that waits for consent here, says nothing,
+ * and stands in nobody's way.
  */
 const countsWhere = (loaded: readonly string[]): SQL<boolean> =>
   loaded.length === 0
@@ -94,7 +95,7 @@ export async function putMessengerAccount(
     readonly personId: string;
     /** Whoever made the plugin say it, where a person's call did; nobody for the plugin itself. */
     readonly actor: Actor | undefined;
-    /** The plugins this console has, by key: what any other said counts for nothing. */
+    /** The plugins that run on this console, by key: what any other said counts for nothing. */
     readonly loaded: readonly string[];
     /** How many accounts a workspace keeps, of every messenger together. */
     readonly most: number;
@@ -328,7 +329,7 @@ export async function writersFor(
   database: Database,
   agent: PersonRecord,
   settings: AccessSettings,
-  /** The plugins this console has, by key: what any other said counts for nothing. */
+  /** The plugins that run on this console, by key: what any other said counts for nothing. */
   loaded: readonly string[],
   messenger: string,
   accounts: readonly { readonly workspace: string; readonly account: string }[],

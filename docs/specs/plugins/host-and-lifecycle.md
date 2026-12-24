@@ -14,6 +14,9 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
 | orphaned | the package left the directory while the install stays | nothing; the settings offer export and purge |
 | purged | an administrator purged it, naming the key again | nothing remains but the board's items, marked |
 
+A plugin waits for consent in the process that has its new version, while one of the version before may still run it: there no command, hook or job of it runs, and what it said of whose an account at a messenger is does not count.
+Disabling and purging go by the state kept for every process: such a plugin is disabled first, its `onDisable` run, and purged after.
+
 Upgrades: the `migrate` role, before the `api` and `worker` roles start on a new image, runs each enabled plugin's SQL migrations and `upgrades` from the installed versions to the manifest's, in a host of its own, under the console's migration lock.
 An upgrade runs as the plugin itself, with every role of its own, and reaches through `ctx` what a job reaches: its records, its SQL, the board within its capabilities, its events and its outbound requests; its secrets only where the role is given the sign-in configuration the `api` role has, which a deployment need not give it.
 Each step that went through moves the install one data version on and leaves `plugin.upgraded`; a step that fails stops that plugin there with `plugin.failed` and its reason, and the other plugins go on.

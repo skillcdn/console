@@ -26,7 +26,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, ({ database }) => ({
       { now: () => new Date() },
       pino({ level: "silent" }),
     ),
-    { loaded: () => loaded },
+    { loaded: async () => loaded },
   ),
   providers: [createFixtureProvider("gh")],
   admins: ["alice"],
