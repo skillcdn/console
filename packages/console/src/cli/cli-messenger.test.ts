@@ -631,7 +631,7 @@ describe("configuring, as the person", () => {
         mira("", {
           unsent: {
             ...unsent.store,
-            sent: async (place) => ({ took: [], kept: [place.key], marked: [] }),
+            sent: async (place) => ({ took: [], kept: [place.key], marked: [], saved: false }),
           },
         }),
       );

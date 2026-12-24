@@ -12,7 +12,6 @@ import {
   unsentFor,
   unsentGoesTo,
   unsentStoreOver,
-  withoutUnsent,
   withUnsent,
 } from "./unsent.js";
 
@@ -38,10 +37,6 @@ describe("the words a sending did not send (ADR-0218)", () => {
     const next = withUnsent(one, PLACE, { words: "Second thoughts.", keptAt: KEPT.keptAt });
     expect(next).toHaveLength(1);
     expect(unsentAt(next, PLACE)?.words).toBe("Second thoughts.");
-    // Sent, they are gone, and what is kept elsewhere stays.
-    const elsewhere = { ...PLACE, key: "slack:D0456" };
-    const two = withUnsent(next, elsewhere, KEPT);
-    expect(withoutUnsent(two, PLACE)).toEqual([{ ...elsewhere, ...KEPT }]);
   });
 
   it("are kept for so many places and no more: the oldest kept goes", () => {
@@ -231,11 +226,12 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
       took: [CHANNEL.key, ANSWER.key, OTHER.key],
       kept: [],
       marked: [ANSWER.key, OTHER.key],
+      saved: false,
     });
     expect(written).toBe(1);
     expect(keys(entries)).toEqual([THREAD.key, ELSEWHERE.key]);
     // Nothing kept to go there: nothing is written.
-    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [], marked: [] });
+    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [], marked: [], saved: false });
     expect(written).toBe(1);
     // A store that cannot write keeps them, and says under which places.
     const stuck = unsentStoreOver(
@@ -248,8 +244,87 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
       took: [],
       kept: [CHANNEL.key, ANSWER.key, OTHER.key],
       marked: [],
+      saved: false,
     });
-    expect(await stuck.sent(ANSWER)).toEqual({ took: [], kept: [ANSWER.key], marked: [] });
+    expect(await stuck.sent(ANSWER)).toEqual({
+      took: [],
+      kept: [ANSWER.key],
+      marked: [],
+      saved: false,
+    });
+  });
+
+  it("goes in the writing that keeps what is left of the sending: both came through, or neither did", async () => {
+    let entries = kept();
+    let written = 0;
+    const store = unsentStoreOver(
+      async () => entries,
+      async (next) => {
+        written += 1;
+        entries = next;
+      },
+    );
+    // Under the place itself, in the room of what was kept there; what replies left goes too.
+    const rest = { key: CHANNEL.key, words: "What is left.", keptAt: KEPT.keptAt };
+    expect(await store.sent(CHANNEL, { rest })).toEqual({
+      took: [CHANNEL.key, ANSWER.key, OTHER.key],
+      kept: [],
+      marked: [ANSWER.key, OTHER.key],
+      saved: true,
+    });
+    expect(written).toBe(1);
+    expect(keys(entries)).toEqual([THREAD.key, ELSEWHERE.key, CHANNEL.key]);
+    expect(await store.load(CHANNEL)).toEqual({ words: "What is left.", keptAt: KEPT.keptAt });
+    // Under a thread opened under the place, which is another: the place's own goes, and no more.
+    entries = kept();
+    const opened = { ...PLACE, key: "discord:700000000000000001:1250000000000000002" };
+    expect(await store.sent(CHANNEL, { alone: true, rest: { ...rest, key: opened.key } })).toEqual({
+      took: [CHANNEL.key],
+      kept: [],
+      marked: [],
+      saved: true,
+    });
+    expect(keys(entries)).toEqual([ANSWER.key, OTHER.key, THREAD.key, ELSEWHERE.key, opened.key]);
+    // Nothing was kept to go there: what is left is kept all the same.
+    entries = [];
+    expect(await store.sent(ANSWER, { rest: { ...REST, key: ANSWER.key } })).toEqual({
+      took: [],
+      kept: [],
+      marked: [],
+      saved: true,
+    });
+    expect(await store.load(ANSWER)).toEqual(REST);
+    // What the file does not hold is not kept, and what was kept is not taken away without it.
+    entries = kept();
+    written = 0;
+    for (const other of [
+      { ...rest, words: "x".repeat(UNSENT_WORDS_AT_MOST + 1) },
+      { ...rest, key: `${CHANNEL.key}:\u001b[2J` },
+      { ...rest, keptAt: "yesterday" },
+      { ...rest, to: "700000000000000005" },
+    ]) {
+      expect(await store.sent(CHANNEL, { rest: other })).toEqual({
+        took: [],
+        kept: [CHANNEL.key, ANSWER.key, OTHER.key],
+        marked: [],
+        saved: false,
+      });
+    }
+    expect(written).toBe(0);
+    expect(entries).toEqual(kept());
+    // A writing that fails leaves both as they were, and a store that cannot read says so.
+    const stuck = unsentStoreOver(
+      async () => kept(),
+      async () => {
+        throw new Error("the disk is full");
+      },
+    );
+    expect(await stuck.sent(CHANNEL, { alone: true, rest })).toEqual({
+      took: [],
+      kept: [CHANNEL.key],
+      marked: [],
+      saved: false,
+    });
   });
 
   it("takes what is kept under the place alone where the words stand in a thread opened under it, and says what a reply left", async () => {
@@ -264,29 +339,37 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
     );
     // Under a conversation: what is kept for it goes, and what replies left to go there stays,
     // since no word stands in the conversation itself.
-    expect(await store.sent(CHANNEL, true)).toEqual({
+    expect(await store.sent(CHANNEL, { alone: true })).toEqual({
       took: [CHANNEL.key],
       kept: [],
       marked: [],
+      saved: false,
     });
     expect(keys(entries)).toEqual([ANSWER.key, OTHER.key, THREAD.key, ELSEWHERE.key]);
     // Under a reply's place, by a thread from the message or by a second reply: what the reply
     // left goes, and is said to be what a reply left.
-    expect(await store.sent(ANSWER, true)).toEqual({
+    expect(await store.sent(ANSWER, { alone: true })).toEqual({
       took: [ANSWER.key],
       kept: [],
       marked: [ANSWER.key],
+      saved: false,
     });
     expect(await store.sent(OTHER)).toEqual({
       took: [OTHER.key],
       kept: [],
       marked: [OTHER.key],
+      saved: false,
     });
     expect(keys(entries)).toEqual([THREAD.key, ELSEWHERE.key]);
     expect(written).toBe(3);
     // Nothing kept under the place: nothing is written, whatever is kept to go there.
     entries = kept().filter((entry) => entry.key !== CHANNEL.key);
-    expect(await store.sent(CHANNEL, true)).toEqual({ took: [], kept: [], marked: [] });
+    expect(await store.sent(CHANNEL, { alone: true })).toEqual({
+      took: [],
+      kept: [],
+      marked: [],
+      saved: false,
+    });
     expect(written).toBe(3);
     // A store that cannot write keeps it, and says the one place.
     const stuck = unsentStoreOver(
@@ -295,10 +378,11 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
         throw new Error("the disk is full");
       },
     );
-    expect(await stuck.sent(CHANNEL, true)).toEqual({
+    expect(await stuck.sent(CHANNEL, { alone: true })).toEqual({
       took: [],
       kept: [CHANNEL.key],
       marked: [],
+      saved: false,
     });
   });
 
@@ -322,13 +406,9 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
     // Not known to be nothing: no keeping writes over it, and each answers as a writing that
     // failed, a sending by the one place it can name.
     expect(await store.save(THREAD, { ...KEPT, words: "Newer." })).toBe(false);
-    expect(await store.remove(CHANNEL)).toBe(false);
-    expect(await store.sent(CHANNEL)).toEqual({
-      took: [],
-      kept: [CHANNEL.key],
-      marked: [],
-      unread: true,
-    });
+    expect(
+      await store.sent(CHANNEL, { rest: { ...KEPT, key: CHANNEL.key, words: "Newer." } }),
+    ).toEqual({ took: [], kept: [CHANNEL.key], marked: [], saved: false, unread: true });
     // Asked what is kept, it never answers nothing: it is not known.
     await expect(store.load(CHANNEL)).rejects.toThrow("held by another program");
     expect(written).toBe(0);
@@ -444,12 +524,12 @@ describe("the file the unsent words are kept in", () => {
       // kept over it, and each asking answers as where the writing failed.
       for (const asks of [
         async () => expect(await store.save(third, KEPT)).toBe(false),
-        async () => expect(await store.remove(PLACE)).toBe(false),
         async () =>
           expect(await store.sent(PLACE)).toEqual({
             took: [],
             kept: [PLACE.key],
             marked: [],
+            saved: false,
             unread: true,
           }),
         async () => expect(store.load(PLACE)).rejects.toThrow("EBUSY"),
@@ -480,7 +560,7 @@ describe("the file the unsent words are kept in", () => {
     expect(await store.load(PLACE)).toBeUndefined();
     // It is read as what it is, no file of the command's, and not as one that could not be
     // read: nothing is kept there, so nothing is said to be kept still.
-    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [], marked: [] });
+    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [], marked: [], saved: false });
     expect(await store.save(PLACE, KEPT)).toBe(false);
     // The draft held the words: it is gone, and nothing else was made.
     expect(await readdir(dir)).toEqual(["unsent.json"]);
@@ -497,7 +577,12 @@ describe("the file the unsent words are kept in", () => {
       expect((await stat(join(dir, "skillcdn-console", "unsent.json"))).mode & 0o777).toBe(0o600);
       expect((await stat(join(dir, "skillcdn-console"))).mode & 0o777).toBe(0o700);
     }
-    expect(await store.remove(PLACE)).toBe(true);
+    expect(await store.sent(PLACE)).toEqual({
+      took: [PLACE.key],
+      kept: [],
+      marked: [],
+      saved: false,
+    });
     expect(await store.load(PLACE)).toBeUndefined();
     expect(await readFile(join(dir, "skillcdn-console", "unsent.json"), "utf8")).not.toContain(
       "On it",
@@ -559,8 +644,7 @@ describe("the file the unsent words are kept in", () => {
     const store = createUnsentStore(join(dir, "taken"));
     expect(await store.save(PLACE, KEPT)).toBe(false);
     expect(await store.load(PLACE)).toBeUndefined();
-    expect(await store.remove(PLACE)).toBe(true);
-    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [], marked: [] });
+    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [], marked: [], saved: false });
   });
 
   it("takes away with a sending that stands what was kept to go there, and leaves the rest in the file", async () => {
@@ -579,6 +663,7 @@ describe("the file the unsent words are kept in", () => {
       took: [channel.key, ANSWER.key],
       kept: [],
       marked: [ANSWER.key],
+      saved: false,
     });
     expect(await store.load(channel)).toBeUndefined();
     expect(await store.load(ANSWER)).toBeUndefined();

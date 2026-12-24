@@ -38,23 +38,27 @@ export interface UnsentStore {
   load(place: UnsentPlace): Promise<Unsent | undefined>;
   /** Keeps the words for a place, in the room of what was kept there; `false` where they could not be kept. */
   save(place: UnsentPlace, unsent: Unsent): Promise<boolean>;
-  /** Takes away what is kept for a place; `false` where it could not be, and is kept still. */
-  remove(place: UnsentPlace): Promise<boolean>;
   /**
-   * Told that words of a sending stand at a place: takes away what was kept to go there, which
-   * is of before whichever words went (`unsentFor`), and answers what became of it. With
-   * `alone`, the words stand in a thread the sending opened under the place and not in the
-   * place itself: what is kept under the place goes, and what other places keep to go there
-   * stays.
+   * Told of a sending at a place: takes away what was kept to go there, which is of before
+   * whichever words went (`unsentFor`), and answers what became of it. With `alone`, the words
+   * went into a thread the sending opened and not into the place itself: what is kept under the
+   * place goes, and what other places keep to go there stays. With `rest`, what is left of the
+   * sending is kept in the same writing: both came through, or neither did.
    */
-  sent(place: UnsentPlace, alone?: boolean): Promise<UnsentGone>;
+  sent(place: UnsentPlace, how?: UnsentSending): Promise<UnsentGone>;
+}
+
+/** How a sending went, beside where: into a thread it opened, and with what left of its words, to be kept under which key. */
+export interface UnsentSending {
+  readonly alone?: boolean | undefined;
+  readonly rest?: (Unsent & { readonly key: string }) | undefined;
 }
 
 /**
- * What became of the words kept to go to a place once words of a sending stood there, by the
- * places they were kept under, as a key names one: `took`, those whose words were taken away,
- * and `kept`, those whose words could not be and are kept still. Never the words, and twenty
- * places at the most between them.
+ * What became of the words kept to go to a place at a sending there, by the places they were
+ * kept under, as a key names one: `took`, those whose words were taken away, and `kept`, those
+ * whose words could not be and are kept still. Never the words, and twenty places at the most
+ * between them.
  */
 export interface UnsentGone {
   readonly took: readonly string[];
@@ -64,6 +68,8 @@ export interface UnsentGone {
    * under: what a reply left for its conversation, which the line of the sending says is gone.
    */
   readonly marked: readonly string[];
+  /** Whether what is left of the sending is kept: never where there was none to keep. */
+  readonly saved: boolean;
   /** What is kept could not be read: `kept` names the place the words were sent to, where some may be kept. */
   readonly unread?: true | undefined;
 }
@@ -173,10 +179,6 @@ export function withUnsent(
   );
 }
 
-/** The entries without what was kept for a place. */
-export const withoutUnsent = (entries: readonly Entry[], place: UnsentPlace): readonly Entry[] =>
-  entries.filter((entry) => !at(entry, place));
-
 /** What is kept for a place, if anything. */
 export function unsentAt(entries: readonly Entry[], place: UnsentPlace): Unsent | undefined {
   const found = entries.find((entry) => at(entry, place));
@@ -190,13 +192,24 @@ export function unsentAt(entries: readonly Entry[], place: UnsentPlace): Unsent 
 }
 
 /**
+ * Whether the file holds words as they are to be kept: of its length, under a key and at a
+ * moment as it holds them, and marked for nowhere but the conversation of their place. Others
+ * would not be read back, and the command would say that they are kept.
+ */
+const isHeld = (key: string, unsent: Unsent): boolean =>
+  unsent.words.length <= UNSENT_WORDS_AT_MOST &&
+  isUnsentKey(key) &&
+  KEPT_AT.test(unsent.keptAt) &&
+  (unsent.to === undefined || unsentGoesTo(key, unsent.to));
+
+/**
  * A store of kept words over whatever reads and writes its entries, the command's file or a
  * test's memory: the rules are here, so that they are the same wherever the words are kept.
  * `read` answers what is kept, nothing where no file is there or the file is not one the
  * command wrote, and throws where a file is there and could not be read; `write` keeps the
  * entries whole, and throws where it cannot. What could not be read is never written over, so
- * a keeping and a taking away answer then as where the writing failed, a sending says that it
- * was not read, and a load goes on as the failure it is.
+ * a keeping answers then as where the writing failed, a sending says that it was not read, and
+ * a load goes on as the failure it is.
  */
 export function unsentStoreOver(
   read: () => Promise<readonly Entry[]>,
@@ -207,15 +220,7 @@ export function unsentStoreOver(
       return unsentAt(await read(), place);
     },
     async save(place, unsent) {
-      // Nor words under a key, at a moment or marked for anywhere but the conversation of
-      // their place that the file does not hold: they would not be read back, and the command
-      // would say they are kept.
-      if (
-        unsent.words.length > UNSENT_WORDS_AT_MOST ||
-        !isUnsentKey(place.key) ||
-        !KEPT_AT.test(unsent.keptAt) ||
-        (unsent.to !== undefined && !unsentGoesTo(place.key, unsent.to))
-      ) {
+      if (!isHeld(place.key, unsent)) {
         return false;
       }
       try {
@@ -225,44 +230,38 @@ export function unsentStoreOver(
         return false;
       }
     },
-    async remove(place) {
-      try {
-        const entries = await read();
-        if (!entries.some((entry) => at(entry, place))) {
-          return true;
-        }
-        await write(withoutUnsent(entries, place));
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    async sent(place, alone = false) {
+    async sent(place, { alone = false, rest } = {}) {
       let entries: readonly Entry[];
       try {
         entries = await read();
       } catch {
         // What is kept could not be read: whatever is kept to go to the place is kept still,
         // and the one place that can be named is the place itself.
-        return { took: [], kept: [place.key], marked: [], unread: true };
+        return { took: [], kept: [place.key], marked: [], saved: false, unread: true };
       }
       const before = alone
         ? entries.filter((entry) => at(entry, place))
         : unsentFor(entries, place);
       const keys = before.map((entry) => entry.key);
-      if (before.length === 0) {
-        return { took: [], kept: [], marked: [] };
+      const none = { took: [], kept: keys, marked: [], saved: false };
+      if (rest === undefined ? before.length === 0 : !isHeld(rest.key, rest)) {
+        return none;
       }
+      const left = entries.filter((entry) => !before.includes(entry));
       try {
-        // In one writing: either all of it is gone, or all of it is said to be kept still.
-        await write(entries.filter((entry) => !before.includes(entry)));
+        // In one writing: either all of it is gone and what is left is kept, or all of it is
+        // said to be kept still. In two, one that fails between them loses words with no line.
+        await write(
+          rest === undefined ? left : withUnsent(left, { ...place, key: rest.key }, rest),
+        );
         return {
           took: keys,
           kept: [],
           marked: before.filter((entry) => entry.to !== undefined).map((entry) => entry.key),
+          saved: rest !== undefined,
         };
       } catch {
-        return { took: [], kept: keys, marked: [] };
+        return none;
       }
     },
   };

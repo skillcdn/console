@@ -7641,8 +7641,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
    * conversation and not where they were kept (ADR-0326): under another place, or under the
    * place named itself, but never that one where its kept words are what this sending sent.
    */
-  const takenOf = (...gone: readonly (readonly string[])[]): readonly string[] =>
-    gone.flat().filter((one) => kept === undefined || one !== key);
+  const takenOf = (gone: UnsentGone): readonly string[] =>
+    gone.marked.filter((one) => kept === undefined || one !== key);
   /**
    * That what a reply left went with this sending, by the place and never by the words: the
    * command cannot tell such words, sent by hand, from other words, so it says what is gone
@@ -7667,7 +7667,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     ...(taken.length === 0 ? {} : { taken }),
     ...(stale.length === 0 ? {} : { stale }),
   });
-  const NOTHING_GONE: UnsentGone = { took: [], kept: [], marked: [] };
+  const NOTHING_GONE: UnsentGone = { took: [], kept: [], marked: [], saved: false };
   if (said.sent) {
     // Sent: what was kept for the place is of before, whichever words went. Where they went
     // to the place itself, so is what replies left to go there (ADR-0326); where into a thread
@@ -7675,8 +7675,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     const gone =
       store === undefined || place === undefined
         ? NOTHING_GONE
-        : await store.sent(place, thread !== undefined);
-    const taken = takenOf(gone.marked);
+        : await store.sent(place, { alone: thread !== undefined });
+    const taken = takenOf(gone);
     const beside = [takenSaid(taken), staleSaid(gone.kept, gone.unread === true)]
       .filter((line) => line !== "")
       .map((line) => `\n${line}`)
@@ -7729,74 +7729,39 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   }
   if (said.stands !== undefined) {
     // Some of the words stand, or the thread they were to stand in does. Where the sending
-    // opened a thread, what is left is kept under the thread, a place nothing was kept for.
-    // Otherwise it is kept under the place named, in the room of what was kept there, which
-    // holds words that stand now: marked with where it goes, where that is another place, the
-    // conversation itself after a reply (ADR-0326), so that nothing kept for that place is
-    // replaced.
+    // opened a thread, what is left is kept under the thread. Otherwise it is kept under the
+    // place named, marked with where it goes where that is another place, the conversation
+    // itself after a reply (ADR-0326), so that nothing kept for that place is replaced.
     const stands = said.stands;
     const goesNext = stands.place ?? goes;
     const there = `${named[1]}:${goesNext}`;
     const under = thread !== undefined && stands.place !== undefined ? there : key;
-    const where = placeOf(under);
-    // Words of this sending stand in the place named itself: what was kept to go there is of
-    // before, as it is once all of them stand, what replies left among it.
+    const rest = {
+      key: under,
+      words: stands.rest,
+      keptAt: new Date(io.now()).toISOString(),
+      ...(under === there ? {} : { to: goesNext }),
+    };
+    // In the writing that keeps what is left, what was kept to go where this sending went is
+    // taken away: it is of before where words of this sending stand, what is left has its room
+    // where both are kept under the place named, and the words --again sent are the ones kept
+    // there. Other words kept there stay beside a thread opened under the place in which none of
+    // these stands: they stand nowhere either.
     const gone =
-      store !== undefined && place !== undefined && thread === undefined && stands.parts > 0
-        ? await store.sent(place)
-        : NOTHING_GONE;
-    // What a sending that opened a thread finds kept under the place named, where what is
-    // left is kept there too, the thread hanging from the message named: what is left takes
-    // its room, which is said where it was what a reply left. Where it could not be read,
-    // nothing is known to be said, and the keeping fails the same way and has its line.
-    const was =
-      store !== undefined && place !== undefined && thread !== undefined && under === key
-        ? await store.load(place).catch(() => undefined)
-        : undefined;
-    const saved =
-      store !== undefined &&
-      where !== undefined &&
-      (await store.save(where, {
-        words: stands.rest,
-        keptAt: new Date(io.now()).toISOString(),
-        ...(under === there ? {} : { to: goesNext }),
-      }));
-    // None of the words stands and what is left, all of them, could not be kept anew: whatever
-    // is kept under the place named stays, since nothing of it stands either. With --again it
-    // is the one copy of the words this sending had.
-    const stays = !saved && stands.parts === 0;
+      store === undefined || place === undefined
+        ? NOTHING_GONE
+        : stands.parts > 0 || kept !== undefined || under === key
+          ? await store.sent(place, { alone: thread !== undefined, rest })
+          : { ...NOTHING_GONE, saved: await store.save({ ...place, key: under }, rest) };
+    // Neither came through and none of the words stands: what is kept under the place named is
+    // kept rightly, and is not to be gone. With --again it is the one copy of the words sent.
+    const stays = !gone.saved && stands.parts === 0;
     // What is left is kept: anew, or still, where the thread has the place named for its own
     // and the words --again sent are kept there as they were, to go into the thread now.
-    const keeps = saved || (stays && kept !== undefined && under === key);
-    // What is kept under the place named, where what is left goes under a thread: of before
-    // where words of this sending stand, and where they are the words kept there, kept for the
-    // thread now, which would stand twice sent from both. Other words stay, where none stands.
-    const behind =
-      store !== undefined &&
-      place !== undefined &&
-      under !== key &&
-      !stays &&
-      (kept !== undefined || stands.parts > 0)
-        ? await store.sent(place, true)
-        : NOTHING_GONE;
-    // What is kept where what is left goes, where that could not be kept in its room and some
-    // of the words stand: it holds words that stand now, and is taken away.
-    const cleared =
-      keeps ||
-      (!stays && (store === undefined || where === undefined || (await store.remove(where))));
-    // What should be gone and is kept still: not what is kept now in its room, nor what the
-    // second try took away after all, nor what stays since nothing stands; and what is kept
-    // under the place named where neither came through, whichever sending kept it.
-    const stale = [
-      ...gone.kept.filter((one) => !(cleared && one === under)),
-      ...(cleared || stays || under !== key || gone.kept.includes(key) ? [] : [key]),
-      ...behind.kept,
-    ];
-    // What a reply left under the place named went too, where what is left of this sending
-    // has its room or it was taken away: a thread's place is never one a reply's words are for.
-    const taken = takenOf(gone.marked, was?.to !== undefined && cleared ? [key] : []);
-    const unread = gone.unread === true || behind.unread === true;
-    const beside = [takenSaid(taken), staleSaid(stale, unread)]
+    const keeps = gone.saved || (stays && kept !== undefined && under === key);
+    const taken = takenOf(gone);
+    const stale = stays ? [] : gone.kept;
+    const beside = [takenSaid(taken), staleSaid(stale, gone.unread === true)]
       .filter((line) => line !== "")
       .map((line) => `${line}\n`)
       .join("");
