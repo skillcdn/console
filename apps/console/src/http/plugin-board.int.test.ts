@@ -21,10 +21,11 @@ import {
   restWorkSchema,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "../db/client.js";
 import { pluginInstalls } from "../db/schema.js";
 import { pictureSizeOf } from "../picture-size.js";
+import { Previews } from "../previews/previews.js";
 import { apiOf, errorOf } from "../testing/api.js";
 import { SIGN_IN_URL } from "../testing/harness.js";
 import { BOARD, leaveBoard } from "../testing/leave-board.js";
@@ -710,6 +711,19 @@ describe("a plugin on the board", () => {
         });
         // The id in capitals is the same file, as at a decision.
         expect(await read(member, of, item.id, (item.files[0] ?? "").toUpperCase())).not.toBeNull();
+      }
+    });
+
+    it("asks for the preview as the plugin, whose share of what waits to be drawn is its own", async () => {
+      const [[of, item]] = await both();
+      const drawing = vi.spyOn(Previews.prototype, "of");
+      try {
+        await read(member, of, item.id, item.files[0] ?? "");
+        expect(drawing.mock.calls.map(([, , edge, asker]) => [edge, asker])).toEqual([
+          [EDGE, "plugin:audit"],
+        ]);
+      } finally {
+        drawing.mockRestore();
       }
     });
 
