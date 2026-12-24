@@ -6064,4 +6064,48 @@ describe("the discord wake source reads what was written while nothing listened 
       await over(t);
     }
   });
+
+  it.each([
+    ["archived again", { archived: true }],
+    ["brought back", { archived: false }],
+  ])(
+    "reads a thread it keeps a name of and the session did not name, which Discord says while the pass reads other places: %s",
+    async (_, changed) => {
+      const slow = held();
+      const member = { user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+      const thread = {
+        ...threadOf({ last_message_id: idAt(HOUR) }),
+        thread_metadata: {
+          locked: false,
+          archive_timestamp: new Date(AT).toISOString(),
+          ...changed,
+        },
+      };
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, {
+          [broughtAs(THREAD)]: idAt(5 * HOUR),
+          [followedAs(placeAt(1))]: idAt(5 * HOUR),
+        }),
+        rest: discordOf({ [THREAD]: [wrote(THREAD, HOUR, naming)], [placeAt(1)]: [] }, (asked) =>
+          asked.path === `/channels/${THREAD}`
+            ? { json: { ...thread, member } }
+            : asked.path === `/channels/${placeAt(1)}/messages`
+              ? slow.next()
+              : undefined,
+        ),
+      });
+      // The pass is at the first of the places the session named, as Discord says the thread.
+      const channels = [channelOf(CHANNEL, idAt(5 * HOUR)), channelOf(placeAt(1), idAt(HOUR))];
+      await stand(t, serverOf({ channels }));
+      await t.pass(2 * SECOND);
+      expect(swept(t)).toEqual([placeAt(1)]);
+      await t.event("THREAD_UPDATE", { ...thread, guild_id: SERVER });
+      slow.answer();
+      await t.pass(2 * MINUTE);
+      expect(swept(t).filter((place) => place === THREAD)).toHaveLength(1);
+      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+      await over(t);
+    },
+  );
 });

@@ -24,6 +24,7 @@ Written from Discord's documentation and tested against invented frames and answ
     A thread it keeps such a name of, and knows from an event that says nothing of the bot's membership, one archived in the gap and locked since say, is asked of too, in its turn among those followed: by the answer, the bot is a member of it or not, and what was written there is judged by that.
     Where Discord does not answer for now, the thread is the next pass's.
     A thread the source knows by a word of the bot's membership alone, the bot added to it or taken out of it and nothing said of the thread itself, counts as one the session names not, but where the pass read it already among the threads the account follows.
+    So does one Discord says only while the pass reads other places, an archived thread somebody writes in again say: the places were listed without it.
     Discord is asked what each is (`GET /channels/<id>`), and one that is a thread of a server the bot is in, written in since the gap began, is read, which is how a thread archived in the gap is found.
     What it answers of a thread known by such a word alone is taken into what the source knows, where it is a place the source takes, whatever was written there, so that a later gap asks nothing of it.
     One Discord refuses the question of, or answers as a place the source takes nothing of, is asked of again by the next gap, as any place the session names not.

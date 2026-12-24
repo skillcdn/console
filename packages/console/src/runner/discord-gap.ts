@@ -978,6 +978,12 @@ export async function sweepDiscordGap(
     const all = [...written(state.threads, "thread"), ...written(state.channels, "channel")].sort(
       (one, other) => inTime(other.last, one.last),
     );
+    // What the source knew as it listed them. A thread known by a word of the bot's membership
+    // alone is one nothing named.
+    const named = new Set([
+      ...state.channels.keys(),
+      ...[...state.threads.keys()].filter((id) => discordThreadPlaced(state, id)),
+    ]);
     // Those an earlier pass took keep their place among what one sweep reads; of the others,
     // what is followed first, and so many of the rest whatever is followed.
     const fresh = all.filter((one) => !left.taken.has(one.id));
@@ -1000,7 +1006,8 @@ export async function sweepDiscordGap(
         await read(one);
       }
     }
-    // What the source keeps a name of and the session names not: a thread archived since the
+    // What the source keeps a name of and the session had not named by then, whatever Discord
+    // said of it while those places were read, which is listed nowhere: a thread archived since the
     // agent was brought from it or the account wrote in it, or one the account said to follow.
     // Discord is asked what it is: so many places a sweep, one it did not answer for again.
     // The account's own words first, the latest said first, then what it follows by itself,
@@ -1018,10 +1025,8 @@ export async function sweepDiscordGap(
       (place, at, places) =>
         isSnowflake(place) &&
         places.indexOf(place) === at &&
-        !state.channels.has(place) &&
-        // A thread known by a word of the bot's membership alone is one nothing named: asked
-        // of, but where the pass read it already as a thread the account follows.
-        !discordThreadPlaced(state, place) &&
+        !named.has(place) &&
+        // But where the pass read it already, as a thread the account follows.
         !left.done.has(place) &&
         !host.kept.has(directAs(place)) &&
         (!left.asked.has(place) || left.answers.has(place)) &&
