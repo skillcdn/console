@@ -1064,10 +1064,12 @@ describe("the runner on the command line (ADR-0085)", () => {
       },
     });
     const read: string[] = [];
+    const left: string[] = [];
     const run = await cli("runner", {
       hostname: "mac-mini",
       version: "0.5.0",
       runner: host({
+        leave: () => left.push("left"),
         readText: async (path) => {
           read.push(path);
           return path === "runner.json" ? "{}" : undefined;
@@ -1088,6 +1090,8 @@ describe("the runner on the command line (ADR-0085)", () => {
       "the runner is there: Claude Code of a version it did not say, signals after #4",
     );
     expect(run.out()).toContain("the runner stopped");
+    // The process is left with the runner, whatever still goes on in it.
+    expect(left).toEqual(["left"]);
     expect(read.map((path) => path.replaceAll("\\", "/"))).toEqual([
       "runner.json",
       "work/runner-state.json",

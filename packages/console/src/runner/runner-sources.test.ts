@@ -1,4 +1,4 @@
-import { getEventListeners } from "node:events";
+import { getEventListeners, once } from "node:events";
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
@@ -15,7 +15,7 @@ import {
   usageLimit,
   WHEN,
 } from "./testing/runner.js";
-import type { DriverEvent, WakeSource } from "./types.js";
+import type { DriverEvent, WakeHost, WakeSource } from "./types.js";
 
 // The runner and its wake sources: what they raise, what they keep, and what waits.
 
@@ -735,6 +735,71 @@ describe.concurrent("the runner, of what it keeps on the machine (ADR-0166)", ()
       "what the wake source chat keeps could not be written; it is kept while the runner runs";
     expect(second.log.filter((one) => one === line)).toHaveLength(1);
     expect(JSON.stringify(second.log)).not.toContain("1762800600");
+  });
+
+  it("ends without a wake source that goes on after its signal, some seconds later, names it in the log, and takes nothing more of it", async ({
+    setup,
+  }) => {
+    // A request that was handed no signal, say, or a goodbye that waits for an answer: the one
+    // goes on for as long as the test does, the other ends when it is told to.
+    const test = new AbortController();
+    const hosts: WakeHost[] = [];
+    const last: Promise<boolean>[] = [];
+    const deaf: WakeSource = {
+      name: "chat",
+      async run(host, signal) {
+        hosts.push(host);
+        // What it raises as it is told to end is still the agent's.
+        signal.addEventListener("abort", () => {
+          last.push(host.raise({ key: "chat:1", text: "Said as it ended." }));
+        });
+        await once(test.signal, "abort");
+      },
+    };
+    const { source, host } = listening();
+    const { console, runner, done, log } = setup({
+      sources: [deaf, { ...source, name: "mail" }],
+      sourcesEndMs: 60,
+    });
+    try {
+      await host();
+      await until("the other to listen", () => hosts.length === 1);
+      runner.stop();
+      expect(await Promise.race([done, sleep(5000).then(() => "still there")])).toBe("stopped");
+      expect(log.slice(-2)).toEqual([
+        "the wake source chat did not end within 0.06 seconds of being told to: the runner goes without it",
+        "the runner stopped",
+      ]);
+      expect(await Promise.all(last)).toEqual([true]);
+      // Another runner may keep a source of the same name by now, and brings what is said there.
+      expect(await hosts[0]?.raise({ key: "chat:2", text: "Said long after." })).toBe(false);
+      expect(console.raised.map((one) => one.key)).toEqual(["chat:1"]);
+    } finally {
+      test.abort();
+    }
+  });
+
+  it("ends where a wake source asks for one wait after another past its end", async ({ setup }) => {
+    // Each of them is over at once by then, and the runner is still given the moment to end in.
+    let runs = 0;
+    let goesOnUntil = Number.POSITIVE_INFINITY;
+    const restless: WakeSource = {
+      name: "chat",
+      async run(host, signal) {
+        runs += 1;
+        signal.addEventListener("abort", () => {
+          goesOnUntil = Date.now() + 500;
+        });
+        while (Date.now() < goesOnUntil) {
+          await host.wait(60_000, signal);
+        }
+      },
+    };
+    const { runner, done, log } = setup({ sources: [restless], sourcesEndMs: 60 });
+    await until("the source to listen", () => runs === 1);
+    runner.stop();
+    await done;
+    expect(log.at(-2)).toContain("the wake source chat did not end within");
   });
 });
 

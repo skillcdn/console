@@ -129,6 +129,8 @@ const RAISED_MS = 60_000;
 const FAR_MS = 20 * 60 * 60_000;
 /** How long the runner's end waits for the wake sources to take back what they showed. */
 const SHOWN_END_MS = 3000;
+/** How long the runner's end waits for the wake sources themselves, once each was told to end. */
+const SOURCES_END_MS = 3000;
 /** What the wake sources are said as the runner ends. */
 const LAST_STATUS: AgentStatus = { state: "idle", last: true };
 
@@ -549,6 +551,7 @@ export interface RunnerOptions {
     jobsMs: number;
     loadFirstMs: number;
     loadEveryMs: number;
+    sourcesEndMs: number;
   }>;
   /** The bounds, for a test to lower. */
   readonly bounds?: Partial<{ outboxBytes: number }>;
@@ -895,6 +898,7 @@ export function createRunner(options: RunnerOptions): Runner {
     jobsMs: JOBS_MS,
     loadFirstMs: LOAD_FIRST_MS,
     loadEveryMs: LOAD_EVERY_MS,
+    sourcesEndMs: SOURCES_END_MS,
     ...options.timing,
   };
   /** How long what an hour's bound refused is held back: the first time, and twice as long each time after. */
@@ -5068,7 +5072,9 @@ export function createRunner(options: RunnerOptions): Runner {
   const pause = (ms: number, signal: AbortSignal = abort.signal): Promise<void> =>
     new Promise<void>((resolve) => {
       if (signal.aborted) {
-        resolve();
+        // At once, and still after whatever else is due: a wake source that asks for one wait
+        // after another past its end would otherwise leave the runner no moment to end in.
+        setImmediate(resolve);
         return;
       }
       const over = (): void => {
@@ -5146,6 +5152,8 @@ export function createRunner(options: RunnerOptions): Runner {
     return places;
   };
 
+  /** Whether the runner's end waits for no wake source any more: nothing is taken of one that goes on. */
+  let sourcesOver = false;
   /**
    * Keeps a wake source listening for as long as the runner runs: started again when it ends,
    * soon where it held for a while, and after longer and longer where it keeps ending at once.
@@ -5173,6 +5181,11 @@ export function createRunner(options: RunnerOptions): Runner {
       secret: async (name) => secretValues.get(name),
       listens: () => listensOf(source),
       raise: async (raised) => {
+        // From a source the runner ended without: another runner may keep one of its name by
+        // now, which brings what is said there, and one message would reach the agent twice.
+        if (sourcesOver) {
+          return false;
+        }
         // The console takes so many wakes a runner raises itself within an hour (ADR-0132):
         // past that, what the sources raise is let go for a while, longer each time, and said
         // once, so that a source that repeats itself costs the console nothing more.
@@ -5575,7 +5588,14 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       const listening = listen();
       awaitStream(timing.reconnectMs);
-      const sourcing = (options.wakes?.sources ?? []).map((source) => keepSource(source));
+      /** The wake sources that go on, by name. */
+      const sourcing = new Map<string, Promise<void>>();
+      for (const source of options.wakes?.sources ?? []) {
+        sourcing.set(
+          source.name,
+          keepSource(source).finally(() => sourcing.delete(source.name)),
+        );
+      }
       // Counted from here: what the runner waited for before it began is no time it did not run in.
       lookedAt = options.now();
       const beating = setInterval(() => {
@@ -5777,7 +5797,21 @@ export function createRunner(options: RunnerOptions): Runner {
         await shown;
         abort.abort();
         await listening;
-        await Promise.all(sourcing);
+        // Told to end, each ends at once. One that does not, a request that was handed no signal
+        // say, holds nothing up for long: a runner that hears nothing any more and is still
+        // there would keep what keeps it from starting the next.
+        const waited = new AbortController();
+        await Promise.race([
+          Promise.all(sourcing.values()),
+          pause(timing.sourcesEndMs, waited.signal),
+        ]);
+        waited.abort();
+        sourcesOver = true;
+        for (const name of sourcing.keys()) {
+          log(
+            `the wake source ${name} did not end within ${timing.sourcesEndMs / 1000} seconds of being told to: the runner goes without it`,
+          );
+        }
         await jobsEnded;
         // What the sources raised as they ended is kept too.
         await keepKept();

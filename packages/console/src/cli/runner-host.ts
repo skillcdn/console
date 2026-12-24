@@ -134,8 +134,18 @@ export interface RunnerHost {
    * by a host that touches no machine.
    */
   keepAwake?(): Promise<Awake>;
+  /**
+   * Has this process end some seconds from now, where it has not by itself. For the command whose
+   * runner ended: whatever goes on in the process all the same, a wake source that did not end
+   * say, would have what keeps the runner take it to be there and start no other. Left out by a
+   * host that touches no machine.
+   */
+  leave?(): void;
   readonly random: () => number;
 }
+
+/** How long a process whose runner ended is given to end by itself. */
+const LEAVE_MS = 3000;
 
 /** How often a runner that was told which process keeps it looks whether that one is still there. */
 const KEEPER_PAUSE_MS = 2000;
@@ -255,7 +265,10 @@ async function sweepBeside(full: string): Promise<void> {
 export function createRunnerHost(
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
-  options: { readonly keeperPauseMs?: number | undefined } = {},
+  options: {
+    readonly keeperPauseMs?: number | undefined;
+    readonly leaveMs?: number | undefined;
+  } = {},
 ): RunnerHost {
   /** A path under the desk, or an error: nothing the runner reads or writes is anywhere else. */
   const under = (path: string): string => {
@@ -492,6 +505,10 @@ export function createRunnerHost(
         }
       }),
     keepAwake: () => holdAwake(process.platform, process.pid, env),
+    leave: () => {
+      // The wait holds nothing itself: a process with nothing left to do has ended before.
+      setTimeout(() => process.exit(), options.leaveMs ?? LEAVE_MS).unref();
+    },
     // A session's mark is made of these: not to be guessed from outside the machine.
     random: () => randomInt(0, 2 ** 31) / 2 ** 31,
   };

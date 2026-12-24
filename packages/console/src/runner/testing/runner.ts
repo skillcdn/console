@@ -626,6 +626,8 @@ export interface Over {
   pictureMs?: number;
   /** How often the runner looks at its product's sign-in; every six hours where left out. */
   signInLookMs?: number;
+  /** How long the runner's end waits for its wake sources; its own duration where left out. */
+  sourcesEndMs?: number;
   /** What the jobs of runner.json need of the machine (ADR-0295); a runner that runs none where left out. */
   jobs?: RunnerOptions["jobs"];
   /** A look at the machine's load (ADR-0293); a runner that measures nothing where left out. */
@@ -739,6 +741,7 @@ function start(over: Over) {
       ...(over.installAgainMs === undefined ? {} : { installAgainMs: over.installAgainMs }),
       ...(over.pictureMs === undefined ? {} : { pictureMs: over.pictureMs }),
       ...(over.signInLookMs === undefined ? {} : { signInLookMs: over.signInLookMs }),
+      ...(over.sourcesEndMs === undefined ? {} : { sourcesEndMs: over.sourcesEndMs }),
       // The jobs' clock is looked at often, so that a test waits for no second.
       jobsMs: 10,
       ...(over.loadFirstMs === undefined ? {} : { loadFirstMs: over.loadFirstMs }),

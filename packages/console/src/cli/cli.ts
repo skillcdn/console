@@ -6322,6 +6322,7 @@ const runner: Command = async (args, io) => {
     stopped,
     say: said,
   });
+  host.leave?.();
   if (how === "updated") {
     // The service that keeps a runner starts it again whenever it ends; one started by hand is
     // started again by hand.

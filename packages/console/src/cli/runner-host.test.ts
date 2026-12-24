@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import type { Duplex } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareBrowserHome } from "../runner/browser-home.js";
 import { restRunnerHeartbeatInputSchema } from "../schemas.js";
 import { createRunnerHost } from "./runner-host.js";
@@ -89,6 +89,23 @@ describe("the runner's host", () => {
       { keeperPauseMs: 5 },
     );
     expect(await within(left.untilStopped(), 2000)).toBeUndefined();
+  });
+
+  it("ends a process that something still holds, some time after its runner, and holds none itself", async () => {
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    try {
+      const timers = (): number =>
+        process.getActiveResourcesInfo().filter((one) => one === "Timeout").length;
+      const before = timers();
+      createRunnerHost(tmpdir(), {}, { leaveMs: 20 }).leave?.();
+      expect(timers()).toBe(before);
+      expect(exit).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+      // With the code the command ended with, which the process was told.
+      expect(exit).toHaveBeenCalledWith();
+    } finally {
+      exit.mockRestore();
+    }
   });
 
   it("puts a file in place of the one there whole or not at all: written beside it first, and nothing of that left behind", async () => {
