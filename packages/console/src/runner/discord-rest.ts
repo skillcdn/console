@@ -123,8 +123,11 @@ export interface DiscordRefusal {
   readonly after?: number | undefined;
 }
 
-/** A refusal that carries no code of Discord's: not Discord's own answer, a door before it say. */
-export const DISCORD_UNOWNED: readonly string[] = ["http_403", "http_404"];
+/**
+ * Whether a refusal carries no code of Discord's, whatever its status: not Discord's own
+ * answer, a door before it say.
+ */
+export const discordUnowned = (why: string): boolean => why.startsWith("http_");
 
 /**
  * Whether what was asked of a place came to nothing for now, and may not the next time: a
@@ -139,7 +142,7 @@ export const discordForNow = (read: DiscordRefusal): boolean =>
   !read.refused ||
   read.why === "unauthorized" ||
   read.why === "not_a_token" ||
-  DISCORD_UNOWNED.includes(read.why);
+  discordUnowned(read.why);
 
 /**
  * Whether a text is a token by its shape: one line of printable characters with no space among

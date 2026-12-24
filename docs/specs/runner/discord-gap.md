@@ -84,7 +84,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Whoever paces the passes is told the longest wait of those three then ([wake sources](wake-sources.md)): the next pass begins no sooner than that, thirty minutes at the most, so that no pass is spent on a Discord that answers nothing, and the pass's line says that wait where it says five minutes (`it reads again in 30 minutes`).
     So it does once three reads in a row went unanswered, a Discord that is not there not being asked two hundred times over, and with a token Discord takes no more the pass stops at the first refusal, as said under the runner's line.
     A place Discord refuses costs that place alone, for the whole sweep.
-    What is none of Discord's own answer, a refusal that carries no code of its (`http_403`, `http_404`) or an answer that does not read (`unreadable`), is asked again in the next pass, and three such in a row end the pass as three unanswered do.
+    What is none of Discord's own answer, a refusal that carries no code of its (`http_<status>`) or an answer that does not read (`unreadable`), is asked again in the next pass, and three such in a row end the pass as three unanswered do.
     In a pass after the first, a place whose last answer was such is asked of after the other places, so that what may answer is not kept behind what lasted, and the last line names why (`3 Discord did not answer for (http_403)`).
     A refusal whose code is 0 is taken as carrying none.
   - **One pass asks 420 times at the most** where each request is answered: two pages for each of two hundred places, and twenty questions of what a place is; a read asked again after a limit, three times at the most, is beside them.

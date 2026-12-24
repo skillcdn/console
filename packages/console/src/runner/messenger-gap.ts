@@ -907,9 +907,9 @@ export interface GapPace<Unread extends GapUnread> {
   /** How many times one read is held for a limit, and for how many seconds a pass is held in all. */
   readonly holds: number;
   readonly held: number;
-  /** After how many reads in a row that went unanswered the pass asks no more, and the names a read goes unanswered by. */
+  /** After how many reads in a row that went unanswered the pass asks no more, and whether a read went so, by its why. */
   readonly unanswered: number;
-  readonly silent: readonly string[];
+  silent(why: string): boolean;
   /** What a read is answered that the pass does not ask any more, by why. */
   unasked(why: string): Unread;
   /** Told where the messenger names a wait longer than a pass holds for at a time, in seconds: the pass asks no more, and whoever paces the passes puts the next one off (`GapTold.limited`). */
@@ -954,7 +954,7 @@ export function gapPaced<Unread extends GapUnread>(
       }
       const answer = await within(host, until, read);
       if (answer.ok || answer.why !== "ratelimited") {
-        unanswered = !answer.ok && pace.silent.includes(answer.why) ? unanswered + 1 : 0;
+        unanswered = !answer.ok && pace.silent(answer.why) ? unanswered + 1 : 0;
         if (unanswered >= pace.unanswered) {
           over = "no_answer";
         }

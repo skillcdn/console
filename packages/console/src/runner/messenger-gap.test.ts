@@ -1744,7 +1744,7 @@ describe("the reads of one pass, kept apart and to a messenger's limit on reques
         holds: 2,
         held: 100,
         unanswered: 3,
-        silent: ["failed"],
+        silent: (why) => why === "failed",
         unasked: (why) => ({ ok: false, why }),
         limited: (seconds) => {
           named.push(seconds);

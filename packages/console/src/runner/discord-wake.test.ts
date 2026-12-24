@@ -809,6 +809,8 @@ describe("a wake from a place the source knows too little of", () => {
     for (const [status, json] of [
       [403, { message: "Forbidden" }],
       [404, { message: "Not Found", code: 0 }],
+      [400, { message: "Bad Request" }],
+      [407, { message: "Proxy Authentication Required" }],
     ] as const) {
       const door = unsure(answers(json, status));
       await door.raise(door.heard());

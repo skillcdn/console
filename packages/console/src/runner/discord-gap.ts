@@ -16,11 +16,11 @@ import { type DiscordMessage, discordMessageOf } from "./discord-message.js";
 import {
   DISCORD_CHANNEL,
   DISCORD_READ_MOST,
-  DISCORD_UNOWNED,
   type DiscordChannel,
   type DiscordClient,
   type DiscordRefusal,
   discordForNow,
+  discordUnowned,
   isDiscordThread,
   isSnowflake,
   momentOfSnowflake,
@@ -220,7 +220,7 @@ export interface DiscordLeft {
    */
   readonly answers: Map<string, { readonly channel: DiscordChannel; readonly asked: number }>;
   /**
-   * The places whose last answer was none of Discord's own (`LASTING`), each with the source's
+   * The places whose last answer was none of Discord's own (`lasts`), each with the source's
    * short name of why: a pass asks of them after the other places, and the last line names why.
    */
   readonly lasting: Map<string, string>;
@@ -251,10 +251,10 @@ export interface DiscordLeft {
 const inTime = (one: string, other: string): number =>
   snowflakeBefore(one, other) ? -1 : snowflakeBefore(other, one) ? 1 : 0;
 
-/** A refusal that carries no code of Discord's: not Discord's own answer, a door before it say. */
-const UNOWNED = DISCORD_UNOWNED;
-/** What is none of Discord's own answer: a refusal with no code of its, and an answer that does not read. It may last. */
-const LASTING: readonly string[] = [...UNOWNED, "unreadable"];
+/** Whether an answer is none of Discord's own: a refusal with no code of its, or an answer that does not read. It may last. */
+const lasts = (why: string): boolean => discordUnowned(why) || why === "unreadable";
+/** The names a read goes unanswered by, beside what is none of Discord's own answer. */
+const UNANSWERED: readonly string[] = ["failed", "no_answer", "unavailable", LIMITED_LONG];
 /** What a place that Discord says was written in answers where it holds no message for the bot: the name a gathering has for it. */
 const NO_MESSAGES = "no_messages";
 
@@ -398,7 +398,7 @@ export async function sweepDiscordGap(
     holds: DISCORD_GAP_HOLDS,
     held: DISCORD_GAP_HELD_S,
     unanswered: DISCORD_GAP_UNANSWERED,
-    silent: ["failed", "no_answer", "unavailable", LIMITED_LONG, "unreadable", ...UNOWNED],
+    silent: (why) => UNANSWERED.includes(why) || lasts(why),
     unasked: (why) => ({ ok: false, why, refused: false }),
   });
   // A token Discord takes no more is asked nothing else with: every such answer counts toward
@@ -463,7 +463,7 @@ export async function sweepDiscordGap(
     if (place.answered !== undefined) {
       left.answers.set(place.id, { channel: place.answered, asked: place.asked ?? 0 });
     }
-    if (why !== undefined && LASTING.includes(why)) {
+    if (why !== undefined && lasts(why)) {
       left.lasting.set(place.id, why);
     } else {
       left.lasting.delete(place.id);

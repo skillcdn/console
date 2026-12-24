@@ -3751,7 +3751,7 @@ const pacedOf = (
     holds: SLACK_GAP_HOLDS,
     held: SLACK_GAP_HELD_S,
     unanswered: SLACK_GAP_UNANSWERED,
-    silent: UNANSWERED,
+    silent: (why) => UNANSWERED.includes(why),
     unasked: (why) => ({ ok: false, why, unasked: true }),
     ...(limited === undefined ? {} : { limited }),
   });

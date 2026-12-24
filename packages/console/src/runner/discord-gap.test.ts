@@ -2429,37 +2429,43 @@ describe("the discord wake source reads what was written while nothing listened 
   });
 
   it("asks of what lasted after the other places a pass has left, and names why in its last line", async () => {
-    const t = begin({
-      beats: true,
-      kept: listened(),
-      rest: discordOf({}, (asked) =>
-        // A door before Discord refuses the first three, with no code of Discord's.
-        [0, 1, 2].some((n) => asked.path === `/channels/${placeAt(n)}/messages`)
-          ? { status: 403, json: { message: "Forbidden" } }
-          : undefined,
-      ),
-    });
-    await stand(
-      t,
-      serverOf({
-        channels: Array.from({ length: 6 }, (_, n) => channelOf(placeAt(n), idAt(HOUR + n))),
-      }),
-    );
-    await t.pass(10 * SECOND);
-    // So many in a row end the pass: the three behind them were not asked of.
-    expect(DISCORD_GAP_UNANSWERED).toBe(3);
-    expect(swept(t)).toEqual([0, 1, 2].map(placeAt));
-    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
-    // The next pass asks of those first, and of what lasted after them.
-    expect(swept(t).slice(3)).toEqual([3, 4, 5, 0, 1, 2].map(placeAt));
-    for (let pass = 2; pass < GAP_PASSES; pass += 1) {
+    // Whichever status a door before Discord refuses by: none carries a code of Discord's.
+    for (const [status, message] of [
+      [403, "Forbidden"],
+      [400, "Bad Request"],
+      [407, "Proxy Authentication Required"],
+    ] as const) {
+      const t = begin({
+        beats: true,
+        kept: listened(),
+        rest: discordOf({}, (asked) =>
+          [0, 1, 2].some((n) => asked.path === `/channels/${placeAt(n)}/messages`)
+            ? { status, json: { message } }
+            : undefined,
+        ),
+      });
+      await stand(
+        t,
+        serverOf({
+          channels: Array.from({ length: 6 }, (_, n) => channelOf(placeAt(n), idAt(HOUR + n))),
+        }),
+      );
+      await t.pass(10 * SECOND);
+      // So many in a row end the pass: the three behind them were not asked of.
+      expect(DISCORD_GAP_UNANSWERED).toBe(3);
+      expect(swept(t), message).toEqual([0, 1, 2].map(placeAt));
       await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+      // The next pass asks of those first, and of what lasted after them.
+      expect(swept(t).slice(3), message).toEqual([3, 4, 5, 0, 1, 2].map(placeAt));
+      for (let pass = 2; pass < GAP_PASSES; pass += 1) {
+        await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+      }
+      expect(said(t).at(-1)).toBe(
+        `${LINE}0 direct conversations, 3 channels and 0 threads, 0 wakes raised; not read: 3 Discord did not answer for (http_${status})`,
+      );
+      expect(t.kept.has(KEPT_BEHIND), message).toBe(false);
+      await over(t);
     }
-    expect(said(t).at(-1)).toBe(
-      `${LINE}0 direct conversations, 3 channels and 0 threads, 0 wakes raised; not read: 3 Discord did not answer for (http_403)`,
-    );
-    expect(t.kept.has(KEPT_BEHIND)).toBe(false);
-    await over(t);
   });
 
   it("takes a place for one that lasted by its latest answer alone: answered otherwise since, it is asked of in its turn again, and the last line names no reason that holds no more", async () => {
