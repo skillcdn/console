@@ -11,12 +11,12 @@
     "board:tasks",
     "board:decisions",
     "board:documents",
-    "events:console",
-    "jobs",
     "people:read",
     "people:read:all"
   ],
   "optionalCapabilities": [
+    "events:console",
+    "jobs",
     "notifications:read",
     "outbound:api.example.test",
     "people:accounts",

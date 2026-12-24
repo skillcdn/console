@@ -216,7 +216,7 @@ describe("a plugin with a schema of its own", () => {
   });
 
   it("reaches its schema no more once its consent to storage:sql is gone, from its next call on", async () => {
-    // As an administrator's change leaves it, or a version before that asked for less.
+    // As a version before, that asked for less, leaves it: the whole plugin waits for consent.
     const consented = (consent: readonly string[]) =>
       drizzleOf(h.database)
         .update(pluginInstalls)
@@ -224,8 +224,7 @@ describe("a plugin with a schema of its own", () => {
         .where(eq(pluginInstalls.key, "tally"));
     await consented([]);
     await expect(h.plugins.invoke("tally", "command", "count", {}, alice)).rejects.toMatchObject({
-      code: "plugin.forbidden",
-      message: expect.stringContaining("storage:sql"),
+      code: "plugin.needs_consent",
     });
     await consented(["storage:sql"]);
     expect((await h.plugins.invoke("tally", "command", "count", {}, alice)).text).toBe("3");

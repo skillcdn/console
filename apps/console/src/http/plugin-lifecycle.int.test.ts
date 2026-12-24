@@ -221,6 +221,18 @@ describe("a new version of a plugin that asks more than was consented to", () =>
       });
       expect(consented.status, await consented.clone().text()).toBe(200);
       expect((await say()).status).toBe(200);
+      // A process of the version before, still up beside this one, enables it with what that
+      // version asks: here it waits again, with nothing started anew.
+      await enable(admin, "grows", { consent: [] });
+      expect((await invoked(member, "grows", ["say"])).text).toBe("said");
+      expect(await refused(await say())).toEqual([409, "plugin.needs_consent"]);
+      const after = await api.readAs(restPluginsSchema, admin, REST_ROUTES.plugins);
+      expect(after.items.map(({ key, state }) => [key, state])).toEqual([
+        ["grows", "needs_consent"],
+      ]);
+      // And a member is told of none, as of any plugin that is not enabled.
+      const theirs = await api.readAs(restPluginsSchema, member, REST_ROUTES.plugins);
+      expect(theirs.items).toEqual([]);
     } finally {
       await plugins.stop();
       await later.close();

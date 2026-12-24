@@ -296,6 +296,8 @@ describe("what a plugin asks of a host outside", () => {
     const consentNow = () => detailOf(admin, "leave");
     const before = await consentNow();
     expect(before.optionalCapabilities).toEqual([
+      "events:console",
+      "jobs",
       "notifications:read",
       "outbound:api.example.test",
       "people:accounts",
@@ -307,9 +309,9 @@ describe("what a plugin asks of a host outside", () => {
     expect(before.consent).toContain("outbound:api.example.test");
     const consent = (body: readonly string[], cookie = admin) =>
       send(cookie, "PATCH", pluginPath("leave", "consent"), { consent: body });
-    const off = before.capabilities;
+    const off = (before.consent ?? []).filter((name) => name !== "outbound:api.example.test");
     // Those it requires are not the administrator's to take away, and it asks nothing else.
-    const lacking = await consent(off.slice(1));
+    const lacking = await consent(off.filter((name) => name !== "board:read"));
     expect(lacking.status).toBe(409);
     expect(restErrorSchema.parse(await lacking.json()).error.code).toBe("plugin.needs_consent");
     const unasked = await consent([...off, "files"]);
@@ -344,6 +346,13 @@ describe("what a plugin asks of another", () => {
     const refused = await invoke(member, "audit", ["nothing"]);
     expect(refused.status).toBe(403);
     expect(restErrorSchema.parse(await refused.json()).error.code).toBe("plugin.forbidden");
+    // Nor has it a schema of its own, which its manifest never asked for.
+    const unasked = await invoke(member, "audit", ["count"]);
+    expect(unasked.status).toBe(403);
+    expect(restErrorSchema.parse(await unasked.json()).error).toMatchObject({
+      code: "plugin.forbidden",
+      message: expect.stringContaining("storage:sql"),
+    });
     // Leave is required by audit: it is not disabled while audit is enabled.
     const held = await send(admin, "POST", pluginPath("leave", "disable"), {});
     expect(held.status).toBe(409);

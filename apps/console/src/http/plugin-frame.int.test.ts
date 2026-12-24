@@ -154,13 +154,13 @@ describe("the frame of a plugin's page", () => {
         .update(pluginInstalls)
         .set({ consent: [...consent] })
         .where(eq(pluginInstalls.key, "hello"));
-    await consented(["outbound:webrtc"]);
+    await consented(["people:read", "outbound:webrtc"]);
     const script = await h.request(`${AT}/web/${version}/index.js`);
     expect((await script.text()).startsWith('if(typeof globalThis!=="object")')).toBe(true);
     expect(script.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     const detail = await readAs(restPluginDetailSchema, admin, AT);
-    expect(detail.consent).toEqual([]);
-    await consented([]);
+    expect(detail.consent).toEqual(["people:read"]);
+    await consented(["people:read"]);
   });
 
   it("serves the bundle's files under their version, immutable and readable across origins, and nothing outside", async () => {

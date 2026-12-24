@@ -57,6 +57,14 @@ export default {
       await ctx.plugins.get("gate");
       return { text: "got it" };
     }),
+    count: command(
+      "Asks for a schema of its own, which its manifest never did.",
+      {},
+      async (ctx) => {
+        await ctx.sql.query("select 1");
+        return { text: "counted" };
+      },
+    ),
     peekFor: command(
       "Asks Leave for a person's balance as them, through its api (ADR-0072).",
       { person: argument("text") },

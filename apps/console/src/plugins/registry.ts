@@ -185,6 +185,13 @@ const notEnabled = (
       )
     : new PluginRefusal("plugin.disabled", `${named} is not enabled`);
 
+/** The capabilities the plugin's version here requires that its install was not consented to. */
+const unconsentedOf = (
+  manifest: PluginManifest | undefined,
+  install: PluginInstallRecord,
+): readonly string[] =>
+  (manifest?.capabilities ?? []).filter((capability) => !install.consent.includes(capability));
+
 /** Everything the registry has to say against a plugin. */
 const problemsOf = (entry: Entry): string[] =>
   entry.schemaProblem === undefined
@@ -626,9 +633,7 @@ export class Plugins {
         continue;
       }
       if (entry.manifest !== undefined && install.state === "enabled") {
-        const unconsented = entry.manifest.capabilities.filter(
-          (capability) => !install.consent.includes(capability),
-        );
+        const unconsented = unconsentedOf(entry.manifest, install);
         if (unconsented.length > 0) {
           await setInstallState(this.options.database, {
             workspaceId: workspace.id,
@@ -722,7 +727,7 @@ export class Plugins {
       if (this.stopped || entry.schemaProblem?.waits !== true) {
         continue;
       }
-      const install = await findInstall(database, workspace.id, entry.key);
+      const install = await this.installOf(workspace.id, entry.key);
       if (install?.state !== "enabled") {
         // Disabled meanwhile: enabling it again provisions it.
         entry.schemaProblem = undefined;
@@ -844,6 +849,31 @@ export class Plugins {
       throw new PluginRefusal("plugin.not_found", "no plugin has this key");
     }
     return entry;
+  }
+
+  /**
+   * An install as the plugin's version here meets it: one that is enabled with less than this
+   * version requires waits for consent, whenever it came to be so. Another process may enable
+   * the plugin, or change what it holds, by the version before while this one runs, as a
+   * deployment's replicas do as they are replaced; at start alone it is not seen.
+   */
+  private met(install: PluginInstallRecord): PluginInstallRecord {
+    return install.state === "enabled" &&
+      unconsentedOf(this.entries.get(install.key)?.manifest, install).length > 0
+      ? { ...install, state: "needs_consent" }
+      : install;
+  }
+
+  private async installOf(
+    workspaceId: string,
+    key: string,
+  ): Promise<PluginInstallRecord | undefined> {
+    const install = await findInstall(this.options.database, workspaceId, key);
+    return install === undefined ? undefined : this.met(install);
+  }
+
+  private async installsOf(workspaceId: string): Promise<readonly PluginInstallRecord[]> {
+    return (await listInstalls(this.options.database, workspaceId)).map((one) => this.met(one));
   }
 
   private stateOf(entry: Entry, install: PluginInstallRecord | undefined): PluginState {
@@ -974,7 +1004,7 @@ export class Plugins {
   private async asksOf(entry: Entry, workspaceId: string): Promise<RestPluginDetail["asks"]> {
     const asks: NonNullable<RestPluginDetail["asks"]> = [];
     for (const [other, asked] of Object.entries(entry.manifest?.grants ?? {})) {
-      const install = await findInstall(this.options.database, workspaceId, other);
+      const install = await this.installOf(workspaceId, other);
       const available =
         install?.state === "enabled" && this.entries.get(other)?.manifest !== undefined;
       const held = available ? await this.rolesOfPlugin(other, entry.key) : [];
@@ -1116,10 +1146,7 @@ export class Plugins {
   async list(person: PersonRecord): Promise<RestPlugins> {
     const workspace = await this.options.workspace();
     const installs = new Map(
-      (await listInstalls(this.options.database, workspace.id)).map((install) => [
-        install.key,
-        install,
-      ]),
+      (await this.installsOf(workspace.id)).map((install) => [install.key, install]),
     );
     const admin = configuresPlugins(person);
     const jobs = await readAllJobs(this.options.database, workspace.id);
@@ -1241,7 +1268,7 @@ export class Plugins {
       return undefined;
     }
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     const admin = configuresPlugins(person);
     if (!admin && install?.state !== "enabled") {
       return undefined;
@@ -1475,7 +1502,7 @@ export class Plugins {
     }
     for (const [required, range] of Object.entries(manifest.requires)) {
       const other = this.entries.get(required);
-      const install = await findInstall(database, workspace.id, required);
+      const install = await this.installOf(workspace.id, required);
       if (other === undefined || install?.state !== "enabled") {
         throw new PluginRefusal(
           "plugin.requires",
@@ -1535,7 +1562,7 @@ export class Plugins {
         }
       }
     }
-    const current = await findInstall(database, workspace.id, key);
+    const current = await this.installOf(workspace.id, key);
     const { settings } = this.mergedSettings(
       manifest,
       current?.settings ?? {},
@@ -1642,13 +1669,13 @@ export class Plugins {
   async disable(key: string, by: Administrator): Promise<RestPluginDetail> {
     const entry = this.entryOf(key);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install === undefined || install.state === "disabled") {
       throw new PluginRefusal("plugin.disabled", "the plugin is not enabled");
     }
     for (const [required, other] of this.entries) {
       if (required !== key && other.manifest !== undefined && key in other.manifest.requires) {
-        const dependent = await findInstall(this.options.database, workspace.id, required);
+        const dependent = await this.installOf(workspace.id, required);
         if (dependent?.state === "enabled") {
           throw new PluginRefusal(
             "plugin.required_by",
@@ -1703,7 +1730,7 @@ export class Plugins {
     const { manifest } = this.runnable(key);
     this.checkConsent(manifest, consent);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
       throw new PluginRefusal(
         "plugin.disabled",
@@ -1743,7 +1770,7 @@ export class Plugins {
       );
     }
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install === undefined) {
       throw new PluginRefusal(
         "plugin.disabled",
@@ -1835,7 +1862,7 @@ export class Plugins {
       );
     }
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     const input = {
       workspaceId: workspace.id,
       key,
@@ -1866,7 +1893,7 @@ export class Plugins {
     const entry = this.entryOf(key);
     const named = this.keyedSetting(entry, name, under);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     const input = {
       workspaceId: workspace.id,
       key,
@@ -1950,7 +1977,7 @@ export class Plugins {
       }
       teamId = team.id;
     }
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     const grant = await addGrant(this.options.database, {
       workspaceId: workspace.id,
       key,
@@ -1970,7 +1997,7 @@ export class Plugins {
   async revoke(key: string, grantId: string, by: Administrator): Promise<RestPluginGrant> {
     this.entryOf(key);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     const grant = await removeGrant(this.options.database, {
       workspaceId: workspace.id,
       key,
@@ -2009,7 +2036,7 @@ export class Plugins {
   ): Promise<Invocation> {
     const entry = this.runnable(key);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
       throw notEnabled(install);
     }
@@ -2284,7 +2311,7 @@ export class Plugins {
   ): Promise<EndpointResponse> {
     const entry = this.runnable(key);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
       throw notEnabled(install);
     }
@@ -2410,7 +2437,7 @@ export class Plugins {
         );
       }
     }
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     const board = install?.boardProjectId;
     let run: Invoker["run"];
     if (board !== undefined) {
@@ -2465,7 +2492,7 @@ export class Plugins {
     }
     const workspace = await this.options.workspace();
     const named: RestRulesPlugin[] = [];
-    for (const install of await listInstalls(this.options.database, workspace.id)) {
+    for (const install of await this.installsOf(workspace.id)) {
       const entry = this.entries.get(install.key);
       if (install.state !== "enabled" || entry?.manifest === undefined) {
         continue;
@@ -2515,7 +2542,7 @@ export class Plugins {
       return undefined;
     }
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
       return undefined;
     }
@@ -2554,7 +2581,7 @@ export class Plugins {
       throw new PluginRefusal("plugin.unavailable", "the plugin is not available");
     }
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, call.plugin);
+    const install = await this.installOf(workspace.id, call.plugin);
     const consent = install?.consent ?? [];
     const needs = (capability: string) => {
       if (!consent.includes(capability)) {
@@ -2870,7 +2897,7 @@ export class Plugins {
   }> {
     const entry = this.runnable(key);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
       if (configuresPlugins(person)) {
         throw notEnabled(install);
@@ -3064,7 +3091,7 @@ export class Plugins {
   async *exportLines(key: string): AsyncGenerator<string> {
     this.entryOf(key);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install !== undefined) {
       yield `${JSON.stringify({ type: "install", key, version: install.version, dataVersion: install.dataVersion, state: install.state, consent: install.consent, projects: install.projects, settings: install.settings, enabledAt: install.enabledAt?.toISOString() ?? null })}\n`;
     }
@@ -3087,7 +3114,7 @@ export class Plugins {
       throw new PluginRefusal("plugin.invalid_args", "confirm names the plugin's key again");
     }
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (install?.state === "enabled") {
       throw new PluginRefusal("plugin.conflict", "the plugin is enabled; disable it first");
     }
@@ -3243,7 +3270,7 @@ export class Plugins {
     }
     const callee = this.runnable(other);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, other);
+    const install = await this.installOf(workspace.id, other);
     if (install?.state !== "enabled") {
       throw notEnabled(install, `the plugin ${other}`);
     }
@@ -3363,7 +3390,7 @@ export class Plugins {
   async hookTargets(): Promise<DispatchTarget[]> {
     const workspace = await this.options.workspace();
     const targets: DispatchTarget[] = [];
-    for (const install of await listInstalls(this.options.database, workspace.id)) {
+    for (const install of await this.installsOf(workspace.id)) {
       const entry = this.entries.get(install.key);
       if (install.state !== "enabled" || entry?.description === undefined) {
         continue;
@@ -3383,7 +3410,7 @@ export class Plugins {
   async jobTargets(): Promise<JobTarget[]> {
     const workspace = await this.options.workspace();
     const targets: JobTarget[] = [];
-    for (const install of await listInstalls(this.options.database, workspace.id)) {
+    for (const install of await this.installsOf(workspace.id)) {
       const entry = this.entries.get(install.key);
       if (
         install.state !== "enabled" ||
@@ -3431,7 +3458,7 @@ export class Plugins {
   ): Promise<CallResult> {
     const entry = this.entries.get(key);
     const workspace = await this.options.workspace();
-    const install = await findInstall(this.options.database, workspace.id, key);
+    const install = await this.installOf(workspace.id, key);
     if (
       entry?.manifest === undefined ||
       entry.description === undefined ||
@@ -3483,7 +3510,7 @@ export class Plugins {
     }
     const workspace = await this.options.workspace();
     const targets: SweepTarget[] = [];
-    for (const install of await listInstalls(this.options.database, workspace.id)) {
+    for (const install of await this.installsOf(workspace.id)) {
       const entry = this.entries.get(install.key);
       if (install.state !== "enabled" || entry?.description === undefined) {
         continue;
