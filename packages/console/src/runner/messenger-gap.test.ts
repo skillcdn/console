@@ -1023,7 +1023,14 @@ describe("a gap in a messenger's source's listening", () => {
     beside.watch.stands();
     await settled();
     expect(beside.sweeps[0]?.pass.missed).toEqual({ places: ["brought:C0OPS:"], only: false });
+    // A read that was for everything leaves the next to what begins it: a wake not taken
+    // after it, and nothing beside, begins one for its place alone.
     beside.sweeps[0]?.through();
+    await settled();
+    beside.watch.missed(T0 + 500, "brought:D0MIRA:");
+    await beside.pass(GAP_COOL_MS);
+    expect(beside.sweeps[1]?.pass.missed).toEqual({ places: ["brought:D0MIRA:"], only: true });
+    beside.sweeps[1]?.through();
     await beside.watch.end();
 
     // A wake that names no place, alone and beside one that does.
@@ -1571,6 +1578,12 @@ describe("the one wake a place of what a read of a gap read", () => {
     // With no test, the latest as ever.
     expect(places.of("ops")).toBe("third");
     expect(places.of("elsewhere", owed)).toBeUndefined();
+    // Whichever order they were told in: the oldest first too, as a read answers them.
+    places.said("dev", "10", "dev first");
+    places.said("dev", "20", "dev second");
+    places.said("dev", "30", "dev third");
+    woke.add("dev third");
+    expect(places.of("dev", owed)).toBe("dev second");
   });
 
   it("answers nothing owed of before the account's own last word there, and what would only have waited where nothing else was said", () => {

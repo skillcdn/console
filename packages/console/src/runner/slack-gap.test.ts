@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { MAX_SIGNAL_LENGTH } from "../limits.js";
+import { wakeTextOf } from "../wake-text.js";
 import {
   GAP_AGAIN_MS,
   GAP_COOL_MS,
@@ -22,6 +24,7 @@ import {
   SLACK_GATHER_LOOK_MS,
   SLACK_GATHER_PASSING,
   SLACK_USER_TOKEN,
+  slack,
 } from "./slack.js";
 import {
   DIRECT,
@@ -51,8 +54,12 @@ describe("the slack wake source", () => {
     const HOUR = 60 * MINUTE;
     const DAY = 24 * HOUR;
     const TOKEN = "xoxp-not-a-real-token";
-    /** The moment of a message written so many minutes after the source stopped listening. */
-    const at = (minutes: number, counter = 100): string =>
+    /**
+     * The moment of a message written so many minutes after the source stopped listening: not a
+     * whole second unless a test says so, so that a moment compared as a number of seconds, or
+     * cut to one, fails the test that compares it.
+     */
+    const at = (minutes: number, counter = 123_456): string =>
       `${1_762_800_000 + minutes * 60}.${String(counter).padStart(6, "0")}`;
     /** Where a sweep of a gap that began at `T0` reads from: a minute before it. */
     const FROM = "1762799940.000000";
@@ -2405,8 +2412,11 @@ describe("the slack wake source", () => {
       ]);
     });
 
-    it("asks for the member's conversations again in the next pass where the messenger answers a page of them with a passing error of its own, the first or a later one", async () => {
-      for (const failing of [1, 2]) {
+    for (const [failing, which] of [
+      [1, "the first"],
+      [2, "a later one"],
+    ] as const) {
+      it(`asks for the member's conversations again in the next pass where the messenger answers a page of them with a passing error of its own: ${which}`, async () => {
         const asked: string[] = [];
         const one = await ran({
           member: TOKEN,
@@ -2456,8 +2466,8 @@ describe("the slack wake source", () => {
         );
         expect(one.raised).toHaveLength(2);
         expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
-      }
-    });
+      });
+    }
 
     it("counts a joining it tells among the wakes of a pass: the place past them gets its wake in the next", async () => {
       const many = Array.from({ length: GAP_WAKES - 1 }, (_, index) => ({
@@ -3740,8 +3750,8 @@ describe("the slack wake source", () => {
         { member: undefined, refused: false },
         // A token the messenger refuses, where it is asked whose it is.
         { member: TOKEN, refused: true },
-        // A reply whose moment is no whole second, as the messenger's are: heard all the same.
-        { member: TOKEN, refused: false, counter: 123_456 },
+        // A reply whose moment is a whole second, as the messenger's seldom are: heard all the same.
+        { member: TOKEN, refused: false, counter: 0 },
       ];
       for (const { member, refused, counter } of cases) {
         const reply =
@@ -3813,7 +3823,7 @@ describe("the slack wake source", () => {
           member === undefined || refused
             ? `${AGAIN}1 wake raised`
             : // The read begins a minute before the reply: thousandths short of three minutes, where the reply's moment has them.
-              `the slack wake source read what was written in the last ${counter === undefined ? 3 : 2} minutes, after nothing listened for a while: 0 conversations and 0 threads, 1 wake raised`,
+              `the slack wake source read what was written in the last ${counter === undefined ? 2 : 3} minutes, after nothing listened for a while: 0 conversations and 0 threads, 1 wake raised`,
         );
         expect(
           one.log.includes(
@@ -3850,7 +3860,9 @@ describe("the slack wake source", () => {
         },
       });
       expect(first.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${THREAD}`]);
-      expect(kept.get(KEPT_BEHIND)).toBe(String(T0 + 4 * MINUTE));
+      // The beginning kept is the reply's own moment, to the thousandth of a second.
+      const written = T0 + 4 * MINUTE + 123;
+      expect(kept.get(KEPT_BEHIND)).toBe(String(written));
 
       // The next run of the source in the same runner holds nothing of what that one heard:
       // it reads from a minute before the reply, and the reply's thread with the rest.
@@ -3865,8 +3877,8 @@ describe("the slack wake source", () => {
       expect(swept(asked)).toEqual([
         "auth.test",
         LISTED,
-        history("D0MIRA", moment(T0 + 6 * MINUTE), moment(T0 + 3 * MINUTE)),
-        `replies D0MIRA:${THREAD} after ${moment(T0 + 3 * MINUTE)} before ${moment(T0 + 6 * MINUTE)}`,
+        history("D0MIRA", moment(T0 + 6 * MINUTE), moment(written - MINUTE)),
+        `replies D0MIRA:${THREAD} after ${moment(written - MINUTE)} before ${moment(T0 + 6 * MINUTE)}`,
       ]);
       expect(next.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${THREAD}`]);
       // Heard by the run before, so written while the source listened: the line names no cause.
@@ -4789,7 +4801,7 @@ describe("the slack wake source", () => {
       // that write through an app there, each of whom the console names and the wake says: what
       // is left of a signal's text holds no earlier message of many short lines, cut as short
       // as one is carried.
-      const long = `<@${MEMBER}> ${Array.from({ length: 570 }, () => "abcdef").join("\n")}`;
+      const long = `<@${MEMBER}> ${Array.from({ length: 600 }, () => "abcdef").join("\n")}`;
       const tall = `<@${MEMBER}>\n${Array.from({ length: 300 }, () => "x").join("\n")}`;
       const apps = ["U0APPA", "U0APPB", "U0APPC", "U0APPD", "U0APPE"];
       const one = await ran({
@@ -4825,6 +4837,20 @@ describe("the slack wake source", () => {
         }),
       });
       expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(30)}`]);
+      // What this test stands on: the wake's own lines, all but what it says of before, leave less
+      // of a signal's text than an earlier message takes at its shortest with its heading. Where
+      // one of them grew shorter, this says so first: the message that wakes is to be made longer.
+      const parts = partsOf(one.raised[0]);
+      const leads = (words: string): number =>
+        parts.findIndex((part) => "says" in part && part.says.startsWith(words));
+      const own = [
+        ...parts.slice(0, leads("Said there before it")),
+        ...parts.slice(leads("Others here that write through an app")),
+      ];
+      expect(
+        MAX_SIGNAL_LENGTH - wakeTextOf(own).length,
+        "the wake leaves room for an earlier message: its own lines grew shorter",
+      ).toBeLessThanOrEqual(1_818);
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
         "Said there before it: 6 messages, none of which fits in this wake, and 1 of those messages was said to you as the one that woke you was: console agent messages slack:C0OPS",
       );
@@ -5695,6 +5721,591 @@ describe("the slack wake source", () => {
       expect(
         saysOf(partsOf(one.raised[1])).some((line) => line.includes("could not be read")),
       ).toBe(false);
+    });
+
+    it("says that nothing listened of a message by the messenger's clock where it is ahead of the machine's: the moment is taken back by the difference before it is held against the gap", async () => {
+      // The source listened until `T0` and a connection stands two minutes later, by the
+      // machine's clock; the messenger's is three minutes ahead, so the gap is its minutes
+      // three to five. A message at its moment four and a half was written in the gap, and
+      // lies a minute and a half past it, the margin and all, by the machine's clock.
+      const written = at(4.5);
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 2 * MINUTE,
+        ahead: 3 * MINUTE,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: slackOf({
+          conversations: [im("D0MIRA")],
+          messages: { D0MIRA: [wrote(written, TOM, "Are you there?", { team: "T0ACME" })] },
+        }),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${written}`]);
+      // How long ago is counted by the machine's clock, which is behind the message's moment here.
+      expect(saysOf(partsOf(one.raised[0]))[1]).toBe(late("1 second"));
+    });
+
+    it("says how many of what was said before were said to the agent where the wake's own read fails with no answer of the messenger's at all, the account's token not being answered for", async () => {
+      // Whether a wake is about to read what was said before its message: the console is asked
+      // who wrote at that moment, and the account's token is asked for right after it.
+      let raising = false;
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        writers: () => {
+          raising = true;
+          return [];
+        },
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: {
+            C0OPS: [
+              wrote(at(10), TOM, `<@${MEMBER}> first question`, { team: "T0ACME" }),
+              wrote(at(20), TOM, `<@${MEMBER}> second question`, { team: "T0ACME" }),
+            ],
+          },
+        }),
+      });
+      await run({
+        ...one.host,
+        secret: async (name) => {
+          if (name === SLACK_USER_TOKEN && raising) {
+            raising = false;
+            throw new TypeError("connect ECONNREFUSED hunter2");
+          }
+          return one.host.secret(name);
+        },
+      });
+      // Tried once a pass and raised by the last, as it stands: with the count, and what was
+      // counted kept as told.
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(20)}`]);
+      expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
+        "What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+      );
+      expect(one.host.kept.get("told:C0OPS:")).toBe(`${at(10)}-${at(10)}`);
+      expect(one.log.filter((line) => line.startsWith(LINE))).toHaveLength(GAP_PASSES);
+      expect(JSON.stringify(one.log)).not.toContain("hunter2");
+    });
+
+    it("reads the threads begun in a conversation that is asked last, the messenger not having answered for it in the pass before", async () => {
+      const root = at(10);
+      const asked: string[] = [];
+      const answers = slackOf(
+        {
+          conversations: [channel("C0OPS")],
+          messages: {
+            C0OPS: [
+              wrote(root, TOM, "The plan for the release", {
+                thread_ts: root,
+                reply_count: 1,
+                latest_reply: at(20),
+              }),
+              wrote(at(20), TOM, `<@${MEMBER}> can you look at this?`, { thread_ts: root }),
+            ],
+          },
+        },
+        asked,
+      );
+      let histories = 0;
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: (url) => {
+          const answer = answers(url);
+          if (url.pathname === "/api/conversations.history" && url.searchParams.has("latest")) {
+            histories += 1;
+            if (histories === 1) {
+              return { ok: false, error: "fatal_error" };
+            }
+          }
+          return answer;
+        },
+      });
+      // The second pass asks the conversation after everything else, which is nothing here,
+      // and the thread begun in it after that: its reply wakes.
+      expect(swept(asked)).toEqual([
+        "auth.test",
+        LISTED,
+        history("C0OPS"),
+        history("C0OPS"),
+        replies("C0OPS", root),
+      ]);
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${root}`]);
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
+    it("asks the places the messenger was not there for in the order of how often it was not, the fewest first, whatever order they are listed in", async () => {
+      const listed = ["D0E0", "D0E1", "D0E2", "D0E3"];
+      const asked: string[] = [];
+      const answers = slackOf({ conversations: listed.map((id) => im(id)) }, asked);
+      let histories = 0;
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: (url) => {
+          const answer = answers(url);
+          if (url.pathname === "/api/conversations.history") {
+            histories += 1;
+            // The first six reads go unanswered: three a pass end its asking.
+            if (histories <= 2 * SLACK_GAP_UNANSWERED) {
+              return { ok: false, error: "fatal_error" };
+            }
+          }
+          return answer;
+        },
+      });
+      expect(swept(asked).slice(2)).toEqual(
+        [
+          // The first pass ends at the three that fail: the fourth is not asked.
+          "D0E0",
+          "D0E1",
+          "D0E2",
+          // The second asks the one not asked yet first, then two of the three, and ends.
+          "D0E3",
+          "D0E0",
+          "D0E1",
+          // The third: the two that failed once before the two that failed twice.
+          "D0E2",
+          "D0E3",
+          "D0E0",
+          "D0E1",
+        ].map((id) => history(id)),
+      );
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
+    /** An event of a message in a direct conversation. */
+    const direct = (one: Record<string, unknown>, channel: string, id: string) => ({
+      type: "events_api",
+      envelope_id: id,
+      payload: payload(message({ ...one, channel, channel_type: "im" })),
+    });
+    /**
+     * A way that opens at the test's word, for the wait a read begins after where one began
+     * less than ten minutes before it: what is heard and not taken until then is all that
+     * read's, as it is on a machine whose clock goes.
+     */
+    const cooling = (): { readonly open: () => void; readonly gate: Promise<void> } => {
+      let open = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return { open: () => open(), gate };
+    };
+
+    it("holds every message of a place whose wake the console did not take, and not the last alone: the wake raised again says that the earlier one was said to the agent", async () => {
+      const first = wrote(at(3), TOM, "Are you there?", { team: "T0ACME" });
+      const second = wrote(at(4), TOM, "It is about the release.", { team: "T0ACME" });
+      const cool = cooling();
+      // An account that keeps no token of the member's: nothing is read, so what the wake says
+      // of before its message is what the source held. A read began at the connection, for the
+      // gap before it, and the next waits until both wakes were not taken.
+      const one = fakeHost({
+        now: () => T0 + 5 * MINUTE,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          direct(first, "D0MIRA", "e-1"),
+          direct(second, "D0MIRA", "e-2"),
+          () => undefined,
+          cool.open,
+        ],
+        takes: (raisedBefore) => raisedBefore > 1,
+      });
+      await run({
+        ...one.host,
+        wait: (ms, signal) => (ms === GAP_COOL_MS ? cool.gate : one.host.wait(ms, signal)),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:D0MIRA:${at(3)}`,
+        `slack:D0MIRA:${at(4)}`,
+        `slack:D0MIRA:${at(4)}`,
+      ]);
+      expect(saysOf(partsOf(one.raised[2]))).toContain(
+        "What was said there before it could not be read (no_token). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:D0MIRA",
+      );
+    });
+
+    it("counts nothing of before the account's own later word in a wake raised again from what was heard, where the wake's own read finds that word", async () => {
+      const first = wrote(at(2), TOM, "Are you there?", { team: "T0ACME" });
+      const own = wrote(at(3), MEMBER, "Yes, one moment.", { team: "T0ACME" });
+      const second = wrote(at(4), TOM, "It is about the release.", { team: "T0ACME" });
+      const cool = cooling();
+      // Nothing was written yet as the read of the gap before the connection read the place.
+      let written = false;
+      const answers = slackOf({
+        conversations: [im("D0MIRA")],
+        messages: { D0MIRA: [first, own, second] },
+      });
+      const empty = slackOf({ conversations: [im("D0MIRA")] });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 5 * MINUTE,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          () => undefined,
+          () => {
+            written = true;
+          },
+          direct(first, "D0MIRA", "e-1"),
+          direct(second, "D0MIRA", "e-2"),
+          () => undefined,
+          cool.open,
+        ],
+        takes: (raisedBefore) => raisedBefore > 1,
+        read: (url) => (written ? answers(url) : empty(url)),
+      });
+      await run({
+        ...one.host,
+        wait: (ms, signal) => (ms === GAP_COOL_MS ? cool.gate : one.host.wait(ms, signal)),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:D0MIRA:${at(2)}`,
+        `slack:D0MIRA:${at(4)}`,
+        `slack:D0MIRA:${at(4)}`,
+      ]);
+      // The first message stands before the account's own word: answered, as far as anyone
+      // knows, and counted by no line.
+      expect(saysOf(partsOf(one.raised[2])).filter((line) => line.includes("said to you"))).toEqual(
+        [],
+      );
+    });
+
+    it("reads everything where one of the places a read is for was heard by a run of the source before this one, though this run holds another: what that run heard is found by reading", async () => {
+      const now = T0 + 5 * MINUTE;
+      const kept = listened(T0);
+      const nova = wrote(at(4, 700_000), TOM, "And one thing more.", { team: "T0ACME" });
+      const conversations = [im("D0MIRA"), im("D0NOVA")];
+      // The first run: a read begins at its connection, for the gap before it. The wake of a
+      // reply heard then is raised as the source ends, in order, and the console does not take it.
+      const ending = new AbortController();
+      const first = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        kept,
+        arrives: [HELLO, replied, () => ending.abort()],
+        takes: () => false,
+        read: slackOf({ conversations, messages: { D0MIRA: [old.root, old.reply] } }),
+      });
+      await slack.run?.(
+        {
+          ...first.host,
+          fetch: async (url, init) => {
+            if (url.includes("conversations.replies")) {
+              await new Promise<void>((resolve) => {
+                init.signal.addEventListener("abort", () => resolve(), { once: true });
+              });
+            }
+            return first.host.fetch(url, init);
+          },
+        },
+        ending.signal,
+      );
+      expect(first.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${THREAD}`]);
+      expect(kept.has(KEPT_BEHIND)).toBe(true);
+
+      // The next run holds nothing of what that one heard. The read for it waits out what is
+      // left of ten minutes, and the wake of a message heard meanwhile is not taken either:
+      // the read is for both places, and this run holds one of them.
+      const cool = cooling();
+      const asked: string[] = [];
+      const next = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        kept,
+        arrives: [HELLO, direct(nova, "D0NOVA", "e-2"), () => undefined, cool.open],
+        takes: (raisedBefore) => raisedBefore !== 0,
+        read: slackOf(
+          { conversations, messages: { D0MIRA: [old.root, old.reply], D0NOVA: [nova] } },
+          asked,
+        ),
+      });
+      await run({
+        ...next.host,
+        wait: (ms, signal) => (ms === GAP_COOL_MS ? cool.gate : next.host.wait(ms, signal)),
+      });
+      expect(swept(asked)).toContain(LISTED);
+      expect(next.raised.map((wake) => wake.key).toSorted()).toEqual(
+        [
+          `slack:D0NOVA:${at(4, 700_000)}`,
+          `slack:D0NOVA:${at(4, 700_000)}`,
+          `slack:D0MIRA:${THREAD}`,
+        ].toSorted(),
+      );
+      expect(kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
+    it("hands a place's wake over in the same pass for the latest before a message that woke by its own event while the read's wake waited its turn, and counts that turn for no wake of the pass", async () => {
+      const first = wrote(at(60), TOM, "Are you there?", { team: "T0ACME" });
+      const second = wrote(at(61), TOM, "It is about the release.", { team: "T0ACME" });
+      const many = Array.from({ length: GAP_WAKES - 1 }, (_, index) => ({
+        id: `D0J${String(index).padStart(2, "0")}`,
+        ts: at(index + 1),
+      }));
+      const answers = slackOf({
+        conversations: [im("D0MIRA"), ...many.map((one) => im(one.id))],
+        messages: {
+          D0MIRA: [first, second],
+          ...Object.fromEntries(many.map((one) => [one.id, [wrote(one.ts, TOM, "Hello?")]])),
+        },
+      });
+      const cool = cooling();
+      let own = 0;
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        // The later message's event comes on the connection too, and its wake is on its way
+        // to the console while the read reaches the place.
+        arrives: [HELLO, direct(second, "D0MIRA", "e-1"), () => undefined, cool.open],
+        read: (url) => {
+          // That wake's own read of what was said before it fails: it carries nothing of it.
+          if (url.pathname === "/api/conversations.history" && !url.searchParams.has("oldest")) {
+            own += 1;
+            if (own === 1) {
+              return { ok: false, error: "internal_error" };
+            }
+          }
+          return answers(url);
+        },
+      });
+      await run({
+        ...one.host,
+        raise: async (wake) => {
+          if (one.raised.length === 0) {
+            await cool.gate;
+          }
+          return one.host.raise(wake);
+        },
+      });
+      expect(one.raised.map((wake) => wake.key).slice(0, 2)).toEqual([
+        `slack:D0MIRA:${at(61)}`,
+        `slack:D0MIRA:${at(60)}`,
+      ]);
+      // One pass: the earlier message's wake and those of all the other places, so many as a
+      // pass raises, the turn of the message that woke meanwhile being none of them.
+      expect(one.log.filter((line) => line.startsWith(LINE))).toEqual([
+        `${LINE}${GAP_WAKES} conversations and 0 threads, ${GAP_WAKES} wakes raised`,
+      ]);
+    });
+
+    it("reads nothing where the messenger refuses the first page of the member's conversations, and what was listed before it where it refuses a later one", async () => {
+      const asked: string[] = [];
+      const none = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: slackOf({ ...two, listed: () => ({ ok: false, error: "missing_scope" }) }, asked),
+      });
+      expect(swept(asked)).toEqual(["auth.test", LISTED]);
+      expect(none.raised).toEqual([]);
+      expect(none.log).toContain(
+        "the slack wake source read nothing of what was written while nothing listened (missing_scope)",
+      );
+      expect(none.host.kept.has(KEPT_BEHIND)).toBe(false);
+
+      const later: string[] = [];
+      const some = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: slackOf(
+          {
+            ...two,
+            listed: (page) =>
+              page === 1
+                ? {
+                    ok: true,
+                    channels: [im("D0MIRA")],
+                    response_metadata: { next_cursor: "second" },
+                  }
+                : { ok: false, error: "missing_scope" },
+          },
+          later,
+        ),
+      });
+      expect(swept(later)).toEqual([
+        "auth.test",
+        LISTED,
+        "users.conversations im,mpim,public_channel,private_channel second",
+        history("D0MIRA"),
+      ]);
+      expect(some.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${at(60)}`]);
+      expect(some.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
+    it("counts a conversation's errors of the messenger's own in a row only: a hand-over that reads it begins the count anew", async () => {
+      let now = T0 + 3 * HOUR;
+      const kept = listened(now - 5000, {
+        gathered: moment(T0 - 2 * HOUR),
+        "fresh:C0OPS": at(-30, 0),
+      });
+      const hour = (): void => {
+        now += HOUR;
+      };
+      let fails = true;
+      let asked = 0;
+      const answers = slackOf({
+        conversations: [channel("C0OPS")],
+        messages: { C0OPS: [wrote(at(-29), "U0NOVA", "Rolled back.")] },
+      });
+      const one = await ran({
+        member: TOKEN,
+        now: () => now,
+        kept,
+        arrives: [
+          HELLO,
+          () => undefined,
+          // One hand-over fewer than has the conversation said as not read.
+          ...Array.from({ length: SLACK_GATHER_PASSING - 2 }, () => hour),
+          // Then one the messenger answers.
+          () => {
+            fails = false;
+            hour();
+          },
+          // Written in again, and as many errors in a row as before it.
+          () => {
+            fails = true;
+            kept.set("fresh:C0OPS", moment(now));
+            hour();
+          },
+          ...Array.from({ length: SLACK_GATHER_PASSING - 2 }, () => hour),
+        ],
+        read: (url) => {
+          if (url.searchParams.get("channel") === "C0OPS") {
+            asked += 1;
+            if (fails) {
+              return { ok: false, error: "internal_error" };
+            }
+          }
+          return answers(url);
+        },
+      });
+      // Read once, and its news handed over: no wake says that it could not be read.
+      expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered"]);
+      expect(textsOf(partsOf(one.raised[0]))).toContain("Rolled back.");
+      expect(asked).toBe(2 * (SLACK_GATHER_PASSING - 1) + 1);
+      expect(kept.has("refused:C0OPS")).toBe(false);
+      expect(kept.has("fresh:C0OPS")).toBe(true);
+    });
+
+    it("counts a conversation's errors anew once it was said as not read: written in again, it is read at as many hand-overs more and let go with no line, and after that at the first such answer", async () => {
+      let now = T0 + 3 * HOUR;
+      const kept = listened(now - 5000, {
+        gathered: moment(T0 - 2 * HOUR),
+        "fresh:C0OPS": at(-30, 0),
+      });
+      const hour = (): void => {
+        now += HOUR;
+      };
+      let asked = 0;
+      const seen: number[] = [];
+      /** More hand-overs than a conversation is read at before it is let go. */
+      const hours = Array.from({ length: SLACK_GATHER_PASSING + 1 }, () => hour);
+      /** Something is written there again, as an event of it notes. */
+      const written = (): void => {
+        seen.push(asked);
+        kept.set("fresh:C0OPS", moment(now));
+        hour();
+      };
+      const answers = slackOf({ conversations: [channel("C0OPS")] });
+      const one = await ran({
+        member: TOKEN,
+        now: () => now,
+        kept,
+        arrives: [
+          HELLO,
+          () => undefined,
+          ...hours,
+          written,
+          ...hours,
+          written,
+          ...hours,
+          () => {
+            seen.push(asked);
+          },
+        ],
+        read: (url) => {
+          if (url.searchParams.get("channel") === "C0OPS") {
+            asked += 1;
+            return { ok: false, error: "internal_error" };
+          }
+          return answers(url);
+        },
+      });
+      // Said once, at the last of the first round's hand-overs.
+      expect(
+        one.raised.filter((wake) =>
+          saysOf(partsOf(wake)).some((line) => line.includes("times in a row")),
+        ),
+      ).toHaveLength(1);
+      expect(one.raised).toHaveLength(1);
+      // Read at so many hand-overs, at as many again, and then at one.
+      expect(seen).toEqual([
+        SLACK_GATHER_PASSING,
+        2 * SLACK_GATHER_PASSING,
+        2 * SLACK_GATHER_PASSING + 1,
+      ]);
+      expect(kept.has("fresh:C0OPS")).toBe(false);
+      expect(kept.get("refused:C0OPS")).toBe("internal_error");
+    });
+
+    it("owes a read nothing once the connection it read on ended: the gather reads the conversation and raises what was said to the agent there itself, before the next stands", async () => {
+      let now = T0 + 3 * HOUR;
+      const kept = listened(T0, { gathered: moment(T0 - 2 * HOUR), "fresh:C0OPS": at(-30, 0) });
+      const seen: string[][] = [];
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        kept,
+        // The console does not take the mention's wake, and the messenger asks for a new
+        // connection with the next pass of the read still to come.
+        arrives: [HELLO, () => undefined, { type: "disconnect", reason: "refresh_requested" }],
+        // It says no word on that connection for two hours.
+        next: [
+          [
+            () => undefined,
+            () => {
+              now += 2 * HOUR;
+            },
+            () => {
+              seen.push(one.raised.map((wake) => wake.key));
+            },
+            HELLO,
+          ],
+        ],
+        takes: (raisedBefore) => raisedBefore !== 0,
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: {
+            C0OPS: [
+              wrote(at(-30), TOM, "Who reviews the parser?"),
+              wrote(at(60), TOM, `<@${MEMBER}> can you?`),
+            ],
+          },
+        }),
+      });
+      await run({
+        ...one.host,
+        wait: (ms, signal) =>
+          ms === GAP_AGAIN_MS
+            ? new Promise<void>((resolve) => {
+                signal.addEventListener("abort", () => resolve(), { once: true });
+              })
+            : one.host.wait(ms, signal),
+      });
+      // Raised by the gather while no connection stood, the read's own wake not taken before it.
+      expect(seen).toEqual([[`slack:C0OPS:${at(60)}`, `slack:C0OPS:${at(60)}`]]);
+      expect(kept.has("fresh:C0OPS")).toBe(false);
     });
 
     it("keeps no moment before the messenger said a word on a connection", async () => {
