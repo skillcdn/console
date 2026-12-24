@@ -4224,11 +4224,8 @@ function heardInto(left: SlackLeft, held: Unraised, from?: Unraised): void {
     if (since.length === 0) {
       from.heard.delete(place);
     } else {
-      const told = new Set([...past, ...ones.map((one) => one.ts)]);
-      from.heard.set(place, {
-        ones: since,
-        past: (now?.past ?? []).filter((moment) => !told.has(moment)),
-      });
+      // The moments of those before stay beside them: what was told is counted once (`toldTo`).
+      from.heard.set(place, { ones: since, past: now?.past ?? [] });
     }
     if (from.joined.get(place) === joined) {
       from.joined.delete(place);
