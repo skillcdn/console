@@ -5,7 +5,10 @@ import { partsOf } from "./slack.js";
 // and a runner that starts the source and stops it, all by a clock of its own: what
 // `slack-model.test.ts` lets happen at random. It keeps, by the rules of which messages wake
 // (docs/specs/runner/slack.md), what each message was to the agent as it was written, whether or
-// not anything listened, and says at the end what became of it.
+// not anything listened, and says at the end what became of it. It judges only what was said to
+// the agent, and no news a gathering hands over. It knows no trouble with a token, nobody who
+// joins or leaves, no clock of the messenger's that differs, no word of the account's on where
+// it listens and no conversation of the agent's begun anew: `slack-gap.test.ts` has those.
 
 export const ME = "U0MIRA";
 export const SECOND = 1000;
@@ -83,8 +86,8 @@ export class SlackWorld {
   private readonly known = new Map<string, number>();
   /** Of each message, the wakes that said it was said to the agent, with when. */
   private readonly told = new Map<number, number[]>();
-  /** How many messages the wakes of a conversation counted without carrying them. */
-  private readonly counted = new Map<string, number>();
+  /** How many messages a wake counted without carrying them, and which it can have meant: those said to the agent in its place before its own message that no wake had told of. */
+  private readonly counted: { readonly count: number; readonly ones: readonly Written[] }[] = [];
   private readonly later = new Set<{ readonly at: number; readonly go: () => void }>();
   private connections: Connection[] = [];
   private heardLast = START;
@@ -278,22 +281,34 @@ export class SlackWorld {
     if (wake.key === "slack:gathered") {
       return;
     }
+    const counts: number[] = [];
     let line = "";
-    let first = true;
+    let main: Written | undefined;
     for (const part of partsOf(wake)) {
       if (!("words" in part)) {
         line = part.says;
-        const channel = wake.key.split(":")[1] ?? "";
-        for (const [, count] of line.matchAll(COUNTED)) {
-          this.counted.set(channel, (this.counted.get(channel) ?? 0) + Number(count));
-        }
+        counts.push(...[...line.matchAll(COUNTED)].map(([, count]) => Number(count)));
         continue;
       }
       const n = Number(/\[m(\d+)\]/.exec(part.words)?.[1]);
-      if (first || line.includes("said to you too")) {
+      if (main === undefined || line.includes("said to you too")) {
         this.told.set(n, [...(this.told.get(n) ?? []), this.now]);
       }
-      first = false;
+      main ??= this.written[n];
+    }
+    const ones = this.written.filter(
+      (one) =>
+        one.said === "wake" &&
+        !this.told.has(one.n) &&
+        one.n < (main?.n ?? 0) &&
+        one.channel === main?.channel &&
+        // A channel shows a reply sent to it too, and a thread the message it began with.
+        (main.thread === undefined
+          ? one.thread === undefined || one.broadcast
+          : one.thread === main.thread || one.ts === main.thread),
+    );
+    for (const count of counts) {
+      this.counted.push({ count, ones });
     }
   }
 
@@ -404,34 +419,43 @@ export class SlackWorld {
   }
 
   /**
-   * What went wrong, a line each: a message told as said to the agent twice, or that was not;
-   * and a conversation whose wakes left out more messages said to it than they counted, or
-   * counted more than they left out. One the account answered after is no longer owed.
+   * What went wrong, a line each: a message told as said to the agent twice; a wake that counted
+   * more than were left to count in its place; and a message said to the agent that no wake told
+   * it of and none can have counted. One the account answered after is no longer owed.
    */
   wrongs(): string[] {
-    const wrongs: string[] = [];
-    for (const channel of this.kinds.keys()) {
-      const here = this.written.filter((one) => one.channel === channel);
-      const named = (one: Written): string => `m${one.n} in ${channel}`;
-      for (const one of here) {
-        const times = this.told.get(one.n)?.length ?? 0;
-        if (times > (one.said === undefined ? 0 : 1)) {
-          wrongs.push(`${named(one)} (${one.said ?? "to nobody"}) was told ${times} times`);
-        }
-      }
-      const untold = here.filter((one) => one.said === "wake" && !this.told.has(one.n));
-      const owed = untold.filter(
-        (one) =>
-          !this.unfound(one) &&
-          !here.some((own) => own.user === ME && own.thread === one.thread && own.at > one.at),
+    const named = (one: Written): string => `m${one.n} in ${one.channel}`;
+    const answered = (one: Written): boolean =>
+      this.written.some(
+        (own) =>
+          own.user === ME &&
+          own.channel === one.channel &&
+          own.thread === one.thread &&
+          own.n > one.n,
       );
-      const counted = this.counted.get(channel) ?? 0;
-      if (counted < owed.length || counted > untold.length) {
-        wrongs.push(
-          `${channel}: ${counted} counted, of ${untold.length} not told and these owed: ${owed.map(named).join(", ")}`,
-        );
+    const twice = this.written.flatMap((one) => {
+      const times = this.told.get(one.n)?.length ?? 0;
+      return times > (one.said === undefined ? 0 : 1)
+        ? [`${named(one)} (${one.said ?? "to nobody"}) was told ${times} times`]
+        : [];
+    });
+    const covered = new Set<Written>();
+    const over = this.counted.flatMap(({ count, ones }) => {
+      const left = ones.filter((one) => !this.told.has(one.n) && !covered.has(one));
+      // Which it counted it does not say: the latest, as far as it goes back.
+      for (const one of left.slice(-count)) {
+        covered.add(one);
       }
-    }
-    return wrongs;
+      return count > left.length ? [`${count} counted, of ${left.map(named).join(", ")}`] : [];
+    });
+    const lost = this.written.filter(
+      (one) =>
+        one.said === "wake" &&
+        !this.told.has(one.n) &&
+        !covered.has(one) &&
+        !this.unfound(one) &&
+        !answered(one),
+    );
+    return [...twice, ...over, ...lost.map((one) => `${named(one)} was told by nothing`)];
   }
 }
