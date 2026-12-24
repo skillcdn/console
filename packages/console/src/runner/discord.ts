@@ -347,6 +347,8 @@ export const discord: WakeSource = {
       state,
       client: () => client,
       wrote: (place) => wrote.get(place),
+      met: (message) => hold.met(message),
+      awaited: (place) => hold.awaited(place),
       take,
       hear,
       note,

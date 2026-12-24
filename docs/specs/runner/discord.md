@@ -140,6 +140,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   A message sent so as to notify nobody (`SUPPRESS_NOTIFICATIONS`) is a message as any other: what it says to the account stands.
   An app's answer that is still to come (`LOADING`) holds no words yet, and wakes nobody.
   The change that ends it (`MESSAGE_UPDATE`, which carries the message whole) is taken as the message, once, where it comes within the fifteen minutes Discord gives an app to end one: the latest two hundred such answers are remembered, in memory alone.
+  So is one a read after a gap met, from that moment on, and one that ended in a gap is read by that gap's read ([What was written at Discord while nothing listened](discord-gap.md)).
   The bot's own messages are told by their writer's id, which a bot always knows, and wake nobody; a message that names no writer cannot be told from the bot's own, and wakes nobody either.
   What was posted through a webhook is an app's, and wakes as anyone's does.
 - **Where a message was written** is read from its event: the server it names, none for a direct conversation, and the kind of channel it names (`channel_type`), with what the source knows of the server's threads.

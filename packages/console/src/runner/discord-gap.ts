@@ -113,6 +113,10 @@ export interface DiscordRunning {
   client(): DiscordClient | undefined;
   /** The account's own latest message in a place, as the source heard it on a session; nothing where it heard none. */
   wrote(place: string): string | undefined;
+  /** A read met a message: an app's answer that is still to come wakes by the change that ends it, as one heard does. */
+  met(message: DiscordMessage): void;
+  /** The ids of the apps' answers in a place that were still to come as the source last heard or met them. */
+  awaited(place: string): ReadonlySet<string>;
   /**
    * Takes a message by the rules an event of one meets, whoever read it: it wakes, is noted, or
    * is nobody's. Answers what it meant. With `read`, the message is one a read answered: where
@@ -703,6 +707,9 @@ export async function sweepDiscordGap(
       return;
     }
     const found = new Map<string, DiscordMessage>();
+    // An app's answer heard while it was still to come had no words then: ended in the gap, it
+    // is of the gap whenever it was posted, and no event of that comes.
+    const awaited = running.awaited(place.id);
     let before = upTo;
     let more = false;
     let empty = false;
@@ -730,8 +737,9 @@ export async function sweepDiscordGap(
         if (oldest === undefined || snowflakeBefore(message.id, oldest)) {
           oldest = message.id;
         }
+        running.met(message);
         if (
-          snowflakeBefore(from, message.id) &&
+          (snowflakeBefore(from, message.id) || awaited.has(message.id)) &&
           (upTo === undefined || snowflakeBefore(message.id, upTo))
         ) {
           found.set(message.id, message);
@@ -761,7 +769,9 @@ export async function sweepDiscordGap(
     if (
       empty &&
       place.kind !== "direct" &&
-      (upTo === undefined || told === undefined || snowflakeBefore(told, upTo))
+      (upTo === undefined ||
+        told === undefined ||
+        (snowflakeBefore(from, told) && snowflakeBefore(told, upTo)))
     ) {
       // Discord says something was written there since the gap began, before the moment the
       // read is asked from where it is asked from one, and answers no message at all: a
@@ -840,14 +850,18 @@ export async function sweepDiscordGap(
       listed.add(server);
     }
     const hears = discordHearsOf(host.listens(), host.kept, state);
-    /** The places of the servers in which Discord says something was written since the gap began, the latest written in first. */
+    /**
+     * The places of the servers in which Discord says something was written since the gap
+     * began, the latest written in first, and those of an app's answer that was still to come
+     * before it: its words are of the gap, and no last message says so.
+     */
     const written = (
       places: ReadonlyMap<string, DiscordPlace>,
       kind: "channel" | "thread",
     ): (Swept & { readonly followed: boolean; readonly last: string })[] =>
       [...places].flatMap(([id, place]) =>
-        place.last === undefined ||
-        !snowflakeBefore(from, place.last) ||
+        ((place.last === undefined || !snowflakeBefore(from, place.last)) &&
+          running.awaited(id).size === 0) ||
         left.done.has(id) ||
         // A forum holds threads and no message of its own.
         place.type === DISCORD_CHANNEL.forum ||
@@ -859,7 +873,7 @@ export async function sweepDiscordGap(
                 server: place.server,
                 type: place.type,
                 kind,
-                last: place.last,
+                last: place.last ?? from,
                 told: place.told,
                 // A thread whose membership nothing said yet, one that came back during the
                 // gap say, ranks as followed where the account follows it by a name or a word.

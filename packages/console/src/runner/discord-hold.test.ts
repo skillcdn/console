@@ -11,7 +11,7 @@ import {
   discordHold,
 } from "./discord-hold.js";
 import { DISCORD_FLAG, type DiscordMessage, discordMessageOf } from "./discord-message.js";
-import { BOT, DIRECT, fakeDiscord, SERVER, THREAD } from "./testing/discord.js";
+import { BOT, CHANNEL, DIRECT, fakeDiscord, SERVER, THREAD } from "./testing/discord.js";
 import { AT, idAt, serverOf, threadOf, typed } from "./testing/discord-frames.js";
 
 // What the source holds for a moment, with events the test invents in the orders Discord
@@ -367,5 +367,24 @@ describe("an app's answer that is still to come", () => {
     many.hold.changed(ended({ id: idAt(1000, 1) }), 0);
     many.hold.changed(ended({ id: idAt(1000, DISCORD_LOADING_MOST) }), 0);
     expect(many.taken).toHaveLength(before + 2);
+  });
+
+  it("is remembered where a read met it, and named by its place until its words were heard or met, past its time too", async () => {
+    const t = holding();
+    t.hold.met(loading());
+    t.hold.met(loading({ id: idAt(900), channel_id: DIRECT, guild_id: undefined }));
+    t.hold.met(read({ id: idAt(800) }));
+    // Met by a read is taken by nothing: what it means is the read's to ask.
+    expect(t.taken).toEqual([]);
+    expect([...t.hold.awaited(CHANNEL)]).toEqual([idAt(1000)]);
+    expect([...t.hold.awaited(DIRECT)]).toEqual([idAt(900)]);
+    t.hold.changed(ended(), 0);
+    expect(t.taken).toEqual([`${idAt(1000)} as 0`]);
+    expect(t.hold.awaited(CHANNEL).size).toBe(0);
+    await t.pass(DISCORD_LOADING_MS + 1);
+    // Its change is taken no more, and a read may find that it ended.
+    expect([...t.hold.awaited(DIRECT)]).toEqual([idAt(900)]);
+    t.hold.met(ended({ id: idAt(900), channel_id: DIRECT, guild_id: undefined }));
+    expect(t.hold.awaited(DIRECT).size).toBe(0);
   });
 });

@@ -60,6 +60,8 @@ Written from Discord's documentation and tested against invented frames and answ
     A read that waits for a connection owes nothing meanwhile, since no pass of it begins: a gathering reads the channel then and raises what was said to the agent itself, and the read that follows tells that apart by what woke.
     A channel a gathering leaves for a read that owes it its wake, and a wake of what a gathering found said to the agent that the console did not take, each cost a whole interval, since the gathering marks its moment before it reads.
     A message of a thread the source does not know as the bot's waits for no event to come after it.
+    An app's answer that is still to come as the read meets it has no words yet: it is remembered as one heard is, and the change that ends it wakes the agent where it was said to it ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)).
+    One that was still to come as the source last heard or met it, and has its words by the read, is of the gap whenever it was posted: its place is read for it too, though nothing was written there since.
     Whether the bot is a member of a thread, and whether the account follows a place, is judged as it stands when the place is read, not as it stood when the message was written; what was written in a thread before the bot last joined it is nobody's at the read as at an event ([Which Discord messages wake the agent](discord.md#which-discord-messages-wake-the-agent)).
     So the plain messages of a thread that follow a mention which has the bot join it are nobody's at the read, the bot being no member yet: they reach the agent as what was said there before the next message that wakes it.
   - **One wake a place** for the whole sweep, under the key an event's wake has, with the line that says it comes late ([What a wake from Discord says](discord-wake-text.md#the-key-and-the-first-line-of-a-wake-from-discord)):
@@ -120,6 +122,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Of a place with more than two hundred messages since, the earlier ones.
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
+    An app's answer posted more than a minute before the gap began, still to come as the runner stopped, that ended before the read that follows met it: the answers still to come are remembered in memory alone, and nothing says of such a message when its words were written.
   - **What is assumed of Discord**, where its documentation says nothing.
     That a read `before` an id answers the latest messages before it, as a wake's read of what was said before a message assumes already.
     That `GET /channels/<id>` answers, for an archived thread the bot may view, its last message, and that its messages can be read while it is archived.

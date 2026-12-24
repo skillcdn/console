@@ -20,7 +20,7 @@ import {
   discordGapOwes,
   sweepDiscordGap,
 } from "./discord-gap.js";
-import { DISCORD_SERVERS_WAIT_MS } from "./discord-hold.js";
+import { DISCORD_LOADING_MS, DISCORD_SERVERS_WAIT_MS } from "./discord-hold.js";
 import {
   broughtAs,
   carriedAs,
@@ -3042,6 +3042,9 @@ describe("the discord wake source reads what was written while nothing listened 
         named: () => [],
         waits: () => false,
         sessions: () => 1,
+        wrote: () => undefined,
+        awaited: () => new Set<string>(),
+        met: () => undefined,
       }) as unknown as DiscordRunning;
     const pass = { since: AT - 3 * HOUR, stood: AT, left, last: false };
     const until = new AbortController().signal;
@@ -3114,6 +3117,9 @@ describe("the discord wake source reads what was written while nothing listened 
       named: () => [],
       waits: () => false,
       sessions: () => 1,
+      wrote: () => undefined,
+      awaited: () => new Set<string>(),
+      met: () => undefined,
     } as unknown as DiscordRunning;
     let unasked = 0;
     const left = await sweepDiscordGap(
@@ -3170,6 +3176,9 @@ describe("the discord wake source reads what was written while nothing listened 
       named: () => [SERVER],
       waits: () => false,
       sessions: () => 1,
+      wrote: () => undefined,
+      awaited: () => new Set<string>(),
+      met: () => undefined,
     } as unknown as DiscordRunning;
     const left = await sweepDiscordGap(
       running,
@@ -5066,6 +5075,144 @@ describe("the discord wake source reads what was written while nothing listened 
       expect(swept(t)).toContain(THREAD);
       expect(t.raised).toHaveLength(0);
       expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+      await over(t);
+    });
+  });
+
+  describe("of an app's answer that is still to come", () => {
+    const app = {
+      author: { id: APP, username: "exports", bot: true },
+      application_id: APP,
+      type: 20,
+    };
+    const toCome = (place: string, before: number) =>
+      wrote(place, before, { ...app, content: "", flags: DISCORD_FLAG.loading });
+    const ended = (place: string, before: number) =>
+      wrote(place, before, { ...app, ...naming, content: `<@${BOT}> the export is ready` });
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    const serverWith = (place: string, last: string) =>
+      serverOf({
+        channels: [channelOf(CHANNEL, place === CHANNEL ? last : null)],
+        threads: [threadOf({ member, last_message_id: place === THREAD ? last : null })],
+      });
+    const keyOf = (place: string, before: number): string =>
+      place === DIRECT
+        ? `discord:${DIRECT}`
+        : place === THREAD
+          ? `discord:${CHANNEL}:${THREAD}`
+          : `discord:${CHANNEL}:${idAt(before)}`;
+
+    it.each([
+      ["a direct conversation", DIRECT],
+      ["a thread", THREAD],
+      ["a channel", CHANNEL],
+    ])("raises one the read met in %s, once the change that ends it is heard", async (_, place) => {
+      const written = { [place]: [toCome(place, 30 * SECOND)] };
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+        rest: (asked) => discordOf(written)(asked),
+      });
+      await stand(t, serverWith(place, idAt(30 * SECOND)));
+      await t.pass(20 * SECOND);
+      expect(swept(t)).toContain(place);
+      expect(t.raised).toHaveLength(0);
+      const done = ended(place, 30 * SECOND);
+      written[place] = [done];
+      await t.event("MESSAGE_UPDATE", place === DIRECT ? done : { ...done, guild_id: SERVER });
+      await t.pass(MINUTE);
+      expect(t.raised.map((wake) => wake.key)).toEqual([keyOf(place, 30 * SECOND)]);
+      expect(t.lines()).toContain(`> <@${BOT}> the export is ready`);
+      await over(t);
+    });
+
+    it("waits no longer than Discord gives an app to end one the read met", async () => {
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+        rest: discordOf({ [DIRECT]: [toCome(DIRECT, 30 * SECOND)] }),
+      });
+      await stand(t);
+      await t.pass(20 * SECOND + DISCORD_LOADING_MS);
+      await t.event("MESSAGE_UPDATE", ended(DIRECT, 30 * SECOND));
+      await t.pass(MINUTE);
+      expect(t.raised).toHaveLength(0);
+      await over(t);
+    });
+
+    it.each([
+      ["a direct conversation", DIRECT],
+      ["a thread", THREAD],
+      ["a channel", CHANNEL],
+    ])(
+      "raises one heard in %s before a gap that ended in it, though it was written before the gap began",
+      async (_, place) => {
+        const written: Record<string, Record<string, unknown>[]> = { [place]: [] };
+        const t = begin({
+          beats: true,
+          kept: listened(5 * SECOND, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+          rest: (asked) => discordOf(written)(asked),
+        });
+        await stand(t, serverWith(place, idAt(5 * HOUR)));
+        await t.pass(30 * SECOND);
+        const heard = toCome(place, -30 * SECOND);
+        written[place] = [heard];
+        await t.event("MESSAGE_CREATE", place === DIRECT ? heard : { ...heard, guild_id: SERVER });
+        // Three minutes on, Discord takes the session no more, and the answer ends before the
+        // next stands: no event of that is sent.
+        await t.pass(3 * MINUTE);
+        t.socket().say({ op: 9, d: false });
+        written[place] = [ended(place, -30 * SECOND)];
+        await standsAgain(t, serverWith(place, idAt(-30 * SECOND)));
+        await t.pass(GAP_COOL_MS + MINUTE);
+        expect(t.raised.map((wake) => wake.key)).toEqual([keyOf(place, -30 * SECOND)]);
+        expect(t.lines()).toContain(`> <@${BOT}> the export is ready`);
+        await over(t);
+      },
+    );
+
+    it("raises one posted long before the gap that no run heard to its end, once the change that ends it is heard", async () => {
+      const written = { [DIRECT]: [toCome(DIRECT, 10 * MINUTE)] };
+      const t = begin({
+        beats: true,
+        kept: listened(5 * MINUTE, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+        rest: (asked) => discordOf(written)(asked),
+      });
+      await stand(t);
+      await t.pass(20 * SECOND);
+      written[DIRECT] = [ended(DIRECT, 10 * MINUTE)];
+      await t.event("MESSAGE_UPDATE", ended(DIRECT, 10 * MINUTE));
+      await t.pass(MINUTE);
+      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
+      await over(t);
+    });
+
+    it("takes the change that ends one the read met while it asks for the page before", async () => {
+      const talk = Array.from({ length: DISCORD_READ_MOST + 5 }, (_, n) =>
+        wrote(DIRECT, 2 * HOUR - n * SECOND, { author: { id: BOT, bot: true } }),
+      );
+      const written = { [DIRECT]: [...talk, toCome(DIRECT, 30 * SECOND)] };
+      const second = held();
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+        rest: (asked) =>
+          discordOf(written, (one) =>
+            one.query.limit === String(DISCORD_READ_MOST) &&
+            one.query.before !== snowflakeAt(AT + MINUTE)
+              ? second.next()
+              : undefined,
+          )(asked),
+      });
+      await stand(t);
+      await t.pass(2 * SECOND);
+      expect(swept(t)).toEqual([DIRECT, DIRECT]);
+      written[DIRECT] = [...talk, ended(DIRECT, 30 * SECOND)];
+      await t.event("MESSAGE_UPDATE", ended(DIRECT, 30 * SECOND));
+      second.answer();
+      await t.pass(MINUTE);
+      expect(t.raised).toHaveLength(1);
+      expect(t.lines()).toContain(`> <@${BOT}> the export is ready`);
       await over(t);
     });
   });

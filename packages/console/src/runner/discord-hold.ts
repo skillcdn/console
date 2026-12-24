@@ -27,7 +27,7 @@ export const DISCORD_THREAD_WAIT_MS = 5000;
 export const DISCORD_THREAD_HELD_MOST = 20;
 /** How long after the first such message was let go before its wait was over a line says how many were, all of that while in one count. */
 export const DISCORD_THREAD_SAID_EVERY_MS = 10 * 60_000;
-/** How long an answer still to come is remembered, which is how long Discord gives an app to end one, and how many are: the latest. */
+/** How long the change that ends an answer still to come is taken, which is how long Discord gives an app to end one, and how many such answers are remembered: the latest. */
 export const DISCORD_LOADING_MS = 15 * 60_000;
 export const DISCORD_LOADING_MOST = 200;
 
@@ -53,6 +53,13 @@ export interface DiscordHold {
    * taken as the message, once. Any other change is nobody's.
    */
   changed(message: DiscordMessage, channelType: number | undefined): void;
+  /**
+   * A read met a message (ADR-0325): an answer that is still to come is remembered as one
+   * heard, and one that has its words is waited for no more.
+   */
+  met(message: DiscordMessage): void;
+  /** The ids of a place's answers that were still to come as the source last heard or met them. */
+  awaited(place: string): ReadonlySet<string>;
   /**
    * The source passed a message over: held where it may mean something once the bot is known
    * as a member of the thread it was written in (`discordWaitsForThread`), and taken again
@@ -87,8 +94,8 @@ export function discordHold(options: {
   let gaveWay = 0;
   let saying: AbortController | undefined;
   let over = false;
-  /** The answers still to come, each with the moment it is remembered until. */
-  const loading = new Map<string, number>();
+  /** The answers still to come, each with the place it stands in and the moment until which the change that ends it is taken. */
+  const loading = new Map<string, { readonly place: string; readonly until: number }>();
 
   const taken = (held: readonly Held[]): void => {
     for (const one of held) {
@@ -129,18 +136,22 @@ export function discordHold(options: {
     }
   };
 
-  const written = (message: DiscordMessage, channelType: number | undefined): void => {
-    if ((message.flags & DISCORD_FLAG.loading) !== 0) {
-      const at = now();
-      for (const [id, until] of loading) {
-        if (until > at && loading.size < DISCORD_LOADING_MOST) {
-          break;
-        }
-        loading.delete(id);
-      }
-      loading.delete(message.id);
-      loading.set(message.id, at + DISCORD_LOADING_MS);
+  const met = (message: DiscordMessage): void => {
+    loading.delete(message.id);
+    if ((message.flags & DISCORD_FLAG.loading) === 0) {
+      return;
     }
+    loading.set(message.id, { place: message.channel, until: now() + DISCORD_LOADING_MS });
+    // One past its time stays among them: its change is taken no more, and a read after a gap
+    // in which it ended asks for it by its id (`awaited`).
+    const [oldest] = loading.keys();
+    if (oldest !== undefined && loading.size > DISCORD_LOADING_MOST) {
+      loading.delete(oldest);
+    }
+  };
+
+  const written = (message: DiscordMessage, channelType: number | undefined): void => {
+    met(message);
     if (!closed) {
       take(message, channelType);
       return;
@@ -179,15 +190,18 @@ export function discordHold(options: {
     },
     written,
     changed(message, channelType) {
-      const until = loading.get(message.id);
-      if (until === undefined || (message.flags & DISCORD_FLAG.loading) !== 0) {
+      const was = loading.get(message.id);
+      if (was === undefined || (message.flags & DISCORD_FLAG.loading) !== 0) {
         return;
       }
       loading.delete(message.id);
-      if (now() <= until) {
+      if (now() <= was.until) {
         written(message, channelType);
       }
     },
+    met,
+    awaited: (place) =>
+      new Set([...loading].flatMap(([id, one]) => (one.place === place ? [id] : []))),
     passed(message, channelType) {
       if (!discordWaitsForThread(message, channelType, state)) {
         return;
