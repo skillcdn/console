@@ -1281,25 +1281,27 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
       await page.getByRole("button", { name: "Discord", exact: true }).press("Enter");
       await page.keyboard.type(server);
 
-      // Meanwhile somebody else names another git host, which this page is told of: what is
-      // sent from here is the messengers, and the git host stays theirs.
+      // Meanwhile somebody else names another git host and adds a messenger, which this page is
+      // told of: what is sent from here is what was done here, laid on the list as it stands,
+      // and the git host stays theirs.
       const told = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/api/v1/me",
       );
       const gitlab = { kind: "gitlab", group: "acme" };
-      await change({ services: { git: gitlab } });
+      const zulip = { kind: "zulip", stream: "team" };
+      await change({ services: { git: gitlab, messengers: [slack, zulip] } });
       await told;
       const saved = page.waitForRequest((request) => request.method() === "PATCH");
       await save.click();
       const discord = { kind: "discord", server };
       expect((await saved).postDataJSON() as Sent).toEqual({
-        services: { messenger: discord, messengers: [discord] },
+        services: { messenger: zulip, messengers: [zulip, discord] },
       });
       await page.waitForURL(`${console_.origin}/settings`);
       const { workspace } = (await sent(admin, "GET", "/api/v1/me")) as {
         readonly workspace: Sent;
       };
-      expect(workspace.services).toMatchObject({ git: gitlab, messengers: [discord] });
+      expect(workspace.services).toMatchObject({ git: gitlab, messengers: [zulip, discord] });
     } finally {
       await change({ handle: null, services: { git: null, messenger: null } });
       await admin.context().close();

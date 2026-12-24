@@ -3214,7 +3214,12 @@ function WorkspaceSettingsPage(props: {
             busy={busy}
             onSubmit={(patch) =>
               void act(
-                () => data.actions.updateWorkspace(patch),
+                async () => {
+                  // Nothing is left to send where somebody else made the same change meanwhile.
+                  if (Object.keys(patch).length > 0) {
+                    await data.actions.updateWorkspace(patch);
+                  }
+                },
                 () => navigation.replace(PATHS.settings),
               )
             }

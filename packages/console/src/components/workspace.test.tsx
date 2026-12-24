@@ -246,7 +246,7 @@ describe("the workspace's settings", () => {
         ],
       };
       const discord = { kind: "discord", server };
-      expect(workspaceServicesPatch(atBoth, held)).toEqual({
+      expect(workspaceServicesPatch(atBoth, held, atBoth)).toEqual({
         services: {
           messenger: discord,
           messengers: [discord, { kind: "slack", workspace: "acme.slack.com" }],
@@ -255,7 +255,8 @@ describe("the workspace's settings", () => {
       // The link of the server that stands is no change of it.
       const standing = { ...atBoth, services: { messenger: discord, messengers: [discord] } };
       expect(
-        workspaceServicesPatch(standing, { ...held, slots: held.slots.slice(0, 1) }).services,
+        workspaceServicesPatch(standing, { ...held, slots: held.slots.slice(0, 1) }, standing)
+          .services,
       ).toBeUndefined();
       const form = (value: string) =>
         drawn(
@@ -367,6 +368,30 @@ describe("the workspace's settings", () => {
       expect(offered(none)).toEqual(["Slack", "Discord", "Another messenger"]);
     });
 
+    it("takes a name typed with a large letter as it is kept, and shows it as it was typed", () => {
+      const held = workspaceServicesHeld(both);
+      const typed = (kind: string) => ({
+        ...held,
+        slots: [...held.slots, { key: 2, draft: { kind }, other: true, added: true as const }],
+      });
+      const mattermost = typed("Mattermost ");
+      expect(workspaceServicesProblems(mattermost).any).toBe(false);
+      expect(workspaceServicesPatch(both, mattermost, both).services?.messengers).toEqual([
+        slack,
+        discord,
+        { kind: "mattermost" },
+      ]);
+      // One that is in the list under small letters is the same one.
+      expect(workspaceServicesProblems(typed("Slack")).messengers[2]).toEqual({
+        what: "twice",
+        kind: "slack",
+      });
+      expect(messengersToAdd(typed("Slack").slots.slice(1))).toEqual([]);
+      // A name written over in large letters has the values it came with, as in small ones.
+      const [slot] = held.slots as [MessengerSlot];
+      expect(serviceNamed(slot, "Slack").draft).toEqual({ ...slack, kind: "Slack" });
+    });
+
     it("offers no more than a workspace may name, and says a messenger named twice", () => {
       const many = Array.from({ length: 5 }, (_, index) => ({ kind: `chat${index}` }));
       const holding = (messengers: readonly { kind: string }[]) => ({
@@ -464,7 +489,7 @@ describe("the workspace's settings", () => {
       // The form as it is used, by what it holds: the package's tests draw a page and press
       // nothing, so what a press does is here as the functions the form is made of.
       let held = workspaceServicesHeld(both);
-      const sent = () => workspaceServicesPatch(both, held);
+      const sent = () => workspaceServicesPatch(both, held, both);
       const kinds = () => held.slots.map((slot) => slot.draft.kind);
       const toAdd = () => messengersToAdd(held.slots).map((provider) => provider.kind);
       const add = (kind?: string) => {
@@ -533,6 +558,222 @@ describe("the workspace's settings", () => {
           messengers: [slack, { kind: "discord", server: "998877665544332211" }],
         },
       });
+    });
+  });
+
+  describe("what is changed on the form while somebody else changes the workspace", () => {
+    type Service = Readonly<Record<string, string>>;
+    type Named = Partial<Record<"identity" | "git", Service>> & {
+      readonly messengers?: readonly Service[];
+    };
+    const github = { kind: "github", organization: "acme" };
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const labs = { kind: "slack", workspace: "acme-labs.slack.com" };
+    const discord = { kind: "discord", server: "112233445566778899" };
+    const matrix = { kind: "matrix", room: "lobby" };
+    const at = (named: Named, names: { handle?: string; domain?: string } = {}) => ({
+      ...workspace,
+      handle: "acme",
+      domain: "acme.example",
+      ...names,
+      services: servicesAnswerOf({ messengers: [], ...named }),
+    });
+    type Change = (held: WorkspaceServicesHeld) => WorkspaceServicesHeld;
+    /** The git host as it is typed over: the values of its fields, `""` for one emptied. */
+    const typing =
+      (values: Service): Change =>
+      (held) => ({
+        ...held,
+        services: {
+          ...held.services,
+          git: { ...held.services.git, draft: { ...held.services.git.draft, ...values } },
+        },
+      });
+    /** The git host chosen anew, `""` for none, and then typed over. */
+    const choosing =
+      (kind: string, values: Service = {}): Change =>
+      (held) =>
+        typing(values)({
+          ...held,
+          services: { ...held.services, git: serviceNamed(held.services.git, kind) },
+        });
+    const added =
+      ({ kind, ...values }: Service): Change =>
+      (held) => {
+        const slots = messengerAdded(held.slots, kind);
+        const last = slots.at(-1) as MessengerSlot;
+        const draft = { ...last.draft, ...values };
+        return { ...held, slots: messengerChanged(slots, last.key, { ...last, draft }) };
+      };
+    /** The card at a place of the list, typed over; under another name where one is given. */
+    const carded =
+      (place: number, { kind, ...values }: Service): Change =>
+      (held) => {
+        const card = held.slots[place] as MessengerSlot;
+        const under = kind === undefined ? card : serviceNamed(card, kind);
+        const draft = { ...under.draft, ...values };
+        return { ...held, slots: messengerChanged(held.slots, card.key, { ...under, draft }) };
+      };
+    const off =
+      (place: number): Change =>
+      (held) => ({ ...held, slots: messengerRemoved(held.slots, held.slots[place]?.key ?? -1) });
+    const nothingHere: Change = (held) => held;
+    /** What is sent of a form opened on one workspace and changed, once another stands. */
+    const sent = (opened: Named, now: Named, ...changes: readonly Change[]) => {
+      const before = at(opened);
+      const held = changes.reduce((form, change) => change(form), workspaceServicesHeld(before));
+      return workspaceServicesPatch(before, held, at(now)).services;
+    };
+    const list = (...messengers: readonly Service[]) => ({
+      messenger: messengers[0] ?? null,
+      messengers,
+    });
+
+    it("keeps of one service each value the other left alone", () => {
+      const account = "{agent}-acme";
+      const theirs = { git: { ...github, account } };
+      // The review's own: the organization here, the account's name there.
+      expect(sent({ git: github }, theirs, typing({ organization: "acme-labs" }))).toEqual({
+        git: { kind: "github", organization: "acme-labs", account },
+      });
+      // One emptied here goes, and one emptied there stays so.
+      expect(sent({ git: github }, theirs, typing({ organization: " " }))).toEqual({
+        git: { kind: "github", account },
+      });
+      expect(sent(theirs, { git: github }, typing({ organization: "acme-labs" }))).toEqual({
+        git: { kind: "github", organization: "acme-labs" },
+      });
+      // The same value changed by both is this person's, who saves last.
+      const other = { git: { kind: "github", organization: "other" } };
+      expect(sent({ git: github }, other, typing({ organization: "acme-labs" }))).toEqual({
+        git: { kind: "github", organization: "acme-labs" },
+      });
+      // A value called as something every object has is a value like any other.
+      const forge = { kind: "forge", constructor: "a", team: "acme" };
+      expect(
+        sent(
+          { git: forge },
+          { git: { ...forge, team: "other" } },
+          typing({ constructor: "", team: "acme" }),
+        ),
+      ).toEqual({ git: { kind: "forge", team: "other" } });
+    });
+
+    it("sends of a service what was made of it here, and nothing of one left alone", () => {
+      const gitlab = { kind: "gitlab", group: "acme" };
+      const host = { kind: "gitlab", host: "git.acme.example" };
+      // Left alone: changed, taken away and named there, none of it is sent back.
+      for (const now of [{ git: gitlab }, {}, { git: github, identity: { kind: "github" } }]) {
+        expect(sent({ git: github }, now, nothingHere)).toBeUndefined();
+      }
+      // Taken away, or another chosen, whatever became of it there.
+      expect(sent({ git: github }, { git: gitlab }, choosing(""))).toEqual({ git: null });
+      expect(
+        sent(
+          { git: github },
+          { git: { ...github, account: "x" } },
+          choosing("gitlab", { group: "acme" }),
+        ),
+      ).toEqual({ git: gitlab });
+      // Where they took it away or chose another, what this person sees is sent whole.
+      const labsHere = { git: { kind: "github", organization: "acme-labs" } };
+      for (const now of [{}, { git: gitlab }]) {
+        expect(sent({ git: github }, now, typing({ organization: "acme-labs" }))).toEqual(labsHere);
+      }
+      // Where both named the same one, what was typed here is laid on theirs.
+      const together = { git: { ...host, group: "acme" } };
+      const chosen = choosing("gitlab", { group: "acme" });
+      expect(sent({}, { git: host }, chosen)).toEqual(together);
+      expect(sent({ git: github }, { git: host }, chosen)).toEqual(together);
+      // Nothing is sent where the same was done there already.
+      expect(sent({ git: github }, {}, choosing(""))).toBeUndefined();
+      expect(sent({ git: github }, labsHere, typing({ organization: "acme-labs" }))).toBe(
+        undefined,
+      );
+    });
+
+    it("lays what was done to the messengers here on the list as it stands", () => {
+      const one = { messengers: [slack] };
+      const two = { messengers: [slack, discord] };
+      // The review's own: Discord is added there, and stays whatever is done here.
+      expect(sent(one, two, added(matrix))).toEqual(list(slack, discord, matrix));
+      expect(sent(one, two, carded(0, { workspace: "acme-labs.slack.com" }))).toEqual(
+        list(labs, discord),
+      );
+      expect(sent(one, two, off(0))).toEqual(list(discord));
+      // Taken off here it goes, changed there or not; left alone here it is as it is there.
+      expect(sent(two, { messengers: [labs, discord] }, off(0))).toEqual(list(discord));
+      expect(sent(two, { messengers: [labs, discord] }, added(matrix))).toEqual(
+        list(labs, discord, matrix),
+      );
+      expect(sent(two, one, added(matrix))).toEqual(list(slack, matrix));
+      // Changed here and taken off there, it is put back, the last of the list.
+      expect(
+        sent(
+          two,
+          { messengers: [discord] },
+          carded(0, { workspace: "acme-labs.slack.com" }),
+          added(matrix),
+        ),
+      ).toEqual(list(discord, labs, matrix));
+      // Each value of one messenger, as of any service.
+      const topic = { ...matrix, topic: "news" };
+      expect(
+        sent({ messengers: [matrix] }, { messengers: [topic] }, carded(0, { room: "hall" })),
+      ).toEqual(list({ ...topic, room: "hall" }));
+      // The order is the list's own as it stands, and one left alone is sent in it as it is.
+      expect(sent(two, { messengers: [discord, slack] }, added(matrix))).toEqual(
+        list(discord, slack, matrix),
+      );
+      // Nothing is sent where nothing was done here, or the same was done there already.
+      expect(sent(one, two, nothingHere)).toBeUndefined();
+      expect(sent(one, two, added(discord))).toBeUndefined();
+      expect(sent(two, one, off(1))).toBeUndefined();
+      expect(sent(two, {}, off(0))).toBeUndefined();
+    });
+
+    it("lays one added here on the same one added there, and keeps the place of one renamed", () => {
+      const two = { messengers: [slack, discord] };
+      const topic = { kind: "matrix", topic: "news" };
+      expect(sent(two, { messengers: [topic, slack, discord] }, added(matrix))).toEqual(
+        list({ ...topic, room: "lobby" }, slack, discord),
+      );
+      // Under another name a card is another messenger in the same place, with none of the
+      // values of the one before it; where the other was added there, it is theirs that stays.
+      const rooms = { messengers: [matrix, slack] };
+      const named = carded(0, { kind: "zulip", stream: "team" });
+      const zulip = { kind: "zulip", stream: "team" };
+      expect(sent(rooms, { messengers: [topic, slack, discord] }, named)).toEqual(
+        list(zulip, slack, discord),
+      );
+      expect(
+        sent(rooms, { messengers: [matrix, slack, { kind: "zulip", realm: "acme" }] }, named),
+      ).toEqual(list(slack, { ...zulip, realm: "acme" }));
+      expect(sent(rooms, { messengers: [slack] }, named)).toEqual(list(slack, zulip));
+      // Taken off and added again it is the last, as the card stands, and as it was typed anew.
+      expect(sent(two, two, off(0), added({ kind: "slack" }))).toEqual(
+        list(discord, { kind: "slack" }),
+      );
+      // A kind a list holds twice, which a row of before may, is taken off the one that was meant.
+      const twice = { messengers: [slack, discord, labs] };
+      expect(sent(twice, twice, off(2))).toEqual(list(slack, discord));
+      expect(sent(twice, twice, off(0))).toEqual(list(discord, labs));
+    });
+
+    it("sends the two names only where they were changed here and are not so already", () => {
+      const names = (
+        now: { handle?: string; domain?: string },
+        typed: Partial<WorkspaceServicesHeld>,
+      ) => {
+        const before = at({});
+        const held = { ...workspaceServicesHeld(before), ...typed };
+        return workspaceServicesPatch(before, held, at({}, now));
+      };
+      const theirs = { handle: "acme-labs", domain: "labs.example" };
+      expect(names(theirs, {})).toEqual({});
+      expect(names(theirs, { handle: "Acme-HQ" })).toEqual({ handle: "acme-hq" });
+      expect(names(theirs, { domain: "" })).toEqual({ domain: null });
+      expect(names(theirs, { handle: "acme-labs", domain: "Labs.example" })).toEqual({});
     });
   });
 

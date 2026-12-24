@@ -492,19 +492,27 @@ export interface WorkspaceServicesFormProps {
    */
   readonly signIn?: readonly Pick<RestProvider, "key">[] | undefined;
   readonly busy?: boolean | undefined;
-  /** Called with what changed; nothing is sent when nothing did. */
+  /**
+   * Called, where something was changed here, with what is to be sent for it: these changes
+   * laid on `workspace` as it is at the press. It names nothing where that is what stands
+   * already, as where somebody else made the same change meanwhile: the person is done all the
+   * same, and there is nothing to send.
+   */
   readonly onSubmit: (patch: RestWorkspacePatch) => void;
   readonly onCancel?: (() => void) | undefined;
 }
 
-/** A service as it is typed: its kind, `""` for none, and its parameters. */
-export type ServiceDraft = Readonly<Record<string, string>>;
+/** A service as it stands or is sent: its kind and its parameters. */
+type Service = Readonly<Record<string, string>>;
 
-const draftOf = (service: Readonly<Record<string, string>> | undefined): ServiceDraft =>
+/** A service as it is typed: its kind, `""` for none, and its parameters. */
+export type ServiceDraft = Service;
+
+const draftOf = (service: Service | undefined): ServiceDraft =>
   service === undefined ? { kind: "" } : { ...service };
 
-/** A draft as it is sent: nothing for none, no parameter left empty, and of a link what it holds. */
-const serviceOf = (draft: ServiceDraft): Record<string, string> | null => {
+/** A draft as it is sent: nothing for none, no parameter left empty, and what was typed read as what is meant (`serviceAsTyped`). */
+const serviceOf = (draft: ServiceDraft): Service | null => {
   const kind = (draft.kind ?? "").trim();
   if (kind.length === 0) {
     return null;
@@ -518,7 +526,10 @@ const serviceOf = (draft: ServiceDraft): Record<string, string> | null => {
   return serviceAsTyped(service);
 };
 
-const same = (a: Record<string, string> | null, b: Record<string, string> | null): boolean =>
+/** The kind a draft names, as it would be kept; `""` where it names none. */
+const kindOf = (draft: ServiceDraft): string => serviceOf(draft)?.kind ?? "";
+
+const same = (a: Service | null, b: Service | null): boolean =>
   JSON.stringify(a === null ? null : Object.entries(a).sort()) ===
   JSON.stringify(b === null ? null : Object.entries(b).sort());
 
@@ -531,10 +542,7 @@ export interface ServiceHeld {
   readonly came?: ServiceDraft | undefined;
 }
 
-const heldOf = (
-  role: ServiceRole,
-  service: Readonly<Record<string, string>> | undefined,
-): ServiceHeld => ({
+const heldOf = (role: ServiceRole, service: Service | undefined): ServiceHeld => ({
   draft: draftOf(service),
   other: service !== undefined && !isKnownFor(role, service.kind),
   came: service,
@@ -545,7 +553,7 @@ const heldOf = (
  * form may not even show, and as it came where the name is the one it came with.
  */
 export function serviceNamed(held: ServiceHeld, kind: string): ServiceHeld {
-  const came = held.came?.kind === kind.trim() ? held.came : undefined;
+  const came = held.came?.kind === kindOf({ kind }) ? held.came : undefined;
   return { ...held, draft: { ...came, kind } };
 }
 
@@ -583,7 +591,7 @@ export function workspaceServicesHeld(workspace: RestWorkspace): WorkspaceServic
 /** The kinds of messenger still to add: those the form knows and no messenger of the list is. */
 export function messengersToAdd(slots: readonly MessengerSlot[]): readonly ServiceProvider[] {
   return kindsFor("messenger").filter(
-    (provider) => !slots.some((slot) => serviceOf(slot.draft)?.kind === provider.kind),
+    (provider) => !slots.some((slot) => kindOf(slot.draft) === provider.kind),
   );
 }
 
@@ -661,41 +669,106 @@ export function workspaceServicesProblems(held: WorkspaceServicesHeld): Workspac
 }
 
 /**
- * What the form sends for what it holds: only what changed, and nothing where nothing did. A
- * service of a role is sent alone, `null` for one taken away. The messengers are sent as the
- * list anew, in the order they stand in, with the first of it by the name a console of before
- * the list reads (ADR-0324).
+ * What a service was changed to on the form, laid on the one that stands now: that one's
+ * values, with those changed here over them and those emptied here gone, so that a value
+ * somebody else set meanwhile stays. Where none of its kind stands, it is what the person sees.
+ */
+function laidOn(stands: Service | null, came: Service | undefined, here: Service): Service {
+  if (stands === null || stands.kind !== here.kind) {
+    return here;
+  }
+  // Under another name than it came with, every value of it was typed here.
+  const opened: Service = came !== undefined && came.kind === here.kind ? came : {};
+  return Object.fromEntries([
+    ...Object.entries(stands).filter(
+      ([name]) => !Object.hasOwn(opened, name) || Object.hasOwn(here, name),
+    ),
+    ...Object.entries(here).filter(
+      ([name, value]) => !Object.hasOwn(opened, name) || opened[name] !== value,
+    ),
+  ]);
+}
+
+/**
+ * The messengers with what was done to them on the form, laid on the list that stands now and
+ * in its order. A card taken off is off the list, and one left alone is as somebody else left
+ * it, gone where they took it off. One changed here has these changes laid on it, under
+ * another name in its place, and is put back where they took it off. One added here comes
+ * last; where they added the same kind meanwhile, what was typed here is laid on theirs.
+ */
+function messengersLaid(
+  opened: readonly Service[],
+  slots: readonly MessengerSlot[],
+  stand: readonly Service[],
+): readonly Service[] {
+  const cards = slots.flatMap(({ came, draft }) => {
+    const here = serviceOf(draft);
+    return here === null ? [] : [{ came, here }];
+  });
+  // Each that stands is one the form opened on, whose card is known by what it came as, or one
+  // that somebody else added.
+  const unmet = [...opened];
+  const met = stand.map((stands) => {
+    const at = unmet.findIndex((came) => came.kind === stands.kind);
+    return { stands, came: at === -1 ? undefined : unmet.splice(at, 1)[0] };
+  });
+  const theirs = met.filter(({ came }) => came === undefined).map(({ stands }) => stands.kind);
+  const laid = met.flatMap(({ stands, came }): readonly Service[] => {
+    if (came === undefined) {
+      const typed = cards.find((card) => card.here.kind === stands.kind);
+      return [typed === undefined ? stands : laidOn(stands, typed.came, typed.here)];
+    }
+    const card = cards.find((one) => one.came === came);
+    return card === undefined || theirs.includes(card.here.kind)
+      ? []
+      : [laidOn(stands, came, card.here)];
+  });
+  const last = cards.filter(
+    ({ came, here }) =>
+      !laid.some((one) => one.kind === here.kind) && (came === undefined || !same(came, here)),
+  );
+  return [...laid, ...last.map(({ here }) => here)];
+}
+
+/**
+ * What the form sends: what was changed on it since `opened`, the workspace it opened on, laid
+ * on `now`, the workspace as it stands, and nothing of what is so already. Two administrators
+ * who have the form open at once so undo nothing of each other's: what this one left alone is
+ * not sent, or, within the list of messengers and within one service, which are sent whole, is
+ * sent as it stands. The messengers go with their first by the name a console of before the
+ * list reads (ADR-0324).
  */
 export function workspaceServicesPatch(
-  workspace: RestWorkspace,
+  opened: RestWorkspace,
   held: WorkspaceServicesHeld,
+  now: RestWorkspace,
 ): RestWorkspacePatch {
   const patch: RestWorkspacePatch = {};
   const short = held.handle.trim().toLowerCase();
   const web = held.domain.trim().toLowerCase();
-  if (short !== (workspace.handle ?? "")) {
+  if (short !== (opened.handle ?? "") && short !== (now.handle ?? "")) {
     patch.handle = short.length === 0 ? null : short;
   }
-  if (web !== (workspace.domain ?? "")) {
+  if (web !== (opened.domain ?? "") && web !== (now.domain ?? "")) {
     patch.domain = web.length === 0 ? null : web;
   }
   const services: NonNullable<RestWorkspacePatch["services"]> = {};
   for (const role of ONE_EACH) {
-    const next = serviceOf(held.services[role].draft);
-    if (!same(next, workspace.services?.[role] ?? null)) {
+    const came = opened.services?.[role];
+    const here = serviceOf(held.services[role].draft);
+    const stands = now.services?.[role] ?? null;
+    const next = here === null ? null : laidOn(stands, came, here);
+    if (!same(here, came ?? null) && !same(next, stands)) {
       services[role] = next;
     }
   }
-  const messengers = held.slots.flatMap((slot) => {
-    const service = serviceOf(slot.draft);
-    return service === null ? [] : [service];
-  });
-  const kept = messengersOf(workspace.services);
+  const stand = messengersOf(now.services);
+  const messengers = messengersLaid(messengersOf(opened.services), held.slots, stand);
   if (
-    messengers.length !== kept.length ||
-    messengers.some((one, index) => !same(one, kept[index] ?? null))
+    messengers.length !== stand.length ||
+    messengers.some((one, index) => !same(one, stand[index] ?? null))
   ) {
-    services.messengers = messengers;
+    services.messengers = [...messengers];
     services.messenger = messengers[0] ?? null;
   }
   if (Object.keys(services).length > 0) {
@@ -916,7 +989,7 @@ function MessengerCard(
   const id = useId();
   const { held, added } = props;
   const card = useRef<HTMLDivElement>(null);
-  const kind = (held.draft.kind ?? "").trim();
+  const kind = kindOf(held.draft);
   // One the form does not know is called by the name it was given, and by none until it has one.
   const name = kind === "" ? words.otherMessenger : serviceProviderOf(kind).name;
   useEffect(() => {
@@ -1039,18 +1112,18 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   const all = useWords();
   const words = all.settings.services;
   const ids = { handle: useId(), domain: useId() };
-  // The workspace the form opened on, which what it sends is held to: the page reads the
-  // workspace again while the form is open, and against that a service somebody else took away
-  // meanwhile would be sent back with whatever is saved here.
-  const [workspace] = useState(props.workspace);
+  // The workspace the form opened on, by which what was changed here is known: the page reads
+  // the workspace again while the form is open, and against that what somebody else changed
+  // meanwhile would read as changed back here.
+  const [opened] = useState(props.workspace);
   // What the form holds, what is wrong with it and what is sent for it are functions of their
   // own, which the tests of the form's use call: here they are held as state and called at
   // every drawing.
-  const [held, setHeld] = useState(() => workspaceServicesHeld(workspace));
+  const [held, setHeld] = useState(() => workspaceServicesHeld(opened));
   const { handle, domain, slots } = held;
-  const patch = workspaceServicesPatch(workspace, held);
   const problems = workspaceServicesProblems(held);
-  const unchanged = Object.keys(patch).length === 0;
+  // Whether there is anything to save is what was changed here, whatever stands by now.
+  const unchanged = Object.keys(workspaceServicesPatch(opened, held, opened)).length === 0;
   const setSlots = (next: (slots: readonly MessengerSlot[]) => readonly MessengerSlot[]) =>
     setHeld((current) => ({ ...current, slots: next(current.slots) }));
   const messengers = useRef<HTMLDivElement>(null);
@@ -1096,7 +1169,7 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!unchanged && !problems.any && props.busy !== true) {
-      props.onSubmit(patch);
+      props.onSubmit(workspaceServicesPatch(opened, held, props.workspace));
     }
   };
   return (
@@ -1160,9 +1233,7 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
             offered={offeredFor(role)}
             // Nobody signs in to a console through a service the package does not know: one is
             // named here where it stands already, to be taken away, and offered nowhere else.
-            another={
-              role !== "identity" || workspaceServicesHeld(workspace).services.identity.other
-            }
+            another={role !== "identity" || workspaceServicesHeld(opened).services.identity.other}
             account={accountOf(one, problem)}
             problem={problem}
             onChange={(next) =>
