@@ -5611,6 +5611,75 @@ describe("the slack wake source", () => {
       expect(one.host.kept.get("fresh:C0OPS")).toBe(at(-30, 0));
     });
 
+    it("reads more conversations said as failing than one hand-over reads in turn, the one read longest ago first, and counts each as not read alone", async () => {
+      let now = T0 + 3 * HOUR;
+      const asked: string[] = [];
+      const failing = Array.from({ length: MAX_GATHER_READ + 2 }, (_, index) => `C0X${index}`);
+      const one = await ran({
+        member: TOKEN,
+        now: () => now,
+        kept: listened(now - 5000, {
+          gathered: moment(now),
+          "fresh:C0OPS": at(-20, 0),
+          ...Object.fromEntries(failing.map((id) => [`refused:${id}`, "internal_error"])),
+          ...Object.fromEntries(failing.map((id, index) => [`fresh:${id}`, at(-30 + index, 0)])),
+        }),
+        arrives: [
+          HELLO,
+          ...hours(2, () => {
+            now += HOUR;
+          }),
+        ],
+        read: (url) => {
+          if (url.pathname.endsWith("conversations.history")) {
+            asked.push(url.searchParams.get("channel") ?? "");
+          }
+          return { ok: false, error: "internal_error" };
+        },
+      });
+      expect(asked).toEqual([
+        "C0OPS",
+        ...failing.slice(0, MAX_GATHER_READ - 1),
+        "C0OPS",
+        ...failing.slice(MAX_GATHER_READ - 1),
+        ...failing.slice(0, MAX_GATHER_READ - 1 - 3),
+      ]);
+      expect(one.raised).toEqual([]);
+      // What waits to be handed over is C0OPS alone, whose errors were not said yet.
+      expect(one.gathered.at(-1)).toMatchObject({ waiting: 1, refused: failing.length });
+    });
+
+    it("lets go of the word of a conversation said as failing with its note, and of no refusal's: left out by the account's word, or with no token to read it", async () => {
+      for (const over of [
+        { member: TOKEN, listens: () => [{ conversation: "C0OPS", off: true, at: 0 }] },
+        {},
+      ]) {
+        let now = T0 + 3 * HOUR;
+        const one = await ran({
+          ...over,
+          now: () => now,
+          kept: listened(now - 5000, {
+            gathered: moment(now),
+            tokenless: moment(now),
+            "refused:C0OPS": "internal_error",
+            "refused:C0DEV": "missing_scope",
+            "fresh:C0OPS": at(-30, 0),
+          }),
+          arrives: [
+            HELLO,
+            ...hours(1, () => {
+              now += HOUR;
+            }),
+          ],
+        });
+        expect(one.raised).toEqual([]);
+        expect([...one.host.kept].filter(([name]) => /^(?:fresh|refused):/.test(name))).toEqual([
+          ["refused:C0DEV", "missing_scope"],
+        ]);
+        expect(one.gathered.at(-1)).toMatchObject({ waiting: 0, refused: 1 });
+      }
+    });
+
     it("holds what a gather held back across a socket that breaks: the source run again raises it at the next hand-over, not patient a second time", async () => {
       let now = T0 + 3 * HOUR;
       const answers = slackOf({

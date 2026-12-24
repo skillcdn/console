@@ -1473,6 +1473,15 @@ const refusedAs = (channel: string): string => `refused:${channel}`;
 /** A place the source keeps a moment under, and a message it keeps a word under, as it names them. */
 const KEPT_FRESH = /^fresh:[A-Z0-9]{1,24}$/;
 const KEPT_REFUSED = /^refused:[A-Z0-9]{1,24}$/;
+
+/**
+ * Whether the agent was told of a conversation that errors of the messenger's own keep it from
+ * being read, by the word kept for it: it is read on, with nothing said, until a read of it is
+ * answered. Such a word lasts no longer than the conversation's note.
+ */
+const saidToFail = (kept: ReadonlyMap<string, string>, channel: string): boolean =>
+  SLACK_PASSING.includes(kept.get(refusedAs(channel)) ?? "");
+
 const KEPT_WHY = /^[a-z_]{1,60}$/;
 const KEPT_PLACE = /^(?:brought|judged|answered):[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
 const KEPT_TOLD = /^told:[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
@@ -3396,6 +3405,13 @@ async function raiseGathered(
     return true;
   };
   const noted: { readonly channel: string; readonly since: string }[] = [];
+  /** Noted no more, though nothing was read. */
+  const unnoted = (channel: string): void => {
+    host.kept.delete(freshAs(channel));
+    if (saidToFail(host.kept, channel)) {
+      host.kept.delete(refusedAs(channel));
+    }
+  };
   for (const [name, since] of [...host.kept]) {
     if (!KEPT_FRESH.test(name)) {
       continue;
@@ -3403,7 +3419,7 @@ async function raiseGathered(
     const channel = name.slice("fresh:".length);
     // Left out by the account's word since it was noted: read no more.
     if (hears.leftOut(channel)) {
-      host.kept.delete(name);
+      unnoted(channel);
     } else if (!among.owed(channel)) {
       // A read after a gap that owes a place there its wake still has the conversation first
       // (ADR-0325): it is not read here, and its note stays.
@@ -3420,7 +3436,7 @@ async function raiseGathered(
     // So is it with no token to read with: a wake goes as it stands.
     await raiseSaid();
     for (const one of noted) {
-      host.kept.delete(freshAs(one.channel));
+      unnoted(one.channel);
     }
     // Said once, in the runner's lines and to the agent, which is the one to keep the token: in
     // a wake that waits, since nothing was read to say whether a person wrote.
@@ -3457,14 +3473,16 @@ async function raiseGathered(
     before(one.ts, other.ts) ? -1 : before(other.ts, one.ts) ? 1 : 0;
   noted.sort((one, other) => inTime({ ts: one.since }, { ts: other.since }));
   // One the agent was told of as answering errors that pass is read on until a read of it is
-  // answered, after the others and in no other's place, and named no more.
-  const failing = (channel: string): boolean =>
-    SLACK_PASSING.includes(host.kept.get(refusedAs(channel)) ?? "");
-  const others = noted.filter((one) => !failing(one.channel));
-  const asked = [...others, ...noted.filter((one) => failing(one.channel))].slice(
-    0,
-    MAX_GATHER_READ,
-  );
+  // answered, after the others and in no other's place, and named no more. Of several, the one
+  // read longest ago is first, whose word stands first among what is kept.
+  const others = noted.filter((one) => !saidToFail(host.kept, one.channel));
+  const words = [...host.kept.keys()].filter((name) => KEPT_REFUSED.test(name));
+  const turnOf = (one: { readonly channel: string }): number =>
+    words.indexOf(refusedAs(one.channel));
+  const failing = noted
+    .filter((one) => saidToFail(host.kept, one.channel))
+    .sort((one, other) => turnOf(one) - turnOf(other));
+  const asked = [...others, ...failing].slice(0, MAX_GATHER_READ);
   const unread = others.slice(MAX_GATHER_READ);
   // From the moment a conversation's read is asked until the hand-over is through, what is
   // noted there is remembered: whoever asks for a hand-over lets go of it all after.
@@ -3504,16 +3522,14 @@ async function raiseGathered(
   const count = gatherCount(host.kept);
   const lasting = new Set<string>();
   for (const one of reads) {
-    if (!one.read.ok && SLACK_PASSING.includes(one.read.why)) {
-      const told = host.kept.get(refusedAs(one.channel));
-      if (told !== undefined && failing(one.channel)) {
-        // Among the latest names for as long as it lasts: it is said once.
-        keep(host.kept, refusedAs(one.channel), told);
-      } else if (count.passing(one.channel)) {
-        lasting.add(one.channel);
-      }
-    } else if (one.read.ok || !READ_LATER.includes(one.read.why)) {
+    const told = host.kept.get(refusedAs(one.channel));
+    if (one.read.ok || !READ_LATER.includes(one.read.why)) {
       count.anew(one.channel);
+    } else if (told !== undefined && saidToFail(host.kept, one.channel)) {
+      // Kept once more, behind the words of the others: its turn comes after theirs.
+      keep(host.kept, refusedAs(one.channel), told);
+    } else if (SLACK_PASSING.includes(one.read.why) && count.passing(one.channel)) {
+      lasting.add(one.channel);
     }
   }
   /** Whether a read failed for now, and is asked again the next time. */
@@ -5214,7 +5230,8 @@ export const slack: WakeSource = {
       let refused = 0;
       for (const name of host.kept.keys()) {
         if (KEPT_FRESH.test(name)) {
-          waiting += 1;
+          // One that was said to fail is counted by the word kept for it, and once.
+          waiting += saidToFail(host.kept, name.slice("fresh:".length)) ? 0 : 1;
         } else if (KEPT_REFUSED.test(name)) {
           refused += 1;
         }

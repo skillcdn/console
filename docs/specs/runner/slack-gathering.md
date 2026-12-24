@@ -67,7 +67,9 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     The hand-overs are counted in memory, across a socket that breaks, so only a runner started again counts anew.
     Its note stays: it is read on at every hand-over, after the others and in no other's place, with nothing said of it whichever of those errors it answers, until a read of it is answered.
     Then what was written there since is handed over whole, and a later spell is said anew, at its fourth hand-over.
-    Past what one hand-over reads it waits, and is not named among those written in too.
+    Past what one hand-over reads it waits, and is not named among those written in too; of several such, the one read longest ago is read first.
+    How the gathering stands ([The heartbeat](the-heartbeat.md)) counts it with those refused, and not among those that wait.
+    Where the account leaves the conversation out, or keeps no token to read it with, the word kept for it goes with the note.
     A refusal after a spell that was said is said as a refusal, and lets the note go; and a spell after a refusal that was said is said as one.
     Where no read was answered at all, nothing is raised and every note stays, however many conversations wait and whether or not some would only have been named.
   - **A restart loses nothing that was noted.**
