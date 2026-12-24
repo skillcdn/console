@@ -10,6 +10,7 @@ import {
   messengerChanged,
   messengerRemoved,
   messengersToAdd,
+  messengersWithoutRoom,
   offsetOf,
   serviceNamed,
   timeZoneGroups,
@@ -763,15 +764,47 @@ describe("the workspace's settings", () => {
       expect(
         sent(rooms, { messengers: [matrix, slack, { kind: "zulip", realm: "acme" }] }, named),
       ).toEqual(list(slack, { ...zulip, realm: "acme" }));
+      // What the card held under the name before is no value of theirs changed or emptied here.
+      const roomed = carded(0, { kind: "zulip", room: "lobby" });
+      expect(
+        sent(rooms, { messengers: [matrix, slack, { kind: "zulip", realm: "acme" }] }, roomed),
+      ).toEqual(list(slack, { kind: "zulip", realm: "acme", room: "lobby" }));
+      expect(
+        sent(rooms, { messengers: [matrix, slack, { kind: "zulip", room: "hall" }] }, named),
+      ).toEqual(list(slack, { ...zulip, room: "hall" }));
       expect(sent(rooms, { messengers: [slack] }, named)).toEqual(list(slack, zulip));
       // Taken off and added again it is the last, as the card stands, and as it was typed anew.
       expect(sent(two, two, off(0), added({ kind: "slack" }))).toEqual(
         list(discord, { kind: "slack" }),
       );
+      // Typed as it was, only its place is another: that is sent too.
+      expect(sent(two, two, off(0), added(slack))).toEqual(list(discord, slack));
       // A kind a list holds twice, which a row of before may, is taken off the one that was meant.
       const twice = { messengers: [slack, discord, labs] };
       expect(sent(twice, twice, off(2))).toEqual(list(slack, discord));
       expect(sent(twice, twice, off(0))).toEqual(list(discord, labs));
+    });
+
+    it("names what somebody else added where there is no room for it beside what the form holds", () => {
+      const without = (opened: Named, now: Named, ...changes: readonly Change[]) => {
+        const before = at(opened);
+        const held = changes.reduce((form, change) => change(form), workspaceServicesHeld(before));
+        return messengersWithoutRoom(before, held, at(now));
+      };
+      const [zulip, irc, teams] = [{ kind: "zulip" }, { kind: "irc" }, { kind: "teams" }];
+      const four = [slack, discord, matrix, zulip];
+      expect(without({ messengers: four }, { messengers: [...four, teams] })).toEqual([]);
+      expect(without({ messengers: four }, { messengers: four }, added(irc))).toEqual([]);
+      const both = { messengers: [...four, teams] };
+      expect(without({ messengers: four }, both, added(irc))).toEqual(["teams"]);
+      // The same one added by both is one of the list, and one taken off here makes room.
+      expect(without({ messengers: four }, both, added(teams))).toEqual([]);
+      expect(without({ messengers: four }, both, added(irc), off(3))).toEqual([]);
+      // Two of theirs, called what people call them.
+      const three = { messengers: [matrix, zulip, irc] };
+      expect(
+        without(three, { messengers: [matrix, zulip, irc, slack, discord] }, added(teams)),
+      ).toEqual(["Slack", "Discord"]);
     });
 
     it("sends the two names only where they were changed here and are not so already", () => {

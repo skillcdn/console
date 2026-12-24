@@ -7,6 +7,8 @@ export interface Read<T> {
   readonly value: T | undefined;
   readonly failed: unknown;
   readonly again: () => void;
+  /** Reads it now as `again` does, answers once it was, and is refused where that read failed: for what waits for a change of the page's own to show. */
+  readonly now: () => Promise<void>;
 }
 
 /**
@@ -53,6 +55,7 @@ export function useRead<T>(
     again: useCallback(() => {
       kept.current?.again().catch(() => undefined);
     }, []),
+    now: useCallback(async () => kept.current?.again(), []),
   };
 }
 

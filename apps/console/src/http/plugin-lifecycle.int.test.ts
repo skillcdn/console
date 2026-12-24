@@ -214,6 +214,29 @@ describe("what a plugin does as it is enabled and disabled", () => {
     expect((await disabling("hooks")).status).toBe(200);
     expect(await refused(await invoke(member, "hooks", ["say"]))).toEqual([409, "plugin.disabled"]);
   });
+
+  it("keeps both of two settings that are saved at once", async () => {
+    const save = (values: object) =>
+      send(admin, "PATCH", pluginPath("hooks", "settings"), { values });
+    const kept = async () =>
+      (await detailOf(admin, "hooks")).settings.map(({ key, value }) => [key, value]);
+    await enable(admin, "hooks", { consent: [] });
+    expect((await disabling("hooks")).status).toBe(200);
+    for (let round = 0; round < 5; round += 1) {
+      expect((await save({ failEnable: null, failDisable: null })).status).toBe(200);
+      const answers = await Promise.all([save({ failEnable: true }), save({ failDisable: true })]);
+      expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+      expect(await kept()).toEqual([
+        ["failEnable", true],
+        ["failDisable", true],
+      ]);
+    }
+    expect((await save({ failEnable: null, failDisable: null })).status).toBe(200);
+    expect(await kept()).toEqual([
+      ["failEnable", null],
+      ["failDisable", null],
+    ]);
+  });
 });
 
 describe("a new version of a plugin that asks more than was consented to", () => {

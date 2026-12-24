@@ -1521,6 +1521,9 @@ export const en = {
         invitation:
           "An invitation does not say which server it is for. Paste the link of a channel or message in the server.",
         twice: (name: string) => `${name} is named above already: a messenger is named once.`,
+        /** Said of a save that is not sent: somebody else added `names` while the form was open. */
+        noRoom: (names: string, most: number) =>
+          `Somebody else added ${names} meanwhile, and a workspace has ${most} messengers at most. Remove one, then save again.`,
       },
     },
     workspace: {

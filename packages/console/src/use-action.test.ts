@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "./api.js";
 import { en } from "./i18n/en.js";
 import { ko } from "./i18n/ko.js";
-import { errorWords, wordsForFailure } from "./use-action.js";
+import { errorWords, NotSent, wordsForFailure } from "./use-action.js";
 
 const SERVER_WORDS = "the manager is not another active person of the workspace";
 
@@ -24,6 +24,12 @@ describe("what a failure says to a person", () => {
     expect(errorWords(new Error("boom"), "fallback", ko)).toBe("fallback");
     expect(errorWords(undefined, "fallback", ko)).toBe("fallback");
     expect(errorWords(new ApiError(400, "constructor", "no"), "fallback", ko)).toBe("fallback");
+  });
+
+  it("is what the page itself held the change back for, in the words it was given", () => {
+    expect(errorWords(new NotSent("여기서 하나를 제거하세요."), "fallback", ko)).toBe(
+      "여기서 하나를 제거하세요.",
+    );
   });
 
   it("is said in the reader's language on every page: no page leaves the pack out", () => {

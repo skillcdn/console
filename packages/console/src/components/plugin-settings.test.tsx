@@ -16,6 +16,11 @@ import {
   capabilityText,
   PluginSettingsList,
   PluginSettingsView,
+  type SettingChanges,
+  settingGiven,
+  settingShown,
+  settingsPatch,
+  settingsSince,
 } from "./plugin-settings.js";
 
 // The plugins' settings page (docs/specs/plugins/roles-and-settings.md, "The settings pages") as an
@@ -392,6 +397,87 @@ describe("a plugin's settings page", () => {
       expect(html).toContain('type="time"');
       expect(html).toContain('value="18:00"');
       expect(html).toContain("워크스페이스 시간대 기준입니다.");
+    });
+  });
+
+  describe("what its settings form saves", () => {
+    const days = field({ key: "days", type: "number", name: { en: "Days" }, default: 15 });
+    const notice = field({ key: "notice", type: "text", name: { en: "Notice" } });
+    const holidays = field({ key: "holidays", type: "list", of: "day", name: { en: "Holidays" } });
+    const workdays = field({
+      key: "workdays",
+      type: "list",
+      of: "enum",
+      name: { en: "Workdays" },
+      options: ["mon", "tue", "sat"].map((value) => ({ value, name: { en: value } })),
+      default: ["mon", "tue"],
+    });
+    const form = [days, notice, holidays, workdays];
+    /** The settings with some of them saved under another value, as somebody else's save leaves them. */
+    const saved = (values: Record<string, unknown>) =>
+      form.map((one) => (one.key in values ? { ...one, value: values[one.key], set: true } : one));
+
+    it("is what was changed on it, and no value that is the plugin's own", () => {
+      expect(settingsPatch(form, {})).toEqual({});
+      expect(settingShown(days, {})).toBe(15);
+      const changes = settingGiven(settingGiven({}, days, 20), notice, "Ask first.");
+      expect(settingsPatch(form, changes)).toEqual({ days: 20, notice: "Ask first." });
+      // Put back as it was, it is no change.
+      expect(settingsPatch(form, settingGiven(changes, days, 15))).toEqual({
+        notice: "Ask first.",
+      });
+      // So it follows what somebody else saves after.
+      const later = settingGiven(changes, days, 15);
+      expect(settingShown({ ...days, value: 20, set: true }, later)).toBe(20);
+      // Emptied, one that was saved is cleared, and shows empty while it is typed anew.
+      const [held] = saved({ days: 20 });
+      if (held === undefined) {
+        throw new Error("the setting is one of the form");
+      }
+      const cleared = settingGiven({}, held, null);
+      expect(settingShown(held, cleared)).toBeNull();
+      expect(settingsPatch([held], cleared)).toEqual({ days: null });
+    });
+
+    it("undoes nothing somebody else saved while the form was open, a list's items among it", () => {
+      let changes: SettingChanges = settingGiven({}, notice, "Ask first.");
+      changes = settingGiven(changes, holidays, ["2027-01-01"]);
+      changes = settingGiven(changes, workdays, ["mon"]);
+      const stands = saved({ days: 20, holidays: ["2026-12-25"], workdays: ["mon", "tue", "sat"] });
+      const shown = stands.map((one) => settingShown(one, changes));
+      // What was left alone shows as it stands now, and a list holds what both did to it.
+      expect(shown).toEqual([20, "Ask first.", ["2026-12-25", "2027-01-01"], ["mon", "sat"]]);
+      expect(settingsPatch(stands, changes)).toEqual({
+        notice: "Ask first.",
+        holidays: ["2026-12-25", "2027-01-01"],
+        workdays: ["mon", "sat"],
+      });
+      // The chosen of a list of choices are saved in the order they are offered in, whoever chose which.
+      const none = { ...workdays, default: null };
+      const chosen = settingGiven({}, none, ["mon"]);
+      expect(settingShown({ ...none, value: ["sat"], set: true }, chosen)).toEqual(["mon", "sat"]);
+      // A list changed again is changed from what it shows.
+      const [, , days2] = stands;
+      if (days2 === undefined) {
+        throw new Error("the setting is one of the form");
+      }
+      const less = settingGiven(changes, days2, ["2027-01-01"]);
+      expect(settingShown(days2, less)).toEqual(["2027-01-01"]);
+      // The same made by somebody else meanwhile leaves nothing to save.
+      expect(
+        settingsPatch(saved({ notice: "Ask first." }), settingGiven({}, notice, "Ask first.")),
+      ).toEqual({});
+    });
+
+    it("is nothing more once it was saved, but what was typed since", () => {
+      const sent = settingGiven(settingGiven({}, days, 20), notice, "Ask");
+      const since = settingGiven(sent, notice, "Ask first.");
+      expect(settingsSince(sent, sent)).toEqual({});
+      expect(settingsPatch(saved({ days: 20, notice: "Ask" }), settingsSince(since, sent))).toEqual(
+        {
+          notice: "Ask first.",
+        },
+      );
     });
   });
 

@@ -30,7 +30,9 @@ import {
   serviceNamesOf,
   serviceProviderOf,
 } from "../services.js";
+import { NotSent } from "../use-action.js";
 import { CONSOLE_LANGUAGES } from "../vocabulary.js";
+import { changedOf } from "./changed.js";
 import { Field } from "./field.js";
 import { Icon } from "./icon.js";
 import { Picker } from "./picker.js";
@@ -498,9 +500,14 @@ export interface WorkspaceServicesFormProps {
    * Called, where something was changed here, with what is to be sent for it: these changes
    * laid on `workspace` as it is at the press. It names nothing where that is what stands
    * already, as where somebody else made the same change meanwhile: the person is done all the
-   * same, and there is nothing to send.
+   * same, and there is nothing to send. `laidOn` lays them on a workspace read since, for a
+   * save that reads it first and so undoes nothing the page has not heard of yet; it throws,
+   * with what to say to the person, where that one has no room for a messenger added here.
    */
-  readonly onSubmit: (patch: RestWorkspacePatch) => void;
+  readonly onSubmit: (
+    patch: RestWorkspacePatch,
+    laidOn: (now: RestWorkspace) => RestWorkspacePatch,
+  ) => void;
   readonly onCancel?: (() => void) | undefined;
 }
 
@@ -745,15 +752,14 @@ export function workspaceServicesPatch(
   held: WorkspaceServicesHeld,
   now: RestWorkspace,
 ): RestWorkspacePatch {
-  const patch: RestWorkspacePatch = {};
   const short = held.handle.trim().toLowerCase();
   const web = held.domain.trim().toLowerCase();
-  if (short !== (opened.handle ?? "") && short !== (now.handle ?? "")) {
-    patch.handle = short.length === 0 ? null : short;
-  }
-  if (web !== (opened.domain ?? "") && web !== (now.domain ?? "")) {
-    patch.domain = web.length === 0 ? null : web;
-  }
+  const namesOf = ({ handle, domain }: RestWorkspace) => ({ handle, domain });
+  const patch: RestWorkspacePatch = changedOf(
+    namesOf(opened),
+    { handle: short === "" ? null : short, domain: web === "" ? null : web },
+    namesOf(now),
+  );
   const services: NonNullable<RestWorkspacePatch["services"]> = {};
   for (const role of ONE_EACH) {
     const came = opened.services?.[role];
@@ -777,6 +783,26 @@ export function workspaceServicesPatch(
     patch.services = services;
   }
   return patch;
+}
+
+/**
+ * What people call the messengers somebody else added while the form was open, where a
+ * workspace has no room for these beside the ones the form holds; none where it has.
+ */
+export function messengersWithoutRoom(
+  opened: RestWorkspace,
+  held: WorkspaceServicesHeld,
+  now: RestWorkspace,
+): readonly string[] {
+  const before = messengersOf(opened.services);
+  const stand = messengersOf(now.services);
+  if (messengersLaid(before, held.slots, stand).length <= MAX_MESSENGERS) {
+    return [];
+  }
+  const known = [...before.map((one) => one.kind), ...held.slots.map((slot) => kindOf(slot.draft))];
+  return stand
+    .filter((one) => !known.includes(one.kind))
+    .map((one) => serviceProviderOf(one.kind ?? "").name);
 }
 
 /** What a value looks like, in the field that asks for it. */
@@ -1209,7 +1235,13 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!unchanged && !problems.any && props.busy !== true) {
-      props.onSubmit(workspaceServicesPatch(opened, held, props.workspace));
+      props.onSubmit(workspaceServicesPatch(opened, held, props.workspace), (now) => {
+        const added = messengersWithoutRoom(opened, held, now);
+        if (added.length > 0) {
+          throw new NotSent(words.problems.noRoom(added.join(", "), MAX_MESSENGERS));
+        }
+        return workspaceServicesPatch(opened, held, now);
+      });
     }
   };
   return (

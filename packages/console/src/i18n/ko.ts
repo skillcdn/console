@@ -1394,6 +1394,8 @@ export const ko: Messages = {
         invitation:
           "초대 링크로는 어느 서버인지 알 수 없습니다. 서버에 있는 채널이나 메시지의 링크를 붙여 넣으세요.",
         twice: (name) => `${asTopic(name)} 위에 이미 있습니다. 메신저는 한 번씩만 적습니다.`,
+        noRoom: (names, most) =>
+          `그사이 다른 사람이 ${asObject(names)} 추가했습니다. 메신저는 ${most}개까지 쓸 수 있으니, 하나를 제거한 뒤 다시 저장하세요.`,
       },
     },
     workspace: {

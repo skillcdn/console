@@ -5,7 +5,15 @@ import { KOREAN } from "../i18n/index.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { ALICE, aProject, BOB, idOf } from "../testing/fixtures.js";
 import { PackConnect } from "./pack-connect.js";
-import { keyOf, MemberList, PackTokenForm, ProjectForm, ProjectMark } from "./projects.js";
+import {
+  keyOf,
+  MemberList,
+  PackTokenForm,
+  ProjectForm,
+  ProjectMark,
+  type ProjectSettings,
+  projectPatch,
+} from "./projects.js";
 
 describe("projects", () => {
   const project = (overrides: Partial<RestProject> = {}) =>
@@ -37,6 +45,41 @@ describe("projects", () => {
     );
     expect(keyOf("The Web App, v2!")).toBe("the-web-app-v2");
     expect(keyOf("---")).toBe("");
+  });
+
+  it("sends of a project's settings what was changed on the form, and nothing back that somebody else changed", () => {
+    const opened = project({ color: "gray", symbol: "W", glyph: "flag" });
+    const held: ProjectSettings = {
+      name: opened.name,
+      description: opened.description,
+      visibility: opened.visibility,
+      skillsAddress: opened.skillsAddress,
+      color: "gray",
+      symbol: "W",
+      glyph: "flag",
+    };
+    expect(projectPatch(opened, held, opened)).toEqual({});
+    const theirs = project({ ...opened, name: "Theirs", color: "teal", glyph: null });
+    expect(projectPatch(opened, held, theirs)).toEqual({});
+    expect(projectPatch(opened, { ...held, description: "Ours." }, theirs)).toEqual({
+      description: "Ours.",
+    });
+    // Taken away, a value is sent as none; what somebody else did already is not sent again.
+    const less = { ...held, skillsAddress: null, symbol: null, glyph: null };
+    expect(projectPatch(opened, less, opened)).toEqual({
+      skillsAddress: null,
+      symbol: null,
+      glyph: null,
+    });
+    expect(projectPatch(opened, less, theirs)).toEqual({ skillsAddress: null, symbol: null });
+    // An icon this page's pack lacks, one of a newer console's, shows as none and is not cleared
+    // by a save of something else; another chosen in its place is sent.
+    const newer = project({ ...opened, glyph: "a-glyph-of-a-newer-pack" });
+    const none = { ...held, glyph: null };
+    expect(projectPatch(newer, { ...none, name: "Ours" }, newer)).toEqual({ name: "Ours" });
+    expect(projectPatch(newer, { ...none, glyph: "calendar" }, newer)).toEqual({
+      glyph: "calendar",
+    });
   });
 
   it("lists those in a project, and lets an owner add, change and remove them", () => {

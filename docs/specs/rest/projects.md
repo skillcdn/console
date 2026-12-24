@@ -29,6 +29,7 @@ A key taken is `project.key_taken`.
 
 The project, as the asker sees it.
 A patch, for an owner, signed in or with a token, takes any of `name`, `description`, `visibility`, `skillsAddress` (`null` for the organization's), `color`, `symbol` and `glyph` (`null` for none), and writes a `project.updated` event naming the `fields`; what is already so writes nothing.
+The form of a project's settings reads the project within the save and sends what was changed on the form and is not so already, or nothing where that is nothing: two owners who have it open at once undo nothing of each other's.
 The key does not change.
 A `skillsAddress` that has the project read its pack from another repository (another host, owner or name, the organization's address counting where the project names none;
 another ref or path of the same one does not) lets go of the project's pack token and of a connection begun for it ([The pack of skills](pack.md#put-apiv1projectskeypack-token-and-delete-pack-token)), so that no token is sent for a repository it was not given for; the event names `packToken` too where there was one.

@@ -11,6 +11,7 @@ import type { Locator, Page, Route } from "playwright";
 import { describe, expect, it } from "vitest";
 import { browserOn, holding, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
+import { tinyPng } from "../testing/picture-bytes.js";
 import { CHAT_PLUGIN_DIR } from "../testing/plugins.js";
 
 // What a page does once the console answered, which a drawing of its markup cannot show: a read
@@ -663,8 +664,8 @@ describe("a form the console refused", () => {
     expect(await mainOf(admin)).not.toContain("Something went wrong");
     await back();
 
-    // A plugin's secret, the plugins not read again: the value leaves its field and the page,
-    // and the read that failed is said as that, never as the secret refused.
+    // A plugin's secret, the plugin not read again: the value leaves its field and the page, and
+    // the read that failed is said as that, never as the secret refused, for as long as it does.
     const value = randomBytes(12).toString("hex");
     await sent(admin, "POST", "/api/v1/plugins/gate/enable", {
       consent: ["endpoints", "files"],
@@ -676,14 +677,16 @@ describe("a form the console refused", () => {
     const secret = settings.locator('input[type="password"]');
     await secret.waitFor();
     await secret.fill(value);
-    back = await answering(admin, readOf("/api/v1/plugins"), FAILED);
+    back = await answering(admin, readOf("/api/v1/plugins/gate"), FAILED);
     await settings.locator("button:text-is('Save')").click();
-    await admin.waitForSelector(
-      "text=The change was made, and the plugin could not be read again since.",
+    const unread = admin.getByText(
+      "The change was made, and the plugin could not be read again since.",
     );
+    await unread.waitFor();
     await expect.poll(() => secret.inputValue()).toBe("");
     expect(await mainOf(admin)).not.toContain("Something went wrong");
     await back();
+    await unread.waitFor({ state: "detached" });
     await admin.context().close();
   });
 });
@@ -1407,6 +1410,52 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
     }
   });
 
+  it("says that somebody else added a messenger where there is room for no more, and sends nothing", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const change = (body: object) => sent(admin, "PATCH", "/api/v1/workspace", body);
+    const four = [slack, { kind: "discord", server }, { kind: "matrix" }, { kind: "zulip" }];
+    await change({ services: { messengers: four } });
+    try {
+      const page = await admin.context().newPage();
+      await page.goto(`${console_.origin}/settings?services`);
+      const save = page.getByRole("button", { name: "Save", exact: true });
+      await page.getByRole("button", { name: "Add a messenger" }).click();
+      await page.keyboard.type("irc");
+      await page.getByRole("group", { name: "irc", exact: true }).waitFor();
+      await change({ services: { messengers: [...four, { kind: "teams" }] } });
+      const asked: unknown[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "PATCH") {
+          asked.push(request.postDataJSON());
+        }
+      });
+      await save.click();
+      const said = page.locator(".sc-callout-danger");
+      await said.waitFor();
+      expect(await said.textContent()).toBe(
+        "Somebody else added teams meanwhile, and a workspace has 5 messengers at most. Remove one, then save again.",
+      );
+      expect(asked).toEqual([]);
+      // Done as it says, both are kept.
+      await page.getByRole("button", { name: "Remove zulip", exact: true }).click();
+      await save.click();
+      await page.waitForURL(`${console_.origin}/settings`);
+      const { workspace } = (await sent(admin, "GET", "/api/v1/me")) as {
+        readonly workspace: { readonly services: { readonly messengers: readonly Service[] } };
+      };
+      expect(workspace.services.messengers.map((one) => one.kind)).toEqual([
+        "slack",
+        "discord",
+        "matrix",
+        "teams",
+        "irc",
+      ]);
+    } finally {
+      await change({ services: { messenger: null } });
+      await admin.context().close();
+    }
+  });
+
   it("sends of the workspace's own settings what was changed there, and nothing back", async () => {
     const admin = await signedIn(BROWSER_ADMIN);
     const change = (body: object) => sent(admin, "PATCH", "/api/v1/workspace", body);
@@ -1492,6 +1541,233 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
     // What was typed is still there, to be mended.
     expect(await page.getByLabel("Short name").inputValue()).toBe("acme");
     await page.context().close();
+  });
+});
+
+describe("a form two people have open at once", () => {
+  type Settings = readonly { readonly key: string; readonly value: unknown }[];
+
+  /** Two people at it, both administrators: the one of these tests, and another made one for as long as it takes. */
+  async function two(work: (first: Page, second: Page) => Promise<void>): Promise<void> {
+    const first = await signedIn(BROWSER_ADMIN);
+    const second = await signedIn("bob");
+    const { person } = (await sent(second, "GET", "/api/v1/me")) as {
+      readonly person: { readonly id: string };
+    };
+    await sent(first, "PATCH", `/api/v1/people/${person.id}`, { role: "admin" });
+    try {
+      await work(first, second);
+    } finally {
+      await sent(first, "PATCH", `/api/v1/people/${person.id}`, { role: "member" });
+      await second.context().close();
+      await first.context().close();
+    }
+  }
+
+  /** The fixture of leave requests enabled, its settings those it comes with. */
+  const enableLeave = async (page: Page, board: object): Promise<void> => {
+    const enabled = await sent(page, "POST", "/api/v1/plugins/leave/enable", {
+      consent: [
+        "board:read",
+        "board:tasks",
+        "board:decisions",
+        "board:documents",
+        "people:read",
+        "people:read:all",
+      ],
+      board,
+      projects: "all",
+    });
+    expect(enabled).toMatchObject({ state: "enabled" });
+  };
+  /** The form of a plugin's settings. */
+  const form = (page: Page) => page.getByRole("form", { name: "Settings", exact: true });
+  /** Adds a day to the list of those that take no leave. */
+  const holiday = async (page: Page, day: string) => {
+    const field = form(page).getByLabel("Holidays");
+    await field.fill(day);
+    await field.press("Enter");
+  };
+
+  /** What the next press sends as a change of something, as it was sent. */
+  const patched = async (page: Page, press: Locator): Promise<unknown> => {
+    const request = page.waitForRequest((one) => one.method() === "PATCH");
+    await press.click();
+    return (await request).postDataJSON();
+  };
+
+  it("sends of a project's settings what each changed there, and undoes nothing of the other's", async () => {
+    await two(async (first, second) => {
+      const path = "/api/v1/projects/shared";
+      await sent(first, "POST", "/api/v1/projects", { key: "shared", name: "Shared" });
+      const settings = `${console_.origin}/projects/shared/settings`;
+      const save = (page: Page) => page.getByRole("button", { name: "Save", exact: true });
+      for (const page of [first, second]) {
+        await page.goto(`${settings}?edit`);
+        await save(page).waitFor();
+      }
+      await first.getByLabel("Name", { exact: true }).fill("Shared by two");
+      await first.getByLabel(/^Colour/).selectOption("teal");
+      expect(await patched(first, save(first))).toEqual({ name: "Shared by two", color: "teal" });
+      await first.waitForURL(settings);
+
+      // The other's form opened on what stood before it: what it shows of the rest is not sent.
+      await second.getByLabel("Description", { exact: true }).fill("Where both work.");
+      expect(await patched(second, save(second))).toEqual({ description: "Where both work." });
+      await second.waitForURL(settings);
+      expect(await sent(first, "GET", path)).toMatchObject({
+        name: "Shared by two",
+        color: "teal",
+        description: "Where both work.",
+      });
+
+      // With nothing changed there is nothing to send, and the person is done all the same.
+      await second.goto(`${settings}?edit`);
+      const asked: string[] = [];
+      second.on("request", (request) => {
+        if (request.method() !== "GET") {
+          asked.push(request.method());
+        }
+      });
+      await save(second).click();
+      await second.waitForURL(settings);
+      expect(asked).toEqual([]);
+    });
+  });
+
+  it("sends of a plugin's settings what each changed there, a list with what the other added to it", async () => {
+    await two(async (first, second) => {
+      await enableLeave(first, { create: { key: "leave-board", name: "Leave", description: "" } });
+      const kept = async (key: string): Promise<unknown> =>
+        (
+          (await sent(first, "GET", "/api/v1/plugins/leave")) as { readonly settings: Settings }
+        ).settings.find((setting) => setting.key === key)?.value;
+      try {
+        const save = (page: Page) => form(page).getByRole("button", { name: "Save", exact: true });
+        const days = (page: Page) => form(page).getByLabel("Days a year");
+        for (const page of [first, second]) {
+          await page.goto(`${console_.origin}/settings/plugins/leave`);
+          await save(page).waitFor();
+        }
+        // Both write before either saves.
+        await days(first).fill("20");
+        await holiday(first, "2026-12-25");
+        await form(second).getByLabel("Notice").fill("Ask a week before.");
+        await holiday(second, "2027-01-01");
+        expect(await patched(first, save(first))).toEqual({
+          values: { daysPerYear: 20, holidays: ["2026-12-25"] },
+        });
+
+        // The other's page hears of it: what was left alone there is as it stands now, and the
+        // list holds what both added.
+        await expect.poll(() => days(second).inputValue(), { timeout: 10_000 }).toBe("20");
+        await form(second).getByText("2026-12-25").waitFor();
+        expect(await patched(second, save(second))).toEqual({
+          values: { notice: "Ask a week before.", holidays: ["2026-12-25", "2027-01-01"] },
+        });
+        await expect.poll(() => kept("notice")).toBe("Ask a week before.");
+        expect(await kept("daysPerYear")).toBe(20);
+        expect(await kept("holidays")).toEqual(["2026-12-25", "2027-01-01"]);
+        // Saved, nothing is left to send, and a setting nobody touched holds no value of its own.
+        await expect.poll(() => save(second).isDisabled()).toBe(true);
+        expect(await kept("requestBy")).toBeNull();
+      } finally {
+        await sent(first, "POST", "/api/v1/plugins/leave/disable");
+      }
+    });
+  });
+
+  // Nothing tells the page: its stream of changes is away, as after a lost line, and what it
+  // shows is read again only every half a minute.
+  const deaf = (page: Page) => page.route("**/api/v1/changes*", (route) => route.abort());
+
+  it("lays a save on the workspace as it stands though the page heard nothing, and sends nothing where that cannot be read", async () => {
+    const slack = { kind: "slack", workspace: "acme.slack.com" };
+    const admin = await signedIn(BROWSER_ADMIN);
+    const change = (body: object) => sent(admin, "PATCH", "/api/v1/workspace", body);
+    await change({ services: { messengers: [slack] } });
+    try {
+      const page = await admin.context().newPage();
+      await deaf(page);
+      await page.goto(`${console_.origin}/settings?services`);
+      const save = page.getByRole("button", { name: "Save", exact: true });
+      await page.getByLabel("Workspace address").fill("acme-labs.slack.com");
+      await change({ services: { messengers: [slack, { kind: "zulip" }] } });
+
+      const back = await answering(page, readOf("/api/v1/me"), FAILED);
+      const asked: string[] = [];
+      page.on("request", (request) => {
+        if (request.method() !== "GET") {
+          asked.push(request.method());
+        }
+      });
+      await save.click();
+      await page.locator(".sc-callout-danger").waitFor();
+      expect(asked).toEqual([]);
+      await back();
+
+      const labs = { ...slack, workspace: "acme-labs.slack.com" };
+      expect(await patched(page, save)).toEqual({
+        services: { messenger: labs, messengers: [labs, { kind: "zulip" }] },
+      });
+      await page.waitForURL(`${console_.origin}/settings`);
+    } finally {
+      await change({ services: { messenger: null } });
+      await admin.context().close();
+    }
+  });
+
+  it("lays a save on the project as it stands though the page heard nothing", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const path = "/api/v1/projects/unheard";
+    await sent(admin, "POST", "/api/v1/projects", { key: "unheard", name: "Unheard" });
+    const page = await admin.context().newPage();
+    await deaf(page);
+    await page.goto(`${console_.origin}/projects/unheard/settings?edit`);
+    await page.getByLabel("Name", { exact: true }).fill("Heard");
+    await page.getByLabel("Description", { exact: true }).fill("Said by both.");
+    await sent(admin, "PATCH", path, { description: "Said by both.", color: "teal" });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    expect(await patched(page, save)).toEqual({ name: "Heard" });
+    await page.waitForURL(`${console_.origin}/projects/unheard/settings`);
+    expect(await sent(admin, "GET", path)).toMatchObject({ name: "Heard", color: "teal" });
+    // A mark chosen and nothing else changed: the mark alone is written.
+    await page.goto(`${console_.origin}/projects/unheard/settings?edit`);
+    await page
+      .locator('.sc-main form input[type="file"]')
+      .setInputFiles({ name: "mark.png", mimeType: "image/png", buffer: Buffer.from(tinyPng()) });
+    await sent(admin, "PATCH", path, { name: "Renamed" });
+    expect(await patched(page, save)).toEqual({});
+    await page.waitForURL(`${console_.origin}/projects/unheard/settings`);
+    expect(await sent(admin, "GET", path)).toMatchObject({
+      name: "Renamed",
+      icon: expect.anything(),
+    });
+    await admin.context().close();
+  });
+
+  it("lays a save on a plugin's settings as they stand though the page heard nothing", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const path = "/api/v1/plugins/leave";
+    await enableLeave(admin, { project: "leave-board" });
+    try {
+      await sent(admin, "PATCH", `${path}/settings`, { values: { holidays: ["2026-10-09"] } });
+      const page = await admin.context().newPage();
+      await deaf(page);
+      await page.goto(`${console_.origin}/settings/plugins/leave`);
+      await form(page).getByText("2026-10-09").waitFor();
+      await holiday(page, "2027-01-01");
+      await sent(admin, "PATCH", `${path}/settings`, {
+        values: { holidays: ["2026-10-09", "2026-12-25"] },
+      });
+      const save = form(page).getByRole("button", { name: "Save", exact: true });
+      expect(await patched(page, save)).toEqual({
+        values: { holidays: ["2026-10-09", "2026-12-25", "2027-01-01"] },
+      });
+    } finally {
+      await sent(admin, "POST", `${path}/disable`);
+      await admin.context().close();
+    }
   });
 });
 

@@ -14,16 +14,20 @@ export function wordsForFailure(error: unknown, pack: Messages): string | undefi
   return (pack.errors as Readonly<Record<string, string>>)[error.code];
 }
 
+/** A change a page finds it cannot send, as it is about to: its message is for the person, in the words of the page's own pack. */
+export class NotSent extends Error {}
+
 /**
  * What a failure says to a person: the code the server answered read in their language, the
- * server's own message being English and for programs; `fallback` for the rest.
+ * server's own message being English and for programs, or what the page itself held the change
+ * back for; `fallback` for the rest.
  */
 export function errorWords(
   error: unknown,
   fallback: string = en.common.somethingWentWrong,
   pack: Messages = en,
 ): string {
-  return wordsForFailure(error, pack) ?? fallback;
+  return error instanceof NotSent ? error.message : (wordsForFailure(error, pack) ?? fallback);
 }
 
 /**

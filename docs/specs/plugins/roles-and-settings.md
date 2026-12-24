@@ -41,6 +41,8 @@ A `time` is `HH:MM`, read in the workspace's time zone, which the form says besi
 A job's next time follows the zone: set or changed, the next run is computed again at the job's time of day in the new zone.
 A `list` has a control for its kind of item: a list of an `enum` is a pill per choice (a column of boxes past eight), a list of `person` or `project` the chips of those chosen with one choice to add another, a list of anything else the items as chips with a field that adds one, `min` and `max` bounding how many; `--set` takes a list with commas between, as before.
 The form is divided into the `settingGroups` the manifest declares, a titled block each in the manifest's order, the settings without a group above them.
+The page saves the settings changed on it and no other, so that two administrators who have it open at once undo nothing of each other's: what somebody else saves meanwhile is shown where nothing was changed here, and what was put on a list here and taken off it is laid on the list as it stands, which is read within the save.
+A setting nobody gave a value holds none, and the plugin reads its `default`.
 Settings are the workspace's; a plugin that needs a value per project keeps a record linked to the project.
 
 ## The settings pages

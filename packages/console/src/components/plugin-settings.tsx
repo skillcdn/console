@@ -20,6 +20,7 @@ import type {
 } from "../schemas.js";
 import { useAction } from "../use-action.js";
 import { COLOR_NAMES, type ColorName } from "../vocabulary.js";
+import { listLaid, sameValue, saveLaid } from "./changed.js";
 import { EventFeed } from "./event-feed.js";
 import { IconPicker } from "./icon.js";
 import { Picker } from "./picker.js";
@@ -794,27 +795,104 @@ function SettingControl(props: {
   }
 }
 
-/** The settings form from the manifest, without the secrets: the values as they stand, saved as a whole. */
+/** A setting changed on the form: the value it had when it was, and the one it was given, `null` for none. */
+export interface SettingChange {
+  readonly from: unknown;
+  readonly to: unknown;
+}
+
+/** What was changed on the form of a plugin's settings and is not saved yet, by the setting. */
+export type SettingChanges = Readonly<Record<string, SettingChange>>;
+
+/** The value a setting has: the one saved, else the one the plugin gives it; `null` for none. */
+const standsOf = (setting: RestPluginSetting): unknown => setting.value ?? setting.default ?? null;
+
+/**
+ * A setting's value as the form shows it: the one it has, as it is read again while the form is
+ * open, until it is given another here. A list is sent whole, so what was put on one here and
+ * taken off it is laid on the list as it stands: what somebody else added to it meanwhile is
+ * shown, and kept.
+ */
+export function settingShown(setting: RestPluginSetting, changes: SettingChanges): unknown {
+  const change = Object.hasOwn(changes, setting.key) ? changes[setting.key] : undefined;
+  if (change === undefined) {
+    return standsOf(setting);
+  }
+  if (setting.type !== "list") {
+    return change.to;
+  }
+  const laid = listLaid(itemsOf(change.from), itemsOf(change.to), itemsOf(standsOf(setting)));
+  // The chosen of an enum stand in the order of its options.
+  const items =
+    setting.of === "enum"
+      ? (setting.options ?? []).map((option) => option.value).filter((one) => laid.includes(one))
+      : laid;
+  return items.length === 0 ? null : items;
+}
+
+/** The changes with a setting given a value; one given what it has is no change. */
+export function settingGiven(
+  changes: SettingChanges,
+  setting: RestPluginSetting,
+  to: unknown,
+): SettingChanges {
+  const { [setting.key]: _before, ...others } = changes;
+  const from = standsOf(setting);
+  return sameValue(from, to) ? others : { ...others, [setting.key]: { from, to: to ?? null } };
+}
+
+/** What the form sends: the settings given another value here than they have, and none besides. */
+export function settingsPatch(
+  settings: readonly RestPluginSetting[],
+  changes: SettingChanges,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    settings
+      .map((setting) => ({ setting, shown: settingShown(setting, changes) }))
+      .filter(({ setting, shown }) => !sameValue(shown, standsOf(setting)))
+      .map(({ setting, shown }) => [setting.key, shown]),
+  );
+}
+
+/** What is still to be saved once the console took some changes: those made since, on a setting among them too. */
+export function settingsSince(current: SettingChanges, taken: SettingChanges): SettingChanges {
+  return Object.fromEntries(
+    Object.entries(current).filter(([key, change]) => taken[key] !== change),
+  );
+}
+
+/** The settings form from the manifest, without the secrets: what is changed on it is saved, and nothing else. */
 function SettingsForm(props: {
   readonly detail: RestPluginDetail;
   readonly language: string;
   readonly busy: boolean;
   readonly people: readonly RestPerson[];
   readonly projects: readonly RestProject[];
-  readonly onSave: (values: Record<string, unknown>) => void;
+  /**
+   * Called with the way to lay what was changed on the plugin's settings as they stand, which
+   * names the values that change; answers whether the console took them, as `takenBy` reads it.
+   */
+  readonly onSave: (laidOn: (now: RestPluginDetail) => Record<string, unknown>) => unknown;
 }) {
   const words = useWords();
   const settings = props.detail.settings.filter((setting) => setting.type !== "secret");
-  const [values, setValues] = useState<Record<string, unknown>>(() =>
-    Object.fromEntries(settings.map((setting) => [setting.key, setting.value ?? setting.default])),
-  );
+  const [changes, setChanges] = useState<SettingChanges>({});
   const prefix = useId();
   if (settings.length === 0) {
     return null;
   }
+  const laidOn = (now: RestPluginDetail) => settingsPatch(now.settings, changes);
+  const unchanged = Object.keys(laidOn(props.detail)).length === 0;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    props.onSave(values);
+    if (unchanged || props.busy) {
+      return;
+    }
+    void takenBy(props.onSave(laidOn)).then((taken) => {
+      if (taken) {
+        setChanges((current) => settingsSince(current, changes));
+      }
+    });
   };
   /** A row per setting: the name and the hint on the left, the control on the right. */
   const rows = (shown: readonly RestPluginSetting[]) =>
@@ -832,12 +910,12 @@ function SettingsForm(props: {
         <div className="sc-settings-control">
           <SettingControl
             setting={setting}
-            value={values[setting.key]}
+            value={settingShown(setting, changes)}
             id={`${prefix}-${setting.key}`}
             language={props.language}
             people={props.people}
             projects={props.projects}
-            onChange={(value) => setValues((current) => ({ ...current, [setting.key]: value }))}
+            onChange={(value) => setChanges((current) => settingGiven(current, setting, value))}
           />
         </div>
       </div>
@@ -870,7 +948,7 @@ function SettingsForm(props: {
         );
       })}
       <div className="sc-form-actions">
-        <Button type="submit" variant="primary" disabled={props.busy}>
+        <Button type="submit" variant="primary" disabled={props.busy || unchanged}>
           {words.common.save}
         </Button>
       </div>
@@ -1738,8 +1816,9 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
       .catch(() => undefined);
     return () => controller.abort();
   }, [plugin, detail]);
-  // Whether the plugin, read again after a change the console took, could not be.
-  const [unread, setUnread] = useState(false);
+  // The plugin as it stood when it could not be read again after a change the console took: said
+  // as long as it is what is shown, since the page reads it again by itself.
+  const [unread, setUnread] = useState<RestPluginDetail | undefined>(undefined);
   /**
    * Makes a change and reads the plugin again; answers whether the console took the change,
    * which the change's own answer says. What is read after it is another request: where it
@@ -1750,8 +1829,8 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
     act(async () => {
       await work();
       await props.onChanged().then(
-        () => setUnread(false),
-        () => setUnread(true),
+        () => setUnread(undefined),
+        () => setUnread(detail),
       );
     });
   const change = (work: () => Promise<unknown>) => void changed(work);
@@ -1782,7 +1861,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
       </div>
       <p className="sc-lead">{pluginWord(detail.description, language)}</p>
       {error !== undefined && <Callout tone="danger">{error}</Callout>}
-      {unread && <Callout tone="danger">{settings.unread}</Callout>}
+      {unread === detail && <Callout tone="danger">{settings.unread}</Callout>}
       {detail.problems.length > 0 && (
         <Callout
           tone="danger"
@@ -1839,7 +1918,15 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
               busy={busy}
               people={props.people}
               projects={props.projects}
-              onSave={(values) => change(() => plugin.updateSettings({ values }))}
+              onSave={(laidOn) =>
+                changed(() =>
+                  saveLaid(
+                    () => plugin.get(),
+                    laidOn,
+                    (values) => plugin.updateSettings({ values }),
+                  ),
+                )
+              }
             />
             {detail.settings
               .filter((setting) => setting.type === "secret")

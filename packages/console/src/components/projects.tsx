@@ -26,6 +26,7 @@ import {
   type RestProjectPatch,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { changedOf } from "./changed.js";
 import { Icon, IconPicker } from "./icon.js";
 import { Picker } from "./picker.js";
 import { peopleSearch } from "./searches.js";
@@ -116,10 +117,19 @@ export interface ProjectFormProps {
   readonly busy?: boolean | undefined;
   readonly error?: string | undefined;
   /**
-   * Called with the settings as they are to be, and the image for the mark: a file chosen,
-   * `null` to take the image away, or nothing to keep what the project has.
+   * Called with the settings of a new project, or with what was changed on the form of one that
+   * stands, laid on `project` as it is at the press: it names nothing where nothing was, or
+   * where somebody else changed the same meanwhile, and there is nothing to send then. Beside
+   * it the image for the mark: a file chosen, `null` to take the image away, or nothing to keep
+   * what the project has. `laidOn`, for a project that stands, lays what was changed on the
+   * project as it was read since, for a save that reads it first and so undoes nothing the page
+   * has not heard of yet.
    */
-  readonly onSubmit: (input: RestProjectInput | RestProjectPatch, icon?: File | null) => void;
+  readonly onSubmit: (
+    input: RestProjectInput | RestProjectPatch,
+    icon?: File | null,
+    laidOn?: (now: RestProject) => RestProjectPatch,
+  ) => void;
   readonly onCancel?: (() => void) | undefined;
   /** The origin of the SkillCDN deployment the skills are read through, shown before the address typed. */
   readonly skillsSource?: string | undefined;
@@ -136,22 +146,44 @@ export function keyOf(name: string): string {
     .slice(0, MAX_PROJECT_KEY_LENGTH);
 }
 
+/** A project's settings as its form holds them and as they are sent, but for the image of its mark. */
+export type ProjectSettings = Required<RestProjectPatch>;
+
 /**
- * What a save says of a project's icon: the one chosen where the form changed it, and nothing
- * where it did not, so that an icon this page's pack does not have, one of a newer console's,
- * which the form shows as none, stays the project's when something else is saved.
+ * A project's settings as its form shows them. An icon this page's pack does not have, one of a
+ * newer console's, reads as none: chosen by nobody, it is no change, and stays the project's
+ * when something else is saved.
  */
-export function glyphChange(
-  before: IconName | null,
-  chosen: IconName | null,
-): { readonly glyph?: IconName | null } {
-  return chosen === before ? {} : { glyph: chosen };
+const settingsOf = (project: RestProject): ProjectSettings => ({
+  name: project.name.trim(),
+  description: project.description.trim(),
+  visibility: project.visibility,
+  skillsAddress: project.skillsAddress,
+  color: project.color,
+  symbol: project.symbol,
+  glyph: projectGlyphOf(project) ?? null,
+});
+
+/**
+ * What the form of a project that stands sends: what was changed on it since `opened`, the
+ * project it opened on, and is not so already of `now`, the project as it stands. Two owners who
+ * have the form open at once so undo nothing of each other's.
+ */
+export function projectPatch(
+  opened: RestProject,
+  here: ProjectSettings,
+  now: RestProject,
+): RestProjectPatch {
+  return changedOf(settingsOf(opened), here, settingsOf(now));
 }
 
 export function ProjectForm(props: ProjectFormProps) {
   const words = useWords();
   const form = words.projects.form;
   const { project } = props;
+  // The project the form opened on, by which what was changed here is known: the page reads the
+  // project again while the form is open.
+  const [opened] = useState(project);
   const [name, setName] = useState(project?.name ?? "");
   const [key, setKey] = useState(project?.key ?? "");
   const [keyTouched, setKeyTouched] = useState(project !== undefined);
@@ -160,10 +192,10 @@ export function ProjectForm(props: ProjectFormProps) {
   const [skillsAddress, setSkillsAddress] = useState(project?.skillsAddress ?? "");
   const [color, setColor] = useState<ColorName | "">(project?.color ?? "");
   const [symbol, setSymbol] = useState(project?.symbol ?? "");
-  /** The icon the project has, where this page's pack has it: what the form begins with, and what a save is held against. */
-  const glyphBefore: IconName | null =
-    project === undefined ? null : (projectGlyphOf(project) ?? null);
-  const [glyph, setGlyph] = useState<IconName | null>(glyphBefore);
+  /** The icon the project has, where this page's pack has it. */
+  const [glyph, setGlyph] = useState<IconName | null>(
+    project === undefined ? null : (projectGlyphOf(project) ?? null),
+  );
   /** The image for the mark: a file chosen, `null` for none any more, nothing to keep the project's. */
   const [icon, setIcon] = useState<File | null | undefined>(undefined);
   // The image chosen, as an address the mark can show before it is saved: the file's own bytes,
@@ -207,19 +239,21 @@ export function ProjectForm(props: ProjectFormProps) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const settings: RestProjectPatch = {
+    const settings: ProjectSettings = {
       name: name.trim(),
       description: description.trim(),
       visibility,
       skillsAddress: skillsAddress.trim() === "" ? null : skillsAddress.trim(),
       color: preview.color,
       symbol: preview.symbol,
-      ...glyphChange(glyphBefore, glyph),
+      glyph,
     };
-    props.onSubmit(
-      project === undefined ? { key: key.trim(), ...settings, name: name.trim() } : settings,
-      icon,
-    );
+    if (project === undefined || opened === undefined) {
+      props.onSubmit({ key: key.trim(), ...settings }, icon);
+    } else {
+      const laidOn = (now: RestProject) => projectPatch(opened, settings, now);
+      props.onSubmit(laidOn(project), icon, laidOn);
+    }
   };
 
   return (

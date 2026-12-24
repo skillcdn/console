@@ -120,6 +120,7 @@ import {
   setInstallState,
   setKeyedSecret,
   setSecret,
+  settingsWith,
   updateInstallConsent,
   updateInstallSettings,
 } from "../db/queries/plugins.js";
@@ -1365,14 +1366,8 @@ export class Plugins {
     return entry as Entry & { manifest: PluginManifest; description: PluginDescription };
   }
 
-  /** The settings as they stand after `values`, checked against the manifest; `null` clears one. */
-  private mergedSettings(
-    manifest: PluginManifest,
-    current: Readonly<Record<string, unknown>>,
-    values: Readonly<Record<string, unknown>>,
-  ): { settings: Record<string, unknown>; fields: string[] } {
-    const settings: Record<string, unknown> = { ...current };
-    const fields: string[] = [];
+  /** Refuses values that the settings the manifest declares do not take. */
+  private checkSettings(manifest: PluginManifest, values: Readonly<Record<string, unknown>>): void {
     for (const [key, value] of Object.entries(values)) {
       const setting = manifest.settings.find((candidate) => candidate.key === key);
       if (setting === undefined) {
@@ -1382,14 +1377,7 @@ export class Plugins {
       if (problem !== undefined) {
         throw new PluginRefusal("plugin.invalid_args", problem);
       }
-      if (value === null || value === undefined) {
-        delete settings[key];
-      } else {
-        settings[key] = value;
-      }
-      fields.push(key);
     }
-    return { settings, fields };
   }
 
   /** What a required setting that is not set, nor defaulted, is called; nothing when all are there. */
@@ -1572,11 +1560,8 @@ export class Plugins {
       }
     }
     const current = await this.installOf(workspace.id, key);
-    const { settings } = this.mergedSettings(
-      manifest,
-      current?.settings ?? {},
-      input.settings ?? {},
-    );
+    this.checkSettings(manifest, input.settings ?? {});
+    const settings = settingsWith(current?.settings ?? {}, input.settings ?? {});
     const required = await this.missingRequired(entry, settings);
     if (required !== undefined) {
       throw new PluginRefusal("plugin.invalid_args", `the setting ${required} is required`);
@@ -1790,13 +1775,12 @@ export class Plugins {
         "the plugin has not been enabled yet; enable it with its settings",
       );
     }
-    const { settings, fields } = this.mergedSettings(entry.manifest, install.settings, values);
-    if (fields.length > 0) {
+    this.checkSettings(entry.manifest, values);
+    if (Object.keys(values).length > 0) {
       await updateInstallSettings(this.options.database, {
         workspaceId: workspace.id,
         key,
-        settings,
-        fields,
+        values,
         actor: by.actor,
         now: this.options.clock.now(),
       });

@@ -36,7 +36,6 @@ import {
   type RestPackNote,
   type RestPackNotes,
   type RestPerson,
-  type RestPluginDetail,
   type RestProject,
   type RestProjectInput,
   type RestProjectPatch,
@@ -70,6 +69,7 @@ import {
 import { Board, BoardFilters, type BoardProps, byDue, filterTasks } from "./components/board.js";
 import { Calendar, type CalendarProps, Workload } from "./components/calendar.js";
 import { CategoryList, type CategoryListProps } from "./components/categories.js";
+import { saveLaid } from "./components/changed.js";
 import { ConnectWords } from "./components/connect.js";
 import { DecisionForm } from "./components/decision-form.js";
 import {
@@ -227,7 +227,7 @@ import {
   VisitContext,
 } from "./use-action.js";
 import { useGlances } from "./use-glances.js";
-import { goneFor } from "./use-read.js";
+import { goneFor, useRead } from "./use-read.js";
 
 // The composition of the default console: the pages assembled from the components, with the
 // places a team may replace named. The UI the image serves is this, with the default config.
@@ -712,7 +712,7 @@ function PluginPage(props: {
 
 /**
  * The plugins' settings (docs/specs/plugins/roles-and-settings.md, "The settings pages"): the list,
- * or one plugin whole, read again after every change; for an administrator.
+ * or one plugin whole; for an administrator.
  */
 function PluginSettingsPage(props: {
   readonly plugin: string | undefined;
@@ -724,29 +724,10 @@ function PluginSettingsPage(props: {
   const words = useWords();
   const { data, client, language, navigation } = props;
   const settings = words.plugins.settings;
-  const administrator = data.me?.person?.role === "admin";
-  const [detail, setDetail] = useState<RestPluginDetail | undefined>(undefined);
-  const [failure, setFailure] = useState<string | undefined>(undefined);
-  const key = props.plugin;
-  const read = useCallback(async () => {
-    if (key === undefined) {
-      return;
-    }
-    try {
-      setDetail(await client.plugin(key).get());
-      setFailure(undefined);
-    } catch (error) {
-      setFailure(errorWords(error, words.common.somethingWentWrong, words));
-    }
-  }, [client, key, words]);
-  useEffect(() => {
-    setDetail(undefined);
-    void read();
-  }, [read]);
-  if (!administrator) {
+  if (data.me?.person?.role !== "admin") {
     return <NothingHere />;
   }
-  if (key === undefined) {
+  if (props.plugin === undefined) {
     return (
       <>
         <div className="sc-page-head">
@@ -761,8 +742,42 @@ function PluginSettingsPage(props: {
       </>
     );
   }
-  if (failure !== undefined) {
-    return <EmptyState title={words.common.somethingWentWrong} body={failure} />;
+  return (
+    <OnePluginSettings
+      plugin={props.plugin}
+      data={data}
+      client={client}
+      language={language}
+      navigation={navigation}
+    />
+  );
+}
+
+/**
+ * One plugin's settings, kept as they stand while they are shown (ADR-0304), so that what
+ * another administrator changes meanwhile is on the page, and under what is changed here.
+ */
+function OnePluginSettings(props: {
+  readonly plugin: string;
+  readonly data: ConsoleData;
+  readonly client: ConsoleClient;
+  readonly language: string;
+  readonly navigation: Navigation;
+}) {
+  const words = useWords();
+  const { plugin, data, client, language, navigation } = props;
+  const read = useCallback(
+    (signal: AbortSignal) => client.plugin(plugin).get(signal),
+    [client, plugin],
+  );
+  const { value: detail, failed, now } = useRead(data.actions, read, { on: "plugins" });
+  if (detail === undefined && failed !== undefined) {
+    return (
+      <EmptyState
+        title={words.common.somethingWentWrong}
+        body={errorWords(failed, words.common.somethingWentWrong, words)}
+      />
+    );
   }
   if (detail === undefined) {
     return (
@@ -782,10 +797,7 @@ function PluginSettingsPage(props: {
       client={client}
       // A read that fails after a change is the view's to say, over the plugin as it was read:
       // the change was taken, and the page is not put in its place as if it had failed.
-      onChanged={async () => {
-        setDetail(await client.plugin(detail.key).get());
-        await data.actions.refreshPlugins();
-      }}
+      onChanged={now}
       onPurged={() => navigation.replace(pluginSettingsHref())}
     />
   );
@@ -2253,7 +2265,13 @@ function ProjectPage(props: {
   }
   if (route.name === "settings") {
     return (
-      <ProjectSettingsPage route={route} project={project} data={data} navigation={navigation} />
+      <ProjectSettingsPage
+        route={route}
+        project={project}
+        data={data}
+        client={props.client}
+        navigation={navigation}
+      />
     );
   }
   if (route.name === "plugin") {
@@ -2377,10 +2395,11 @@ function ProjectSettingsPage(props: {
   readonly route: Extract<Route, { name: "settings" }>;
   readonly project: RestProject;
   readonly data: ConsoleData;
+  readonly client: ConsoleClient;
   readonly navigation: Navigation;
 }) {
   const words = useWords();
-  const { route, project, data, navigation } = props;
+  const { route, project, data, client, navigation } = props;
   const { busy, error, code, act } = useAction();
   const settings = words.projects.settings;
   const form = words.projects.form;
@@ -2447,12 +2466,17 @@ function ProjectSettingsPage(props: {
             busy={busy}
             skillsSource={skills?.source}
             organizationAddress={skills?.address ?? null}
-            onSubmit={(input, icon) =>
+            onSubmit={(_input, icon, laidOn = () => ({})) =>
               void act(
                 () =>
-                  data.actions.updateProject(
-                    input as RestProjectPatch,
-                    icon == null ? icon : uploadOf(icon),
+                  saveLaid(
+                    () => client.project(key).get(),
+                    (now): RestProjectPatch & { icon?: File | null } => ({
+                      ...laidOn(now),
+                      ...(icon === undefined ? {} : { icon }),
+                    }),
+                    ({ icon: mark, ...patch }) =>
+                      data.actions.updateProject(patch, mark == null ? mark : uploadOf(mark)),
                   ),
                 () => navigation.replace(here),
               )
@@ -2975,6 +2999,7 @@ export function ArchivedProjects(props: {
 function WorkspaceSettingsPage(props: {
   readonly form: "rules" | "workspace" | "services" | "pack-token" | "skills" | undefined;
   readonly data: ConsoleData;
+  readonly client: ConsoleClient;
   readonly navigation: Navigation;
   readonly language: string;
   /** How an attempt to connect the Workspace's directory came back (ADR-0242), and the project Google named. */
@@ -2982,7 +3007,7 @@ function WorkspaceSettingsPage(props: {
   readonly project?: string | undefined;
 }) {
   const words = useWords();
-  const { form, data, navigation, language } = props;
+  const { form, data, client, navigation, language } = props;
   const { busy, error, code, act } = useAction();
   const administrator = data.me?.person?.role === "admin";
   // How who is in is read (ADR-0242, ADR-0243): an administrator's to see and to act on.
@@ -3228,14 +3253,14 @@ function WorkspaceSettingsPage(props: {
             workspace={workspace}
             signIn={data.me?.signIn}
             busy={busy}
-            onSubmit={(patch) =>
+            onSubmit={(_patch, laidOn) =>
               void act(
-                async () => {
-                  // Nothing is left to send where somebody else made the same change meanwhile.
-                  if (Object.keys(patch).length > 0) {
-                    await data.actions.updateWorkspace(patch);
-                  }
-                },
+                () =>
+                  saveLaid(
+                    async () => (await client.me()).workspace,
+                    laidOn,
+                    data.actions.updateWorkspace,
+                  ),
                 () => navigation.replace(PATHS.settings),
               )
             }
@@ -4657,6 +4682,7 @@ function WorkspacePage(props: {
       <WorkspaceSettingsPage
         form={route.form}
         data={data}
+        client={client}
         navigation={navigation}
         language={language}
         directory={route.directory}

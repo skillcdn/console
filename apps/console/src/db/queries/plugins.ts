@@ -310,27 +310,55 @@ export async function disableInstall(
   });
 }
 
-/** Writes the settings as they are now, and tells the board which changed. */
+/** The settings with some of them given a value, `null` for none any more. */
+export function settingsWith(
+  current: Readonly<Record<string, unknown>>,
+  values: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries({ ...current, ...values }).filter(
+      ([, value]) => value !== null && value !== undefined,
+    ),
+  );
+}
+
+/**
+ * Gives some of the settings a value, `null` for none any more, and tells the board which. They
+ * are laid on the settings as they stand in the transaction, so that of two saved at once
+ * neither takes back the other's.
+ */
 export async function updateInstallSettings(
   database: Database,
   input: {
     readonly workspaceId: string;
     readonly key: string;
-    readonly settings: Readonly<Record<string, unknown>>;
-    readonly fields: readonly string[];
+    readonly values: Readonly<Record<string, unknown>>;
     readonly actor: Actor;
     readonly now: Date;
   },
 ): Promise<PluginInstallRecord> {
   return drizzleOf(database).transaction(async (tx) => {
     await lockWorkspace(tx, input.workspaceId);
-    const [row] = await tx
-      .update(pluginInstalls)
-      .set({ settings: { ...input.settings }, updatedAt: input.now })
-      .where(
-        and(eq(pluginInstalls.workspaceId, input.workspaceId), eq(pluginInstalls.key, input.key)),
-      )
-      .returning(installColumns);
+    const install = and(
+      eq(pluginInstalls.workspaceId, input.workspaceId),
+      eq(pluginInstalls.key, input.key),
+    );
+    const [current] = await tx
+      .select({ settings: pluginInstalls.settings })
+      .from(pluginInstalls)
+      .where(install)
+      .for("update");
+    const [row] =
+      current === undefined
+        ? []
+        : await tx
+            .update(pluginInstalls)
+            .set({
+              settings: settingsWith(current.settings, input.values),
+              updatedAt: input.now,
+            })
+            .where(install)
+            .returning(installColumns);
     if (row === undefined) {
       throw new PluginStoreError("plugin.not_found", "the plugin has no install");
     }
@@ -340,7 +368,7 @@ export async function updateInstallSettings(
       kind: "plugin.configured",
       actor: input.actor,
       plugin: input.key,
-      data: { key: input.key, fields: [...input.fields] },
+      data: { key: input.key, fields: Object.keys(input.values) },
       now: input.now,
     });
     return toInstall(row);

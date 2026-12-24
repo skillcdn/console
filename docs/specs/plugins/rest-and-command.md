@@ -15,7 +15,7 @@ The shapes of these routes are in `@skillcdn/console/api` and in the REST snapsh
 | `POST .../enable` | admin | `{ consent: [...], board: { create: { key, name, description, color?, glyph? } } \| { project: "<key>" } \| null, projects: "all" \| [...], settings: {...} }`; `color` and `glyph` are the mark of the project made, held as a project's own are, an icon the pack lacks refused |
 | `POST .../disable` | admin | |
 | `PATCH .../consent` | admin | `{ consent: [...] }`: what an enabled plugin holds from now on, every capability it requires named again and the optional ones to keep on; a `plugin.configured` event with `capabilities` |
-| `PATCH .../settings` | admin | `{ values }`, without secrets |
+| `PATCH .../settings` | admin | `{ values }`, without secrets: the settings that change, `null` for no value any more; one left out stays as it is, whatever else is saved at the same moment |
 | `PUT .../secrets/<name>`, `DELETE .../secrets/<name>` | admin | `{ value }`; never read |
 | `PUT .../secrets/<name>/keys/<key>`, `DELETE .../secrets/<name>/keys/<key>` | admin | the value of a keyed secret under one key ([ADR-0111](../../adr/plugin-outbound.md)): `{ value }`, never read; a new key past `max` is `plugin.too_many` |
 | `GET .../grants`, `POST .../grants`, `DELETE .../grants/<id>` | admin | `{ role, person?: id, project?: key, plugin?: key, team?: key, everyone?: true }`, one of the five; a grant answers `plugin`, or `team` as `{ key, name }`, where the role went to one |
