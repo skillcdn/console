@@ -1,4 +1,4 @@
-import type { RestTranscriptEventInput } from "@skillcdn/console/api";
+import { type RestTranscriptEventInput, TRANSCRIPT_COMPACTED_WORDS } from "@skillcdn/console/api";
 
 // A week of Mira's turns before the session she is in, for the page that shows where an
 // account's turns went (ADR-0233, ADR-0236): woken by the board, a person, the messenger and
@@ -110,8 +110,8 @@ export function weekOfTurns(now: Date, until: Date): readonly RestTranscriptEven
           {
             kind: "status",
             at: new Date(start - 30_000).toISOString(),
-            text: "The conversation was compacted.",
-            data: { compacted: true, before: tokensOf(bytes) },
+            text: TRANSCRIPT_COMPACTED_WORDS,
+            data: { line: "compacted", compacted: true, before: tokensOf(bytes) },
           },
           false,
         );

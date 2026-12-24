@@ -521,7 +521,7 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     expect(woke?.text).toBe(
       `The runner woke the agent to renew its product's sign-in, which ends ${end}.`,
     );
-    expect(woke?.data).toEqual({ woken: "sign_in", until: end });
+    expect(woke?.data).toEqual({ line: "woken", woken: "sign_in", until: end });
     // The same lead is not said twice, at rest or with the next message.
     await sleep(150);
     expect(session.sent).toHaveLength(1);

@@ -271,16 +271,6 @@ export function errorsShown(errors: string, cutEnd: Cut): string {
   return cutEnd(more ? text.slice(1) : text, MAX_ERRORS_SHOWN, more);
 }
 
-/**
- * Why a product's process never started, as an event says it: that its command is not there, in
- * words that say where it is looked for, or what the system said of it.
- */
-export function notStarted(error: string, command?: string): string {
-  return /\bENOENT\b/.test(error)
-    ? `The product could not be started: its command${command === undefined ? "" : ` ${command}`} was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.`
-    : `The product could not be started: ${error}`;
-}
-
 /** What the installed product is and offers, asked without starting a session. */
 export interface Probe {
   readonly version: string | undefined;

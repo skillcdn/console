@@ -1403,7 +1403,7 @@ export const SESSION_SCRIPT: readonly {
   {
     kind: "status",
     text: "The product started.",
-    data: { model: "opus", effort: "high", version: "2.1.321", mode: "auto" },
+    data: { line: "started", model: "opus", effort: "high", version: "2.1.321", mode: "auto" },
     after: 0,
   },
   {
@@ -1465,8 +1465,8 @@ export const SESSION_SCRIPT: readonly {
   },
   {
     kind: "permission",
-    text: "pnpm test --filter sign-up",
-    data: { tool: "Bash", id: "call-4", answer: "allowed" },
+    text: "Allowed, with nobody at the terminal to ask.\npnpm test --filter sign-up",
+    data: { line: "leave_allowed", tool: "Bash", id: "call-4", answer: "allowed" },
     after: 4,
   },
   {

@@ -735,16 +735,25 @@ async function seedAgents(
       const at = new Date(now.getTime() - agent.since * 60_000).toISOString();
       await runner.sendTranscript(session.id, {
         events: [
-          { n: 1, kind: "status", at, text: "The product started." },
+          { n: 1, kind: "status", at, text: "The product started.", data: { line: "started" } },
           ...(state === "refused"
-            ? [{ n: 2, kind: "error" as const, at, text: "The model refused to answer." }]
+            ? [
+                {
+                  n: 2,
+                  kind: "error" as const,
+                  at,
+                  text: "The model refused to answer.",
+                  data: { line: "model_refused" },
+                },
+              ]
             : state === "failed"
               ? [
                   {
                     n: 2,
                     kind: "error" as const,
                     at,
-                    text: "The product is not signed in: sign in on the machine and start the agent again.",
+                    text: "The product is not signed in.\nSign in on the machine and start the agent again.",
+                    data: { line: "not_signed_in" },
                   },
                 ]
               : []),
@@ -824,7 +833,13 @@ async function seedAgents(
     const earlier = new Date(now.getTime() - 26 * 3_600_000).toISOString();
     await runner.sendTranscript(before.id, {
       events: [
-        { n: 1, kind: "status", at: earlier, text: "The product started." },
+        {
+          n: 1,
+          kind: "status",
+          at: earlier,
+          text: "The product started.",
+          data: { line: "started" },
+        },
         {
           n: 2,
           kind: "assistant",

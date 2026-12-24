@@ -1,5 +1,7 @@
-import { it as base } from "vitest";
+import { it as base, expect } from "vitest";
 import { ApiError } from "../../client.js";
+import { runnerLine } from "../../components/runner-line.js";
+import { KOREAN } from "../../i18n/index.js";
 import {
   type RestAgentSession,
   type RestAgentSessionInput,
@@ -462,8 +464,17 @@ export function fakeConsole() {
       event.kind,
       event.text,
     ]);
+  /** The runner's own lines the console has that a page could not say in its reader's words (ADR-0012). */
+  const unsaid = () =>
+    [...kept.values()]
+      .flat()
+      .filter((event) => event.data?.line !== undefined)
+      .filter(
+        (event) => runnerLine({ text: event.text, data: event.data ?? {} }, KOREAN) === undefined,
+      );
   return {
     client,
+    unsaid,
     beats,
     begun,
     ended,
@@ -741,6 +752,8 @@ export const it = base.extend("setup", ({ onTestFinished }) => (over: Over = {})
   onTestFinished(async () => {
     made.runner.stop();
     await made.done;
+    // Whatever the test was of: each line the runner wrote carries what a page says it with.
+    expect(made.console.unsaid()).toEqual([]);
   });
   return made;
 });

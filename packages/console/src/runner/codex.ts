@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Answer, answerOf } from "./answer.js";
 import {
-  BROWSER_NOT_STARTED,
   drivesBrowser,
   HEADLESS_TOOL,
   headlessServers,
@@ -9,6 +8,20 @@ import {
   startsBrowser,
 } from "./browser.js";
 import { endOf, wait } from "./process.js";
+import {
+  browserNotStarted,
+  conversationAnew,
+  errorLine,
+  leaveAsked,
+  lineEvent,
+  noSession,
+  notSignedIn,
+  notStarted,
+  processEnded,
+  turnFailed,
+  turnStopped,
+  withWhy,
+} from "./record-line.js";
 import type { DriverHost } from "./registry.js";
 import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
 import {
@@ -22,7 +35,6 @@ import {
   type DriverSession,
   errorsShown,
   type Fact,
-  notStarted,
   plainCut,
   plainCutEnd,
   type StartOptions,
@@ -581,11 +593,7 @@ function sessionOf(
 
   const sayError = (words: string): void => {
     if (words !== lastError) {
-      emit({
-        type: "event",
-        kind: "error",
-        text: words.length === 0 ? "The turn ended with an error." : words,
-      });
+      emit(turnFailed(words));
     }
     lastError = words;
   };
@@ -651,11 +659,7 @@ function sessionOf(
         // The process is gone: how it ended is said where its output ends.
         return;
       }
-      emit({
-        type: "event",
-        kind: "error",
-        text: `The product refused the turn: ${error.message}`,
-      });
+      emit(errorLine("turn_refused", withWhy("The product refused the turn.", error.message)));
       if (SIGN_IN.test(error.message)) {
         // Nothing was taken: the runner sends again what it sent.
         waiting = [];
@@ -913,12 +917,7 @@ function sessionOf(
       }
       // A turn the product itself said failed is a turn that ended: the agent takes the next message.
     } else if (ended.status === "interrupted") {
-      emit({
-        type: "event",
-        kind: "status",
-        text:
-          mine.cut === "message" ? "The turn was stopped for a message." : "The turn was stopped.",
-      });
+      emit(turnStopped(mine.cut === "message"));
     }
     done();
   };
@@ -950,14 +949,7 @@ function sessionOf(
     }
     noBrowserSaid = true;
     const why = textOf(params.error)?.trim() ?? "";
-    emit({
-      type: "event",
-      kind: "status",
-      text:
-        why.length === 0
-          ? BROWSER_NOT_STARTED
-          : `${BROWSER_NOT_STARTED} The product said: ${cut(why, MAX_REASON_LENGTH)}`,
-    });
+    emit(browserNotStarted(cut(why, MAX_REASON_LENGTH)));
   };
 
   const onNotification = (method: string, params: Json): void => {
@@ -1026,17 +1018,13 @@ function sessionOf(
   /** What the product asks of whoever is at its terminal: nobody is, so it is refused and recorded. */
   const onRequest = (id: unknown, method: string, params: Json): void => {
     const denied = (tool: string, what: string, answer: Json): void => {
-      const data: Record<string, Fact> = { tool, answer: "denied" };
       const item = textOf(params.itemId);
-      if (item !== undefined) {
-        data.id = item;
-      }
-      emit({
-        type: "event",
-        kind: "permission",
-        text: `Denied, with nobody at the terminal to ask: ${cut(what, MAX_INPUT_LENGTH)}`,
-        data,
-      });
+      emit(
+        leaveAsked("denied", cut(what, MAX_INPUT_LENGTH), {
+          tool,
+          ...(item === undefined ? {} : { id: item }),
+        }),
+      );
       void connection.answer(id, answer).catch(() => undefined);
     };
     const reason = textOf(params.reason)?.trim();
@@ -1076,10 +1064,10 @@ function sessionOf(
   };
 
   /** Why the conversation could not open, said once; the process is ended, and nothing more is said of it. */
-  const cannotStart = (text: string, reason: "start" | "sign_in"): void => {
+  const cannotStart = (why: DriverEvent, reason: "start" | "sign_in"): void => {
     gaveUp = true;
     waiting = [];
-    emit({ type: "event", kind: "error", text }, { type: "cannot_go_on", state: "failed", reason });
+    emit(why, { type: "cannot_go_on", state: "failed", reason });
     void endOf(child);
   };
 
@@ -1092,7 +1080,9 @@ function sessionOf(
     version = build?.text ?? null;
     if (build !== undefined && tooOld(build.numbers)) {
       cannotStart(
-        `This Codex is ${build.text}, and the driver speaks to ${OLDEST.join(".")} or later, whose app server says a message back when it reads it. Update it, as it was installed.`,
+        noSession(
+          `This Codex is ${build.text}, and the driver speaks to ${OLDEST.join(".")} or later, whose app server says a message back when it reads it. Update it, as it was installed.`,
+        ),
         "start",
       );
       return;
@@ -1151,11 +1141,7 @@ function sessionOf(
         }
         // A conversation the product has no more: said, and a new one begun, as the runner
         // begins one where the conversation kept was another product's.
-        emit({
-          type: "event",
-          kind: "status",
-          text: `The product could not go on with the conversation it had (${error.message}): a new one begins.`,
-        });
+        emit(conversationAnew("product", error.message));
       }
     }
     // A conversation begun where another was to be gone on with is said as that (ADR-0166):
@@ -1166,7 +1152,7 @@ function sessionOf(
     const named = isObject(said.thread) ? said.thread : {};
     thread = word(textOf(named.id));
     if (thread === undefined) {
-      cannotStart("The product opened a conversation and did not say which.", "start");
+      cannotStart(noSession("It answered without saying which."), "start");
       return;
     }
     // The sandbox the product says the conversation runs in. More than was asked is never
@@ -1183,7 +1169,9 @@ function sessionOf(
     const unknown = sandbox === undefined ? word(answered) : undefined;
     if (sandbox !== undefined && width(sandbox, 1) > width(asked, 1)) {
       cannotStart(
-        `The product opened the conversation in its sandbox ${sandbox}, which allows more than ${asked}, the one it was asked for.`,
+        noSession(
+          `Its sandbox was to be ${sandbox}, which allows more than ${asked}, the one it was asked for.`,
+        ),
         "start",
       );
       return;
@@ -1198,35 +1186,35 @@ function sessionOf(
     emit(
       { type: "conversation", id: thread, ...(anew ? { anew: true } : {}) },
       { type: "running", model: runs.model, effort: runs.effort, version },
-      {
-        type: "event",
-        kind: "status",
-        text:
-          unknown !== undefined
-            ? `The product started, in a sandbox the driver does not know, ${unknown}, and not in ${asked}, which it was asked for.`
-            : sandbox === undefined || sandbox === asked
-              ? "The product started."
-              : `The product started, in its sandbox ${sandbox} and not in ${asked}, which it was asked for.`,
-        data: {
+      lineEvent(
+        "started",
+        unknown !== undefined
+          ? `The product started, in a sandbox the driver does not know, ${unknown}, and not in ${asked}, which it was asked for.`
+          : sandbox === undefined || sandbox === asked
+            ? "The product started."
+            : `The product started, in its sandbox ${sandbox} and not in ${asked}, which it was asked for.`,
+        {
           model: runs.model,
           effort: runs.effort,
           version,
           mode,
           ...(unknown !== undefined
-            ? { sandbox: unknown }
+            ? { sandbox: unknown, asked }
             : sandbox === undefined || sandbox === asked
               ? {}
-              : { sandbox }),
+              : { sandbox, asked }),
         },
-      },
+      ),
     );
     if (others.length > 0) {
       const named = others.slice(0, MAX_NAMED_SERVERS);
-      emit({
-        type: "event",
-        kind: "status",
-        text: `The product's own configuration starts a browser too, as ${named.join(", ")}${others.length > named.length ? " and more" : ""}: off for this session, which has the browser runner.json names. Take it out (${named.map((name) => `codex mcp remove ${name}`).join("; ")}), or name "browser": "none" in runner.json to keep your own.`,
-      });
+      emit(
+        lineEvent(
+          "other_browser_off",
+          `The product's own configuration starts a browser too, as ${named.join(", ")}${others.length > named.length ? " and more" : ""}: off for this session, which has the browser runner.json names. Take it out (${named.map((name) => `codex mcp remove ${name}`).join("; ")}), or name "browser": "none" in runner.json to keep your own.`,
+          { servers: `${named.join(", ")}${others.length > named.length ? ", …" : ""}` },
+        ),
+      );
     }
     for (const one of early.splice(0)) {
       onServer(one);
@@ -1244,9 +1232,7 @@ function sessionOf(
       if (error instanceof RpcError) {
         const signIn = SIGN_IN.test(error.message);
         cannotStart(
-          signIn
-            ? `The product is not signed in: ${error.message}`
-            : `The product did not open a conversation: ${error.message}`,
+          signIn ? notSignedIn(error.message) : noSession(error.message),
           signIn ? "sign_in" : "start",
         );
       }
@@ -1254,7 +1240,7 @@ function sessionOf(
     });
     void wait(START_TIMEOUT_MS).then(() => {
       if (!ready && !gaveUp && !stopping) {
-        cannotStart("The product did not open a conversation in time.", "start");
+        cannotStart(noSession("It did not answer in time."), "start");
       }
     });
     await reading;
@@ -1266,16 +1252,16 @@ function sessionOf(
       const errors = child.errors().trim();
       // Its end, cut after the secrets are out, so that none stands at the cut.
       const shown = errorsShown(errors, options.cutEnd ?? plainCutEnd);
-      const how = exit.signal === null ? ` with code ${exit.code}` : ` on ${exit.signal}`;
       emit(
-        {
-          type: "event",
-          kind: "error",
-          text:
-            exit.error !== undefined
-              ? notStarted(exit.error, host.command)
-              : `The product's process ended${how}${began ? "" : " before it answered as its app server, which this driver speaks to (codex app-server)"}.${shown.length === 0 ? "" : `\n${shown}`}`,
-        },
+        exit.error !== undefined
+          ? notStarted(exit.error, host.command)
+          : processEnded(
+              exit,
+              shown,
+              began
+                ? ""
+                : " before it answered as its app server, which this driver speaks to (codex app-server)",
+            ),
         {
           type: "cannot_go_on",
           state: "failed",

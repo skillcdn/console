@@ -2,6 +2,19 @@ import { TRANSCRIPT_COMPACTED_WORDS as COMPACTED_WORDS } from "../vocabulary.js"
 import { type Answer, answerOf, blocksOf } from "./answer.js";
 import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import { endOf, wait } from "./process.js";
+import {
+  conversationAnew,
+  errorLine,
+  leaveAsked,
+  lineEvent,
+  modelRefused,
+  noSession,
+  notSignedIn,
+  notStarted,
+  processEnded,
+  turnStopped,
+  withWhy,
+} from "./record-line.js";
 import type { DriverHost } from "./registry.js";
 import { connectionOf, METHOD_NOT_FOUND, RpcError } from "./rpc.js";
 import {
@@ -12,8 +25,6 @@ import {
   type DriverMessage,
   type DriverSession,
   errorsShown,
-  type Fact,
-  notStarted,
   type Probe,
   plainCut,
   plainCutEnd,
@@ -652,18 +663,16 @@ function sessionOf(
         if (update.status === "completed") {
           // Said as a fact as well as in words (ADR-0233), and to the runner too (ADR-0166):
           // what the agent was handed before is a summary at best.
-          emit(
-            { type: "event", kind: "status", text: COMPACTED_WORDS, data: { compacted: true } },
-            { type: "compacted" },
-          );
+          emit(lineEvent("compacted", COMPACTED_WORDS, { compacted: true }), { type: "compacted" });
           return;
         }
         const why = textOf(update.error)?.trim() ?? "";
-        emit({
-          type: "event",
-          kind: "status",
-          text: `The agent could not compact the conversation${why.length === 0 ? "" : `: ${cut(why, MAX_INPUT_LENGTH)}`}${/[.!?]$/.test(why) ? "" : "."}`,
-        });
+        emit(
+          lineEvent(
+            "not_compacted",
+            withWhy("The agent could not compact the conversation.", cut(why, MAX_INPUT_LENGTH)),
+          ),
+        );
         return;
       }
       case "config_option_update":
@@ -701,28 +710,17 @@ function sessionOf(
     const option = kinds
       .map((kind) => options.find((one) => one.kind === kind))
       .find((one) => one !== undefined && typeof one.optionId === "string");
-    const data: Record<string, Fact> = {
-      tool: known?.tool ?? textOf(call.kind) ?? "tool",
-      answer: option === undefined ? "cancelled" : mode === "allow" ? "allowed" : "denied",
-    };
-    if (callId !== undefined) {
-      data.id = callId;
-    }
-    if (turn !== undefined && data.answer !== "allowed") {
+    const answer = option === undefined ? "unanswered" : mode === "allow" ? "allowed" : "denied";
+    if (turn !== undefined && answer !== "allowed") {
       turn.refused = true;
     }
     flush();
-    emit({
-      type: "event",
-      kind: "permission",
-      text:
-        option === undefined
-          ? `Not answered, the agent offered no way to ${mode === "allow" ? "allow" : "refuse"} it: ${title}`
-          : mode === "allow"
-            ? `Allowed, with nobody at the terminal to ask: ${title}`
-            : `Denied, with nobody at the terminal to ask: ${title}`,
-      data,
-    });
+    emit(
+      leaveAsked(answer, title, {
+        tool: known?.tool ?? textOf(call.kind) ?? "tool",
+        ...(callId === undefined ? {} : { id: callId }),
+      }),
+    );
     void connection
       .answer(id, {
         outcome:
@@ -793,11 +791,13 @@ function sessionOf(
     const offered = standing?.choice.values ?? [];
     if (standing === undefined || !offered.includes(wanted)) {
       if (named !== undefined) {
-        emit({
-          type: "event",
-          kind: "status",
-          text: `runner.json names the mode ${named}, which this agent does not offer${offered.length === 0 ? "" : ` (it offers ${offered.join(", ")})`}: it runs in its own, and what it asks leave for is refused.`,
-        });
+        emit(
+          lineEvent(
+            "own_mode",
+            `runner.json names the mode ${named}, which this agent does not offer${offered.length === 0 ? "" : ` (it offers ${offered.join(", ")})`}: it runs in its own, and what it asks leave for is refused.`,
+            { asked: named, ...(offered.length === 0 ? {} : { offers: offered.join(", ") }) },
+          ),
+        );
       }
       return;
     }
@@ -816,11 +816,16 @@ function sessionOf(
         await connection.request("session/set_mode", { sessionId: session ?? "", modeId: wanted });
       }
     } catch (error) {
-      emit({
-        type: "event",
-        kind: "status",
-        text: `The agent did not take the mode ${wanted}${error instanceof Error ? ` (${error.message})` : ""}: it runs in its own, and what it asks leave for is refused.`,
-      });
+      emit(
+        lineEvent(
+          "own_mode",
+          withWhy(
+            `The agent did not take the mode ${wanted}: it runs in its own, and what it asks leave for is refused.`,
+            error instanceof Error ? error.message : "",
+          ),
+          { asked: wanted },
+        ),
+      );
     }
   };
 
@@ -873,7 +878,7 @@ function sessionOf(
       if (failure !== undefined) {
         const words = failure instanceof Error ? failure.message : String(failure);
         if (failure instanceof RpcError) {
-          emit({ type: "event", kind: "error", text: `The agent refused the turn: ${words}` });
+          emit(errorLine("turn_refused", withWhy("The agent refused the turn.", words)));
           if (failure.code === AUTH_REQUIRED || SIGN_IN.test(words)) {
             gaveUp = true;
             waiting = [];
@@ -900,32 +905,27 @@ function sessionOf(
       } else if (reason === "refusal") {
         gaveUp = true;
         waiting = [];
-        emit(
-          { type: "event", kind: "error", text: "The model refused to answer." },
-          { type: "cannot_go_on", state: "refused", reason: "model_refused" },
-        );
+        emit(modelRefused(), { type: "cannot_go_on", state: "refused", reason: "model_refused" });
         return;
       } else if (reason === "cancelled" || mine.cut !== undefined) {
-        emit({
-          type: "event",
-          kind: "status",
-          // An agent may end its turn where it is refused leave: nobody stopped that one.
-          text:
-            mine.cut === "message"
-              ? "The turn was stopped for a message."
-              : mine.cut === undefined && mine.refused
-                ? "The agent ended the turn where it was refused leave."
-                : "The turn was stopped.",
-        });
+        // An agent may end its turn where it is refused leave: nobody stopped that one.
+        emit(
+          mine.cut === undefined && mine.refused
+            ? lineEvent(
+                "turn_without_leave",
+                "The agent ended the turn where it was refused leave.",
+              )
+            : turnStopped(mine.cut === "message"),
+        );
       } else if (reason === "max_tokens" || reason === "max_turn_requests") {
-        emit({
-          type: "event",
-          kind: "status",
-          text:
-            reason === "max_tokens"
-              ? "The turn ended at the most the model writes in one."
-              : "The turn ended at the most requests the agent makes in one.",
-        });
+        emit(
+          reason === "max_tokens"
+            ? lineEvent("turn_at_length", "The turn ended at the most the model writes in one.")
+            : lineEvent(
+                "turn_at_requests",
+                "The turn ended at the most requests the agent makes in one.",
+              ),
+        );
       }
       // The agent is done when nothing it was sent still waits: what arrived meanwhile is its next turn.
       if (waiting.length > 0) {
@@ -947,10 +947,10 @@ function sessionOf(
   };
 
   /** Why the session could not open, said once; the process is ended, and nothing more is said of it. */
-  const cannotStart = (text: string, reason: "start" | "sign_in"): void => {
+  const cannotStart = (why: DriverEvent, reason: "start" | "sign_in"): void => {
     gaveUp = true;
     waiting = [];
-    emit({ type: "event", kind: "error", text }, { type: "cannot_go_on", state: "failed", reason });
+    emit(why, { type: "cannot_go_on", state: "failed", reason });
     void endOf(child);
   };
 
@@ -959,7 +959,9 @@ function sessionOf(
     const version = isObject(initialized) ? initialized.protocolVersion : undefined;
     if (version !== PROTOCOL_VERSION) {
       cannotStart(
-        `The product speaks version ${String(version)} of the Agent Client Protocol, and this runner version ${PROTOCOL_VERSION}.`,
+        noSession(
+          `It speaks version ${String(version)} of the Agent Client Protocol, and this runner version ${PROTOCOL_VERSION}.`,
+        ),
         "start",
       );
       return;
@@ -1000,20 +1002,17 @@ function sessionOf(
         }
         // A conversation the agent has no more, or never kept: said, and a new one begun, as
         // the runner begins one where the conversation kept was another product's.
-        emit({
-          type: "event",
-          kind: "status",
-          text: `The agent could not go on with the conversation it had (${error.message}): a new one begins.`,
-        });
+        emit(conversationAnew("agent", error.message));
       } finally {
         replaying = false;
       }
     } else if (options.resume !== undefined) {
-      emit({
-        type: "event",
-        kind: "status",
-        text: "This agent goes on with no conversation from one session to the next: a new one begins.",
-      });
+      emit(
+        lineEvent(
+          "conversation_anew",
+          "This agent goes on with no conversation from one session to the next: a new one begins.",
+        ),
+      );
     }
     // A conversation begun where another was to be gone on with is said as that (ADR-0166):
     // the runner counts nothing the agent was handed before as held by it.
@@ -1031,16 +1030,20 @@ function sessionOf(
         ) {
           throw error;
         }
-        emit({
-          type: "event",
-          kind: "status",
-          text: `The agent refused a session with the browser's server (${error.message}): one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.`,
-        });
+        emit(
+          lineEvent(
+            "no_browser",
+            withWhy(
+              `The agent refused a session with the browser's server: one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.`,
+              error.message,
+            ),
+          ),
+        );
         return connection.request("session/new", { ...place, mcpServers: [] });
       });
       session = isObject(opened) ? textOf(opened.sessionId) : undefined;
       if (session === undefined) {
-        cannotStart("The product opened a session and did not say which.", "start");
+        cannotStart(noSession("It answered without saying which."), "start");
         return;
       }
     }
@@ -1078,9 +1081,7 @@ function sessionOf(
       if (error instanceof RpcError) {
         const signIn = error.code === AUTH_REQUIRED || SIGN_IN.test(error.message);
         cannotStart(
-          signIn
-            ? `The product is not signed in: ${error.message}`
-            : `The product did not open a session: ${error.message}`,
+          signIn ? notSignedIn(error.message) : noSession(error.message),
           signIn ? "sign_in" : "start",
         );
       }
@@ -1088,7 +1089,7 @@ function sessionOf(
     });
     const late = wait(START_TIMEOUT_MS).then(() => {
       if (!ready && !gaveUp && !stopping) {
-        cannotStart("The product did not open a session in time.", "start");
+        cannotStart(noSession("It did not answer in time."), "start");
       }
     });
     void late;
@@ -1104,22 +1105,12 @@ function sessionOf(
       // Its end, cut after the secrets are out, so that none stands at the cut.
       const shown = errorsShown(errors, options.cutEnd ?? plainCutEnd);
       const reason = SIGN_IN.test(errors) ? "sign_in" : ready ? "crashed" : "start";
-      emit(
-        {
-          type: "event",
-          kind: "error",
-          text:
-            exit.error !== undefined
-              ? notStarted(exit.error)
-              : `The product's process ended${exit.signal === null ? ` with code ${exit.code}` : ` on ${exit.signal}`}.${shown.length === 0 ? "" : `\n${shown}`}`,
-        },
-        {
-          type: "cannot_go_on",
-          state: "failed",
-          reason,
-          ...(reason === "crashed" ? { exit: { code: exit.code, signal: exit.signal } } : {}),
-        },
-      );
+      emit(exit.error !== undefined ? notStarted(exit.error) : processEnded(exit, shown), {
+        type: "cannot_go_on",
+        state: "failed",
+        reason,
+        ...(reason === "crashed" ? { exit: { code: exit.code, signal: exit.signal } } : {}),
+      });
     }
     emit({ type: "ended", how: clean ? "exited" : "crashed" });
   })();
@@ -1162,7 +1153,7 @@ function sessionOf(
 /** A session that never began, with why: said once, as an agent that cannot go on. */
 function unstarted(text: string): DriverSession {
   async function* events(): AsyncGenerator<DriverEvent> {
-    yield { type: "event", kind: "error", text };
+    yield errorLine("not_started", withWhy("The product could not be started.", text));
     yield { type: "cannot_go_on", state: "failed", reason: "start" };
     yield { type: "ended", how: "crashed" };
   }

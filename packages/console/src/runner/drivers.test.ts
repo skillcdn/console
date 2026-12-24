@@ -102,6 +102,7 @@ describe.each(DRIVERS)(
     }
 
     it("says a command that is not there to start, with where it is looked for: nothing was taken", async () => {
+      const named = command.split("its command ")[1];
       const product = fakeChild();
       const session = create({ spawn: () => product.child, cwd: OPTIONS.cwd }).start(OPTIONS);
       product.exits(null, null, "spawn ENOENT");
@@ -113,6 +114,11 @@ describe.each(DRIVERS)(
         eventOf(
           "error",
           `The product could not be started: ${command} was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.`,
+          {
+            line: "not_started",
+            missing: true,
+            ...(named === undefined ? {} : { command: named }),
+          },
         ),
         { type: "cannot_go_on", state: "failed", reason: "start" },
         { type: "ended", how: "crashed" },
@@ -139,7 +145,10 @@ describe.each(DRIVERS)(
         product.exits(null, "SIGSEGV");
         await read;
         expect(events.slice(-3)).toEqual([
-          eventOf("error", "The product's process ended on SIGSEGV.\n[the end, 4000 at most]"),
+          eventOf("error", "The product's process ended on SIGSEGV.\n[the end, 4000 at most]", {
+            line: "process_ended",
+            exit: "SIGSEGV",
+          }),
           {
             type: "cannot_go_on",
             state: "failed",
@@ -237,7 +246,7 @@ describe.each(DRIVERS)(
 
 describe.each(DRIVERS.filter((driver) => driver.opens !== undefined))(
   "the $name driver, whose product opens $opens by being asked",
-  ({ create, opens }) => {
+  ({ create }) => {
     it("gives up one that does not within two minutes: nothing was taken", async () => {
       vi.useFakeTimers();
       const product: FakeChild = fakeChild({ closed: () => product.exits(0) });
@@ -254,7 +263,9 @@ describe.each(DRIVERS.filter((driver) => driver.opens !== undefined))(
       await vi.advanceTimersByTimeAsync(1);
       await read;
       expect(events).toEqual([
-        eventOf("error", `The product did not open ${opens} in time.`),
+        eventOf("error", "The product did not open a session.\nIt did not answer in time.", {
+          line: "no_session",
+        }),
         { type: "cannot_go_on", state: "failed", reason: "start" },
         { type: "ended", how: "exited" },
       ]);

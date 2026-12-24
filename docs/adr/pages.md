@@ -23,9 +23,11 @@ A sentence with parts is a function of its parts, and a Korean one gives a name 
 English is the source of the keys and Korean ships beside it, in the package; a component takes its words from a context, and a custom console passes packs of its own.
 The language is the person's, kept on the person by a server that knows nothing of packs (ADR-0065), and dates and numbers follow it through the platform's own formatting.
 The command stays English but for a plugin's own words, read in the person's language (ADR-0081).
+A runner's line on a session's record carries its name and its values, as a refusal its code, and the page says it by the pack.
 Why: a console built from the package speaks the same languages of itself, a choice kept on the person follows them to another browser, and the command's words are read by agents and parsed by scripts.
 Rejected: a translation library, a dependency and a syntax to learn for a few hundred words; the language in the address, which doubles every address; both forms of a particle after every name, where a wrong form after one reads better; Korean sentences written to need no particle, stiff in a feed read line after line;
-a language library for how a Latin word is read, a dependency for what would still be a guess.
+a language library for how a Latin word is read, a dependency for what would still be a guess;
+a runner's line known by its English, which breaks with a word changed.
 Spec: [packages/console/README.md](../../packages/console/README.md), "The components and the composition"; [package.md](../architecture/package.md), "The package and custom consoles"; [plugins/board.md](../specs/plugins/board.md), "The board".
 
 ## ADR-0065, ADR-0081: A plugin writes one text, in the language kept on a person or, failing one, the workspace's

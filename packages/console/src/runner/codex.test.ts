@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BROWSER_NOT_STARTED } from "./browser.js";
+import { BROWSER_NOT_STARTED, HEADLESS_TOOL } from "./browser.js";
 import { codexBuild, createCodexDriver } from "./codex.js";
 import type { DriverHost } from "./registry.js";
 import { eventOf, fakeChild } from "./testing/child.js";
@@ -364,6 +364,7 @@ describe("the codex driver", () => {
       // which the first line of a session would show while the turns ran "low".
       { type: "running", model: "gpt-6-luna", effort: "low", version: "0.172.0" },
       eventOf("status", "The product started.", {
+        line: "started",
         model: "gpt-6-luna",
         effort: "low",
         version: "0.172.0",
@@ -464,7 +465,11 @@ describe("the codex driver", () => {
     await refuses("thread/resume", `no rollout found for thread id ${THREAD}`);
     await answers("thread/start", opened({ thread: { id: another, cliVersion: "0.172.0" } }));
     expect(shapes(await said(4)).slice(0, 2)).toEqual([
-      ["status", "The product could not go on with the conversation it had (no", undefined],
+      [
+        "status",
+        "The product could not go on with the conversation it had: a ",
+        { line: "conversation_anew" },
+      ],
       "conversation",
     ]);
     // Said as one begun anew: the runner counts nothing from before it as held (ADR-0166).
@@ -646,6 +651,7 @@ describe("the codex driver", () => {
       eventOf(
         "status",
         `The product's own configuration starts a browser too, as browser, relay: off for this session, which has the browser runner.json names. Take it out (codex mcp remove browser; codex mcp remove relay), or name "browser": "none" in runner.json to keep your own.`,
+        { line: "other_browser_off", servers: "browser, relay" },
       ),
     );
 
@@ -706,7 +712,10 @@ describe("the codex driver", () => {
     // As the binary said it for a command that is not on the machine (0.179.0).
     product.says(serverSaid("failed", { error: reason }));
     expect((await said(4)).at(3)).toEqual(
-      eventOf("status", `${BROWSER_NOT_STARTED} The product said: ${reason}`),
+      eventOf("status", `${BROWSER_NOT_STARTED}\n${reason}`, {
+        line: "no_browser",
+        install: HEADLESS_TOOL.install,
+      }),
     );
     // Said once, whatever the product says of it after.
     product.says(serverSaid("failed", { error: reason }), answer("a-1", "Still here."));
@@ -735,11 +744,9 @@ describe("the codex driver", () => {
     early.product.says({ id: asked.id, result: opened() });
     const told = (await early.said(4)).at(3);
     const text = told?.type === "event" ? told.text : "";
-    expect(
-      text.startsWith(`${BROWSER_NOT_STARTED} The product said: no such program: [a secret] x`),
-    ).toBe(true);
+    expect(text.startsWith(`${BROWSER_NOT_STARTED}\nno such program: [a secret] x`)).toBe(true);
     expect(text).not.toContain("not-a-real-token");
-    expect(text.length).toBe(`${BROWSER_NOT_STARTED} The product said: `.length + 300);
+    expect(text.length).toBe(`${BROWSER_NOT_STARTED}\n`.length + 300);
 
     // One that names no reason is said without one; one of the whole process, of no thread, counts.
     const bare = started({ browser: "window" }, MACHINE);
@@ -748,7 +755,12 @@ describe("the codex driver", () => {
     await bare.answers("thread/start", opened());
     await bare.said(3);
     bare.product.says(serverSaid("failed", { threadId: null }));
-    expect((await bare.said(4)).at(3)).toEqual(eventOf("status", BROWSER_NOT_STARTED));
+    expect((await bare.said(4)).at(3)).toEqual(
+      eventOf("status", BROWSER_NOT_STARTED, {
+        line: "no_browser",
+        install: HEADLESS_TOOL.install,
+      }),
+    );
 
     // A session that was handed no browser says nothing of a server of that name: it is the
     // account's own, in its own configuration.
@@ -1292,7 +1304,11 @@ describe("the codex driver", () => {
     await session.send(message("Stop, and read this.", "now"));
     expect((await request("turn/interrupt")).params).toEqual({ threadId: THREAD, turnId: TURN });
     product.says(turnCompleted(TURN, "interrupted"));
-    expect((await said(4)).at(3)).toEqual(eventOf("status", "The turn was stopped for a message."));
+    expect((await said(4)).at(3)).toEqual(
+      eventOf("status", "The turn was stopped for a message.", {
+        line: "turn_stopped_for_message",
+      }),
+    );
     // The one that was never read goes first, and the one the turn was stopped for after it.
     expect(await answers("turn/start", { turn: turnOf(NEXT_TURN) })).toEqual({
       threadId: THREAD,
@@ -1365,7 +1381,7 @@ describe("the codex driver", () => {
     // The product answers when the turn is over, and says so by itself (as seen, 0.172.0).
     product.says(turnCompleted(TURN, "interrupted"));
     expect((await said(5)).slice(3)).toEqual([
-      eventOf("status", "The turn was stopped."),
+      eventOf("status", "The turn was stopped.", { line: "turn_stopped" }),
       { type: "turn_completed" },
     ]);
     // The turn began with its message, which was the product's from then on.
@@ -1400,6 +1416,7 @@ describe("the codex driver", () => {
       eventOf(
         "error",
         "The product's process ended with code 2 before it answered as its app server, which this driver speaks to (codex app-server).\nerror: unrecognized subcommand 'app-server'",
+        { line: "process_ended", exit: "code 2" },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
       { type: "ended", how: "crashed" },
@@ -1508,7 +1525,7 @@ describe("the codex driver", () => {
     await answers("turn/start", { turn: turnOf(NEXT_TURN) });
     product.says(turnCompleted(NEXT_TURN, "failed"));
     expect((await said(7)).slice(5)).toEqual([
-      eventOf("error", "The turn ended with an error."),
+      eventOf("error", "The turn ended with an error.", { line: "turn_failed" }),
       { type: "turn_completed" },
     ]);
   });
@@ -1522,7 +1539,8 @@ describe("the codex driver", () => {
     expect((await said(4)).at(3)).toEqual(
       eventOf(
         "error",
-        "The product refused the turn: Input exceeds the maximum length of 1048576 characters.",
+        "The product refused the turn.\nInput exceeds the maximum length of 1048576 characters.",
+        { line: "turn_refused" },
       ),
     );
     // A turn that ended: the message is not sent again, and the next one is the next turn's.
@@ -1537,7 +1555,9 @@ describe("the codex driver", () => {
     await out.session.send(message("Go."));
     await out.refuses("turn/start", "Not logged in: run codex login.");
     expect((await out.said(5)).slice(3)).toEqual([
-      eventOf("error", "The product refused the turn: Not logged in: run codex login."),
+      eventOf("error", "The product refused the turn.\nNot logged in: run codex login.", {
+        line: "turn_refused",
+      }),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
     ]);
     expect(out.taken.count).toBe(0);
@@ -1551,7 +1571,10 @@ describe("the codex driver", () => {
     product.exits(1);
     await read;
     expect(events.slice(3)).toEqual([
-      eventOf("error", "The product's process ended with code 1."),
+      eventOf("error", "The product's process ended with code 1.", {
+        line: "process_ended",
+        exit: "code 1",
+      }),
       {
         type: "cannot_go_on",
         state: "failed",
@@ -1570,7 +1593,8 @@ describe("the codex driver", () => {
     expect(await refused.said(2)).toEqual([
       eventOf(
         "error",
-        "The product did not open a conversation: invalid thread settings override: sandbox",
+        "The product did not open a session.\ninvalid thread settings override: sandbox",
+        { line: "no_session" },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
@@ -1584,7 +1608,9 @@ describe("the codex driver", () => {
     const out = started();
     await out.refuses("initialize", "401 Unauthorized");
     expect((await out.said(2)).slice(0, 2)).toEqual([
-      eventOf("error", "The product is not signed in: 401 Unauthorized"),
+      eventOf("error", "The product is not signed in.\n401 Unauthorized", {
+        line: "not_signed_in",
+      }),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
     ]);
 
@@ -1592,7 +1618,9 @@ describe("the codex driver", () => {
     await nameless.answers("initialize", INITIALIZED);
     await nameless.answers("thread/start", { thread: { id: "../not an id" }, model: "gpt-6-sol" });
     expect((await nameless.said(2)).at(0)).toEqual(
-      eventOf("error", "The product opened a conversation and did not say which."),
+      eventOf("error", "The product did not open a session.\nIt answered without saying which.", {
+        line: "no_session",
+      }),
     );
   });
 
@@ -1635,28 +1663,28 @@ describe("the codex driver", () => {
     expect(shapes((await said(8)).slice(3))).toEqual([
       [
         "permission",
-        "Denied, with nobody at the terminal to ask: git push --force",
-        { tool: "command_execution", answer: "denied", id: "call_1" },
+        "Denied, with nobody at the terminal to ask.\ngit push --force",
+        { line: "leave_denied", tool: "command_execution", answer: "denied", id: "call_1" },
       ],
       [
         "permission",
-        "Denied, with nobody at the terminal to ask: writes outside t",
-        { tool: "file_change", answer: "denied", id: "call_2" },
+        "Denied, with nobody at the terminal to ask.\nwrites outside t",
+        { line: "leave_denied", tool: "file_change", answer: "denied", id: "call_2" },
       ],
       [
         "permission",
-        "Denied, with nobody at the terminal to ask: more than the mo",
-        { tool: "permissions", answer: "denied", id: "call_3" },
+        "Denied, with nobody at the terminal to ask.\nmore than the mo",
+        { line: "leave_denied", tool: "permissions", answer: "denied", id: "call_3" },
       ],
       [
         "permission",
-        "Denied, with nobody at the terminal to ask: a question for a",
-        { tool: "request_user_input", answer: "denied", id: "call_4" },
+        "Denied, with nobody at the terminal to ask.\na question for a",
+        { line: "leave_denied", tool: "request_user_input", answer: "denied", id: "call_4" },
       ],
       [
         "permission",
-        "Denied, with nobody at the terminal to ask: Your name?",
-        { tool: "board.elicitation", answer: "denied" },
+        "Denied, with nobody at the terminal to ask.\nYour name?",
+        { line: "leave_denied", tool: "board.elicitation", answer: "denied" },
       ],
     ]);
     await until("every request to be answered", () => sent().some((one) => one.id === 7));
@@ -2000,7 +2028,8 @@ describe("the codex driver", () => {
     expect(await old.said(2)).toEqual([
       eventOf(
         "error",
-        "This Codex is 0.138.2, and the driver speaks to 0.139.0 or later, whose app server says a message back when it reads it. Update it, as it was installed.",
+        "The product did not open a session.\nThis Codex is 0.138.2, and the driver speaks to 0.139.0 or later, whose app server says a message back when it reads it. Update it, as it was installed.",
+        { line: "no_session" },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
@@ -2066,7 +2095,8 @@ describe("the codex driver", () => {
     expect(await wider.said(2)).toEqual([
       eventOf(
         "error",
-        "The product opened the conversation in its sandbox danger-full-access, which allows more than read-only, the one it was asked for.",
+        "The product did not open a session.\nIts sandbox was to be danger-full-access, which allows more than read-only, the one it was asked for.",
+        { line: "no_session" },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
@@ -2080,11 +2110,13 @@ describe("the codex driver", () => {
         "status",
         "The product started, in its sandbox read-only and not in workspace-write, which it was asked for.",
         {
+          line: "started",
           model: "gpt-6-sol",
           effort: null,
           version: "0.172.0",
           mode: "approve-for-me",
           sandbox: "read-only",
+          asked: "workspace-write",
         },
       ),
     );

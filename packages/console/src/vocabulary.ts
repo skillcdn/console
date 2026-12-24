@@ -302,6 +302,71 @@ export type TranscriptKind = (typeof TRANSCRIPT_KINDS)[number];
 export const TRANSCRIPT_COMPACTED_WORDS = "The product compacted the conversation.";
 
 /**
+ * The lines a runner and its drivers write on a session's record in words of their own
+ * (ADR-0012), each named by the fact `line` of its event beside the values it carries, so that a
+ * page says it in its reader's language; the event's text says it in English. What a product says
+ * is no such line, and is shown as it came: beside one, it stands under the text's first line.
+ */
+export const RUNNER_LINES = [
+  // The product, as its driver reads it.
+  "not_started",
+  "no_session",
+  "not_signed_in",
+  "started",
+  "goes_on",
+  "conversation_anew",
+  "compacted",
+  "not_compacted",
+  "asking_again",
+  "model_refused",
+  "turn_refused",
+  "turn_failed",
+  "process_ended",
+  "turn_stopped",
+  "turn_stopped_for_message",
+  "turn_without_leave",
+  "turn_at_length",
+  "turn_at_requests",
+  "subagent_over",
+  "subagent_again",
+  "no_browser",
+  "other_browser_off",
+  "own_mode",
+  "leave_allowed",
+  "leave_denied",
+  "leave_unanswered",
+  // The session, and what ends it.
+  "session_ended",
+  "waits_for_subagents",
+  "waited_for_subagents",
+  "product_updated",
+  "signed_anew",
+  "runner_updated",
+  "runner_changed",
+  // What the runner told the agent, or woke it for.
+  "woken",
+  "update_told",
+  "usage_near",
+  "limit_reached",
+  "limit_back",
+  "cut",
+  "cut_back",
+  // What was sent and not read, and what the record lacks.
+  "sent_again",
+  "never_taken",
+  "let_go_after_reset",
+  "own_reset_stopped",
+  "own_reset_replaced",
+  "unsent",
+  // What may be why the agent is not heard as it should be.
+  "unknown_output",
+  "version_untried",
+  "product_changed",
+] as const;
+
+export type RunnerLine = (typeof RUNNER_LINES)[number];
+
+/**
  * How a turn of an agent account ended, as its transcript says (ADR-0233): `completed`, the
  * agent done with what it was handed; `failed`, ended by an error of the product's with no word
  * that it completed, a refusal or a usage limit say; `ended`, its session ended first;

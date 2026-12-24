@@ -195,6 +195,20 @@ export function cutLine(
   return `The agent was cut at work, ${whenOf(cut, moment)}: ${causeOf(cut, moment)}.${next}`;
 }
 
+/** What a line of a cut carries beside its words, the moments as they are kept: how many times in a row and until when the runner waits only from the second on. */
+export const cutFacts = (
+  cut: Pick<Cut, "at" | "booted" | "detail"> & Partial<Pick<Cut, "times" | "until">>,
+): Record<string, string | number> => ({
+  at: new Date(cut.at).toISOString(),
+  ...(cut.booted === undefined ? {} : { booted: new Date(cut.booted).toISOString() }),
+  ...(cut.detail === undefined ? {} : { exit: cut.detail.replace(/^(?:with|on) /, "") }),
+  ...(cut.times === undefined || cut.times === 1 ? {} : { times: cut.times }),
+  // Past the last time the runner goes on by itself it waits for nothing.
+  ...(cut.until === undefined || (cut.times ?? 1) > MAX_GOES_ON
+    ? {}
+    : { until: new Date(cut.until).toISOString() }),
+});
+
 /** What the record of the session after it says: that the runner began it, for what was cut when and why. */
 export const cutBackLine = (cut: Cut, moment: Moment): string =>
   `The runner brought the agent back, which was cut at work ${whenOf(cut, moment)}: ${causeOf(cut, moment)}.`;

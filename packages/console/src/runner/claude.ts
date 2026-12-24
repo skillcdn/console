@@ -4,9 +4,20 @@ import {
   TRANSCRIPT_COMPACTED_WORDS as COMPACTED_WORDS,
   TRANSCRIPT_PICTURE_TYPES,
 } from "../vocabulary.js";
-import { BROWSER_NOT_STARTED, drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
+import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
 import { endOf, wait } from "./process.js";
+import {
+  browserNotStarted,
+  errorLine,
+  leaveAsked,
+  lineEvent,
+  modelRefused,
+  notStarted,
+  processEnded,
+  turnFailed,
+  turnStopped,
+} from "./record-line.js";
 import type { DriverHost } from "./registry.js";
 import {
   type Child,
@@ -19,7 +30,6 @@ import {
   type DriverSession,
   errorsShown,
   type Fact,
-  notStarted,
   type Picture,
   plainCut,
   plainCutEnd,
@@ -330,17 +340,11 @@ function denialOf(denial: unknown, cut: Cut): DriverEvent | undefined {
     return undefined;
   }
   const tool = textOf(denial.tool_name) ?? "a tool";
-  const data: Record<string, Fact> = { tool, answer: "denied" };
   const id = textOf(denial.tool_use_id);
-  if (id !== undefined) {
-    data.id = id;
-  }
-  return {
-    type: "event",
-    kind: "permission",
-    text: `Denied, with nobody at the terminal to ask: ${tool} ${inputOf(denial.tool_input, cut)}`.trim(),
-    data,
-  };
+  return leaveAsked("denied", `${tool} ${inputOf(denial.tool_input, cut)}`, {
+    tool,
+    ...(id === undefined ? {} : { id }),
+  });
 }
 
 /** What the lines of one process left so far, for the next line to be read by. */
@@ -506,7 +510,7 @@ function overOf(line: Json, state: Read): DriverEvent | undefined {
       : how === "stopped"
         ? "The sub-agent was stopped."
         : `The sub-agent failed.${why.length === 0 ? "" : `\n${state.cut(why, MAX_SUMMARY_LENGTH)}`}`;
-  return { type: "event", kind: "status", text, data: { ...factsOf(parent, state), over: how } };
+  return lineEvent("subagent_over", text, { ...factsOf(parent, state), over: how });
 }
 
 /**
@@ -615,14 +619,15 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
           // A mode the account or the model does not have is not the one the product starts
           // in: said where it is read, since it is what the agent does without asking.
           const other = mode !== null && !sameMode(mode, state.asked);
-          events.push({
-            type: "event",
-            kind: "status",
-            text: other
-              ? `The product started, in the permission mode ${mode} and not in ${state.asked}, which it was asked for.`
-              : "The product started.",
-            data: { model, effort, version, mode },
-          });
+          events.push(
+            lineEvent(
+              "started",
+              other
+                ? `The product started, in the permission mode ${mode} and not in ${state.asked}, which it was asked for.`
+                : "The product started.",
+              { model, effort, version, mode, ...(other ? { asked: state.asked } : {}) },
+            ),
+          );
           // The product goes on where a server it was started with did not start, and says so
           // only here: without this line an agent that was told it has a browser has none,
           // and nobody reads why.
@@ -635,19 +640,16 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
                 server.status === "failed",
             );
           if (failed) {
-            events.push({
-              type: "event",
-              kind: "status",
-              text: BROWSER_NOT_STARTED,
-            });
+            events.push(browserNotStarted());
           }
         } else if (runs !== state.runs) {
-          events.push({
-            type: "event",
-            kind: "status",
-            text: "The product goes on with another model, or in another permission mode.",
-            data: { model, effort, version, mode },
-          });
+          events.push(
+            lineEvent(
+              "goes_on",
+              "The product goes on with another model, or in another permission mode.",
+              { model, effort, version, mode },
+            ),
+          );
         }
         state.began = true;
         state.runs = runs;
@@ -657,22 +659,23 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
         // here, and the size it had before where the product says it.
         const metadata = isObject(line.compact_metadata) ? line.compact_metadata : undefined;
         const before = countOf(metadata?.pre_tokens);
-        events.push({
-          type: "event",
-          kind: "status",
-          text: COMPACTED_WORDS,
-          data: before === undefined ? { compacted: true } : { compacted: true, before },
-        });
+        events.push(
+          lineEvent("compacted", COMPACTED_WORDS, {
+            compacted: true,
+            ...(before === undefined ? {} : { before }),
+          }),
+        );
         // The runner's to know too: what the agent was handed before is a summary at best.
         events.push({ type: "compacted" });
       } else if (line.subtype === "api_retry") {
         const attempt = typeof line.attempt === "number" ? line.attempt : null;
-        events.push({
-          type: "event",
-          kind: "error",
-          text: "The product is asking the model again after a request that failed.",
-          data: { attempt },
-        });
+        events.push(
+          errorLine(
+            "asking_again",
+            "The product is asking the model again after a request that failed.",
+            { attempt },
+          ),
+        );
       } else if (line.subtype === "task_started") {
         // A sub-agent is a task of the product's own, which names the call that started it
         // (`task_type`, `tool_use_id`, as its documentation has them).
@@ -689,12 +692,13 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
             // One known already is started again, by a message the agent sent it or by the
             // product once a command of its own ended (seen with 2.1.322): an event of the
             // sub-agent's, under the call its events name, whatever call this line names.
-            events.push({
-              type: "event",
-              kind: "status",
-              text: "The sub-agent was started again.",
-              data: factsOf(known, state),
-            });
+            events.push(
+              lineEvent(
+                "subagent_again",
+                "The sub-agent was started again.",
+                factsOf(known, state),
+              ),
+            );
           }
         }
       } else if (line.subtype === "background_tasks_changed") {
@@ -862,11 +866,7 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
       // The model's own word for an answer it would not give.
       if (line.stop_reason === "refusal") {
         state.tokens = undefined;
-        events.push({
-          type: "event",
-          kind: "error",
-          text: "The model refused to answer.",
-        });
+        events.push(modelRefused());
         events.push({ type: "cannot_go_on", state: "refused", reason: "model_refused" });
         return events;
       }
@@ -905,12 +905,7 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
         return events;
       }
       if (line.is_error === true && !stopped) {
-        events.push({
-          type: "event",
-          kind: "error",
-          text: said.length === 0 ? "The turn ended with an error." : said,
-          data: { subtype: textOf(line.subtype) ?? null },
-        });
+        events.push(turnFailed(said, { subtype: textOf(line.subtype) ?? null }));
         if (SIGN_IN.test(said)) {
           state.tokens = undefined;
           events.push({ type: "cannot_go_on", state: "failed", reason: "sign_in" });
@@ -929,16 +924,12 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
       // message, and with a message written as a turn was ending.
       if (state.waiting.size > 0) {
         if (stopped) {
-          events.push({
-            type: "event",
-            kind: "status",
-            text: "The turn was stopped for a message.",
-          });
+          events.push(turnStopped(true));
         }
         return events;
       }
       if (stopped) {
-        events.push({ type: "event", kind: "status", text: "The turn was stopped." });
+        events.push(turnStopped(false));
       }
       // Said where a result counted what was read; a build that counts nothing says none.
       const cost = state.tokens;
@@ -1089,11 +1080,7 @@ function sessionOf(
       const said = child.errors().trim();
       // Its end, cut after the secrets are out, so that none stands at the cut.
       const shown = errorsShown(said, cutEnd);
-      const text =
-        exit.error !== undefined
-          ? notStarted(exit.error, command)
-          : `The product's process ended${exit.signal === null ? ` with code ${exit.code}` : ` on ${exit.signal}`}.${shown.length === 0 ? "" : `\n${shown}`}`;
-      yield { type: "event", kind: "error", text };
+      yield exit.error !== undefined ? notStarted(exit.error, command) : processEnded(exit, shown);
       const reason = SIGN_IN.test(said) ? "sign_in" : state.began ? "crashed" : "start";
       yield {
         type: "cannot_go_on",

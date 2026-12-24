@@ -53,7 +53,7 @@ import {
   usedHundredths,
 } from "../api.js";
 import { today } from "../dates.js";
-import { type Messages, useWords } from "../i18n/index.js";
+import { type Messages, useLanguage, useWords } from "../i18n/index.js";
 import { listenPlaceOf, listensInOrder } from "../listen-kind.js";
 import { placeHrefOf } from "../services.js";
 import { FigureTable } from "./charts.js";
@@ -61,6 +61,7 @@ import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { RECORD_PAGE_SIZE, SHORT_PAGE_SIZE, ShowMore, useMoreWords, usePaged } from "./paged.js";
 import { Lightbox, type PictureState, PictureThumb, thumbOf, usePicture } from "./pictures.js";
+import { runnerLine } from "./runner-line.js";
 import { afterRecorded, afterTold, takenBy } from "./taken.js";
 import {
   Avatar,
@@ -1339,7 +1340,8 @@ export function talkLinesOf(input: {
 const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
   props: TalkLineProps,
 ): ReactNode {
-  const all = useWords();
+  const pack = useLanguage();
+  const all = pack.messages;
   const words = all.agents.page.live;
   const { one, hands } = props;
   const kinds: Readonly<Record<string, string>> = words.kinds;
@@ -1413,7 +1415,24 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
     const failed = one.result?.data.error === true;
     const answer = word(one.permission?.data.answer);
     const refused = answer !== undefined && answer !== "allowed";
-    const line = firstLine(one.call?.text ?? one.permission?.text ?? one.result?.text ?? "");
+    // Leave the runner answered for, or the product refused by itself, is a line of the runner's
+    // own: why, and what it was asked for.
+    const own = one.permission && runnerLine(one.permission, pack);
+    const asked = own?.rest ?? one.permission?.text ?? "";
+    const line = firstLine(
+      one.call?.text ?? (one.permission === undefined ? (one.result?.text ?? "") : asked),
+    );
+    const permission = one.permission !== undefined && (
+      <p className="sc-talk-note-line">
+        {[
+          kinds.permission ?? "",
+          own?.text ?? (answer === undefined ? "" : wordOf(words.answers, answer)),
+          asked,
+        ]
+          .filter((part) => part.length > 0)
+          .join(" · ")}
+      </p>
+    );
     // Whose the call is, where a sub-agent made it: read off the line's own events, as
     // everything a line shows is, so that it is drawn again only when they are others. Under
     // the sub-agent that made it, it is not said again.
@@ -1468,13 +1487,7 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
               </span>
             </summary>
             <div className="sc-talk-tool-body">
-              {one.permission !== undefined && (
-                <p className="sc-talk-note-line">
-                  {kinds.permission}
-                  {answer === undefined ? "" : ` · ${wordOf(words.answers, answer)}`}
-                  {one.permission.text.length > 0 && ` · ${one.permission.text}`}
-                </p>
-              )}
+              {permission}
               {one.call !== undefined && text(one.call, "sc-talk-code", props.whole)}
               {steps.length > 0 && (
                 <ol className="sc-talk sc-talk-steps" aria-label={words.agent.steps}>
@@ -1516,13 +1529,7 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
             {when(first)}
           </summary>
           <div className="sc-talk-tool-body">
-            {one.permission !== undefined && (
-              <p className="sc-talk-note-line">
-                {kinds.permission}
-                {answer === undefined ? "" : ` · ${wordOf(words.answers, answer)}`}
-                {one.permission.text.length > 0 && ` · ${one.permission.text}`}
-              </p>
-            )}
+            {permission}
             {one.call !== undefined && text(one.call, "sc-talk-code", props.whole)}
             {one.result !== undefined &&
               text(one.result, "sc-talk-code sc-talk-code-answer", props.wholeAnswer)}
@@ -1690,18 +1697,27 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
   // agent at work, is not said twice as a fact.
   // The id of the call that started a sub-agent is for joining, and says nothing to a reader;
   // whose a note is, is not said again under the sub-agent that made it.
+  // A line of the runner's own is said in the reader's language, with the product's words of
+  // why, where it gave any, under it as they came.
+  const full = props.whole ?? event.text;
+  const own = runnerLine({ data: event.data, text: full }, pack);
   const facts = Object.entries(event.data).filter(
     ([name, fact]) =>
       fact !== null &&
-      name !== "signal" &&
-      name !== "kind" &&
-      name !== "ended" &&
-      name !== "over" &&
-      name !== "cut" &&
-      name !== "parent" &&
+      (own === undefined
+        ? name !== "signal" &&
+          name !== "kind" &&
+          name !== "ended" &&
+          name !== "over" &&
+          name !== "cut" &&
+          name !== "line" &&
+          name !== "parent"
+        : own.shows(name)) &&
       !(name === "subagent" && props.inside === true),
   );
-  const lines = event.text.split("\n").filter((line) => line.trim().length > 0);
+  const said = own?.rest ?? full;
+  const lines = said.split("\n").filter((line) => line.trim().length > 0);
+  const short = own === undefined && lines.length === 1 ? lines[0] : own?.text;
   return (
     <li
       className={cx(
@@ -1719,10 +1735,15 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
             {wordOf(words.facts, name)} {String(fact)}
           </span>
         ))}
-        {lines.length === 1 && <span>{lines[0]}</span>}
+        {short !== undefined && <span>{short}</span>}
         {when(event)}
       </span>
-      {lines.length > 1 && text(event, "sc-talk-text sc-talk-text-note", props.whole)}
+      {lines.length > (own === undefined ? 1 : 0) &&
+        text(
+          { ...event, text: said },
+          "sc-talk-text sc-talk-text-note",
+          props.whole === undefined ? undefined : said,
+        )}
       {pictures(event)}
     </li>
   );

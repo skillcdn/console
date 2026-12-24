@@ -21,7 +21,7 @@ import {
   restRunnerHeartbeatInputSchema,
 } from "../schemas.js";
 import { firstOf, hasForbiddenCodePoint, withoutForbiddenCodePoints } from "../text.js";
-import type { AgentStateReason, TranscriptKind } from "../vocabulary.js";
+import type { AgentStateReason, RunnerLine, TranscriptKind } from "../vocabulary.js";
 import {
   accountNotesOf,
   UPDATE_WORDS_IN_MESSAGE_AT_MOST,
@@ -35,6 +35,7 @@ import {
   type AtWork,
   type Cut,
   cutBackLine,
+  cutFacts,
   cutLine,
   cutWords,
   type FoundCut,
@@ -588,10 +589,12 @@ interface Outgoing {
 }
 
 /** What an ending is for, as the record says it of one that waits for sub-agents (ADR-0162). */
-const FOR_UPDATE = "for an update of the command the runner runs from";
-const FOR_CHANGE = "for the desk's runner.json, which changed";
-const FOR_CHOICE = "for the model or the effort chosen";
-const FOR_RESET = "for the account's own reset";
+const ENDS_FOR = {
+  update: "for an update of the command the runner runs from",
+  change: "for the desk's runner.json, which changed",
+  choice: "for the model or the effort chosen",
+  reset: "for the account's own reset",
+};
 
 /** What an event takes of a batch as the console counts one: its JSON, and the ids of its pictures. */
 const sentBytes = (event: Outgoing): number =>
@@ -1462,6 +1465,14 @@ export function createRunner(options: RunnerOptions): Runner {
     }
   };
 
+  /** Writes a line of the runner's own on the record, by its name and with what it carries (ADR-0012). */
+  const recordLine = (
+    target: OpenSession,
+    line: RunnerLine,
+    text: string,
+    data: Readonly<Record<string, Fact>> = {},
+  ): void => record(target, "status", text, { line, ...data });
+
   /**
    * Lets go of the oldest of what waits to be sent once more waits than the runner keeps, and
    * says so on the record: one event stands in the place of the first let go, with how many
@@ -1499,7 +1510,7 @@ export function createRunner(options: RunnerOptions): Runner {
       kind: "status",
       at: first.at,
       ...said,
-      data: { let_go: gone },
+      data: { line: "unsent" satisfies RunnerLine, let_go: gone },
       held,
       gone,
     });
@@ -2137,8 +2148,13 @@ export function createRunner(options: RunnerOptions): Runner {
    * The line of a cut on its session's record. What the runner does next is in it only where it
    * goes on: not after a stop that stands, nor once the account's own reset let go of the work.
    */
-  const lineOfCut = (of: Cut): string =>
-    cutLine(held || cut === undefined ? { ...of, times: 1, until: undefined } : of, moment);
+  const lineOfCut = (of: Cut): { text: string; data: Record<string, Fact> } => {
+    const said = held || cut === undefined ? { ...of, times: 1, until: undefined } : of;
+    return {
+      text: cutLine(said, moment),
+      data: { line: "cut" satisfies RunnerLine, cut: of.by, ...cutFacts(said) },
+    };
+  };
 
   /** The line of a cut on the record of the session that was cut, by its number: tried again it keeps that, which the console takes once. */
   let cutEvent: { readonly session: string; readonly n: number } | undefined;
@@ -2166,8 +2182,7 @@ export function createRunner(options: RunnerOptions): Runner {
               n: cutEvent.n,
               kind: "status",
               at: new Date(options.now()).toISOString(),
-              text: lineOfCut(cut),
-              data: { cut: cut.by },
+              ...lineOfCut(cut),
             },
           ],
         });
@@ -2196,7 +2211,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * the runner waits for it, counted from when it first held an ending so, and said on the
    * record once where sub-agents are what it waits for, and once more where it waited in vain.
    */
-  const within = (target: OpenSession, why: string): boolean => {
+  const within = (target: OpenSession, ends: keyof typeof ENDS_FOR): boolean => {
+    const why = ENDS_FOR[ends];
     const now = options.now();
     target.heldSince ??= now;
     const waits = now - target.heldSince < timing.subagentsMs;
@@ -2204,13 +2220,15 @@ export function createRunner(options: RunnerOptions): Runner {
     if (target.background > 0 && target.heldSaid !== word) {
       target.heldSaid = word;
       const many = `${target.background} ${target.background === 1 ? "sub-agent" : "sub-agents"} at work in the background`;
-      const most = `${Math.round(timing.subagentsMs / 60_000)} minutes`;
-      record(
+      const minutes = Math.round(timing.subagentsMs / 60_000);
+      const most = `${minutes} minutes`;
+      recordLine(
         target,
-        "status",
+        waits ? "waits_for_subagents" : "waited_for_subagents",
         waits
           ? `The session is to end ${why}, with ${many}: the runner waits until none is at work, ${most} at most.`
           : `The runner waited ${most} for the sub-agents in the background, and waits no longer: the session ends ${why}, with ${many}.`,
+        { for: ends, agents: target.background, minutes },
       );
       log(
         `session ${target.id} is to end ${why}, with ${many}: the runner ${waits ? "waits for them" : "waited for long enough"}`,
@@ -2225,8 +2243,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * the last two for as long as the runner waits for them. What a supervisor ends, a stop, a
    * restart or a reset, asks nothing of it.
    */
-  const busy = (target: OpenSession | undefined, why: string): boolean =>
-    target !== undefined && (target.turn || (goesOn(target) && within(target, why)));
+  const busy = (target: OpenSession | undefined, ends: keyof typeof ENDS_FOR): boolean =>
+    target !== undefined && (target.turn || (goesOn(target) && within(target, ends)));
 
   /**
    * Whether the runner is to end for an update and hands nothing more over (ADR-0101). Not
@@ -2235,7 +2253,7 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const closing = (): boolean =>
     updatedTo !== undefined &&
-    !(session !== undefined && session.background > 0 && within(session, FOR_UPDATE));
+    !(session !== undefined && session.background > 0 && within(session, "update"));
 
   /**
    * Notes a tool call of the agent's own begun or done (ADR-0214). One begun in a turn under
@@ -2500,9 +2518,8 @@ export function createRunner(options: RunnerOptions): Runner {
       atWork = { ...mark, turn: false, signals: [], summed: undefined, call: undefined };
       await persist();
     }
-    record(target, "status", cutLine({ at: mark.seen, by: ended, times: 1 }, moment), {
-      cut: ended,
-    });
+    const here = { at: mark.seen, by: ended, times: 1 };
+    recordLine(target, "cut", cutLine(here, moment), { cut: ended, ...cutFacts(here) });
     log("the runner ends with the agent at work: the runner started after brings it back");
   };
 
@@ -2535,7 +2552,7 @@ export function createRunner(options: RunnerOptions): Runner {
     // runner itself ends and by the runner where the product had not started; else it is on
     // the record as never read.
     await leave(target, stopped ? "after" : already || target.took ? undefined : "next");
-    record(target, "status", `The session ended: ${how}.`, { ended: how });
+    recordLine(target, "session_ended", `The session ended: ${how}.`, { ended: how });
     // The pictures left of the session get one wait together, counted from here: the end
     // holds the loop, and so the heartbeat, no longer than that for them (ADR-0252).
     const cut = setTimeout(() => {
@@ -3075,9 +3092,9 @@ export function createRunner(options: RunnerOptions): Runner {
         `a newer command exists: the console runs ${newer.version}, and this runner runs from ${options.version}; the agent was ${unsent ? "woken for it" : "told"}, with what installs it`,
       );
       if (unsent) {
-        record(
+        recordLine(
           target,
-          "status",
+          "woken",
           `The runner woke the agent to say that a newer command exists: the console runs ${newer.version}, and the runner runs from ${options.version}.`,
           { woken: "newer", console: newer.version },
         );
@@ -3091,9 +3108,9 @@ export function createRunner(options: RunnerOptions): Runner {
         `the agent was ${unsent ? "woken" : "told"} to keep its product current${started === null ? "" : `: ${lineOf(driver.product.name) ?? "the product"} last started as ${started}`}`,
       );
       if (unsent) {
-        record(
+        recordLine(
           target,
-          "status",
+          "woken",
           `The runner woke the agent to keep its product current${started === null ? "" : `: ${lineOf(driver.product.name) ?? "the product"} last started as ${started}`}.`,
           { woken: "product", started },
         );
@@ -3106,9 +3123,9 @@ export function createRunner(options: RunnerOptions): Runner {
         `the agent was ${unsent ? "woken" : "told"} that its product's sign-in ends ${ending.endsAt}`,
       );
       if (unsent) {
-        record(
+        recordLine(
           target,
-          "status",
+          "woken",
           `The runner woke the agent to renew its product's sign-in, which ends ${moment(ending.endsAt)}.`,
           { woken: "sign_in", until: ending.endsAt },
         );
@@ -3126,14 +3143,18 @@ export function createRunner(options: RunnerOptions): Runner {
     if (gone !== undefined) {
       cutWord = "handed";
       target.returning = true;
-      record(target, "status", cutBackLine(gone, moment), { cut: "back" });
+      recordLine(target, "cut_back", cutBackLine(gone, moment), {
+        cut: "back",
+        by: gone.by,
+        ...cutFacts({ ...gone, times: undefined, until: undefined }),
+      });
       log(`the agent is brought back to what was cut, with ${batch.length} kept for it`);
     } else if (returned !== undefined) {
-      record(
+      recordLine(
         target,
-        "status",
+        "limit_back",
         `The runner handed the agent word that its usage limit stopped it, since ${moment(new Date(returned.since).toISOString())}, with what reached it meanwhile.`,
-        { limit: "back", kept: batch.length },
+        { limit: "back", since: new Date(returned.since).toISOString(), kept: batch.length },
       );
       log(`the agent is handed word of its usage limit, with ${batch.length} kept for it`);
     }
@@ -3229,9 +3250,9 @@ export function createRunner(options: RunnerOptions): Runner {
     updateAsks = undefined;
     ranAs = options.version;
     const across = `${told.from === undefined ? "" : `from ${told.from} `}to ${options.version}`;
-    record(
+    recordLine(
       target,
-      "status",
+      "update_told",
       told.unread === true
         ? `The runner told the agent that its command was updated ${across}, and where what that asks of an agent account is read: it could not read the package's changelog.`
         : `The runner told the agent what the update of its command ${across} asks of an agent account, as the package's changelog says it${told.file === undefined ? "" : `, in ${told.file}, which it wrote for it`}.`,
@@ -3419,10 +3440,11 @@ export function createRunner(options: RunnerOptions): Runner {
       some.map((signal) => `#${signal.number}`).join(", ");
     if (again !== undefined) {
       const numbers = numbersOf(signals);
-      record(
+      recordLine(
         target,
-        "status",
+        "sent_again",
         `The session ended before the product took what it was sent: ${numbers}. It is sent again.`,
+        { numbers },
       );
       log(`${numbers} not taken when session ${target.id} ended: sent again`);
       if (again === "next") {
@@ -3437,10 +3459,12 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     const written = messages.filter((message) => message.written).flatMap((one) => one.signals);
     if (written.length > 0) {
-      record(
+      const numbers = numbersOf(written);
+      recordLine(
         target,
-        "status",
-        `The session ended before the product took what it was sent: ${numbersOf(written)}. Whoever sent it says it again where it still matters.`,
+        "never_taken",
+        `The session ended before the product took what it was sent: ${numbers}. Whoever sent it says it again where it still matters.`,
+        { numbers },
       );
     }
     for (const message of messages) {
@@ -3565,9 +3589,9 @@ export function createRunner(options: RunnerOptions): Runner {
           const gone = ownReset;
           ownReset = undefined;
           if (session !== undefined) {
-            record(
+            recordLine(
               session,
-              "status",
+              "own_reset_stopped",
               `The account's own reset #${gone.number} was let go: the agent was stopped before it was taken.`,
               { let_go: `#${gone.number}` },
             );
@@ -3598,9 +3622,9 @@ export function createRunner(options: RunnerOptions): Runner {
             settleCut();
           }
           if (earlier !== undefined && session !== undefined) {
-            record(
+            recordLine(
               session,
-              "status",
+              "own_reset_replaced",
               `The account's own reset #${earlier.number} was let go: #${signal.number} stands for it.`,
               { let_go: `#${earlier.number}` },
             );
@@ -3652,7 +3676,7 @@ export function createRunner(options: RunnerOptions): Runner {
         if (session !== undefined && !(await session.driver.set(settings))) {
           // Taken when the product starts: the session ends when it is not at work, and the next has it.
           renew = true;
-          if (!busy(session, FOR_CHOICE)) {
+          if (!busy(session, "choice")) {
             await end("restarted");
           }
         }
@@ -3791,9 +3815,9 @@ export function createRunner(options: RunnerOptions): Runner {
     const when = known === undefined ? undefined : new Date(known).toISOString();
     // Said once for a stretch: again only where there is something new to say of it.
     if (tried || again.length > 0 || known !== before.until) {
-      record(
+      recordLine(
         target,
-        "status",
+        "limit_reached",
         when === undefined
           ? "The product's usage limit stopped the agent, and the product did not say when it resets: what reaches the agent meanwhile is kept, and the runner tries again by itself after a while."
           : `The product's usage limit stopped the agent until ${moment(when)}: what reaches the agent meanwhile is kept, and the runner brings it back then by itself.`,
@@ -3856,9 +3880,9 @@ export function createRunner(options: RunnerOptions): Runner {
         const used = one.window.used === undefined ? null : Math.floor(one.window.used * 100);
         const resets =
           one.window.resetsAt === undefined ? null : new Date(one.window.resetsAt).toISOString();
-        record(
+        recordLine(
           target,
-          "status",
+          "usage_near",
           `The product's allowance is ${used === null ? "near its limit" : `${used}% used`} in its ${one.window.name} window${resets === null ? "" : `, which resets ${moment(resets)}`}: the agent is told.`,
           { usage: one.window.name, used, resets },
         );
@@ -3937,9 +3961,9 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     unknownSaid.add(what);
-    record(
+    recordLine(
       target,
-      "status",
+      "unknown_output",
       `The product wrote ${what}, which the driver does not read: something it says may be missed. ${version}. A newer console command may know it.`,
       { unknown: what },
     );
@@ -3961,11 +3985,11 @@ export function createRunner(options: RunnerOptions): Runner {
       target.unknown.length === 0
         ? ""
         : ` In this session it wrote what the driver does not read: ${target.unknown.slice(0, MAX_UNKNOWN_NAMED).join("; ")}${target.unknown.length > MAX_UNKNOWN_NAMED ? ", and more" : ""}.`;
-    record(
+    recordLine(
       target,
-      "status",
+      "version_untried",
       `The product's version may be why: ${version}.${met} A newer console command may know it.`,
-      { untried: true },
+      { untried: true, version: lineOf(productVersion ?? probe.version ?? null) },
     );
     log(`the product's version may be why the agent could not go on: ${version}`);
   };
@@ -3988,9 +4012,9 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     target.changeSaid = true;
     const name = lineOf(driver.product.name) ?? "The product";
-    record(
+    recordLine(
       target,
-      "status",
+      "product_changed",
       `The product did not start, and its version changed since it last did: ${name} last started as ${started} and is ${now} now. Going back to ${started} is a way to have the agent at work again.`,
       { product: "changed", from: started, to: now },
     );
@@ -4017,9 +4041,9 @@ export function createRunner(options: RunnerOptions): Runner {
     productVersion = null;
     renew = true;
     const name = lineOf(driver.product.name) ?? "The product";
-    record(
+    recordLine(
       target,
-      "status",
+      "product_updated",
       `The product was updated, from ${name} ${was} to ${now}: this session ends once nothing goes on in it, and the next one starts with the new version, in the same conversation.`,
       { product: "updated", from: was, to: now },
     );
@@ -4039,9 +4063,9 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     renew = true;
-    record(
+    recordLine(
       target,
-      "status",
+      "signed_anew",
       "The secret the product signs in with was set again: this session ends once nothing goes on in it, and the next one starts with the new sign-in, in the same conversation.",
     );
     log(
@@ -4126,7 +4150,7 @@ export function createRunner(options: RunnerOptions): Runner {
           await lookAtSignIn();
           signedAnew(target);
         }
-        if (renew && !busy(target, FOR_CHOICE)) {
+        if (renew && !busy(target, "choice")) {
           await end("restarted");
         }
         if (pending.length > 0) {
@@ -4182,9 +4206,9 @@ export function createRunner(options: RunnerOptions): Runner {
               }
             }
             const numbers = gone.map((signal) => `#${signal.number}`).join(", ");
-            record(
+            recordLine(
               target,
-              "status",
+              "let_go_after_reset",
               `What the agent was sent before the reset was let go, since the product did not start with it again: ${numbers}. Whoever sent it says it again where it still matters.`,
               { let_go: numbers },
             );
@@ -4313,7 +4337,8 @@ export function createRunner(options: RunnerOptions): Runner {
       ...(detail === undefined ? {} : { detail }),
     });
     if (noted !== undefined) {
-      record(target, "status", lineOfCut(noted), { cut: noted.by });
+      const { text, data } = lineOfCut(noted);
+      record(target, "status", text, data);
     }
     if (cut !== undefined) {
       // Said here, on the record of the session itself.
@@ -5551,17 +5576,24 @@ export function createRunner(options: RunnerOptions): Runner {
           // the session, for as long as the runner waits for them (ADR-0162).
           if (
             (updatedTo !== undefined || reconfigure) &&
-            !busy(session, updatedTo !== undefined ? FOR_UPDATE : FOR_CHANGE)
+            !busy(session, updatedTo !== undefined ? "update" : "change")
           ) {
             how = updatedTo !== undefined ? "updated" : "changed";
             if (session !== undefined) {
-              record(
-                session,
-                "status",
-                updatedTo !== undefined
-                  ? `The command the runner runs from was updated, from ${options.version} to ${updatedTo}: the runner ends, to be started again with it.`
-                  : "The desk's runner.json changed: the runner ends, and starts again with it.",
-              );
+              if (updatedTo !== undefined) {
+                recordLine(
+                  session,
+                  "runner_updated",
+                  `The command the runner runs from was updated, from ${options.version} to ${updatedTo}: the runner ends, to be started again with it.`,
+                  { from: options.version, to: updatedTo },
+                );
+              } else {
+                recordLine(
+                  session,
+                  "runner_changed",
+                  "The desk's runner.json changed: the runner ends, and starts again with it.",
+                );
+              }
             }
             break;
           }
@@ -5644,7 +5676,7 @@ export function createRunner(options: RunnerOptions): Runner {
               ownReset !== undefined &&
               waits === undefined &&
               limited === undefined &&
-              !busy(session, FOR_RESET)
+              !busy(session, "reset")
             ) {
               await beginAnew(ownReset);
             }
@@ -5655,7 +5687,7 @@ export function createRunner(options: RunnerOptions): Runner {
               renew &&
               session !== undefined &&
               stands.state === "running" &&
-              !busy(session, FOR_CHOICE)
+              !busy(session, "choice")
             ) {
               await end("restarted");
               if (pending.length > 0) {

@@ -134,7 +134,12 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       expect.objectContaining({
         kind: "status",
         text: `The agent was cut at work, about ${cut}`,
-        data: { cut: "machine" },
+        data: {
+          line: "cut",
+          cut: "machine",
+          at: "2026-11-10T05:02:30.000Z",
+          booted: "2026-11-10T05:03:05.000Z",
+        },
       }),
     ]);
     expect(made.console.ended).toEqual(["crashed"]);
@@ -834,7 +839,10 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       await sessionOf(made.product);
       expect(order).toEqual(["ended", "begun"]);
       expect(made.console.kept.get(SESSION)).toEqual([
-        expect.objectContaining({ n: 1, data: { cut: "lost" } }),
+        expect.objectContaining({
+          n: 1,
+          data: { line: "cut", cut: "lost", at: "2026-11-10T05:02:30.000Z" },
+        }),
       ]);
     },
   );

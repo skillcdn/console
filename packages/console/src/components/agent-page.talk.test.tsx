@@ -879,6 +879,45 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(wordOf({ stop: "Stop" }, "toString")).toBe("toString");
   });
 
+  it("says a line of the runner's own in the reader's language, its values as facts where the sentence lacks them and the product's words under it (ADR-0012)", () => {
+    const events = [
+      event(1, {
+        kind: "status",
+        text: "The product started.",
+        data: { line: "started", model: "opus" },
+      }),
+      event(2, {
+        kind: "error",
+        text: "The product's process ended with code 1.\nEACCES: permission denied",
+        data: { line: "process_ended", exit: "code 1" },
+      }),
+      // A runner before wrote the line with no name: it is shown as it came.
+      event(3, { kind: "status", text: "The product started.", data: { model: "sonnet" } }),
+      event(4, {
+        kind: "permission",
+        text: "Denied, with nobody at the terminal to ask.\nBash sudo true",
+        data: { line: "leave_denied", tool: "Bash", answer: "denied" },
+      }),
+    ];
+    const korean = drawTranscript({ events }, KOREAN);
+    expect(korean).toContain("<span>제품이 시작되었습니다.</span>");
+    expect(korean).toContain('<span class="sc-talk-fact">모델 opus</span>');
+    expect(korean).toContain("<span>제품의 프로세스가 끝났습니다(code 1).</span>");
+    expect(korean).toContain(
+      '<pre class="sc-talk-text sc-talk-text-note">EACCES: permission denied</pre>',
+    );
+    expect(korean).not.toContain("process ended");
+    expect(korean).toContain(
+      '<p class="sc-talk-note-line">권한 · 터미널에서 허락할 사람이 없어 거절되었습니다. · Bash sudo true</p>',
+    );
+    expect(korean).toContain('<span class="sc-talk-tool-line">Bash sudo true</span>');
+    expect(korean).toContain('<span class="sc-talk-fact">모델 sonnet</span>');
+    expect(korean.split("<span>The product started.</span>")).toHaveLength(2);
+    for (const fact of ["started", "process_ended", "code 1"]) {
+      expect(korean).not.toContain(`${fact}</span>`);
+    }
+  });
+
   it("says once on a session's record what cut the agent at work, in the note's own words (ADR-0321)", () => {
     const text = "The agent was cut at work, at 09:14: the product's process ended with code 137.";
     const note = drawTranscript({

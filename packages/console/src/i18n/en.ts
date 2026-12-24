@@ -2600,6 +2600,131 @@ export const en = {
           files: "files",
           subagent: "sub-agent",
         },
+        /**
+         * The runner's own lines on a session's record (ADR-0012), by the name each carries: a
+         * sentence, with what its facts say in it.
+         */
+        lines: {
+          not_started: "The product could not be started.",
+          /** Its command is not where the runner looks for programs. */
+          not_found: (command: string | undefined) =>
+            `The product could not be started: its command${command === undefined ? "" : ` ${command}`} was not found. Install it, or put its folder on the runner's PATH.`,
+          no_session: "The product did not open a session.",
+          not_signed_in: "The product is not signed in.",
+          started: "The product started.",
+          /** In another mode, or another sandbox, than it was asked for. */
+          started_otherwise: (as: string, asked: string) =>
+            `The product started in ${as}, and not in ${asked} as it was asked.`,
+          goes_on: "The product goes on with another model, or in another permission mode.",
+          conversation_anew: "The conversation before could not be gone on with: a new one begins.",
+          compacted: (before: string | undefined) =>
+            before === undefined
+              ? "The product compacted the conversation."
+              : `The product compacted the conversation, which was ${before} tokens long.`,
+          not_compacted: "The conversation could not be compacted.",
+          asking_again: "The product is asking the model again after a request that failed.",
+          model_refused: "The model refused to answer.",
+          turn_refused: "The product refused the turn.",
+          turn_failed: "The turn ended with an error.",
+          /** With how it ended as its system says it: `code 1`, `SIGKILL`. */
+          process_ended: (exit: string) => `The product's process ended (${exit}).`,
+          turn_stopped: "The turn was stopped.",
+          turn_stopped_for_message: "The turn was stopped for a message.",
+          turn_without_leave: "The agent ended the turn where it was refused leave.",
+          turn_at_length: "The turn ended at the most the model writes in one.",
+          turn_at_requests: "The turn ended at the most requests the agent makes in one.",
+          subagent_over: {
+            completed: "The sub-agent is done.",
+            failed: "The sub-agent failed.",
+            stopped: "The sub-agent was stopped.",
+          },
+          subagent_again: "The sub-agent was started again.",
+          no_browser: (install: string | undefined) =>
+            `The agent's browser did not start, so this session has none.${install === undefined ? "" : ` On its machine: ${install}`}`,
+          other_browser_off: (servers: string) =>
+            `Another browser of the product's own settings is off for this session: ${servers}.`,
+          own_mode: (asked: string) =>
+            `The agent does not run in the mode ${asked}. It runs in its own, and what it asks leave for is refused.`,
+          leave_allowed:
+            "Nobody is at the terminal to give leave, so it was allowed without being asked.",
+          leave_denied: "Nobody is at the terminal to give leave, so it was denied.",
+          leave_unanswered: "The agent offered no way to answer it.",
+          session_ended: (how: string) => `The session ended: ${how}.`,
+          /** What a session is to end for, in the two sentences below. */
+          ends_for: {
+            update: "an update of the runner's command",
+            change: "a change of runner.json",
+            choice: "the model or the effort chosen",
+            reset: "a new conversation the agent asked for",
+          },
+          waits_for_subagents: (why: string, count: number, minutes: number) =>
+            `The session is to end for ${why}. The runner waits, ${minutes} minutes at most, for ${count === 1 ? "1 sub-agent" : `${count} sub-agents`} at work in the background.`,
+          waited_for_subagents: (why: string, count: number, minutes: number) =>
+            `After ${minutes} minutes, ${count === 1 ? "1 sub-agent is" : `${count} sub-agents are`} still at work in the background. The session ends for ${why}.`,
+          product_updated: (from: string, to: string) =>
+            `The product was updated, from ${from} to ${to}. The conversation goes on with the new version once what is under way is done.`,
+          signed_anew:
+            "The secret the product signs in with was set again. The conversation goes on with it once what is under way is done.",
+          runner_updated: (from: string, to: string) =>
+            `The runner's command was updated, from ${from} to ${to}. The runner starts again with it.`,
+          runner_changed: "The desk's runner.json changed. The runner starts again with it.",
+          /** What the runner woke the agent for. */
+          woken: {
+            newer: (version: string) =>
+              `The runner woke the agent to say that a newer command exists: ${version}.`,
+            product: (started: string | undefined) =>
+              `The runner woke the agent to keep its product current${started === undefined ? "" : `, which last started as ${started}`}.`,
+            sign_in: (until: string) =>
+              `The runner woke the agent to renew its product's sign-in, which ends ${until}.`,
+          },
+          update_told: (from: string | undefined, to: string) =>
+            `The runner told the agent what the update of its command${from === undefined ? "" : ` from ${from}`} to ${to} asks of it.`,
+          usage_near: (window: string, used: number | undefined, resets: string | undefined) =>
+            `The product's usage is ${used === undefined ? "near its limit" : `at ${used}%`} (${window}${resets === undefined ? "" : `, resets ${resets}`}). The agent was told.`,
+          limit_reached: (until: string | undefined) =>
+            until === undefined
+              ? "The product's usage limit is reached. What arrives is kept, and the runner tries again after a while."
+              : `The product's usage limit is reached until ${until}. What arrives is kept, and handed over then.`,
+          limit_back: (since: string) =>
+            `The usage limit that stopped the agent on ${since} is over. What arrived meanwhile was handed over.`,
+          /** What cut the agent follows in a sentence of `cut_by`, or `process_ended`, and `cut_booted`. */
+          cut: (at: string, about: boolean) =>
+            `The agent was cut at work ${about ? "about" : "at"} ${at}.`,
+          cut_back: (at: string, about: boolean) =>
+            `The runner brought the agent back to the work that was cut ${about ? "about" : "at"} ${at}.`,
+          cut_by: {
+            machine: "The machine started again.",
+            stopped: "The runner was ended from outside.",
+            updated: "The runner ended for an update of its command.",
+            changed: "The runner ended for a change of runner.json.",
+            product: "The product's process ended.",
+            lost: "The runner ended, and nothing says why.",
+          },
+          cut_booted: (at: string) => `The machine started again at ${at}.`,
+          /** Cut again and again: until when the runner waits, or that it goes on no more by itself. */
+          cut_again: (times: number, until: string | undefined) =>
+            until === undefined
+              ? `That is ${times} cuts in a row: the runner no longer goes on by itself.`
+              : `That is ${times} cuts in a row: the runner goes on after ${until}.`,
+          sent_again: (numbers: string) =>
+            `The session ended before the agent took ${numbers}. It is sent again.`,
+          never_taken: (numbers: string) =>
+            `The session ended before the agent took ${numbers}. Say it again where it still matters.`,
+          let_go_after_reset: (numbers: string) =>
+            `The product did not start, so ${numbers} from before the new conversation was let go. Say it again where it still matters.`,
+          own_reset_stopped: (number: string) =>
+            `The agent was stopped before the new conversation it asked for (${number}).`,
+          own_reset_replaced: (number: string) =>
+            `The agent asked for a new conversation again, which stands for the one before (${number}).`,
+          unsent: (count: number) =>
+            `${count === 1 ? "1 event" : `${count} events`} of this session could not be sent to the console and ${count === 1 ? "is" : "are"} missing here.`,
+          unknown_output: (what: string) =>
+            `The product wrote what the runner does not read (${what}). Something may be missing here. A newer command may read it.`,
+          version_untried: (version: string) =>
+            `The product's version may be why: the runner was not tried with ${version}. A newer command may know it.`,
+          product_changed: (from: string, to: string) =>
+            `The product did not start, and its version changed from ${from} to ${to} since it last did. Going back to ${from} may help.`,
+        },
         through: (agent: string) => `through ${agent}`,
         /** The label of what a sub-agent did: its name, where the runner said one. */
         subagent: (name: string) => (name.length === 0 ? "Sub-agent" : `Sub-agent: ${name}`),
