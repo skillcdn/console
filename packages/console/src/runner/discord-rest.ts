@@ -20,11 +20,20 @@ const API = "https://discord.com/api/v10";
  */
 const USER_AGENT = "DiscordBot (https://github.com/skillcdn/console, 1)";
 
-/** An id as Discord spells one: a number of seventeen to twenty digits, written as text. */
-const SNOWFLAKE = /^[0-9]{17,20}$/;
+/**
+ * An id as Discord spells one: a number of seventeen to nineteen digits, written as text, below
+ * 2^63. Past that no id carries a moment the source can spell one for (`snowflakeAt`), so
+ * nothing there is taken for an id: what an id says of its moment and the id made of a moment
+ * meet for every id there is.
+ */
+const DIGITS = /^[0-9]{17,19}$/;
+const LAST_ID = "9223372036854775807";
 /** Whether a value is an id as Discord spells one: nothing else is ever put into an address or a key. */
 export const isSnowflake = (value: unknown): value is string =>
-  typeof value === "string" && SNOWFLAKE.test(value);
+  typeof value === "string" &&
+  DIGITS.test(value) &&
+  // Of as many digits as the last id, the text is compared as the number is.
+  (value.length < LAST_ID.length || value <= LAST_ID);
 /** An id as Discord spells one, or nothing for anything else. */
 export const snowflakeOf = (value: unknown): string | undefined =>
   isSnowflake(value) ? value : undefined;
@@ -92,12 +101,19 @@ export type DiscordArchiveAfter = 60 | 1440 | 4320 | 10080;
  * alone, `unavailable` for a failure of its own, `unreadable` for an answer that does not
  * read, `failed` where the request did not go through, and the word the signal was ended with,
  * `no_answer` where it has none. `refused` says that Discord answered, and did not do what was
- * asked: where it is false, nothing says that it was not done.
+ * asked: where it is false, nothing says that it was not done, unless `unasked` says that
+ * Discord was never asked.
  */
 export interface DiscordRefusal {
   readonly ok: false;
   readonly why: string;
   readonly refused: boolean;
+  /**
+   * Nothing was done, and that is known: the call ended with no request of its own under way,
+   * never asked or refused for a limit that was then waited out, or the calls ask nothing more
+   * (`DiscordClient.end`). Left out wherever a request went unanswered.
+   */
+  readonly unasked?: true | undefined;
   /**
    * The seconds Discord asks to be left alone, wherever it refused for a limit and only there:
    * for `ratelimited`, and for a limit Discord numbers and the source names (`slowmode`,
@@ -153,7 +169,7 @@ const errorSchema = z.object({
 
 /** A channel as Discord answers one: what the source reads of it, and nothing else. */
 const channelSchema = z.object({
-  id: z.string().check(z.regex(SNOWFLAKE)),
+  id: z.string().check(z.refine(isSnowflake)),
   type: z.number(),
   guild_id: z.optional(z.unknown()),
   parent_id: z.optional(z.unknown()),
@@ -300,7 +316,7 @@ type Taken = { readonly ok: true; readonly json: unknown };
 /** What Discord asks of a bot's requests is counted by route: the method and the path, with every id but that of the channel or the server it is under left out. */
 function routeOf(method: string, path: string): string {
   const [, top, first, ...rest] = path.split("/");
-  return `${method} /${top ?? ""}/${first ?? ""}/${rest.map((part) => (SNOWFLAKE.test(part) ? ":id" : part)).join("/")}`;
+  return `${method} /${top ?? ""}/${first ?? ""}/${rest.map((part) => (isSnowflake(part) ? ":id" : part)).join("/")}`;
 }
 
 /** Why a call came to nothing for a limit on requests that Discord gives no number of its own. */
@@ -309,6 +325,13 @@ const LIMITED = "ratelimited";
 const HELD_MOST_MS = 60 * 60_000;
 /** How long a limit is held where Discord names one and no number that reads. */
 const HELD_UNSAID_MS = 1000;
+/**
+ * How long every route is held by a refusal for a limit that is none of Discord's own answers
+ * and names no wait: no body of its shape, and no header that says whose limit it is. What
+ * stands before Discord answers so, for an address that asked too much of what it refuses say,
+ * and such a refusal is of no one route.
+ */
+const HELD_FOREIGN_MS = 60_000;
 /** How many routes a limit is remembered for: past that, those that are over are let go. */
 const ROUTES_MOST = 500;
 
@@ -448,17 +471,36 @@ export interface DiscordClient {
       }
     | DiscordRefusal
   >;
+  /**
+   * Has the calls ask nothing more: the account keeps their token no more. Every call from then
+   * on, one that waits a limit out among them, answers `no_token` with no request made.
+   */
+  end(): void;
+}
+
+/** What whoever makes the calls is told of them. */
+export interface DiscordHeardOf {
+  /**
+   * Discord refused the token (a `401`): said once, at the first such answer. The calls ask
+   * nothing more from then on, since every such answer counts against the bot.
+   */
+  unauthorized?(): void;
 }
 
 const NOT_AN_ID: DiscordRefusal = { ok: false, why: "not_an_id", refused: true };
 
 /**
  * The calls of one bot, by its token. One client keeps what Discord said of its limits on
- * requests, by route and for all of them, so a source makes one for as long as it runs and a
- * command one for itself. The token is held to what a header takes before anything is asked,
- * and stands in the `authorization` header alone.
+ * requests, by route and for all of them, so a source makes one for as long as it listens with
+ * that token and a command one for itself. The token is held to what a header takes before
+ * anything is asked, and stands in the `authorization` header alone. A token Discord refused
+ * once is asked nothing more with: each later call answers `unauthorized` with no request.
  */
-export function discordClient(host: DiscordHost, token: string): DiscordClient {
+export function discordClient(
+  host: DiscordHost,
+  token: string,
+  heard: DiscordHeardOf = {},
+): DiscordClient {
   const now = (): number => host.now?.() ?? Date.now();
   const pause = (ms: number, signal: AbortSignal): Promise<void> =>
     host.wait === undefined ? timerOf(ms, signal) : host.wait(ms, signal);
@@ -477,18 +519,26 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
       all = later(all, held);
       return;
     }
-    if (routes.size >= ROUTES_MOST) {
+    if (!routes.has(route) && routes.size >= ROUTES_MOST) {
+      // Room is made by what is over, then by the hold that ends soonest: never by letting all
+      // of them go, which would ask Discord past every limit it named.
+      const at = now();
+      let soonest: { readonly name: string; readonly until: number } | undefined;
       for (const [name, one] of routes) {
-        if (one.until <= now()) {
+        if (one.until <= at) {
           routes.delete(name);
+        } else if (soonest === undefined || one.until < soonest.until) {
+          soonest = { name, until: one.until };
         }
       }
-      if (routes.size >= ROUTES_MOST) {
-        routes.clear();
+      if (routes.size >= ROUTES_MOST && soonest !== undefined) {
+        routes.delete(soonest.name);
       }
     }
     routes.set(route, later(routes.get(route) ?? NOT_HELD, held));
   };
+  /** Why the calls ask nothing more, once they do not: Discord refused the token, or the account keeps it no more. */
+  let over: DiscordRefusal | undefined;
 
   const call = async (asked: Call): Promise<Taken | DiscordRefusal> => {
     const { until } = asked;
@@ -505,8 +555,13 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
     // How many times Discord was asked: a limit it answers with is waited out once.
     let calls = 0;
     for (;;) {
+      if (over !== undefined) {
+        return over;
+      }
       if (until.aborted) {
-        return { ok: false, why: endedBy(until), refused: false };
+        // Ended with no request under way: Discord was not asked, or what it answered was a
+        // limit that was then waited out. Nothing was done, and the answer says so.
+        return { ok: false, why: endedBy(until), refused: false, unasked: true };
       }
       // Discord said when it takes this call again: asked before that, it would only refuse,
       // and a bot that goes on asking is shut out for longer.
@@ -519,6 +574,12 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
         }
         patience -= held;
         await pause(held, until);
+        const left = holding.until - now();
+        if (until.aborted && left > 0 && over === undefined) {
+          // The wait for the limit ended first: the limit refused the call, as it does whoever
+          // does not wait, and nothing was sent.
+          return { ok: false, why: holding.why, refused: true, after: Math.ceil(left / 1000) };
+        }
         continue;
       }
       calls += 1;
@@ -575,8 +636,17 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
           secondsOf(said.retry_after) ?? 0,
           secondsOf(headers?.get("retry-after")) ?? 0,
         );
-        const ms = seconds > 0 ? Math.ceil(seconds * 1000) : HELD_UNSAID_MS;
+        // None of Discord's own answers: no body of the shape it refuses for a limit with, and
+        // no header that says whose limit it is. It is of no one route.
+        const foreign =
+          status === 429 &&
+          !(isObject(json) && ("retry_after" in json || "global" in json || "code" in json)) &&
+          (headers?.get("x-ratelimit-scope") ?? null) === null &&
+          (headers?.get("x-ratelimit-global") ?? null) === null;
+        const ms =
+          seconds > 0 ? Math.ceil(seconds * 1000) : foreign ? HELD_FOREIGN_MS : HELD_UNSAID_MS;
         const everything =
+          foreign ||
           said.global === true ||
           headers?.get("x-ratelimit-global") === "true" ||
           headers?.get("x-ratelimit-scope") === "global";
@@ -609,6 +679,17 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
         return { ok: true, json };
       }
       if (status === 401) {
+        // Remembered: a token Discord refused is refused at every call, and each one asked
+        // counts against the bot. Whoever made the calls is told once.
+        const first = over === undefined;
+        over ??= { ok: false, why: "unauthorized", refused: true };
+        if (first) {
+          try {
+            heard.unauthorized?.();
+          } catch {
+            // What whoever listens does with it is none of the call's.
+          }
+        }
         return { ok: false, why: "unauthorized", refused: true };
       }
       if (status >= 400 && status < 500) {
@@ -647,6 +728,9 @@ export function discordClient(host: DiscordHost, token: string): DiscordClient {
   };
 
   return {
+    end() {
+      over ??= { ok: false, why: "no_token", refused: false, unasked: true };
+    },
     async gateway(ask) {
       const answer = await call({ method: "GET", path: "/gateway/bot", ...ask });
       if (!answer.ok) {

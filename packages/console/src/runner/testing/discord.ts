@@ -83,6 +83,8 @@ export function fakeDiscord(
   over: {
     /** The bot's token, one that is none where left out; `undefined` for an account that keeps none. */
     readonly token?: string | undefined;
+    /** What the account's store answers for the token at each look, in place of `token`: for one taken out or replaced while the source runs. */
+    readonly secret?: () => string | undefined;
     /** What Discord answers a call; nothing for the answer of a call that goes well and says nothing. */
     readonly rest?: (asked: AskedOfDiscord) => DiscordAnswer | undefined;
     /** How many sessions the bot may still begin, as `GET /gateway/bot` answers. */
@@ -149,7 +151,8 @@ export function fakeDiscord(
   };
 
   const host: WakeHost = {
-    secret: async (name) => (name === DISCORD_BOT_TOKEN ? token : undefined),
+    secret: async (name) =>
+      name === DISCORD_BOT_TOKEN ? (over.secret === undefined ? token : over.secret()) : undefined,
     listens: over.listens ?? (() => []),
     raise: async (wake) => {
       raised.push({ ...wake });

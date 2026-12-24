@@ -93,11 +93,16 @@ function fakeHost(answers: readonly Answer[], over: { readonly status?: boolean 
 const until = (): AbortSignal => new AbortController().signal;
 
 describe("an id of Discord's", () => {
-  it("is a number of seventeen to twenty digits, and nothing else", () => {
+  it("is a number of seventeen to nineteen digits below 2^63, and nothing else", () => {
     expect(isSnowflake("175928847299117063")).toBe(true);
-    expect(isSnowflake("12345678901234567890")).toBe(true);
+    expect(isSnowflake("1234567890123456789")).toBe(true);
+    // The last there is, and the first that is none.
+    expect(isSnowflake("9223372036854775807")).toBe(true);
     for (const none of [
       "1759288472991170",
+      "9223372036854775808",
+      "9999999999999999999",
+      "12345678901234567890",
       "123456789012345678901",
       "17592884729911706a",
       "175928847299117063/messages",
@@ -157,6 +162,23 @@ describe("an id of Discord's", () => {
     }
   });
 
+  it("has the moment the source spells an id for, up to the last id there is", () => {
+    const epoch = 1_420_070_400_000;
+    const last = "9223372036854775807";
+    // The last millisecond an id carries is the last one an id is spelled for.
+    expect(momentOfSnowflake(last)).toBe(epoch + 2 ** 41 - 1);
+    expect(snowflakeAt(momentOfSnowflake(last))).toBe("9223372036850581504");
+    expect(snowflakeBefore(snowflakeAt(momentOfSnowflake(last)), last)).toBe(true);
+    expect(snowflakeBefore(last, snowflakeAt(Number.POSITIVE_INFINITY))).toBe(false);
+    // Past it nothing is an id: no moment centuries ahead, and after nothing.
+    for (const past of ["9223372036854775808", "18446744073709551615", "99999999999999999999"]) {
+      expect(momentOfSnowflake(past), past).toBeNaN();
+      expect(snowflakeBefore(last, past), past).toBe(false);
+      expect(snowflakeBefore(past, last), past).toBe(false);
+      expect(discordChannelOf({ id: past, type: 0 }), past).toBeUndefined();
+    }
+  });
+
   it("is compared as a number, however long", () => {
     expect(snowflakeBefore("99999999999999999", "100000000000000000")).toBe(true);
     expect(snowflakeBefore("100000000000000000", "99999999999999999")).toBe(false);
@@ -164,7 +186,17 @@ describe("an id of Discord's", () => {
   });
 
   it("has no moment, and is before nothing, where it is no id", () => {
-    const junk = ["", "general", "12345", "1".repeat(21), "17592884729911706a", " 1", "-1", "0x10"];
+    const junk = [
+      "",
+      "general",
+      "12345",
+      "1".repeat(20),
+      "1".repeat(21),
+      "17592884729911706a",
+      " 1",
+      "-1",
+      "0x10",
+    ];
     for (const none of [...junk, undefined, null, 7, {}] as string[]) {
       expect(momentOfSnowflake(none), String(none)).toBeNaN();
       expect(snowflakeBefore(none, CHANNEL), String(none)).toBe(false);
@@ -417,13 +449,71 @@ describe("a call of Discord", () => {
     const waiting = client.me({ until: late.signal });
     late.abort();
     expect(await waiting).toEqual({ ok: false, why: "no_answer", refused: false });
-    // One that has ended already asks nothing.
+    // One that has ended already asks nothing, and says that nothing was asked.
     expect(await client.me({ until: AbortSignal.abort("too_many_waiting") })).toEqual({
       ok: false,
       why: "too_many_waiting",
       refused: false,
+      unasked: true,
     });
     expect(at.asked).toHaveLength(2);
+  });
+
+  it("asks nothing more with a token Discord refused, and tells whoever made the calls once", async () => {
+    const at = fakeHost([
+      { status: 401, json: { message: "401: Unauthorized", code: 0 } },
+      { status: 204 },
+    ]);
+    let told = 0;
+    const client = discordClient(at.host, TOKEN, {
+      unauthorized: () => {
+        told += 1;
+        throw new Error("no");
+      },
+    });
+    const refused = { ok: false, why: "unauthorized", refused: true };
+    expect(await client.me({ until: until() })).toEqual(refused);
+    // Every such answer counts against the bot: none is asked for again, on any route.
+    expect(await client.me({ until: until() })).toEqual(refused);
+    expect(await client.typing(CHANNEL, { until: until(), patience: 5000 })).toEqual(refused);
+    expect(at.asked).toHaveLength(1);
+    expect(told).toBe(1);
+    // Another client, of another token say, asks as before.
+    expect(await discordClient(at.host, TOKEN).typing(CHANNEL, { until: until() })).toEqual({
+      ok: true,
+    });
+  });
+
+  it("asks nothing more once it is ended, a call that waits a limit out among them", async () => {
+    const at = fakeHost([{ status: 204 }]);
+    const client = discordClient(at.host, TOKEN);
+    client.end();
+    const none = { ok: false, why: "no_token", refused: false, unasked: true };
+    expect(await client.me({ until: until() })).toEqual(none);
+    expect(await client.send(CHANNEL, { content: "hello" }, { until: until() })).toEqual(none);
+    expect(at.asked).toHaveLength(0);
+
+    // Ended while a call waits for a limit to be over: that call is not made either.
+    const held = fakeHost([
+      {
+        status: 429,
+        json: { message: "You are being rate limited.", retry_after: 2, global: false },
+      },
+      { status: 204 },
+    ]);
+    const wait = held.host.wait;
+    const waiting = discordClient(
+      {
+        ...held.host,
+        wait: async (ms, signal) => {
+          waiting.end();
+          await wait?.(ms, signal);
+        },
+      },
+      TOKEN,
+    );
+    expect(await waiting.typing(CHANNEL, { until: until(), patience: 5000 })).toEqual(none);
+    expect(held.asked).toHaveLength(1);
   });
 
   it("reads an answer with no status by its shape, as a host that says none hands it over", async () => {
@@ -492,6 +582,32 @@ describe("Discord's limit on requests", () => {
       await discordClient(at.host, TOKEN).typing(CHANNEL, { until: until(), patience: 5000 }),
     ).toEqual({ ok: false, why: "ratelimited", refused: true, after: 65 });
     expect(at.waited).toEqual([]);
+  });
+
+  it("says of a call that ended while it waited a limit out that the limit refused it, with nothing sent", async () => {
+    const at = fakeHost([limited(10), { status: 204 }]);
+    const ending = new AbortController();
+    let clock = 0;
+    const client = discordClient(
+      {
+        ...at.host,
+        now: () => clock,
+        // The caller gives up four seconds into the wait.
+        wait: async () => {
+          clock += 4000;
+          ending.abort("stopped");
+        },
+      },
+      TOKEN,
+    );
+    await client.typing(CHANNEL, { until: until() });
+    expect(await client.typing(CHANNEL, { until: ending.signal, patience: 60_000 })).toEqual({
+      ok: false,
+      why: "ratelimited",
+      refused: true,
+      after: 6,
+    });
+    expect(at.asked).toHaveLength(1);
   });
 
   it("holds the route it was said of until it is over, and no other", async () => {
@@ -595,6 +711,77 @@ describe("Discord's limit on requests", () => {
       refused: true,
       after: 5,
     });
+  });
+
+  it("holds every route where a refusal for a limit is none of Discord's own answers", async () => {
+    // No body of Discord's shape and no header that says whose limit it is: of no one route.
+    const at = fakeHost([{ status: 429, json: undefined }, { status: 204 }]);
+    const client = discordClient(at.host, TOKEN);
+    const minute = { ok: false, why: "ratelimited", refused: true, after: 60 };
+    expect(await client.typing(CHANNEL, { until: until() })).toEqual(minute);
+    expect(await client.me({ until: until() })).toEqual(minute);
+    expect(await client.typing(OTHER, { until: until() })).toEqual(minute);
+    expect(at.asked).toHaveLength(1);
+    at.pass(60_000);
+    expect(await client.me({ until: until() })).toMatchObject({ ok: false, why: "unreadable" });
+    // For the wait it names, where it names one, an hour at the most.
+    for (const [named, after] of [
+      ["120", 120],
+      ["99999", 3600],
+    ] as const) {
+      const other = fakeHost([
+        { status: 429, headers: { "retry-after": named }, json: "<html>blocked</html>" },
+      ]);
+      const calls = discordClient(other.host, TOKEN);
+      await calls.typing(CHANNEL, { until: until() });
+      expect(await calls.channel(OTHER, { until: until() }), named).toMatchObject({ after });
+      expect(other.asked, named).toHaveLength(1);
+    }
+    // An answer of Discord's own that names no number is a route's, for a second, as before.
+    for (const own of [
+      { status: 429, headers: { "x-ratelimit-scope": "user" }, json: undefined },
+      { status: 429, json: { message: "You are being rate limited.", retry_after: "soon" } },
+      { status: 429, json: { code: 20016 } },
+    ] as const) {
+      const route = fakeHost([own, { status: 204 }]);
+      const calls = discordClient(route.host, TOKEN);
+      expect(await calls.typing(CHANNEL, { until: until() })).toMatchObject({ after: 1 });
+      expect(await calls.typing(OTHER, { until: until() })).toEqual({ ok: true });
+    }
+  });
+
+  it("lets go of what is over, then of the hold that ends soonest, where it holds more routes than it remembers", async () => {
+    const channel = (at: number): string => String(100_000_000_000_000_000n + BigInt(at));
+    // Five hundred routes held, each a second longer than the one before, and one more.
+    const at = fakeHost([
+      ...Array.from({ length: 501 }, (_, index) => limited(100 + index)),
+      { status: 204 },
+      { status: 204 },
+    ]);
+    const client = discordClient(at.host, TOKEN);
+    for (let index = 0; index <= 500; index += 1) {
+      await client.typing(channel(index), { until: until() });
+    }
+    expect(at.asked).toHaveLength(501);
+    // Every hold but the one that ends soonest stands: Discord is asked into none of them.
+    for (const index of [1, 2, 250, 499, 500]) {
+      expect(await client.typing(channel(index), { until: until() }), String(index)).toMatchObject({
+        why: "ratelimited",
+      });
+    }
+    expect(at.asked).toHaveLength(501);
+    expect(await client.typing(channel(0), { until: until() })).toEqual({ ok: true });
+    expect(at.asked).toHaveLength(502);
+    // What is over makes the room where there is any: no hold that stands is let go for it.
+    at.pass(105_000);
+    await client.typing(channel(600), { until: until() });
+    expect(at.asked).toHaveLength(503);
+    for (const index of [6, 250, 500]) {
+      expect(await client.typing(channel(index), { until: until() }), String(index)).toMatchObject({
+        why: "ratelimited",
+      });
+    }
+    expect(at.asked).toHaveLength(503);
   });
 
   it("is held to an hour, whatever a header says, and to a second where it says no number", async () => {

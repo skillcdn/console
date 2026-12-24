@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
@@ -617,6 +618,32 @@ describe.concurrent("the runner", () => {
     await begun("After the stream came back.");
     expect(asked).toBeGreaterThanOrEqual(2);
     expect(log.some((line) => line.includes("the stream of signals ended (network)"))).toBe(true);
+  });
+
+  it("leaves nothing on its signal for a wait between two askings for its stream", async ({
+    setup,
+  }) => {
+    // What stands on the runner's signal each time the stream is asked for.
+    const left: number[] = [];
+    setup({
+      before: (at) => {
+        const stream = at.client.signalStream;
+        at.client.signalStream = (after, abort) => {
+          left.push(getEventListeners(abort, "abort").length);
+          if (left.length <= 30) {
+            return (async function* () {
+              yield* [] as RestSignal[];
+              throw new ApiError(0, "network", "The stream of signals ended before its end.");
+            })();
+          }
+          return stream(after, abort);
+        };
+      },
+    });
+    await until("the stream to be asked for again and again", () => left.length > 30);
+    // A console away for a night is asked every few seconds: a wait that is over holds on to
+    // nothing of the signal, so thirty of them leave no thirty listeners there.
+    expect((left.at(-1) ?? 0) - (left[0] ?? 0)).toBeLessThan(10);
   });
 });
 

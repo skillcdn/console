@@ -4,6 +4,7 @@ import { discordClient } from "./discord-rest.js";
 import {
   DISCORD_TYPING_MOST_MS,
   discordPresenceOf,
+  discordShowsAgain,
   discordTypingOf,
   showDiscordStatus,
 } from "./discord-status.js";
@@ -34,6 +35,7 @@ function listening(over: Parameters<typeof fakeDiscord>[0] = {}) {
     signal: stop.signal,
     random: () => 0.5,
     presence: () => discordPresenceOf(machine.kept),
+    resumed: () => discordShowsAgain(machine.kept),
     event: () => {},
   });
   const options = (more: Partial<Options> = {}): Options => ({
@@ -321,13 +323,14 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     t.socket().say(hello());
     t.socket().say(dispatch("RESUMED", {}, 2));
     await t.settle();
-    // Said again by whoever opened the connection, and by nobody twice.
+    // Said again once the session was gone on with, and by nobody twice.
     expect(t.presences()).toEqual(["Thinking"]);
     await t.show({ state: "thinking" });
     await t.show({ state: "thinking" });
     expect(t.presences()).toEqual(["Thinking"]);
     expect(t.log).toEqual([
       "the discord wake source is connected",
+      "the discord wake source's connection was closed (4000); it connects again",
       "the discord wake source shows no status while it is not connected to Discord",
       "the discord wake source is connected again, with what it missed",
       "the discord wake source shows the agent's status again",
@@ -391,7 +394,9 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.settle();
     // Meanwhile the agent has nothing to show, and no connection to say it over.
     await t.show({ state: "idle" });
-    expect(t.log.at(-1)).toBe("the discord wake source is connected");
+    expect(t.log).not.toContain(
+      "the discord wake source shows no status while it is not connected to Discord",
+    );
     await t.pass(3000);
     t.socket().say(hello());
     t.socket().say(dispatch("RESUMED", {}, 2));
@@ -401,6 +406,53 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.show({ state: "idle" });
     expect(t.presences()).toEqual([""]);
     await t.end();
+  });
+
+  it("says it again in the same count as every other: nothing before the twenty seconds allow it", async () => {
+    const t = await connected();
+    for (const state of ["thinking", "working", "thinking", "working"] as const) {
+      await t.show({ state });
+    }
+    expect(t.presences()).toHaveLength(4);
+    // The connection ends and the session is gone on with, three seconds on.
+    t.socket().end(4000);
+    await t.settle();
+    await t.show({ state: "thinking" });
+    await t.pass(3000);
+    t.socket().say(hello());
+    t.socket().say(dispatch("RESUMED", {}, 2));
+    await t.settle();
+    // Four were sent within the twenty seconds: the fifth waits for its turn, whatever opened the connection.
+    expect(t.presences()).toEqual([]);
+    await t.pass(16_999);
+    expect(t.presences()).toEqual([]);
+    // What the runner says meanwhile is not sent either, and the latest is when the turn comes.
+    const said = t.show({ state: "limited" });
+    await t.settle();
+    expect(t.presences()).toEqual([]);
+    await t.pass(1);
+    await said;
+    expect(t.presences()).toEqual(["Recharging"]);
+    await t.end();
+  });
+
+  it("says nothing again where the runner never said how the agent stands, nor once it stopped", async () => {
+    const quiet = await connected();
+    quiet.socket().end(4000);
+    await quiet.pass(3000);
+    quiet.socket().say(hello());
+    quiet.socket().say(dispatch("RESUMED", {}, 2));
+    await quiet.settle();
+    discordShowsAgain({});
+    expect(quiet.presences()).toEqual([]);
+    await quiet.end();
+
+    const t = await connected();
+    await t.show({ state: "thinking" });
+    await t.end();
+    discordShowsAgain(t.kept);
+    await t.settle();
+    expect(t.presences()).toEqual(["Thinking"]);
   });
 
   it("keeps the status of two accounts apart", async () => {
@@ -432,14 +484,38 @@ describe("the sign that the bot types", () => {
     expect(t.typed()).toHaveLength(2);
     await t.pass(8000);
     expect(t.typed()).toHaveLength(3);
-    // The last so that it stands no longer than the half minute.
-    await t.pass(3999);
+    // The last so that it stands no longer than the half minute, with a second for its way there.
+    await t.pass(2999);
     expect(t.typed()).toHaveLength(3);
     await t.pass(1);
     expect(t.typed()).toHaveLength(4);
     await t.pass(DISCORD_TYPING_MOST_MS);
     expect(t.typed()).toHaveLength(4);
     expect(t.log).toEqual(["the discord wake source is connected"]);
+    await t.end();
+  });
+
+  it("stands no longer than the half minute: a call that does not answer is given up at the moment its sign would", async () => {
+    let silent = true;
+    const t = await connected({
+      rest: (asked) => (silent && asked.path.endsWith("/typing") ? { silent: true } : undefined),
+    });
+    const typing = discordTypingOf(t.kept);
+    // Heard nineteen and a half seconds ago: a sign Discord takes within half a second stands in time.
+    typing.said(CHANNEL, t.now() - 19_500);
+    await t.show({ state: "thinking" });
+    await t.settle();
+    expect(t.typed()).toEqual([CHANNEL]);
+    // While that call is under way nothing else is asked; half a second on, it is given up.
+    silent = false;
+    typing.said(THREAD, t.now());
+    await t.pass(499);
+    expect(t.typed()).toEqual([CHANNEL]);
+    await t.pass(1);
+    expect(t.typed()).toEqual([CHANNEL, THREAD]);
+    // And the place is let go: no sign of it is asked late.
+    await t.pass(8000);
+    expect(t.typed()).toEqual([CHANNEL, THREAD, THREAD]);
     await t.end();
   });
 
@@ -520,8 +596,10 @@ describe("the sign that the bot types", () => {
 
   it("is not sent for a message heard too long ago for it", async () => {
     const t = await connected();
-    discordTypingOf(t.kept).said(CHANNEL, t.now() - 20_001);
-    discordTypingOf(t.kept).said(THREAD, t.now() - 20_000);
+    discordTypingOf(t.kept).said(CHANNEL, t.now() - 20_000);
+    discordTypingOf(t.kept).said(DIRECT, t.now() - 25_000);
+    // Past the moment its last sign was due at, and before the one a sign would stand too long from.
+    discordTypingOf(t.kept).said(THREAD, t.now() - 19_999);
     await t.show({ state: "thinking" });
     await t.pass(DISCORD_TYPING_MOST_MS);
     expect(t.typed()).toEqual([THREAD]);
@@ -547,7 +625,6 @@ describe("the sign that the bot types", () => {
     for (const answer of [
       { status: 403, json: { message: "Missing Access", code: 50001 } },
       { status: 404, json: { message: "Unknown Channel", code: 10003 } },
-      { status: 401, json: { message: "401: Unauthorized", code: 0 } },
     ]) {
       const t = await connected({
         rest: (asked) => (asked.path === `/channels/${CHANNEL}/typing` ? answer : undefined),
@@ -561,6 +638,24 @@ describe("the sign that the bot types", () => {
       expect(t.log).toEqual(["the discord wake source is connected"]);
       await t.end();
     }
+  });
+
+  it("asks for no sign more with a token Discord refused, in any place", async () => {
+    const t = await connected({
+      rest: (asked) =>
+        asked.path === `/channels/${CHANNEL}/typing`
+          ? { status: 401, json: { message: "401: Unauthorized", code: 0 } }
+          : undefined,
+    });
+    const typing = discordTypingOf(t.kept);
+    typing.said(CHANNEL, t.now());
+    typing.said(THREAD, t.now());
+    await t.show({ state: "thinking" });
+    await t.pass(DISCORD_TYPING_MOST_MS);
+    // Both were asked at once; the calls ask nothing after what Discord answered the first.
+    expect(t.typed()).toEqual([CHANNEL, THREAD]);
+    expect(t.log).toEqual(["the discord wake source is connected"]);
+    await t.end();
   });
 
   it("asks again at the next sign past a limit, a failure and an answer that never came", async () => {

@@ -8,14 +8,15 @@ import {
   discordClient,
   isSnowflake,
 } from "./discord-rest.js";
-import { within } from "./messenger-reads.js";
+import { READ_WAIT_MS } from "./messenger-reads.js";
 import type { AgentStatus, WakeHost, WakeSource } from "./types.js";
 
 // How the `discord` wake source shows an agent account's status (ADR-0170, ADR-0327), by the
 // two places Discord has for it. The words beside the bot's name are its presence, which
 // Discord takes over the connection the source listens on and by no call: they are sent
-// through the connection `run` holds, found by what the source keeps, and whoever opens the
-// next connection says them again. Which words stand there is the connection's to say, since
+// through the connection `run` holds, found by what the source keeps: a session begins with
+// them, and after one was gone on with they are said again from here, in the same count as
+// every other. Which words stand there is the connection's to say, since
 // a presence stands and falls with the session it was sent in. And where a message is on its
 // way to the agent, the bot is shown as typing where it was written, half a minute at the
 // most: a call of the bot's own every few seconds, which whoever heard the message asks for
@@ -28,8 +29,9 @@ type Options = Parameters<NonNullable<WakeSource["show"]>>[2];
 /** The most the words of a status are, in characters: no page of Discord's says what it shows of more. */
 const MAX_TEXT = 100;
 /**
- * How often the presence is sent: so many within so long, one fewer than Discord is known to
- * take. What changed meanwhile is not sent: the latest is, when its turn comes.
+ * How often the presence is sent: so many within so long. No page of Discord's says how often
+ * one may be: the count is the source's own, and assumed to be within what Discord takes. What
+ * changed meanwhile is not sent: the latest is, when its turn comes.
  */
 const PRESENCE_MOST = 4;
 const PRESENCE_WINDOW_MS = 20_000;
@@ -39,6 +41,12 @@ const MAX_TURNS = 20;
 const TYPING_STANDS_MS = 10_000;
 const TYPING_EVERY_MS = 8000;
 export const DISCORD_TYPING_MOST_MS = 30_000;
+/**
+ * How long before the moment after which a sign would stand past its time the last one is due:
+ * what a call may take to reach Discord. A sign later than that is not sent, and a call under
+ * way then is given up.
+ */
+const TYPING_SLACK_MS = 1000;
 /** In how many places at once the bot is shown as typing: the latest. */
 const TYPING_PLACES = 20;
 
@@ -50,7 +58,7 @@ interface Standing {
   options: Options | undefined;
   /** The moments the presence was sent at, or handed to whoever opens a connection, the latest of them. */
   sent: number[];
-  /** How many times the runner said how the agent stands. */
+  /** How many times the words were asked to be brought to what is to be shown: as the runner said how the agent stands, and as a session was gone on with. */
   asked: number;
   sending: Promise<void> | undefined;
   /** Ends the wait of the sender under way: something was said meanwhile. */
@@ -145,11 +153,11 @@ function shown(standing: Standing): void {
 }
 
 /**
- * The presence a connection of this source begins with, and is said again once one was gone on
- * with (`DiscordGatewayOptions.presence`): what the runner said last. It counts among what was
- * sent from here, since whoever asks sends it; whether it is shown the connection says, once
- * Discord took the session it was begun with. Nothing where the runner never said how the
- * agent stands, as where `runner.json` shows no status: the bot is there, with no words.
+ * The presence a session of this source begins with (`DiscordGatewayOptions.presence`): what
+ * the runner said last. It counts among what was sent from here, since whoever asks sends it;
+ * whether it is shown the connection says, once Discord took the session it was begun with.
+ * Nothing where the runner never said how the agent stands, as where `runner.json` shows no
+ * status: the bot is there, with no words.
  */
 export function discordPresenceOf(kept: object): DiscordPresence | undefined {
   const standing = standings.get(kept);
@@ -269,10 +277,38 @@ async function callsOf(
 }
 
 /**
+ * Asks for one sign of typing, for so long and no longer, as `within` does for what a wake
+ * reads: the signal handed to the call ends once the wait is over (`no_answer`), or before
+ * that with the runner's.
+ */
+async function signed<T>(
+  host: Pick<WakeHost, "wait">,
+  signal: AbortSignal,
+  ms: number,
+  ask: (until: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const control = new AbortController();
+  const stop = (): void => control.abort(signal.reason);
+  if (signal.aborted) {
+    stop();
+  } else {
+    signal.addEventListener("abort", stop, { once: true });
+    void host.wait(ms, control.signal).then(() => control.abort("no_answer"));
+  }
+  try {
+    return await ask(control.signal);
+  } finally {
+    control.abort();
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+/**
  * Shows the bot as typing wherever a message is on its way to the agent, for as long as the
  * runner says the agent thinks it over: a sign every few seconds, the last so that it stands no
- * longer than the half minute. Where Discord refuses the sign, that place is let go and nothing
- * is said: nobody is owed it.
+ * longer than the half minute, and none asked for or waited for past the moment after which it
+ * would. Where Discord refuses the sign, that place is let go and nothing is said: nobody is
+ * owed it.
  */
 async function type(standing: Standing): Promise<void> {
   try {
@@ -290,8 +326,8 @@ async function type(standing: Standing): Promise<void> {
       const due: string[] = [];
       let next: number | undefined;
       for (const [channel, one] of standing.typing) {
-        if (now > one.until - TYPING_STANDS_MS) {
-          // A sign sent now would stand past the half minute.
+        if (now >= one.until - TYPING_STANDS_MS) {
+          // A sign Discord takes from now on would stand past the half minute.
           standing.typing.delete(channel);
         } else if (one.next <= now) {
           due.push(channel);
@@ -307,14 +343,22 @@ async function type(standing: Standing): Promise<void> {
         }
         await Promise.all(
           due.map(async (channel) => {
-            const answer = await within(host, options.signal, (until) =>
-              calls.typing(channel, { until }),
+            // The moment after which a sign would stand too long: the call is given up at it.
+            const last = (standing.typing.get(channel)?.until ?? now) - TYPING_STANDS_MS;
+            const answer = await signed(
+              host,
+              options.signal,
+              Math.max(0, Math.min(READ_WAIT_MS, last - now)),
+              (until) => calls.typing(channel, { until }),
             );
             const one = standing.typing.get(channel);
             if (one === undefined) {
               return;
             }
-            one.next = Math.min(now + TYPING_EVERY_MS, one.until - TYPING_STANDS_MS);
+            one.next = Math.min(
+              now + TYPING_EVERY_MS,
+              one.until - TYPING_STANDS_MS - TYPING_SLACK_MS,
+            );
             // Refused, or the last of them: a limit on requests, by whichever name, is
             // neither, and is asked past at the next sign.
             if (one.next <= now || (!answer.ok && answer.refused && answer.after === undefined)) {
@@ -377,6 +421,38 @@ export function discordTypingOf(kept: object): DiscordTyping {
   };
 }
 
+/** Has the one sender bring the words to what is to be shown now: the one under way, which looks again, or a new one. */
+function says(kept: object, standing: Standing): Promise<void> {
+  standing.asked += 1;
+  standing.wake?.abort();
+  standing.sending ??= (async () => {
+    try {
+      // What was said while the sender was on its way out is sent by it still.
+      for (let asked = -1; asked !== standing.asked; ) {
+        asked = standing.asked;
+        await send(kept, standing);
+      }
+    } finally {
+      standing.sending = undefined;
+    }
+  })();
+  return standing.sending;
+}
+
+/**
+ * A session of this source was gone on with (`DiscordGatewayOptions.resumed`): what is to be
+ * shown may be another thing than when the connection ended, and the connection says of none
+ * that it stands, so it is said again. By the one sender, in the same count of presences as
+ * every other, and so no sooner than its turn; nothing where the runner never said how the
+ * agent stands.
+ */
+export function discordShowsAgain(kept: object): void {
+  const standing = standings.get(kept);
+  if (standing !== undefined) {
+    void says(kept, standing).catch(() => undefined);
+  }
+}
+
 /**
  * Shows how the agent stands at Discord (ADR-0327): the words of it beside the bot's name, and
  * the bot typing where a message is on its way to it, which ends with whatever else the runner
@@ -392,8 +468,6 @@ export async function showDiscordStatus(
   standing.host = host;
   standing.status = status;
   standing.options = options;
-  standing.asked += 1;
-  standing.wake?.abort();
   if (status.state === "thinking") {
     looks(standing);
   } else {
@@ -401,16 +475,5 @@ export async function showDiscordStatus(
     standing.typing.clear();
     standing.typingWake?.abort();
   }
-  standing.sending ??= (async () => {
-    try {
-      // What was said while the sender was on its way out is sent by it still.
-      for (let asked = -1; asked !== standing.asked; ) {
-        asked = standing.asked;
-        await send(host.kept, standing);
-      }
-    } finally {
-      standing.sending = undefined;
-    }
-  })();
-  await standing.sending;
+  await says(host.kept, standing);
 }

@@ -7,7 +7,7 @@ How these pages are kept is in [README.md](README.md).
 ## ADR-0322: An agent account is at Discord as the bot of an app of its own, heard over the gateway
 
 An agent account is at Discord as the bot of one app made for it, whose token the account keeps in its own store as it keeps its other secrets.
-The `discord` wake source hears what the bot may see over the bot's one connection to Discord's gateway, goes on with a session wherever Discord lets it, and connects no more where Discord refuses the bot for good, which the account's page then says.
+The `discord` wake source hears what the bot may see over the bot's one connection to Discord's gateway, goes on with a session wherever Discord lets it, and, refused for good, says so on the account's page and tries again five minutes on.
 Every call of the bot goes through one module that keeps to the limits Discord names, and nothing of a session is kept on disk.
 What wakes the account there is what Discord notifies a member of (ADR-0191), and every message of a thread it follows: one the bot is a member of, which it joins where it is named or the account says so.
 No channel is heard whole: what is written in one without naming the account is gathered where the account follows the channel (ADR-0323).

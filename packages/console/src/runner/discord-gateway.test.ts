@@ -466,9 +466,31 @@ describe("discordGateway: a session begun", () => {
     expect(discordClientOf(machine.kept)).toBe(client);
     expect(discordClientOf(new Map())).toBeUndefined();
     await machine.settle();
+    // From the moment the listening is ended, nobody finds its calls: not while it winds up.
     stop.abort();
+    expect(discordClientOf(machine.kept)).toBeUndefined();
     await ended;
     expect(discordClientOf(machine.kept)).toBeUndefined();
+
+    // Ended before it began: none are found at any moment. And the calls of a listening that
+    // began since are not taken away by the end of the one before.
+    const none = discordGateway(machine.host, TOKEN, {
+      client,
+      signal: stop.signal,
+      event: () => {},
+    });
+    expect(discordClientOf(machine.kept)).toBeUndefined();
+    await none;
+    const again = new AbortController();
+    const other = discordClient(machine.host, TOKEN);
+    const later = discordGateway(machine.host, TOKEN, {
+      client: other,
+      signal: again.signal,
+      event: () => {},
+    });
+    expect(discordClientOf(machine.kept)).toBe(other);
+    again.abort();
+    await later;
   });
 });
 
@@ -572,7 +594,7 @@ describe("discordGateway: the heartbeat", () => {
     expect(t.log.at(-1)).toBe(
       "the discord wake source heard no answer to its heartbeat; it connects again",
     );
-    expect(t.stood.at(-1)).toBe("waiting");
+    expect(t.stood.at(-1)).toBe("waiting: Discord answered no heartbeat");
     expect(discordConnectionOf(t.kept)).toBeUndefined();
     // It had held, so the next follows after the short wait Discord asks to be spread.
     await t.pass(3000);
@@ -610,13 +632,18 @@ describe("discordGateway: the heartbeat", () => {
     }
   });
 
-  it("gives a connection up on which Discord says nothing", async () => {
+  it("gives a connection up on which Discord says nothing, and says so", async () => {
     const t = begin();
     await t.settle();
     await t.pass(29_999);
     expect(t.socket().over()).toBe(false);
+    expect(t.log).toEqual([]);
     await t.pass(1);
     expect(t.sockets[0]?.over()).toBe(true);
+    expect(t.log).toEqual([
+      "the discord wake source heard nothing from Discord on a connection; it connects again",
+    ]);
+    expect(t.stood.at(-1)).toBe("waiting: Discord said nothing on a connection");
     // No session was begun: the next one asks where again.
     await t.pass(3000);
     expect(t.asked).toHaveLength(2);
@@ -627,13 +654,20 @@ describe("discordGateway: the heartbeat", () => {
 });
 
 describe("discordGateway: a session gone on with", () => {
-  it("hands over what was missed before it says the session goes on, and sets the presence again", async () => {
-    let state = "first";
-    const t = await standing({}, { presence: () => ({ status: "online", state }) });
+  it("hands over what was missed before it says the session goes on, and sends no presence of its own", async () => {
+    let asked = 0;
+    const t = await standing(
+      {},
+      {
+        presence: () => {
+          asked += 1;
+          return { status: "online", state: "first" };
+        },
+      },
+    );
     t.socket().say(dispatch("MESSAGE_CREATE", { id: "a" }, 2));
     await t.settle();
     t.socket().end();
-    state = "second";
     // Nothing says why it ended: the number is waited for a moment, then the session is gone on with.
     await t.pass(1000);
     await t.pass(3000);
@@ -659,19 +693,78 @@ describe("discordGateway: a session gone on with", () => {
     expect(t.told).toEqual([`ready ${BOT} ${APP}`, "resumed"]);
     expect(t.log.at(-1)).toBe("the discord wake source is connected again, with what it missed");
     expect(t.stood.at(-1)).toBe("connected");
-    // The bot is who it was, and its presence is what is to be shown now.
+    // The bot is who it was. What it shows is for whoever shows a status to say again, in its
+    // own count of presences: the connection sends none by itself, and asks for none.
     expect(discordConnectionOf(t.kept)).toMatchObject({ user: BOT, application: APP });
-    expect(t.socket().sent.at(-1)).toEqual({
-      op: 3,
-      d: {
-        since: null,
-        activities: [{ type: 4, name: "Custom Status", state: "second" }],
-        status: "online",
-        afk: false,
-      },
-    });
+    expect(ops(t.socket().sent)).toEqual([6]);
+    expect(asked).toBe(1);
     t.stop.abort();
     await t.ended;
+  });
+
+  it("says in a line and on the account's page by which number a connection was closed, and never in the other side's words", async () => {
+    const t = await standing();
+    t.socket().end(4000, "<@everyone> the reason Discord gives, in its own words");
+    await t.settle();
+    expect(t.log.at(-1)).toBe(
+      "the discord wake source's connection was closed (4000); it connects again",
+    );
+    expect(t.stood.at(-1)).toBe("waiting: the connection to Discord was closed (4000)");
+    expect([...t.log, ...t.stood].join("\n")).not.toContain("reason");
+    await t.pass(3000);
+    t.socket().say(hello());
+    t.socket().say(dispatch("RESUMED", {}, 2));
+    await t.settle();
+    // One that is over with its session says so the same way, and one closed with nothing said too.
+    t.socket().end(4009);
+    await t.settle();
+    expect(t.log.at(-1)).toBe(
+      "the discord wake source's connection was closed (4009); it connects again",
+    );
+    expect(t.stood.at(-1)).toBe("waiting: the connection to Discord was closed (4009)");
+    t.stop.abort();
+    await t.ended;
+
+    for (const code of [undefined, 0, 999, 5000, 70_000, -1, 4000.5, Number.NaN]) {
+      const none = await standing();
+      none.socket().end(code);
+      await none.pass(1000);
+      expect(none.log.at(-1), String(code)).toBe(
+        "the discord wake source's connection was closed with no number said; it connects again",
+      );
+      expect(none.stood.at(-1), String(code)).toBe(
+        "waiting: the connection to Discord was closed with no number said",
+      );
+      none.stop.abort();
+      await none.ended;
+    }
+  });
+
+  it("says on the account's page why it waits for the next connection, whatever ended the last", async () => {
+    const asks = await standing();
+    asks.socket().say({ op: 7, d: null });
+    await asks.settle();
+    expect(asks.stood.at(-1)).toBe("waiting: Discord asked for a new connection");
+    asks.stop.abort();
+    await asks.ended;
+
+    const over = await standing();
+    over.socket().say({ op: 9, d: false });
+    await over.settle();
+    expect(over.stood.at(-1)).toBe("waiting: Discord ended the session");
+    over.stop.abort();
+    await over.ended;
+
+    const unread = begin();
+    await unread.settle();
+    unread.socket().say(hello());
+    unread.socket().say({ op: 0, t: "READY", s: 1, d: null });
+    await unread.settle();
+    expect(unread.stood.at(-1)).toBe(
+      "waiting: Discord began a session that does not say who the bot is",
+    );
+    unread.stop.abort();
+    await unread.ended;
   });
 
   it("goes on with it where a host does not say how a socket closed", async () => {
@@ -1051,8 +1144,8 @@ describe("discordGateway: events", () => {
     await t.settle();
     expect(discordConnectionOf(t.kept)).toMatchObject({ user: BOT });
     expect(t.log.slice(4)).toEqual([
+      "the discord wake source's connection was closed (4000); it connects again",
       "the discord wake source is connected again, with what it missed",
-      "the discord wake source could not tell what status to show",
       // Said once what it answered had failed, which is after.
       "the discord wake source could not take an event (RESUMED)",
     ]);
@@ -1340,14 +1433,19 @@ describe("discordGateway: the presence, over the connection that stands", () => 
     expect(connection?.shown()).toEqual(begins);
     expect(connection?.presence({ status: "online", state: "thinking" })).toBe(true);
     expect(connection?.shown()).toEqual({ status: "online", state: "thinking" });
-    // On the connection that goes on with the session, what is to be shown is said again.
+    // On the connection that goes on with the session, nothing says what stands until it is
+    // said again: what was to be shown may have changed while no connection stood.
     t.socket().end(4000);
     await t.pass(3000);
     t.socket().say(hello());
     t.socket().say(dispatch("RESUMED", {}, 2));
     await t.settle();
-    expect(discordConnectionOf(t.kept)).not.toBe(connection);
-    expect(discordConnectionOf(t.kept)?.shown()).toEqual(begins);
+    const next = discordConnectionOf(t.kept);
+    expect(next).not.toBe(connection);
+    expect(next?.shown()).toBeUndefined();
+    expect(ops(t.socket().sent)).toEqual([6]);
+    expect(next?.presence(begins)).toBe(true);
+    expect(next?.shown()).toEqual(begins);
     t.stop.abort();
     await t.ended;
   });
@@ -1419,9 +1517,9 @@ describe("discordGateway: the presence, over the connection that stands", () => 
 });
 
 describe("discordGateway: what a read after a gap goes by", () => {
-  it("says that a connection that stood is over, and whether the runner's stop ended it", async () => {
+  it("says that a connection that stood is over, and whether its own stop ended it", async () => {
     const ends: boolean[] = [];
-    const t = await standing({}, { ended: (stopped) => ends.push(stopped) });
+    const t = await standing({}, { ended: (heard) => ends.push(heard) });
     expect(ends).toEqual([]);
     // Discord asks for a new connection: the session is gone on with, and nothing says it heard until now.
     t.socket().say({ op: 7, d: null });
@@ -1444,6 +1542,38 @@ describe("discordGateway: what a read after a gap goes by", () => {
     t.stop.abort();
     expect(await t.ended).toBe("stopped");
     expect(ends).toEqual([false, false, true]);
+  });
+
+  it("says of a stop with a beat unanswered that nothing says it heard until then", async () => {
+    const ends: boolean[] = [];
+    const t = await standing({}, { ended: (heard) => ends.push(heard) });
+    // The first beat goes out and Discord answers nothing: the connection may be dead since.
+    await t.pass(22_500);
+    expect(t.socket().sent.at(-1)).toEqual({ op: 1, d: 1 });
+    t.stop.abort();
+    expect(await t.ended).toBe("stopped");
+    expect(ends).toEqual([false]);
+
+    // One whose beat was answered heard until its stop, a later beat among them.
+    const answered: boolean[] = [];
+    const other = await standing({}, { ended: (heard) => answered.push(heard) });
+    await other.pass(22_500);
+    other.socket().say({ op: 11 });
+    await other.pass(45_000);
+    other.socket().say({ op: 11 });
+    await other.settle();
+    other.stop.abort();
+    await other.ended;
+    expect(answered).toEqual([true]);
+
+    // A beat Discord asked for is beside the source's own: no answer is counted on for it.
+    const asked: boolean[] = [];
+    const third = await standing({}, { ended: (heard) => asked.push(heard) });
+    third.socket().say({ op: 1, d: null });
+    await third.settle();
+    third.stop.abort();
+    await third.ended;
+    expect(asked).toEqual([true]);
   });
 
   it("says it of a connection whose beat went unanswered, and of none that never stood", async () => {

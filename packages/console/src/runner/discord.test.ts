@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { discord } from "./discord.js";
-import { DISCORD_REFUSED_WAIT_MS } from "./discord-gateway.js";
+import { DISCORD_REFUSED_WAIT_MS, discordClientOf } from "./discord-gateway.js";
 import { DISCORD_SERVERS_WAIT_MS } from "./discord-hold.js";
 import {
   answeredAs,
@@ -12,6 +12,7 @@ import {
   saidAs,
 } from "./discord-kept.js";
 import { DISCORD_FLAG } from "./discord-message.js";
+import { discordTypingOf } from "./discord-status.js";
 import { KEPT_LISTENED } from "./messenger-gap.js";
 import { MAX_KEPT } from "./messenger-kept.js";
 import { ownRunnerModules } from "./modules.js";
@@ -25,6 +26,7 @@ import {
   ready,
   SERVER,
   THREAD,
+  TOKEN,
   TOM,
 } from "./testing/discord.js";
 import { AT, idAt, ROLE, serverOf, threadOf, typed } from "./testing/discord-frames.js";
@@ -59,6 +61,190 @@ describe("the discord wake source", () => {
     expect(t.asked).toHaveLength(0);
     await t.pass(5 * 60_000);
     expect(t.log).toHaveLength(2);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("listens within half a minute of the account keeping a token", async () => {
+    let kept: string | undefined;
+    const t = begin({ secret: () => kept });
+    await t.settle();
+    expect(t.stood).toEqual(["waiting: no discord.bot_token in the account's store"]);
+    kept = TOKEN;
+    await t.pass(29_999);
+    expect(t.asked).toHaveLength(0);
+    await t.pass(1);
+    expect(t.asks()).toEqual(["GET /gateway/bot"]);
+    expect(t.sockets).toHaveLength(1);
+    expect(t.log).toEqual([
+      "the discord wake source finds no discord.bot_token in the account's store",
+    ]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("ends its session once the account keeps the token no more, and stands as it does with none", async () => {
+    let kept: string | undefined = TOKEN;
+    const t = await standing({ secret: () => kept, beats: true });
+    const calls = discordClientOf(t.kept);
+    expect(t.stood.at(-1)).toBe("connected");
+    const asked = t.asked.length;
+    // A person takes the token out of the account's store: seen at the next look.
+    kept = undefined;
+    await t.pass(29_999);
+    expect(t.socket().over()).toBe(false);
+    await t.pass(1);
+    // Closed as a session that is over, so that Discord shows the bot as away.
+    expect(t.socket().closedWith).toEqual([1000]);
+    expect(t.stood.at(-1)).toBe("waiting: no discord.bot_token in the account's store");
+    expect(t.log.at(-1)).toBe(
+      "the discord wake source finds no discord.bot_token in the account's store",
+    );
+    expect(discordClientOf(t.kept)).toBeUndefined();
+    // It heard until that end, its heartbeat answered: the moment is kept as the one listened to.
+    expect(t.kept.get(KEPT_LISTENED)).toBe(String(t.now()));
+    // Nothing more is asked with the token that was: not by the calls made with it, not for
+    // the sign that the bot types, not by the source.
+    expect(await calls?.me({ until: t.stop.signal })).toEqual({
+      ok: false,
+      why: "no_token",
+      refused: false,
+      unasked: true,
+    });
+    discordTypingOf(t.kept).said(CHANNEL, t.now());
+    void discord.show?.(
+      t.host,
+      { state: "thinking" },
+      { words: {}, now: t.now, time: () => "", signal: t.stop.signal },
+    );
+    await t.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(t.asked).toHaveLength(asked);
+    expect(t.sockets).toHaveLength(1);
+    expect([...t.log, ...t.stood].join("\n")).not.toContain(TOKEN);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("begins a session with the token the account keeps now, once it keeps another", async () => {
+    const other = ["another-token", "not-real", "either"].join(".");
+    let kept = TOKEN;
+    const t = await standing({ secret: () => kept, beats: true });
+    const calls = discordClientOf(t.kept);
+    kept = other;
+    await t.pass(30_000);
+    expect(t.sockets[0]?.closedWith).toEqual([1000]);
+    expect(t.log.at(-1)).toBe(
+      "the discord wake source finds another discord.bot_token in the account's store; it listens with that one",
+    );
+    // Where to connect is asked with the new one, and the session begun with it.
+    expect(t.asked.at(-1)).toMatchObject({ method: "GET", path: "/gateway/bot" });
+    expect(t.asked.at(-1)?.headers.authorization).toBe(`Bot ${other}`);
+    expect(t.sockets).toHaveLength(2);
+    t.socket().say(hello());
+    await t.settle();
+    expect(t.socket().sent).toMatchObject([{ op: 2, d: { token: other } }]);
+    t.socket().say(ready(1, { session_id: "session-two" }));
+    await t.settle();
+    expect(t.stood.at(-1)).toBe("connected");
+    // The calls of the token that was ask nothing more, and the source listens with others.
+    const asked = t.asked.length;
+    expect(await calls?.me({ until: t.stop.signal })).toMatchObject({ ok: false, unasked: true });
+    expect(t.asked).toHaveLength(asked);
+    expect(discordClientOf(t.kept)).not.toBe(calls);
+    expect([...t.log, ...t.stood].join("\n")).not.toContain(TOKEN);
+    expect([...t.log, ...t.stood].join("\n")).not.toContain(other);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("looks at the token at once where Discord refuses it on a call, and begins with another no sooner than Discord takes a session", async () => {
+    const other = ["another-token", "not-real", "either"].join(".");
+    let kept = TOKEN;
+    const t = await standing({
+      secret: () => kept,
+      rest: (asked) =>
+        asked.headers.authorization === `Bot ${TOKEN}` && asked.path !== "/gateway/bot"
+          ? { status: 401, json: { message: "401: Unauthorized", code: 0 } }
+          : undefined,
+    });
+    // The token is reset at Discord and the new one kept; a call with the one that was is refused.
+    kept = other;
+    const before = t.asked.length;
+    expect(await discordClientOf(t.kept)?.me({ until: t.stop.signal })).toMatchObject({
+      why: "unauthorized",
+    });
+    await t.settle();
+    // Not at the interval: the session is ended at once, and where to connect asked with the new one.
+    expect(t.sockets[0]?.closedWith).toEqual([1000]);
+    expect(t.asked.slice(before).map((one) => [one.path, one.headers.authorization])).toEqual([
+      ["/users/@me", `Bot ${TOKEN}`],
+      ["/gateway/bot", `Bot ${other}`],
+    ]);
+    // Within the count of sessions: five seconds and a half after the one before it was begun.
+    await t.pass(5499);
+    expect(t.sockets).toHaveLength(1);
+    await t.pass(1);
+    expect(t.sockets).toHaveLength(2);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("asks nothing more with a token Discord refused while the account keeps the same, and listens on", async () => {
+    const other = ["another-token", "not-real", "either"].join(".");
+    let kept = TOKEN;
+    let fails = false;
+    const t = await standing({
+      beats: true,
+      secret: () => {
+        if (fails) {
+          throw new Error("no store");
+        }
+        return kept;
+      },
+      rest: (asked) =>
+        asked.path === "/users/@me" && asked.headers.authorization === `Bot ${TOKEN}`
+          ? { status: 401, json: { message: "401: Unauthorized", code: 0 } }
+          : undefined,
+    });
+    const calls = discordClientOf(t.kept);
+    expect(await calls?.me({ until: t.stop.signal })).toMatchObject({ why: "unauthorized" });
+    await t.settle();
+    const asked = t.asked.length;
+    expect(await calls?.typing(CHANNEL, { until: t.stop.signal })).toEqual({
+      ok: false,
+      why: "unauthorized",
+      refused: true,
+    });
+    expect(t.asked).toHaveLength(asked);
+    // The session stands until Discord ends it, or the account keeps another token.
+    expect(t.socket().over()).toBe(false);
+    expect(t.stood.at(-1)).toBe("connected");
+    // A look that fails says nothing, and ends nothing.
+    fails = true;
+    await t.pass(30_000);
+    expect(t.socket().over()).toBe(false);
+    fails = false;
+    kept = other;
+    await t.pass(30_000);
+    expect(t.sockets[0]?.closedWith).toEqual([1000]);
+    expect(t.sockets).toHaveLength(2);
+    expect(t.asked.at(-1)?.headers.authorization).toBe(`Bot ${other}`);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("stands refused with a token Discord refuses for no longer than the account keeps it", async () => {
+    const other = ["another-token", "not-real", "either"].join(".");
+    let kept = TOKEN;
+    const t = await standing({ secret: () => kept });
+    t.socket().end(4004);
+    await t.pass(1000);
+    expect(t.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
+    // The five minutes are not waited out once the account keeps another.
+    kept = other;
+    await t.pass(30_000);
+    expect(t.sockets).toHaveLength(2);
+    expect(t.asked.at(-1)?.headers.authorization).toBe(`Bot ${other}`);
     t.stop.abort();
     await t.ended;
   });
@@ -114,6 +300,28 @@ describe("the discord wake source", () => {
       typed({ ...own, id: idAt(4000), channel_id: DIRECT, guild_id: undefined }),
     );
     expect(t.kept.get(directAs(DIRECT))).toBe(idAt(4000));
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("is woken by a message that names it after a hundred others, and after as many as the words can hold", async () => {
+    const others = Array.from({ length: 200 }, (_, at) => ({
+      id: String(60000000000000000n + BigInt(at)),
+    }));
+    const t = await standing();
+    for (const [before, at] of [
+      [100, 9000],
+      [200, 8000],
+    ] as const) {
+      await t.event(
+        "MESSAGE_CREATE",
+        typed({ id: idAt(at), mentions: [...others.slice(0, before), { id: BOT }] }),
+      );
+    }
+    expect(t.raised).toHaveLength(2);
+    expect(t.lines(1)[0]).toBe(
+      `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, outside any thread`,
+    );
     t.stop.abort();
     await t.ended;
   });

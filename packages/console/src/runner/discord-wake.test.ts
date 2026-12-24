@@ -630,7 +630,7 @@ describe("a wake from a place the source knows too little of", () => {
         rest(asked) ??
         (asked.method === "GET" && asked.path.endsWith("/messages") ? { json: [] } : undefined),
     });
-    const client = discordClient(t.host, TOKEN);
+    let client = discordClient(t.host, TOKEN);
     const heard = (over: Record<string, unknown> = {}): DiscordHeard => {
       const data = typed({ channel_id: THREAD, mentions: [{ id: BOT }], ...over });
       const message = discordMessageOf(data);
@@ -664,7 +664,11 @@ describe("a wake from a place the source knows too little of", () => {
         : (wakeTextOf(wake.parts).split("\n")[0] ?? "");
     };
     const asks = (): string[] => t.asked.map((one) => `${one.method} ${one.path}`);
-    return { ...t, state, heard, raise, first, asks };
+    /** The account keeps another token: the source's calls are others, made with that one. */
+    const anew = (): void => {
+      client = discordClient(t.host, TOKEN);
+    };
+    return { ...t, state, heard, raise, first, asks, anew };
   }
   const place = `GET /channels/${THREAD}`;
   const answers =
@@ -760,7 +764,7 @@ describe("a wake from a place the source knows too little of", () => {
     expect(refused.raised[1]).toMatchObject({ key: `discord:${THREAD}:${idAt(-1000)}` });
   });
 
-  it("takes a token Discord refuses for no refusal of the place, and asks again at the next", async () => {
+  it("takes a token Discord refuses for no refusal of the place, and asks again with the next token", async () => {
     let refused = true;
     const t = unsure((asked) =>
       asked.method !== "GET" || asked.path !== `/channels/${THREAD}`
@@ -773,10 +777,15 @@ describe("a wake from a place the source knows too little of", () => {
     expect(t.first()).toBe(
       `# A mention at Discord, from the account ${TOM}, in ${THREAD}, a channel or a thread`,
     );
+    // With the token Discord refused, nothing more is asked; the place is asked of again once
+    // the account keeps another.
+    await t.raise(t.heard({ id: idAt(-500) }));
+    expect(t.asks().filter((asked) => asked === place)).toHaveLength(1);
     refused = false;
+    t.anew();
     await t.raise(t.heard({ id: idAt(-1000) }));
     expect(t.asks().filter((asked) => asked === place)).toHaveLength(2);
-    expect(t.raised[1]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+    expect(t.raised[2]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
   });
 
   it("offers where nothing says the kind only the reply, which holds in a channel and in a thread", async () => {

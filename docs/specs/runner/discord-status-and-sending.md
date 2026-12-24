@@ -16,20 +16,22 @@ Discord has two places for how an agent stands ([ADR-0170](../../adr/messenger.m
   `idle` takes the words away, and the bot stays shown as there.
 - **They are sent over the connection the source listens on**, since Discord takes a presence over the gateway and by no call: `show` finds the connection its own source holds, by what the source keeps, which the runner hands to both.
   A presence is sent only where its words are others than those that stand, four within twenty seconds at the most, and what the runner said meanwhile is not sent: the latest is, when its turn comes.
-  A session begins with what is to be shown, and after one was gone on with it is said again, since it may be another thing than when the connection ended.
-  Which words stand there is the connection's to say: what a session was begun with counts as shown once Discord took the session and not before, and what was sent over it once it was sent.
+  A session begins with what is to be shown, and after one was gone on with it is said again, since it may be another thing than when the connection ended: in its turn of the same four within twenty seconds, the latest words when the turn comes.
+  Which words stand there is the connection's to say: what a session was begun with counts as shown once Discord took the session and not before, what was sent over it once it was sent, and nothing after a session was gone on with until it was said again.
 - **While the source is not connected**, nothing is shown: the source says so once in a line, and once more when the status is shown again.
   Nothing is told to the agent, since Discord refuses no bot its presence.
 - **As the runner ends**, nothing is taken back: the connection ends with it, and Discord shows the bot as away, its words gone with it.
+  Where the runner ends while no connection stands, between two of them, there is nothing to close: Discord shows the bot as there, with the words it had, until it lets the session go by itself ([The `discord` wake source](discord.md)).
 - **The sign that the bot types** is shown where something was said to the agent itself, a direct message, a message that names it or a reply to a message of its own, in its channel or thread, for as long as the runner says `thinking`, and for no call of everyone or of a role and no message of a thread it follows:
-  a call of the bot's own (`POST /channels/{channel}/typing`), which Discord shows for ten seconds, made when the message is heard and every eight seconds after, the last so that the sign stands no longer than thirty seconds after the message was heard.
+  a call of the bot's own (`POST /channels/{channel}/typing`), which Discord shows for ten seconds, made when the message is heard and every eight seconds after, the last nineteen seconds after it, so that the sign stands no longer than thirty seconds after the message was heard.
+  A sign Discord took later than twenty seconds after the message would stand past the thirty: from that moment none is asked for, one that was due and is late among them, and a call still under way is given up.
   It is made with the calls the source listens with, so that a limit Discord named to whoever listens is kept to by the sign too.
   Another message in the same place counts the thirty seconds anew; the sign is shown in the latest twenty places at once.
   `working`, `limited` and `idle` end it, since no answer is seconds away then, and it is not taken up again for a message heard before; the bot's own message there ends it for that place, as Discord takes the sign away with a message.
-  Where Discord refuses the sign, for a channel the bot may not write in say, that place is let go and nothing is said; a limit on requests, by whichever name Discord gives it, a failure or an answer that did not come within five seconds is asked past at the next sign.
+  Where Discord refuses the sign, for a channel the bot may not write in say, that place is let go and nothing is said; a limit on requests, by whichever name Discord gives it, a failure or an answer that did not come within five seconds is asked past at the next sign; a token Discord refuses is asked no sign more with.
 - With `"status": false` in `runner.json` the runner says nothing of the agent: no words are shown, and nothing is typed.
 
-Not said by Discord's documentation, and assumed: how often a presence may be sent, which the source holds to four within twenty seconds; how long a custom status may be; and that the sign of typing goes away once the bot's message is there.
+Not said by Discord's documentation, and assumed: how often a presence may be sent, which the source holds to four within twenty seconds; whether a presence stands still once a session was gone on with, where the source says it again in its turn; how long a custom status may be; and that the sign of typing goes away once the bot's message is there.
 
 ## Sending and reading at Discord
 

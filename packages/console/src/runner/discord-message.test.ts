@@ -283,8 +283,36 @@ describe("discordMessageOf", () => {
     const message = discordMessageOf(
       typed({ mentions: many, mention_roles: many.map((one) => one.id) }),
     );
-    expect(message?.mentions).toHaveLength(100);
-    expect(message?.roles).toHaveLength(100);
+    // As many as the words of the longest message can name, and the one a reply names beside them.
+    expect(message?.mentions).toHaveLength(201);
+    expect(message?.roles).toHaveLength(201);
+    expect(message?.mentions.at(-1)).toBe("600000000000000200");
+  });
+
+  it("reads an account named last of all a message's words can name", () => {
+    // Two hundred names of twenty characters are the 4,000 a message holds.
+    const others = Array.from({ length: 200 }, (_, at) => ({
+      id: String(60000000000000000n + BigInt(at)),
+    }));
+    expect(others.map((one) => `<@${one.id}>`).join("")).toHaveLength(4000);
+    for (const before of [99, 100, 150, 200]) {
+      const message = discordMessageOf(
+        typed({ mentions: [...others.slice(0, before), { id: BOT, bot: true }] }),
+      );
+      expect(message?.mentions, String(before)).toContain(BOT);
+    }
+  });
+
+  it("takes no number past the last id there is for an id", () => {
+    const last = "9223372036854775807";
+    const past = "9223372036854775808";
+    expect(discordMessageOf(typed({ id: last }))?.id).toBe(last);
+    expect(discordMessageOf(typed({ channel_id: last }))?.channel).toBe(last);
+    for (const none of [past, "9999999999999999999", "12345678901234567890"]) {
+      expect(discordMessageOf(typed({ id: none })), none).toBeUndefined();
+      expect(discordMessageOf(typed({ channel_id: none })), none).toBeUndefined();
+      expect(discordMessageOf(typed({ mentions: [{ id: none }] }))?.mentions, none).toEqual([]);
+    }
   });
 
   it("holds the name an account shows to one line of a length", () => {
@@ -861,11 +889,20 @@ describe("the names of places", () => {
       "1762800000.000100",
       "C0123ABCD",
       "7".repeat(16),
+      "7".repeat(20),
       "7".repeat(21),
       "７".repeat(18),
+      // Past the last id there is, as a channel and as what is under one.
+      "9223372036854775808",
+      `${CHANNEL}:9223372036854775808`,
+      `9223372036854775808:${THREAD}`,
     ]) {
       expect(discordPlaceOf(where), JSON.stringify(where)).toBeUndefined();
     }
+    expect(discordPlaceOf("9223372036854775807:9223372036854775807")).toEqual({
+      conversation: "9223372036854775807",
+      thread: "9223372036854775807",
+    });
     for (const [channel, under] of [
       ["general", undefined],
       [CHANNEL, "general"],

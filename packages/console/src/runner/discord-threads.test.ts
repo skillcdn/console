@@ -83,6 +83,10 @@ function part(
     drop: (): void => {
       client = undefined;
     },
+    /** The account keeps another token: the source's calls are others, made with that one. */
+    anew: (): void => {
+      client = discordClient(t.host, TOKEN);
+    },
     /** Looks, and lets every call that answers at once be over. */
     look: async (): Promise<void> => {
       threads.look();
@@ -448,8 +452,14 @@ describe("a word Discord did not bring about", () => {
     expect(token.log).toEqual([
       "the discord wake source could not join a thread as the account said (unauthorized)",
     ]);
-    refused = false;
+    // Nothing more is asked with the token Discord refused: the word is brought about with
+    // the one the account keeps next.
     await token.pass(DISCORD_WORD_WAIT_MS);
+    await token.look();
+    expect(token.asks()).toEqual([join()]);
+    refused = false;
+    token.anew();
+    await token.pass(DISCORD_WORD_WAIT_MS * 2);
     await token.look();
     expect(token.asks()).toEqual([join(), join()]);
     expect(token.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));

@@ -29,8 +29,13 @@ const MAX_UNDER = 5;
 /** How many files of a message are named, and how much of a name. */
 const MAX_FILES_NAMED = 5;
 const MAX_FILE_NAME = 80;
-/** How many accounts and roles a message names are read. */
-const MAX_NAMED = 100;
+/**
+ * How many accounts and roles a message names are read: as many as its words can hold. A name
+ * is written as `<@id>`, twenty characters with the shortest id there is, so the 4,000
+ * characters of the longest message name two hundred, and a reply names the account it answers
+ * beside them.
+ */
+const MAX_NAMED = 201;
 /** How many embeds of a message, fields of an embed, answers of a poll and components of a message are read, and how deep the components. */
 const MAX_EMBEDS = 10;
 const MAX_FIELDS = 25;
@@ -59,7 +64,7 @@ export const DISCORD_FLAG = {
   components: 1 << 15,
 } as const;
 
-const id = z.string().check(z.regex(/^[0-9]{17,20}$/));
+const id = z.string().check(z.refine(isSnowflake));
 
 const messageSchema = z.object({
   id,
@@ -561,7 +566,7 @@ export function discordAccountsOf(
 }
 
 /** Where a place is named, as a wake's key names it after the source's name: a channel, and a thread or a message of it. */
-const NAMED = /^([0-9]{17,20})(?::([0-9]{17,20}))?$/;
+const NAMED = /^([0-9]{17,19})(?::([0-9]{17,19}))?$/;
 
 /**
  * The place a key names after the source's name (ADR-0190): a channel, a direct conversation or
@@ -573,7 +578,8 @@ export function discordPlaceOf(
   where: string,
 ): { readonly conversation: string; readonly thread?: string | undefined } | undefined {
   const named = NAMED.exec(where);
-  return named?.[1] === undefined
+  // An id is one Discord could have given (`isSnowflake`): a number past the last names nothing.
+  return !isSnowflake(named?.[1]) || !(named?.[2] === undefined || isSnowflake(named[2]))
     ? undefined
     : { conversation: named[1], ...(named[2] === undefined ? {} : { thread: named[2] }) };
 }

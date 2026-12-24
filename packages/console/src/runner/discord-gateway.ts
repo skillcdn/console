@@ -131,7 +131,8 @@ export interface DiscordConnection {
   /**
    * The presence that stands at Discord as far as the source sent it: what the session began
    * with, once Discord took the session, or what was sent over it last. Nothing where that is
-   * not known: a presence that could not be said again on a session gone on with.
+   * not known: before Discord took the session, and on a session gone on with until whoever
+   * shows a status said it again.
    */
   shown(): DiscordPresence | undefined;
 }
@@ -158,7 +159,7 @@ export interface DiscordGatewayOptions {
   readonly client: DiscordClient;
   /** Ends the connection for good: the runner stops. */
   readonly signal: AbortSignal;
-  /** The presence a session begins with, and is said again after one is resumed: asked at the moment it is sent. */
+  /** The presence a session begins with: asked at the moment it is sent. */
   presence?(): DiscordPresence | undefined;
   /**
    * A session began anew: nothing from before it is sent again, and what was written meanwhile
@@ -170,14 +171,18 @@ export interface DiscordGatewayOptions {
     readonly application: string | undefined;
     readonly servers: readonly string[];
   }): void;
-  /** A session was gone on with: what was missed has been sent again before this is said. */
+  /**
+   * A session was gone on with: what was missed has been sent again before this is said. No
+   * presence is sent for it: whoever shows a status says it again, in its turn (`shown`).
+   */
   resumed?(): void;
   /**
-   * A connection that stood is over. `stopped` where the source ended it itself as the runner
-   * stops, having heard until then. Otherwise nothing says when it last heard: a session gone
-   * on with brings what was written since, and one begun anew brings none of it.
+   * A connection that stood is over. `heard` where the source ended it itself as its signal
+   * ended, with the last heartbeat it sent answered: it heard until then. Otherwise nothing says
+   * when it last heard, a connection that had died without a word among them: a session gone on
+   * with brings what was written since, and one begun anew brings none of it.
    */
-  ended?(stopped: boolean): void;
+  ended?(heard: boolean): void;
   /** An event of Discord's, by its name, with its data as it came: read by schema by whoever takes it. */
   event(name: string, data: unknown): void;
   /** A number from 0 up to 1, for the waits Discord asks to be spread; the runtime's own where left out. */
@@ -191,8 +196,18 @@ type Host = Pick<WakeHost, "socket" | "wait" | "log" | "stands" | "kept"> &
 type Ended =
   | { readonly next: "stopped" }
   | { readonly next: "never"; readonly why: string; readonly words: string }
-  /** `held`: whether it stood for a while as a session. */
-  | { readonly next: "resume" | "anew"; readonly held: boolean };
+  /** `held`: whether it stood for a while as a session. `why`: what ended it, in the source's own words, for the account's page. */
+  | { readonly next: "resume" | "anew"; readonly held: boolean; readonly why: string };
+
+/** The number a socket was closed with, where it is one a socket closes with: the only thing of a close that reaches a line. */
+const closeCodeOf = (closed: { readonly code: unknown } | undefined): number | undefined =>
+  closed !== undefined &&
+  typeof closed.code === "number" &&
+  Number.isInteger(closed.code) &&
+  closed.code >= 1000 &&
+  closed.code <= 4999
+    ? closed.code
+    : undefined;
 
 /** Whether an address is the gateway's own: a secure socket at a host of Discord's. */
 function gatewayOf(url: string): string | undefined {
@@ -221,13 +236,22 @@ export async function discordGateway(
   token: string,
   options: DiscordGatewayOptions,
 ): Promise<string> {
-  clients.set(host.kept, options.client);
-  try {
-    return await listen(host, token, options);
-  } finally {
+  // The calls are found for as long as the listening is not ended: from the moment it is, as
+  // the runner stops or the account keeps the token no more, nobody is handed them to ask with.
+  const gone = (): void => {
     if (clients.get(host.kept) === options.client) {
       clients.delete(host.kept);
     }
+  };
+  if (!options.signal.aborted) {
+    clients.set(host.kept, options.client);
+    options.signal.addEventListener("abort", gone, { once: true });
+  }
+  try {
+    return await listen(host, token, options);
+  } finally {
+    options.signal.removeEventListener("abort", gone);
+    gone();
   }
 }
 
@@ -306,7 +330,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       socket = host.socket(address);
     } catch {
       host.log("the discord wake source could not open a connection; it tries again");
-      return { next: "resume", held: false };
+      return { next: "resume", held: false, why: "no connection to Discord could be opened" };
     }
     const over = new AbortController();
     /** Closes the socket: one that is closed already, or never opened, has nothing to close. */
@@ -318,8 +342,13 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       }
     };
     let closedByUs: "stopped" | "resume" | "anew" | undefined;
-    const close = (how: "stopped" | "resume" | "anew"): void => {
-      closedByUs ??= how;
+    /** Why the source gave the connection up, as the account's page says it while the next is waited for. */
+    let gaveUp = "";
+    const close = (how: "stopped" | "resume" | "anew", why = ""): void => {
+      if (closedByUs === undefined) {
+        closedByUs = how;
+        gaveUp = why;
+      }
       over.abort();
       shut(how === "resume" ? CLOSE_TO_RESUME : CLOSE_FOR_GOOD);
     };
@@ -346,13 +375,14 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
         // A socket that takes nothing is over on this side: the session is gone on with.
         if (!over.signal.aborted) {
           host.log("the discord wake source could not send over its connection; it connects again");
-          close("resume");
+          close("resume", "the connection to Discord took nothing more");
         }
       }
     };
     let stood: number | undefined;
     let acknowledged = true;
     let greeted = false;
+    let lost = false;
     const beat = (): void => {
       acknowledged = false;
       send({ op: OP.heartbeat, d: session?.seq ?? null });
@@ -364,7 +394,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
         if (!acknowledged) {
           // Discord answered the last beat with nothing: the connection is dead on its side.
           host.log("the discord wake source heard no answer to its heartbeat; it connects again");
-          close("resume");
+          close("resume", "Discord answered no heartbeat");
           return;
         }
         beat();
@@ -375,7 +405,10 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
     // A connection on which Discord says nothing at all is given up.
     void host.wait(HELLO_WAIT_MS, over.signal).then(() => {
       if (!greeted && !over.signal.aborted) {
-        close("resume");
+        host.log(
+          "the discord wake source heard nothing from Discord on a connection; it connects again",
+        );
+        close("resume", "Discord said nothing on a connection");
       }
     });
     const presenceBy = (presence: DiscordPresence): boolean => {
@@ -426,7 +459,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
           // What the beating throws ends the connection, and is nobody's failure to hear of.
           beating = beats(every).catch(() => {
             if (!over.signal.aborted) {
-              close("resume");
+              close("resume", "the heartbeat of the connection to Discord failed");
             }
           });
           if (session === undefined) {
@@ -463,12 +496,16 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
           continue;
         }
         if (op === OP.reconnect) {
-          close("resume");
+          close("resume", "Discord asked for a new connection");
           continue;
         }
         if (op === OP.invalidSession) {
           // Gone on with only where Discord says in so many words that it may be.
-          close(d === true && session !== undefined ? "resume" : "anew");
+          if (d === true && session !== undefined) {
+            close("resume", "Discord asked for a new connection");
+          } else {
+            close("anew", "Discord ended the session");
+          }
           continue;
         }
         // An event is taken by its name as Discord spells one, and by nothing else.
@@ -491,7 +528,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
           const id = data.session_id;
           if (user === undefined || typeof id !== "string" || id === "" || id.length > 200) {
             // A session nothing can be told of is none to go on with.
-            close("anew");
+            close("anew", "Discord began a session that does not say who the bot is");
             continue;
           }
           const application = isObject(data.application)
@@ -528,15 +565,13 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
           continue;
         }
         if (name === "RESUMED") {
+          // What is to be shown may be another thing than when the connection ended, and
+          // nothing says what stands: whoever shows a status says it again, in the turn its own
+          // count of presences gives it, and nothing is sent for it from here.
+          shows = undefined;
           stands(bot);
           host.log("the discord wake source is connected again, with what it missed");
           taken("an event (RESUMED)", () => options.resumed?.());
-          // What is to be shown may be another thing than when the connection ended. Where it
-          // could not be said, nothing says what stands: whoever shows a status says it again.
-          const presence = presenceNow();
-          if (presence !== undefined && !presenceBy(presence)) {
-            shows = undefined;
-          }
           continue;
         }
         // What Discord sends again of what was missed comes before it says the session goes on.
@@ -546,6 +581,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       // The host's socket failed: a connection that ended, as one the other side closed.
       if (!over.signal.aborted) {
         host.log("the discord wake source lost its connection; it connects again");
+        lost = true;
       }
     } finally {
       signal.removeEventListener("abort", stop);
@@ -556,8 +592,10 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       shut(closedByUs === "resume" ? CLOSE_TO_RESUME : undefined);
       await beating;
       if (stood !== undefined) {
-        const stopped = signal.aborted || closedByUs === "stopped";
-        taken("the end of a connection", () => options.ended?.(stopped));
+        // Ended from this side as the signal ended, it heard until now, unless the last
+        // heartbeat went unanswered: then the connection may have been dead since before that.
+        const heard = (signal.aborted || closedByUs === "stopped") && acknowledged;
+        taken("the end of a connection", () => options.ended?.(heard));
       }
     }
     const held = stood !== undefined && now() - stood >= HELD_MS;
@@ -565,7 +603,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       return { next: "stopped" };
     }
     if (closedByUs !== undefined) {
-      return { next: closedByUs, held };
+      return { next: closedByUs, held, why: gaveUp };
     }
     // Discord ended it: by which number says whether to ask again at all, and with which session.
     const waited = new AbortController();
@@ -578,9 +616,16 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
     if (never !== undefined) {
       return { next: "never", ...never };
     }
+    // Of how it was closed the number alone is said: the words with it are the other side's.
+    const code = closeCodeOf(closed);
+    const how = code === undefined ? "with no number said" : `(${code})`;
+    if (!lost) {
+      host.log(`the discord wake source's connection was closed ${how}; it connects again`);
+    }
     return {
-      next: closed !== undefined && SESSION_OVER.has(closed.code) ? "anew" : "resume",
+      next: code !== undefined && SESSION_OVER.has(code) ? "anew" : "resume",
       held,
+      why: `the connection to Discord was ${lost && code === undefined ? "lost" : `closed ${how}`}`,
     };
   };
 
@@ -707,7 +752,7 @@ async function listen(host: Host, token: string, options: DiscordGatewayOptions)
       bot = undefined;
     }
     quick = ended.held ? 0 : quick + 1;
-    host.stands("waiting");
+    host.stands("waiting", ended.why);
     // Soon where the connection had held, as Discord asks, each bot after a wait of its own;
     // and after longer and longer where one after another ends at once.
     await host.wait(

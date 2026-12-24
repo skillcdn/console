@@ -38,7 +38,12 @@ import {
   snowflakeOf,
 } from "./discord-rest.js";
 import { readOf, sayOf } from "./discord-say.js";
-import { discordPresenceOf, discordTypingOf, showDiscordStatus } from "./discord-status.js";
+import {
+  discordPresenceOf,
+  discordShowsAgain,
+  discordTypingOf,
+  showDiscordStatus,
+} from "./discord-status.js";
 import { discordThreads } from "./discord-threads.js";
 import { raiseDiscordWake } from "./discord-wake.js";
 import { gapWatch } from "./messenger-gap.js";
@@ -56,6 +61,13 @@ import type { WakeHost, WakeSource } from "./types.js";
 
 /** How often the source looks at what the account said of where it listens, to join and leave the threads it names. */
 const WORDS_LOOK_MS = 15_000;
+/**
+ * How often the source looks at the token the account keeps, while it listens with one and
+ * while it waits for one. A look asks the console nothing: the runner reads the account's store
+ * again with its own heartbeat, half a minute apart, and answers the source from what it read
+ * last, so a look more often would find nothing sooner.
+ */
+const TOKEN_LOOK_MS = 30_000;
 /** The events that say a thread, by its id: one a word of the account's waited for is looked at again. */
 const THREAD_HEARD_OF: ReadonlySet<string> = new Set([
   "THREAD_CREATE",
@@ -310,25 +322,74 @@ export const discord: WakeSource = {
         }
       }
     })();
+    // What the account keeps is what the source goes by. It listens with one token, or waits
+    // for one, for a stretch that ends with the runner and once the account keeps that token no
+    // more, or another: a session that stands is ended at Discord then, so that the bot is
+    // shown as away, and nothing more is asked with the token that was. The token is looked at
+    // every `TOKEN_LOOK_MS`, and at once where Discord refused it on a call: the calls ask
+    // nothing more with it by themselves, and the account may keep another by then.
+    const stretchOf = (token: string | undefined) => {
+      const over = new AbortController();
+      const ends = (): void => over.abort(signal.reason);
+      signal.addEventListener("abort", ends, { once: true });
+      if (signal.aborted) {
+        ends();
+      }
+      const look = async (): Promise<void> => {
+        // A look that fails says nothing: the next one does.
+        const kept = await host.secret(DISCORD_BOT_TOKEN).catch(() => token);
+        if (kept === token || over.signal.aborted) {
+          return;
+        }
+        calls?.end();
+        if (token !== undefined && kept !== undefined) {
+          host.log(
+            `the discord wake source finds another ${DISCORD_BOT_TOKEN} in the account's store; it listens with that one`,
+          );
+        }
+        over.abort();
+      };
+      const calls =
+        token === undefined
+          ? undefined
+          : discordClient(host, token, { unauthorized: () => void look() });
+      const looked = (async (): Promise<void> => {
+        while (!over.signal.aborted) {
+          await host.wait(TOKEN_LOOK_MS, over.signal);
+          await look();
+        }
+      })();
+      return {
+        signal: over.signal,
+        calls,
+        end: async (): Promise<void> => {
+          signal.removeEventListener("abort", ends);
+          over.abort();
+          await looked;
+        },
+      };
+    };
+    let stretch: ReturnType<typeof stretchOf> | undefined;
     try {
       while (!signal.aborted) {
+        await stretch?.end();
         const token = await host.secret(DISCORD_BOT_TOKEN);
-        if (token === undefined) {
+        stretch = stretchOf(token);
+        const calls = stretch.calls;
+        if (token === undefined || calls === undefined) {
           // The token is gone: so are the calls made with it.
           client = undefined;
           host.log(`the discord wake source finds no ${DISCORD_BOT_TOKEN} in the account's store`);
           host.stands("waiting", `no ${DISCORD_BOT_TOKEN} in the account's store`);
-          await host.wait(DISCORD_REFUSED_WAIT_MS, signal);
+          await host.wait(DISCORD_REFUSED_WAIT_MS, stretch.signal);
           continue;
         }
-        const calls = discordClient(host, token);
         client = calls;
-        // Listens until the runner stops, or until Discord refuses the bot for good, which the
-        // connection says on the account's page and waits out: the token is then read again,
-        // since the account may keep another.
+        // Listens until the stretch ends, or until Discord refuses the bot for good, which the
+        // connection says on the account's page and waits out: the token is then read again.
         await discordGateway(host, token, {
           client: calls,
-          signal,
+          signal: stretch.signal,
           presence: () => discordPresenceOf(host.kept),
           ready: (bot) => {
             discordStateBegins(state, bot.user);
@@ -336,13 +397,18 @@ export const discord: WakeSource = {
             hold.begins(bot.servers);
             stood("anew");
           },
-          resumed: () => stood("resumed"),
-          // Only the runner's own stop says that the source heard until a connection's end: after
-          // any other, a session gone on with brings what was written since, and one begun anew
-          // finds a gap, however soon it stands.
-          ended: (stopped) => {
+          // What is shown beside the bot's name is said again once a session was gone on with.
+          resumed: () => {
+            stood("resumed");
+            discordShowsAgain(host.kept);
+          },
+          // Only an end of the source's own, as the runner stops or the account keeps the token
+          // no more, with the last heartbeat answered, says that the source heard until a
+          // connection's end: after any other, a session gone on with brings what was written
+          // since, and one begun anew finds a gap, however soon it stands.
+          ended: (heard) => {
             up = false;
-            watch.ended(stopped);
+            watch.ended(heard);
           },
           // Every event is read by schema by whatever takes it, and one that does not read
           // is passed over. A message is taken by the rules (`running.take`) at once, or once
@@ -387,6 +453,7 @@ export const discord: WakeSource = {
       signal.removeEventListener("abort", stop);
       looking.abort();
       await looks;
+      await stretch?.end();
       await clock.end();
       // A pass under way reads no further: what it has not read or raised, the next goes on from.
       await watch.end();

@@ -5263,17 +5263,9 @@ export function createRunner(options: RunnerOptions): Runner {
         }
       }
       if (!stopped) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, timing.reconnectMs);
-          abort.signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            { once: true },
-          );
-        });
+        // A console that is away is asked every few seconds for as long as it is: each wait
+        // takes what it put on the signal away (`pause`).
+        await pause(timing.reconnectMs);
       }
     }
   };
