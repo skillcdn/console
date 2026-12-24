@@ -2,8 +2,8 @@
 // bundles and no dependency, so whoever installs it has the code of this package, and of whatever
 // else was bundled in, with nothing that says whose it is: the build writes that beside the
 // bundles, each package by name with the license and the notice it came with (ADR-0003).
-import { readdir, readFile, writeFile } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { readdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 /** The file in `dist/` that says whose code the bundles of a plugin hold. */
 export const NOTICES_FILE = "THIRD-PARTY-NOTICES.txt";
@@ -28,24 +28,53 @@ interface BundledPackage {
   readonly texts: readonly { readonly name: string; readonly text: string }[];
 }
 
-/** A file that is the text of a license, or the notice that goes with one. */
-const LICENSE_FILE = /^(licen[cs]e|copying|notice)(-[a-z0-9]+)?(\.(md|markdown|txt))?$/i;
+/** The text of a license, or the notice with one: `license.md`, `LICENSE.MIT`, `MIT-LICENSE.txt`. */
+const LICENSE_FILE = /^([a-z0-9]+-)?((un)?licen[cs]e|copying|notice)([-._][a-z0-9._-]*)?$/i;
+/** A file named for a license that is a program or its data, and the text of none. */
+const CODE_FILE = /\.([cm]?[jt]sx?|json|map|css)$/i;
 
-/** Whether a directory is where packages are installed: `node_modules`, or a scope in one. */
-const holdsPackages = (dir: string): boolean =>
-  basename(dir) === "node_modules" || basename(dirname(dir)) === "node_modules";
+/**
+ * Whether an input is no file the bundler read: `<stdin>`, or a name under a namespace, as a
+ * plugin of the bundler makes one up. A drive's letter begins a whole path, and is no namespace.
+ */
+const isMadeUp = (input: string): boolean =>
+  !isAbsolute(input) && (input.startsWith("<") || /^[^/\\]+:/.test(input));
 
-/** The package a file is of: the nearest directory above it whose package.json has a name. */
-async function packageOf(
-  file: string,
-): Promise<{ readonly dir: string; readonly manifest: Record<string, unknown> } | undefined> {
+/** The real path of a file a build names, read without what an address says after it (`a.woff?#iefix`). */
+async function realPathOf(root: string, input: string): Promise<string> {
+  const real = (path: string) => realpath(resolve(root, path)).catch(() => undefined);
+  const found = (await real(input)) ?? (await real(input.replace(/[?#].*$/s, "")));
+  if (found === undefined) {
+    throw new Error(
+      `a build names ${input}, and there is no such file from ${root}: whose code the bundles hold is read from the plugin's root, so give each build absWorkingDir: root`,
+    );
+  }
+  return found;
+}
+
+/** What a directory's package.json says; undefined where it has none. */
+async function manifestOf(dir: string): Promise<Record<string, unknown> | undefined> {
+  const text = await readFile(join(dir, "package.json"), "utf8").catch(() => undefined);
+  return text === undefined ? undefined : (JSON.parse(text) as Record<string, unknown>);
+}
+
+/** The folder a package is installed in, of a file in one: right under the last `node_modules` of its path. */
+function installedAt(file: string): string | undefined {
+  const parts = file.split(sep);
+  const at = parts.lastIndexOf("node_modules");
+  return at === -1
+    ? undefined
+    : parts.slice(0, at + (parts[at + 1]?.startsWith("@") ? 3 : 2)).join(sep);
+}
+
+/**
+ * The folder of the package a file is of where it is installed nowhere, as the plugin's own and
+ * one linked from its repository: the nearest above it whose package.json has a name.
+ */
+async function namedAbove(file: string): Promise<string | undefined> {
   for (let dir = dirname(file); ; dir = dirname(dir)) {
-    const text = await readFile(join(dir, "package.json"), "utf8").catch(() => undefined);
-    if (text !== undefined) {
-      const manifest = JSON.parse(text) as Record<string, unknown>;
-      if (typeof manifest.name === "string") {
-        return { dir, manifest };
-      }
+    if (typeof (await manifestOf(dir))?.name === "string") {
+      return dir;
     }
     if (dirname(dir) === dir) {
       return undefined;
@@ -53,15 +82,23 @@ async function packageOf(
   }
 }
 
+/** What a package declares as its license, in the words of now or of before (`{ "type": "MIT" }`). */
+function licenseOf(license: unknown): string {
+  const said = typeof license === "object" ? (license as { type?: unknown } | null)?.type : license;
+  return typeof said === "string" ? said : "no license declared";
+}
+
 /**
  * The license texts a package carries at its root; for one linked from its repository, which
  * keeps them at its own root, those of the nearest directory above that has any, up to that root.
  */
-async function textsOf(packageDir: string): Promise<BundledPackage["texts"]> {
+async function textsOf(packageDir: string, linked: boolean): Promise<BundledPackage["texts"]> {
   for (let dir = packageDir; ; dir = dirname(dir)) {
     const entries = await readdir(dir, { withFileTypes: true });
     const names = entries
-      .filter((entry) => entry.isFile() && LICENSE_FILE.test(entry.name))
+      .filter(
+        (entry) => entry.isFile() && LICENSE_FILE.test(entry.name) && !CODE_FILE.test(entry.name),
+      )
       .map((entry) => entry.name)
       .sort();
     if (names.length > 0) {
@@ -69,8 +106,7 @@ async function textsOf(packageDir: string): Promise<BundledPackage["texts"]> {
         names.map(async (name) => ({ name, text: await readFile(join(dir, name), "utf8") })),
       );
     }
-    const above = dirname(dir);
-    if (above === dir || holdsPackages(above) || entries.some((entry) => entry.name === ".git")) {
+    if (!linked || dirname(dir) === dir || entries.some((entry) => entry.name === ".git")) {
       return [];
     }
   }
@@ -81,30 +117,42 @@ async function bundledPackages(
   root: string,
   metafiles: readonly BundleMetafile[],
 ): Promise<readonly BundledPackage[]> {
-  const files = new Set(
+  const inputs = new Set(
     metafiles.flatMap((metafile) =>
       Object.values(metafile.outputs).flatMap((output) =>
         Object.entries(output.inputs)
-          .filter(([, input]) => input.bytesInOutput > 0)
-          .map(([file]) => resolve(root, file)),
+          .filter(([input, { bytesInOutput }]) => bytesInOutput > 0 && !isMadeUp(input))
+          .map(([input]) => input),
       ),
     ),
   );
-  const found = new Map<string, BundledPackage>();
-  for (const file of files) {
-    const at = await packageOf(file);
-    if (at === undefined || at.dir === root || found.has(at.dir)) {
-      continue;
+  // The build names a file by its real path, from the root as it was given one.
+  const own = await realpath(root);
+  const dirs = new Map<string, { readonly linked: boolean }>();
+  for (const input of inputs) {
+    const file = await realPathOf(root, input);
+    const installed = installedAt(file);
+    const dir = installed ?? (await namedAbove(file));
+    if (dir !== undefined && dir !== own) {
+      dirs.set(dir, { linked: installed === undefined });
     }
-    const { name, version, license } = at.manifest;
-    found.set(at.dir, {
-      name: String(name),
-      version: String(version),
-      license: typeof license === "string" ? license : "no license declared",
-      texts: await textsOf(at.dir),
-    });
   }
-  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+  // The same version of a package may be installed in several places: it is written once.
+  const found = new Map<string, BundledPackage>();
+  for (const [dir, { linked }] of dirs) {
+    const { name, version, license } = (await manifestOf(dir)) ?? {};
+    const one = {
+      name: typeof name === "string" ? name : basename(dir),
+      version: typeof version === "string" ? version : "unversioned",
+      license: licenseOf(license),
+      texts: await textsOf(dir, linked),
+    };
+    const named = `${one.name}@${one.version}`;
+    if ((found.get(named)?.texts.length ?? 0) === 0) {
+      found.set(named, one);
+    }
+  }
+  return [...found.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, one]) => one);
 }
 
 const RULE = "=".repeat(78);
@@ -113,14 +161,15 @@ const RULE = "=".repeat(78);
  * Writes `dist/THIRD-PARTY-NOTICES.txt` of the plugin at `root`: every package whose code its
  * bundles hold, by name, version and license, each with the license text and the notice it came
  * with. `metafiles` are what the builds of the bundles answered, their paths from `root`
- * (esbuild's `metafile: true` with `absWorkingDir: root`). Answers the packages that carry no
- * license text, for the build to say so: their license is asked of whoever publishes them.
+ * (esbuild's `metafile: true` with `absWorkingDir: root`); it fails where one names a file that
+ * is not there, since whose that is cannot be told. Answers the packages that carry no license
+ * text, for the build to say so: their license is asked of whoever publishes them.
  */
 export async function writeNotices(
   root: string,
   metafiles: readonly BundleMetafile[],
 ): Promise<readonly string[]> {
-  const packages = await bundledPackages(resolve(root), metafiles);
+  const packages = await bundledPackages(root, metafiles);
   const text = [
     "Third-party notices",
     "",

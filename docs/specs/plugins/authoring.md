@@ -25,9 +25,10 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
   the answer of the test's `fetch` handed over as the console hands one over where the request names `withhold`, refused as the console refuses it, `"[withheld]"` where each value stood and, for a string within a secret's 4,096 characters, wherever else the answer holds it as it stands or as JSON spells it, with `withheld`,
   no value looked for in a mark (the other encodings are the console's to take out, an answer its marks make too long is the console's to refuse, and `seal` is the test's own to answer);
   a project named in `console.archived` taking no write that names its project, each refused with `project.archived` as a console refuses it, whatever the test provided for the call (`decisions.answer` names a decision and no project: there the test provides the refusal); `emitted` and `logged` to assert on; `all(collection)` for every record; `as(caller)` for the same store as someone else.
-- `writeNotices(root, metafiles)` from `@skillcdn/console/plugin/build` writes `dist/THIRD-PARTY-NOTICES.txt` from what the bundler says it put into the bundles (esbuild's `metafile`, its paths from `root`):
-  each package by name, version and declared license, with the license text and the notice it carries ([ADR-0003](../../adr/repository.md)).
-  The template's build calls it, so a plugin begun from it ships the file with `dist`; one begun before adds the call.
+- `writeNotices(root, metafiles)` from `@skillcdn/console/plugin/build` writes `dist/THIRD-PARTY-NOTICES.txt` from what the bundler says it put into the bundles (esbuild's `metafile: true`, its paths from `root` by `absWorkingDir: root`):
+  each package once by name, version and declared license, with the license text and the notice it carries ([ADR-0003](../../adr/repository.md)).
+  It fails where a build names a file that is not there from `root`, since whose that is cannot be told; what the bundler or a plugin of it made up is no file, and is passed over.
+  The template's build calls it, so a plugin begun from it ships the file with `dist`; one begun before adds the call, with both options in each of its builds.
   It answers the packages that carry no license text, which the file says of them too.
 - The skill `skills/building-a-plugin` is the map: what to ask, how to split a feature into commands, queries, decisions, tasks and jobs so that agents work and people decide, records or SQL, running a local console with the plugin linked into `PLUGINS_DIR`, the tests, `check`, publishing or tagging, and handing the install to the deployment as a task.
   It names this document for every field and bound, and repeats none.

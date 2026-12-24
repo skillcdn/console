@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,6 +35,9 @@ const bundleOf = (inputs: Readonly<Record<string, number>>): BundleMetafile => (
     },
   },
 });
+
+/** The packages a notices file names, as it heads each. */
+const packagesIn = (text: string) => [...(text.match(/^\S+ \S+ \(.*\)$/gm) ?? [])];
 
 const PLUGIN = {
   "plugin/package.json": pkg("console-plugin-hello"),
@@ -126,5 +129,147 @@ describe("whose code a plugin's bundles hold", () => {
     const text = await readFile(join(plugin, "dist", NOTICES_FILE), "utf8");
     expect(text).toContain("The license of the repository of kit");
     expect(text).not.toContain("Of nobody here");
+  });
+
+  it("takes a file for the installed package's that holds it, whatever a folder in it calls itself", async () => {
+    const root = await treeOf({
+      ...PLUGIN,
+      "plugin/node_modules/pulse/package.json": pkg("pulse"),
+      "plugin/node_modules/pulse/LICENSE": "The license of pulse\n",
+      // An entry of its own, as a package with several puts one there: no package of its own.
+      "plugin/node_modules/pulse/hooks/package.json": pkg("pulse-hooks", { version: "0.1.0" }),
+      "plugin/node_modules/pulse/hooks/dist/hooks.mjs": "",
+      "plugin/node_modules/@acme/rx/package.json": pkg("@acme/rx"),
+      "plugin/node_modules/@acme/rx/LICENSE": "The license of rx\n",
+      "plugin/node_modules/@acme/rx/operators/package.json": '{ "name": "@acme/rx/operators" }',
+      "plugin/node_modules/@acme/rx/operators/index.js": "",
+    });
+    const plugin = join(root, "plugin");
+    expect(
+      await writeNotices(plugin, [
+        bundleOf({
+          "node_modules/pulse/hooks/dist/hooks.mjs": 5,
+          "node_modules/@acme/rx/operators/index.js": 5,
+        }),
+      ]),
+    ).toEqual([]);
+    const text = await readFile(join(plugin, "dist", NOTICES_FILE), "utf8");
+    expect(packagesIn(text)).toEqual(["@acme/rx 1.2.3 (MIT)", "pulse 1.2.3 (MIT)"]);
+    expect(text).toContain("The license of pulse");
+    expect(text).toContain("The license of rx");
+  });
+
+  it("writes a version found in two places once, and each of two versions", async () => {
+    const root = await treeOf({
+      ...PLUGIN,
+      "plugin/node_modules/small/package.json": pkg("small"),
+      "plugin/node_modules/small/LICENSE": "The license of small\n",
+      "plugin/node_modules/small/index.js": "",
+      "plugin/node_modules/big/node_modules/small/package.json": pkg("small"),
+      "plugin/node_modules/big/node_modules/small/LICENSE": "The license of small\n",
+      "plugin/node_modules/big/node_modules/small/index.js": "",
+      "plugin/node_modules/old/node_modules/small/package.json": pkg("small", { version: "0.9.0" }),
+      "plugin/node_modules/old/node_modules/small/LICENSE": "The license small had before\n",
+      "plugin/node_modules/old/node_modules/small/index.js": "",
+    });
+    const plugin = join(root, "plugin");
+    await writeNotices(plugin, [
+      bundleOf({
+        "node_modules/small/index.js": 5,
+        "node_modules/big/node_modules/small/index.js": 5,
+        "node_modules/old/node_modules/small/index.js": 5,
+      }),
+    ]);
+    const text = await readFile(join(plugin, "dist", NOTICES_FILE), "utf8");
+    expect(packagesIn(text)).toEqual(["small 0.9.0 (MIT)", "small 1.2.3 (MIT)"]);
+  });
+
+  it.each([
+    "LICENSE.MIT",
+    "LICENSE.rst",
+    "LICENSE-MIT",
+    "MIT-LICENSE.txt",
+    "licence.markdown",
+    "UNLICENSE",
+    "COPYING",
+    // No name takes long to be told from one.
+    `LICENSE${".-".repeat(60)}`,
+  ])("reads a license kept as %s", async (name) => {
+    const root = await treeOf({
+      ...PLUGIN,
+      "plugin/node_modules/small/package.json": pkg("small", { license: { type: "MIT" } }),
+      [`plugin/node_modules/small/${name}`]: "The license of small\n",
+      // Code that is named for what it does with licenses is no license.
+      "plugin/node_modules/small/license.js": "module.exports = 1;\n",
+      "plugin/node_modules/small/index.js": "",
+    });
+    const plugin = join(root, "plugin");
+    expect(await writeNotices(plugin, [bundleOf({ "node_modules/small/index.js": 5 })])).toEqual(
+      [],
+    );
+    const text = await readFile(join(plugin, "dist", NOTICES_FILE), "utf8");
+    expect(packagesIn(text)).toEqual(["small 1.2.3 (MIT)"]);
+    expect(text).toContain("The license of small");
+    expect(text).not.toContain("module.exports");
+  });
+
+  it("fails where the paths of a build are not from the plugin's root, and says what to set", async () => {
+    const root = await treeOf({
+      ...PLUGIN,
+      "plugin/node_modules/small/package.json": pkg("small"),
+      "plugin/node_modules/small/LICENSE": "The license of small\n",
+      "plugin/node_modules/small/index.js": "",
+    });
+    const plugin = join(root, "plugin");
+    // What a build run from the folder above answers, which was read as "no package but its own".
+    await expect(
+      writeNotices(plugin, [bundleOf({ "plugin/node_modules/small/index.js": 5 })]),
+    ).rejects.toThrow(/plugin\/node_modules\/small\/index\.js.*absWorkingDir: root/s);
+    await expect(readFile(join(plugin, "dist", NOTICES_FILE))).rejects.toThrow();
+  });
+
+  it("knows the plugin's own files where its root is reached by a link", async () => {
+    const root = await treeOf({
+      ...PLUGIN,
+      "plugin/node_modules/small/package.json": pkg("small"),
+      "plugin/node_modules/small/LICENSE": "The license of small\n",
+      "plugin/node_modules/small/index.js": "",
+    });
+    const link = join(root, "by", "link");
+    await mkdir(dirname(link));
+    await symlink(join(root, "plugin"), link, "junction");
+    // A bundler names a file by its real path, whichever way it came to it.
+    await writeNotices(link, [
+      bundleOf({
+        "../../plugin/src/server/index.ts": 9,
+        "../../plugin/node_modules/small/index.js": 5,
+      }),
+    ]);
+    const text = await readFile(join(root, "plugin", "dist", NOTICES_FILE), "utf8");
+    expect(packagesIn(text)).toEqual(["small 1.2.3 (MIT)"]);
+  });
+
+  it("passes over what is no file: what the bundler or a plugin of it made up", async () => {
+    const root = await treeOf({
+      ...PLUGIN,
+      "plugin/node_modules/faces/package.json": pkg("faces"),
+      "plugin/node_modules/faces/LICENSE": "The license of faces\n",
+      "plugin/node_modules/faces/a.woff": "",
+    });
+    const plugin = join(root, "plugin");
+    await writeNotices(plugin, [
+      bundleOf({
+        "<stdin>": 5,
+        "<define:process.env.MODE>": 5,
+        "virtual:words": 5,
+        "(disabled):node_modules/off/b.js": 5,
+        // A file, and what its address said after it.
+        "node_modules/faces/a.woff?#iefix": 5,
+        // From another drive, a bundler names a file by its whole path.
+        [join(plugin, "src/server/index.ts")]: 5,
+      }),
+    ]);
+    const text = await readFile(join(plugin, "dist", NOTICES_FILE), "utf8");
+    expect(packagesIn(text)).toEqual(["faces 1.2.3 (MIT)"]);
   });
 });
