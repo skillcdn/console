@@ -87,7 +87,25 @@ describe("what an event says changed", () => {
       "what a member does, by which nobody manages them",
       ["people > whole", "agents > whole", "me > login bob"],
       "person.updated",
+      { login: "bob", fields: ["title"] },
+    ],
+    [
+      "one an administrator lists by login, whom nobody manages before they come",
+      ["people > whole", "agents > whole", "me > login bob"],
+      "person.listed",
       { login: "bob" },
+    ],
+    [
+      "an agent account that is made, with whoever manages it",
+      ["people > whole", "agents > whole", "me > login acme-mira", "plugins > everyone"],
+      "person.listed",
+      { login: "acme-mira", handle: "mira" },
+    ],
+    [
+      "a member who becomes an agent account, with whoever manages it",
+      ["people > whole", "agents > whole", "me > login bob", "plugins > everyone"],
+      "person.updated",
+      { login: "bob", handle: "bob", fields: ["kind"] },
     ],
     [
       "another role, by which a member sees more or less",

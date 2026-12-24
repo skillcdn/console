@@ -52,17 +52,23 @@ const PLUGINS_FOR_ADMINISTRATORS: readonly EventKind[] = [
   "plugin.purged",
 ];
 
-/**
- * The kinds of event after which somebody manages a member they did not, or nobody any more, and
- * may hold a role of a plugin by it (ADR-0068). The event names whom the member reports to now
- * and never whom before, who is the one that loses it, so that everyone's list is read.
- */
 const WHO_MANAGES: readonly EventKind[] = [
   "person.joined",
   "person.deactivated",
   "person.reactivated",
   "person.manager_changed",
 ];
+
+/**
+ * Whether somebody manages a member they did not after an event, or nobody any more, and may
+ * hold a role of a plugin by it (ADR-0068). The event names whom the member reports to now and
+ * never whom before, who is the one that loses it, so that everyone's list is read. An agent
+ * account is made with its manager (ADR-0084): listed with a handle, or of a member there was.
+ */
+const whoManages = ({ kind, data }: ChangeRecord): boolean =>
+  WHO_MANAGES.includes(kind) ||
+  (kind === "person.listed" && data.handle !== undefined) ||
+  (kind === "person.updated" && data.fields?.includes("kind") === true);
 
 /**
  * Whether a role of a plugin was given to more than one member, or taken from them: to everyone,
@@ -107,7 +113,7 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
           words.push(...say({ login: data.login }, ...BY_ROLE));
         }
       }
-      if (WHO_MANAGES.includes(kind)) {
+      if (whoManages(change)) {
         words.push(...say("everyone", "plugins"));
       }
       break;
