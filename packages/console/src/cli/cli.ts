@@ -294,7 +294,7 @@ import {
 import { keptPath, servicePath, serviceRuntime, shortened } from "./service-path.js";
 import { type Ran, type SetupMachine, screenOf } from "./setup-machine.js";
 import { skillPathIn } from "./skill-path.js";
-import { SAY_KEY, type UnsentGone, type UnsentStore } from "./unsent.js";
+import { NOTHING_GONE, SAY_KEY, type UnsentGone, type UnsentStore } from "./unsent.js";
 
 // The `console` command (docs/specs/cli.md): the agent's side of the console. A thin client of
 // the REST API with no logic of its own: every command is one or two requests and the words to
@@ -7667,7 +7667,6 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     ...(taken.length === 0 ? {} : { taken }),
     ...(stale.length === 0 ? {} : { stale }),
   });
-  const NOTHING_GONE: UnsentGone = { took: [], kept: [], marked: [], saved: false };
   if (said.sent) {
     // Sent: what was kept for the place is of before, whichever words went. Where they went
     // to the place itself, so is what replies left to go there (ADR-0326); where into a thread
@@ -7756,11 +7755,13 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // Neither came through and none of the words stands: what is kept under the place named is
     // kept rightly, and is not to be gone. With --again it is the one copy of the words sent.
     const stays = !gone.saved && stands.parts === 0;
-    /** The words --again sent are kept still for the place named, where the thread it opened is another. */
-    const still = stays && kept !== undefined && under !== key;
+    /** The words --again sent are where they were kept, and no other command took them since. */
+    const asWas = stays && kept !== undefined && gone.kept.includes(key);
+    /** They are kept still for the place named, where the thread it opened is another. */
+    const still = asWas && under !== key;
     // What is left is kept: anew, or still, where the thread has the place named for its own
     // and the words --again sent are kept there as they were, to go into the thread now.
-    const keeps = gone.saved || (stays && kept !== undefined && !still);
+    const keeps = gone.saved || (asWas && !still);
     const taken = takenOf(gone);
     const stale = stays ? [] : gone.kept;
     const beside = [takenSaid(taken), staleSaid(stale, gone.unread === true)]

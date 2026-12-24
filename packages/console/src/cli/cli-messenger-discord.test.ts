@@ -1869,6 +1869,48 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(entries).toEqual([]);
   });
 
+  it("says of no words that they are kept still where another command sent them while a thread was opened for them", async () => {
+    let entries: readonly UnsentEntry[] = [];
+    const { run, wrote, posted } = await asked({
+      rest: (one) => {
+        if (one.method !== "POST" || !one.path.endsWith("/messages")) {
+          return undefined;
+        }
+        // Another command of the account sends the words kept, and takes them away, meanwhile.
+        entries = [];
+        return refuses(403, 50013);
+      },
+    });
+    const question = wrote(CHANNEL, TOM, "What is the plan?", 600);
+    const channel = `discord:${CHANNEL}`;
+    const store = unsentStoreOver(
+      async () => entries,
+      async () => {
+        throw new Error("no room");
+      },
+    );
+    // Under a channel, and from a message, whose place the thread has for its own.
+    for (const key of [channel, `${channel}:${question}`]) {
+      entries = [
+        { url: ORIGIN, account: "acme-nova", key, words: "The plan, once.", keptAt: WHEN },
+      ];
+      const none = await run(
+        ["agent", "say", key, "--seen", question, "--again", "--thread", "Plan"],
+        "",
+        { exit: EXIT.failed, unsent: store },
+      );
+      const opened = String(posted().at(-1)?.channel);
+      expect(none.out()).toBe(
+        [
+          `The thread ${channel}:${opened} was opened, and none of your words stand in it. The first was not sent (missing_permissions): ${NO_PERMISSION}`,
+          "To send what is left of your words after what stands, on standard input:",
+          `console agent say ${channel}:${opened} --seen ${opened}`,
+          "",
+        ].join("\n"),
+      );
+    }
+  });
+
   it("says where the words are kept still where nothing tells whether the first stands in the thread --again opened and they could not be kept for it", async () => {
     const { run, wrote, posted } = await asked({
       rest: (one) =>

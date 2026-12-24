@@ -499,30 +499,79 @@ describe("the file the unsent words are kept in", () => {
   afterEach(async () => {
     await Promise.all(made.splice(0).map((path) => rm(path, { recursive: true, force: true })));
   });
-
-  it("is never written over where it is there and could not be read, and keeps again once it reads", async () => {
-    // The file's own reading fails as that of a file held by another program does, and every
-    // other reading goes through as it is. A worker loads the modules once for all of its
-    // files, so the store is loaded anew here, over that reading, and the modules are put back.
-    const reading = { fails: 0, code: "EBUSY" };
+  /**
+   * Runs a test over stores whose readings and renames fail as the test says, as those of a file
+   * another program has open do on Windows. `meanwhile` is what another command does while the
+   * first waits after a refused rename: its own go through. A worker loads the modules once for
+   * all of its files, so the stores are loaded anew here, and the modules are put back.
+   */
+  const overAHeldFile = async (
+    run: (
+      held: {
+        reads: number;
+        renames: number;
+        code: string;
+        tries: number;
+        meanwhile?: (() => Promise<void>) | undefined;
+      },
+      storeOver: typeof createUnsentStore,
+    ) => Promise<void>,
+  ) => {
+    const held: Parameters<typeof run>[0] = { reads: 0, renames: 0, code: "EBUSY", tries: 0 };
+    let another = false;
+    const refused = () => Object.assign(new Error(`${held.code}: refused`), { code: held.code });
     vi.resetModules();
     vi.doMock("node:fs/promises", async (original) => {
       const real = await original<typeof import("node:fs/promises")>();
       return {
         ...real,
         readFile: (async (...args: Parameters<typeof real.readFile>) => {
-          if (reading.fails > 0) {
-            reading.fails -= 1;
-            throw Object.assign(new Error(`${reading.code}: not read`), { code: reading.code });
+          if (!another && held.reads > 0) {
+            held.reads -= 1;
+            throw refused();
           }
           return real.readFile(...args);
         }) as typeof real.readFile,
+        rename: (async (...args: Parameters<typeof real.rename>) => {
+          if (another) {
+            return real.rename(...args);
+          }
+          held.tries += 1;
+          if (held.renames > 0) {
+            held.renames -= 1;
+            const { meanwhile } = held;
+            held.meanwhile = undefined;
+            // Another command is another process, whose draft has a name of its own.
+            const own = process.pid;
+            const as = (value: number) =>
+              Object.defineProperty(process, "pid", { value, configurable: true, writable: true });
+            another = true;
+            as(own + 1);
+            try {
+              await meanwhile?.();
+            } finally {
+              another = false;
+              as(own);
+            }
+            throw refused();
+          }
+          return real.rename(...args);
+        }) as typeof real.rename,
       };
     });
     try {
-      const { createUnsentStore: storeOverIt } = await import("./unsent.js");
+      const { createUnsentStore: storeOver } = await import("./unsent.js");
+      await run(held, storeOver);
+    } finally {
+      vi.doUnmock("node:fs/promises");
+      vi.resetModules();
+    }
+  };
+
+  it("is never written over where it is there and could not be read, and keeps again once it reads", async () => {
+    await overAHeldFile(async (held, storeOver) => {
       const dir = await directory();
-      const store = storeOverIt(dir);
+      const store = storeOver(dir);
       const elsewhere = { ...PLACE, key: "slack:D0456" };
       const third = { ...PLACE, key: "slack:C0789" };
       expect(await store.save(PLACE, KEPT)).toBe(true);
@@ -542,9 +591,9 @@ describe("the file the unsent words are kept in", () => {
           }),
         async () => expect(store.load(PLACE)).rejects.toThrow("EBUSY"),
       ]) {
-        reading.fails = 1;
+        held.reads = 1;
         await asks();
-        expect(reading.fails).toBe(0);
+        expect(held.reads).toBe(0);
         expect(await readFile(join(dir, "unsent.json"), "utf8")).toBe(before);
         expect(await readdir(dir)).toEqual(["unsent.json"]);
       }
@@ -556,44 +605,22 @@ describe("the file the unsent words are kept in", () => {
       // A failure that says that no file is there is nothing kept, a path that leads through a
       // file, as Linux says it, among them.
       for (const code of ["ENOENT", "ENOTDIR"]) {
-        Object.assign(reading, { fails: 1, code });
+        Object.assign(held, { reads: 1, code });
         expect(await store.load(PLACE), code).toBeUndefined();
       }
-    } finally {
-      vi.doUnmock("node:fs/promises");
-      vi.resetModules();
-    }
+    });
   });
 
   it("is written once another program lets go of it, within three tries, and not tried again where the failure is another", async () => {
-    // The rename over the file fails as it does on Windows while another command has the file
-    // open. The store is loaded anew over that rename, and the modules are put back.
-    const moving = { fails: 0, code: "", tries: 0 };
-    vi.resetModules();
-    vi.doMock("node:fs/promises", async (original) => {
-      const real = await original<typeof import("node:fs/promises")>();
-      return {
-        ...real,
-        rename: (async (...args: Parameters<typeof real.rename>) => {
-          moving.tries += 1;
-          if (moving.fails > 0) {
-            moving.fails -= 1;
-            throw Object.assign(new Error(moving.code), { code: moving.code });
-          }
-          return real.rename(...args);
-        }) as typeof real.rename,
-      };
-    });
-    try {
-      const { createUnsentStore: storeOverIt } = await import("./unsent.js");
+    await overAHeldFile(async (held, storeOver) => {
       const dir = await directory();
-      const store = storeOverIt(dir);
+      const store = storeOver(dir);
       const saved = async (words: string, code: string, fails: number) => {
-        Object.assign(moving, { code, fails, tries: 0 });
+        Object.assign(held, { code, renames: fails, tries: 0 });
         const answered = await store.save(PLACE, { ...KEPT, words });
         // Whatever came of it, no draft with the words in it is left beside the file.
         expect((await readdir(dir)).filter((name) => name !== "unsent.json")).toEqual([]);
-        return { answered, tries: moving.tries };
+        return { answered, tries: held.tries };
       };
       for (const code of ["EPERM", "EACCES", "EBUSY"]) {
         expect(await saved(`Held twice: ${code}.`, code, 2)).toEqual({ answered: true, tries: 3 });
@@ -604,10 +631,126 @@ describe("the file the unsent words are kept in", () => {
       // A disk that is full is as full a moment later.
       expect(await saved("No room.", "ENOSPC", 1)).toEqual({ answered: false, tries: 1 });
       expect((await store.load(PLACE))?.words).toBe("Held twice: EBUSY.");
-    } finally {
-      vi.doUnmock("node:fs/promises");
-      vi.resetModules();
-    }
+    });
+  });
+
+  it("holds the words another command kept while the first waited to try again", async () => {
+    await overAHeldFile(async (held, storeOver) => {
+      const dir = await directory();
+      const [first, another] = [storeOver(dir), storeOver(dir)];
+      const channel = { ...PLACE, key: "discord:700000000000000001" };
+      // The other command's words were refused at another place, and it said that they are kept.
+      Object.assign(held, {
+        renames: 1,
+        meanwhile: async () => {
+          expect(await another.save(channel, { ...KEPT, words: "The other's." })).toBe(true);
+        },
+      });
+      expect(await first.save(ANSWER, { ...KEPT, words: "The first's." })).toBe(true);
+      expect((await first.load(ANSWER))?.words).toBe("The first's.");
+      expect((await first.load(channel))?.words).toBe("The other's.");
+    });
+  });
+
+  it("brings back no words another command sent while the first waited to try again, which would be sent twice", async () => {
+    await overAHeldFile(async (held, storeOver) => {
+      const dir = await directory();
+      const [first, another] = [storeOver(dir), storeOver(dir)];
+      const channel = { ...PLACE, key: "discord:700000000000000001" };
+      await first.save(channel, KEPT);
+      Object.assign(held, {
+        renames: 1,
+        meanwhile: async () => {
+          expect((await another.sent(channel)).took).toEqual([channel.key]);
+        },
+      });
+      expect(await first.save(ANSWER, { ...KEPT, words: "The first's." })).toBe(true);
+      expect(await first.load(channel)).toBeUndefined();
+      expect((await first.load(ANSWER))?.words).toBe("The first's.");
+    });
+  });
+
+  it("answers what the try that came through took away, and leaves what another command kept there after the words stood", async () => {
+    await overAHeldFile(async (held, storeOver) => {
+      const dir = await directory();
+      const [store, another] = [storeOver(dir), storeOver(dir)];
+      const channel = { ...PLACE, key: "discord:700000000000000001" };
+      const other = { ...PLACE, key: "discord:700000000000000001:1300000000000000006" };
+      const later = { ...KEPT, keptAt: "2026-12-06T09:00:00.001Z" };
+      await store.save(channel, KEPT);
+      await store.save(ANSWER, REST);
+      await store.save(other, REST);
+      // Another command sent one of the three, and kept words of its own in the room of the next.
+      const meanwhile = async () => {
+        await another.sent(other);
+        await another.save(channel, later);
+      };
+      Object.assign(held, { renames: 1, meanwhile });
+      expect(await store.sent(channel)).toEqual({
+        took: [ANSWER.key],
+        kept: [],
+        marked: [ANSWER.key],
+        saved: false,
+      });
+      expect(await store.load(channel)).toEqual(later);
+      expect(await store.load(ANSWER)).toBeUndefined();
+      expect(await store.load(other)).toBeUndefined();
+
+      // Held for longer, it says kept still what is there of before, and nothing of the other's.
+      await store.save(ANSWER, REST);
+      await store.save(other, REST);
+      await store.save(channel, KEPT);
+      Object.assign(held, { renames: 3, meanwhile });
+      expect(await store.sent(channel)).toEqual({
+        took: [],
+        kept: [ANSWER.key],
+        marked: [],
+        saved: false,
+      });
+      expect(await store.load(channel)).toEqual(later);
+
+      // What is left of the sending has the room of what is kept there now, one text a place,
+      // and what a reply left there is said to be gone whoever kept it.
+      await store.save(ANSWER, KEPT);
+      Object.assign(held, {
+        renames: 1,
+        meanwhile: () => another.save(ANSWER, { ...later, to: REST.to }),
+      });
+      const rest = { ...KEPT, key: ANSWER.key, words: "What is left." };
+      expect(await store.sent(ANSWER, { rest })).toEqual({
+        took: [ANSWER.key],
+        kept: [],
+        marked: [ANSWER.key],
+        saved: true,
+      });
+      expect((await store.load(ANSWER))?.words).toBe("What is left.");
+    });
+  });
+
+  it("ends at a try whose reading fails as at a file that could not be read, with nothing written", async () => {
+    await overAHeldFile(async (held, storeOver) => {
+      const dir = await directory();
+      const store = storeOver(dir);
+      await store.save(PLACE, KEPT);
+      const before = await readFile(join(dir, "unsent.json"), "utf8");
+      const unread = async () => {
+        held.reads = 1;
+      };
+      Object.assign(held, { renames: 1, tries: 0, meanwhile: unread });
+      expect(await store.save(ANSWER, KEPT)).toBe(false);
+      expect(held.tries).toBe(1);
+      Object.assign(held, { renames: 1, tries: 0, meanwhile: unread });
+      expect(await store.sent(PLACE)).toEqual({
+        took: [],
+        kept: [PLACE.key],
+        marked: [],
+        saved: false,
+        unread: true,
+      });
+      expect(held.tries).toBe(1);
+      expect(await readFile(join(dir, "unsent.json"), "utf8")).toBe(before);
+      expect(await readdir(dir)).toEqual(["unsent.json"]);
+    });
   });
 
   it("leaves no draft beside the file where a writing does not come through", async () => {

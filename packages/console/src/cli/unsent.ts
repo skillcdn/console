@@ -44,7 +44,8 @@ export interface UnsentStore {
    * whichever words went (`unsentFor`), and answers what became of it. With `alone`, the words
    * went into a thread the sending opened and not into the place itself: what is kept under the
    * place goes, and what other places keep to go there stays. With `rest`, what is left of the
-   * sending is kept in the same writing: both came through, or neither did.
+   * sending is kept in the same writing: both came through, or neither did. What another command
+   * keeps there once the words went stays, but where `rest` has its room, one text a place.
    */
   sent(place: UnsentPlace, how?: UnsentSending): Promise<UnsentGone>;
 }
@@ -74,6 +75,8 @@ export interface UnsentGone {
   /** What is kept could not be read: `kept` names the place the words were sent to, where some may be kept. */
   readonly unread?: true | undefined;
 }
+/** Nothing taken away, nothing kept still that should be gone, and nothing left to keep. */
+export const NOTHING_GONE: UnsentGone = { took: [], kept: [], marked: [], saved: false };
 
 /** The most places words are kept for at once: past it, the oldest kept goes. */
 export const UNSENT_PLACES_AT_MOST = 20;
@@ -198,6 +201,33 @@ const isHeld = (key: string, unsent: Unsent): boolean =>
   KEPT_AT.test(unsent.keptAt) &&
   (unsent.to === undefined || unsentGoesTo(key, unsent.to));
 
+/** Whether two readings of the file found the same words of one account, by where and when they were kept. */
+const same = (one: Entry, other: Entry): boolean =>
+  one.key === other.key && one.keptAt === other.keptAt;
+
+/** What a writing throws where another program has the file open, another command of this one say: nothing was written, and it is tried again. */
+class FileHeld extends Error {}
+/** How long each further try waits, in milliseconds: a command has the file open for less. */
+const TRIED_AGAIN_AFTER = [30, 70];
+/**
+ * Runs a step of the store, its reading and its writing, and all of it again where the writing
+ * found the file held. A command that had it open has mostly written it since: the list read
+ * before the wait, put over that one, would lose the words it kept and bring back those it sent.
+ */
+async function tried(step: () => Promise<void>): Promise<void> {
+  for (const pause of TRIED_AGAIN_AFTER) {
+    try {
+      return await step();
+    } catch (error) {
+      if (!(error instanceof FileHeld)) {
+        throw error;
+      }
+      await after(pause);
+    }
+  }
+  await step();
+}
+
 /**
  * A store of kept words over whatever reads and writes its entries, the command's file or a
  * test's memory: the rules are here, so that they are the same wherever the words are kept.
@@ -220,45 +250,53 @@ export function unsentStoreOver(
         return false;
       }
       try {
-        await write(withUnsent(await read(), place, unsent));
+        await tried(async () => write(withUnsent(await read(), place, unsent)));
         return true;
       } catch {
         return false;
       }
     },
     async sent(place, { alone = false, rest } = {}) {
-      let entries: readonly Entry[];
-      try {
-        entries = await read();
-      } catch {
-        // What is kept could not be read: whatever is kept to go to the place is kept still,
+      /** What the first reading found kept to go there: what is found there later is not of before. */
+      let first: readonly Entry[] | undefined;
+      // What became of it, as the last try left it.
+      let gone: UnsentGone = NOTHING_GONE;
+      const step = async (): Promise<void> => {
+        // Where what is kept cannot be read, whatever is kept to go to the place is kept still,
         // and the one place that can be named is the place itself.
-        return { took: [], kept: [place.key], marked: [], saved: false, unread: true };
-      }
-      const before = alone
-        ? entries.filter((entry) => at(entry, place))
-        : unsentFor(entries, place);
-      const keys = before.map((entry) => entry.key);
-      const none = { took: [], kept: keys, marked: [], saved: false };
-      if (rest === undefined ? before.length === 0 : !isHeld(rest.key, rest)) {
-        return none;
-      }
-      const left = entries.filter((entry) => !before.includes(entry));
-      try {
+        gone = { ...NOTHING_GONE, kept: [place.key], unread: true };
+        const entries = await read();
+        const found = alone
+          ? entries.filter((entry) => at(entry, place))
+          : unsentFor(entries, place);
+        first ??= found;
+        const seen = first;
+        const before = found.filter((entry) => seen.some((one) => same(one, entry)));
+        gone = { ...NOTHING_GONE, kept: before.map((entry) => entry.key) };
+        if (rest === undefined ? before.length === 0 : !isHeld(rest.key, rest)) {
+          return;
+        }
+        const taken = entries.filter(
+          (entry) =>
+            before.includes(entry) ||
+            (rest !== undefined && at(entry, { ...place, key: rest.key })),
+        );
+        const left = entries.filter((entry) => !taken.includes(entry));
         // In one writing: either all of it is gone and what is left is kept, or all of it is
         // said to be kept still. In two, one that fails between them loses words with no line.
         await write(
           rest === undefined ? left : withUnsent(left, { ...place, key: rest.key }, rest),
         );
-        return {
-          took: keys,
+        gone = {
+          took: taken.map((entry) => entry.key),
           kept: [],
-          marked: before.filter((entry) => entry.to !== undefined).map((entry) => entry.key),
+          marked: taken.filter((entry) => entry.to !== undefined).map((entry) => entry.key),
           saved: rest !== undefined,
         };
-      } catch {
-        return none;
-      }
+      };
+      // A writing that did not come through is said by what became of the words.
+      await tried(step).catch(() => undefined);
+      return gone;
     },
   };
 }
@@ -267,8 +305,6 @@ export function unsentStoreOver(
 const ABSENT: ReadonlySet<unknown> = new Set(["ENOENT", "ENOTDIR"]);
 /** The failures of a rename over a file another program has open, another command of this one say, which Windows refuses. */
 const OPEN_ELSEWHERE: ReadonlySet<unknown> = new Set(["EPERM", "EACCES", "EBUSY"]);
-/** How long each further try of such a rename waits, in milliseconds: a command has the file open for less. */
-const TRIED_AGAIN_AFTER = [30, 70];
 const codeOf = (error: unknown): unknown =>
   error instanceof Error && "code" in error ? error.code : undefined;
 
@@ -298,17 +334,11 @@ export function createUnsentStore(directory: string): UnsentStore {
     }
   };
   const moveOver = async (draft: string): Promise<void> => {
-    for (const pause of TRIED_AGAIN_AFTER) {
-      try {
-        return await rename(draft, path);
-      } catch (error) {
-        if (!OPEN_ELSEWHERE.has(codeOf(error))) {
-          throw error;
-        }
-        await after(pause);
-      }
+    try {
+      await rename(draft, path);
+    } catch (error) {
+      throw OPEN_ELSEWHERE.has(codeOf(error)) ? new FileHeld("held", { cause: error }) : error;
     }
-    await rename(draft, path);
   };
   const write = async (entries: readonly Entry[]): Promise<void> => {
     await mkdir(directory, { recursive: true, mode: 0o700 });

@@ -83,6 +83,8 @@ Some commands need more than their row:
   The sentences that keep what a reply left name every end, `until words of yours are sent there or to that conversation, or another sending there is refused`, there being the reply's place.
   `--again` with nothing kept names them too, `until words of yours are sent there or, for what a reply left, to <conversation> itself`, at every place inside a conversation of Discord's, a thread's key among them, since nothing tells a thread's id from a message's without asking.
   What is left is kept and what it leaves behind is taken away in one writing of the file: where that does not come through, both are as they were.
+  A writing refused since another program has the file open is tried again, three times in all within a tenth of a second and each time from the reading on, so that what another command wrote meanwhile stands.
+  What is of before is what the sending finds kept as it first reads the file, once its words went: what another command keeps for the place after that stays, but where what is left of the sending takes its room, one text a place.
   Where the machine could not take away what should be gone, the line says under which places it is kept still, `could not be taken away on this machine`, and that none is sent there with `--again` until another sending there is refused.
   What others wrote there while the first messages were sent is printed with what stands, as it is with `Sent`.
   Where nothing says whether anything was sent, and the source has its own way to look, for a thread or a forum's post of Discord that no command reads, its sentence stands in place of the line that reads.
