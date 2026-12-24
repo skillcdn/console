@@ -569,6 +569,18 @@ export function discordThreads(options: {
     return { does: "leave", word };
   };
 
+  /**
+   * Discord took the source's own join. A word that let the thread go may have been done with
+   * while the join was on its way, the bot being no member then: it is looked at again.
+   */
+  const joined = (thread: string, word: WakeListen | undefined): void => {
+    owed.delete(thread);
+    discordStateJoined(state, thread, now(), madeFor(thread, word));
+    if (hears().threadWord(thread)?.off === true) {
+      host.kept.delete(saidAs(thread));
+    }
+  };
+
   const carry = async (thread: string, own: boolean): Promise<void> => {
     const calls = options.client();
     if (calls === undefined || stopping.signal.aborted) {
@@ -601,8 +613,7 @@ export function discordThreads(options: {
       return;
     }
     if (deed.does === "join") {
-      owed.delete(thread);
-      discordStateJoined(state, thread, now(), madeFor(thread, deed.word));
+      joined(thread, deed.word);
       if (deed.word !== undefined) {
         brought(thread, deed.word);
       }
@@ -620,8 +631,7 @@ export function discordThreads(options: {
       }
       const back = await ask(calls, "join", thread);
       if (back.ok) {
-        owed.delete(thread);
-        discordStateJoined(state, thread, now(), madeFor(thread, undefined));
+        joined(thread, undefined);
       } else if (!stopping.signal.aborted) {
         owes(thread, back, true);
       }

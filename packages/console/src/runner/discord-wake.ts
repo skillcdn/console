@@ -30,6 +30,7 @@ import {
   keepBrought,
   keepDiscord,
   NOTHING_BROUGHT,
+  saidAs,
 } from "./discord-kept.js";
 import {
   type DiscordMessage,
@@ -798,6 +799,12 @@ export async function raiseDiscordWake(
             // Known from the answer, before the event that says it too.
             if (state !== undefined) {
               discordStateJoined(state, where.id, host.now?.() ?? Date.now(), made);
+              // A word that let the thread go may have been done with while the join was on its
+              // way, the bot being no member then: it is looked at again.
+              const word = discordHearsOf(host.listens(), host.kept, state).threadWord(where.id);
+              if (word?.off === true) {
+                host.kept.delete(saidAs(where.id));
+              }
             }
           } else {
             if (state !== undefined) {

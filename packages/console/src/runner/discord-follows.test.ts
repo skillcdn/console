@@ -300,9 +300,50 @@ describe("a thread the account follows, by what came last", () => {
       }
       expect(words(t)).toEqual(["> One more."]);
       await t.pass(2 * MINUTE);
-      expect(calls(t).filter((one) => one === LEAVE)).toHaveLength(heard === "after it" ? 1 : 0);
+      expect(calls(t).filter((one) => one === LEAVE)).toHaveLength(1);
+      await t.event("THREAD_MEMBERS_UPDATE", REMOVED);
       await t.event("MESSAGE_CREATE", there(t, { content: "Two minutes later." }));
       expect(t.raised).toHaveLength(1);
+      await over(t);
+    },
+  );
+
+  it.each([
+    ["the naming whose wake joined it", 0],
+    ["a naming, joined after its wake", 1],
+  ])(
+    "is followed again from %s on, and not from a word brought about before somebody took the bot out",
+    async (_, fails) => {
+      const kept = new Map<string, string>();
+      const page: Record<string, unknown>[] = [];
+      const word = place(CHANNEL, THREAD, false, AT);
+      const refused: number[] = [];
+      const world = {
+        beats: true,
+        kept,
+        listens: () => [word],
+        rest: (asked: Parameters<ReturnType<typeof pageOf>>[0]) =>
+          asked.method === "PUT" ? { status: refused.pop() ?? 204 } : pageOf(page)(asked),
+      };
+      const first = await standing(world, APART);
+      await first.event("THREAD_MEMBERS_UPDATE", added(first));
+      await first.pass(MINUTE);
+      await first.event("THREAD_MEMBERS_UPDATE", REMOVED);
+      await first.pass(20 * SECOND);
+      expect(calls(first)).toEqual([JOIN]);
+      await over(first);
+      // The next run knows of the word that it was brought about, and nothing of what ended it.
+      const t = begin({ ...world, now: first.now() + 5 * SECOND });
+      await stand(t, APART);
+      page.push(there(t, { content: "Without it." }));
+      await t.event("MESSAGE_CREATE", page[0]);
+      await t.pass(10 * SECOND);
+      page.push(there(t, NAMES));
+      refused.push(...Array.from({ length: fails }, () => 503));
+      await t.event("MESSAGE_CREATE", page[1]);
+      await t.pass(10 * MINUTE);
+      expect(calls(t)).toHaveLength(1 + fails);
+      expect(words(t)).toEqual([`> <@${BOT}> can you look?`]);
       await over(t);
     },
   );

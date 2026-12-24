@@ -778,9 +778,14 @@ describe("a thread let go of which nothing says whether the bot is a member", ()
   });
 
   it("lets a word said while its own join was on its way win over that join", async () => {
-    for (const how of ["a word", "a word, echoed", "a message of its own"] as const) {
+    for (const how of [
+      "a word",
+      "a word, echoed",
+      "a message of its own",
+      "a message of its own, and the word looked at before Discord answers",
+    ] as const) {
       let answer = (): void => undefined;
-      const own = how === "a message of its own";
+      const own = how.startsWith("a message of its own");
       const t = part({
         said: own ? [] : [word(THREAD, false)],
         threads: [threadOf()],
@@ -805,6 +810,10 @@ describe("a thread let go of which nothing says whether the bot is a member", ()
       }
       // The account lets the thread go before the join is answered.
       t.said.push(word(THREAD, true, AT - 1000));
+      if (how.endsWith("before Discord answers")) {
+        t.threads.look();
+        await t.settle();
+      }
       answer();
       await t.settle();
       expect(t.state.threads.get(THREAD), how).toMatchObject({ member: true, joined: AT });
