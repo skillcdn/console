@@ -38,10 +38,12 @@ Spec: [plugins/the-frame.md](../specs/plugins/the-frame.md), "The frame"; [plugi
 ## ADR-0063: A frame reads a person's picture by the person, and a plugin reads who was granted a role
 
 A frame asks for a person's picture by the person: a route under its plugin's own path, called through the bridge, serves it through the cache and under the guard of the console's own pictures (ADR-0048), and takes no address.
+An agent account's is the face the pages around the frame draw (ADR-0097): the route answers the parts it is drawn from, and the console's page draws it from this console's own sets and hands the frame the picture, saying whose it is.
 It is open as the people are: to a person in a role of a plugin that holds `people:read`, of the people that person may see, or of anyone where it holds `people:read:all`.
 A plugin reads who was granted a role of its own, under the same capabilities, and an administrator, who holds every role, is not listed for that alone.
 Why: a frame has no network and no session, and one that could name an address could make the console ask a host of its choosing, and so carry out whatever it put in the address; a plugin that cannot ask who holds a role keeps a second list of those people in its settings.
-Rejected: opening the frame's `img-src` to the console's pictures route, which no session reaches from an opaque origin and whose address would be the frame's to choose; opening it to the git hosts, where a viewer's address reaches the host; listing administrators among the holders, so that every decision of a plugin would reach every administrator.
+Rejected: opening the frame's `img-src` to the console's pictures route, which no session reaches from an opaque origin and whose address would be the frame's to choose; opening it to the git hosts, where a viewer's address reaches the host; listing administrators among the holders, so that every decision of a plugin would reach every administrator;
+drawing an agent account's face on the server, which holds the package's sets and not those a console's pages bring (`persona.avatarSets`), and so would show another face there; handing a frame the parts, with which every bundle carries the drawing and still not the sets.
 Spec: [plugins/rest-and-command.md](../specs/plugins/rest-and-command.md), "REST"; [plugins/the-bridge.md](../specs/plugins/the-bridge.md), "The bridge"; [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities"; [plugins/roles-and-settings.md](../specs/plugins/roles-and-settings.md), "Roles and grants".
 
 ## ADR-0059, ADR-0062: A widget comes in the sizes it declares, one of them a phone's, and its frame is told its size

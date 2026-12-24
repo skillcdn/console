@@ -193,7 +193,7 @@ describe("connect", () => {
     expect(put.transfer).toHaveLength(1);
   });
 
-  it("asks for a person's picture by the person, keeps it, and takes none for an answer", async () => {
+  it("asks for a member's picture by the member, says whose it is, keeps it, and takes none for an answer", async () => {
     const frame = frameOf();
     const plugin = await connected(frame);
     const answer = (id: string, value: unknown) =>
@@ -203,12 +203,20 @@ describe("connect", () => {
 
     const asked = plugin.people.picture("p1");
     expect(frame.lastCall()).toMatchObject({ method: "people.picture", params: { id: "p1" } });
-    answer(frame.lastCall().id, { type: "image/png", bytes: new ArrayBuffer(4) });
-    await expect(asked).resolves.toMatch(/^blob:/);
+    answer(frame.lastCall().id, { type: "image/png", bytes: new ArrayBuffer(4), kind: "agent" });
+    await expect(asked).resolves.toEqual({
+      src: expect.stringMatching(/^blob:/),
+      kind: "agent",
+    });
     // Asked again, it is the same address, and the page is asked nothing.
     const calls = frame.posted.length;
     await expect(plugin.people.picture("p1")).resolves.toBe(await asked);
     expect(frame.posted).toHaveLength(calls);
+
+    // A page of before says nothing of whose, and hands over a person's alone.
+    const before = plugin.people.picture("p0");
+    answer(frame.lastCall().id, { type: "image/png", bytes: new ArrayBuffer(4) });
+    await expect(before).resolves.toMatchObject({ kind: "person" });
 
     const none = plugin.people.picture("p2");
     refuse(frame.lastCall().id, "plugin.not_found");

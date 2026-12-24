@@ -13,6 +13,7 @@ import {
   LIST_LIMIT,
   type PluginState,
   pluginPath,
+  type RestAvatarParts,
   type RestPlugin,
   type RestPluginDetail,
   type RestPluginEnableInput,
@@ -2985,14 +2986,17 @@ export class Plugins {
   }
 
   /**
-   * Where a person's picture is, for a frame of the plugin (ADR-0063): for someone in a role of
-   * it, of the people they may see through it; none for anyone else, or a person with no picture.
+   * A member's picture, for a frame of the plugin (ADR-0063): where a person's is, or the parts an
+   * agent account's is drawn from, by whoever shows it. For someone in a role of the plugin, of the
+   * people they may see through it; none for anyone else, or a person with no picture.
    */
   async pictureOf(
     key: string,
     personId: string,
     person: PersonRecord,
-  ): Promise<string | undefined> {
+  ): Promise<
+    { readonly avatarUrl: string } | { readonly avatarParts: RestAvatarParts } | undefined
+  > {
     const { entry, install } = await this.enabledFor(key, person);
     const everyone = install.consent.includes("people:read:all");
     if (!everyone && !install.consent.includes("people:read")) {
@@ -3012,7 +3016,11 @@ export class Plugins {
     const settings = await readWorkspaceSettings(this.options.database, workspace.id);
     const visible = everyone ? sql`true` : personVisibleTo(person, settings);
     const found = await listPeople(this.options.database, workspace.id, { visible });
-    return found.find((candidate) => candidate.id === personId)?.avatarUrl;
+    const { avatarUrl, avatarParts } = found.find((candidate) => candidate.id === personId) ?? {};
+    if (avatarParts !== undefined) {
+      return { avatarParts };
+    }
+    return avatarUrl === undefined ? undefined : { avatarUrl };
   }
 
   /** A file on a record, read under the record's rule: its bytes, name and type, or none. */

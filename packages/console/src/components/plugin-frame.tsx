@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AVATAR_SETS, type AvatarSet, avatarPng } from "../avatar.js";
 import type { ConsoleClient, PluginClient } from "../client.js";
 import { deviceLanguage, firstDayOfWeek } from "../dates.js";
 import type { Messages } from "../i18n/en.js";
@@ -8,6 +9,7 @@ import {
   type BridgeCall,
   type BridgeEvent,
   type BridgeEventKind,
+  type BridgePicture,
   type BridgeToFrame,
   type BridgeToPage,
   isBridgePath,
@@ -21,7 +23,7 @@ import { CONSOLE_TOKENS } from "../tokens.js";
 import { wordsForFailure } from "../use-action.js";
 import { CONSOLE_LANGUAGES, languagesFirst } from "../vocabulary.js";
 import { pluginEventsReaderOf } from "./plugin-events.js";
-import { cx, Spinner } from "./ui.js";
+import { AvatarSetsContext, cx, Spinner } from "./ui.js";
 import { weekStartOf } from "./workspace.js";
 
 // A plugin's page or widget on the console's page (ADR-0054, docs/specs/plugins/the-frame.md, "The
@@ -95,14 +97,25 @@ const record = (value: unknown): Record<string, unknown> =>
     : {};
 
 /**
+ * How many pixels a side an agent account's picture is drawn with for a frame, which shows it at
+ * any of the sizes a picture comes in: as many as the console draws a large one with, and still
+ * clear at the smallest.
+ */
+const FRAME_AVATAR_PIXELS = 128;
+
+/**
  * Performs one `call` of the frame through the plugin's own routes and nothing else: a command,
  * a query, the records, the files. The answer, and what to transfer with it; a method the bridge
  * does not know, or a request outside the plugin, is refused before anything is sent.
+ *
+ * `avatarSets` are the sets this console draws agent accounts from: a frame has none of them, and
+ * is handed the picture drawn, the same face as on the page around it.
  */
 export async function performBridgeCall(
   plugin: PluginClient,
   projectKey: string | undefined,
   call: BridgeCall,
+  avatarSets: readonly AvatarSet[] = AVATAR_SETS,
 ): Promise<{ readonly value: unknown; readonly transfer?: Transferable[] }> {
   const params = record(call.params);
   const project = projectKey === undefined ? {} : { project: projectKey };
@@ -158,8 +171,16 @@ export async function performBridgeCall(
     case "people.picture": {
       const id = part(params.id, "id");
       const picture = await plugin.personPicture(id);
-      const bytes = new Uint8Array(picture.bytes).buffer;
-      return { value: { type: picture.contentType, bytes }, transfer: [bytes] };
+      const drawn = "avatarParts" in picture;
+      const bytes = new Uint8Array(
+        drawn ? avatarPng(picture.avatarParts, FRAME_AVATAR_PIXELS, avatarSets) : picture.bytes,
+      ).buffer;
+      const value: BridgePicture = {
+        type: drawn ? "image/png" : picture.contentType,
+        bytes,
+        kind: drawn ? "agent" : "person",
+      };
+      return { value, transfer: [bytes] };
     }
     case "files.put": {
       const name = text(params.name, "name");
@@ -262,6 +283,7 @@ export function PluginFrame(props: PluginFrameProps) {
   const { plugin, page, widget, project, me, language, client, navigation, events } = props;
   const pack = useWords();
   const words = pack.plugins;
+  const avatarSets = useContext(AvatarSetsContext);
   const frame = useRef<HTMLIFrameElement>(null);
   const isWidget = widget !== undefined;
   const [height, setHeight] = useState(480);
@@ -364,7 +386,7 @@ export function PluginFrame(props: PluginFrameProps) {
           });
           return;
         case "call":
-          void performBridgeCall(scoped, project?.key, message)
+          void performBridgeCall(scoped, project?.key, message, avatarSets)
             .then(({ value, transfer }) =>
               post(
                 { v: PLUGIN_BRIDGE_VERSION, t: "result", id: message.id, ok: true, value },

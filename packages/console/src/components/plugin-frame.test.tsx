@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AVATAR_SETS, type AvatarSet, avatarDataUrl, rollAvatar } from "../avatar.js";
 import { ApiError, type ConsoleClient, type PluginClient } from "../client.js";
 import { en } from "../i18n/en.js";
 import { KOREAN } from "../i18n/index.js";
@@ -162,7 +163,7 @@ describe("a call of a plugin's frame", () => {
     const { client, asked } = plugged();
     for (const [method, about] of [
       ["files.get", { name: "p1", type: "image/png" }],
-      ["people.picture", { type: "image/png" }],
+      ["people.picture", { type: "image/png", kind: "person" }],
     ] as const) {
       const { value, transfer } = await performBridgeCall(
         client,
@@ -183,6 +184,29 @@ describe("a call of a plugin's frame", () => {
       ["personPicture", "p1"],
       ["upload", { name: "a.csv", bytes: new Uint8Array([7]), contentType: "text/csv" }],
     ]);
+  });
+
+  it("draws an agent account's picture itself, from this console's own sets, as the page around the frame does", async () => {
+    const avatarParts = rollAvatar("mira");
+    const client = neverPlugin({ personPicture: () => Promise.resolve({ avatarParts }) });
+    // A set of the deployment's own, under the version the parts name: another face.
+    const [shipped] = AVATAR_SETS;
+    const own = { ...shipped, grounds: ["#ff0000"] } as AvatarSet;
+    for (const sets of [undefined, [own]]) {
+      const { value, transfer } = await performBridgeCall(
+        client,
+        "web",
+        call("people.picture", { id: "p1" }),
+        sets,
+      );
+      const { bytes, ...said } = value as { readonly bytes: ArrayBuffer };
+      expect(said).toEqual({ type: "image/png", kind: "agent" });
+      expect(transfer).toEqual([bytes]);
+      // The same picture as the address the console's own pages give an image.
+      const address = `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
+      expect(address === avatarDataUrl(avatarParts, 128, sets)).toBe(true);
+    }
+    expect(avatarDataUrl(avatarParts, 128, [own])).not.toBe(avatarDataUrl(avatarParts, 128));
   });
 
   it.each([

@@ -230,6 +230,13 @@ export const restAvatarPartsSchema = z.object({
 });
 export type RestAvatarParts = z.infer<typeof restAvatarPartsSchema>;
 
+/**
+ * What `GET /api/v1/plugins/<key>/people/<id>/picture` answers for an agent account, in place of
+ * the bytes of a picture (ADR-0063): the parts whoever shows it draws it from.
+ */
+export const restDrawnPictureSchema = z.object({ avatarParts: restAvatarPartsSchema });
+export type RestDrawnPicture = z.infer<typeof restDrawnPictureSchema>;
+
 export const restPersonSchema = z.object({
   id: uuid,
   /** What the account is called at its provider: a login at the git host, an address at Google. */

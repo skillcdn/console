@@ -13,6 +13,7 @@ import {
   MAX_FILE_BYTES,
   pluginPath,
   REST_ROUTES,
+  type RestDrawnPicture,
   type RestEvents,
   type RestPluginEvents,
   type RestPluginGrants,
@@ -779,8 +780,9 @@ export function registerPluginsRest(
     }
   });
 
-  // A person's picture, for a frame, which has no way out of its own (ADR-0063). It names the
-  // person and never an address: an address would be a way out, through the console.
+  // A member's picture, for a frame, which has no way out of its own (ADR-0063). It names the
+  // member and never an address: an address would be a way out, through the console. An agent
+  // account has no picture anywhere, and is answered the parts the page draws it from (ADR-0097).
   app.get(`${PLUGIN}/people/:id/picture`, async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
@@ -792,11 +794,14 @@ export function registerPluginsRest(
       return notFound(c);
     }
     try {
-      const src = await plugins.pictureOf(key, id, caller.person);
-      if (src === undefined) {
+      const face = await plugins.pictureOf(key, id, caller.person);
+      if (face === undefined) {
         return c.json(errorBody("plugin.not_found", "The person has no picture."), 404);
       }
-      const answer = await pictures.get(src, caller.person.id);
+      if ("avatarParts" in face) {
+        return c.json(face satisfies RestDrawnPicture);
+      }
+      const answer = await pictures.get(face.avatarUrl, caller.person.id);
       if (answer.kind === "refused") {
         return c.json(errorBody("picture.unavailable", "The picture could not be fetched."), 502);
       }

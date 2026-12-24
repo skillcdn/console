@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { rollAvatar } from "./avatar.js";
 import { ApiError, createClient, type FetchLike } from "./client.js";
 import { PERSON_HEADER } from "./routes.js";
 import { restRunBriefSchema } from "./schemas.js";
@@ -550,6 +551,27 @@ describe("createClient", () => {
         reason,
       });
     }
+  });
+
+  it("reads a member's picture for a frame as bytes, or as the parts an agent account's is drawn from (ADR-0063)", async () => {
+    const at = "https://console.test/api/v1/plugins/leave/people/p1/picture";
+    const person = answering({ "content-type": "image/png" });
+    expect(await person.client.plugin("leave").personPicture("p1")).toEqual({
+      name: "p1",
+      contentType: "image/png",
+      bytes: new Uint8Array([1, 2]),
+    });
+    expect(person.asked).toEqual([at]);
+    const reading = (body: unknown) =>
+      createClient({
+        baseUrl: "https://console.test",
+        fetch: fakeFetch({ [`GET ${at}`]: { body } }).send,
+      })
+        .plugin("leave")
+        .personPicture("p1");
+    const avatarParts = rollAvatar("mira");
+    expect(await reading({ avatarParts })).toEqual({ avatarParts });
+    await expect(reading({ avatarParts: { ...avatarParts, set: "1" } })).rejects.toThrow();
   });
 
   it("says where a file put on a decision is read at the decision's own address, wherever the decision is (ADR-0068)", () => {

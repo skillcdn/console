@@ -4,6 +4,7 @@ import {
   projectPath,
   REST_ROUTES,
   type RestNotificationSettings,
+  restDrawnPictureSchema,
   restErrorSchema,
   restEventsSchema,
   restPeopleSchema,
@@ -13,7 +14,7 @@ import {
 import { beforeAll, describe, expect, it } from "vitest";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { PluginBoard } from "../plugins/board.js";
-import { apiOf, bearer } from "../testing/api.js";
+import { apiOf, bearer, errorOf } from "../testing/api.js";
 import { BOARD, leaveBoard, PNG } from "../testing/leave-board.js";
 import { pluginApiOf } from "../testing/plugin-console.js";
 
@@ -24,7 +25,7 @@ import { pluginApiOf } from "../testing/plugin-console.js";
 // who left. On the board of `leave-board.ts`. Needs PostgreSQL and the compiled host.
 
 const { h, who, dispatcher, pictured } = leaveBoard(process.env);
-const { get, send, readAs, tokenOf } = apiOf(h);
+const { get, send, readAs, tokenOf, makeAgent } = apiOf(h);
 const { detailOf, grantTo, invoke, invoked } = pluginApiOf(h);
 let admin: string;
 let member: string;
@@ -528,5 +529,22 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
       await setWorkspace(null);
     }
     expect(await seen()).toMatchObject({ language: "en", languageSet: false });
+  });
+
+  // Last in the file, since the account is one more of the people the tests before it count.
+  it("answers for an agent account's picture what the page draws it from, and to nobody it shows no person's to", async () => {
+    const at = (id: string, plugin = "leave") => pluginPath(plugin, "people", id, "picture");
+    const agentId = await makeAgent(admin, { login: "mira-bot", handle: "mira", name: "Mira" });
+    const people = await readAs(restPeopleSchema, member, REST_ROUTES.people);
+    const avatarParts = people.items.find((person) => person.id === agentId)?.avatarParts;
+    const fetched = pictured.length;
+    expect(await readAs(restDrawnPictureSchema, member, at(agentId))).toEqual({ avatarParts });
+    // It is drawn where it is shown: the console fetches nothing for it.
+    expect(pictured).toHaveLength(fetched);
+
+    expect((await h.request(at(agentId))).status).toBe(401);
+    const lacking = await get(member, at(agentId, "audit"));
+    expect(lacking.status).toBe(403);
+    expect(await errorOf(lacking)).toBe("plugin.forbidden");
   });
 });

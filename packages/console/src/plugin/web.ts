@@ -3,6 +3,8 @@
 // frame document names alone, performs its plugin's own calls and nothing else, applies the
 // console's tokens to the document, and says its height. A framework is the plugin's choice; this
 // is below any.
+
+import type { PersonKind } from "../vocabulary.js";
 import {
   BRIDGE_METHODS,
   type BridgeCommandResult,
@@ -92,6 +94,14 @@ export interface FrameRecordsQuery {
   readonly project?: string;
 }
 
+/** A member's picture, for an image of the page (ADR-0063). */
+export interface PersonPicture {
+  /** The address to put in the image: good in this frame, for as long as it lives. */
+  readonly src: string;
+  /** Whose it is: a person's is shown round, an agent account's as a soft square, `sc-avatar-drawn` beside `sc-avatar`. */
+  readonly kind: PersonKind;
+}
+
 /** The frame's connection to the console's page. */
 export interface PluginFrame {
   readonly context: PluginFrameContext;
@@ -125,10 +135,11 @@ export interface PluginFrame {
   };
   readonly people: {
     /**
-     * An address to put in an image, of the person of that id (ADR-0063), with `people:read`; or
-     * `null` for a person with no picture to show. Kept for the life of the frame.
+     * The picture of the member of that id (ADR-0063), with `people:read`: a person's as their
+     * provider has it, an agent account's the face the console's own pages draw; or `null` for a
+     * person with no picture to show. Kept for the life of the frame.
      */
-    picture(id: string): Promise<string | null>;
+    picture(id: string): Promise<PersonPicture | null>;
   };
   /** The console's page follows a path of the console's in place; a URL is refused. */
   navigate(path: string): void;
@@ -261,7 +272,7 @@ export function connect(options: ConnectOptions = {}): Promise<PluginFrame> {
   const pathHandlers = new Set<(path: string) => void>();
   const sizeHandlers = new Set<(size: PluginWidgetSizeName) => void>();
   const subscribed = new Set<BridgeEventKind>();
-  const pictures = new Map<string, Promise<string | null>>();
+  const pictures = new Map<string, Promise<PersonPicture | null>>();
   let counter = 0;
   let stopHeight: (() => void) | undefined;
 
@@ -350,7 +361,10 @@ export function connect(options: ConnectOptions = {}): Promise<PluginFrame> {
                   return kept;
                 }
                 const asked = (call("people.picture", { id }) as Promise<BridgePicture>).then(
-                  ({ type, bytes }) => URL.createObjectURL(new Blob([bytes], { type })),
+                  ({ type, bytes, kind }) => ({
+                    src: URL.createObjectURL(new Blob([bytes], { type })),
+                    kind: kind ?? "person",
+                  }),
                   (error: unknown) => {
                     if (error instanceof PluginBridgeError && NO_PICTURE.has(error.code)) {
                       return null;

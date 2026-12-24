@@ -3,7 +3,7 @@
 // frame the console's origin alone. The shapes and their guards, with no DOM in them, so that the
 // page's side and the frame's side read the same words and the tests need no browser.
 
-import { WEEK_STARTS, type WeekStart } from "../vocabulary.js";
+import { type PersonKind, WEEK_STARTS, type WeekStart } from "../vocabulary.js";
 
 export const PLUGIN_BRIDGE_VERSION = 1;
 
@@ -401,13 +401,18 @@ export interface BridgeFilesPutParams {
   readonly type: string;
 }
 
-/** What `files.get` answers: the bytes, transferred, with the file's name and type. */
-/** A person's picture, as the page hands it to the frame (ADR-0063). */
+/**
+ * A member's picture, as the page hands it to the frame (ADR-0063): a person's as their provider
+ * serves it, an agent account's as the page draws it.
+ */
 export interface BridgePicture {
   readonly type: string;
   readonly bytes: ArrayBuffer;
+  /** Whose it is. A page of 0.8.0 or before says none, and hands over a person's alone. */
+  readonly kind?: PersonKind;
 }
 
+/** What `files.get` answers: the bytes, transferred, with the file's name and type. */
 export interface BridgeFile {
   readonly name: string;
   readonly type: string;

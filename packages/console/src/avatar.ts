@@ -1413,6 +1413,19 @@ function base64(bytes: Uint8Array): string {
   return out.join("");
 }
 
+/**
+ * The avatar as a whole PNG file, `size` pixels a side, made at once and larger than a packed one:
+ * for whoever hands a picture on as bytes, as the page of a plugin's frame does.
+ */
+export function avatarPng(
+  parts: RestAvatarParts,
+  size: number,
+  sets: readonly AvatarSet[] = AVATAR_SETS,
+): Uint8Array {
+  const side = pixelsOf(size);
+  return pngFile(side, stored(avatarScanlines(parts, side, sets)));
+}
+
 /** How many pictures are kept drawn for the pages, the ones asked for longest ago let go first. */
 const KEPT_PICTURES = 256;
 const kept = new WeakMap<readonly AvatarSet[], Map<string, string>>();
@@ -1447,7 +1460,7 @@ export function avatarDataUrl(
   if (found !== undefined) {
     return found;
   }
-  const address = `data:image/png;base64,${base64(pngFile(side, stored(avatarScanlines(parts, side, sets))))}`;
+  const address = `data:image/png;base64,${base64(avatarPng(parts, side, sets))}`;
   if (pictures.size >= KEPT_PICTURES) {
     const oldest = pictures.keys().next();
     if (oldest.done !== true) {

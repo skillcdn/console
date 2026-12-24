@@ -63,6 +63,7 @@ import {
   type RestDocument,
   type RestDocumentInput,
   type RestDocuments,
+  type RestDrawnPicture,
   type RestEvents,
   type RestGoal,
   type RestGoalInput,
@@ -206,6 +207,7 @@ import {
   restDecisionsSchema,
   restDocumentSchema,
   restDocumentsSchema,
+  restDrawnPictureSchema,
   restErrorSchema,
   restEventsSchema,
   restGoalSchema,
@@ -751,8 +753,11 @@ export interface PluginClient {
   fileUrl(fileId: string): string;
   /** The bytes of a record's file, with the name and the type the console says. */
   readFile(fileId: string, signal?: AbortSignal): Promise<FileRead>;
-  /** A person's picture, for a frame, which names the person and never an address (ADR-0063). */
-  personPicture(personId: string, signal?: AbortSignal): Promise<FileRead>;
+  /**
+   * A member's picture, for a frame, which names the member and never an address (ADR-0063): the
+   * bytes of a person's, or the parts an agent account's is drawn from.
+   */
+  personPicture(personId: string, signal?: AbortSignal): Promise<FileRead | RestDrawnPicture>;
   /** Where the frame of a page or a widget is (ADR-0054), on a project when its key is given. */
   frameUrl(options: {
     readonly page?: string | undefined;
@@ -1914,8 +1919,12 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         ),
       fileUrl: (fileId) => `${base}${at("files", fileId)}`,
       readFile: (fileId, signal) => read(`${base}${at("files", fileId)}`, fileId, signal),
-      personPicture: (personId, signal) =>
-        read(`${base}${at("people", personId, "picture")}`, personId, signal),
+      personPicture: async (personId, signal) => {
+        const answer = await read(`${base}${at("people", personId, "picture")}`, personId, signal);
+        return answer.contentType === "application/json"
+          ? restDrawnPictureSchema.parse(JSON.parse(new TextDecoder().decode(answer.bytes)))
+          : answer;
+      },
       frameUrl: (options) =>
         withQuery(at("frame"), {
           page: options.page,

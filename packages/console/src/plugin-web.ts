@@ -31,6 +31,7 @@ export {
   type FrameMessageEvent,
   type FrameRecordsQuery,
   type FrameWindow,
+  type PersonPicture,
   PluginBridgeError,
   type PluginFrame,
   type PluginFrameContext,
