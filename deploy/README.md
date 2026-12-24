@@ -709,7 +709,12 @@ Where one machine's command serves several consoles, they move in one sitting an
 
 Going back to the image before is safe while the new one has written nothing the old one cannot read; from then on, roll forward.
 Where a command of the release gone back from works with no console before it, as one of 0.8.1 does, the commands go back with the image: such a command refuses the console of before as too old, and an agent account's runner installs a newer command by itself and never an older one.
-So no agent account's runner works with that console until the command on its machine is put back by hand, `npm install -g @skillcdn/console@<the version gone back to>` or as it was installed; a runner its service keeps then starts again on it by itself.
+So no agent account's runner works with that console until the command on its machine is put back by hand, `npm install -g @skillcdn/console@<the version gone back to>` or as it was installed; a runner its service keeps then starts again on it by itself, unless its desk names what the older command does not have.
+A desk whose `runner.json` names a wake source the older command does not have, as `discord` is to a command of 0.8.0, is refused whole by that command at its first read: the runner ends before any session begins, its service starts it again and it ends again, and the agent has no session to mend its own file in.
+So that name is taken out of `wake` by hand on each such machine as the command goes back, and put back going forward.
+What the newer runner kept under the desk's `work/` needs nothing done: the older command reads what it knows of it and never opens the file of a source it does not have, which the newer one reads again going forward.
+In the file of a source it has, it lets go of the names it does not know at its next writing, the moments a source of 0.8.1 kept of its listening among them: going forward, that source then reads nothing of what was written while no runner listened.
+Going back from 0.8.1 thus costs each machine a command put back by hand and each such desk an edit by hand: where the fault can be mended in a release after it, roll forward.
 Across a line of versions the plugins go back as well: a console of the 0.7 line refuses a command of 0.8 as too new and leaves off a plugin published for the 0.8 line, so the commands on the agents' machines and the plugins in the image go back with it, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
 
 The definitions of a particular deployment (accounts, networks, hostnames, sizes) are not in this repository and must not be added to it.
