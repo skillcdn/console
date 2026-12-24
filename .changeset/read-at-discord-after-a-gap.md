@@ -7,6 +7,7 @@ A session gone on with needs nothing read: Discord sends again what that connect
 After a session begun anew, ten seconds or more after the moment the `discord` wake source last knew itself to listen, or after a connection that ended in any way but the runner's own stop, the source reads what was written since with the bot's own token, never further back than seven days, and hands each message to the rules an event of it meets.
 So it does at Discord's next word on a session that lived through a machine's sleep, from the moment kept before the sleep.
 It reads the direct conversations it keeps by name, then the channels and threads of the bot's servers in which Discord says something was written since, what the account follows first, and a thread archived meanwhile where the source keeps a name of it.
+What was written in a thread before the bot joined it wakes nobody, where Discord says when it joined.
 One wake is raised a place, for the latest message there that would have woken the agent at once, with one line more after its first: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Discord for you`.
 The line names why only for a message written in a gap of listening; one read for a wake the console did not take, or found by a gathering, says `Written 3 hours ago: it reaches you late` and no more.
 A read that waits for a session keeps no channel from the gathering meanwhile.

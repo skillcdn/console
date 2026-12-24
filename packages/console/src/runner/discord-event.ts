@@ -1004,7 +1004,9 @@ export function discordWaitsForThread(
  *   call of the thread's members: there it wakes where the bot is one.
  * - Every message of a thread the bot is a member of and the account has not let go
  *   (`DiscordHears`). One that names other accounts and not the bot is theirs first: its wake
- *   waits (ADR-0214).
+ *   waits (ADR-0214). What was written there before the bot joined is nobody's, as a call of
+ *   everyone there is, where Discord said when the membership began (`DiscordPlace.joined`):
+ *   a read after a gap meets such messages, and no member heard them.
  *
  * No channel is heard whole: what else is written in a channel the account follows wakes
  * nobody and is noted, and anything else is nobody's. Only someone's words count: an edit, a
@@ -1073,11 +1075,12 @@ export function discordMeantOf(
       : message.mentions.includes(me)
         ? "mention"
         : undefined;
-  const isMember =
-    where.thread &&
-    state.threads.get(where.id)?.server === where.server &&
-    state.threads.get(where.id)?.member === true;
+  const thread = where.thread ? state.threads.get(where.id) : undefined;
+  const isMember = thread?.server === where.server && thread.member === true;
   const followed = isMember && hears.followsThread(where.id);
+  // A member as the message was written: not where Discord says the membership began after
+  // it, a join of the source's own counted from what it was made for (`discordJoinedSince`).
+  const then = isMember && !discordJoinedSince(thread, message.at);
   if (named !== undefined) {
     if (!where.thread) {
       return heard(named, {
@@ -1091,13 +1094,13 @@ export function discordMeantOf(
   }
   const roles = state.servers.get(where.server);
   // Inside a thread a call of everyone is a call of its members.
-  if (message.everyone && (!where.thread || isMember)) {
+  if (message.everyone && (!where.thread || then)) {
     return heard("everyone");
   }
   if (message.roles.some((role) => roles?.has(role) === true)) {
     return heard("role");
   }
-  if (followed) {
+  if (followed && then) {
     return heard("thread", {
       others: message.mentions.filter((one) => one !== me && one !== author.id),
     });
