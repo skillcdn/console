@@ -562,7 +562,7 @@ const MAX_NO_MORE = 500;
 /**
  * The places asked of no more, by what each source knows: those Discord refused the question
  * of, and those it answered of and left the source no wiser, whose next answer would say no
- * other. None of them is asked of twice.
+ * other. None of them is asked of twice while it is remembered.
  */
 const noMoreOf = new WeakMap<object, Set<string>>();
 

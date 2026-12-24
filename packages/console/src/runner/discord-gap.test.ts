@@ -3551,14 +3551,32 @@ describe("the discord wake source reads what was written while nothing listened 
     }
   });
 
-  it("keeps what Discord answers of such a thread whatever was written there: the gap after that one asks nothing of it, and asks again of a thread no such word said", async () => {
+  it("keeps what Discord answers of such a thread whatever was written there: the gap after that one asks nothing of it, and asks again of a thread no such word said and of one it could take nothing of", async () => {
     const DM = placeAt(900);
-    for (const [how, word, questions] of [
-      ["known by a word of the bot's membership", true, 1],
+    // Nothing was written there since before the gap, but where a row says otherwise.
+    const quiet = (over: Record<string, unknown> = {}): DiscordAnswer => ({
+      json: threadOf({ last_message_id: idAt(5 * HOUR), ...over }),
+    });
+    const UNKNOWN = "800000000000000009";
+    const rows: readonly (readonly [string, boolean, DiscordAnswer, number])[] = [
+      ["known by a word of the bot's membership", true, quiet(), 1],
       // Of any other place only what is read is kept: one nothing was written in stays a
       // place the session names not, which each gap asks of.
-      ["known by nothing", false, 2],
-    ] as const) {
+      ["known by nothing", false, quiet(), 2],
+      // So does one Discord refuses the question of, or answers as a place the source takes
+      // nothing of, which is not read either, whatever was written there.
+      ["no access", true, { status: 403, json: { code: 50001, message: "Missing Access" } }, 2],
+      ["unknown", true, { status: 404, json: { code: 10003, message: "Unknown Channel" } }, 2],
+      ["of a server the source knows nothing of", true, quiet({ guild_id: UNKNOWN }), 2],
+      ["of no server", true, quiet({ guild_id: undefined }), 2],
+      [
+        "of a server the source knows nothing of, written in",
+        true,
+        quiet({ guild_id: UNKNOWN, last_message_id: idAt(HOUR) }),
+        2,
+      ],
+    ];
+    for (const [how, word, answer, questions] of rows) {
       const slow = held();
       const t = begin({
         beats: true,
@@ -3570,8 +3588,7 @@ describe("the discord wake source reads what was written while nothing listened 
           asked.path === `/channels/${DM}/messages`
             ? slow.next()
             : asked.method === "GET" && asked.path === `/channels/${THREAD}`
-              ? // Nothing was written there since before the gap.
-                { json: threadOf({ last_message_id: idAt(5 * HOUR) }) }
+              ? answer
               : undefined,
         ),
       });

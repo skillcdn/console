@@ -723,8 +723,8 @@ describe("a wake from a place the source knows too little of", () => {
     };
     const asks = (): string[] => t.asked.map((one) => `${one.method} ${one.path}`);
     /** The account keeps another token: the source's calls are others, made with that one. */
-    const anew = (): void => {
-      client = discordClient(t.host, TOKEN);
+    const anew = (token = TOKEN): void => {
+      client = discordClient(t.host, token);
     };
     return { ...t, state, heard, raise, first, asks, anew };
   }
@@ -823,6 +823,52 @@ describe("a wake from a place the source knows too little of", () => {
     }
   });
 
+  it("remembers five hundred places it asks no more of, and forgets them all for one more", async () => {
+    const t = unsure((asked) =>
+      asked.method === "GET" && /^\/channels\/\d+$/.test(asked.path)
+        ? { status: 403, json: { code: 50001, message: "Missing Access" } }
+        : undefined,
+    );
+    const placeAt = (n: number): string => String(710000000000000000n + BigInt(n));
+    let wrote = 0;
+    const raise = (n: number) => {
+      wrote += 1;
+      return t.raise(t.heard({ channel_id: placeAt(n), id: idAt(-wrote) }));
+    };
+    const asked = (...of: readonly number[]): readonly number[] =>
+      of.map((n) => t.asks().filter((one) => one === `GET /channels/${placeAt(n)}`).length);
+    for (let n = 0; n < 500; n += 1) {
+      await raise(n);
+    }
+    // Five hundred are remembered: neither the first nor the last is asked of again.
+    await raise(0);
+    await raise(499);
+    expect(asked(0, 499)).toEqual([1, 1]);
+    // One more is remembered alone, and each of the others is asked of once again.
+    await raise(500);
+    await raise(0);
+    await raise(499);
+    await raise(500);
+    expect(asked(0, 499, 500)).toEqual([2, 2, 1]);
+  });
+
+  it("asks again of a place it took from an answer and knows no more, its session begun anew", async () => {
+    const t = unsure(answers(threadOf()));
+    await t.raise(t.heard());
+    expect(t.state.threads.has(THREAD)).toBe(true);
+    // The server is said again without the thread, as one archived meanwhile: what Discord
+    // answered was taken and is gone, and nothing says that it would answer no other.
+    discordStateBegins(t.state, BOT);
+    discordStateTakes(t.state, "GUILD_CREATE", serverOf());
+    expect(t.state.threads.has(THREAD)).toBe(false);
+    await t.raise(t.heard({ id: idAt(-1000) }));
+    expect(t.asks().filter((asked) => asked === place)).toHaveLength(2);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${THREAD}`,
+      `discord:${CHANNEL}:${THREAD}`,
+    ]);
+  });
+
   it("has a wake heard before the answer go by what the source knows by then, and ask nothing", async () => {
     const t = unsure(answers(threadOf()));
     // Two messages heard while nothing was known of the place: the second waits behind the first.
@@ -867,6 +913,20 @@ describe("a wake from a place the source knows too little of", () => {
     await t.raise(t.heard({ id: idAt(-1000) }));
     expect(t.asks().filter((asked) => asked === place)).toHaveLength(2);
     expect(t.raised[2]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+
+    // Nor does what the account keeps in a token's place and is none say anything of the
+    // place: nothing is asked with it, and the place is asked of with the token kept next.
+    const none = unsure(answers(threadOf()));
+    none.anew("no token at all");
+    await none.raise(none.heard());
+    expect(none.asks()).toEqual([]);
+    none.anew();
+    await none.raise(none.heard({ id: idAt(-1000) }));
+    expect(none.asks().filter((asked) => asked === place)).toHaveLength(1);
+    expect(none.raised.map((wake) => wake.key)).toEqual([
+      `discord:${THREAD}:${M}`,
+      `discord:${CHANNEL}:${THREAD}`,
+    ]);
   });
 
   it("offers where nothing says the kind only the reply, which holds in a channel and in a thread", async () => {
@@ -1141,14 +1201,18 @@ describe("a wake from a place the source knows too little of", () => {
     // A plain message there is a channel's: nobody's, where the word alone had it wake.
     expect(() => channel.heard({ id: idAt(-3000), mentions: [] })).toThrow("wakes nobody");
 
-    // Answered as a thread of another server, one the source knows or not, or of none:
-    // nothing of it is taken, the thread the word named is known no more, and nothing is
-    // asked again. The wake that asked goes as its message was heard, in a thread by that
-    // word; the next are of a place nothing says the kind of, and wake by a name alone.
+    // Answered as a thread or a channel of another server, one the source knows or not, as a
+    // thread of none, or as a channel of a kind the source keeps none of: nothing of it is
+    // taken, the thread the word named is known no more, and nothing is asked again. The wake
+    // that asked goes as its message was heard, in a thread by that word; the next are of a
+    // place nothing says the kind of, and wake by a name alone.
     for (const json of [
       threadOf({ guild_id: OTHER_SERVER, parent_id: OTHER_CHANNEL, member: {} }),
       threadOf({ guild_id: "800000000000000009", member: {} }),
       threadOf({ guild_id: undefined, member: {} }),
+      { id: THREAD, type: 0, guild_id: OTHER_SERVER },
+      { id: THREAD, type: 0, guild_id: "800000000000000009" },
+      { id: THREAD, type: 4, guild_id: SERVER },
     ]) {
       const other = unsure(answers(json));
       discordStateTakes(other.state, "GUILD_CREATE", otherServer);

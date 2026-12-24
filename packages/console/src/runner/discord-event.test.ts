@@ -1674,6 +1674,25 @@ describe("a place the source knows too little of", () => {
       expect(one.threads.has(THREAD), how).toBe(false);
     }
 
+    // Said in an event as a channel the source takes nothing of, a category, a channel of a
+    // server it does not know or one that names no server: the record ends all the same. A
+    // thread Discord said itself stands, whatever such an event says under its id.
+    for (const channel of [
+      { id: THREAD, type: 4, guild_id: SERVER },
+      { id: THREAD, type: 0, guild_id: "800000000000000009" },
+      { id: THREAD, type: 0 },
+    ]) {
+      const how = JSON.stringify(channel);
+      const one = known();
+      discordStateTakes(one, "THREAD_MEMBERS_UPDATE", added(THREAD));
+      discordStateTakes(one, "CHANNEL_UPDATE", channel);
+      expect(one.threads.has(THREAD), how).toBe(false);
+      expect(one.channels.has(THREAD), how).toBe(false);
+      discordStateTakes(one, "THREAD_UPDATE", threadOf());
+      discordStateTakes(one, "CHANNEL_UPDATE", channel);
+      expect(one.threads.get(THREAD), how).toMatchObject({ server: SERVER, parent: CHANNEL });
+    }
+
     // Answered as a place of a kind the source keeps none of, as a thread of a server it does
     // not know, or as one of none: nothing is taken, and the record ends all the same.
     for (const answered of [
