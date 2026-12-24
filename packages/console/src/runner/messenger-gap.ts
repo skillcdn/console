@@ -780,6 +780,8 @@ export function saidLatest<Said>(
 ): {
   /** A message said to the agent in a place, at a moment, and whether its wake would have waited. */
   said(place: string, moment: string, one: Said, waits?: boolean): void;
+  /** The moment of a message said to the agent there so as to wake it that nobody holds any more: it is counted (`woke`) and never the one that wakes. */
+  counts(place: string, moment: string): void;
   /** A message the account wrote there itself. */
   own(place: string, moment: string): void;
   /**
@@ -806,7 +808,19 @@ export function saidLatest<Said>(
   const mine = new Map<string, string>();
   const all = new Map<string, Set<string>>();
   const ones = new Map<string, Map<string, Said>>();
+  const counts = (place: string, moment: string): void => {
+    const moments = all.get(place) ?? new Set<string>();
+    moments.add(moment);
+    if (moments.size > GAP_SAID) {
+      const [first] = moments;
+      if (first !== undefined) {
+        moments.delete(first);
+      }
+    }
+    all.set(place, moments);
+  };
   return {
+    counts,
     said(place, moment, one, waits = false) {
       const was = said.get(place) ?? { woke: undefined, waited: undefined };
       said.set(place, was);
@@ -827,15 +841,7 @@ export function saidLatest<Said>(
           }
         }
         ones.set(place, held);
-        const moments = all.get(place) ?? new Set<string>();
-        moments.add(moment);
-        if (moments.size > GAP_SAID) {
-          const [first] = moments;
-          if (first !== undefined) {
-            moments.delete(first);
-          }
-        }
-        all.set(place, moments);
+        counts(place, moment);
       }
       const slot = waits ? "waited" : "woke";
       const latest = was[slot];

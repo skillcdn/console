@@ -6941,6 +6941,40 @@ describe("the slack wake source", () => {
       );
     });
 
+    it.each([
+      { heard: 25, counted: 24 },
+      { heard: 210, counted: 199 },
+    ])(
+      "counts what it heard further back than the messages it holds where the console took none of $heard wakes of a place: the moments of the latest two hundred are held",
+      async ({ heard, counted }) => {
+        const messages = Array.from({ length: heard }, (_, index) =>
+          wrote(at(1, 100_000 + index), TOM, `Question ${index + 1}`, { team: "T0ACME" }),
+        );
+        const cool = cooling();
+        // No token of the member's, so what the wake counts is what the source held.
+        const one = fakeHost({
+          now: () => T0 + 5 * MINUTE,
+          kept: listened(T0),
+          arrives: [
+            HELLO,
+            ...messages.map((message, index) => direct(message, "D0MIRA", `e-${index}`)),
+            () => undefined,
+            cool.open,
+          ],
+          takes: (raisedBefore) => raisedBefore >= heard,
+        });
+        await run({
+          ...one.host,
+          wait: (ms, signal) => (ms === GAP_COOL_MS ? cool.gate : one.host.wait(ms, signal)),
+        });
+        expect(one.raised).toHaveLength(heard + 1);
+        expect(one.raised.at(-1)?.key).toBe(`slack:D0MIRA:${messages.at(-1)?.ts}`);
+        expect(saysOf(partsOf(one.raised.at(-1)))).toContain(
+          `What was said there before it could not be read (no_token). Of it, ${counted} messages were said to you as the one that woke you was: console agent messages slack:D0MIRA`,
+        );
+      },
+    );
+
     it("lets go of what the console did not take of before the account's own later word there, which the connection heard: nothing of it is raised again, and what was said after it is", async () => {
       const asked = wrote(at(3), TOM, "Are you there?", { team: "T0ACME" });
       const again = wrote(at(4), TOM, "It is about the release.", { team: "T0ACME" });

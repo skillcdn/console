@@ -83,6 +83,7 @@ it is tested against invented answers, and was not seen in a workspace.
     The whole read of a gap is a sweep, and one go of it a pass: four passes at the most, five minutes apart, each reading only what the one before could not.
     What a sweep listed, read and raised is held in memory from one run of the source to its next, the source ending its run at every socket that breaks.
   - **A wake the console did not take of what was heard on the socket**, a message or a joining, is held in memory for that run with its place, the latest twenty messages a place and a hundred places, and begins a read at its moment.
+    Of the messages of a place before those twenty the moments are held, two hundred in all: the wake raised again counts them as said to the agent, though its own read does not reach as far.
     Where nothing else began that read, nothing is listed and nothing read: what was heard is raised again by the rules below, one wake a place and twenty a pass, the wake's own read of what was said before it the only request, and no `slack.user_token` needed.
     A console that takes nothing costs a try a pass, since the first wake it does not take ends that pass's tries: four passes, five minutes apart, and the place is let go.
     The runner's line says such a pass in counts: `the slack wake source raised again what the console did not take of what it heard: 1 wake raised`, and after it `; it tries again in 5 minutes: 2 wakes not raised yet`, or after the last pass `; 1 place said to the agent got no wake` and `; 1 joining not told`.
@@ -91,7 +92,7 @@ it is tested against invented answers, and was not seen in a workspace.
     An account that keeps no `slack.user_token` reads nothing then either, nor does one whose token the messenger refuses: what is held is raised again all the same.
     A wake raised again so carries the line of a message that comes late, the short one that names no cause: the message was heard, so nothing says that nothing listened as it was written.
     It says the message as it was heard: one edited or removed since is not read again, and its wake carries the words as they first came.
-    What was heard and not taken is held in memory, for one run of the source: of a hundred places at the most, the latest, the latest twenty messages of each and a joining; a socket that breaks ends the run, and the read after it finds them by reading.
+    What was heard and not taken is held in memory, for one run of the source: of a hundred places at the most, the latest, the latest twenty messages of each with the moments of those before, and a joining; a socket that breaks ends the run, and the read after it finds them by reading.
     The account's own later word in such a place, heard on the socket, lets go of what is held there from before it, as a message of its own that a read finds does: nothing of it is raised again or counted.
   - **The reads** are the member's own, with `slack.user_token`, one after another and a second and a half apart, the pages of one thread among them.
     Whose the token is, with its workspace and its organization (`auth.test`, asked once more in a pass where the messenger did not answer).

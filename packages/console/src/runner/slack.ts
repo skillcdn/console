@@ -4080,14 +4080,20 @@ const leftAnew = (kept: ReadonlyMap<string, string>): SlackLeft => ({
 
 /**
  * What the console did not take of what a run of the source heard on its connection (ADR-0325),
- * by place (`broughtOf`), in memory for that run: the messages, the latest so many a place, and
- * a joining. A read such wakes begin is handed their places (`GapPass.missed`) and raises them
- * again from here, since no list names every place a message is heard in: a reply in a thread
- * nothing was brought from say.
+ * by place (`broughtOf`), in memory for that run: the messages, the latest so many a place, with
+ * the moments of those before them, and a joining. A read such wakes begin is handed their
+ * places (`GapPass.missed`) and raises them again from here, since no list names every place a
+ * message is heard in: a reply in a thread nothing was brought from say.
  */
 interface Unraised {
-  readonly heard: Map<string, readonly Heard[]>;
+  readonly heard: Map<string, HeardThere>;
   readonly joined: Map<string, Joined>;
+}
+
+/** The messages of a place whose wake was not taken, the latest `GAP_OWED`, and the moments of those before them that would have woken at once: what the one wake of the place counts beside them, `GAP_SAID` in all. */
+interface HeardThere {
+  readonly ones: readonly Heard[];
+  readonly past: readonly string[];
 }
 
 /** Of how many places it holds something, the latest: a read is handed fewer (`GAP_MISSED`), and reads everything past them. */
@@ -4096,12 +4102,19 @@ const MAX_UNRAISED = 100;
 /** Holds a message whose wake the console did not take, and answers its place. */
 function unraisedOf(unraised: Unraised, heard: Heard): string {
   const place = broughtOf(heard);
+  const was = unraised.heard.get(place);
+  const ones = [...(was?.ones ?? []).filter((one) => one.ts !== heard.ts), heard];
+  const past = ones
+    .slice(0, -GAP_OWED)
+    .filter((one) => !one.waits)
+    .map((one) => one.ts);
   heldLatest(
     unraised.heard,
     place,
-    [...(unraised.heard.get(place) ?? []).filter((one) => one.ts !== heard.ts), heard].slice(
-      -GAP_OWED,
-    ),
+    {
+      ones: ones.slice(-GAP_OWED),
+      past: [...(was?.past ?? []), ...past].slice(-(GAP_SAID - GAP_OWED)),
+    },
     MAX_UNRAISED,
   );
   return place;
@@ -4120,7 +4133,10 @@ function unraisedOf(unraised: Unraised, heard: Heard): string {
  */
 function heardInto(left: SlackLeft, held: Unraised, from?: Unraised): void {
   for (const place of new Set([...held.heard.keys(), ...held.joined.keys()])) {
-    const ones = held.heard.get(place) ?? [];
+    const { ones, past } = held.heard.get(place) ?? { ones: [], past: [] };
+    for (const moment of past) {
+      left.places.counts(place, moment);
+    }
     for (const one of ones) {
       left.places.said(place, one.ts, one, one.waits);
     }
@@ -4135,11 +4151,16 @@ function heardInto(left: SlackLeft, held: Unraised, from?: Unraised): void {
     if (from === undefined) {
       continue;
     }
-    const since = (from.heard.get(place) ?? []).filter((one) => !ones.includes(one));
+    const now = from.heard.get(place);
+    const since = (now?.ones ?? []).filter((one) => !ones.includes(one));
     if (since.length === 0) {
       from.heard.delete(place);
     } else {
-      from.heard.set(place, since);
+      const told = new Set([...past, ...ones.map((one) => one.ts)]);
+      from.heard.set(place, {
+        ones: since,
+        past: (now?.past ?? []).filter((moment) => !told.has(moment)),
+      });
     }
     if (from.joined.get(place) === joined) {
       from.joined.delete(place);

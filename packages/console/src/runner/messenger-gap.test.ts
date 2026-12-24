@@ -1691,6 +1691,19 @@ describe("the one wake a place of what a read of a gap read", () => {
     expect(places.woke("dev")).toHaveLength(GAP_SAID);
     expect(places.woke("dev")[0]).toBe("105");
   });
+
+  it("counts a moment nobody holds the message of any more, and wakes by none such", () => {
+    const places = saidLatest<string>(before);
+    places.counts("ops", "10");
+    expect(places.places()).toEqual([]);
+    expect(places.of("ops", () => true)).toBeUndefined();
+    places.said("ops", "20", "a mention");
+    places.counts("ops", "30");
+    expect(places.of("ops", () => true)).toBe("a mention");
+    expect(places.woke("ops")).toEqual(["10", "20", "30"]);
+    places.own("ops", "15");
+    expect(places.woke("ops")).toEqual(["20", "30"]);
+  });
 });
 
 describe("the turn of a late wake among the wakes", () => {
