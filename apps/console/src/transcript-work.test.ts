@@ -8,6 +8,7 @@ import {
   type WorkEvent,
   workAfter,
   workEnded,
+  workKept,
   workShownAnew,
 } from "./transcript-work.js";
 
@@ -30,9 +31,15 @@ const over = (parent: string) => event("status", { parent, over: "completed" });
 /** The events of a session, a minute apart, and what it is at after the last. */
 const after = (events: readonly WorkEvent[], waited?: ReadonlySet<number>): SessionWork =>
   events.reduce<SessionWork>(
-    (work, one, index) => workAfter(work, [one], at(index), waited),
+    (work, one, index) =>
+      workAfter(work, [one], at(index), {
+        ...(index === 0 ? {} : { before: at(index - 1) }),
+        ...(waited === undefined ? {} : { waited }),
+      }),
     NO_WORK,
   );
+/** The line of a cut, as a runner writes it (ADR-0321): with the machine back, or as it sees its product gone. */
+const cut = event("status", { line: "cut", cut: "machine", at: iso(4) });
 
 describe("a turn under way", () => {
   it("is from what the agent was handed to the word that it completed", () => {
@@ -74,6 +81,9 @@ describe("a turn under way", () => {
     expect(
       signalsIn([board(4), event("wake", { signal: 5, unread: true }), event("status")]),
     ).toEqual([4]);
+    // A number no signal has is asked for nowhere: the column that keeps one takes none so large.
+    const none = [3_000_000_000, -1, 0, 1.5, Number.NaN];
+    expect(signalsIn([...none.map(board), board(2_147_483_647)])).toEqual([2_147_483_647]);
   });
 
   it("goes on past an error, and one that says no completion ends where the next is handed something", () => {
@@ -83,6 +93,60 @@ describe("a turn under way", () => {
       turn: { at: iso(3), by: "person" },
       agents: [],
       turnEnded: iso(3),
+    });
+    // What it had started and did not see answered ended with it.
+    const waiting = [board(1), starts("a"), event("error")];
+    expect(after([...waiting, event("person", { source: "person" })]).agents).toEqual([]);
+  });
+
+  it("is not over for a request its product makes again, whatever it is handed then", () => {
+    // By the fact a runner says it with, one of before that names no line among them.
+    const tries: readonly Data[] = [{ line: "asking_again", attempt: 2 }, { attempt: null }];
+    for (const again of tries) {
+      const asked = [board(1), starts("a"), event("error", again)];
+      expect(after([...asked, event("person", { source: "person" })])).toEqual({
+        turn: { at: iso(0), by: "board" },
+        agents: [{ id: "a", at: iso(1) }],
+      });
+    }
+    // Nor does one begin a turn.
+    expect(after([event("error", { attempt: 1 })])).toEqual(NO_WORK);
+  });
+
+  it("ends with its session, and all it was at", () => {
+    const left = [board(1), starts("a"), goesOn("a"), event("status", { ended: "stopped" })];
+    expect(after(left)).toEqual({ agents: [], turnEnded: iso(3), ended: iso(3) });
+  });
+
+  it("ended, where it was cut, when the last was heard before that, and so did all it was at", () => {
+    // A machine that went down in the fifth minute and was back after ten hours: the runner
+    // writes the line then, and nobody worked meanwhile.
+    const back = at(600);
+    const inTurn = after([board(1), starts("a"), goesOn("a"), event("assistant")]);
+    expect(workAfter(inTurn, [cut], back, { before: at(3) })).toEqual({
+      agents: [],
+      turnEnded: iso(3),
+      ended: iso(3),
+    });
+    // With the turn over and a sub-agent at work past it.
+    const past = after([board(1), starts("a"), goesOn("a"), done]);
+    expect(workAfter(past, [cut], back, { before: at(7) })).toEqual({
+      agents: [],
+      turnEnded: iso(3),
+      ended: iso(7),
+    });
+    // The line of the session after it, that the agent is brought back to it, ends nothing.
+    const brought = event("status", { line: "cut_back", cut: "back", by: "machine" });
+    expect(workAfter(inTurn, [brought], back, { before: at(3) })).toEqual(inTurn);
+    // With nothing under way it changes nothing.
+    const free = after([board(1), done]);
+    expect(workAfter(free, [cut], back, { before: at(4) })).toEqual(free);
+    // Its product alone gone, the runner says so at once, behind what came with it.
+    const gone = [event("error"), cut, event("status", { ended: "crashed" })];
+    expect(workAfter(after([board(1)]), gone, at(5), { before: at(0) })).toEqual({
+      agents: [],
+      turnEnded: iso(5),
+      ended: iso(5),
     });
   });
 });
@@ -119,9 +183,25 @@ describe("the sub-agents at work", () => {
     const ended = [board(1), starts("a"), goesOn("a"), done, over("a")];
     expect(after([...ended, event("tool_result", { id: "a1", parent: "a" })]).agents).toEqual([]);
     const again = after([...ended, event("status", { parent: "a" })]);
+    // What a sub-agent does past the turn begins none: nothing would ever complete it.
+    expect(again.turn).toBeUndefined();
     expect(again.agents).toEqual([{ id: "a", at: iso(5), on: true }]);
     expect(again.ended).toBeUndefined();
-    expect(after([...ended, event("tool_call", { id: "a1", parent: "a" })]).agents).toHaveLength(1);
+    const calls = after([...ended, event("tool_call", { id: "a1", parent: "a" })]);
+    expect(calls.turn).toBeUndefined();
+    expect(calls.agents).toHaveLength(1);
+  });
+
+  it("are each one, however often it is told that they start or go on", () => {
+    expect(after([board(1), starts("a"), starts("a")]).agents).toEqual([{ id: "a", at: iso(2) }]);
+    // First heard of by the answer that it goes on, or by what it does with no turn under way:
+    // it goes on past the turn that begins then.
+    expect(after([board(1), goesOn("a"), done]).agents).toEqual([
+      { id: "a", at: iso(1), on: true },
+    ]);
+    expect(after([event("thinking", { parent: "a" }), board(1), done]).agents).toEqual([
+      { id: "a", at: iso(0), on: true },
+    ]);
   });
 
   it("may start sub-agents of their own, and be of a runner whose calls do not say that they start one", () => {
@@ -140,12 +220,16 @@ describe("the sub-agents at work", () => {
     const many = Array.from({ length: SUBAGENTS_KEPT + 20 }, (_, n) =>
       starts(`${n}-${"x".repeat(5_000)}`),
     );
-    const work = workAfter(null, many, at(0));
+    const work = workAfter(undefined, many, at(0));
     expect(work.agents).toHaveLength(SUBAGENTS_KEPT);
     expect(JSON.stringify(work).length).toBeLessThan(30_000);
+    // One cut between the halves of a letter is whole again: the database takes no half of one.
+    const halved = workAfter(undefined, [starts(`${"x".repeat(199)}\u{1f600}`)], at(0));
+    expect(halved.agents[0]?.id.isWellFormed()).toBe(true);
     // An id that is no word names no sub-agent.
     expect(
-      workAfter(null, [starts("", {}), event("tool_call", { id: 4, starts: "x" })], at(0)).agents,
+      workAfter(undefined, [starts("", {}), event("tool_call", { id: 4, starts: "x" })], at(0))
+        .agents,
     ).toEqual([]);
   });
 });
@@ -205,10 +289,22 @@ describe("what an account is answered to be at", () => {
     });
   });
 
-  it("says no moment that nothing told: no session yet, or one begun before the console kept this", () => {
+  it("says no moment that nothing told: no session yet, or one that is over of which nothing is known", () => {
     const none = { turn: null, subagents: null, turnEndedAt: null, endedAt: null };
     expect(restWorkOf(running, undefined)).toEqual({ ...none, lastAt: null });
-    expect(restWorkOf(running, session(undefined))).toEqual({ ...none, lastAt: iso(9) });
+    const over = session(undefined, { endedAt: at(12) });
+    expect(restWorkOf(running, over)).toEqual({ ...none, lastAt: iso(9) });
+  });
+
+  it("is not said of a session whose last events the console that keeps this did not take", () => {
+    // An image of before took them, with this one or after it: what was kept is an old word.
+    expect(workKept({ ...atWork, upTo: 3 }, 3)).toEqual({ ...atWork, upTo: 3 });
+    expect(workKept({ ...atWork, upTo: 3 }, 4)).toBeUndefined();
+    expect(workKept(null, 4)).toBeUndefined();
+    expect(restWorkOf(running, session(undefined))).toBeUndefined();
+    // One with no event yet is at nothing, and says when the one before it ended.
+    expect(workKept(null, 0)).toEqual(NO_WORK);
+    expect(workKept({ ...NO_WORK, ended: iso(1) }, 0)).toEqual({ agents: [], ended: iso(1) });
   });
 
   it("is carried to the next session: when the last turn and the last work of the one before ended", () => {
@@ -228,7 +324,13 @@ describe("what an account is answered to be at", () => {
 describe("whether a page shows it otherwise", () => {
   it("is so where a turn began or ended and where there are more sub-agents, or fewer, and not for each event", () => {
     const turn = after([board(1)]);
-    expect(workShownAnew(null, turn)).toBe(true);
+    expect(workShownAnew(NO_WORK, turn)).toBe(true);
+    // Of one nothing was said of before, anything is.
+    expect(workShownAnew(undefined, NO_WORK)).toBe(true);
+    // What began the turn is another once something came that did not wait.
+    const waits = after([board(1)], new Set([1]));
+    const person = event("person", { signal: 2, source: "person" });
+    expect(workShownAnew(waits, workAfter(waits, [person], at(1)))).toBe(true);
     expect(workShownAnew(turn, workAfter(turn, [event("assistant")], at(3)))).toBe(false);
     const more = workAfter(turn, [starts("a")], at(3));
     expect(workShownAnew(turn, more)).toBe(true);

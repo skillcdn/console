@@ -141,6 +141,18 @@ export const limitMet = (said: string): EventOf =>
     ? errorLine("limit_met", "The product's usage limit is reached.", { limit: "reached" })
     : { type: "event", kind: "error", text: said, data: { limit: "reached" } };
 
+/**
+ * A request to the model failed, and the product makes it again: the turn goes on. `attempt` is
+ * which try it is, `null` where the product does not say, and the fact the console tells the
+ * line by from an error a turn may end with; what the product said of why stands under it.
+ */
+export const askingAgain = (attempt: number | null, why = ""): EventOf =>
+  errorLine(
+    "asking_again",
+    withWhy("The product is asking the model again after a request that failed.", why),
+    { attempt },
+  );
+
 /** A turn that ended with an error: in the product's words, where it said any. */
 export const turnFailed = (said: string, data?: Readonly<Record<string, Fact>>): EventOf =>
   said.length === 0

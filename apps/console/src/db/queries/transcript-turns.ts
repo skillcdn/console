@@ -16,6 +16,7 @@ import {
   type TurnSignal,
   turnCost,
 } from "../../transcript-turns.js";
+import { isSignalNumber } from "../../transcript-work.js";
 import { type Database, drizzleOf } from "../client.js";
 import { agentSignals, transcriptEvents, transcriptSessions } from "../schema.js";
 import { attachedMonths } from "./transcript.js";
@@ -48,6 +49,11 @@ const countOf = (value: string | null): number | undefined => {
   return Number(value);
 };
 const wordOf = (value: string | null): string | undefined => value ?? undefined;
+/** A signal's number, or nothing for one no signal has: the database is asked for it by the page's end. */
+const signalOf = (value: string | null): number | undefined => {
+  const number = countOf(value);
+  return isSignalNumber(number) ? number : undefined;
+};
 /** What a runner began a turn for, where its `status` says one it is known to say (ADR-0237). */
 const runnerOf = (value: string | null): RunnerWake | undefined =>
   RUNNER_WAKES.find((wake) => wake === value);
@@ -137,6 +143,8 @@ const COLUMNS = {
   starts: sql<boolean>`(${kind} = 'tool_call' and ${data} ? 'starts')`,
   background: sql<boolean>`(${goesOn})`,
   over: sql<boolean>`(${kind} = 'status' and ${data} ? 'over')`,
+  cut: sql<boolean>`coalesce(${kind} = 'status' and ${data}->>'parent' is null and jsonb_typeof(${data}->'cut') = 'string' and ${data}->>'cut' <> 'back', false)`,
+  again: sql<boolean>`(${kind} = 'error' and ${data} ? 'attempt')`,
   unread,
   completed,
   read: sql<string | null>`case when ${completed} then ${data}->>'read' end`,
@@ -168,6 +176,8 @@ function eventsBySession(
     starts: boolean;
     background: boolean;
     over: boolean;
+    cut: boolean;
+    again: boolean;
     unread: boolean;
     completed: boolean;
     read: string | null;
@@ -196,13 +206,15 @@ function eventsBySession(
       starts: row.starts === true,
       background: row.background === true,
       over: row.over === true,
+      cut: row.cut === true,
+      again: row.again === true,
       unread: row.unread === true,
       completed: row.completed === true,
       ...costOf(row),
       compacted: row.compacted === true,
       signal: handedOne
         ? {
-            number: countOf(row.signal),
+            number: signalOf(row.signal),
             source: wordOf(row.source),
             kind: wordOf(row.signalKind),
             key: wordOf(row.key),

@@ -2376,7 +2376,7 @@ export const restAgentSchema = z.object({
   supervised: z.boolean(),
   /** How it stands, as its runner last said or the console noted (ADR-0085); `null` while no runner has ever said. */
   state: z.nullable(restAgentStateSchema),
-  /** What it is at (ADR-0332), for whoever sees how it stands; left out where its runner does not run it, as its state says why. */
+  /** What it is at (ADR-0332), for whoever sees how it stands; left out where its runner does not run it, as its state says why, and while the console does not know. */
   work: z.optional(restAgentWorkSchema),
   /** What its runner last said of itself and what was chosen for it: answered to its supervisors and to the account, `null` to anyone else and while there is none. */
   runner: z.nullable(restAgentRunnerSchema),

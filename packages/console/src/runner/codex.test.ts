@@ -1470,7 +1470,11 @@ describe("the codex driver", () => {
       turnCompleted(TURN, "failed", failed),
     );
     expect((await said(6)).slice(3)).toEqual([
-      eventOf("error", `Reconnecting... 2/5\n${refused}`),
+      eventOf(
+        "error",
+        `The product is asking the model again after a request that failed.\nReconnecting... 2/5\n${refused}`,
+        { line: "asking_again", attempt: null },
+      ),
       // What failed the turn is written twice, and said once.
       eventOf("error", refused),
       { type: "cannot_go_on", state: "failed", reason: "sign_in" },
@@ -1514,14 +1518,18 @@ describe("the codex driver", () => {
       codexErrorInfo: "serverOverloaded",
       additionalDetails: null,
     };
-    product.says(
-      {
-        method: "error",
-        params: { error: failed, willRetry: false, threadId: THREAD, turnId: TURN },
-      },
-      turnCompleted(TURN, "failed", failed),
-    );
-    expect((await said(5)).slice(3)).toEqual([
+    const error = (willRetry: boolean) => ({
+      method: "error",
+      params: { error: failed, willRetry, threadId: THREAD, turnId: TURN },
+    });
+    product.says(error(true), error(false), turnCompleted(TURN, "failed", failed));
+    expect((await said(6)).slice(3)).toEqual([
+      // The request it made again, and, in the same words, what the turn ended of.
+      eventOf(
+        "error",
+        "The product is asking the model again after a request that failed.\nThe model is overloaded.",
+        { line: "asking_again", attempt: null },
+      ),
       eventOf("error", "The model is overloaded."),
       { type: "turn_completed" },
     ]);
@@ -1530,7 +1538,7 @@ describe("the codex driver", () => {
     await session.send(message("Again."));
     await answers("turn/start", { turn: turnOf(NEXT_TURN) });
     product.says(turnCompleted(NEXT_TURN, "failed"));
-    expect((await said(7)).slice(5)).toEqual([
+    expect((await said(8)).slice(6)).toEqual([
       eventOf("error", "The turn ended with an error.", { line: "turn_failed" }),
       { type: "turn_completed" },
     ]);

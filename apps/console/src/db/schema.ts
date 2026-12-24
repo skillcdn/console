@@ -852,8 +852,9 @@ export const transcriptSessions = transcript.table(
     lastEventAt: instant(),
     /**
      * What its agent is at (ADR-0332), folded from its events as they arrive: the turn under
-     * way, the sub-agents at work and when the last of either ended. Null for a session with no
-     * event since the console keeps it, and none to carry from the one before.
+     * way, the sub-agents at work and when the last of either ended, and the number of the last
+     * event it was folded from: another than `events`, and it is an old word. Null for a session
+     * with no event since the console keeps it, and none to carry from the one before.
      */
     work: jsonb().$type<SessionWork>(),
     /**

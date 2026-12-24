@@ -227,10 +227,60 @@ describe("what an agent account is at (ADR-0332)", () => {
       endedAt: iso(1),
     };
     expect(await workOf()).toEqual(ended);
+    // Its runner says on the record of the session that was cut that it was, and ends it: the
+    // work ended no later for it.
+    now = minute(11);
+    await says(["status", { line: "cut", cut: "machine", at: iso(1), booted: iso(9) }]);
+    expect(await workOf()).toEqual({ ...ended, lastAt: iso(11) });
+    await sendAs(
+      restAgentSessionSchema,
+      bearer(command),
+      "POST",
+      agentPath("me", "sessions", session, "end"),
+      { how: "crashed" },
+    );
+    expect(await workOf()).toEqual({ ...ended, lastAt: iso(11) });
     // And in the session it begins then: what went before is said of it until it does something.
     await begin(true);
     await heartbeat();
     expect(await workOf()).toEqual({ ...ended, lastAt: null });
+  });
+
+  it("is not said by an old word where an image of before took its last events, and by the next again", async () => {
+    await begin();
+    await heartbeat();
+    now = minute(1);
+    await says(woken("board"));
+    // The turn's end, written as an image that keeps none of this writes it.
+    n += 1;
+    await drizzleOf(h.database).execute(
+      sql`update transcript.sessions set events = ${n}, last_event_at = ${iso(3)} where id = ${session}`,
+    );
+    now = minute(300);
+    const agent = await agentOf();
+    expect(agent.state?.state).toBe("running");
+    expect(agent.work).toBeUndefined();
+    const list = await readAs(restAgentsSchema, { cookie: alice }, REST_ROUTES.agents);
+    expect(list.items.map((one) => one.work)).toEqual([undefined]);
+    // The next that comes is folded on nothing, and told to the pages.
+    expect(await toldBy(() => says(["status"]))).toEqual([`agent:${miraId}`]);
+    expect(await workOf()).toMatchObject({ turn: null, subagents: null, lastAt: iso(300) });
+    now = minute(301);
+    await says(woken("person"));
+    expect((await workOf())?.turn).toEqual({ since: iso(301), by: "person" });
+    await says(DONE);
+  });
+
+  it("is said by the answer of a change to the account as by any other", async () => {
+    await begin();
+    await heartbeat();
+    now = minute(1);
+    await says(woken("board"));
+    const changed = await sendAs(restAgentSchema, alice, "PATCH", agentPath("mira"), {
+      title: "Release engineer",
+    });
+    expect(changed.work?.turn).toEqual({ since: iso(1), by: "board" });
+    await says(DONE);
   });
 
   it("is at nothing while its work is cut and its runner waits to go on with it (ADR-0321)", async () => {
@@ -283,6 +333,13 @@ describe("what an agent account is at (ADR-0332)", () => {
     expect((await workOf())?.subagents).toEqual({ count: 100, since: iso(1) });
     await says(DONE);
     expect(await workOf()).toMatchObject({ turn: null, subagents: null });
+    // A number no signal has, and an id its bound cuts in the middle of a letter.
+    await says(woken("board", 3_000_000_000), [
+      "tool_call",
+      { tool: "Agent", id: `${"x".repeat(199)}\u{1f600}`, starts: "Explore" },
+    ]);
+    expect(await workOf()).toMatchObject({ turn: { by: "board" }, subagents: { count: 1 } });
+    await says(DONE);
     const { status } = await send(alice, "GET", REST_ROUTES.agents);
     expect(status).toBe(200);
   });

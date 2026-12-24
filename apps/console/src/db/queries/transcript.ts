@@ -17,6 +17,7 @@ import {
   type WorkedSession,
   workAfter,
   workEnded,
+  workKept,
   workShownAnew,
 } from "../../transcript-work.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -560,6 +561,7 @@ async function workedIn(
       id: transcriptSessions.id,
       endedAt: transcriptSessions.endedAt,
       lastEventAt: transcriptSessions.lastEventAt,
+      events: transcriptSessions.events,
       work: transcriptSessions.work,
     })
     .from(transcriptSessions)
@@ -573,6 +575,7 @@ async function workedIn(
       id: last.id,
       endedAt: last.endedAt,
       lastEventAt: last.lastEventAt,
+      events: last.events,
       work: last.work,
     })
     .from(people)
@@ -585,7 +588,7 @@ async function workedIn(
         id: row.id,
         endedAt: row.endedAt ?? undefined,
         lastEventAt: row.lastEventAt ?? undefined,
-        work: row.work ?? undefined,
+        work: workKept(row.work, row.events),
       },
     ]),
   );
@@ -953,19 +956,21 @@ export async function appendEvents(
                   eq(agentSignals.waits, true),
                 ),
               );
-      const work = workAfter(
-        locked.work,
-        rows,
-        now,
-        new Set(waited.map((signal) => signal.number)),
-      );
+      const before = workKept(locked.work, locked.events);
+      const work = {
+        ...workAfter(before, rows, now, {
+          before: locked.lastEventAt ?? undefined,
+          waited: new Set(waited.map((signal) => signal.number)),
+        }),
+        upTo: last,
+      };
       await tx
         .update(transcriptSessions)
         .set({ events: last, lastEventAt: now, chain, work })
         .where(eq(transcriptSessions.id, sessionId));
       await tx.execute(sql`select pg_notify(${AGENTS_CHANNEL}, ${sessionId})`);
       if (
-        workShownAnew(locked.work, work) ||
+        workShownAnew(before, work) ||
         now.getTime() - (locked.lastEventAt?.getTime() ?? 0) >= QUIET_TOLD_MS
       ) {
         await tellAgent(tx, account.id);

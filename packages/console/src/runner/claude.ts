@@ -8,8 +8,8 @@ import { drivesBrowser, HEADLESS_TOOL, headlessServers } from "./browser.js";
 import { autoModeSettings } from "./claude-auto-mode.js";
 import { endOf, wait } from "./process.js";
 import {
+  askingAgain,
   browserNotStarted,
-  errorLine,
   leaveAsked,
   limitMet,
   lineEvent,
@@ -671,13 +671,7 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
         events.push({ type: "compacted" });
       } else if (line.subtype === "api_retry") {
         const attempt = typeof line.attempt === "number" ? line.attempt : null;
-        events.push(
-          errorLine(
-            "asking_again",
-            "The product is asking the model again after a request that failed.",
-            { attempt },
-          ),
-        );
+        events.push(askingAgain(attempt));
       } else if (line.subtype === "task_started") {
         // A sub-agent is a task of the product's own, which names the call that started it
         // (`task_type`, `tool_use_id`, as its documentation has them).

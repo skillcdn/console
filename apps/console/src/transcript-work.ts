@@ -36,6 +36,8 @@ export interface SessionWork {
   /** When the last turn ended; and when the last of all it was at did, where nothing runs. */
   readonly turnEnded?: string;
   readonly ended?: string;
+  /** The number of the last event it was folded from; none for a session that has none yet. */
+  readonly upTo?: number;
 }
 
 /** An event as what an account is at is read off it: never its words. */
@@ -47,6 +49,8 @@ export interface WorkEvent {
 /** How many sub-agents a session's row names at the most: what a runner sends is held to a bound. */
 export const SUBAGENTS_KEPT = 100;
 const MAX_CALL_ID_LENGTH = 200;
+/** The largest number a signal has: what the column that keeps it takes. */
+const MAX_SIGNAL = 2_147_483_647;
 
 /** What of the session's own begins a turn where none is under way: the product at work by itself. */
 const AT_WORK: ReadonlySet<TranscriptKind> = new Set([
@@ -67,9 +71,14 @@ const SUBAGENT_AT_WORK: ReadonlySet<TranscriptKind> = new Set([
   "status",
 ]);
 
-/** The id a fact names a call by, held to a length: nothing for a fact that is no such word. */
+/**
+ * The id a fact names a call by, held to a length: nothing for a fact that is no such word. A
+ * letter the length cuts in two is made whole, since the database takes no half of one.
+ */
 const callOf = (value: WorkEvent["data"][string] | undefined): string | undefined =>
-  typeof value === "string" && value.length > 0 ? value.slice(0, MAX_CALL_ID_LENGTH) : undefined;
+  typeof value === "string" && value.length > 0
+    ? value.slice(0, MAX_CALL_ID_LENGTH).toWellFormed()
+    : undefined;
 
 const isHanded = (event: WorkEvent): boolean =>
   (event.kind === "wake" || event.kind === "person") && event.data.unread !== true;
@@ -87,13 +96,15 @@ const wakerOfEvent = (event: WorkEvent): TurnWaker => {
   );
 };
 
+/** Whether a number a fact says is one a signal can have: the database is asked for no other. */
+export const isSignalNumber = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) >= 1 && Number(value) <= MAX_SIGNAL;
+
 /** The numbers of the signals among events: whether each waited is the signal's own record. */
 export const signalsIn = (events: readonly WorkEvent[]): number[] =>
   events.flatMap((event) => {
     const { signal } = event.data;
-    return isHanded(event) && typeof signal === "number" && Number.isSafeInteger(signal)
-      ? [signal]
-      : [];
+    return isHanded(event) && isSignalNumber(signal) ? [signal] : [];
   });
 
 /** What an event says of the sub-agents of its session. */
@@ -158,20 +169,32 @@ export function subagentsAfter(
   return so;
 }
 
-/** One event taken into what the session's agent is at. */
+/**
+ * One event taken into what the session's agent is at: received at `at`, and the one before it
+ * at `before`.
+ */
 function taken(
   work: SessionWork,
   event: WorkEvent,
-  at: string,
+  { at, before }: { readonly at: string; readonly before: string },
   waited: ReadonlySet<number>,
 ): SessionWork {
   let { turn, agents, turnEnded } = work;
   const { kind, data } = event;
   const parent = callOf(data.parent);
+  // The line of a cut (ADR-0321) is written once its runner is back, which may be hours after
+  // the machine went down, and nobody was at work meanwhile: all of it ended with the last that
+  // was heard before. The line that the agent is brought back to it says `back` there.
+  const cut =
+    kind === "status" &&
+    parent === undefined &&
+    typeof data.cut === "string" &&
+    data.cut !== "back";
+  const end = cut ? before : at;
   /** The turn's end: what it started and did not see answered ends with it, but for what goes on past it. */
   const over = (): void => {
     if (turn !== undefined) {
-      turnEnded = at;
+      turnEnded = end;
     }
     turn = undefined;
     agents = agents.filter((one) => one.on === true);
@@ -191,13 +214,14 @@ function taken(
         turn = { ...rest, by: wakerOfEvent(event), ...(waits ? { waited: true } : {}) };
       }
     }
-    if (kind === "error" && turn !== undefined) {
+    // Not the error of a request the product makes again, whose fact says which try it is.
+    if (kind === "error" && data.attempt === undefined && turn !== undefined) {
       turn = { ...turn, failed: true };
     }
     if (kind === "status" && data.turn === "completed") {
       over();
     }
-    if (kind === "status" && typeof data.ended === "string") {
+    if (cut || (kind === "status" && typeof data.ended === "string")) {
       over();
       agents = [];
     }
@@ -217,7 +241,7 @@ function taken(
   );
   const running = turn !== undefined || agents.length > 0;
   const ran = work.turn !== undefined || work.agents.length > 0;
-  const ended = running ? undefined : ran ? at : work.ended;
+  const ended = running ? undefined : ran ? end : work.ended;
   return {
     ...(turn === undefined ? {} : { turn }),
     agents,
@@ -230,34 +254,50 @@ function taken(
 export const NO_WORK: SessionWork = { agents: [] };
 
 /**
- * What a session's agent is at after some more of its events, received at `now`. `waited` are the
- * numbers of the signals among them that waited for another to be handed over with (ADR-0214).
+ * What a session's agent is at after some more of its events, received at `now`: `before` is when
+ * the last before them was, and `waited` are the numbers of the signals among them that waited
+ * for another to be handed over with (ADR-0214).
  */
 export function workAfter(
-  work: SessionWork | null,
+  work: SessionWork | undefined,
   events: readonly WorkEvent[],
   now: Date,
-  waited: ReadonlySet<number> = new Set(),
+  more: { readonly before?: Date | undefined; readonly waited?: ReadonlySet<number> } = {},
 ): SessionWork {
+  const { before = now, waited = new Set<number>() } = more;
   const at = now.toISOString();
-  return events.reduce((so, event) => taken(so, event, at, waited), work ?? NO_WORK);
+  return events.reduce(
+    (so, event, index) =>
+      taken(so, event, { at, before: index === 0 ? before.toISOString() : at }, waited),
+    work ?? NO_WORK,
+  );
 }
 
 /**
- * Whether a page that shows what an account is at shows it otherwise after some events: a turn
- * began or ended, or there are more sub-agents at work, or fewer.
+ * What a session's row keeps of its work, where that is of its last event: nothing where some
+ * came that an image of before took, which counts them and folds none. What it kept until then
+ * is an old word, and what comes next is folded on nothing.
  */
-export const workShownAnew = (before: SessionWork | null, after: SessionWork): boolean =>
-  before?.turn?.at !== after.turn?.at ||
-  before?.turn?.by !== after.turn?.by ||
-  (before?.agents.length ?? 0) !== after.agents.length ||
-  before?.ended !== after.ended;
+export const workKept = (work: SessionWork | null, events: number): SessionWork | undefined =>
+  (work?.upTo ?? 0) === events ? (work ?? NO_WORK) : undefined;
+
+/**
+ * Whether a page that shows what an account is at shows it otherwise after some events: a turn
+ * began or ended, or there are more sub-agents at work, or fewer, or nothing was said before.
+ */
+export const workShownAnew = (before: SessionWork | undefined, after: SessionWork): boolean =>
+  before === undefined ||
+  before.turn?.at !== after.turn?.at ||
+  before.turn?.by !== after.turn?.by ||
+  before.agents.length !== after.agents.length ||
+  before.ended !== after.ended;
 
 /** An account's last session, as far as what the account is at is read off it. */
 export interface WorkedSession {
   readonly id: string;
   readonly endedAt: Date | undefined;
   readonly lastEventAt: Date | undefined;
+  /** As `workKept` reads it off its row: nothing where what is kept is of no use. */
   readonly work: SessionWork | undefined;
 }
 
@@ -282,7 +322,7 @@ export function workEnded(
 
 /**
  * What an account is at, as it is answered (ADR-0332): nothing where its runner does not run it,
- * as the state says why. A turn or a sub-agent is under way in the open session its runner
+ * as the state says why, nor where the console does not know what its open session is at. A turn or a sub-agent is under way in the open session its runner
  * names, and nowhere else: a runner that died in the middle of one is noted as not heard from,
  * and one that came back names another session, or none yet. One whose work was cut waits to go
  * on with it (ADR-0321), so nothing of it runs.
@@ -303,6 +343,9 @@ export function restWorkOf(
     session.endedAt === undefined &&
     session.id === runner.sessionId &&
     runner.reason !== "was_cut";
+  if (goesOn && session.work === undefined) {
+    return undefined;
+  }
   const work = session?.work ?? NO_WORK;
   const turn = goesOn ? work.turn : undefined;
   const agents = goesOn ? work.agents : [];

@@ -1047,9 +1047,14 @@ async function agePreviewAgents(harness: Harness, now: Date): Promise<void> {
     `);
     const waited = new Set(waits.map((row) => Number(row.number)));
     let work: SessionWork = { agents: [], ...last.get(session.person) };
-    for (const event of events) {
-      work = workAfter(work, [event], new Date(event.at), waited);
+    for (const [index, event] of events.entries()) {
+      const before = events[index - 1]?.at;
+      work = workAfter(work, [event], new Date(event.at), {
+        waited,
+        before: before === undefined ? undefined : new Date(before),
+      });
     }
+    work = { ...work, upTo: events.length };
     const heard = events.at(-1)?.at;
     last.set(session.person, {
       agents: [],

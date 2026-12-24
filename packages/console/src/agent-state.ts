@@ -38,7 +38,7 @@ export function reasonMoment(
  * How an agent account is shown to stand. Three are words of the pages and the command, and no
  * state of the console's: `at_work` and `free` are what an account its runner runs is, by what
  * is under way in its session (ADR-0332), and `cut` is one whose work was cut (ADR-0321).
- * `running` is shown only of a console that does not say what an account is at.
+ * `running` is shown only where the console does not say what an account is at.
  */
 export interface ShownState extends Omit<RestAgentState, "state"> {
   readonly state: AgentState | "at_work" | "free" | "cut";

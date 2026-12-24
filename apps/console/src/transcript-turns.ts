@@ -46,6 +46,13 @@ export interface TurnEvent {
   readonly starts: boolean;
   readonly background: boolean;
   readonly over: boolean;
+  /**
+   * The line of a cut (ADR-0321), which its runner writes once it is back: hours after a machine
+   * went down, and nobody was at work meanwhile.
+   */
+  readonly cut: boolean;
+  /** An error of a request the product makes again: the turn goes on. */
+  readonly again: boolean;
   /** A signal the session ended on before the product took it. */
   readonly unread: boolean;
   /** A `status` that says a turn completed, and what that turn cost where the product counted it. */
@@ -223,6 +230,12 @@ export function readTurns(
     let ended: ReadTurn | undefined;
     let stretch: { readonly from: Date; to: Date } | undefined;
     const ranOn = (event: TurnEvent): void => {
+      if (event.cut) {
+        // Each ended with the last that was heard before.
+        agents = [];
+        stretch = undefined;
+        return;
+      }
       const ran = agents.length > 0;
       agents = subagentsAfter(
         agents,
@@ -306,6 +319,12 @@ export function readTurns(
         stretch = undefined;
       }
       ranOn(event);
+      if (event.cut && open !== undefined) {
+        open.how = failed ? "failed" : "ended";
+        ended = open;
+        open = undefined;
+        failed = false;
+      }
       if (open !== undefined) {
         open.last = event.at;
       }
@@ -334,7 +353,7 @@ export function readTurns(
           }
         }
       }
-      if (own && event.kind === "error" && open !== undefined) {
+      if (own && event.kind === "error" && !event.again && open !== undefined) {
         failed = true;
       }
       if (own && event.completed && open !== undefined) {
@@ -354,13 +373,7 @@ export function readTurns(
     }
     if (open !== undefined) {
       open.how = failed ? "failed" : session.ended ? "ended" : "under_way";
-      // One that failed is over as the next begins, which is among what comes after it.
-      if (failed && beyond !== undefined) {
-        close(open);
-        open = undefined;
-      }
-    }
-    if (open === undefined) {
+    } else {
       for (const event of beyond ?? []) {
         ranOn(event);
       }

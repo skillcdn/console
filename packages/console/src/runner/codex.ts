@@ -9,6 +9,7 @@ import {
 } from "./browser.js";
 import { endOf, wait } from "./process.js";
 import {
+  askingAgain,
   browserNotStarted,
   conversationAnew,
   errorLine,
@@ -594,11 +595,13 @@ function sessionOf(
   const taken = (count: number): DriverEvent[] =>
     Array.from({ length: count }, (): DriverEvent => ({ type: "taken" }));
 
-  const sayError = (words: string): void => {
-    if (words !== lastError) {
-      emit(turnFailed(words));
+  /** `again`: of a request the product makes again, which stands apart from what a turn ended of, in the same words too. */
+  const sayError = (words: string, again = false): void => {
+    const said = `${again ? "again" : "ended"}: ${words}`;
+    if (said !== lastError) {
+      emit(again ? askingAgain(null, words) : turnFailed(words));
     }
-    lastError = words;
+    lastError = said;
   };
 
   /** Asks the product to stop a turn: once it said which turn it is. */
@@ -1007,9 +1010,9 @@ function sessionOf(
         onItem(params, true);
         return;
       case "error":
-        // A word of warning inside a turn, a try that is made again say: the turn goes on, and
-        // says by itself where it ends of one.
-        sayError(errorOf(params.error));
+        // A word of warning inside a turn, or a request that is made again, as it says itself:
+        // the turn goes on, and says by itself where it ends of one.
+        sayError(errorOf(params.error), params.willRetry === true);
         return;
       default:
         // Whatever else it writes, how the thread stands, what it plans, what its reviewer

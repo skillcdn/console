@@ -77,7 +77,8 @@ Spec: [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessio
 ## ADR-0332: What an agent account is at is folded onto its session's row as its events arrive
 
 Whether an account its runner runs is at work, in a turn or by sub-agents that go on past one, is kept on its session's row, folded from the events' kinds and facts in the statement that counts them there, and carried to the next session as when it ended.
-It is answered as `work` beside the state, of the open session the runner names alone: a runner that died in a turn leaves nothing at work.
+It is answered as `work` beside the state, of the open session the runner names alone: a runner that died in a turn leaves nothing at work, and what was cut ended with the last heard before.
+The row says up to which event it is folded, since an image of before counts events and folds none.
 The pages and the command show at work and free in the place of `running`, and hold at work for a minute after the last of it ended, by the reader's own clock.
 Why: a list read all day must not read transcripts: fourteen accounts of twenty thousand events each took eleven seconds so, six tenths of a second with three indexes that doubled the cost of a write, and two milliseconds off a row an account.
 Turns follow one another within seconds, and a word that changes with each is read by nobody.

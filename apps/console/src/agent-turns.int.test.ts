@@ -395,6 +395,87 @@ describe("an agent account's turns (ADR-0233)", () => {
     await everyPage(after, [1, 200]);
   });
 
+  it("counts none of the time a machine was off to the turn or the sub-agent that was cut there (ADR-0332)", async () => {
+    const as = bearer(noorCommand);
+    const PATH = agentPath("noor", "turns");
+    const say = async (session: string, n: number, minute: number, kind: string, data = {}) => {
+      const events = [{ n, kind, at: moment(minute, 0), text: "x", data }];
+      const path = agentPath("me", "sessions", session, "events");
+      expect((await send(as, "POST", path, { events })).status).toBe(200);
+    };
+    /** Woken at 10:00, last heard from at 10:05; the machine is back at 20:05, and its runner says so. */
+    const cutAfter = async (...said: readonly (readonly [number, string, object?])[]) => {
+      const session = (
+        await sendAs(restAgentSessionSchema, as, "POST", agentPath("me", "sessions"), {
+          product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+          model: null,
+          effort: null,
+          resumed: false,
+          machine: { name: "box", os: "Linux", user: "noor" },
+        })
+      ).id;
+      for (const [index, [minute, kind, data]] of said.entries()) {
+        await say(session, index + 1, minute, kind, data);
+      }
+      await say(session, said.length + 1, 60 + 605, "status", {
+        line: "cut",
+        cut: "machine",
+        at: moment(65, 0),
+        booted: moment(60 + 604, 0),
+      });
+      const end = agentPath("me", "sessions", session, "end");
+      expect((await send(as, "POST", end, { how: "crashed" })).status).toBe(200);
+      const { items } = await turnsOf({ cookie: alice }, "?limit=200", PATH);
+      const turn = items.find((one) => one.session === session);
+      return [turn?.how, turn?.begun, turn?.last, turn?.subagentsAfter];
+    };
+    const wake = [60, "wake", { signal: null, kind: "tell", source: "person", key: null }] as const;
+    const call = { tool: "Agent", id: "c1", starts: "Explore" };
+    // A request made again meanwhile, and a word it was handed after: one turn all the same.
+    const again = [62, "error", { line: "asking_again", attempt: 2 }] as const;
+    const joins = [
+      63,
+      "wake",
+      { signal: null, kind: "tell", source: "person", key: null },
+    ] as const;
+    // Nor does the line that the agent is brought back to what was cut in the session before.
+    const back = [64, "status", { line: "cut_back", cut: "back", by: "machine" }] as const;
+    const works = [65, "tool_call", { tool: "Bash", id: "b1" }] as const;
+    expect(await cutAfter(wake, again, joins, back, works)).toEqual([
+      "ended",
+      moment(60, 0),
+      moment(65, 0),
+      undefined,
+    ]);
+    expect(
+      await cutAfter(
+        wake,
+        [61, "tool_call", call],
+        [62, "tool_result", { id: "c1", background: true }],
+        [63, "status", { turn: "completed" }],
+        [65, "assistant", { parent: "c1" }],
+      ),
+    ).toEqual([
+      "completed",
+      moment(60, 0),
+      moment(63, 0),
+      [{ from: moment(63, 0), to: moment(65, 0) }],
+    ]);
+  });
+
+  it("reads a signal's number no signal has as none, and answers the turns", async () => {
+    const session = await begin(false);
+    await append(session, 50, [
+      ["wake", "Look.", { signal: 3_000_000_000, kind: "tell", source: "person", key: null }],
+      ["status", "The turn completed.", { turn: "completed" }],
+    ]);
+    const { items } = await turnsOf({ cookie: alice });
+    const turn = items.find((one) => one.session === session);
+    expect(turn?.woke).toEqual([
+      { number: null, source: "person", kind: "tell", key: null, waited: false },
+    ]);
+  });
+
   it("names a word of the runner's own that began a turn among what woke it (ADR-0237)", async () => {
     const own = await begin(true);
     await append(own, 30, [
