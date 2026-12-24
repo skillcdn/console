@@ -807,6 +807,51 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(over).not.toContain(">running<");
     });
 
+    it("says of no call that it is under way once the turn it was made in ended, a sub-agent's among them", () => {
+      const cut = [
+        event(1, { kind: "tool_call", text: "sleep 60", data: { tool: "Bash", id: "w" } }),
+        event(2, {
+          kind: "tool_call",
+          text: "Read the notes.",
+          data: { tool: "Agent", id: "a", starts: "reader" },
+        }),
+        event(3, {
+          kind: "tool_call",
+          text: "notes.md",
+          data: { tool: "Read", id: "r", parent: "a", subagent: "reader" },
+        }),
+      ];
+      const under = drawTranscript({ events: cut, live: true });
+      expect(under.match(/>running</g)).toHaveLength(2);
+      const ended = [
+        ...cut,
+        event(4, { kind: "status", text: "The turn ended.", data: { turn: "completed" } }),
+      ];
+      const after = drawTranscript({ events: ended, live: true });
+      expect(after.match(/>end unknown</g)).toHaveLength(2);
+      expect(after).not.toContain(">running<");
+      // The session is open yet: the next turn's call is under way, and it alone.
+      const next = drawTranscript({
+        events: [
+          ...ended,
+          event(5, { kind: "tool_call", text: "sleep 90", data: { tool: "Bash", id: "w" } }),
+        ],
+        live: true,
+      });
+      expect(next.match(/>running</g)).toHaveLength(1);
+      expect(next.match(/>end unknown</g)).toHaveLength(2);
+      // An answer that came all the same is the call's own.
+      const late = drawTranscript({
+        events: [
+          ...ended,
+          event(5, { kind: "tool_result", text: "Late.", data: { tool: "Bash", id: "w" } }),
+        ],
+        live: true,
+      });
+      expect(late).toContain("Late.");
+      expect(late.match(/>end unknown</g)).toHaveLength(1);
+    });
+
     it("names the files of a word where the page has not read the record, with no link", () => {
       const named = drawTranscript({
         events: [

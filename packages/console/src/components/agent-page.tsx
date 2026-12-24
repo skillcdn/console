@@ -461,8 +461,8 @@ export type TalkItem =
        */
       readonly steps?: readonly TalkItem[] | undefined;
       /**
-       * When the turn or the session it ran in ended, where that came before its answer; for a
-       * sub-agent that goes on in the background, when its session ended before it did.
+       * When the turn or the session the call ran in ended, where that came before its answer;
+       * for a sub-agent that goes on in the background, when its session ended before it did.
        */
       readonly endedAt?: string | undefined;
       /**
@@ -550,7 +550,7 @@ interface TalkPlace {
  * event that names it. An event that names a call the events do not hold stays where it stood.
  * A turn or a session that ended ends every sub-agent still open in it, but for one that goes on
  * in the background (ADR-0161): its own line says when it ended, and nothing but its session's
- * end ends it before.
+ * end ends it before. Every other call that had no answer by then was cut there too.
  */
 export function talkOf(events: readonly RestTranscriptEvent[]): TalkItem[] {
   const top: TalkLineOf = [];
@@ -560,7 +560,7 @@ export function talkOf(events: readonly RestTranscriptEvent[]): TalkItem[] {
   const calls = new Map<string, TalkPlace>();
   /** The line of each sub-agent, by the id of the call that started it. */
   const lines = new Map<string, TalkLineOf>();
-  /** The calls that started a sub-agent that nothing ended yet, as far as the events read say. */
+  /** The session's own calls, and those that started a sub-agent, that nothing ended yet, as far as the events read say. */
   let running: TalkPlace[] = [];
   const toolAt = (place: TalkPlace | undefined): ToolItem | undefined => {
     const item = place === undefined ? undefined : place.line[place.at];
@@ -597,7 +597,9 @@ export function talkOf(events: readonly RestTranscriptEvent[]): TalkItem[] {
     const tool = toolAt(place);
     if (tool !== undefined) {
       set(place, { ...tool, steps: line });
-      running.push(place);
+      if (!running.includes(place)) {
+        running.push(place);
+      }
     }
     return line;
   };
@@ -645,9 +647,13 @@ export function talkOf(events: readonly RestTranscriptEvent[]): TalkItem[] {
         // Another call under the id is another call, with a sub-agent of its own or none.
         calls.set(id, place);
         lines.delete(id);
-        if (typeof event.data.starts === "string") {
-          lineOf(id, place);
-        }
+      }
+      // What a sub-agent called ends with the sub-agent, whose own place is kept here.
+      if (line === top) {
+        running.push(place);
+      }
+      if (id !== undefined && typeof event.data.starts === "string") {
+        lineOf(id, place);
       }
     } else if (event.kind === "tool_result") {
       const id = idOf(event);
@@ -686,8 +692,9 @@ export function talkOf(events: readonly RestTranscriptEvent[]): TalkItem[] {
     } else {
       line.push({ type: "note", event });
       // Where the session's own line says a turn ended, or the session did, nothing started in
-      // it goes on: a sub-agent that was not answered by then is ended there. One that goes on
-      // in the background goes on past a turn's end, and is ended by its session's alone.
+      // it goes on: a call that was not answered by then is ended there, and the sub-agent it
+      // started with it. A sub-agent that goes on in the background goes on past a turn's end,
+      // and is ended by its session's alone.
       if (parent === undefined && endsTurn(event)) {
         const session = typeof event.data.ended === "string";
         const still: TalkPlace[] = [];
@@ -1385,6 +1392,7 @@ export function talkLinesOf(input: {
     items: readonly TalkItem[],
     inside: boolean,
     from: string | undefined,
+    live: boolean,
   ): TalkStep[] => {
     let before = from;
     return items.flatMap((one) => {
@@ -1399,9 +1407,18 @@ export function talkLinesOf(input: {
       before = first.at;
       const steps =
         one.type === "tool" && one.steps !== undefined
-          ? { steps: linesOf(one.steps, true, first.at), live: input.live === true }
+          ? {
+              // What a sub-agent called runs no longer than the sub-agent does.
+              steps: linesOf(
+                one.steps,
+                true,
+                first.at,
+                subAgentOf(one, { now: 0, live })?.state === "running",
+              ),
+              live,
+            }
           : one.type === "tool" && one.result === undefined
-            ? { live: input.live === true }
+            ? { live: live && one.endedAt === undefined }
             : {};
       return [
         {
@@ -1428,7 +1445,7 @@ export function talkLinesOf(input: {
       ];
     });
   };
-  return linesOf(input.items, false, undefined);
+  return linesOf(input.items, false, undefined, input.live === true);
 }
 
 /**
