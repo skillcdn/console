@@ -1799,6 +1799,28 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     ]);
     // No second writing was tried: one that came through would have taken the words away.
     expect(writings).toBe(1);
+    // A program is told so too: not kept to go into the thread, and kept still under the place.
+    writings = 0;
+    const json = await run(
+      ["agent", "say", channel, "--seen", seen, "--again", "--thread", "Plan", "--json"],
+      "",
+      { exit: EXIT.failed, unsent: store },
+    );
+    const next = String(posted().at(-1)?.channel);
+    expect(JSON.parse(json.out())).toEqual({
+      key: channel,
+      sent: false,
+      why: "missing_permissions",
+      stands: {
+        parts: 0,
+        of: 1,
+        seen: next,
+        place: `${channel}:${next}`,
+        chars: 0,
+        kept: false,
+        still: channel,
+      },
+    });
     // As the line says: --again there sends them to the channel itself.
     const sent = await run(["agent", "say", channel, "--seen", seen, "--again"], "", {
       unsent: store,
@@ -1900,6 +1922,23 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     );
     expect(entries).toEqual([entry(other, "What the reply left.", CHANNEL)]);
     expect(writings).toBe(1);
+
+    // A program is told that the words --again had are kept to go into the thread, whose place
+    // is the one they are kept under, and is told no other.
+    const third = wrote(CHANNEL, TOM, "And the dates?", 400);
+    const dates = `discord:${CHANNEL}:${third}`;
+    entries = [entry(dates, "The dates.")];
+    const json = await run(
+      ["agent", "say", dates, "--seen", third, "--again", "--thread", "Dates", "--json"],
+      "",
+      { exit: EXIT.failed, unsent: store },
+    );
+    expect(JSON.parse(json.out())).toEqual({
+      key: dates,
+      sent: false,
+      why: "missing_permissions",
+      stands: { parts: 0, of: 1, seen: third, place: dates, chars: 0, kept: true },
+    });
   });
 
   it("prints nothing of an entry a file holds under a key that is none of the command's", async () => {

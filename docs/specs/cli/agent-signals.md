@@ -101,7 +101,9 @@ Some commands need more than their row:
   A key that names no source that sends, and no words on standard input, are a misuse, exit 2, with nothing asked.
   `--json` prints the key and `sent`, with `message`, and `crossed` where something was, or with `since` and `seen`;
   with `parts`, `place` and `notes` where a sending went as several, opened a thread or has something to say beside;
-  and with `why`, `unknown` where nothing says whether the next was sent, and `stands` (`parts`, `of`, `seen`, `place`, `chars` where the source counts them, `kept`, whether what is left is kept on the machine, and `under`, the place it is kept under where that is not the one it stands in) where it stopped among its messages, never the words;
+  and with `why`, `unknown` where nothing says whether the next was sent, and `stands` where it stopped among its messages, never the words:
+  `parts`, `of`, `seen`, `place`, `chars` where the source counts them, `kept`, whether what is left is kept on the machine to go there, `under`, the place it is kept under where that is not the one it stands in,
+  and `still`, the key named, where the words `--again` sent stay kept under it, to go to that place itself and not into the thread;
   with `to`, where words kept went to another place than the key names;
   and, where it sent or stopped among its messages, with `taken`, the places under which what a reply left was kept until the sending took it away, the one named among them, and `stale`, the places whose kept words should be gone and could not be taken away, or the place named where what is kept could not be read, each where there is any.
 - `agent listen [<source>:<conversation>[:<thread>]] [--off]`: A thread named as a wake's header names it after `messenger:` (`slack:C0123ABCD:1762800000.000100`) is followed, and a reply there wakes the agent; `--off` lets it go.
