@@ -1148,6 +1148,9 @@ describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () 
     await change({ handle: "acme", services: { messengers: [slack], git: { kind: "github" } } });
     try {
       const page = await admin.context().newPage();
+      // Tall enough for the whole form: the list under the button that adds one closes when the
+      // page scrolls under it, as it does to a press on something out of view.
+      await page.setViewportSize({ width: 1280, height: 2000 });
       await page.goto(`${console_.origin}/settings?services`);
       const save = page.getByRole("button", { name: "Save", exact: true });
       const add = page.getByRole("button", { name: "Add a messenger" });
