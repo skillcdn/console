@@ -3,7 +3,7 @@
 // else was bundled in, with nothing that says whose it is: the build writes that beside the
 // bundles, each package by name with the license and the notice it came with (ADR-0003).
 import { readdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 /** The file in `dist/` that says whose code the bundles of a plugin hold. */
 export const NOTICES_FILE = "THIRD-PARTY-NOTICES.txt";
@@ -82,6 +82,12 @@ async function namedAbove(file: string): Promise<string | undefined> {
   }
 }
 
+/** The name of a package where its files are installed: `@acme/kit` in `node_modules/@acme/kit`. */
+function installedAs(dir: string): string {
+  const parts = dir.split(sep);
+  return parts.slice(parts.lastIndexOf("node_modules") + 1).join("/");
+}
+
 /** What a package declares as its license, in the words of now or of before (`{ "type": "MIT" }`). */
 function licenseOf(license: unknown): string {
   const said = typeof license === "object" ? (license as { type?: unknown } | null)?.type : license;
@@ -126,11 +132,11 @@ async function bundledPackages(
       ),
     ),
   );
-  // The build names a file by its real path, from the root as it was given one.
+  // The build names a file by its real path, and from the real path of the root.
   const own = await realpath(root);
   const dirs = new Map<string, { readonly linked: boolean }>();
   for (const input of inputs) {
-    const file = await realPathOf(root, input);
+    const file = await realPathOf(own, input);
     const installed = installedAt(file);
     const dir = installed ?? (await namedAbove(file));
     if (dir !== undefined && dir !== own) {
@@ -142,7 +148,7 @@ async function bundledPackages(
   for (const [dir, { linked }] of dirs) {
     const { name, version, license } = (await manifestOf(dir)) ?? {};
     const one = {
-      name: typeof name === "string" ? name : basename(dir),
+      name: typeof name === "string" ? name : installedAs(dir),
       version: typeof version === "string" ? version : "unversioned",
       license: licenseOf(license),
       texts: await textsOf(dir, linked),

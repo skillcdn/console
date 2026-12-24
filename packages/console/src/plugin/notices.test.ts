@@ -159,12 +159,14 @@ describe("whose code a plugin's bundles hold", () => {
     expect(text).toContain("The license of rx");
   });
 
-  it("writes a version found in two places once, and each of two versions", async () => {
+  it("writes a version found in several places once, by the copy that has a license, and each of two versions", async () => {
     const root = await treeOf({
       ...PLUGIN,
+      // One that lost its license as it was vendored, read before and one read after the copy that has it.
       "plugin/node_modules/small/package.json": pkg("small"),
-      "plugin/node_modules/small/LICENSE": "The license of small\n",
       "plugin/node_modules/small/index.js": "",
+      "plugin/node_modules/vast/node_modules/small/package.json": pkg("small"),
+      "plugin/node_modules/vast/node_modules/small/index.js": "",
       "plugin/node_modules/big/node_modules/small/package.json": pkg("small"),
       "plugin/node_modules/big/node_modules/small/LICENSE": "The license of small\n",
       "plugin/node_modules/big/node_modules/small/index.js": "",
@@ -173,15 +175,32 @@ describe("whose code a plugin's bundles hold", () => {
       "plugin/node_modules/old/node_modules/small/index.js": "",
     });
     const plugin = join(root, "plugin");
-    await writeNotices(plugin, [
+    const without = await writeNotices(plugin, [
       bundleOf({
         "node_modules/small/index.js": 5,
         "node_modules/big/node_modules/small/index.js": 5,
+        "node_modules/vast/node_modules/small/index.js": 5,
         "node_modules/old/node_modules/small/index.js": 5,
       }),
     ]);
+    expect(without).toEqual([]);
     const text = await readFile(join(plugin, "dist", NOTICES_FILE), "utf8");
     expect(packagesIn(text)).toEqual(["small 0.9.0 (MIT)", "small 1.2.3 (MIT)"]);
+    expect(text).toContain("The license of small\n");
+  });
+
+  it("names code copied in with no package.json by the folder it is installed in, its scope with it", async () => {
+    const root = await treeOf({
+      ...PLUGIN,
+      "plugin/node_modules/vend/package.json": pkg("vend"),
+      "plugin/node_modules/vend/LICENSE": "The license of vend\n",
+      "plugin/node_modules/vend/dist/node_modules/@acme/runtime/helpers/a.js": "",
+    });
+    const plugin = join(root, "plugin");
+    const copied = "node_modules/vend/dist/node_modules/@acme/runtime/helpers/a.js";
+    expect(await writeNotices(plugin, [bundleOf({ [copied]: 5 })])).toEqual([
+      "@acme/runtime@unversioned",
+    ]);
   });
 
   it.each([
@@ -234,19 +253,24 @@ describe("whose code a plugin's bundles hold", () => {
       "plugin/node_modules/small/package.json": pkg("small"),
       "plugin/node_modules/small/LICENSE": "The license of small\n",
       "plugin/node_modules/small/index.js": "",
+      // Held by the workspace the plugin is of, beside its real folder and not beside the link.
+      "node_modules/shared/package.json": pkg("shared"),
+      "node_modules/shared/LICENSE": "The license of shared\n",
+      "node_modules/shared/index.js": "",
     });
     const link = join(root, "by", "link");
     await mkdir(dirname(link));
     await symlink(join(root, "plugin"), link, "junction");
-    // A bundler names a file by its real path, whichever way it came to it.
+    // A bundler names a file by its real path, from the real path of where it works.
     await writeNotices(link, [
       bundleOf({
-        "../../plugin/src/server/index.ts": 9,
-        "../../plugin/node_modules/small/index.js": 5,
+        "src/server/index.ts": 9,
+        "node_modules/small/index.js": 5,
+        "../node_modules/shared/index.js": 5,
       }),
     ]);
     const text = await readFile(join(root, "plugin", "dist", NOTICES_FILE), "utf8");
-    expect(packagesIn(text)).toEqual(["small 1.2.3 (MIT)"]);
+    expect(packagesIn(text)).toEqual(["shared 1.2.3 (MIT)", "small 1.2.3 (MIT)"]);
   });
 
   it("passes over what is no file: what the bundler or a plugin of it made up", async () => {
