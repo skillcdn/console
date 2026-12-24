@@ -1899,6 +1899,41 @@ describe("what is answered once the person went on", () => {
       await page.context().close();
     }
   });
+
+  it("lays no task taken back out of the archive over another the person went on to", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "away", name: "Away" });
+    /** Adds a done task and answers its id. */
+    const add = async (title: string, parentId?: string) => {
+      const task = { title, state: "done", ...(parentId === undefined ? {} : { parentId }) };
+      const made = await sent(page, "POST", "/api/v1/projects/away/tasks", task);
+      return (made as { readonly id: string }).id;
+    };
+    const whole = await add("The whole");
+    const part = await add("A part", whole);
+    for (const id of [part, whole]) {
+      await sent(page, "POST", `/api/v1/projects/away/tasks/${id}/archive`);
+    }
+    // Both are put away, so that each is asked for by itself and held by no board.
+    await page.goto(`${console_.origin}/projects/away/tasks/2`);
+    const restored = await holding(
+      page,
+      (method, url) => method === "POST" && url.pathname.endsWith("/restore"),
+    );
+    await page.getByRole("button", { name: "Bring back" }).click();
+    await restored.went;
+    await page.locator('.sc-main a[href="/projects/away/tasks/1"]').first().click();
+    const heading = page.locator("h1", { hasText: "The whole" });
+    await heading.waitFor();
+    await restored.letGo();
+    await page.waitForTimeout(500);
+    expect(await heading.count()).toBe(1);
+    // The press itself is kept: the part is back.
+    await page.goBack();
+    await page.locator("h1", { hasText: "A part" }).waitFor();
+    await page.getByRole("button", { name: "Put away" }).waitFor();
+    await page.context().close();
+  });
 });
 
 describe("a column of the board that folds", () => {

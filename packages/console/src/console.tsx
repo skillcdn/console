@@ -1436,7 +1436,11 @@ function TaskPage(props: {
             ? undefined
             : (target) =>
                 void act(async () => {
-                  setFetched(await data.actions.restoreTask(target.id));
+                  const restored = await data.actions.restoreTask(target.id);
+                  // Another task may be on the page by now, read for it: it stays.
+                  setFetched((held) =>
+                    held === undefined || held.id === target.id ? restored : held,
+                  );
                 })
         }
         // The verdict is given by whoever may change the task's state (ADR-0215), which the
