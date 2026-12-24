@@ -1,7 +1,7 @@
 import process from "node:process";
 import type { Page, Route } from "playwright";
 import { describe, expect, it } from "vitest";
-import { browserOn, reads, sent } from "../testing/browser.js";
+import { browserOn, holding, reads, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
 // What the pages show is kept current (ADR-0304), seen where it was found wanting: the number
@@ -610,5 +610,63 @@ describe("a browser at whose other window another person signs in (ADR-0334)", (
     await first.getByRole("button", { name: "Comment", exact: true }).click();
     await first.locator(".sc-comment", { hasText: "Bob's own words." }).waitFor();
     await first.context().close();
+  });
+
+  it("shows them nothing of what the person before saved, where it is answered once they are in", async () => {
+    /** Writes down whether the page says `words` at any moment from now on, however short. */
+    const watch = (page: Page, words: string) =>
+      page.evaluate(`(() => {
+        const words = ${JSON.stringify(words)};
+        const says = () => document.body.innerHTML.includes(words);
+        window.saidSince = says();
+        new MutationObserver(() => {
+          window.saidSince ||= says();
+        }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      })()`);
+    const saves: readonly [string, (page: Page) => Promise<void>, string][] = [
+      [
+        "a project of hers",
+        async (page) => {
+          await page.goto(`${console_.origin}/projects/kept-hers/settings?edit`);
+          await page.locator(".sc-main form input").first().fill("Nobody else's");
+          await page.locator('.sc-main form button[type="submit"]').click();
+        },
+        "Nobody else's",
+      ],
+      [
+        "her language",
+        async (page) => {
+          await page.locator('.sc-header summary[aria-label$=": menu"]').click();
+          await page.locator('.sc-menu-languages button[lang="en"]').click();
+        },
+        "Alice Example",
+      ],
+    ];
+    const admin = await signedIn(BROWSER_ADMIN);
+    await sent(admin, "POST", "/api/v1/projects", {
+      key: "kept-hers",
+      name: "Kept hers",
+      visibility: "private",
+    });
+    await admin.context().close();
+    for (const [what, save, words] of saves) {
+      const first = await signedIn(BROWSER_ADMIN);
+      const saved = await holding(first, (method) => method === "PATCH");
+      await save(first);
+      await saved.went;
+      const second = await first.context().newPage();
+      await signIn(second, "bob");
+      await expect.poll(() => whose(first), { timeout: 5_000 }).toBe("bob: menu");
+      await expect
+        .poll(() => first.evaluate(`document.body.innerHTML.includes(${JSON.stringify(words)})`))
+        .toBe(false);
+      await watch(first, words);
+      await saved.letGo();
+      await first.waitForTimeout(1_000);
+      expect(await first.evaluate("window.saidSince"), what).toBe(false);
+      expect(await first.locator(".sc-callout-danger").count(), what).toBe(0);
+      expect(await whose(first), what).toBe("bob: menu");
+      await first.context().close();
+    }
   });
 });

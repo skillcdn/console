@@ -863,7 +863,9 @@ export interface ConsoleClient {
    * Says whom what is asked from here on is shown to, by their id, or nobody yet (ADR-0334). A
    * browser holds one session for all of its windows, so another may sign somebody else in: what
    * this client asks for the person before is then refused (`auth.another_person`) and never
-   * done or answered as the other. Who is signed in (`me`) is asked as whoever it is. A client
+   * done or answered as the other. What was asked in time and is answered once the pages are
+   * shown to somebody else, or to nobody, is refused here in the same way, though it may have
+   * been done. Who is signed in (`me`) is asked as whoever it is. A client
    * that speaks with a token is that token's, and says nothing.
    */
   readonly shownTo?: ((personId: string | undefined) => void) | undefined;
@@ -1280,11 +1282,26 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
   /** Whether a request asks who is signed in, which it does as whoever it is. */
   const asksWho = (method: string, url: string): boolean =>
     method === "GET" && url === `${base}${REST_ROUTES.me}`;
-  /** What every request carries, but for who is signed in. */
-  const said = (method: string, url: string): Record<string, string> =>
-    token !== undefined || person === undefined || asksWho(method, url)
-      ? named
-      : { ...named, [PERSON_HEADER]: person };
+  /** Whom a request is made for: nobody where a token says it, nor where who is signed in is asked. */
+  const askedFor = (method: string, url: string): string | undefined =>
+    token !== undefined || asksWho(method, url) ? undefined : person;
+  /** What every request carries, with whom it is made for. */
+  const said = (whom: string | undefined): Record<string, string> =>
+    whom === undefined ? named : { ...named, [PERSON_HEADER]: whom };
+  /**
+   * Refuses an answer that comes once the pages are shown to somebody else than when it was
+   * asked for, as the console refuses what is asked for them by then: it would lay what is the
+   * one's on the pages of the other.
+   */
+  const refuseLate = (whom: string | undefined): void => {
+    if (whom !== undefined && whom !== person) {
+      throw new ApiError(
+        401,
+        "auth.another_person",
+        "The pages are shown to somebody else than when this was asked.",
+      );
+    }
+  };
 
   const withQuery = (path: string, params: Record<string, string | undefined>): string => {
     const query = new URLSearchParams();
@@ -1338,15 +1355,17 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
    * in: refused, by something in front of the console, it is the answer to that, and heard of
    * as a reason to ask it, it would be asked again without end.
    */
-  const failure = async (response: Response, ofWho = false): Promise<ApiError> => {
-    const parsed = restErrorSchema.safeParse(await response.json().catch(() => undefined));
-    if (response.status === 401 && !ofWho) {
+  const failure = (status: number, answer: unknown, ofWho = false): ApiError => {
+    const parsed = restErrorSchema.safeParse(answer);
+    if (status === 401 && !ofWho) {
       tell(signedOut, undefined);
     }
     return parsed.success
-      ? new ApiError(response.status, parsed.data.error.code, parsed.data.error.message)
-      : new ApiError(response.status, "invalid_response", INVALID);
+      ? new ApiError(status, parsed.data.error.code, parsed.data.error.message)
+      : new ApiError(status, "invalid_response", INVALID);
   };
+  /** What a response holds as JSON; nothing where that is not what it holds. */
+  const bodyOf = (response: Response): Promise<unknown> => response.json().catch(() => undefined);
 
   const wrote = (method: string, url: string): void => {
     if (method === "GET" || hearers.size === 0) {
@@ -1370,6 +1389,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     waits?: (answer: T) => boolean,
   ): Promise<T> => {
     refuseStep(url);
+    const whom = askedFor(method, url);
     const form = body instanceof FormData;
     let response: Response;
     try {
@@ -1385,7 +1405,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
           // A form names its own type, boundary included; everything else is JSON.
           ...(body === undefined || form ? {} : { "content-type": "application/json" }),
           ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-          ...said(method, url),
+          ...said(whom),
         },
         ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }),
       });
@@ -1402,13 +1422,16 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     if (waits === undefined) {
       wrote(method, url);
     }
+    // Read whatever becomes of it: an answer whose body nobody reads keeps its connection.
+    const answer = await bodyOf(response);
+    refuseLate(whom);
     if (!response.ok) {
-      throw await failure(response, asksWho(method, url));
+      throw failure(response.status, answer, asksWho(method, url));
     }
     if (schema === undefined) {
       return undefined as T;
     }
-    const parsed = schema.safeParse(await response.json().catch(() => undefined));
+    const parsed = schema.safeParse(answer);
     if (!parsed.success) {
       throw new ApiError(response.status, "invalid_response", INVALID);
     }
@@ -1433,6 +1456,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     readonly reason: string | undefined;
   }> => {
     refuseStep(url);
+    const whom = askedFor("GET", url);
     let response: Response;
     try {
       response = await send(url, {
@@ -1442,7 +1466,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         headers: {
           ...(accept === undefined ? {} : { accept }),
           ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-          ...said("GET", url),
+          ...said(whom),
         },
       });
     } catch (error) {
@@ -1452,14 +1476,16 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       throw new ApiError(0, "network", "The server could not be reached.");
     }
     if (!response.ok) {
-      throw await failure(response);
+      throw failure(response.status, await bodyOf(response));
     }
     const type = response.headers.get("content-type") ?? "application/octet-stream";
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    refuseLate(whom);
     return {
       file: {
         name: fileNameOf(response.headers.get("content-disposition") ?? "") ?? fallbackName,
         contentType: type.split(";")[0]?.trim() ?? "application/octet-stream",
-        bytes: new Uint8Array(await response.arrayBuffer()),
+        bytes,
       },
       previewed: response.headers.get("x-preview"),
       reason: response.headers.get("x-preview-reason") ?? undefined,
@@ -2336,7 +2362,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
           : new ApiError(0, "network", "The server could not be reached.");
       }
       if (!response.ok) {
-        throw await failure(response);
+        throw failure(response.status, await bodyOf(response));
       }
       if (response.body === null) {
         return;

@@ -9,7 +9,7 @@ import {
 } from "@skillcdn/console/api";
 import type { Locator, Page, Route } from "playwright";
 import { describe, expect, it } from "vitest";
-import { browserOn, sent } from "../testing/browser.js";
+import { browserOn, holding, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
 import { CHAT_PLUGIN_DIR } from "../testing/plugins.js";
 
@@ -49,41 +49,6 @@ async function answering(
   };
   await page.route("**/api/v1/**", handler);
   return () => page.unroute("**/api/v1/**", handler);
-}
-
-/**
- * Holds the console's answer to some of the page's requests back until it is let go: what a
- * slow line does. The console is asked at once; `went` resolves once it has been.
- */
-async function holding(page: Page, asked: (method: string, url: URL) => boolean) {
-  const answered = Promise.withResolvers<void>();
-  const gate = Promise.withResolvers<void>();
-  const handler = async (route: Route) => {
-    const request = route.request();
-    if (!asked(request.method(), new URL(request.url()))) {
-      await route.fallback();
-      return;
-    }
-    const response = await route.fetch();
-    answered.resolve();
-    await gate.promise;
-    await route.fulfill({ response });
-  };
-  await page.route("**/api/v1/**", handler);
-  return {
-    went: answered.promise,
-    /** Lets the answer go, and waits until the page has had it. */
-    letGo: async () => {
-      const had = page.waitForResponse((response) =>
-        asked(response.request().method(), new URL(response.url())),
-      );
-      gate.resolve();
-      await (await had).finished();
-      await page.unroute("**/api/v1/**", handler);
-      // A turn of the page's own, for what it does with the answer.
-      await page.evaluate("new Promise((done) => setTimeout(done, 100))");
-    },
-  };
 }
 
 /** A read of one path, whatever its query. */

@@ -833,6 +833,80 @@ describe("whom a client says its requests are made for (ADR-0334)", () => {
     await ask(() => client.projects());
     expect(heard).toBe(3);
   });
+
+  it("hands nobody what was asked for a person the pages are shown to no more, by when it comes", async () => {
+    let answer = Promise.withResolvers<void>();
+    const written: string[] = [];
+    /** A client whose answers are held until the test lets them go: whole, or from their body on. */
+    const slow = (held: "whole" | "the body") => {
+      const client = createClient({
+        fetch: async (_, init) => {
+          const { promise } = answer;
+          if (held === "whole") {
+            await promise;
+          }
+          if (init?.method === "DELETE") {
+            return new Response(null, { status: 204 });
+          }
+          const body = new ReadableStream<Uint8Array>({
+            async start(controller) {
+              await promise;
+              controller.enqueue(new TextEncoder().encode("{}"));
+              controller.close();
+            },
+          });
+          return new Response(body);
+        },
+      });
+      client.onWrite?.(({ path }) => written.push(path));
+      return client;
+    };
+    const late = { status: 401, code: "auth.another_person" };
+    for (const held of ["whole", "the body"] as const) {
+      const client = slow(held);
+      const project = client.project("web");
+      const each = [
+        () => client.updateMe({ language: "ko" }),
+        () => project.readFile("a-file"),
+        ...(held === "whole" ? [() => project.removeMember("ana")] : []),
+      ];
+      for (const [next, refused] of [
+        ["ben", true],
+        [undefined, true],
+        // Ana still, or back: what she asked for is hers.
+        ["ana", false],
+      ] as const) {
+        answer = Promise.withResolvers<void>();
+        client.shownTo?.("ana");
+        const asked = each.map((ask) =>
+          ask().then(
+            () => "answered",
+            (failure: unknown) => failure,
+          ),
+        );
+        // The heads of the answers are in, where the bodies alone are held.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        client.shownTo?.(next);
+        answer.resolve();
+        for (const [at, said] of (await Promise.all(asked)).entries()) {
+          if (refused) {
+            expect(said, `${held}, ${next}, ${at}`).toMatchObject(late);
+          } else {
+            expect(said, `${held}, ${next}, ${at}`).not.toMatchObject(late);
+          }
+        }
+      }
+    }
+    // What was written was written, whoever hears of it.
+    expect(written.filter((path) => path.includes("members"))).toHaveLength(3);
+    // Before the pages were shown to anybody, what the console opens with is asked for nobody.
+    answer = Promise.withResolvers<void>();
+    const client = slow("whole");
+    const opening = client.project("web").readFile("a-file");
+    client.shownTo?.("ana");
+    answer.resolve();
+    await expect(opening).resolves.toMatchObject({ name: "a-file" });
+  });
 });
 
 describe("what a client says of its writes (ADR-0304)", () => {

@@ -97,6 +97,7 @@ A browser holds one session for all of its windows, so somebody else who signs i
 The pages' client names whoever they are shown to with every request (`console-person`, the person's id), which the browser's own, the two streams of events and what it opens by an address, cannot.
 Where the session is another's by now the request is nobody's: it is refused, `auth.another_person`, a read and a write alike.
 Who is signed in is asked without it, and a token, which is one person's for good, names nobody.
+What was asked in time and answered once the pages are the other's, the client refuses the same way.
 A window that learns who is signed in, or that nobody is, says so to the browser's others, which ask the console themselves and take no window's word for it.
 Why: a window left open showed what it had read for one person beside what it went on to read for the other, for up to five minutes, and a form sent from it was written in the other's name; the word between windows makes that quick to end, and the name on the request makes it safe where no word came.
 Rejected: naming who is signed in on every answer, which finds a write out once it is made; the word between windows alone, which a window that sleeps does not hear in time; a session for each window, which one cookie cannot hold.

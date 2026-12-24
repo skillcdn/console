@@ -5,7 +5,13 @@ import {
   restClaimSchema,
   restConnectionSchema,
 } from "@skillcdn/console/api";
-import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
+import {
+  type Browser,
+  type BrowserContextOptions,
+  chromium,
+  type Page,
+  type Route,
+} from "playwright";
 import { afterAll, beforeAll } from "vitest";
 import { lazily } from "./api.js";
 import { type BrowserConsole, startBrowserConsole } from "./browser-console.js";
@@ -107,6 +113,41 @@ export async function sent(
     },
     { method, path, body },
   );
+}
+
+/**
+ * Holds the console's answer to some of the page's requests back until it is let go: what a
+ * slow line does. The console is asked at once; `went` resolves once it has been.
+ */
+export async function holding(page: Page, asked: (method: string, url: URL) => boolean) {
+  const answered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const handler = async (route: Route) => {
+    const request = route.request();
+    if (!asked(request.method(), new URL(request.url()))) {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    answered.resolve();
+    await gate.promise;
+    await route.fulfill({ response });
+  };
+  await page.route("**/api/v1/**", handler);
+  return {
+    went: answered.promise,
+    /** Lets the answer go, and waits until the page has had it. */
+    letGo: async () => {
+      const had = page.waitForResponse((response) =>
+        asked(response.request().method(), new URL(response.url())),
+      );
+      gate.resolve();
+      await (await had).finished();
+      await page.unroute("**/api/v1/**", handler);
+      // A turn of the page's own, for what it does with the answer.
+      await page.evaluate("new Promise((done) => setTimeout(done, 100))");
+    },
+  };
 }
 
 /** The reads of the API the page makes from now on, each by its path and its query. */
