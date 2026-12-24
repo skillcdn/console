@@ -94,21 +94,28 @@ describe.concurrent("a command run to its end", () => {
   }, 15_000);
 
   it("ends a command at the time it is given, with what it started", async (test) => {
-    const folder = await folderOf(test);
-    const mark = join(folder, "written-by-what-it-started");
-    // A process that starts another, which would write a file after a second and a half; both wait.
-    const child = `setTimeout(()=>{require("node:fs").writeFileSync(${JSON.stringify(mark)},"x");},1500);`;
-    const parent = `require("node:child_process").spawn(process.execPath,["-e",${JSON.stringify(child)}],{stdio:"ignore"});process.stdout.write("started\\n");setInterval(()=>{},1000);`;
+    // A process that starts another and says which it is; both would stay for a minute. Whether
+    // the other is gone is asked of the system: a file it would write after a while is written
+    // on a busy machine before the end reaches it.
+    // On Windows it is detached: Node ends any other with the process that started it.
+    const parent = `const child=require("node:child_process").spawn(process.execPath,["-e","setTimeout(()=>{},60000)"],{stdio:"ignore",windowsHide:true,detached:process.platform==="win32"});process.stdout.write("started "+child.pid+"\\n");setTimeout(()=>{},60000);`;
     const began = Date.now();
-    const end = await node(parent, { timeoutMs: 400 });
+    const end = await node(parent, { timeoutMs: 1500 });
     expect(end.timedOut).toBe(true);
     expect(end.code === 0).toBe(false);
-    expect(end.output).toContain("started");
-    expect(Date.now() - began).toBeLessThan(5000);
-    // What it started is gone with it: the file is never written.
-    await new Promise((resolve) => setTimeout(resolve, 2200));
-    await expect(stat(mark)).rejects.toThrow();
-  }, 15_000);
+    expect(Date.now() - began).toBeLessThan(10_000);
+    const started = Number(/^started (\d+)$/m.exec(end.output)?.[1]);
+    expect(started).toBeGreaterThan(0);
+    const stands = (): boolean => {
+      try {
+        process.kill(started, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await test.expect.poll(stands, { timeout: 5000 }).toBe(false);
+  }, 20_000);
 
   // What a command starts in its group may hold none of its pipes, and then the pipes close the
   // moment the command itself is gone. Held with a shell where the system has groups; on Windows
