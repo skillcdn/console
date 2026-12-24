@@ -382,9 +382,16 @@ export const discord: WakeSource = {
       if (signal.aborted) {
         ends();
       }
+      // A look is waited for by nobody where it follows a call, and only as the stretch ends
+      // otherwise. So none rejects, whatever the host throws: what nobody takes ends the runner.
       const look = async (onCall = false): Promise<void> => {
-        // A look that fails says nothing of what is kept: the next one does.
-        const kept = await host.secret(DISCORD_BOT_TOKEN).catch(() => token);
+        let kept: string | undefined;
+        try {
+          kept = await host.secret(DISCORD_BOT_TOKEN);
+        } catch {
+          // A look that fails says nothing of what is kept: the next one does.
+          kept = token;
+        }
         if (over.signal.aborted) {
           return;
         }
@@ -396,9 +403,13 @@ export const discord: WakeSource = {
         }
         calls?.end();
         if (token !== undefined && kept !== undefined) {
-          host.log(
-            `the discord wake source finds another ${DISCORD_BOT_TOKEN} in the account's store; it listens with that one`,
-          );
+          try {
+            host.log(
+              `the discord wake source finds another ${DISCORD_BOT_TOKEN} in the account's store; it listens with that one`,
+            );
+          } catch {
+            // A line that cannot be written is no reason to listen on with the token that was.
+          }
         }
         over.abort();
       };
@@ -513,22 +524,28 @@ export const discord: WakeSource = {
         });
       }
     } finally {
-      signal.removeEventListener("abort", stop);
-      looking.abort();
-      await looks;
-      await stretch?.end();
-      await clock.end();
-      // A pass under way reads no further: what it has not read or raised, the next goes on from.
-      await watch.end();
-      // What was heard before the source ended is raised still, with nothing more read for it,
-      // what waited for a session's servers among it: a stop of the runner does not wait for
-      // Discord to answer, a call to join or leave a thread no more than a wake's read.
-      hold.end();
-      await threads.end();
-      await queue.end();
-      // Ended last: what was heard before the runner stopped says of what it could not read
-      // that the runner stopped, and not that the account keeps no token.
-      stretch?.calls?.end();
+      try {
+        signal.removeEventListener("abort", stop);
+        looking.abort();
+        await looks;
+        await stretch?.end();
+        await clock.end();
+        // A pass under way reads no further: what it has not read or raised, the next goes on
+        // from.
+        await watch.end();
+        // What was heard before the source ended is raised still, with nothing more read for it,
+        // what waited for a session's servers among it: a stop of the runner does not wait for
+        // Discord to answer, a call to join or leave a thread no more than a wake's read.
+        hold.end();
+        await threads.end();
+        await queue.end();
+      } finally {
+        // Ended last: what was heard before the runner stopped says of what it could not read
+        // that the runner stopped, and not that the account keeps no token. And ended whatever
+        // the lines above threw, a turn among the wakes that failed say: no calls outlive the
+        // source's run.
+        stretch?.calls?.end();
+      }
     }
   },
   place: discordPlaceOf,

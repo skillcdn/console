@@ -42,6 +42,50 @@ const REFUSED =
 /** How many sessions the source began: each said who it is once. */
 const identified = (t: Awaited<ReturnType<typeof standing>>): number =>
   t.sockets.flatMap((one) => one.sent).filter((frame) => frame.op === 2).length;
+/**
+ * Has frames of Discord's be on their way as the source closes a connection: they arrive on it
+ * after the close and before the socket ends, as what Discord sent a moment earlier does. For
+ * every socket opened from here on, once each.
+ */
+const onTheirWayAtClose = (t: ReturnType<typeof begin>, frames: readonly unknown[]): void => {
+  const open = t.host.socket;
+  Object.assign(t.host, {
+    socket: (url: string) => {
+      const socket = open(url);
+      const discords = t.socket();
+      let said = false;
+      return {
+        ...socket,
+        close: (code?: number) => {
+          socket.close(code);
+          if (!said) {
+            said = true;
+            for (const frame of frames) {
+              discords.say(frame);
+            }
+          }
+        },
+      };
+    },
+  });
+};
+const ANOTHER =
+  "the discord wake source finds another discord.bot_token in the account's store; it listens with that one";
+/** Has a machine's log take one line no more, once: answers how often it threw. */
+const unwritten = (t: ReturnType<typeof begin>, line: string): (() => number) => {
+  const log = t.host.log;
+  let threw = 0;
+  Object.assign(t.host, {
+    log: (one: string) => {
+      if (one === line && threw === 0) {
+        threw += 1;
+        throw new Error("no room");
+      }
+      log(one);
+    },
+  });
+  return () => threw;
+};
 
 describe("the discord wake source", () => {
   it("is a module the package ships, which listens, names its places and shows a status", () => {
@@ -197,34 +241,51 @@ describe("the discord wake source", () => {
   });
 
   it("ends its session where Discord refuses the token on a call and the account keeps the same, says so, and asks again in five minutes", async () => {
-    const t = await standing({
+    let looks = 0;
+    const t = begin({
       beats: true,
+      secret: () => {
+        looks += 1;
+        return TOKEN;
+      },
       rest: (asked) =>
         asked.path === "/users/@me"
           ? { status: 401, json: { message: "401: Unauthorized", code: 0 } }
           : undefined,
     });
+    // Discord ends the session in a frame of its own, on its way as the source closes the
+    // connection for the refusal.
+    onTheirWayAtClose(t, [{ op: 9, d: false }]);
+    await stand(t);
     const calls = discordClientOf(t.kept);
-    // Two calls at once, each refused: said once.
+    const said = t.log.length;
+    const looked = looks;
+    // Three calls at once, each refused: the token is looked at once for them, and it is said once.
     const until = t.stop.signal;
-    const answers = await Promise.all([calls?.me({ until }), calls?.me({ until })]);
+    const answers = await Promise.all([
+      calls?.me({ until }),
+      calls?.me({ until }),
+      calls?.me({ until }),
+    ]);
     expect(answers.map((one) => one?.ok === false && one.why)).toEqual([
+      "unauthorized",
       "unauthorized",
       "unauthorized",
     ]);
     await t.settle();
+    expect(looks - looked).toBe(1);
     // As after the number Discord closes a connection with for the token: the session is
     // ended, so that Discord shows the bot as away, and the page says why.
     expect(t.socket().closedWith).toEqual([1000]);
     expect(t.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
-    expect(t.log.filter((line) => line === REFUSED)).toHaveLength(1);
-    expect(t.log.at(-1)).toBe(REFUSED);
     // No state in which the page says that the source is connected and its calls are refused:
-    // what Discord says on that connection after is nobody's, and the calls ask nothing more,
-    // by the refusal they remember.
-    t.socket().say({ op: 9, d: false });
-    await t.settle();
-    expect(t.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
+    // the frame that came on that connection as it was closed is nobody's, so no line says
+    // that Discord ended the session, nothing stands as connected by it and no session is
+    // begun in its place; and the calls ask nothing more, by the refusal they remember.
+    expect(t.log.slice(said)).toEqual([REFUSED]);
+    expect(t.stood.filter((one) => one === "connected")).toHaveLength(1);
+    expect(t.sockets).toHaveLength(1);
+    expect(identified(t)).toBe(1);
     const asked = t.asked.length;
     expect(await calls?.typing(CHANNEL, { until })).toEqual({
       ok: false,
@@ -294,6 +355,118 @@ describe("the discord wake source", () => {
     expect(t.log.filter((line) => line === REFUSED)).toHaveLength(13);
     expect(t.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
     expect([...t.log, ...t.stood].join("\n")).not.toContain(TOKEN);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("ends nothing where a look at the token fails, and goes by the next one", async () => {
+    let fails = false;
+    let kept: string | undefined = TOKEN;
+    const t = await standing({
+      beats: true,
+      secret: () => {
+        if (fails) {
+          throw new Error("no store");
+        }
+        return kept;
+      },
+    });
+    const calls = discordClientOf(t.kept);
+    const said = [...t.log];
+    const stood = [...t.stood];
+    // The account's store cannot be read at one look: nothing says that the token is gone.
+    fails = true;
+    await t.pass(30_000);
+    expect(t.socket().over()).toBe(false);
+    expect(t.log).toEqual(said);
+    expect(t.stood).toEqual(stood);
+    expect(discordClientOf(t.kept)).toBe(calls);
+    expect(await calls?.typing(CHANNEL, { until: t.stop.signal })).toEqual({ ok: true });
+    // Nor where the host throws before it answers anything: nobody waits for a look, and none fails.
+    fails = false;
+    const secret = t.host.secret;
+    Object.assign(t.host, {
+      secret: () => {
+        throw new Error("no store");
+      },
+    });
+    await t.pass(30_000);
+    expect(t.socket().over()).toBe(false);
+    expect(t.log).toEqual(said);
+    expect(t.stood).toEqual(stood);
+    Object.assign(t.host, { secret });
+    // The next look reads it: the token was taken out meanwhile.
+    kept = undefined;
+    await t.pass(30_000);
+    expect(t.socket().closedWith).toEqual([1000]);
+    expect(t.stood.at(-1)).toBe("waiting: no discord.bot_token in the account's store");
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("listens with another token found at a look also where the line that says so cannot be written", async () => {
+    const other = ["another-token", "not-real", "either"].join(".");
+    let kept = TOKEN;
+    const t = await standing({ secret: () => kept, beats: true });
+    const threw = unwritten(t, ANOTHER);
+    kept = other;
+    await t.pass(30_000);
+    expect(threw()).toBe(1);
+    // The session of the token that was is ended all the same, and the next begun with the other.
+    expect(t.sockets[0]?.closedWith).toEqual([1000]);
+    expect(t.asked.at(-1)?.headers.authorization).toBe(`Bot ${other}`);
+    expect(t.sockets).toHaveLength(2);
+    expect(t.log).not.toContain(ANOTHER);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("listens with another token found after a call Discord refused also where the line that says so cannot be written", async () => {
+    const other = ["another-token", "not-real", "either"].join(".");
+    let kept = TOKEN;
+    const t = await standing({
+      secret: () => kept,
+      rest: (asked) =>
+        asked.headers.authorization === `Bot ${TOKEN}` && asked.path !== "/gateway/bot"
+          ? { status: 401, json: { message: "401: Unauthorized", code: 0 } }
+          : undefined,
+    });
+    const threw = unwritten(t, ANOTHER);
+    kept = other;
+    // Nobody waits for the look that follows the refusal: what it throws would be nobody's.
+    await discordClientOf(t.kept)?.me({ until: t.stop.signal });
+    await t.settle();
+    expect(threw()).toBe(1);
+    expect(t.sockets[0]?.closedWith).toEqual([1000]);
+    expect(t.asked.at(-1)?.headers.authorization).toBe(`Bot ${other}`);
+    expect(t.log).not.toContain(ANOTHER);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("begins no session in place of one Discord ends in a frame as it refuses the token on a call", async () => {
+    const t = await standing({
+      beats: true,
+      rest: (asked) =>
+        asked.path === "/users/@me"
+          ? { status: 401, json: { message: "401: Unauthorized", code: 0 } }
+          : undefined,
+    });
+    const calls = discordClientOf(t.kept);
+    // The call and the frame together: whichever the source takes first, the session Discord
+    // ended is followed by none, and the refusal is said once.
+    const refused = calls?.me({ until: t.stop.signal });
+    t.socket().say({ op: 9, d: false });
+    expect(await refused).toMatchObject({ why: "unauthorized" });
+    await t.settle();
+    expect(t.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
+    expect(t.log.filter((line) => line === REFUSED)).toHaveLength(1);
+    await t.pass(DISCORD_REFUSED_WAIT_MS - 1);
+    expect(t.stood.filter((one) => one === "connected")).toHaveLength(1);
+    expect(t.sockets).toHaveLength(1);
+    expect(identified(t)).toBe(1);
+    expect(t.asks().filter((one) => one === "GET /gateway/bot")).toHaveLength(1);
+    expect(t.log.filter((line) => line === REFUSED)).toHaveLength(1);
     t.stop.abort();
     await t.ended;
   });
@@ -710,6 +883,69 @@ describe("the discord wake source", () => {
       "# What was said there before it could not be read (stopped)",
       `# To answer there, pipe your words to: console agent say discord:${DIRECT}`,
     ]);
+  });
+
+  it("says of a wake that waited behind another as the runner stopped that it stopped, and ends its calls once that one is raised", async () => {
+    const t = await standing({
+      rest: (asked) =>
+        asked.method === "GET" && asked.path.endsWith("/messages") ? { silent: true } : undefined,
+    });
+    const calls = discordClientOf(t.kept);
+    // Two messages: the read for the first is under way, and the second waits behind it.
+    await t.event("MESSAGE_CREATE", typed({ channel_id: DIRECT, guild_id: undefined }));
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-1000), channel_id: CHANNEL, mentions: [{ id: BOT }] }),
+    );
+    expect(t.raised).toHaveLength(0);
+    const asked = t.asked.length;
+    t.stop.abort();
+    await t.ended;
+    expect(t.raised).toHaveLength(2);
+    expect(t.lines(0)).toContain("# What was said there before it could not be read (stopped)");
+    // The one behind it asked Discord nothing, and says why as the first does: the calls it
+    // was heard with were not ended before it was raised.
+    expect(t.lines(1)).toContain("# What was said there before it could not be read (stopped)");
+    expect(t.asked).toHaveLength(asked);
+    // They are ended once the source is: nothing more is asked with them.
+    expect(await calls?.me({ until: new AbortController().signal })).toEqual({
+      ok: false,
+      why: "no_token",
+      refused: false,
+      unasked: true,
+    });
+    expect(t.asked).toHaveLength(asked);
+  });
+
+  it("ends its calls as the runner stops also where a turn among its wakes had failed", async () => {
+    // What the source keeps takes one name no more: the turn that keeps it fails.
+    let full = false;
+    const kept = new (class extends Map<string, string> {
+      override set(name: string, value: string): this {
+        if (full && name === carriedAs(idAt())) {
+          throw new RangeError("no room");
+        }
+        return super.set(name, value);
+      }
+    })();
+    const t = await standing({ kept });
+    const calls = discordClientOf(t.kept);
+    full = true;
+    await t.event("MESSAGE_CREATE", typed({ channel_id: DIRECT, guild_id: undefined }));
+    expect(t.raised).toHaveLength(1);
+    expect(t.log.at(-1)).toBe("a turn among a wake source's wakes failed (RangeError)");
+    // The source ends with that failure, as the runner is told, and its calls are ended all the
+    // same.
+    t.stop.abort();
+    await expect(t.ended).rejects.toThrow("no room");
+    const asked = t.asked.length;
+    expect(await calls?.me({ until: new AbortController().signal })).toEqual({
+      ok: false,
+      why: "no_token",
+      refused: false,
+      unasked: true,
+    });
+    expect(t.asked).toHaveLength(asked);
   });
 
   it("shows the bot as typing where something was said to the agent itself, and nowhere else", async () => {
@@ -1251,20 +1487,31 @@ describe("the discord wake source, through sessions and refusals", () => {
           .map((frame) => [frame.op, (frame.d as { token?: unknown }).token]),
       );
 
-    // While the question for the address is under way, and Discord answers nothing.
+    // While the question for the address is under way, and Discord answers nothing: the first
+    // such question did not go through, so the second is asked ten seconds on, and is twenty
+    // seconds old, ten before it is given up by itself, at the look that finds the other token.
     let kept = TOKEN;
+    let questions = 0;
     const asking = begin({
       secret: () => kept,
-      rest: (asked) =>
-        asked.path === "/gateway/bot" && asked.headers.authorization === `Bot ${TOKEN}`
-          ? { silent: true }
-          : undefined,
+      rest: (asked) => {
+        if (asked.path !== "/gateway/bot" || asked.headers.authorization !== `Bot ${TOKEN}`) {
+          return undefined;
+        }
+        questions += 1;
+        return questions === 1 ? { fails: true } : { silent: true };
+      },
     });
-    await asking.settle();
-    expect(asking.asks()).toEqual(["GET /gateway/bot"]);
+    await asking.pass(10_000);
+    expect(asking.asks()).toEqual(["GET /gateway/bot", "GET /gateway/bot"]);
     kept = other;
-    await asking.pass(30_000);
+    await asking.pass(19_999);
+    expect(asking.asked).toHaveLength(2);
+    expect(asking.sockets).toHaveLength(0);
+    // The question is ended with the stretch, and asked with the other token at once.
+    await asking.pass(1);
     expect(asking.asked.map((one) => one.headers.authorization)).toEqual([
+      `Bot ${TOKEN}`,
       `Bot ${TOKEN}`,
       `Bot ${other}`,
     ]);
@@ -1279,15 +1526,15 @@ describe("the discord wake source, through sessions and refusals", () => {
     // and counted as a session begun.
     kept = TOKEN;
     const beginning = begin({ secret: () => kept, beats: true });
+    // Discord's first word of that session is on its way as the source closes the connection.
+    onTheirWayAtClose(beginning, [ready()]);
     await beginning.settle();
     beginning.socket().say(hello());
     await beginning.settle();
     kept = other;
     await beginning.pass(30_000);
     expect(beginning.sockets[0]?.closedWith).toEqual([1000]);
-    // What Discord had on its way for the session that was is nobody's.
-    beginning.sockets[0]?.say(ready());
-    await beginning.settle();
+    // It is nobody's: no connection stood by it.
     expect(beginning.stood).not.toContain("connected");
     expect(beginning.sockets).toHaveLength(2);
     beginning.socket().say(hello());

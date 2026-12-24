@@ -30,7 +30,8 @@ Where that documentation says nothing, the source takes the careful side, and th
 - **Every call** the bot makes goes through one function, to `https://discord.com/api/v10`, as JSON, with the `user-agent` Discord asks of a bot (`DiscordBot (<address>, <version>)`, the package's own address and a version of how it calls).
   An id is put into an address only where it is spelled as Discord spells one: anything else is refused before anything is asked (`not_an_id`).
   Why a call came to nothing is said in a short name:
-  one of the source's own for the numbers Discord gives its errors that the source acts on (`unknown_channel`, `unknown_message`, `missing_access`, `missing_permissions`, `cannot_message_user`, `thread_archived`, `thread_locked`, `slowmode` among them), `discord_<number>` for any other, `http_<status>` where Discord names none, and `unauthorized` for a token it refuses;
+  one of the source's own for the numbers Discord gives its errors that the source acts on (`unknown_channel`, `unknown_message`, `missing_access`, `missing_permissions`, `cannot_message_user`, `thread_archived`, `thread_locked`, `slowmode` among them), `discord_<number>` for any other, and `http_<status>` where Discord names none;
+  `unauthorized` for a token it refuses, which the status of an answer says (`401`), whatever is said with it, and nothing else does: Discord's own number for it (`40001`) under any other status is read as any number the source has no name for (`discord_40001`), one call's refusal that nothing remembers;
   `unavailable` for a failure of Discord's own, `unreadable` for an answer that does not read, `failed` where the request did not go through, and `no_answer` where it was given up.
   With it the call says whether Discord refused it: of an answer that never came or of a failure of Discord's own, nothing says that what was asked was not done.
   A call that ended before Discord was asked says that too (`unasked`), and one that ended while it waited a limit out answers as the limit refused it: nothing that was never sent is said to have perhaps been done.
@@ -51,8 +52,9 @@ Where that documentation says nothing, the source takes the careful side, and th
   One Discord asked for is counted on for no answer, so that it never makes a connection look dead.
   A connection on which Discord says nothing for thirty seconds is given up the same, and so is one whose socket fails, takes no more of what the source sends, or cannot be opened: each said in a line.
   One that was closed from the other side is said in a line too, by the number it was closed with and never by the words with it, which are the other side's.
-  And so is one Discord ends in a frame, by the frame's number and nothing of what it holds: a frame that asks for a new connection (`7`), one that says whether the session may be gone on with (`9`), and a first word of a session that does not say who the bot is; and one whose heartbeat failed on the machine.
+  And so is one Discord ends in a frame, with nothing of what the frame holds: by the frame's number where it asks for a new connection (`7`) or says whether the session may be gone on with (`9`), and in the source's own words where the first word of a session does not say who the bot is; and one whose heartbeat failed on the machine.
   Each end is said in one line, whatever came on the connection after it.
+  But for one: where a host's socket fails as Discord closes it with a number it refuses the bot for good with (below), the loss is said and then the refusal; the socket of the command's own host ends and never fails.
 - **A session begins** with the bot's token, with what the source asks to be sent, the servers and their threads, the messages of servers and of direct conversations, and what they say (`GUILDS`, `GUILD_MESSAGES`, `DIRECT_MESSAGES`, `MESSAGE_CONTENT`, the last of which is turned on in the app's settings), and with [the status](discord-status-and-sending.md) the bot shows.
   Discord lets a bot begin so many sessions within a day and takes the token of one that begins more away, so the source reads the count before each (`session_start_limit`):
   with twenty or fewer left it begins none, says so in a line and on the account's page, in counts, and asks again once the count is given back, an hour later at the most.
@@ -70,9 +72,12 @@ Where that documentation says nothing, the source takes the careful side, and th
   Discord closes with a number of its own for it: `4004` for a token it refuses, which a `401` says too, to the question for the address or to any other call while the account keeps that token (above), `4014` for an intent the app may not ask for, and `4010` to `4013` for a connection it takes in no case.
   The source says it in a line by a short name (`authentication_failed`, `disallowed_intents`, `invalid_shard`, `sharding_required`, `invalid_version`, `invalid_intents`), stands as `waiting` with why on the account's page,
   `Discord refuses the token kept as discord.bot_token` or `the app's Message Content intent is off: it is turned on in the app's settings at Discord, under Bot`, and looks again after five minutes, with the token the account keeps then, or as soon as it keeps another.
-  A token Discord refuses is refused again by the question for the address, and no connection is opened: for as long as Discord refuses it, that one question every five minutes is all the source asks, twelve an hour.
+  A token Discord refuses is refused again by the question for the address, and no connection is opened: from the first call Discord refuses it on, and for as long as it does, that one question every five minutes is all the source asks, twelve an hour.
+  After a close with `4004` no call was refused yet, so what was under way with those calls, a wake's read, a gathering, a read after a gap, the sign that the bot types, a sending, may still ask in that first wait: the first call Discord refuses silences them all, by the refusal the calls remember, and none is asked after it.
   Where the question is answered, after a refusal that was one call's alone, a session is begun as any other, within the count of sessions.
   For the other numbers the token passes that question, so the source begins a session every five minutes and is closed again for as long as the reason stands: twelve sessions an hour, within its own count of twenty.
+  The calls the source listened with end with that wait, whichever number it followed: also where the account keeps the same token and Discord takes it, as after a refusal for the app's settings.
+  What was under way with them then answers `no_token` with no request, and is read for again by what follows with the calls made next: a gathering at its next interval, a read after a gap with the session that stands next, a word of a thread at the next look; a wake goes up with the line that says so.
 - **As the runner stops**, the source closes the connection as one that is over, so that Discord shows the bot as away at once.
   Where it stops while no connection stands, between two of them or after one the source closed to go on with its session, there is nothing to close: Discord shows the bot as there until it lets the session go by itself, after a few minutes by its documentation.
   Nothing of a session is kept on disk: a runner that starts begins a new one.
@@ -85,7 +90,8 @@ Not said by Discord's documentation, and assumed:
 how long to wait before a new session after Discord says one is over, where the source waits the one to five seconds and the five and a half above;
 that Discord shows a bot as there for as long as it holds a session whose connection nobody closed as over;
 and what Discord answers an address it shuts out for too many refused requests, taken here as a `429` with no header that says whose limit it is and either no body of Discord's own or one of words and the number 0 with no `retry_after`, which holds every call;
-and that Discord answers a call `401` for a token it takes no more and for nothing else, so that one such answer is taken as a close with `4004` is.
+and that Discord answers a call `401` for a token it takes no more and for nothing else, so that one such answer is taken as a close with `4004` is;
+and that no other answer says so: its documentation does not say which status carries its number for a token it refuses (`40001`), so on any status but `401` that number is one call's refusal.
 
 Said by Discord's documentation, and gone by:
 that a connection closed with any number but `1000` and `1001` keeps its session, so one the source closes with a number of an app's own to go on with its session does;

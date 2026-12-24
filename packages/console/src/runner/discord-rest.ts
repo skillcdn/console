@@ -130,7 +130,12 @@ export interface DiscordRefusal {
 export const isDiscordToken = (token: unknown): token is string =>
   typeof token === "string" && /^[\x21-\x7e]{1,300}$/.test(token);
 
-/** Discord's numbers for what the source acts on, each by a short name of the source's own. */
+/**
+ * Discord's numbers for what the source acts on, each by a short name of the source's own.
+ * `unauthorized` is none of them: that name is a `401`'s alone, whatever the answer says with
+ * it, since the calls remember it and whoever reads it takes the token for refused at every
+ * call. Discord's own number for it (40001) on any other answer is one call's refusal.
+ */
 const CODES: Readonly<Record<number, string>> = {
   10003: "unknown_channel",
   10008: "unknown_message",
@@ -138,7 +143,6 @@ const CODES: Readonly<Record<number, string>> = {
   20016: "slowmode",
   20028: "write_limit",
   30033: "thread_full",
-  40001: "unauthorized",
   40003: "direct_conversations_too_fast",
   40005: "too_large",
   40058: "forum_channel",

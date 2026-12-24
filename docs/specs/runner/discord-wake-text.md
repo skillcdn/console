@@ -61,6 +61,9 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
 - **All that one wake reads is waited for five seconds**, the joining of a thread and what it asks the console among it.
   Where Discord refuses the read or does not answer within them, the wake is raised all the same and a line says why, in a short name of the source's own: `What was said there before it could not be read (missing_access)`, `(ratelimited)`, `(no_answer)`, `(unreadable)`, `(failed)`;
   `(stopped)` where the source ended meanwhile, and `(too_many_waiting)` for a wake behind which more than five others wait, which goes with nothing read so that the latest are read for.
+  `(unauthorized)` where Discord refused the token, on that read or on a call before it with the same calls ([The `discord` wake source](discord.md)).
+  `(no_token)` where the calls the message was heard with were ended by the time it was read for, and nothing was asked: the account keeps that token no more, or keeps another, or the wait that follows a refusal of Discord's for good was over with the same token kept still, as after one for the app's settings.
+  So `(no_token)` says nothing against the token kept now: the account's page says how the source stands.
 
 ## Whether to answer at Discord, and how
 

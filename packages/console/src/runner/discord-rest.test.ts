@@ -484,6 +484,87 @@ describe("a call of Discord", () => {
     });
   });
 
+  it("tells whoever made the calls once, however many of them Discord refused at once", async () => {
+    const refusal = { status: 401, json: { message: "401: Unauthorized", code: 0 } };
+    const at = fakeHost([refusal, refusal, refusal]);
+    let told = 0;
+    const client = discordClient(at.host, TOKEN, {
+      unauthorized: () => {
+        told += 1;
+      },
+    });
+    // Three calls on their way before the first is answered: each is asked, and each refused.
+    const refused = { ok: false, why: "unauthorized", refused: true };
+    expect(
+      await Promise.all([
+        client.me({ until: until() }),
+        client.typing(CHANNEL, { until: until() }),
+        client.channel(OTHER, { until: until() }),
+      ]),
+    ).toEqual([refused, refused, refused]);
+    expect(at.asked).toHaveLength(3);
+    expect(told).toBe(1);
+  });
+
+  it("takes a token for refused by the status of an answer alone, whatever Discord says with it", async () => {
+    // Discord's own number for a token it refuses, on an answer that is no 401, is that call's
+    // refusal: nothing is remembered of it, and nobody is told that the token is refused.
+    const numbered = { message: "Unauthorized", code: 40001 };
+    const at = fakeHost([{ status: 403, json: numbered }, { status: 204 }]);
+    let told = 0;
+    const client = discordClient(at.host, TOKEN, {
+      unauthorized: () => {
+        told += 1;
+      },
+    });
+    expect(await client.typing(CHANNEL, { until: until() })).toEqual({
+      ok: false,
+      why: "discord_40001",
+      refused: true,
+    });
+    expect(await client.typing(CHANNEL, { until: until() })).toEqual({ ok: true });
+    expect(at.asked).toHaveLength(2);
+    expect(told).toBe(0);
+    // Nor is it the name of a limit, or of what a host that says no status hands over.
+    const limited = fakeHost([{ status: 429, json: { ...numbered, retry_after: 2 } }]);
+    expect(await discordClient(limited.host, TOKEN).typing(CHANNEL, { until: until() })).toEqual({
+      ok: false,
+      why: "ratelimited",
+      refused: true,
+      after: 2,
+    });
+    const unsaid = fakeHost([{ json: numbered }], { status: false });
+    expect(await discordClient(unsaid.host, TOKEN).typing(CHANNEL, { until: until() })).toEqual({
+      ok: false,
+      why: "discord_40001",
+      refused: true,
+    });
+
+    // A 401 is one with any body, and with none: remembered, and told once.
+    for (const json of [
+      { message: "401: Unauthorized", code: 0 },
+      numbered,
+      { message: "Missing Access", code: 50001 },
+      { message: "You are being rate limited.", retry_after: 2, global: true },
+      "<html>no</html>",
+      undefined,
+    ]) {
+      const said = JSON.stringify(json);
+      const refusing = fakeHost([{ status: 401, json }, { status: 204 }]);
+      let heard = 0;
+      const one = discordClient(refusing.host, TOKEN, {
+        unauthorized: () => {
+          heard += 1;
+        },
+      });
+      const refused = { ok: false, why: "unauthorized", refused: true };
+      expect(await one.me({ until: until() }), said).toEqual(refused);
+      expect(await one.typing(CHANNEL, { until: until(), patience: 5000 }), said).toEqual(refused);
+      expect(refusing.asked, said).toHaveLength(1);
+      expect(heard, said).toBe(1);
+    }
+  });
+
   it("asks nothing more once it is ended, a call that waits a limit out among them", async () => {
     const at = fakeHost([{ status: 204 }]);
     const client = discordClient(at.host, TOKEN);

@@ -1086,12 +1086,12 @@ describe("discordGateway: refused for good", () => {
     identifying.socket().say(hello());
     await identifying.settle();
     expect(ops(identifying.socket().sent)).toEqual([2]);
+    // Discord's first word of the session is on its way as the refusal is told: it arrives on a
+    // connection the source closed by then, and is nobody's to take.
+    identifying.socket().say(ready());
     third.abort();
     await identifying.settle();
     expect(identifying.socket().closedWith).toEqual([1000]);
-    // Discord's first word of the session, on its way then, is nobody's to take.
-    identifying.socket().say(ready());
-    await identifying.settle();
     expect(identifying.told).toEqual([]);
     expect(identifying.stood).not.toContain("connected");
     await identifying.pass(DISCORD_REFUSED_WAIT_MS);
@@ -1141,6 +1141,86 @@ describe("discordGateway: refused for good", () => {
     expect(refusals(few.log)).toBe(1);
   });
 
+  it("takes the same refusal in every other wait of its own: before a session of a count unsaid, between two sessions, at twenty an hour, and before it asks again", async () => {
+    const WORDS = "waiting: Discord refuses the token kept as discord.bot_token";
+
+    // While it waits before a session, where Discord does not say how many are left.
+    const first = new AbortController();
+    const unsaid = begin(
+      {
+        rest: (asked) =>
+          asked.path === "/gateway/bot" ? { json: { url: GATEWAY, shards: 1 } } : undefined,
+      },
+      { refused: first.signal },
+    );
+    await unsaid.settle();
+    expect(unsaid.stood.at(-1)).toMatch(/^waiting: Discord does not say how many sessions/);
+    first.abort();
+    await unsaid.settle();
+    expect(unsaid.stood.at(-1)).toBe(WORDS);
+    await unsaid.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await unsaid.ended).toBe("authentication_failed");
+    expect(unsaid.sockets).toHaveLength(0);
+    expect(unsaid.asked).toHaveLength(1);
+    expect(refusals(unsaid.log)).toBe(1);
+
+    // While it waits for a second session to be five seconds and a half after the first.
+    const second = new AbortController();
+    const apart = await standing({}, { refused: second.signal });
+    apart.socket().say({ op: 9, d: false });
+    await apart.pass(3000);
+    // Where to connect was asked again, and nothing is opened yet.
+    expect(apart.asked).toHaveLength(2);
+    expect(apart.sockets).toHaveLength(1);
+    second.abort();
+    await apart.settle();
+    expect(apart.stood.at(-1)).toBe(WORDS);
+    await apart.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await apart.ended).toBe("authentication_failed");
+    expect(apart.sockets).toHaveLength(1);
+    expect(apart.asked).toHaveLength(2);
+    expect(refusals(apart.log)).toBe(1);
+
+    // While it waits for the oldest of twenty sessions to be an hour old.
+    const third = new AbortController();
+    const twenty = begin({}, { refused: third.signal });
+    await twenty.settle();
+    for (let session = 1; session <= 20; session += 1) {
+      twenty.socket().say(hello());
+      twenty.socket().say(ready(1, { session_id: `session-${session}` }));
+      await twenty.pass(61_000);
+      twenty.socket().say({ op: 9, d: false });
+      await twenty.pass(3000);
+    }
+    expect(twenty.stood.at(-1)).toMatch(/^waiting: 20 sessions were begun at Discord/);
+    const asked = twenty.asked.length;
+    third.abort();
+    await twenty.settle();
+    expect(twenty.stood.at(-1)).toBe(WORDS);
+    await twenty.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await twenty.ended).toBe("authentication_failed");
+    expect(twenty.sockets).toHaveLength(20);
+    expect(twenty.asked).toHaveLength(asked);
+    expect(refusals(twenty.log)).toBe(1);
+
+    // While it waits to ask again, where Discord did not say where to connect.
+    const fourth = new AbortController();
+    const unanswered = begin(
+      { rest: (asked) => (asked.path === "/gateway/bot" ? { fails: true } : undefined) },
+      { refused: fourth.signal },
+    );
+    await unanswered.settle();
+    expect(unanswered.stood.at(-1)).toBe("waiting: Discord does not say where to connect (failed)");
+    fourth.abort();
+    await unanswered.settle();
+    expect(unanswered.stood.at(-1)).toBe(WORDS);
+    await unanswered.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(await unanswered.ended).toBe("authentication_failed");
+    expect(unanswered.sockets).toHaveLength(0);
+    expect(unanswered.asked).toHaveLength(1);
+    expect(refusals(unanswered.log)).toBe(1);
+  });
+
   it("says the refusal once where the question for the address was refused and the call says so after", async () => {
     const refused = new AbortController();
     const t = begin(
@@ -1154,9 +1234,15 @@ describe("discordGateway: refused for good", () => {
     );
     await t.settle();
     expect(refusals(t.log)).toBe(1);
-    // Whoever made the calls says, a moment later, that the account keeps that token still.
+    let over = false;
+    void t.ended.then(() => {
+      over = true;
+    });
+    // Whoever made the calls says, a moment later, that the account keeps that token still:
+    // nothing more is said, and the wait under way is neither cut nor begun again.
     refused.abort();
     await t.pass(DISCORD_REFUSED_WAIT_MS - 1);
+    expect(over).toBe(false);
     expect(refusals(t.log)).toBe(1);
     expect(t.asked).toHaveLength(1);
     await t.pass(1);
@@ -1171,8 +1257,14 @@ describe("discordGateway: refused for good", () => {
     await t.settle();
     const said = t.log.length;
     const stood = t.stood.length;
+    let over = false;
+    void t.ended.then(() => {
+      over = true;
+    });
     refused.abort();
     await t.pass(DISCORD_REFUSED_WAIT_MS - 1);
+    // The wait under way goes on to its own end.
+    expect(over).toBe(false);
     expect(t.log).toHaveLength(said);
     expect(t.stood).toHaveLength(stood);
     await t.pass(1);

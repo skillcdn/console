@@ -162,7 +162,8 @@ No wake is raised by an account's listening to a conversation whole, and the run
 **What was written while nothing listened is brought once a source listens again** ([ADR-0325](../../adr/messenger.md)).
 A messenger sends nothing again that no connection of the source's heard: what was written while the runner was down, or its socket broken, would otherwise reach the agent only with the next message in the same place.
 So a source keeps the moment of the machine's clock at which it last knew itself to listen (`listened`, among what it keeps): from the messenger's first word on a connection, once a minute while the connection stands,
-and at its end where the source knows that it heard until then, having ended it itself or been asked for a new one in so many words.
+and at its end where the source knows that it heard until then: which ends say so is each source's own.
+`slack` keeps it as the runner stops and where Slack asks for a new connection in so many words; `discord` as the runner stops alone, with its last heartbeat answered ([What was written at Discord while nothing listened](discord-gap.md)).
 What a source keeps is so written to its file about once a minute while a connection stands, whether or not anything was heard: two thousand short names at the most, which is what a gap is told by after a runner went down unasked.
 A connection that broke leaves the last moment kept, since nothing says when it stopped hearing.
 A minute that comes ten seconds late or more is a machine that slept, and so is an end that comes so long after the minute before it: nothing says that the connection heard meanwhile, so the moment is kept no more on it, and it leaves the moment of before the sleep however it ends.
