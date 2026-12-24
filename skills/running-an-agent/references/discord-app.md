@@ -81,6 +81,7 @@ The tool's answer says how long the value it kept is: where that is a few charac
 Where you cannot name the element without looking at the page while the token stands, do not look: leave the page, say so to your manager with what the tool answered, and reset the token again once you can keep it, since one that was shown and not kept is lost.
 Never print it, and put it in no file of your desk, no message and no report.
 Reset it again only where it leaked or was lost: the token before it ends at once, and the new one is kept under the same name.
+Your runner goes by what your store keeps: it listens with the new one within a minute or so, and where the name is taken out it ends the bot's session and waits.
 
 ## The runner
 
