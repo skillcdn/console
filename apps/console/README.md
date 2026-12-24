@@ -241,6 +241,7 @@ The rules for changing this workspace are in [`AGENTS.md`](AGENTS.md).
 
 A test file with a board names it once, at its top, and writes no set-up of its own:
 `boardOf` in `src/testing/api.ts` makes it on a database of the file's own and ends it after the last test, `pluginsOn` in `src/testing/plugin-console.ts` makes it with plugins in the compiled host, and `browserOn` in `src/testing/browser.ts` listens for a real Chromium.
+`leaveBoard` in `src/testing/leave-board.ts` is `pluginsOn` with two plugins at work on one board, which `src/http/plugin-board.int.test.ts`, `plugin-people.int.test.ts` and `plugin-calls.int.test.ts` each make for themselves.
 `apiOf` answers what is asked of such a board: a request as a session, which carries the pages' origin on a write as a browser does, as a token, or as nobody; an answer read by its schema; and the accounts, runs and tokens a test begins with.
 Whom a request is made as is part of what a test of a permission says, so it is written out at each call.
 
