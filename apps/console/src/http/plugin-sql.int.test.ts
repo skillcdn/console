@@ -289,7 +289,7 @@ describe("a plugin with a schema of its own", () => {
         /^the migrations of the plugin tally were not applied, nor its records upgraded: .*: console-migrate, .*; run migrate again, which goes on from where this run stopped$/,
       );
       await run.end();
-      await expect.poll(() => problems(soon)).toEqual([]);
+      await expect.poll(() => problems(soon), { timeout: 10_000 }).toEqual([]);
       expect((await soon.invoke("tally", "command", "count", {}, alice)).text).toBe("0");
       // The other has nothing left to apply, and names the problem until it is brought to look.
       expect(await problems(late)).toEqual(held);

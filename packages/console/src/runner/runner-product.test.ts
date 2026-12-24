@@ -302,13 +302,15 @@ describe.concurrent("the runner, of keeping its product current (ADR-0206)", () 
     setup,
   }) => {
     // Written while the clock ran a month ahead: the week is counted from the start.
+    // It is measured and not looked at in between, which a machine at work can be late for; a
+    // timer may fire a millisecond early.
+    const from = performance.now();
     const { product } = setup({
       state: told({ said: Date.now() + 30 * DAY }),
       productEveryMs: 300,
     });
-    await sleep(100);
-    expect(product.sessions).toHaveLength(0);
     const session = await sessionOf(product);
+    expect(performance.now() - from).toBeGreaterThan(290);
     await until("the message", () => session.sent.length === 1);
     expect(session.sent[0]?.text).toContain(words(STARTED_AS, true));
   });

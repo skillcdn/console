@@ -1051,7 +1051,9 @@ describe("the board's wakes (ADR-0085)", () => {
         false,
       ],
     ]);
-  });
+    // Some twenty passes over the whole board, one after another: past the usual time where the
+    // machine is at work with other tests.
+  }, 90_000);
 
   it("wakes an account that follows a task on purpose when the work on it ends, with what it ended with (ADR-0234)", async () => {
     await wakes.sweep();

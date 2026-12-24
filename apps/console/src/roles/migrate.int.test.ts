@@ -1,6 +1,6 @@
 import process from "node:process";
 import { REST_ROUTES, restPluginsSchema } from "@skillcdn/console/api";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Client } from "pg";
 import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -64,8 +64,9 @@ const migrate = async (
   environment: Record<string, string> = { WORKSPACE_NAME: "Acme" },
   /** How long it waits for the migrations' lock; as a deployment's does where left out. */
   lockWaitMs?: number,
+  /** Where its lines are kept, for a test that reads them while the role still runs. */
+  lines: Record<string, unknown>[] = [],
 ): Promise<Record<string, unknown>[]> => {
-  const lines: Record<string, unknown>[] = [];
   const logger = pino(
     { level: "info" },
     { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
@@ -208,16 +209,13 @@ describe("the migrate role, with a plugin in the image", () => {
       await expect(migrate({}, 200)).rejects.toThrow(
         /^another run of the migrations held their lock for more than 0\.2 s: console-plugin-migrate, .*; try again once it has ended$/,
       );
-      const going = migrate({});
-      const waiting = async () =>
-        (
-          await drizzleOf(h.database).execute(
-            sql`select 1 from pg_stat_activity where datname = current_database() and application_name = 'console-migrate' and query like '%pg_try_advisory_lock%'`,
-          )
-        ).rows.length;
-      await expect.poll(waiting, { timeout: 5_000 }).toBe(1);
+      const lines: Record<string, unknown>[] = [];
+      const going = migrate({}, undefined, lines);
+      // The lock is let go only once the role said that it waits: whom for is asked of the
+      // database after the lock was refused, and nobody holds it by then on a machine at work.
+      await expect.poll(() => lines.length, { timeout: 30_000 }).toBe(1);
       await other.query("select pg_advisory_unlock(5434002)");
-      const lines = await going;
+      await going;
       expect(lines[0]).toMatchObject({
         level: 30,
         msg: "waiting for the migrations' lock",
