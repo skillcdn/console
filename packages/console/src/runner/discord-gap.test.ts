@@ -1390,7 +1390,7 @@ describe("the discord wake source reads what was written while nothing listened 
     await stand(t);
     await t.pass(MINUTE);
     expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
-    expect(t.lines()[1]).toMatch(/^# Written 3 hours ago: it reaches you late/);
+    expect(t.lines()[1]).toBe(`# ${late("3 hours")}`);
     await t.pass(HOUR);
     expect(t.raised).toHaveLength(1);
     expect(t.kept.has(KEPT_BEHIND)).toBe(false);
@@ -1997,10 +1997,57 @@ describe("the discord wake source reads what was written while nothing listened 
       `discord:${CHANNEL}:${idAt(-200)}`,
       `discord:${CHANNEL}:${idAt(-200)}`,
     ]);
-    // The source listened as it was written: the line says that it comes late, and not why.
+    // A read that a wake not taken began knows of no while in which nothing listened: the
+    // line says that it comes late, and not why.
     expect(t.lines(1)[1]).toMatch(/^# Written .* ago: it reaches you late$/);
     expect(t.kept.get(carriedAs(idAt(-200)))).toBe("woke");
     expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+    await over(t);
+  });
+
+  it("says of a message heard whose wake the console did not take that it comes late and not why, though a gap of listening was found within a minute of it", async () => {
+    const server = serverOf({ channels: [channelOf(CHANNEL, idAt(-200))] });
+    const t = begin({
+      beats: true,
+      // The source listened five seconds before: no gap as the first session stands.
+      kept: listened(5 * SECOND),
+      // The console takes no wake at first.
+      takes: (before) => before > 0,
+      rest: discordOf({ [CHANNEL]: [wrote(CHANNEL, -200, naming)] }),
+    });
+    // The first wake is on its way to the console for as long as the test says.
+    const raise = t.host.raise;
+    let answer = (): void => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    Object.assign(t.host, {
+      raise: async (wake: Parameters<typeof raise>[0]) => {
+        if (t.raised.length === 0) {
+          await answered;
+        }
+        return raise(wake);
+      },
+    });
+    await stand(t, server);
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-200), ...naming }));
+    expect(t.raised).toHaveLength(0);
+    // Discord takes the session no more, and the next stands some seconds on: a gap of
+    // listening, whose minute either side holds the moment of the message.
+    t.socket().say({ op: 9, d: false });
+    await standsAgain(t, server);
+    await t.pass(2 * SECOND);
+    expect(swept(t)).toEqual([CHANNEL]);
+    expect(t.raised).toHaveLength(0);
+    // The console answers that it does not take the wake: the read of the gap raises the
+    // message again, and says of it what is known, that the source heard it.
+    answer();
+    await t.pass(10 * SECOND);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-200)}`,
+      `discord:${CHANNEL}:${idAt(-200)}`,
+    ]);
+    expect(t.lines(1)[1]).toMatch(/^# Written [0-9]+ seconds ago: it reaches you late$/);
     await over(t);
   });
 

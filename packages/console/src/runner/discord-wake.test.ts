@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { wakeTextOf } from "../wake-text.js";
 import {
   type DiscordHeard,
@@ -361,6 +362,52 @@ describe("a wake from Discord, raised", () => {
     expect(t2.lines().filter((line) => line.startsWith("> said"))).toEqual(
       [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((n) => `> said ${n}`),
     );
+  });
+
+  it("measures the room for what was said before with the wake's own line that says it comes late: where the line that names why leaves one message no room, the wake carries one fewer than with the line that does not", async () => {
+    const EARLIER = 4;
+    /**
+     * How many of four earlier messages a late wake carries where the message that wakes is so
+     * many short lines, with the line that names why it comes late or the one that does not.
+     */
+    const carried = async (lines: number, unheard: boolean): Promise<number> => {
+      const t = machine(
+        Array.from({ length: EARLIER }, (_, n) =>
+          typed({ id: idAt((n + 1) * 60_000), content: `${"x".repeat(480)} ${n}` }),
+        ),
+      );
+      const heard = mention({
+        content: `<@${BOT}>\n${Array.from({ length: lines }, () => "yyyy").join("\n")}`,
+      });
+      await raiseDiscordWake(
+        t.host,
+        discordClient(t.host, TOKEN),
+        heard,
+        [SERVER],
+        new AbortController().signal,
+        undefined,
+        { late: true, unheard },
+      );
+      const said = t.lines();
+      expect(said[1]?.endsWith(": it reaches you late")).toBe(!unheard);
+      expect(said[1]?.endsWith("nothing listened at Discord for you")).toBe(unheard);
+      expect(said.filter((line) => line === "> yyyy")).toHaveLength(lines);
+      expect(said.join("\n").length).toBeLessThan(MAX_SIGNAL_LENGTH);
+      return said.filter((line) => line.startsWith("> xxxx")).length;
+    };
+    // The longest message of short lines with which the wake that does not name why carries
+    // all four: a line more, and the fourth has no room. The message is short of the length
+    // past which it is cut itself.
+    let lines = 740;
+    while (lines > 600 && (await carried(lines, false)) < EARLIER) {
+      lines -= 1;
+    }
+    expect(await carried(lines, false)).toBe(EARLIER);
+    expect(await carried(lines + 1, false)).toBe(EARLIER - 1);
+    // The line that names why is some sixty characters longer, which is the room of several
+    // such lines: with it the fourth has none, and it has where the message is as much shorter.
+    expect(await carried(lines, true)).toBe(EARLIER - 1);
+    expect(await carried(lines - 12, true)).toBe(EARLIER);
   });
 
   it("carries one earlier message whole where it is the only one", async () => {
