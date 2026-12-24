@@ -460,7 +460,9 @@ export function namedServicesOf(
 
 /**
  * The services of a workspace as the console answers them: the one it signs in through, its git
- * host and its messengers, with the first of them as `messenger` for whoever reads one.
+ * host and its messengers, with the first of them as `messenger`. The first is always answered
+ * beside the list, and not only for whoever reads one: `messengersOf` reads a list alone as
+ * none, so an answer without it names no messenger to every reader of this package.
  */
 export function servicesAnswerOf(named: {
   readonly identity?: RestWorkspaceService | undefined;

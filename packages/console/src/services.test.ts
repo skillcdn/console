@@ -687,6 +687,15 @@ describe("the messengers of a workspace", () => {
       messenger: DISCORD,
       messengers: [DISCORD, SLACK],
     });
+    // The first beside the list is no leftover for a reader of one messenger: every reader of
+    // the package reads the list by it (`messengersOf`). A console that stopped answering the
+    // key would name no messenger to any of them, the command, a runner and a page alike,
+    // whatever its list held.
+    const answered = servicesAnswerOf({ git: GIT, messengers: [DISCORD, SLACK] });
+    expect(messengersOf(answered)).toEqual([DISCORD, SLACK]);
+    const { messenger: _first, ...listAlone } = answered;
+    expect(listAlone).toEqual({ git: GIT, messengers: [DISCORD, SLACK] });
+    expect(messengersOf(listAlone)).toEqual([]);
     expect(servicesAnswerOf({ messengers: [] })).toEqual({ messengers: [] });
     expect(servicesAnswerOf({ identity: undefined, git: undefined, messengers: [] })).toEqual({
       messengers: [],
