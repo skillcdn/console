@@ -16,6 +16,7 @@ import { projectGlyphOf } from "./marks.js";
 import {
   hostOfLogin,
   isLoginAt,
+  restAgentSessionEndInputSchema,
   restAnswerInputSchema,
   restArchivedTasksSchema,
   restArchiveTasksInputSchema,
@@ -52,6 +53,7 @@ import {
   restTokenInputSchema,
   restTokenSchema,
   restTokensSchema,
+  restTranscriptBatchInputSchema,
   restVerdictInputSchema,
   restWorkSchema,
 } from "./schemas.js";
@@ -823,6 +825,58 @@ describe("a signal that waits for what wakes the account next (ADR-0214)", () =>
     const wake = { kind: "wake", source: "messenger", key: "thread:1", text: "A word." };
     expect(restRunnerWakeSchema.parse({ ...wake, waits: true })).toEqual({ ...wake, waits: true });
     expect(restRunnerWakeSchema.parse(wake)).toEqual(wake);
+  });
+});
+
+describe("a session's record, as a runner of 0.8.0 writes it (docs/specs/versions.md)", () => {
+  // Written out as that version sends it, its bounds among it: a runner of the line before writes
+  // the session it has open to its end on a console of the next line.
+  const at = "2026-12-24T09:00:00.000Z";
+  const picture = "0199c4d8-0000-7000-8000-00000000beef";
+  const events = [
+    { kind: "status", text: "Claude Code 2.1.0 started in the desk.", data: { started: true } },
+    {
+      kind: "wake",
+      text: "A task was handed to you.",
+      data: { signals: 1, waited: false, "signal.1.source": "board", "signal.1.key": null },
+    },
+    { kind: "person", text: "One more thing." },
+    { kind: "thinking", text: "" },
+    {
+      kind: "assistant",
+      text: "Done.",
+      data: { model: "claude", output: 12.5 },
+      files: [picture],
+    },
+    { kind: "tool_call", text: "{}", data: { tool: "Bash", id: "t1" } },
+    { kind: "tool_result", text: "ok", data: { id: "t1", error: false }, files: [] },
+    { kind: "permission", text: "Bash was denied.", data: { outcome: "denied" } },
+    { kind: "error", text: "The product ended.", data: {} },
+  ].map((event, index) => ({ n: index + 1, at, ...event }));
+
+  it("is taken, every kind of event and the end", () => {
+    expect(restTranscriptBatchInputSchema.parse({ events })).toEqual({ events });
+    for (const how of ["stopped", "restarted", "reset", "crashed", "exited"]) {
+      expect(restAgentSessionEndInputSchema.parse({ how })).toEqual({ how });
+    }
+  });
+
+  it("is taken as large as that version makes it", () => {
+    const facts = Object.fromEntries(
+      Array.from({ length: 32 }, (_, one) => [
+        `${one}`.padEnd(64, "n"),
+        one === 0 ? "w".repeat(1000) : one,
+      ]),
+    );
+    const full = {
+      kind: "tool_result",
+      at,
+      text: "x".repeat(262_144),
+      data: facts,
+      files: Array.from({ length: 8 }, () => picture),
+    };
+    const batch = { events: Array.from({ length: 100 }, (_, one) => ({ n: one + 1, ...full })) };
+    expect(restTranscriptBatchInputSchema.safeParse(batch).success).toBe(true);
   });
 });
 

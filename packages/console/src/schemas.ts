@@ -1807,7 +1807,11 @@ export const restAgentTurnsSchema = z.object({
 });
 export type RestAgentTurns = z.infer<typeof restAgentTurnsSchema>;
 
-/** What `POST /api/v1/agents/me/sessions/<id>/end` is sent: how the session ended, as the runner saw it. */
+/**
+ * What `POST /api/v1/agents/me/sessions/<id>/end` is sent: how the session ended, as the runner
+ * saw it. A runner of the line before sends it too, for the session it has open while it is
+ * updated (ADR-0025): what that line sends is taken for one line more, and goes with the next.
+ */
 export const restAgentSessionEndInputSchema = z.object({
   how: z.enum(["stopped", "restarted", "reset", "crashed", "exited"]),
 });
@@ -1850,7 +1854,12 @@ export const restTranscriptEventInputSchema = z.object({
 });
 export type RestTranscriptEventInput = z.infer<typeof restTranscriptEventInputSchema>;
 
-/** What `POST /api/v1/agents/me/sessions/<id>/events` is sent: a batch, in order. The same number sent again changes nothing. */
+/**
+ * What `POST /api/v1/agents/me/sessions/<id>/events` is sent: a batch, in order. The same number
+ * sent again changes nothing. A runner of the line before sends it too, for the session it has
+ * open while it is updated (ADR-0025): what that line sends, an event's own shape with it, is
+ * taken for one line more, and goes with the next.
+ */
 export const restTranscriptBatchInputSchema = z.object({
   events: z
     .array(restTranscriptEventInputSchema)
