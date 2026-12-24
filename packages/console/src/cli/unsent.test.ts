@@ -504,7 +504,7 @@ describe("the file the unsent words are kept in", () => {
     // The file's own reading fails as that of a file held by another program does, and every
     // other reading goes through as it is. A worker loads the modules once for all of its
     // files, so the store is loaded anew here, over that reading, and the modules are put back.
-    const reading = { fails: 0 };
+    const reading = { fails: 0, code: "EBUSY" };
     vi.resetModules();
     vi.doMock("node:fs/promises", async (original) => {
       const real = await original<typeof import("node:fs/promises")>();
@@ -513,7 +513,7 @@ describe("the file the unsent words are kept in", () => {
         readFile: (async (...args: Parameters<typeof real.readFile>) => {
           if (reading.fails > 0) {
             reading.fails -= 1;
-            throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+            throw Object.assign(new Error(`${reading.code}: not read`), { code: reading.code });
           }
           return real.readFile(...args);
         }) as typeof real.readFile,
@@ -553,6 +553,12 @@ describe("the file the unsent words are kept in", () => {
       expect(await store.save(third, KEPT)).toBe(true);
       expect(await store.load(PLACE)).toEqual(KEPT);
       expect(await store.load(elsewhere)).toEqual(KEPT);
+      // A failure that says that no file is there is nothing kept, a path that leads through a
+      // file, as Linux says it, among them.
+      for (const code of ["ENOENT", "ENOTDIR"]) {
+        Object.assign(reading, { fails: 1, code });
+        expect(await store.load(PLACE), code).toBeUndefined();
+      }
     } finally {
       vi.doUnmock("node:fs/promises");
       vi.resetModules();
@@ -673,6 +679,10 @@ describe("the file the unsent words are kept in", () => {
     // Kept over it all the same: the file is the command's own, and holds nothing else.
     expect(await store.save(PLACE, KEPT)).toBe(true);
     expect(await store.load(PLACE)).toEqual(KEPT);
+    // Longer than all the command keeps could be written, it is not even read.
+    const text = await readFile(join(dir, "unsent.json"), "utf8");
+    await writeFile(join(dir, "unsent.json"), text + " ".repeat(4_000_000));
+    expect(await store.load(PLACE)).toBeUndefined();
   });
 
   it("keeps where words go with them, and nothing marked for another conversation than its place's", async () => {
