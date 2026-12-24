@@ -4827,4 +4827,72 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(u.lines().join("\n")).not.toContain("since the last message a wake brought you");
     await over(u);
   });
+
+  it("marks and counts nothing the account answered as said to the agent too, in a conversation of the agent's begun since", async () => {
+    // Asked, and answered, before the agent's conversation began.
+    const asked = [
+      ...Array.from({ length: 12 }, (_, n) =>
+        wrote(DIRECT, 50 * SECOND - n * SECOND, { content: `Question ${n + 1}` }),
+      ),
+      wrote(DIRECT, 20 * SECOND, { author: { id: BOT, bot: true }, content: "Sent." }),
+    ];
+    const heard = typed({
+      id: idAt(-2 * SECOND),
+      channel_id: DIRECT,
+      content: "Thanks. And the second one?",
+      guild_id: undefined,
+    });
+    const t = begin({
+      beats: true,
+      began: AT - 5 * SECOND,
+      kept: listened(15 * SECOND, { ...busy, [directAs(DIRECT)]: idAt(20 * SECOND) }),
+      rest: discordOf({ [DIRECT]: [...asked, heard] }),
+    });
+    await stand(t);
+    await t.pass(2 * SECOND);
+    await t.event("MESSAGE_CREATE", heard);
+    await t.pass(5 * MINUTE);
+    const lines = t.lines(t.raised.findIndex((wake) => wake.key === `discord:${DIRECT}`));
+    expect(lines).toContain("> Thanks. And the second one?");
+    // What led up to it is carried, the account's own answer among it, and none of it is said
+    // to be the agent's to answer.
+    expect(lines).toContain("> Sent.");
+    expect(lines).toContain("> Question 12");
+    expect(lines.join("\n")).not.toContain("said to you too");
+    expect(t.raised.filter((wake) => wake.key === `discord:${DIRECT}`)).toHaveLength(1);
+    await over(t);
+  });
+
+  it("marks the message a thread was begun from as said to the agent too, whatever the account wrote in the thread: it is of the channel", async () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    const root = wrote(CHANNEL, 170 * MINUTE, { ...naming, content: `<@${BOT}> can you look?` });
+    const t = begin({
+      beats: true,
+      began: AT - MINUTE,
+      kept: listened(3 * HOUR),
+      rest: discordOf({
+        [THREAD]: [
+          wrote(THREAD, 169 * MINUTE, { type: 21, content: "", referenced_message: root }),
+          wrote(THREAD, 160 * MINUTE, { content: "I look too." }),
+          wrote(THREAD, 150 * MINUTE, { author: { id: BOT, bot: true }, content: "Looking." }),
+          wrote(THREAD, HOUR, { content: "And?" }),
+        ],
+        [CHANNEL]: [root],
+      }),
+    });
+    await stand(
+      t,
+      serverOf({
+        channels: [channelOf(CHANNEL, idAt(170 * MINUTE))],
+        threads: [threadOf({ member, last_message_id: idAt(HOUR) })],
+      }),
+    );
+    await t.pass(MINUTE);
+    // The channel's own read finds it told: one wake of the two.
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+    expect(t.lines().filter((line) => line.endsWith(", said to you too"))).toEqual([
+      `# 1 hour before it, from the account ${TOM}, said to you too`,
+    ]);
+    await over(t);
+  });
 });

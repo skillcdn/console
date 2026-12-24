@@ -453,18 +453,22 @@ async function beforeOf(
   // where an answer is a reply to one message, the id an answer to it names.
   // Never by a wake that waits: it wakes nobody, so what it carries is information, all of it,
   // and a message said to the agent keeps the wake of its own.
+  // What stands before the account's own later message there is let go, unmarked and uncounted,
+  // whichever conversation of the agent's that was written in: the account was there since. By
+  // the place: the message a thread was begun from is of the thread's channel, and what the
+  // account wrote in the thread lets nothing go there, as the read of the channel has it.
+  const wroteAt = earlier.findLast((one) => one.channel === where.id && mine(one, me))?.id;
+  const letGo = (id: string): boolean => wroteAt !== undefined && snowflakeBefore(id, wroteAt);
   const toAgent = new Set(
-    (heard.waits ? [] : since).filter((one) => gap.toAgent?.(one) === true).map((one) => one.id),
+    (heard.waits ? [] : since)
+      .filter((one) => gap.toAgent?.(one) === true && !(one.channel === where.id && letGo(one.id)))
+      .map((one) => one.id),
   );
   // What whoever read the place judged said to the agent that no line of this wake marks:
   // counted among the rest said to the agent, whatever a mark says and whichever wake carried
   // it before as information, since nothing woke for it (`saidToo`). So it is further back
-  // than this read reaches. What stands before the account's own later message there is let
-  // go: the account was there since.
-  const wroteAt = wrote === -1 ? undefined : earlier[wrote]?.id;
-  const further = saidToo.filter(
-    (id) => !toAgent.has(id) && (wroteAt === undefined || snowflakeBefore(wroteAt, id)),
-  );
+  // than this read reaches.
+  const further = saidToo.filter((id) => !toAgent.has(id) && !letGo(id));
   const beyond = further.length;
   const tooOf = (one: DiscordMessage): string =>
     !toAgent.has(one.id)

@@ -53,6 +53,8 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   Where no message fits in the wake at all, the heading says the count before the command (`..., none of which fits in this wake, and 2 of those messages were said to you as the one that woke you was: console agent messages ...`),
   and so does the line of a read that failed (`What was said there before it could not be read (unavailable). Of it, 1 message was said to you as the one that woke you was: console agent messages ...`).
   Where the wake carries nothing of what was said before, a wake before it having brought the agent all of it as information, a line of its own stands in the heading's place and says the count (`Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages ...`).
+  None is marked or counted that stands before the account's own later message in the same place, the account having been there since: so in a conversation begun anew too, whose first wake carries both.
+  The message a thread was begun from is of its channel, and what the account wrote in the thread lets go of nothing there.
   A wake that waits marks none and counts none: it wakes nobody, and such a message keeps the wake of its own.
   One on a line of the wake is kept as one that woke, and nothing raises it again.
   One the wake counts and does not carry is kept as told, and nothing raises it or counts it again in the same conversation: the agent was told of it, with the command that reads it.

@@ -66,7 +66,7 @@ Written from Discord's documentation and tested against invented frames and answ
     What was said there before it is read as the wake is raised, as for any wake, so the earlier messages of the gap stand in it once, each that was said to the agent too behind a line that says so ([What was said before a message at Discord](discord-wake-text.md#what-was-said-before-a-message-at-discord)).
     One of them that a wake carried before as information, a wake that waits say, raised between the moment the session stood and the read of the place, is counted in the heading still, whatever that wake marked as brought: nothing woke for it.
     Where the wake then carries nothing of what was said before, a line of its own says how many (`Of what was said there before it, 1 message was said to you as the one that woke you was: console agent messages discord:<place>`).
-    What stands before the account's own later message there is counted for nothing: the account was there since.
+    What stands before the account's own later message there is neither marked nor counted: the account was there since.
     Where an earlier message of the gap has the account follow the place from there on, the place's one wake says so, whichever message wakes: the message that began it has no wake of its own to say it in.
     A message that woke already, in the minute before the gap or on the session since, is raised by nothing, and neither is a place where the account wrote after the latest said to it, nor a message whose wake would wait that another wake carried since.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
