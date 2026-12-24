@@ -67,7 +67,7 @@ export const GAP_OWED = 20;
 /** How many gaps of listening one read remembers the two ends of, the latest: what a late wake's line names its cause by (`GapTold.unheard`). */
 export const GAP_UNHEARD = 8;
 /** Of how many messages heard whose wake was not taken a read remembers the moment, the latest: none of them was written while nothing listened (`GapTold.unheard`). */
-const GAP_HEARD = 64;
+export const GAP_HEARD = 64;
 /** Of how many wakes the console did not take a read is handed the places (`GapWatch.missed`): past them, everything is read. */
 export const GAP_MISSED = 20;
 /** How long a place is named at the most, as a source names one of a wake not taken. */
@@ -1028,7 +1028,9 @@ export const saidTooUnfit = (said: number): string =>
  * The line a wake carries in place of that heading where it carries nothing of what was said
  * before, a wake having brought the agent all of it as information, and `said` of those
  * messages were said to the agent with nothing woken for them (ADR-0325): before the command
- * that reads them.
+ * that reads them. Discord's wake alone says it so: at Slack such a count stands in a line
+ * beside a heading of what the wake carries too, where "before it" would say something else,
+ * so the two are not one sentence.
  */
 export const saidTooAlone = (said: number): string =>
   `Of what was said there before it, ${said} ${said === 1 ? "message was" : "messages were"} said to you as the one that woke you was`;
