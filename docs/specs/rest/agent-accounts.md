@@ -154,6 +154,6 @@ It is answered with `cache-control: no-store`.
 The code is an invitation and no credential: it says which account a setup is for, and gives nobody the account.
 
 The guide is made from that answer by the package (`setupGuideOf`, `setupGuideText`), for that account and those services:
-first the line itself, which a session on the agent's machine is told and does the rest from, then what has to be there for it, then what the agents do themselves: what the agent asks the person at the machine for and how the account signs the command in as itself, what the agent does when it starts, how it signs in elsewhere in a browser, and what it asks for where it cannot.
+first the line itself, which a session on the agent's machine is told and does the rest from, then what has to be there for it, then the rest: what the agent asks the person at the machine for and how the account signs the command in as itself, what the agent does when it starts, how it signs in elsewhere in a browser, and what it asks for where it cannot.
 It says what has to be there at a service and never who makes an account there ([ADR-0094](../../adr/agent-accounts.md)).
 `console agent setup --console <origin> --code <code>` prints it for the agent, without the line it was just given, and the page `/setup/<code>` shows it to a person, the line and what has to be there open and the rest folded, who is asked for no sign-in there ([cli/setting-a-machine-up.md](../cli/setting-a-machine-up.md)).

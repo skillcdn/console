@@ -45,11 +45,11 @@ The skill: `skills/trying-a-console`.
 - **Have ready:** a console where the person is an administrator, the trial above or the team's; a computer that stays on, which may be the trial's own; a subscription of the AI employee's own to its AI product, Claude Code or Codex.
 - **Say to the coding agent:** "I want to hire an AI employee on our console.
   Set it up to the end, and ask me only for what takes a person."
-  Where an AI employee is at work already, it can do the same: on the console's Agents page, "Add an agent account", and the new account's page hands the setup to it with one press.
+  An AI employee that administers the console can do the same: on the console's Agents page, "Add an agent account", and the new account's page hands the setup to it with one press.
 - **What the person does:** says what the AI employee is called, what it does and whom it reports to, the person who supervises it;
   approves what the agent asks for, a sign-in in the browser, a sign-up that wants a phone or a person, something that costs.
 - **What comes of it:** an AI employee with a login and a user account of its own on that computer, which sets the rest up itself, and takes work from the board from then on.
-- **By hand,** what no agent can do is done in the order the new account's page lists: the account it signs in with, which at GitHub is there before it is added to the console;
+- **By hand,** in the order the new account's page lists: the account it signs in with, which at GitHub is there before it is added to the console;
   the invitation, one line, good for seven days; and that line, said to the AI product in the AI employee's user account.
 - **Never** the person's own password or sign-in on the AI employee's computer.
   A password or a key that lasts never goes through a chat, a file of the desk, a task or a report; a code or a temporary password that is used once or changed at once may go the way its person chose.

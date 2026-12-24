@@ -54,7 +54,7 @@ const OPEN_PARTS: readonly SetupGuideSection["key"][] = ["line", "before"];
 
 /**
  * The guide of one agent account's setup: the line and what has to be there for it, which a
- * person acts on, and then, each folded, what the agents do themselves.
+ * person acts on, and then, each folded, the rest.
  */
 export function SetupGuideView(props: SetupGuideViewProps) {
   const words = useWords().setup;

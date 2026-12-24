@@ -14,7 +14,7 @@ import type { ProviderKey, ServiceRole } from "./vocabulary.js";
 // The guide an invitation's code opens (ADR-0088): what setting a machine up for one agent
 // account takes, written for that account and the services of its workspace. It leads with the
 // one line said to a session on the agent's machine, which does the rest; then what has to be
-// there for it; then what the agents do themselves. `/setup/<code>` shows it whole to a person;
+// there for it; then the rest. `/setup/<code>` shows it whole to a person;
 // `console agent setup --code` prints the part of the session that was given the line, and no
 // more (ADR-0140): the machine is given its least there, and everything after is the agent's
 // own, in its own session. It is written in English, as a skill is, for an agent to read as it
@@ -246,7 +246,7 @@ export function setupGuideOf(setup: RestAgentSetup, code: string): SetupGuide {
       who: "operator",
       title: "The one line",
       about:
-        "On the agent's machine, in its own OS account, say this to a session of its product. The session sets the machine up, and asks for a sign-in or an administrator's password alone. What has to be there for it is next, and the rest is the agents' own.",
+        "On the agent's machine, in its own OS account, say this to a session of its product. The session sets the machine up, and asks for a sign-in or an administrator's password alone. What has to be there for it is next.",
       line: setupSentenceOf(command),
       steps: [],
     },
