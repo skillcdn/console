@@ -3778,7 +3778,7 @@ async function raiseGathered(
     says: `Gathered from Slack: what was written in conversations you are a member of since you were last handed them, ${
       gathered.places.some((one) => one.unjudged)
         ? "what was said to you by name not told apart from the rest this time. Read it, and answer where it was said to you or your word is needed"
-        : "none of it said to you by name. It is news: read it, and answer only where your word is needed"
+        : "none of which woke you. It is news: read it, and answer only where your word is needed"
     }, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>`,
   };
   const rest: WakePart[] = [];

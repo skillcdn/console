@@ -139,7 +139,7 @@ it is tested against invented answers, and was not seen in a workspace.
     Where the latest of a place woke already, by an event whose wake could read nothing of what was said before it say, the wake is for the latest before it that nothing woke for, among the latest twenty said to the agent there that it did not have as the sweep read them.
     The wake of an event heard there after the sweep read the place and before it raised its wake counts all that the sweep found said to the agent there, and nothing is owed there then.
     Whoever wrote sees that the agent has the message, as with an event's, and a wake that would have waited waits.
-    Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass, and is never handed to what is gathered, whose words say that none of it was said to the agent by name.
+    Twenty wakes a pass, the places read first: a place past that gets its wake in the next pass, and is never handed to what is gathered, whose words say that none of it woke the agent.
     A wake the console did not take is not counted, nothing is kept of it, and nothing more is raised in that pass: the next pass raises it again.
     A wake whose own read of what was said before fails for now is not raised while a pass is to come, tried once a pass, and at the last pass it is raised with how many of those messages were said to the agent ([Wake sources](wake-sources.md)).
   - **The messenger's limit on requests.**

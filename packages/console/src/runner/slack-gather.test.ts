@@ -23,7 +23,7 @@ describe("the slack wake source", () => {
     const MINUTE = 60_000;
     const TOKEN = "xoxp-not-a-real-token";
     const FIRST =
-      "Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>";
+      "Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>";
     /** A message of a channel that names nobody, as its event says it and as a read answers it. */
     const talk = (ts: string, text: string, over: Record<string, unknown> = {}) =>
       message({ text, ts, team: "T0ACME", ...over });

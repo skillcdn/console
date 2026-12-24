@@ -31,11 +31,11 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     A runner started again holds none of this: where the conversation's mark moved meanwhile, a message held back is not found again, and reaches the agent as what was said before the next message there.
     Left out of what was read are the member's own messages, told by the member an event of this run named or, where none did, by whose the token is (`auth.test`), and every message a wake carried already.
     Where neither says whose the token is, what was said to the account is not told from the rest and stays in what is handed over, and the wake's first line claims nothing of names:
-    it says `what was said to you by name not told apart from the rest this time. Read it, and answer where it was said to you or your word is needed` in place of `none of it said to you by name. It is news: read it, and answer only where your word is needed`.
+    it says `what was said to you by name not told apart from the rest this time. Read it, and answer where it was said to you or your word is needed` in place of `none of which woke you. It is news: read it, and answer only where your word is needed`.
   - **The wake** is one for all of it, under the key `slack:gathered`, which names no place:
 
     ```
-    # Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of it said to you by name. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>
+    # Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>
     # In the channel C0123ABCD, 7 messages since the last a wake brought you from there, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages slack:C0123ABCD
     # 42 minutes ago, from the member U0123ABCD (@kim in the console, a supervisor of yours: your manager), the message 1762800000.000100, with 2 replies under it
     > Shipping at noon.
