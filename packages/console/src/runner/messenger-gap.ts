@@ -771,8 +771,10 @@ export function gapWatch<Left>(
  * messages otherwise. What was written before the account's own last message there counts for
  * nothing: the account was there since. Moments are the messenger's own, told apart by
  * `before`. What the agent has by the time it is told here (`has`), woken by it or told of it
- * in a count, is passed over, its place alone kept: the few messages held are of those it has
- * not, however many later ones a wake of an event brought it.
+ * in a count, is passed over, its place and how late the latest of it is alone kept: the few
+ * messages held are of those it has not, however many later ones a wake of an event brought it.
+ * What would only have waited and stands before that is owed nothing: that wake was the one wake
+ * there, and it reached past it.
  */
 export function saidLatest<Said>(
   before: (one: string, other: string) => boolean,
@@ -806,6 +808,8 @@ export function saidLatest<Said>(
   type Latest = { readonly moment: string; readonly one: Said } | undefined;
   const said = new Map<string, { woke: Latest; waited: Latest }>();
   const mine = new Map<string, string>();
+  /** The latest message of a place the agent had by the time it was told here. */
+  const had = new Map<string, string>();
   const all = new Map<string, Set<string>>();
   const ones = new Map<string, Map<string, Said>>();
   const counts = (place: string, moment: string): void => {
@@ -819,12 +823,20 @@ export function saidLatest<Said>(
     }
     all.set(place, moments);
   };
+  /** Notes a moment of a place where it is later than the one noted. */
+  const notes = (latest: Map<string, string>, place: string, moment: string): void => {
+    const was = latest.get(place);
+    if (was === undefined || before(was, moment)) {
+      latest.set(place, moment);
+    }
+  };
   return {
     counts,
     said(place, moment, one, waits = false) {
       const was = said.get(place) ?? { woke: undefined, waited: undefined };
       said.set(place, was);
       if (!waits && has(one)) {
+        notes(had, place, moment);
         return;
       }
       if (!waits) {
@@ -850,23 +862,20 @@ export function saidLatest<Said>(
       }
     },
     own(place, moment) {
-      const was = mine.get(place);
-      if (was === undefined || before(was, moment)) {
-        mine.set(place, moment);
-      }
+      notes(mine, place, moment);
     },
     of(place, owed) {
       const wrote = mine.get(place);
-      const since = (latest: Latest): Latest =>
-        latest !== undefined && wrote !== undefined && before(latest.moment, wrote)
+      const since = (latest: Latest, moment = wrote): Latest =>
+        latest !== undefined && moment !== undefined && before(latest.moment, moment)
           ? undefined
           : latest;
       const was = said.get(place);
+      const waited = since(since(was?.waited), had.get(place))?.one;
       if (owed === undefined) {
-        return (since(was?.woke) ?? since(was?.waited))?.one;
+        return since(was?.woke)?.one ?? waited;
       }
       if (since(was?.woke) === undefined) {
-        const waited = since(was?.waited)?.one;
         return waited !== undefined && owed(waited) ? waited : undefined;
       }
       return [...(ones.get(place) ?? [])]

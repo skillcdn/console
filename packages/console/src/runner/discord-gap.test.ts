@@ -4737,4 +4737,36 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
     await over(t);
   });
+
+  it("raises no waiting wake for a message said to others that stands before what the wake of an event told of there", async () => {
+    const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
+    // Fourteen questions after a message for another account: more than a wake carries, which
+    // counts the rest.
+    const talk = [
+      wrote(THREAD, 2 * HOUR, { content: `<@${NOVA}> for you`, mentions: [{ id: NOVA }] }),
+      ...Array.from({ length: 14 }, (_, n) =>
+        wrote(THREAD, HOUR - n * MINUTE, { content: `Question ${n + 1}` }),
+      ),
+    ];
+    const heard = { id: idAt(-SECOND), channel_id: THREAD, content: "And now?" };
+    const t = begin({
+      beats: true,
+      // Direct conversations enough that the event is heard before the read comes to the thread.
+      kept: listened(3 * HOUR, busy),
+      rest: discordOf({ [THREAD]: [...talk, typed({ ...heard, guild_id: undefined })] }),
+    });
+    await stand(
+      t,
+      serverOf({ threads: [threadOf({ member, last_message_id: idAt(46 * MINUTE) })] }),
+    );
+    await t.event("MESSAGE_CREATE", typed(heard));
+    await t.pass(30 * MINUTE);
+    // The event's wake told of all of them: nothing is owed there, and what was for another
+    // account stands before that.
+    expect(t.raised.map((wake) => [wake.key, wake.waits ?? false])).toEqual([
+      [`discord:${CHANNEL}:${THREAD}`, false],
+    ]);
+    expect(t.lines()).toContain("> And now?");
+    await over(t);
+  });
 });

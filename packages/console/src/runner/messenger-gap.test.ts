@@ -1667,6 +1667,27 @@ describe("the one wake a place of what a read of a gap read", () => {
     expect(places.of("dev")).toBe("message 102");
   });
 
+  it("owes nothing to what would only have waited and stands before what the agent has there, whichever order they are told in", () => {
+    const has = (one: string): boolean => one.startsWith("had");
+    const any = (): boolean => true;
+    const places = saidLatest<string>(before, has);
+    places.said("ops", "10", "to others", true);
+    expect(places.of("ops", any)).toBe("to others");
+    places.said("ops", "20", "had, the later", false);
+    places.said("ops", "15", "had, the earlier", false);
+    expect(places.of("ops")).toBeUndefined();
+    expect(places.of("ops", any)).toBeUndefined();
+    places.said("ops", "17", "to others too", true);
+    expect(places.of("ops", any)).toBeUndefined();
+    // What was said to the agent there and it has not is owed its wake as ever, however early.
+    places.said("ops", "5", "a mention");
+    expect(places.of("ops", any)).toBe("a mention");
+    // And what waits after it is the one wake of its place.
+    places.said("dev", "20", "had", false);
+    places.said("dev", "30", "to others since", true);
+    expect(places.of("dev", any)).toBe("to others since");
+  });
+
   it("says nothing of a read that read nothing said to the agent", () => {
     const places = saidLatest<string>(before);
     places.own("ops", "20");
