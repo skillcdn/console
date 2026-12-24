@@ -211,8 +211,16 @@ export const discord: WakeSource = {
             await raiseDiscordGathered(
               host,
               client,
-              // No place the read after a gap owes its wake still is read meanwhile.
-              { state, seen, take, owes: (channel) => discordGapOwes(watch.left(), channel) },
+              // No place the read after a gap owes its wake still is read meanwhile. Nothing
+              // is owed while no session stands, since no pass begins then: the gathering
+              // reads the channel and raises what was said to the agent itself, which the
+              // read that goes on later finds woken.
+              {
+                state,
+                seen,
+                take,
+                owes: (channel) => up && discordGapOwes(watch.left(), channel),
+              },
               now(),
               reading,
             );

@@ -651,6 +651,49 @@ describe("a gap in a messenger's source's listening", () => {
     await at.watch.end();
   });
 
+  it("tells a pass between which moments nothing listened, a minute either side, and nothing of a read that only a wake not taken began", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    const told = at.sweeps[0]?.told;
+    expect(told?.unheard(T0 - DAY)).toBe(true);
+    expect(told?.unheard(T0 - 1000)).toBe(true);
+    expect(told?.unheard(T0 + GAP_MARGIN_MS)).toBe(true);
+    expect(told?.unheard(T0 - DAY - GAP_MARGIN_MS)).toBe(true);
+    expect(told?.unheard(T0 - DAY - GAP_MARGIN_MS - 1)).toBe(false);
+    expect(told?.unheard(T0 + GAP_MARGIN_MS + 1)).toBe(false);
+    expect(told?.unheard(Number.NaN)).toBe(false);
+    // By the machine's clock: a messenger's clock two minutes ahead says a moment two minutes on.
+    expect(told?.unheard(T0 + 3 * GAP_MARGIN_MS, 2 * GAP_MARGIN_MS)).toBe(true);
+    expect(told?.unheard(T0 + 3 * GAP_MARGIN_MS)).toBe(false);
+    at.sweeps[0]?.through();
+    await settled();
+    // Let go with the gap.
+    expect(told?.unheard(T0 - DAY)).toBe(false);
+    // A wake of a message heard on the connection that the console did not take: the source
+    // listened as it was written.
+    await at.pass(GAP_COOL_MS);
+    at.watch.missed(T0 + 1000);
+    await settled();
+    expect(at.sweeps).toHaveLength(2);
+    expect(at.sweeps[1]?.told.unheard(T0 + 1000)).toBe(false);
+  });
+
+  it("says of no message heard whose wake was not taken that nothing listened as it was written", async () => {
+    const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
+    at.watch.stands();
+    await settled();
+    const told = at.sweeps[0]?.told;
+    // Heard just before the connection was lost, within the minute given the messenger's
+    // clock, and its wake not taken: written while the source listened.
+    expect(told?.unheard(T0 - DAY - 1000)).toBe(true);
+    at.watch.missed(T0 - DAY - 1000);
+    expect(told?.unheard(T0 - DAY - 1000)).toBe(false);
+    expect(told?.unheard(T0 - DAY - 999)).toBe(true);
+    at.sweeps[0]?.through();
+    await settled();
+  });
+
   it("holds what the last pass left for whoever asks, and nothing once the read is through", async () => {
     const at = since({ [KEPT_LISTENED]: String(T0 - DAY) });
     expect(at.watch.left()).toBeUndefined();
@@ -1509,6 +1552,8 @@ describe("the line a late wake carries", () => {
     expect(lateLine(90, "Discord")).toBe(
       "Written 1 minute ago: it reaches you late, after a while in which nothing listened at Discord for you",
     );
+    // Where nothing says why, it says that the message comes late and no more.
+    expect(lateLine(3 * 3600)).toBe("Written 3 hours ago: it reaches you late");
     // A clock behind the messenger's says no time still to come.
     expect(lateLine(-40, "Slack")).toBe(
       "Written 1 second ago: it reaches you late, after a while in which nothing listened at Slack for you",

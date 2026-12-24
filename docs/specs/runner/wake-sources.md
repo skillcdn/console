@@ -198,6 +198,7 @@ The connection that stands next finds the gap, and so does the one that slept, w
   Where the wake's own read of what was said before fails for now, nothing is raised in that pass while another is to come; at the last pass it is raised as it stands, with a line that says how many of those messages were said to the agent.
   What was written there after it was said to others: it reaches the agent with the next wake there, as what was said before it, and what would have woken nobody is noted as ever.
   Such a wake carries one line more than a wake of an event, after its first, with the messenger's name in it: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you`.
+  It names why only for a message written in a gap of listening the read is for (`GapTold.unheard`); one read for a wake the console did not take, or found by a gathering, says `Written 3 hours ago: it reaches you late` and no more.
   Each is raised in its turn behind what was heard, counting for nothing among what a source lets wait.
 - **A read is taken up again** where a pass of it left something: a read the messenger did not answer, or limited, in passing; a wake the console did not take, which is neither counted as raised nor kept as brought; a place past the twenty wakes one pass raises.
   The next pass begins five minutes after the one before ended, at a connection that stands then, and reads only what that one could not: what was read, and who was woken for which place, is held in memory for the run.

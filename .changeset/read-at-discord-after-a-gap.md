@@ -8,6 +8,8 @@ After a session begun anew, ten seconds or more after the moment the `discord` w
 So it does at Discord's next word on a session that lived through a machine's sleep, from the moment kept before the sleep.
 It reads the direct conversations it keeps by name, then the channels and threads of the bot's servers in which Discord says something was written since, what the account follows first, and a thread archived meanwhile where the source keeps a name of it.
 One wake is raised a place, for the latest message there that would have woken the agent at once, with one line more after its first: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Discord for you`.
+The line names why only for a message written in a gap of listening; one read for a wake the console did not take, or found by a gathering, says `Written 3 hours ago: it reaches you late` and no more.
+A read that waits for a session keeps no channel from the gathering meanwhile.
 The earlier ones are carried as what was said before it, and one of them that was said to the agent as well says so at the end of its line (`said to you too`, with the message's id in a channel, where an answer is a reply to it), the heading saying once what that means.
 What would have woken nobody in a channel followed is noted for the gathered wake, which hands nothing over while a pass reads and reads no channel a read still owes its wake; a wake of an event is as it was, but that a wake that waits marks nothing as said to the agent.
 A wake the console did not take of a message heard on the session begins such a read at that message's moment, where the message was lost before.

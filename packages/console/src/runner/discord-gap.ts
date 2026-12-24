@@ -322,7 +322,7 @@ export async function sweepDiscordGap(
   running: DiscordRunning,
   pass: GapPass<DiscordLeft>,
   ending: AbortSignal,
-  told: Partial<Pick<GapTold, "unasked" | "anew">> = {},
+  told: Partial<GapTold> = {},
 ): Promise<DiscordLeft | undefined> {
   const { host, state } = running;
   // What ends the pass: the source's end, and an answer that says no token of the account's is
@@ -518,6 +518,9 @@ export async function sweepDiscordGap(
           state,
           {
             late: true,
+            // Why it comes late is said only where the watch knows that nothing listened
+            // then, and never of a message heard whose wake was not taken.
+            unheard: told.unheard?.(heard.message.at, left.ahead ?? 0) === true,
             said: [...judged],
             // While a pass is to come, a read of what was said before that fails for now
             // raises nothing yet.

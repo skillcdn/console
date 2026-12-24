@@ -100,7 +100,8 @@ function firstLine(heard: DiscordHeard, from: string, joined: boolean): string {
  * with the same servers), then the message's words, then what hangs under it, each thing behind
  * a line that says what it is. `joined` says that the bot joined the thread the message begins
  * the following of, or was a member of it already. `late` is how many seconds ago the message
- * was written, where it was read after a gap (ADR-0325): the line after the first says so.
+ * was written, where it reaches the agent late (ADR-0325): the line after the first says so,
+ * and names why only where `unheard` says that nothing listened as it was written.
  */
 export function discordWakeOf(
   heard: DiscordHeard,
@@ -108,6 +109,7 @@ export function discordWakeOf(
   servers: readonly string[] = [],
   joined = true,
   late?: number,
+  unheard = false,
 ): WakePart[] {
   const { message, others } = heard;
   // Whom a message names where it does not name the agent: among several, that is whom it was said to.
@@ -127,7 +129,7 @@ export function discordWakeOf(
         : "";
     return [
       { says: `${first}${cut}` },
-      ...(late === undefined ? [] : [{ says: lateLine(late, "Discord") }]),
+      ...(late === undefined ? [] : [{ says: lateLine(late, unheard ? "Discord" : undefined) }]),
       ...partsOf(said),
     ];
   };
@@ -201,8 +203,14 @@ interface Prior {
 
 /** What a wake is told of a read of a gap (ADR-0325), by whoever raises it. */
 export interface DiscordGapTold {
-  /** The message was read after a gap, and reaches the agent late: its wake says so after its first line. */
+  /** The message reaches the agent late, read after a gap or by a gathering: its wake says so after its first line. */
   readonly late?: boolean | undefined;
+  /**
+   * With `late`: the message was written in a while in which nothing listened at Discord, as
+   * far as whoever raises knows (`GapTold.unheard`), and the line names that as why. Otherwise
+   * the line says only that the message comes late.
+   */
+  readonly unheard?: boolean | undefined;
   /**
    * Whether a message read among what was said before this one was written in a gap that is
    * being read, and would itself have woken the agent at once, by the rules an event of it
@@ -496,7 +504,7 @@ async function beforeOf(
   // every messenger's source divides that room (`earlierWithin`). The heading is counted at
   // its longest.
   const together = roomBefore([
-    ...discordWakeOf(heard, first, servers, joined, late),
+    ...discordWakeOf(heard, first, servers, joined, late, gap.unheard === true),
     ...answered,
     { says: toAgent.size + beyond === 0 ? leads(1, true) : leads(1, true, 1, 99) },
     ...answering,
@@ -653,7 +661,11 @@ export async function raiseDiscordWake(
             },
     );
     const { who, joined } = await leading;
-    return { parts: discordWakeOf(heard, who, servers, joined, late), prior, heard };
+    return {
+      parts: discordWakeOf(heard, who, servers, joined, late, gap.unheard === true),
+      prior,
+      heard,
+    };
   });
   if (prior.unread === true) {
     // Owed still: whoever raises tries again, once what was said before can be read.

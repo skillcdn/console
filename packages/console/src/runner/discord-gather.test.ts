@@ -1208,7 +1208,8 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     expect(t.lines(0)[0]).toBe(
       `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, outside any thread`,
     );
-    expect(t.lines(0)[1]).toMatch(/^# Written .* ago: it reaches you late/);
+    // Nothing says that the source did not listen meanwhile: the line says no why.
+    expect(t.lines(0)[1]).toMatch(/^# Written .* ago: it reaches you late$/);
     expect(t.lines(0)[2]).toBe(`> <@${BOT}> can you look?`);
     expect(t.lines(0).join("\n").split("> Standup moved to ten.")).toHaveLength(2);
 
@@ -1257,6 +1258,38 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     expect(t.raised).toHaveLength(1);
     expect(t.lines(0).join("\n")).toContain("> Standup moved to ten.");
     expect(t.lines(0).join("\n")).not.toContain("can you look?");
+    expect(discordNotedOf(t.kept).noted).toEqual([]);
+    await t.pass(HOUR);
+    expect(t.raised).toHaveLength(1);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("raises one wake for several messages that named the account in one channel: the latest, with the earlier one as said to it too", async () => {
+    const by: Answers = {};
+    const answers = answering(by);
+    const t = await standing({ beats: true, listens: follows, rest: (asked) => answers(asked) });
+    await t.pass(MINUTE);
+    const first = talk(MINUTE + 1000, "Standup moved to ten.");
+    await t.event("MESSAGE_CREATE", first);
+    // Two that named the account with nothing listening: no event of either came.
+    const naming = (after: number, content: string): Record<string, unknown> => ({
+      ...talk(after, `<@${BOT}> ${content}`),
+      mentions: [{ id: BOT }],
+    });
+    const one = naming(MINUTE + 2000, "can you look?");
+    const other = naming(MINUTE + 3000, "and at this?");
+    by[CHANNEL] = [other, one, first].map((message) => ({ ...message, guild_id: undefined }));
+    await t.pass(60 * MINUTE);
+    expect(t.raised.map((wake) => wake.key)).toEqual([
+      `discord:${CHANNEL}:${idAt(-MINUTE - 3000)}`,
+    ]);
+    // It comes late, and nothing says that the source did not listen meanwhile.
+    expect(t.lines(0)[1]).toMatch(/^# Written .* ago: it reaches you late$/);
+    expect(t.lines(0).filter((line) => line.includes("said to you too: the message"))).toEqual([
+      `# 1 second before it, from the account ${TOM}, said to you too: the message ${idAt(-MINUTE - 2000)}`,
+    ]);
+    expect(t.kept.get(carriedAs(idAt(-MINUTE - 2000)))).toBe("woke");
     expect(discordNotedOf(t.kept).noted).toEqual([]);
     await t.pass(HOUR);
     expect(t.raised).toHaveLength(1);

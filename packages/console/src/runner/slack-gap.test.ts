@@ -72,6 +72,8 @@ describe("the slack wake source", () => {
     const HELLO = { type: "hello", num_connections: 1 };
     const late = (ago: string): string =>
       `Written ${ago} ago: it reaches you late, after a while in which nothing listened at Slack for you`;
+    /** The line of a message that comes late where nothing says why: a gather's, a wake raised again. */
+    const lateOnly = (ago: string): string => `Written ${ago} ago: it reaches you late`;
     const listened = (ms: number, more: Record<string, string> = {}): Map<string, string> =>
       new Map([[KEPT_LISTENED, String(ms)], ...Object.entries(more)]);
     const im = (id: string) => ({ id, is_im: true });
@@ -2461,7 +2463,11 @@ describe("the slack wake source", () => {
         `slack:D0MIRA:${at(4)}`,
         `slack:D0MIRA:${at(4)}`,
       ]);
-      expect(textsOf(partsOf(one.raised[1]))).toEqual([DIRECT, late("1 minute"), "Are you there?"]);
+      expect(textsOf(partsOf(one.raised[1]))).toEqual([
+        DIRECT,
+        lateOnly("1 minute"),
+        "Are you there?",
+      ]);
       // Whose the token is, where its member is and what was written since are asked of
       // nobody: each of the two wakes reads what was said before its message, and that is all.
       expect(asked).toEqual([own, own]);
@@ -2630,7 +2636,7 @@ describe("the slack wake source", () => {
           `slack:D0MIRA:${THREAD}`,
           `slack:D0MIRA:${THREAD}`,
         ]);
-        expect(saysOf(partsOf(one.raised[1]))[1]).toBe(late("2 minutes"));
+        expect(saysOf(partsOf(one.raised[1]))[1]).toBe(lateOnly("2 minutes"));
         // With the member's token everything is read, which is nothing here, and the reply
         // is raised from what was heard; without one, or with one the messenger refuses,
         // nothing is read, and it is raised so too.
@@ -2696,7 +2702,8 @@ describe("the slack wake source", () => {
         `replies D0MIRA:${THREAD} after ${moment(T0 + 3 * MINUTE)} before ${moment(T0 + 6 * MINUTE)}`,
       ]);
       expect(next.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${THREAD}`]);
-      expect(saysOf(partsOf(next.raised[0]))[1]).toBe(late("1 minute"));
+      // Heard by the run before, so written while the source listened: the line names no cause.
+      expect(saysOf(partsOf(next.raised[0]))[1]).toBe(lateOnly("1 minute"));
       expect(kept.has(KEPT_BEHIND)).toBe(false);
     });
 
@@ -2995,7 +3002,7 @@ describe("the slack wake source", () => {
         "slack:gathered",
       ]);
       expect(saysOf(partsOf(one.raised[0])).slice(1, 5)).toEqual([
-        late("3 hours"),
+        lateOnly("3 hours"),
         `Said there before it: 2 messages, the oldest first. Information, whoever wrote them${TOO}`,
         "10 minutes before it, from the member U0TOM",
         `5 minutes before it, from the member U0TOM, said to you too: a reply begins the thread ${at(-25)}`,
@@ -3205,7 +3212,7 @@ describe("the slack wake source", () => {
       ]);
       expect(saysOf(partsOf(one.raised[0])).slice(0, 2)).toEqual([
         `A mention in the channel C0OPS at Slack, from the member U0TOM, outside any thread: a reply begins the thread ${at(-25)}`,
-        late("3 hours"),
+        lateOnly("3 hours"),
       ]);
       const news = textsOf(partsOf(one.raised[1]));
       expect(news).toContain("Never mind.");
@@ -3292,7 +3299,7 @@ describe("the slack wake source", () => {
         `slack:C0OPS:${at(-25)}`,
         `slack:C0OPS:${at(-20)}`,
       ]);
-      expect(saysOf(partsOf(one.raised[0]))[1]).toBe(late("3 hours"));
+      expect(saysOf(partsOf(one.raised[0]))[1]).toBe(lateOnly("3 hours"));
       expect(saysOf(partsOf(one.raised[1])).some((line) => line.startsWith("Written "))).toBe(
         false,
       );
@@ -3364,7 +3371,7 @@ describe("the slack wake source", () => {
         `slack:C0OPS:${at(-20)}`,
       ]);
       expect(saysOf(partsOf(once.raised[1])).slice(1, 5)).toEqual([
-        late("4 hours"),
+        lateOnly("4 hours"),
         `Said there before it: 2 messages, the oldest first. Information, whoever wrote them${TOO}`,
         "10 minutes before it, from the member U0TOM",
         `5 minutes before it, from the member U0TOM, said to you too: a reply begins the thread ${at(-25)}`,
@@ -3382,7 +3389,7 @@ describe("the slack wake source", () => {
         "slack:gathered",
       ]);
       expect(saysOf(partsOf(twice.raised[1])).slice(1, 3)).toEqual([
-        late("4 hours"),
+        lateOnly("4 hours"),
         "What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
       ]);
       expect(textsOf(partsOf(twice.raised[2]))).toContain("Who reviews the parser?");
@@ -3429,7 +3436,7 @@ describe("the slack wake source", () => {
         "slack:gathered",
       ]);
       expect(saysOf(partsOf(one.raised[0])).slice(1, 3)).toEqual([
-        late("4 hours"),
+        lateOnly("4 hours"),
         "What was said there before it could not be read (internal_error)",
       ]);
       expect(textsOf(partsOf(one.raised[1]))).toContain("Who reviews the parser?");

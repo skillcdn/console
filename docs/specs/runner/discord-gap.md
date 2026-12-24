@@ -49,6 +49,7 @@ Written from Discord's documentation and tested against invented frames and answ
     the account's own message has it follow the place, and a message that names it has it follow the channel or the thread, as an event's does;
     and what wakes nobody in a channel followed is noted for [what is gathered](discord-gathering.md), which hands nothing over while a pass reads.
     Not noted is what the agent has by then, which the place's wake or one before it carried or brought it past: a gathering would read the channel for it and find nothing new.
+    A read that waits for a connection owes nothing meanwhile, since no pass of it begins: a gathering reads the channel then and raises what was said to the agent itself, and the read that follows tells that apart by what woke.
     A channel a gathering leaves for a read that owes it its wake, and a wake of what a gathering found said to the agent that the console did not take, each cost a whole interval, since the gathering marks its moment before it reads.
     A message of a thread the source does not know as the bot's waits for no event to come after it.
   - **One wake a place** for the whole sweep, under the key an event's wake has, with the line that says it comes late ([What a wake from Discord says](discord-wake-text.md#the-key-and-the-first-line-of-a-wake-from-discord)):

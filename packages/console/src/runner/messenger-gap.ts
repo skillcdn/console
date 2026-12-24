@@ -64,6 +64,10 @@ export const GAP_CLOCKS_MOST_MS = 24 * 60 * 60_000;
 export const GAP_SAID = 200;
 /** Of how many of them it holds the message itself, a place, to choose the one that wakes among: the latest (`saidLatest`). */
 export const GAP_OWED = 20;
+/** How many gaps of listening one read remembers the two ends of, the latest: what a late wake's line names its cause by (`GapTold.unheard`). */
+export const GAP_UNHEARD = 8;
+/** Of how many messages heard whose wake was not taken a read remembers the moment, the latest: none of them was written while nothing listened (`GapTold.unheard`). */
+const GAP_HEARD = 64;
 /** Of how many wakes the console did not take a read is handed the places (`GapWatch.missed`): past them, everything is read. */
 export const GAP_MISSED = 20;
 /** How long a place is named at the most, as a source names one of a wake not taken. */
@@ -163,6 +167,17 @@ export interface GapTold {
    */
   limited(seconds: number): number;
   /**
+   * Whether a moment, in milliseconds since the epoch, lies in a while in which nothing
+   * listened, as far as whoever watches knows: between the moment kept before a gap this read
+   * is for and the moment the connection stood that found it, `GAP_MARGIN_MS` either side for
+   * the messenger's clock. `at` is the message's own moment, by the messenger's clock, and
+   * `ahead` how far that clock is ahead of the machine's, where it is known. A message heard
+   * whose wake was not taken (`GapWatch.missed`) was written while the source listened, in
+   * whatever while its moment lies. A read that only a wake not taken began knows of no such
+   * while, and neither does a runner started again in the middle of a read of before it began.
+   */
+  unheard(at: number, ahead?: number): boolean;
+  /**
    * The pass could ask nothing more for want of a token the messenger takes: the account keeps
    * none, or the messenger refused the one it keeps. Such a pass is none of the read's passes,
    * and what it answers stays held, at the last pass too: nothing is let go for want of a
@@ -249,6 +264,9 @@ export interface GapWatch<Left = unknown> {
  * read ran, with the beginning of the earliest such (`later`); `broke` where the connection
  * before the next broke; `due` since when a read has been waiting for a connection to stand;
  * `limited` the moment before which the messenger said it answers nothing, so no pass begins.
+ * `unheard` between which moments nothing listened, a gap each, by the gaps this read is for:
+ * the latest `GAP_UNHEARD` of them; `heard` the moments of the messages heard whose wake was
+ * not taken, which no such while holds.
  * `places` the places of the wakes not taken since the last read began, for the read that begins
  * next, and `whole` whether that read reads everything, a gap having been found otherwise than
  * by such a wake; `missed` what the read under way was handed of them.
@@ -265,6 +283,8 @@ interface Reading {
   broke: boolean;
   due: number | undefined;
   limited: number | undefined;
+  unheard: { readonly from: number; readonly to: number }[];
+  heard: number[];
   places: string[];
   whole: boolean;
   missed: { readonly places: readonly string[]; readonly only: boolean } | undefined;
@@ -329,6 +349,8 @@ export function gapWatch<Left>(
     broke: false,
     due: undefined,
     limited: undefined,
+    unheard: [],
+    heard: [],
     places: [],
     // A beginning a runner before this one kept is a gap of which nothing more is known.
     whole: host.kept.has(KEPT_BEHIND),
@@ -363,6 +385,8 @@ export function gapWatch<Left>(
     state.left = undefined;
     state.passes = 0;
     state.passed = undefined;
+    state.unheard = [];
+    state.heard = [];
   };
   /** How long from a moment until so long after another, never longer than that, whatever a clock set back says. */
   const still = (from: number | undefined, ms: number): number =>
@@ -375,6 +399,17 @@ export function gapWatch<Left>(
       );
       state.limited = now() + ms;
       return Math.max(GAP_AGAIN_MS, ms);
+    },
+    unheard(at, ahead = 0) {
+      // A message's moment is the messenger's, and the watch's are the machine's.
+      const then = at - ahead;
+      return (
+        Number.isFinite(then) &&
+        !state.heard.includes(Math.floor(at)) &&
+        state.unheard.some(
+          (span) => then >= span.from - GAP_MARGIN_MS && then <= span.to + GAP_MARGIN_MS,
+        )
+      );
     },
     unasked() {
       unasked = true;
@@ -536,6 +571,9 @@ export function gapWatch<Left>(
         // through.
         state.found = at;
         state.whole = true;
+        // Nothing listened between the two, which a late wake's line says only of what was
+        // written then: a connection that stood between two gaps listened.
+        state.unheard = [...state.unheard, { from: was, to: at }].slice(-GAP_UNHEARD);
         if (sweeping !== undefined || state.left !== undefined) {
           state.again = true;
           state.later = Math.min(state.later ?? was, was);
@@ -584,6 +622,8 @@ export function gapWatch<Left>(
       if (!clocked || !Number.isFinite(at)) {
         return;
       }
+      // Heard, so written while the source listened: no line says otherwise of it.
+      state.heard = [...state.heard, Math.floor(at)].slice(-GAP_HEARD);
       // Never a moment still to come: a messenger's clock ahead of the machine's says one.
       const moment = Math.max(0, Math.min(Math.floor(at), now()));
       const behind = momentOf(host.kept.get(KEPT_BEHIND));
@@ -990,11 +1030,14 @@ export const gapSpan = (
 });
 
 /**
- * The line a wake of a read of a gap carries after its first (ADR-0325): how long ago the
- * message was written, and why it comes late. `seconds` is how long ago, `at` the messenger as
- * a line names it. It claims no more than is known: the moment a source kept is up to a minute
- * older than the end of its listening, so the message may have been written just before that
- * end.
+ * The line a wake carries after its first where its message reaches the agent late (ADR-0325):
+ * how long ago the message was written, and why it comes late where that is known. `seconds`
+ * is how long ago. `at` is the messenger as a line names it, given where the message was
+ * written in a while in which nothing listened there (`GapTold.unheard`); without it the line
+ * says that the message comes late and no more, since nothing says why: a gathering found it,
+ * or the console did not take its first wake, and the source may have listened all the while.
+ * It claims no more than is known: the moment a source kept is up to a minute older than the
+ * end of its listening, so the message may have been written just before that end.
  */
-export const lateLine = (seconds: number, at: string): string =>
-  `Written ${stretchOf(Math.max(0, seconds))} ago: it reaches you late, after a while in which nothing listened at ${at} for you`;
+export const lateLine = (seconds: number, at?: string): string =>
+  `Written ${stretchOf(Math.max(0, seconds))} ago: it reaches you late${at === undefined ? "" : `, after a while in which nothing listened at ${at} for you`}`;

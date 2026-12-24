@@ -3085,7 +3085,7 @@ async function raiseGathered(
     const over = host.heard?.();
     let has: boolean | "unread";
     try {
-      has = await raiseOf(host, lateOf(host, heard), reading, {
+      has = await raiseOf(host, lateOf(host, heard, false), reading, {
         said: said.woke(place),
         // Patient once: a read of what was said before that failed the last time too does
         // not hold the wake back again.
@@ -3512,13 +3512,19 @@ const joinOf = (raw: unknown, where: Swept, me: Installed): unknown =>
 /** What a sweep held as a pass of it found no token, and the runner's line said so: it says so once, until a pass has one again. */
 const TOKENLESS = new WeakSet<object>();
 
-/** A message of a gap as its wake says it (ADR-0325): the line after its first says how long ago it was written, and why it comes late. */
-const lateOf = (host: Pick<WakeHost, "now">, heard: Heard): Heard => ({
+/**
+ * A message that reaches the agent late as its wake says it (ADR-0325): the line after its first
+ * says how long ago it was written, and why it comes late where `unheard` says that nothing
+ * listened as it was written (`GapTold.unheard`).
+ */
+const lateOf = (host: Pick<WakeHost, "now">, heard: Heard, unheard: boolean): Heard => ({
   ...heard,
   saying: (who) => {
     const [first, ...rest] = heard.saying(who);
     const ago = Math.floor((host.now?.() ?? 0) / 1000) - secondsOf(heard.ts);
-    return first === undefined ? rest : [first, { says: lateLine(ago, "Slack") }, ...rest];
+    return first === undefined
+      ? rest
+      : [first, { says: lateLine(ago, unheard ? "Slack" : undefined) }, ...rest];
   },
 });
 
@@ -3667,6 +3673,9 @@ const soMany = (count: number, one: string, many = `${one}s`): string =>
  * The wakes a pass of a read raises (ADR-0325): the one wake of a place (`saidLatest`) and the
  * telling of a joining, each in its turn among the wakes (`raisedInTurn`), so many a pass, and
  * none after one the console did not take. What comes of them is kept in what the read holds.
+ * `unheard` says of a moment of the messenger's clock whether nothing listened then, as far as
+ * the watch knows (`GapTold.unheard`): the line of a wake that comes late names that as why
+ * only there, and a wake raised again from what was heard names none.
  */
 function raisesOf(
   host: WakeHost,
@@ -3674,6 +3683,7 @@ function raisesOf(
   queue: Pick<WakeQueue, "after">,
   until: AbortSignal,
   left: SlackLeft,
+  unheard: (at: number) => boolean = () => false,
 ): { handOver(place: string): Promise<void>; tellJoined(channel: string): Promise<void> } {
   const counts = left.counts;
   let tried = 0;
@@ -3716,7 +3726,8 @@ function raisesOf(
         // With what this sweep judged said to the agent there, which the wake's own read may
         // not reach; and patient while a pass is to come, so that a read of what was said
         // before which fails for now raises nothing yet.
-        outcome.late = await raiseOf(host, lateOf(host, heard), reading, {
+        const written = secondsOf(heard.ts) * 1000;
+        outcome.late = await raiseOf(host, lateOf(host, heard, unheard(written)), reading, {
           said: left.places.woke(place),
           patient: !pass.last,
         });
@@ -4108,7 +4119,9 @@ async function sweepOf(
     putOff.push({ times: lasting.times, read });
     return true;
   };
-  const { handOver, tellJoined } = raisesOf(host, pass, queue, until, left);
+  const { handOver, tellJoined } = raisesOf(host, pass, queue, until, left, (at) =>
+    told.unheard(at, left.listed?.ahead ?? 0),
+  );
   /** What a read answered of one place, or of a conversation and the threads shown in it: met as events are, and what is said to the agent told by place. */
   const take = (
     where: Swept,
