@@ -179,11 +179,15 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
         entries = next;
       },
     );
-    expect(await store.sent(CHANNEL)).toEqual([]);
+    // The answer says which places' words went, and never the words.
+    expect(await store.sent(CHANNEL)).toEqual({
+      took: [CHANNEL.key, ANSWER.key, OTHER.key],
+      kept: [],
+    });
     expect(written).toBe(1);
     expect(keys(entries)).toEqual([THREAD.key, ELSEWHERE.key]);
     // Nothing kept to go there: nothing is written.
-    expect(await store.sent(CHANNEL)).toEqual([]);
+    expect(await store.sent(CHANNEL)).toEqual({ took: [], kept: [] });
     expect(written).toBe(1);
     // A store that cannot write keeps them, and says under which places.
     const stuck = unsentStoreOver(
@@ -192,8 +196,11 @@ describe("what a sending that stands at a place takes away (ADR-0218, ADR-0326)"
         throw new Error("the disk is full");
       },
     );
-    expect(await stuck.sent(CHANNEL)).toEqual([CHANNEL.key, ANSWER.key, OTHER.key]);
-    expect(await stuck.sent(ANSWER)).toEqual([ANSWER.key]);
+    expect(await stuck.sent(CHANNEL)).toEqual({
+      took: [],
+      kept: [CHANNEL.key, ANSWER.key, OTHER.key],
+    });
+    expect(await stuck.sent(ANSWER)).toEqual({ took: [], kept: [ANSWER.key] });
   });
 });
 
@@ -221,6 +228,42 @@ describe("a mark on any place of a conversation (ADR-0326)", () => {
         ],
       }),
     ).toEqual([]);
+  });
+
+  it("is the first part of its place and no longer one, which is all the command marks words with", async () => {
+    // A place of three parts, which no key of a wake names and a hand may write.
+    const deep = { ...PLACE, key: "discord:700000000000000001:1300000000000000005:9" };
+    expect(unsentGoesTo(deep.key, "700000000000000001")).toBe(true);
+    expect(unsentGoesTo(deep.key, "700000000000000001:1300000000000000005")).toBe(false);
+    // A place of one part has no conversation it is inside of.
+    expect(unsentGoesTo("discord:700000000000000001", "700000000000000001")).toBe(false);
+    const elsewhere = { ...PLACE, key: "slack:D0456" };
+    // An entry marked with a longer leading part is dropped alone, as any mark that does not
+    // fit is; the one marked with the conversation stays, and so does what is kept elsewhere.
+    expect(
+      parseUnsent({
+        unsent: [
+          { ...deep, ...KEPT, to: "700000000000000001:1300000000000000005" },
+          { ...ANSWER, ...REST },
+          { ...elsewhere, ...KEPT },
+        ],
+      }),
+    ).toEqual([
+      { ...ANSWER, ...REST },
+      { ...elsewhere, ...KEPT },
+    ]);
+    // Nor is it kept so, by the same rule.
+    const kept: ReturnType<typeof withUnsent>[] = [];
+    const store = unsentStoreOver(
+      async () => kept.at(-1) ?? [],
+      async (next) => {
+        kept.push(next);
+      },
+    );
+    expect(await store.save(deep, { ...KEPT, to: "700000000000000001:1300000000000000005" })).toBe(
+      false,
+    );
+    expect(kept).toEqual([]);
   });
 });
 
@@ -309,7 +352,7 @@ describe("the file the unsent words are kept in", () => {
     expect(await store.save(PLACE, KEPT)).toBe(false);
     expect(await store.load(PLACE)).toBeUndefined();
     expect(await store.remove(PLACE)).toBe(true);
-    expect(await store.sent(PLACE)).toEqual([]);
+    expect(await store.sent(PLACE)).toEqual({ took: [], kept: [] });
   });
 
   it("takes away with a sending that stands what was kept to go there, and leaves the rest in the file", async () => {
@@ -324,7 +367,7 @@ describe("the file the unsent words are kept in", () => {
     ] as const) {
       expect(await store.save(place, unsent)).toBe(true);
     }
-    expect(await store.sent(channel)).toEqual([]);
+    expect(await store.sent(channel)).toEqual({ took: [channel.key, ANSWER.key], kept: [] });
     expect(await store.load(channel)).toBeUndefined();
     expect(await store.load(ANSWER)).toBeUndefined();
     expect(await store.load(elsewhere)).toEqual(KEPT);

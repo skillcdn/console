@@ -39,10 +39,20 @@ export interface UnsentStore {
   remove(place: UnsentPlace): Promise<boolean>;
   /**
    * Told that words of a sending stand at a place: takes away what was kept to go there, which
-   * is of before whichever words went (`unsentFor`). Answers the places whose words could not
-   * be taken away and are kept still: none where all are gone.
+   * is of before whichever words went (`unsentFor`), and answers what became of it.
    */
-  sent(place: UnsentPlace): Promise<readonly string[]>;
+  sent(place: UnsentPlace): Promise<UnsentGone>;
+}
+
+/**
+ * What became of the words kept to go to a place once words of a sending stood there, by the
+ * places they were kept under, as a key names one: `took`, those whose words were taken away,
+ * and `kept`, those whose words could not be and are kept still. Never the words, and twenty
+ * places at the most between them.
+ */
+export interface UnsentGone {
+  readonly took: readonly string[];
+  readonly kept: readonly string[];
 }
 
 /** The most places words are kept for at once: past it, the oldest kept goes. */
@@ -75,11 +85,15 @@ const at = (entry: Entry, place: UnsentPlace): boolean =>
 
 /**
  * Whether words kept under a place may go where they are marked for: to the conversation the
- * place is of, as a wake's key names one after the source's name, and nowhere else. Words are
- * never sent anywhere a file says and the place does not.
+ * place is of, the first part of what a wake's key names after the source's name, and nowhere
+ * else. That is all the command marks words with, so a mark of any other leading part of the
+ * place is none. Words are never sent anywhere a file says and the place does not.
  */
-export const unsentGoesTo = (key: string, to: string): boolean =>
-  key.slice(key.indexOf(":") + 1).startsWith(`${to}:`);
+export const unsentGoesTo = (key: string, to: string): boolean => {
+  const place = key.slice(key.indexOf(":") + 1);
+  const first = place.indexOf(":");
+  return first > 0 && place.slice(0, first) === to;
+};
 
 /**
  * What was kept to go to a place, which a sending that stands there leaves behind it as of
@@ -188,15 +202,16 @@ export function unsentStoreOver(
     async sent(place) {
       const entries = await read();
       const before = unsentFor(entries, place);
+      const keys = before.map((entry) => entry.key);
       if (before.length === 0) {
-        return [];
+        return { took: [], kept: [] };
       }
       try {
         // In one writing: either all of it is gone, or all of it is said to be kept still.
         await write(entries.filter((entry) => !before.includes(entry)));
-        return [];
+        return { took: keys, kept: [] };
       } catch {
-        return before.map((entry) => entry.key);
+        return { took: [], kept: keys };
       }
     },
   };

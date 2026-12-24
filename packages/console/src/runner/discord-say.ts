@@ -327,8 +327,15 @@ export function discordPartsOf(words: string): DiscordPart[] | undefined {
     const near = cutAt(words, from, limit);
     const full = hardAt(words, limit);
     // A cut that moves nothing gives way to the place the message is full, which is past the
-    // line that opens any block, and that place to the words as they are up to it: every turn
-    // takes some of the words.
+    // line that opens any block: every turn takes some of the words. That place always
+    // answers. `endingAt` answers nothing only where the message begins at or within the line
+    // that opens a block and ends within it, a line of 29 characters at the most (the fence, a
+    // language of 24 and a break of two), and a message is full no fewer than 1,967 characters
+    // past where it begins (2,000, less the fence it opens with, 28 at the most, the fence that
+    // closes it and its break, and one where a pair would be cut). Nothing reaches the last of
+    // the three, then, and no test does. It stays as what ends the loop should a bound above
+    // change: the words as they are up to that place, where a loop that took nothing would
+    // never end.
     const ending = endingAt(near.end, near.next) ??
       endingAt(full, full) ?? {
         content: `${fence}${words.slice(from, full)}`,
@@ -523,8 +530,15 @@ const SAYS: Readonly<Record<string, string>> = {
 /** What is said of words no message is made of, which are none (`no_words`): the cut leaves out what shows nothing. */
 const SHOW_NOTHING =
   "nothing in your words shows. They are blank space and empty lines in a block of code, and no message is made of those. Say it in words that show.";
-/** What is said where Discord was never asked (`unasked`): nothing was done, and no answer of Discord's is there to say. */
-const NOT_ASKED = "the sending ended before Discord was asked.";
+/**
+ * What is said where a call ended with no request under way (`unasked`): Discord was not asked,
+ * or what it answered was a limit, waited out as the time of the sending ended. Nothing was
+ * done, which no answer of Discord's is there to say, so the sentence says it, with why and
+ * that what is sent again stands once: beside it, the same short name says of an asking under
+ * way that nothing tells.
+ */
+const NOT_ASKED =
+  "that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.";
 
 /**
  * A limit Discord numbers, as the sentence that says for how long begins: every other limit is
@@ -1137,7 +1151,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
             (await client.me(ask).then((me) => (me.ok ? me.id : undefined))));
       const accounts = all.filter((account) => account !== self);
       const not: string[] = [];
-      /** The accounts Discord was never asked to add: the sending ended first. */
+      /** The accounts no request under way was to add (`unasked`): the sending ended first. */
       const unasked: string[] = [];
       for (const account of accounts.slice(0, MAX_ADDED)) {
         const added = await client.add(thread, account, ask);
@@ -1161,7 +1175,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       }
       if (unasked.length > 0) {
         notes.push(
-          `Not added to the thread, since the sending ended before Discord was asked: the account${unasked.length === 1 ? "" : "s"} ${unasked.join(", ")}`,
+          `Not added to the thread, since this sending ended first: the account${unasked.length === 1 ? "" : "s"} ${unasked.join(", ")}`,
         );
       }
       if (accounts.length > MAX_ADDED) {

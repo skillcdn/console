@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { discord } from "../runner/discord.js";
 import { CHANNEL, DIRECT, NOVA, SERVER, THREAD, TOKEN, TOM } from "../runner/testing/discord.js";
 import {
   discordCut,
@@ -21,7 +22,7 @@ import {
   ORIGIN,
   one,
 } from "./testing/cli.js";
-import { createUnsentStore } from "./unsent.js";
+import { createUnsentStore, type UnsentEntry, unsentStoreOver } from "./unsent.js";
 
 // What an account says at Discord, through the command (ADR-0326): the command finds the
 // `discord` wake source by its name among the modules the package ships, and asks its `say`
@@ -396,7 +397,8 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const minute = vi
       .spyOn(AbortSignal, "timeout")
       .mockImplementation((ms) => (ms === 60_000 ? stop.signal : timeout(ms)));
-    const NOT_ASKED = "Nothing was sent (no_answer): the sending ended before Discord was asked.\n";
+    const NOT_ASKED =
+      "Nothing was sent (no_answer): that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.\n";
     try {
       const place = `discord:${CHANNEL}`;
       // Ended just before the first writing: a message, a thread and a post are never asked for.
@@ -450,7 +452,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       const first = messages.get(CHANNEL)?.at(-1)?.id;
       expect(stopped.out()).toBe(
         [
-          `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (no_answer): the sending ended before Discord was asked.`,
+          `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (no_answer): that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.`,
           "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
           `console agent say ${place} --seen ${first} --again`,
           "",
@@ -675,6 +677,26 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(bare.asked).toEqual([]);
   });
 
+  it("prints the source's own sentence beside no_token, and says that a secret is to be kept only where the source says nothing", async () => {
+    // Calls that were ended answer by the same short name as an account that keeps no token,
+    // with a sentence: nothing was asked, and no secret is missing. The command says of a
+    // secret to keep only where the source gave the name alone.
+    const says =
+      "that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.";
+    const say = vi.spyOn(discord, "say").mockResolvedValue({ sent: false, why: "no_token", says });
+    try {
+      const { run, asked: ofDiscord } = await asked();
+      const none = await run(["agent", "say", `discord:${CHANNEL}`], "Hello.", {
+        exit: EXIT.failed,
+      });
+      expect(none.err()).toBe(`Nothing was sent (no_token): ${says}\n`);
+      expect(none.err()).not.toContain("keeps no secret");
+      expect(ofDiscord).toEqual([]);
+    } finally {
+      say.mockRestore();
+    }
+  });
+
   it("sends and reads nothing where the thread or the message named is gone, and says where the channel is", async () => {
     const { run, channels, posted, stands } = await asked();
     // Whoever manages the channel took the thread away.
@@ -737,7 +759,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         `While what stands was sent, another wrote 1 message in the conversation ${CHANNEL}, of what answers the message ${question}, what its writer wrote and what names you: yours crossed it. A line that begins with > is what someone wrote`,
         `1 second ago, from the account ${TOM}, the message ${crossed?.id}`,
         "> Never mind the rest.",
-        `The words not sent are kept on this machine, under the place you named, until they are sent or another sending there is refused. They follow your answer, which stands: the line below sends them, as they are, to discord:${CHANNEL} itself, after what stands:`,
+        `The words not sent are kept on this machine, under the place you named, until they are sent, another sending there is refused, or other words of yours are sent to discord:${CHANNEL} itself. They follow your answer, which stands: the line below sends them, as they are, to discord:${CHANNEL} itself, after what stands:`,
         `console agent say ${place} --seen ${first?.id} --again`,
         "",
       ].join("\n"),
@@ -897,7 +919,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       held
         .out()
         .endsWith(
-          `\nJudge again whether your answer is still needed. Your words are kept on this machine until they are sent, or until another sending there is refused. To send them after these, as they are:\nconsole agent say ${place} --seen ${since} --again\n`,
+          `\nJudge again whether your answer is still needed. Your words are kept on this machine until they are sent, another sending there is refused, or other words of yours are sent to discord:${CHANNEL} itself. To send them after these, as they are:\nconsole agent say ${place} --seen ${since} --again\n`,
         ),
     ).toBe(true);
     // Kept as it was, the mark with it: the line sends it to the channel still.
@@ -993,23 +1015,34 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const first = String(messages.get(CHANNEL)?.at(-1)?.id);
     // The agent read the place and sends what is left there itself, as the command said.
     const rest = await run(["agent", "say", channel, "--seen", first], "What is left.");
-    expect(rest.out()).toMatch(new RegExp(`^Sent to ${channel}, as the message [0-9]+\\.\\n$`));
+    // The line says what went with it, by the places and never by the words: what was left of
+    // both answers in this channel, and of none elsewhere.
+    expect(rest.out()).toMatch(
+      new RegExp(
+        `^Sent to ${channel}, as the message [0-9]+\\.\\nThe words kept under ${other} and ${place} to go to ${channel} are taken away with this sending, and --again there has nothing now: if this sending was not those words, read what stands and send what is left of those answers on standard input\\.\\n$`,
+      ),
+    );
+    expect(rest.out()).not.toContain("Left of another answer.");
     // Nothing is kept under the answer's place, whose words stand now: --again there finds none.
     expect(keptAt(place)).toBeUndefined();
     expect(keptAt(other)).toBeUndefined();
     const none = await run(["agent", "say", place, "--seen", first, "--again"], "", {
       exit: EXIT.usage,
     });
-    expect(none.err()).toContain(`Nothing is kept to send to ${place}`);
+    expect(none.err()).toBe(
+      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent, or, for what an answer left, until other words of yours are sent to ${channel} itself. With your words on standard input: console agent say ${place} --seen ${first}\nIts forms and flags: console help agent say\n`,
+    );
     // What is kept for another conversation stays, and what is kept for a thread of this one.
     expect(unsent.kept.get(under(elsewhere))).toMatchObject({ to: ELSEWHERE });
     expect(keptAt(thread)).toBe("For the thread.");
   });
 
   it("takes it away too where the words sent to the channel itself stop among their messages, and not where they open a thread", async () => {
-    // The second message of the answer is refused, and the second of what goes to the channel
-    // after it: the message into the thread opened between them is the third made.
-    const { run, messages, wrote, unsent, under, keptAt } = await asked({ rest: refusedAt(2, 5) });
+    // The second message of the answer is refused, the second into the thread opened after it,
+    // and the second of what goes to the channel last.
+    const { run, messages, wrote, unsent, under, keptAt, posted } = await asked({
+      rest: refusedAt(2, 4, 6),
+    });
     const question = wrote(CHANNEL, TOM, "What was done?", 600);
     const place = `discord:${CHANNEL}:${question}`;
     const channel = `discord:${CHANNEL}`;
@@ -1019,19 +1052,38 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const left = unsent.kept.get(under(place));
     expect(left).toMatchObject({ to: CHANNEL });
     // A thread opened under the channel holds none of the channel's messages: what is left
-    // after the answer is for the channel still.
-    await run(["agent", "say", channel, "--thread", "Something else"], "Another matter.");
+    // after the answer is for the channel still, where the words sent into the thread stop
+    // among their messages too, and no line says that anything was taken away.
+    const threaded = await run(["agent", "say", channel, "--thread", "Something else"], LONG, {
+      exit: EXIT.failed,
+    });
+    const thread = `${channel}:${posted().at(-1)?.channel}`;
+    expect(threaded.out()).toContain(
+      `Sent in part: 1 of the 3 messages your words go as stands at ${thread}`,
+    );
+    expect(threaded.out()).not.toContain("taken away");
     expect(unsent.kept.get(under(place))).toEqual(left);
+    expect(keptAt(thread)).toBe(LONG.slice(parts[1]?.from));
     // The same words to the channel itself, which stop among their messages again.
     const stopped = await run(["agent", "say", channel, "--seen", first], LONG, {
       exit: EXIT.failed,
     });
-    expect(stopped.out()).toContain(
-      `Sent in part: 1 of the 3 messages your words go as stands at ${channel}`,
+    const stands = messages.get(CHANNEL)?.at(-1)?.id;
+    // What stands there now is of the words kept under the answer's place: they are gone, as
+    // the line says before the one that sends what is left of this sending.
+    expect(stopped.out()).toBe(
+      [
+        `Sent in part: 1 of the 3 messages your words go as stands at ${channel}, the last the message ${stands}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
+        `The words kept under ${place} to go to ${channel} are taken away with this sending, and --again there has nothing now: if this sending was not those words, read what stands and send what is left of that answer on standard input.`,
+        "The words not sent are kept on this machine until they are sent, or until another sending there is refused. To send them after what stands, as they are:",
+        `console agent say ${channel} --seen ${stands} --again`,
+        "",
+      ].join("\n"),
     );
-    // What stands there now is of the words kept under the answer's place: they are gone, and
-    // what is left of this sending is kept under the channel, with no mark.
+    // What is left of this sending is kept under the channel, with no mark, and what is kept
+    // for the thread stays.
     expect(keptAt(place)).toBeUndefined();
+    expect(keptAt(thread)).toBe(LONG.slice(parts[1]?.from));
     expect(unsent.kept.get(under(channel))).toEqual({
       words: LONG.slice(parts[1]?.from),
       keptAt: expect.any(String),
@@ -1043,14 +1095,201 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const seen = wrote(CHANNEL, TOM, "What was done?", 600);
     const place = `discord:${CHANNEL}:${seen}`;
     unsent.kept.set(under(place), { words: "What is left.", keptAt: WHEN, to: CHANNEL });
+    const store = { ...unsent.store, sent: async () => ({ took: [], kept: [place] }) };
     const stuck = await run(["agent", "say", `discord:${CHANNEL}`, "--seen", seen], "All of it.", {
-      unsent: { ...unsent.store, sent: async () => [place] },
+      unsent: store,
     });
     expect(stuck.out()).toMatch(
       new RegExp(
         `^Sent to discord:${CHANNEL}, as the message [0-9]+\\.\\nThe words kept under ${place} could not be taken away on this machine: send none there with --again until another sending there is refused\\.\\n$`,
       ),
     );
+    // A program is told the places, as `stale`.
+    const json = await run(["agent", "say", `discord:${CHANNEL}`, "--json"], "And more.", {
+      unsent: store,
+    });
+    expect(JSON.parse(json.out())).toEqual({
+      key: `discord:${CHANNEL}`,
+      sent: true,
+      message: expect.stringMatching(/^[0-9]+$/),
+      stale: [place],
+    });
+  });
+
+  it("says in the line of a sending to a channel that what an answer left went with it, and with --again there how such words go", async () => {
+    const { run, messages, wrote, unsent, under, keptAt } = await asked({ rest: refusedAt(2) });
+    const question = wrote(CHANNEL, TOM, "What was done?", 600);
+    const place = `discord:${CHANNEL}:${question}`;
+    const channel = `discord:${CHANNEL}`;
+    // An answer stops among its messages: what is left is kept under its place, for the channel.
+    await run(["agent", "say", place], LONG, { exit: EXIT.failed });
+    const first = String(messages.get(CHANNEL)?.at(-1)?.id);
+    expect(unsent.kept.get(under(place))).toMatchObject({ to: CHANNEL });
+    // Other words go to the channel itself. The command cannot tell them from what was left,
+    // sent by hand, so it takes what was left away, and says so: by the place, never the words.
+    const other = await run(["agent", "say", channel, "--seen", first], "Another matter.");
+    const sent = String(messages.get(CHANNEL)?.at(-1)?.id);
+    expect(other.out()).toBe(
+      [
+        `Sent to ${channel}, as the message ${sent}.`,
+        `The words kept under ${place} to go to ${channel} are taken away with this sending, and --again there has nothing now: if this sending was not those words, read what stands and send what is left of that answer on standard input.`,
+        "",
+      ].join("\n"),
+    );
+    expect(other.out()).not.toContain("Line 0");
+    expect(keptAt(place)).toBeUndefined();
+    // --again at the answer's place: nothing is kept, and the sentence says that such words
+    // go so too, so that nothing kept is not read as sent.
+    const none = await run(["agent", "say", place, "--seen", sent, "--again"], "", {
+      exit: EXIT.usage,
+    });
+    expect(none.err()).toBe(
+      `Nothing is kept to send to ${place}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent, or, for what an answer left, until other words of yours are sent to ${channel} itself. With your words on standard input: console agent say ${place} --seen ${sent}\nIts forms and flags: console help agent say\n`,
+    );
+    // At a place of a conversation alone, the sentence is as it was.
+    const alone = await run(["agent", "say", channel, "--seen", sent, "--again"], "", {
+      exit: EXIT.usage,
+    });
+    expect(alone.err()).toBe(
+      `Nothing is kept to send to ${channel}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent. With your words on standard input: console agent say ${channel} --seen ${sent}\nIts forms and flags: console help agent say\n`,
+    );
+  });
+
+  it("tells a program which places' kept words a sending took away, where all of it stands and where it stops among its messages", async () => {
+    const { run, messages, wrote, keptAt } = await asked({ rest: refusedAt(2, 5, 7) });
+    const question = wrote(CHANNEL, TOM, "What was done?", 600);
+    const place = `discord:${CHANNEL}:${question}`;
+    const channel = `discord:${CHANNEL}`;
+    const parts = discordCut(LONG) ?? [];
+    await run(["agent", "say", place], LONG, { exit: EXIT.failed });
+    const whole = await run(["agent", "say", channel, "--json"], "Another matter.");
+    expect(JSON.parse(whole.out())).toEqual({
+      key: channel,
+      sent: true,
+      message: messages.get(CHANNEL)?.at(-1)?.id,
+      taken: [place],
+    });
+    await run(["agent", "say", place], LONG, { exit: EXIT.failed });
+    const stopped = await run(["agent", "say", channel, "--json"], LONG, { exit: EXIT.failed });
+    expect(JSON.parse(stopped.out())).toEqual({
+      key: channel,
+      sent: false,
+      why: "missing_permissions",
+      stands: {
+        parts: 1,
+        of: 3,
+        seen: messages.get(CHANNEL)?.at(-1)?.id,
+        place: channel,
+        chars: parts[1]?.from,
+        kept: true,
+      },
+      taken: [place],
+    });
+    expect(keptAt(place)).toBeUndefined();
+    // The place named itself is no place a program is told: what was kept there goes with
+    // every sending there, as it always did, and no line says so either.
+    expect(keptAt(channel)).toBe(LONG.slice(parts[1]?.from));
+    const plain = await run(["agent", "say", channel, "--json"], "And more.");
+    expect(JSON.parse(plain.out())).toEqual({
+      key: channel,
+      sent: true,
+      message: messages.get(CHANNEL)?.at(-1)?.id,
+    });
+    expect(keptAt(channel)).toBeUndefined();
+    const said = await run(["agent", "say", channel], "And the last.");
+    expect(said.out()).toBe(
+      `Sent to ${channel}, as the message ${messages.get(CHANNEL)?.at(-1)?.id}.\n`,
+    );
+  });
+
+  it("says what stays kept where the machine's file reads and cannot be written, where a sending stops among its messages too", async () => {
+    const { run, messages, wrote } = await asked({ rest: refusedAt(2, 4) });
+    const seen = wrote(CHANNEL, TOM, "What was done?", 600);
+    const place = `discord:${CHANNEL}:${seen}`;
+    const channel = `discord:${CHANNEL}`;
+    const parts = discordCut(LONG) ?? [];
+    const entry = (key: string, to?: string): UnsentEntry => ({
+      url: ORIGIN,
+      account: "acme-nova",
+      key,
+      words: "Kept before.",
+      keptAt: WHEN,
+      ...(to === undefined ? {} : { to }),
+    });
+    /** A file that reads and cannot be written, under the store's own rules. */
+    const unwritable = (entries: readonly UnsentEntry[]) =>
+      unsentStoreOver(
+        async () => entries,
+        async () => {
+          throw new Error("read-only");
+        },
+      );
+    // What an answer left is kept for the channel, and stays: the line says under which place,
+    // and that what is left of this sending is not kept.
+    const stopped = await run(["agent", "say", channel, "--seen", seen], LONG, {
+      exit: EXIT.failed,
+      unsent: unwritable([entry(place, CHANNEL)]),
+    });
+    const first = messages.get(CHANNEL)?.at(-1)?.id;
+    expect(stopped.out()).toBe(
+      [
+        `Sent in part: 1 of the 3 messages your words go as stands at ${channel}, the last the message ${first}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
+        `The words kept under ${place} could not be taken away on this machine: send none there with --again until another sending there is refused.`,
+        `The message that stands holds the first ${(parts[1]?.from ?? 0).toLocaleString("en-US")} characters of the words sent: what is left begins after them. To send what is left of your words after what stands, on standard input:`,
+        `console agent say ${channel} --seen ${first}`,
+        "",
+      ].join("\n"),
+    );
+    // With words kept for the channel itself too, which hold what stands now: both are said,
+    // and a program is told them as `stale`.
+    const both = await run(["agent", "say", channel, "--json"], LONG, {
+      exit: EXIT.failed,
+      unsent: unwritable([entry(channel), entry(place, CHANNEL)]),
+    });
+    expect(JSON.parse(both.out())).toEqual({
+      key: channel,
+      sent: false,
+      why: "missing_permissions",
+      stands: {
+        parts: 1,
+        of: 3,
+        seen: messages.get(CHANNEL)?.at(-1)?.id,
+        place: channel,
+        chars: parts[1]?.from,
+        kept: false,
+      },
+      stale: [channel, place],
+    });
+  });
+
+  it("names the channel to read where what is left after an answer gets no answer for its first message", async () => {
+    let posts = 0;
+    const { run, messages, wrote, unsent, under } = await asked({
+      rest: (one) => {
+        if (one.method !== "POST" || !one.path.endsWith("/messages")) {
+          return undefined;
+        }
+        posts += 1;
+        return posts === 2 ? refuses(403, 50013) : posts > 2 ? { fails: true } : undefined;
+      },
+    });
+    const question = wrote(CHANNEL, TOM, "What was done?", 600);
+    const place = `discord:${CHANNEL}:${question}`;
+    await run(["agent", "say", place], LONG, { exit: EXIT.failed });
+    const first = String(messages.get(CHANNEL)?.at(-1)?.id);
+    const kept = unsent.kept.get(under(place));
+    expect(kept).toMatchObject({ to: CHANNEL });
+    // Discord answers the first message of what is left neither time: it may stand in the
+    // channel, where it was sent, so the line reads the channel and never the answer's place.
+    const unknown = await run(["agent", "say", place, "--seen", first, "--again"], "", {
+      exit: EXIT.failed,
+    });
+    expect(unknown.err()).toBe(
+      `It is not known whether it was sent: the messenger gave the discord wake source no answer to read (failed), and your words may stand there. Read what stands there before you send again:\nconsole agent messages discord:${CHANNEL} --after ${first}\n`,
+    );
+    expect(unknown.out()).toBe("");
+    // Kept as it was, the mark with it.
+    expect(unsent.kept.get(under(place))).toEqual(kept);
   });
 
   it("keeps a new refusal at an answer's place with no mark, in the room of what was left after the answer", async () => {
@@ -1127,7 +1366,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       [
         `Sent in part: 1 of the 3 messages your words go as stands at discord:${CHANNEL}, the last the message ${first}. It is not known whether the next was sent: the messenger gave the discord wake source no answer to read (failed), and it may stand there. Read what stands there before you send again:`,
         `console agent messages discord:${CHANNEL} --after ${first}`,
-        `What was not known to be sent, and what follows it, is kept on this machine, under the place you named: it follows your answer, which stands. Where it does not stand there, the line below sends it as it is, to discord:${CHANNEL} itself:`,
+        `What was not known to be sent, and what follows it, is kept on this machine, under the place you named, until it is sent, another sending there is refused, or other words of yours are sent to discord:${CHANNEL} itself: it follows your answer, which stands. Where it does not stand there, the line below sends it as it is, to discord:${CHANNEL} itself:`,
         `console agent say ${place} --seen ${first} --again`,
         `Where it does, send what is left of your words to discord:${CHANNEL} on standard input, by the moment of the last message that stands.`,
         "",

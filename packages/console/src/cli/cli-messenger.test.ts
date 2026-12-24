@@ -501,6 +501,32 @@ describe("configuring, as the person", () => {
       expect(unsent.kept.size).toBe(0);
     });
 
+    it("says nothing of words taken away under another place, which Slack keeps none of: its lines are as they were", async () => {
+      const { cli, refuses, unsent, mira } = asked("I do.\n");
+      // The command writes no mark at Slack, where a reply is the thread: words kept under a
+      // thread's place are for the thread, and stay where words go to the conversation.
+      const thread = `slack:G0TEAM:${at(600)}`;
+      const reply = JSON.stringify([ORIGIN, "acme-mira", thread]);
+      unsent.kept.set(reply, { words: "In the thread.", keptAt: KEPT_AT });
+      const fresh = await cli(
+        ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--json"],
+        mira("Never mind: it is written up."),
+      );
+      // A program is told of no place whose words went, nor of one whose words stay.
+      expect(JSON.parse(fresh.out())).toEqual({ key: "slack:G0TEAM", sent: true, message: at(0) });
+      expect([...unsent.kept.keys()]).toEqual([reply]);
+      const said = await cli(["agent", "say", "slack:G0TEAM", "--seen", at(30)], mira("And this."));
+      expect(said.out()).toBe(`Sent to slack:G0TEAM, as the message ${at(0)}.\n`);
+      expect([...unsent.kept.keys()]).toEqual([reply]);
+      // With nothing kept for a thread, the sentence is the one of any place.
+      unsent.kept.clear();
+      await refuses(
+        ["agent", "say", thread, "--seen", at(30), "--again"],
+        `Nothing is kept to send to ${thread}: words are kept where a sending there was refused because another wrote since, or stopped among its messages, until they are sent. With your words on standard input: console agent say ${thread} --seen ${at(30)}\n`,
+        mira(""),
+      );
+    });
+
     it("carries in the line to run where the command was told to act, as it was given", async () => {
       const { cli, mira } = asked();
       // The line to run carries where this command was told to act, as it was given.
@@ -538,9 +564,10 @@ describe("configuring, as the person", () => {
       expect(unsent.kept.size).toBe(0);
     });
 
-    it("sends words a file marks under a reply's place to the conversation, as a mark of any place of a conversation is read", async () => {
+    it("sends words a file marks under a reply's place to the conversation, the first part of the place and no other, and says what a sending there took away", async () => {
       // The command writes no mark at Slack, where a reply is the thread. One written by another
-      // hand is read by the store's one rule: the words go to the conversation of their place.
+      // hand is read by the store's one rule: the words go to the conversation of their place,
+      // the first part of what the key names, which is all the command marks words with.
       const { cli, refuses, posts, unsent, mira } = asked();
       const reply = JSON.stringify([ORIGIN, "acme-mira", `slack:G0TEAM:${at(600)}`]);
       unsent.kept.set(reply, { words: "I do.", keptAt: KEPT_AT, to: "G0TEAM" });
@@ -556,14 +583,27 @@ describe("configuring, as the person", () => {
         { channel: "G0TEAM", markdown_text: "I do." },
       ]);
       expect(unsent.kept.size).toBe(0);
-      // Never to another conversation than the place's own.
-      unsent.kept.set(reply, { words: "I do.", keptAt: KEPT_AT, to: "C0ELSE" });
-      await refuses(
-        ["agent", "say", `slack:G0TEAM:${at(600)}`, "--seen", at(30), "--again"],
-        `Nothing is kept to send to slack:G0TEAM:${at(600)}`,
-        mira("", NOTHING_PIPED),
-      );
+      // Never to another conversation than the place's own, nor by a mark of the place itself.
+      for (const to of ["C0ELSE", `G0TEAM:${at(600)}`]) {
+        unsent.kept.set(reply, { words: "I do.", keptAt: KEPT_AT, to });
+        await refuses(
+          ["agent", "say", `slack:G0TEAM:${at(600)}`, "--seen", at(30), "--again"],
+          `Nothing is kept to send to slack:G0TEAM:${at(600)}`,
+          mira("", NOTHING_PIPED),
+        );
+      }
       expect(posts()).toHaveLength(1);
+      // Words so marked are for the conversation: other words sent there take them away, by
+      // the same rule, and the line says under which place they were kept.
+      unsent.kept.set(reply, { words: "I do.", keptAt: KEPT_AT, to: "G0TEAM" });
+      const other = await cli(
+        ["agent", "say", "slack:G0TEAM", "--seen", at(30)],
+        mira("Another matter."),
+      );
+      expect(other.out()).toBe(
+        `Sent to slack:G0TEAM, as the message ${at(0)}.\nThe words kept under slack:G0TEAM:${at(600)} to go to slack:G0TEAM are taken away with this sending, and --again there has nothing now: if this sending was not those words, read what stands and send what is left of that answer on standard input.\n`,
+      );
+      expect(unsent.kept.size).toBe(0);
     });
 
     it("says where the machine could not keep the words, or not take them away once sent", async () => {
@@ -580,7 +620,9 @@ describe("configuring, as the person", () => {
       unsent.kept.set(PLACE, { words: "I do.", keptAt: KEPT_AT });
       const stuck = await cli(
         ["agent", "say", "slack:G0TEAM", "--seen", at(30), "--again"],
-        mira("", { unsent: { ...unsent.store, sent: async (place) => [place.key] } }),
+        mira("", {
+          unsent: { ...unsent.store, sent: async (place) => ({ took: [], kept: [place.key] }) },
+        }),
       );
       expect(stuck.out()).toContain(
         "\nThe words kept for slack:G0TEAM could not be taken away on this machine: send none there with --again until another sending there is refused.\n",

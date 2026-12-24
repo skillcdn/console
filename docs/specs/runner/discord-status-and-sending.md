@@ -59,7 +59,8 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   Where Discord gives no answer that reads, a request that failed, a failure of its own, an answer with no message in it, the source asks once more under the same word.
   It answers `unknown` ([ADR-0200](../../adr/messenger.md)) wherever that second asking does not answer the message: with no answer again, and with a refusal too, a limit say, since a refusal of the second says nothing of what the first made.
   What Discord refused at the first asking is not asked again.
-  Neither is what Discord was never asked for, the sending having ended first, which [the bot's calls](discord.md) say of a call (`unasked`): nothing was sent, and the answer says so, `Nothing was sent (no_answer): the sending ended before Discord was asked.`, and never that the words may stand there.
+  Neither is what no request was under way for as the sending ended, before Discord was asked or while Discord had the call wait out a limit, which [the bot's calls](discord.md) say of a call (`unasked`): nothing was sent, and the answer says so, with why and that sending again sends once, and never that the words may stand there:
+  `Nothing was sent (no_answer): that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.`
 - **Words longer than a message go as several** ([ADR-0326](../../adr/messenger-discord.md)): one sending takes 12,000 characters, as at Slack, and a message of Discord holds 2,000, so they go as ten messages at the most, in order, each sent once the one before stood.
   A message ends at the end of a line where one is within its last five hundred characters, else at a space there, else where it is full; the empty lines between two messages are left out.
   Where it is full, the cut moves back to before what it would cut in two.
@@ -85,6 +86,10 @@ Written from Discord's documentation of a message, of a thread, of the limits on
   It cannot tell a thread's id from a message's without asking Discord, so a mark written into the file by hand under a thread's key sends that thread's kept words to its channel: the file is the account's own on its machine, and nothing but the command writes it.
   A sending that stands in a conversation named alone, whole or in its first messages, and into no thread it opened there, takes away what was kept to go there, the words kept under the conversation's own key and every rest marked for it: what is kept for a place is of before once anything was sent there, whichever words went.
   A sending named otherwise, a reply, a thread, `--again` of what a reply left, and one that opens a thread, takes away what is kept under the key it names, and nothing else.
+  The command cannot tell what a reply left, sent by hand as it says to send it, from other words, so it says what it took away, in the line of the sending and by the place alone, where the sending stands whole and where it stops among its messages:
+  `The words kept under discord:<channel>:<message> to go to discord:<channel> are taken away with this sending, and --again there has nothing now: if this sending was not those words, read what stands and send what is left of that answer on standard input.`
+  The sentence that keeps what a reply left names that end beside the other two, `until they are sent, another sending there is refused, or other words of yours are sent to discord:<channel> itself`, and `--again` at a reply's place with nothing kept says it too.
+  Words that should be gone and that the machine could not take away are said by their places as well, with that none is sent there with `--again` until another sending there is refused; with `--json` the two are `taken` and `stale`.
   Where the command keeps nothing, an account known by the environment's pair alone, it says how many characters of the words sent stand (`stands.chars`), for the agent to cut its own words by, and never prints words back; `--json` says both, `chars` and `kept`.
   Beside a message nothing says the outcome of, the count is of what is known to stand, and the command says so: `At least the first 1,994 characters of the words sent stand`, and that what is left is known only once the place is read.
   Where the first is refused and no thread was opened, nothing was sent, and the answer says so alone.
@@ -157,3 +162,4 @@ that a thread's own answer names its server;
 that Discord counts a message's two thousand characters no stricter than a text's length;
 that the word a message is sent under holds across a failure of Discord's own;
 and whether the account that opened a private thread adds members to it where its members may not, which is why the source opens one whose members may.
+Words reach the source as text read from standard input, which holds no half of a pair of characters: a file of kept words edited by hand could bring one, the cut passes it through as it is, and what Discord answers a message that holds one has not been seen.

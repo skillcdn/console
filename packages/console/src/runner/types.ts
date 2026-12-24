@@ -481,7 +481,8 @@ export type WakeRead =
  * message the account read last, with what they wrote, as parts to print, and the moment to
  * send again after; or why nothing was sent, in a short name: `no_token`, `not_a_conversation`,
  * `not_a_moment`, `no_words`, `too_long`, `no_threads` where a thread was asked of a messenger
- * that opens none by a name, and otherwise the messenger's own word. `unknown` says that the
+ * that opens none by a name, and otherwise the messenger's own word or a short name of the
+ * source's. `unknown` says that the
  * messenger was asked to send and gave no answer that can be read: the words may stand there
  * all the same, and whoever sends again without looking sends them twice.
  *

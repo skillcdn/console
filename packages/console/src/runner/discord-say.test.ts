@@ -1674,6 +1674,26 @@ describe("the cut of words at Discord always ends (ADR-0326)", () => {
     }
   });
 
+  it("cuts where a message is full behind the longest line that opens a block, which no other place of the cut answers", () => {
+    // The longest line a block opens with: the fence, a language of 24 characters and a break
+    // of two. The glyph behind it is kept whole by no place, and the cut before it would leave
+    // the message nothing: the message is cut where it is full, and that place always answers.
+    const opening = `\`\`\`${"l".repeat(24)}\r\n`;
+    const words = `${opening}${glyph}\n\`\`\``;
+    expect(opening).toHaveLength(29);
+    const parts = discordCut(words) ?? [];
+    expect(parts).toEqual([
+      // All a message holds, less the fence that closes it and its break.
+      { content: `${words.slice(0, 1996)}\n\`\`\``, from: 0, opens: "" },
+      {
+        content: `\`\`\`${"l".repeat(24)}\n${words.slice(1996)}`,
+        from: 1996,
+        opens: `\`\`\`${"l".repeat(24)}\n`,
+      },
+    ]);
+    expect(parts.map((part) => part.content.length)).toEqual([2000, 166]);
+  });
+
   it("makes no message of a fence with nothing in it where a block names no language", () => {
     const words = `\`\`\`\n${glyph}\n\`\`\``;
     const parts = holds(words, discordCut(words));
@@ -1745,12 +1765,22 @@ describe("the cut of words at Discord, where a bound meets what it keeps whole (
       expect(parts[1]?.opens, `${length}`).toBe("```ts\n");
       expect(parts[1]?.content.startsWith("```ts\ncc"), `${length}`).toBe(true);
       fenced(parts, `${length}`);
-      // What follows the block is in no block.
-      expect(
-        parts.at(-1)?.opens === "" || parts.at(-1)?.content.includes("```\nLine 000"),
-        `${length}`,
-      ).toBe(true);
-      expect(parts.at(-1)?.content.endsWith("left to do there."), `${length}`).toBe(true);
+      // No message opens the block again to close it at once, where the fence that closes it
+      // meets the bound: a block with nothing in it is none, wherever it stands in a message.
+      for (const part of parts) {
+        expect(part.content, `${length}`).not.toMatch(/```[^\n`]*\n\s*```/);
+      }
+      // What follows the block is in no block. Where the second message holds all the block
+      // has left, the last opens none; where it does not, the last closes what it holds of
+      // the block before the prose.
+      const last = parts.at(-1);
+      if (length <= 1990) {
+        expect(last?.opens, `${length}`).toBe("");
+        expect(last?.content.startsWith("Line 000"), `${length}`).toBe(true);
+      } else {
+        expect(last?.content, `${length}`).toMatch(/^```ts\nc+\n```\nLine 000/);
+      }
+      expect(last?.content.endsWith("left to do there."), `${length}`).toBe(true);
     }
   });
 
@@ -1886,7 +1916,8 @@ describe("words no sending is made of at Discord (ADR-0326)", () => {
 });
 
 describe("a sending at Discord that ends before Discord is asked (ADR-0326)", () => {
-  const NOT_ASKED = "the sending ended before Discord was asked.";
+  const NOT_ASKED =
+    "that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.";
 
   it("says that the next message was not sent, and never that nothing tells, where the sending ended between two", async () => {
     const stop = new AbortController();
@@ -1992,6 +2023,40 @@ describe("a sending at Discord that ends before Discord is asked (ADR-0326)", ()
       });
       expect(at.called()).toEqual(whole.called().slice(0, before));
     }
+  });
+
+  it("says the same where Discord answered with a limit, waited out as the time of the sending ended", async () => {
+    // Asked once, Discord says to wait a second: the wait is over as the sending's time is.
+    // No request is under way then, so nothing was made: the sentence says before Discord was
+    // asked or while it had the sending wait, and is true of this.
+    const stop = new AbortController();
+    let posts = 0;
+    const at = discordPlaces({
+      rest: (asked) =>
+        asked.method === "POST" && asked.path.endsWith("/messages") && ++posts === 1
+          ? {
+              status: 429,
+              json: { message: "You are being rate limited.", retry_after: 1, global: false },
+            }
+          : undefined,
+    });
+    const wait = at.host.wait;
+    const saying = sayOf(
+      {
+        ...at.host,
+        wait: async (ms, signal) => {
+          await wait?.(ms, signal);
+          stop.abort();
+        },
+      },
+      CHANNEL,
+      { words: "Hello.", now: at.now(), signal: stop.signal },
+    );
+    await at.pass(1000);
+    expect(await saying).toEqual({ sent: false, why: "no_answer", says: NOT_ASKED });
+    // The one asking Discord answered with the limit, and none after the wait.
+    expect(at.posted()).toHaveLength(1);
+    expect(at.stands(CHANNEL)).toEqual([]);
   });
 });
 
@@ -2113,7 +2178,7 @@ describe("a private thread at Discord and whom it holds (ADR-0326)", () => {
     expect(said).toEqual({
       sent: false,
       why: "no_answer",
-      says: "the sending ended before Discord was asked.",
+      says: "that is certain, since this sending's time ran out, or it was stopped, before Discord was asked or while Discord had it wait. Sending it again sends it once.",
       stands: {
         parts: 0,
         of: 1,
@@ -2122,9 +2187,7 @@ describe("a private thread at Discord and whom it holds (ADR-0326)", () => {
         chars: 0,
         place: `${CHANNEL}:${thread}`,
       },
-      notes: [
-        `Not added to the thread, since the sending ended before Discord was asked: the account ${TOM}`,
-      ],
+      notes: [`Not added to the thread, since this sending ended first: the account ${TOM}`],
     });
     expect(at.added).toEqual([]);
     // The channel was read for its kind and the thread opened: nothing was asked after that.
