@@ -42,3 +42,5 @@ Some members need more than their row:
   `forget(name, key)`, the value under a key removed where what it stood for is gone, answering whether there was one; `move(name, key)`, the value kept from before the setting was keyed put under a key as it was sealed, for an upgrade, answering whether there was one, a new key past `max` refused (`plugin.too_many`) and the value left where it was;
   `sign(name, payload, algorithm)` and `verify(name, payload, signature, algorithm)` with `hmac-sha256`; a secret declared `use: "verify"` signs nothing and goes into no request, and a keyed one is used in requests alone; never the value.
   A request or a `sign` that uses a secret with no value to use is refused with `plugin.secret_unset`, and nothing is sent; `verify` answers `false`.
+  `has` and `status` say whether a value is kept, so one sealed under a key this deployment no longer has is set to them and refused by the call: a plugin handles the call's refusal whatever they answered.
+  One that names no secret setting of the manifest is the plugin's mistake, `plugin.invalid_args`.

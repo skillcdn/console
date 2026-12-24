@@ -146,8 +146,31 @@ describe("a secret kept per key", () => {
       keysOfOne: "plugin.invalid_args",
       forgetWithoutKey: "plugin.invalid_args",
       sign: "plugin.forbidden",
-      signWithNoValue: "plugin.secret_unset apiKey",
     });
+  });
+
+  it("signs with the one value a setting keeps until its day, and says which setting has none to sign with", async () => {
+    const sign = async (name = "apiKey") => (await run(["sign", name])).text;
+    const keep = async (expiresAt: Date) =>
+      setSecret(h.database, {
+        workspaceId: h.workspace.id,
+        key: "chat",
+        name: "apiKey",
+        sealed: createSecrets(SECRET).seal("plugin-secret", "one-s3cret"),
+        actor: { id: await idOf(admin) },
+        now: NOW,
+        boardProjectId: undefined,
+        expiresAt,
+      });
+    expect(await sign()).toBe("plugin.secret_unset apiKey");
+    await keep(new Date(NOW.getTime() + 1000));
+    expect(await sign()).toBe("signed");
+    await keep(NOW);
+    expect(await sign()).toBe("plugin.secret_unset apiKey");
+    // A setting the manifest does not have is the plugin's mistake, and no secret to set.
+    expect(await sign("apikey")).toBe("plugin.invalid_args undefined");
+    const removed = await send(admin, "DELETE", pluginPath("chat", "secrets", "apiKey"));
+    expect(removed.status).toBe(204);
   });
 
   it("shows an administrator its keys and never a value, and is set and removed one key at a time", async () => {

@@ -3682,7 +3682,9 @@ export class Plugins {
         `the secret ${name} keeps a value per key and signs nothing`,
       );
     }
-    if (method === "sign" && setting?.use === "verify") {
+    // A name the manifest does not have is the plugin's mistake, as it is in a request, and no
+    // secret for an administrator to set.
+    if (method === "sign" && this.secretSetting(entry, name).use === "verify") {
       throw new PluginRefusal("plugin.forbidden", `the secret ${name} verifies and signs nothing`);
     }
     const row = await readSecret(this.options.database, workspaceId, key, name);
