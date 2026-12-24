@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { discordState, discordStateBegins, discordStateTakes } from "./discord-event.js";
+import {
+  discordHearsOf,
+  discordMeantOf,
+  discordState,
+  discordStateBegins,
+  discordStateTakes,
+} from "./discord-event.js";
 import {
   DISCORD_LOADING_MOST,
   DISCORD_LOADING_MS,
@@ -8,6 +14,7 @@ import {
   DISCORD_THREAD_HELD_MOST,
   DISCORD_THREAD_SAID_EVERY_MS,
   DISCORD_THREAD_WAIT_MS,
+  discordBroughtTo,
   discordHold,
 } from "./discord-hold.js";
 import { DISCORD_FLAG, type DiscordMessage, discordMessageOf } from "./discord-message.js";
@@ -48,6 +55,8 @@ function holding(over: { readonly fails?: (id: string) => boolean } = {}) {
       }
       taken.push(channelType === undefined ? message.id : `${message.id} as ${channelType}`);
     },
+    means: (message, channelType) =>
+      discordMeantOf(message, channelType, state, discordHearsOf([], new Map(), state)),
     arrived: () => {
       arrived += 1;
     },
@@ -329,6 +338,17 @@ describe("an app's answer that is still to come", () => {
     // An edit of the answer after that is an edit, and nobody's.
     t.hold.changed(ended({ content: "Here it is, mended" }), 0);
     expect(t.taken).toHaveLength(2);
+  });
+
+  it("has a place brought no further than the message before it, for as long as its app may end it", () => {
+    const coming = (before: number) => read({ id: idAt(before), flags: DISCORD_FLAG.loading });
+    const said = (before: number) => read({ id: idAt(before) });
+    const old = DISCORD_LOADING_MS;
+    expect(discordBroughtTo([said(3000), coming(2000), said(1000)], AT)).toBe(idAt(3000));
+    expect(discordBroughtTo([coming(2000), said(1000)], AT)).toBeUndefined();
+    expect(discordBroughtTo([coming(old), said(1000)], AT)).toBe(idAt(1000));
+    expect(discordBroughtTo([coming(old - 1), said(1000)], AT)).toBeUndefined();
+    expect(discordBroughtTo([], AT)).toBeUndefined();
   });
 
   it("takes no other change of a message for one", () => {

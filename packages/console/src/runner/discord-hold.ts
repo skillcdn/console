@@ -1,4 +1,4 @@
-import { type DiscordState, discordWaitsForThread } from "./discord-event.js";
+import { type DiscordMeant, type DiscordState, discordWaitsForThread } from "./discord-event.js";
 import { type DiscordMessage, discordToCome } from "./discord-message.js";
 import type { WakeHost } from "./types.js";
 
@@ -10,8 +10,9 @@ import type { WakeHost } from "./types.js";
 //   that, with its channels, its threads and the bot's roles: a message heard before its server
 //   was said would be read against nothing;
 // - a message that brings an archived thread back may arrive before the event that says the bot
-//   is a member of it, and so may the first message of a thread the bot was just added to: it
-//   is taken again once Discord says that membership, where it began before the message;
+//   is a member of it, and so may the first message of a thread the bot was just added to; and
+//   one of a place nothing says the kind of before Discord answers that it is a thread: it is
+//   taken again once the source knows enough for it to mean something to the agent;
 // - an app's answer that is still to come is a message with no words yet, and the words arrive
 //   in an update of it.
 //
@@ -76,13 +77,14 @@ export interface DiscordHold {
   /** The ids of a place's answers that were still to come as the source last heard or met them. */
   awaited(place: string): ReadonlySet<string>;
   /**
-   * The source passed a message over: held where it may mean something once the bot is known
-   * as a member of the thread it was written in (`discordWaitsForThread`), and taken again
-   * when an event says so, where the bot was a member as the message was written.
+   * The source passed a message over: held where it may mean something once more is known of
+   * the thread it was written in (`discordWaitsForThread`), and taken again when it does.
    */
   passed(message: DiscordMessage, channelType: number | undefined): void;
   /** An event that is no message was taken into what the source knows: a server said, or a membership. */
   news(name: string, data: unknown): void;
+  /** The source knows more of a thread by an answer of Discord's or a word of the account's: what waits in threads is looked at again. */
+  look(): void;
   /** Whether the servers a session named are waited for still. */
   waits(): boolean;
   /** Ends the waiting: what waits for the servers is taken as things stand, and what no line said yet of messages let go is said. */
@@ -95,6 +97,8 @@ export function discordHold(options: {
   now(): number;
   /** Takes a message by the source's rules: it wakes, is noted, or is nobody's. */
   take(message: DiscordMessage, channelType: number | undefined): void;
+  /** What a message means to the agent by those same rules and what the source knows now. */
+  means(message: DiscordMessage, channelType: number | undefined): DiscordMeant | undefined;
   /** The servers a session named were all said, or waited for long enough: once for each session begun anew. */
   arrived?(): void;
 }): DiscordHold {
@@ -177,6 +181,35 @@ export function discordHold(options: {
     }
   };
 
+  /**
+   * Takes what waits in threads and means something by now, by where it was written. Nothing is
+   * raised after the fact: no message of a thread Discord says the bot a member of and not
+   * since when, which nothing says that it was as the message was written, and no call of a
+   * role the bot was given since.
+   */
+  const look = (): void => {
+    if (passed.length === 0) {
+      return;
+    }
+    const at = now();
+    const again: Held[] = [];
+    const still: typeof passed = [];
+    for (const one of passed) {
+      const { message, channelType } = one;
+      const thread = state.threads.get(message.channel);
+      const unsaid =
+        thread?.member === true && thread.joined === undefined && !state.begun.has(message.channel);
+      if (one.until <= at) {
+        continue;
+      }
+      const meant = unsaid ? undefined : options.means(message, channelType);
+      const means = meant !== undefined && !(meant.what === "wakes" && meant.heard.kind === "role");
+      (means ? again : still).push(one);
+    }
+    passed = still;
+    taken(again);
+  };
+
   return {
     begins(servers) {
       waiting?.abort();
@@ -254,35 +287,9 @@ export function discordHold(options: {
           open(true);
         }
       }
-      if (passed.length === 0) {
-        return;
-      }
-      const at = now();
-      const again: Held[] = [];
-      const still: typeof passed = [];
-      for (const one of passed) {
-        const thread = state.threads.get(one.message.channel);
-        if (one.until <= at) {
-          continue;
-        }
-        // A member when the message was written, by the moment Discord says the bot last
-        // joined: what was written before is not raised after the fact. What stands after a
-        // message that has the account follow the thread is not among these: it is the
-        // account's as it is heard (`DiscordState.begun`).
-        if (
-          thread?.member === true &&
-          thread.server === one.message.server &&
-          thread.joined !== undefined &&
-          thread.joined <= one.message.at
-        ) {
-          again.push(one);
-        } else {
-          still.push(one);
-        }
-      }
-      passed = still;
-      taken(again);
+      look();
     },
+    look,
     waits: () => closed,
     end() {
       open(false);

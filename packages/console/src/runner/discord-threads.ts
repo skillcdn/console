@@ -1,25 +1,32 @@
 import {
   type DiscordPlace,
   type DiscordState,
+  discordEndedSince,
   discordHearsOf,
   discordJoinedSince,
   discordMadeFor,
+  discordMemberOf,
   discordStateAsks,
+  discordStateBegan,
   discordStateJoined,
   discordStateLearns,
   discordStateLeft,
+  discordStateLetGo,
   discordStateRefused,
 } from "./discord-event.js";
 import {
+  discordOwedOf,
   followedAs,
   forgetSaid,
   keepDiscord,
   keepSaid,
   keepUnseen,
+  owedAs,
   saidAs,
   unseenAs,
 } from "./discord-kept.js";
 import {
+  type DiscordChannel,
   type DiscordClient,
   type DiscordRefusal,
   discordForNow,
@@ -32,8 +39,9 @@ import type { WakeHost, WakeListen } from "./types.js";
 
 // What the account said of a thread, brought about at Discord (ADR-0322): the bot joins a thread
 // the account said to follow and leaves one it let go, and joins a thread the account wrote in.
-// Discord keeps the membership, and with it the truth of what is followed; this part makes the
-// calls, one after another in an order of its own, so that none of them holds a wake:
+// The membership is how a following is brought about, and decides none (`discordFollowedAt`);
+// this part makes the calls, one after another in an order of its own, so that none of them
+// holds a wake:
 //
 // - each call within the wait a wake's reads have, and no longer;
 // - what is to do is asked again when a call's turn comes, by what the account says and what
@@ -49,8 +57,12 @@ import type { WakeHost, WakeListen } from "./types.js";
 //   bot is a member of a thread the account let go, Discord is asked of the thread first, and
 //   the bot leaves only where it has been a member since before the word;
 // - a join for what the account follows by itself, a thread it wrote in or followed again while
-//   the bot was leaving it, is tried again as a word's call is, and one Discord refused for
-//   good where the account writes there again, a try a message;
+//   the bot was leaving it, is asked wherever the bot is no member, but while one is under way
+//   or has its turn to come: a message heard while no session stands is owed its join until one
+//   does, a call that came to nothing is tried again as a word's is, and one Discord refused
+//   for good where the account writes there again, a try a message;
+// - where nothing says whether the place the account wrote in is a thread, Discord is asked of
+//   the place first;
 // - a thread the account let go and followed again since, by a message of its own or one that
 //   names it, is left alone: where only what the source keeps says so, that name is kept again
 //   as the latest whenever anything else was kept since, for as long as the word stands.
@@ -65,9 +77,9 @@ const PATIENCE_MS = 5000;
 export const DISCORD_WORD_WAIT_MS = 15_000;
 /** How many times a word is asked in all, until a session begins anew or the account says the word again. */
 export const DISCORD_WORD_TRIES = 8;
-/** How many threads the source remembers having joined for a message of the account's own, before it forgets them all. */
-const MAX_WROTE = 1000;
-/** How many joins for what the account follows by itself wait to be tried again: the latest. */
+/** Of how many threads the source remembers that a line said something, before it forgets them all. */
+const MAX_SAID = 1000;
+/** How many joins for what the account follows by itself wait for their turn: the latest. */
 const MAX_OWED = 100;
 
 /** A word's moment as it is kept once the word was brought about. */
@@ -80,8 +92,9 @@ type Deed =
   | { readonly does: "settled"; readonly word: WakeListen }
   /** A thread to leave of which nothing says whether the bot is a member: Discord is asked first. */
   | { readonly does: "ask"; readonly word: WakeListen }
-  /** A call; with no word, for a message of the account's own. */
-  | { readonly does: "join" | "leave"; readonly word: WakeListen | undefined };
+  | { readonly does: "leave"; readonly word: WakeListen }
+  /** With no word, for a message of the account's own. */
+  | { readonly does: "join"; readonly word: WakeListen | undefined };
 
 const NOTHING: Deed = { does: "nothing" };
 
@@ -105,7 +118,7 @@ interface Waits {
   readonly seen: DiscordPlace | undefined;
 }
 
-/** A join for what the account follows by itself that came to nothing: how many times so far, not before when, and whether it is the join back after a leave. */
+/** A join for what the account follows by itself that Discord did not answer yet: how many times it came to nothing, not before when it is asked, and whether it is the join back after a leave. */
 interface Owed {
   readonly count: number;
   readonly next: number;
@@ -144,12 +157,16 @@ export interface DiscordThreads {
    * interval, once a session's servers were said, and when a thread a word waited for is heard of.
    */
   look(): void;
-  /** The account wrote in a thread: the bot joins it where the source does not know it as a member, once a thread until a session begins anew, and again where that came to nothing. */
+  /**
+   * The account wrote in a thread: the bot joins it where the source does not know it as a
+   * member, once a session stands. Or in a place nothing says the kind of: Discord is asked
+   * whether it is a thread first.
+   */
   wrote(thread: string): void;
   /**
-   * A thread was read, or a wake of it raised: where a message has the account follow it and the
-   * bot did not join it by then (`DiscordState.begun`), the bot joins it as one the account
-   * wrote in. Not while the thread is known as archived: whoever writes there next brings it back.
+   * A thread was read, or a wake of it raised: where the account follows it and the bot did not
+   * join it by then (`DiscordState.begun`), the bot joins it as one the account wrote in. Not
+   * while the thread is known as archived: whoever writes there next brings it back.
    */
   follows(thread: string): void;
   /**
@@ -163,7 +180,11 @@ export interface DiscordThreads {
    * source then knows the thread as one that is not archived.
    */
   heardOf(thread: string): void;
-  /** Ends the calls under way (`stopped`) and waits for them to be over: a stop of the runner does not wait for Discord to answer. */
+  /**
+   * Ends the calls under way (`stopped`) and waits for them to be over: a stop of the runner
+   * does not wait for Discord to answer. A thread followed that the bot did not join by then is
+   * kept for the next run, which joins it.
+   */
   end(): Promise<void>;
 }
 
@@ -173,20 +194,30 @@ export function discordThreads(options: {
   /** The calls of the bot, by the token the account keeps now; nothing while it keeps none. */
   client(): DiscordClient | undefined;
   now(): number;
+  /**
+   * What was written in a thread from that moment on is the account's, and the source could not
+   * tell so as it was heard: a word to follow it that is brought about by now, or a place that
+   * turned out a thread.
+   */
+  late?(thread: string, since: number): void;
 }): DiscordThreads {
   const { host, state, now } = options;
   const stopping = new AbortController();
   let calling: Promise<void> = Promise.resolve();
   /** What is lined up or under way: a thread's word, and a thread's joining for a message of the account's own. */
   const under = new Set<string>();
-  const wrote = new Set<string>();
   /** The words that wait for their thread to be heard of, for as long as the source runs. */
   const waits = new Map<string, Waits>();
   /** The words whose wait a line said, so that it is said once while the source runs. */
   const waitSaid = new Set<string>();
   const tried = new Map<string, Tried>();
-  /** The joins for what the account follows by itself that came to nothing, tried again as a word's call is. */
+  /** The joins for what the account follows by itself that Discord did not answer yet, those a run before this one left among them. */
   const owed = new Map<string, Owed>();
+  for (const [thread, since] of discordOwedOf(host.kept)) {
+    host.kept.delete(owedAs(thread));
+    state.begun.set(thread, { at: since });
+    owed.set(thread, { count: 0, next: 0, back: false });
+  }
   /** The joins for what the account follows by itself whose refusal for good a line said, so that it is said once a thread until a session begins anew. */
   const refusedSaid = new Set<string>();
   /** The words outweighed by a name the source keeps alone, each by its moment, and the name this part kept again last. */
@@ -207,7 +238,9 @@ export function discordThreads(options: {
     const member = known?.member === true;
     const letGo = word?.off === true && !heard.followsThread(thread);
     if (own) {
-      return member || letGo ? NOTHING : { does: "join", word: undefined };
+      return discordMemberOf(state, thread) || letGo || discordEndedSince(state, thread)
+        ? NOTHING
+        : { does: "join", word: undefined };
     }
     // No word, a word outweighed since, or one brought about once already: nothing is to do.
     if (
@@ -234,6 +267,15 @@ export function discordThreads(options: {
     host.kept.delete(unseenAs(thread));
     waits.delete(thread);
     tried.delete(thread);
+  };
+
+  /** A word is brought about. Where one began the following, this one or one before it that was not brought about, what was written there before the source knew that word was nobody's as it was heard. */
+  const brought = (thread: string, word: WakeListen): void => {
+    settle(thread, word);
+    const begun = state.begun.get(thread);
+    if (begun?.word === true) {
+      options.late?.(thread, begun.at);
+    }
   };
 
   /** The moment of what a join is made for: the account's word, or the message that had it follow the thread by itself, as the source keeps it. */
@@ -272,7 +314,7 @@ export function discordThreads(options: {
     }
     const name = `${thread}:${word.at}`;
     if (!waitSaid.has(name)) {
-      if (waitSaid.size >= MAX_WROTE) {
+      if (waitSaid.size >= MAX_SAID) {
         waitSaid.clear();
       }
       waitSaid.add(name);
@@ -291,25 +333,39 @@ export function discordThreads(options: {
         : calls.join(thread, { until, patience: PATIENCE_MS }),
     );
 
+  /** Remembers a join as owed, among the latest. */
+  const owe = (thread: string, one: Owed): void => {
+    owed.delete(thread);
+    owed.set(thread, one);
+    for (const oldest of owed.keys()) {
+      if (owed.size <= MAX_OWED) {
+        break;
+      }
+      owed.delete(oldest);
+    }
+  };
+
   /**
-   * A join for what the account follows by itself came to nothing: given up where Discord
-   * refuses it for good, and tried again otherwise, by the bounds a word's call has.
+   * A join for what the account follows by itself came to nothing, or the question whether the
+   * place is a thread (`asks`): given up where Discord refuses it for good, and tried again
+   * otherwise, by the bounds a word's call has.
    */
-  const owes = (thread: string, answer: DiscordRefusal, back: boolean): void => {
+  const owes = (thread: string, answer: DiscordRefusal, back: boolean, asks = false): void => {
     const was = owed.get(thread);
-    const again = was?.back ?? back;
-    const line = again
-      ? `the discord wake source could not join again a thread the account followed again as the bot left it (${answer.why})`
-      : `the discord wake source could not join a thread the account wrote in or was named in (${answer.why})`;
+    const again = was?.back === true || back;
+    const line = asks
+      ? `the discord wake source could not ask Discord whether a place the account wrote in or was named in is a thread (${answer.why})`
+      : again
+        ? `the discord wake source could not join again a thread the account followed again as the bot left it (${answer.why})`
+        : `the discord wake source could not join a thread the account wrote in or was named in (${answer.why})`;
     owed.delete(thread);
     discordStateRefused(state, thread, answer);
     if (forGood(answer)) {
       // Given up, and tried afresh where the account writes there again: a try a message of
       // its own, and the line once a thread, since the refusal is the same each time.
-      wrote.delete(thread);
       const name = `${again ? "back" : "own"}:${thread}`;
       if (!refusedSaid.has(name)) {
-        if (refusedSaid.size >= MAX_WROTE) {
+        if (refusedSaid.size >= MAX_SAID) {
           refusedSaid.clear();
         }
         refusedSaid.add(name);
@@ -318,13 +374,7 @@ export function discordThreads(options: {
       return;
     }
     const count = (was?.count ?? 0) + 1;
-    owed.set(thread, { count, next: now() + waitOf(count, answer), back: again });
-    for (const oldest of owed.keys()) {
-      if (owed.size <= MAX_OWED) {
-        break;
-      }
-      owed.delete(oldest);
-    }
+    owe(thread, { count, next: now() + waitOf(count, answer), back: again });
     if (count === 1) {
       host.log(line);
     } else if (count === DISCORD_WORD_TRIES) {
@@ -365,6 +415,9 @@ export function discordThreads(options: {
         wait(thread, word, line, unseen);
         return;
       }
+      if (does === "join") {
+        discordStateRefused(state, thread, answer);
+      }
       settle(thread, word);
       host.log(line);
       return;
@@ -384,6 +437,53 @@ export function discordThreads(options: {
     }
   };
 
+  /** Asks Discord of a place by its id, and takes what it says into what the source knows: the place, where it answered of that one, and whether the source knows it now. */
+  const question = async (
+    calls: DiscordClient,
+    id: string,
+  ): Promise<
+    | { readonly ok: true; readonly place: DiscordChannel; readonly learned: boolean }
+    | DiscordRefusal
+  > => {
+    const sent = discordStateAsks(state);
+    const answer = await within(host, stopping.signal, (until) =>
+      calls.channel(id, { until, patience: PATIENCE_MS }),
+    );
+    if (!answer.ok) {
+      return answer;
+    }
+    const place = answer.channel;
+    return place.id === id
+      ? { ok: true, place, learned: discordStateLearns(state, place, sent) }
+      : { ok: false, why: "unreadable", refused: false };
+  };
+
+  /**
+   * Whether the place the account wrote in or was named in is a thread, where nothing said its
+   * kind: asked of Discord. What was written there since, and was nobody's as nothing said that
+   * the place is one, is the account's then.
+   */
+  const provedThread = async (calls: DiscordClient, id: string): Promise<boolean> => {
+    const begun = state.begun.get(id);
+    if (begun?.unsure !== true || state.threads.has(id) || state.channels.has(id)) {
+      return !state.channels.has(id);
+    }
+    const answer = await question(calls, id);
+    if (stopping.signal.aborted) {
+      return false;
+    }
+    if (!answer.ok) {
+      owes(id, answer, false, true);
+      return false;
+    }
+    if (!state.threads.has(id)) {
+      owed.delete(id);
+      return false;
+    }
+    options.late?.(id, begun.at);
+    return true;
+  };
+
   /**
    * Asks Discord of a thread the account let go of which nothing says whether the bot is a
    * member, and answers what is to do by what it says: nothing to leave where it names no
@@ -394,10 +494,7 @@ export function discordThreads(options: {
    * question was on its way stands against it.
    */
   const asked = async (calls: DiscordClient, thread: string, word: WakeListen): Promise<Deed> => {
-    const sent = discordStateAsks(state);
-    const answer = await within(host, stopping.signal, (until) =>
-      calls.channel(thread, { until, patience: PATIENCE_MS }),
-    );
+    const answer = await question(calls, thread);
     if (stopping.signal.aborted) {
       return NOTHING;
     }
@@ -405,12 +502,7 @@ export function discordThreads(options: {
       failed(thread, "ask", word, answer);
       return NOTHING;
     }
-    const place = answer.channel;
-    if (place.id !== thread) {
-      failed(thread, "ask", word, { ok: false, why: "unreadable", refused: false });
-      return NOTHING;
-    }
-    const learned = discordStateLearns(state, place, sent);
+    const { place, learned } = answer;
     if (!isDiscordThread(place.type)) {
       return { does: "settled", word };
     }
@@ -440,6 +532,9 @@ export function discordThreads(options: {
     if (calls === undefined || stopping.signal.aborted) {
       return;
     }
+    if (own && !(await provedThread(calls, thread))) {
+      return;
+    }
     const first = deedOf(thread, own);
     const deed = first.does === "ask" ? await asked(calls, thread, first.word) : first;
     if (deed.does === "nothing" || deed.does === "ask") {
@@ -462,18 +557,24 @@ export function discordThreads(options: {
       }
       return;
     }
-    if (deed.word !== undefined) {
-      settle(thread, deed.word);
-    }
     if (deed.does === "join") {
       owed.delete(thread);
       discordStateJoined(state, thread, now(), madeFor(thread, deed.word));
+      if (deed.word !== undefined) {
+        brought(thread, deed.word);
+      }
       return;
     }
-    discordStateLeft(state, thread, deed.word?.at);
+    settle(thread, deed.word);
+    discordStateLeft(state, thread, deed.word.at);
     // The account wrote there, or was named there, while the bot was leaving: it follows the
     // thread again, and the bot goes back where Discord lets it, tried again where it did not.
-    if (hears().followsThread(thread)) {
+    const heard = hears();
+    if (heard.followsThread(thread)) {
+      const since = madeFor(thread, undefined);
+      if (since !== undefined) {
+        discordStateBegan(state, thread, since, heard);
+      }
       const back = await ask(calls, "join", thread);
       if (back.ok) {
         owed.delete(thread);
@@ -556,6 +657,9 @@ export function discordThreads(options: {
         continue;
       }
       if (word.off) {
+        if (!heard.followsThread(thread)) {
+          discordStateLetGo(state, thread, word.at);
+        }
         // Followed again by a message after the word, in a thread the bot has been a member of
         // since before it: only the name kept says so, and it stays among the latest, kept
         // again when the word is first met and at every look before which anything else was
@@ -578,8 +682,16 @@ export function discordThreads(options: {
       if (deed.does === "nothing") {
         continue;
       }
+      if (!word.off) {
+        if (discordEndedSince(state, thread, word.at)) {
+          // Somebody took the bot out after the word: that is what came last.
+          settle(thread, word);
+          continue;
+        }
+        discordStateBegan(state, thread, word.at, heard, { word: true });
+      }
       if (deed.does === "settled") {
-        settle(thread, deed.word);
+        brought(thread, deed.word);
         continue;
       }
       let waiting = waits.get(thread);
@@ -608,23 +720,19 @@ export function discordThreads(options: {
   };
 
   const joins = (thread: string): void => {
-    if (options.client() === undefined || state.threads.get(thread)?.member === true) {
+    if (discordMemberOf(state, thread)) {
       return;
     }
-    // Once a thread, and again where the join was given up, after its tries or at a refusal
-    // for good (`owes`): one that is tried still has its turn by the wait it stands at.
+    // Not where one is under way, or came to nothing and has its turn by the wait it stands at.
     const one = owed.get(thread);
-    if (wrote.has(thread) && (one === undefined || one.count < DISCORD_WORD_TRIES)) {
+    if (one !== undefined && one.count > 0 && one.count < DISCORD_WORD_TRIES) {
       return;
     }
-    if (one !== undefined) {
-      owed.set(thread, { count: 0, next: 0, back: one.back });
+    owe(thread, { count: 0, next: 0, back: one?.back ?? false });
+    if (options.client() !== undefined) {
+      // Asked at the next look where no session stands yet.
+      line(thread, true);
     }
-    if (wrote.size >= MAX_WROTE) {
-      wrote.clear();
-    }
-    wrote.add(thread);
-    line(thread, true);
   };
 
   return {
@@ -636,7 +744,6 @@ export function discordThreads(options: {
       }
     },
     anew() {
-      wrote.clear();
       tried.clear();
       keptAgain.clear();
       refusedSaid.clear();
@@ -665,6 +772,16 @@ export function discordThreads(options: {
     async end() {
       stopping.abort("stopped");
       await calling;
+      // The threads the account follows and the bot is no member of, whether Discord answered a
+      // join yet or a wake was to ask for it, each by the moment it is followed from. Not one a
+      // word is still asked for: the next run asks by the word.
+      const apart = [...state.begun].filter(
+        ([thread, one]) =>
+          Number.isFinite(one.at) && one.word !== true && !discordMemberOf(state, thread),
+      );
+      for (const [thread, one] of apart.slice(-MAX_OWED)) {
+        keepDiscord(host.kept, owedAs(thread), String(Math.max(0, Math.floor(one.at))));
+      }
     },
   };
 }

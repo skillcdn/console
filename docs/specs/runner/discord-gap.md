@@ -36,6 +36,7 @@ Written from Discord's documentation and tested against invented frames and answ
     Forty of the two hundred are held for those last, and what either kind leaves unused goes to the other.
     A forum or a media channel holds threads and no message of its own, and is asked nothing.
     A channel Discord hides from the bot (the flag `1 << 17`, of a channel it may not view) is asked nothing: Discord says nothing to go by of such a channel but its id, and a read there would be refused, which counts toward what Discord shuts a bot out for.
+  - **One thread alone** is read back where its join was answered later than the source holds a message for ([What arrives before the event it is read by](discord.md#which-discord-messages-wake-the-agent)): from the moment the thread is followed from, by a sweep of its own of that one place, and only where something was written there since.
   - **The servers** of a session are said one by one after its first word.
     A pass reads the direct conversations first and then waits until each server the session named was said, for as long as a message waits for them: five seconds at the most.
     A server Discord says while a pass reads is read by that pass: the places are listed once more, and nothing read is read again.
@@ -122,6 +123,7 @@ Written from Discord's documentation and tested against invented frames and answ
   - **What it does not find.**
     The first message ever from someone in a direct conversation, written in a gap: Discord lists a bot none of its direct conversations, so the source knows one only once it heard a message there, and this one reaches the agent with that person's next message, as what was said before it.
     A thread archived in the gap that the source keeps no name of: one the bot is a member of in which no wake brought the agent, the account never wrote and nobody named it.
+    One in which the account wrote for the first time in the gap itself is such a thread too, and its join is asked with its next message there.
     What was written in a thread, or in a server, during an earlier membership of the bot's, read after the bot left it and was added again: Discord says the latest joining alone (`join_timestamp`, `joined_at`), and what was written before that is nobody's, but for what names the account.
     What was written in a channel Discord hides from the bot, which an event would not have brought either.
     What was written in a channel the bot may view and not read the history of, which answers no message at all (`no_messages`).
@@ -129,7 +131,6 @@ Written from Discord's documentation and tested against invented frames and answ
     Of a place with more than two hundred messages since, the earlier ones.
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
-    The plain messages of a thread the account was to follow from a message on and the bot had yet to join as the runner stopped, Discord not having taken the join until then or the thread being archived: that is remembered in memory alone, and the next message there that names the account begins it again.
     An app's answer posted more than a minute before the gap began, still to come as the runner stopped, that ended before the read that follows met it: the answers still to come are remembered in memory alone, and nothing says of such a message when its words were written.
     An app's answer in a thread that does not name the account, still to come as a session began anew and ended on that session, where that session names the thread no more, archived since, or says that the bot joined it after the answer was posted: what the session says of the thread is all there is to go by then.
   - **What is assumed of Discord**, where its documentation says nothing.

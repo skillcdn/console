@@ -10,6 +10,7 @@ import {
   discordMeantOf,
   discordState,
   discordStateBegins,
+  discordStateFollows,
   discordStateTakes,
 } from "./discord-event.js";
 import { answeredAs, broughtAs, carriedAs, followedAs, judgedAs, toldAs } from "./discord-kept.js";
@@ -859,18 +860,15 @@ describe("a wake from a place the source knows too little of", () => {
     const heard = (over: Record<string, unknown> = {}): DiscordHeard => {
       const data = typed({ channel_id: THREAD, mentions: [{ id: BOT }], ...over });
       const message = discordMessageOf(data);
+      const hears = discordHearsOf([], new Map(), state);
       const meant =
         message === undefined
           ? undefined
-          : discordMeantOf(
-              message,
-              discordChannelTypeOf(data),
-              state,
-              discordHearsOf([], new Map(), state),
-            );
-      if (meant?.what !== "wakes") {
+          : discordMeantOf(message, discordChannelTypeOf(data), state, hears);
+      if (message === undefined || meant?.what !== "wakes") {
         throw new Error("the message of the test wakes nobody");
       }
+      discordStateFollows(state, meant, message, hears);
       return meant.heard;
     };
     const raise = (one: DiscordHeard, known = true) =>
@@ -896,6 +894,7 @@ describe("a wake from a place the source knows too little of", () => {
     return { ...t, state, heard, raise, first, asks, anew };
   }
   const place = `GET /channels/${THREAD}`;
+  const joins = `PUT /channels/${THREAD}/thread-members/@me`;
   /** A second server the source knows, where a test has Discord say it, with a channel of its own. */
   const OTHER_SERVER = "800000000000000002";
   const otherServer = serverOf({
@@ -928,9 +927,26 @@ describe("a wake from a place the source knows too little of", () => {
     const thread = unsure(answers(threadOf()));
     await thread.raise(thread.heard());
     expect(thread.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+    // Named in a thread as the event would have said it: the account follows it, and the bot joins.
     expect(thread.first()).toBe(
+      `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}, which you follow from here on: what is written there wakes you (let it go: console agent listen discord:${CHANNEL}:${THREAD} --off)`,
+    );
+    expect(thread.asks()).toContain(joins);
+    // Not where the bot was a member of it all along.
+    const member = unsure(
+      answers(threadOf({ member: { join_timestamp: "2027-01-15T07:00:00.000000+00:00" } })),
+    );
+    await member.raise(member.heard());
+    expect(member.first()).toBe(
       `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}`,
     );
+    expect(member.asks()).not.toContain(joins);
+    // Nor by a call of a role, which has the account follow nothing.
+    const call = unsure(answers(threadOf()));
+    await call.raise(call.heard({ mentions: [], mention_roles: [ROLE] }));
+    expect(call.first()).toContain(`in the thread ${THREAD}`);
+    expect(call.first()).not.toContain("follow");
+    expect(call.asks()).not.toContain(joins);
     const channel = unsure(answers({ id: THREAD, type: 0, guild_id: SERVER }));
     await channel.raise(channel.heard());
     expect(channel.raised[0]).toMatchObject({ key: `discord:${THREAD}:${M}` });
@@ -1236,7 +1252,6 @@ describe("a wake from a place the source knows too little of", () => {
     added_members: [{ id: THREAD, user_id: BOT, join_timestamp: JOINED }],
   };
   const out = { id: THREAD, guild_id: SERVER, removed_member_ids: [BOT] };
-  const joins = `PUT /channels/${THREAD}/thread-members/@me`;
 
   it("goes by what the source heard of the bot's membership while its question of the place was on its way", async () => {
     let answer = (): void => undefined;

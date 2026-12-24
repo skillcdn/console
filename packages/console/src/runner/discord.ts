@@ -7,6 +7,7 @@ import {
   discordMeantOf,
   discordState,
   discordStateBegins,
+  discordStateBrings,
   discordStateFollows,
   discordStateHeard,
   discordStateTakes,
@@ -33,14 +34,14 @@ import {
   KEPT_GATHERED,
   keepDirect,
   keepDiscord,
+  keepFollowed,
 } from "./discord-kept.js";
 import { type DiscordMessage, discordMessageOf, discordPlaceOf } from "./discord-message.js";
 import {
   DISCORD_BOT_TOKEN,
   type DiscordClient,
   discordClient,
-  isSnowflake,
-  snowflakeBefore,
+  momentOfSnowflake,
   snowflakeOf,
 } from "./discord-rest.js";
 import { readOf, sayOf } from "./discord-say.js";
@@ -82,13 +83,6 @@ const THREAD_HEARD_OF: ReadonlySet<string> = new Set([
   "THREAD_MEMBERS_UPDATE",
 ]);
 
-/** Has the account follow a place from a message of its own or one that names it: kept as the latest, and never back to an earlier message. */
-function follow(kept: Map<string, string>, place: string, message: string): void {
-  const name = followedAs(place);
-  const was = kept.get(name);
-  keepDiscord(kept, name, isSnowflake(was) && snowflakeBefore(message, was) ? was : message);
-}
-
 /** Keeps a place the account follows by itself among the latest names when something is heard in it, with the message it was followed from as it is. */
 function heardIn(kept: Map<string, string>, place: string): void {
   const name = followedAs(place);
@@ -107,7 +101,8 @@ export const discord: WakeSource = {
     const now = (): number => host.now?.() ?? Date.now();
     // What the source knows is held against Discord's clock, as Discord's own answers say it: a
     // machine whose clock is behind would take every joining of a thread for one still to come.
-    const state = discordState(() => now() + (client?.ahead() ?? 0));
+    const discordNow = (): number => now() + (client?.ahead() ?? 0);
+    const state = discordState(discordNow);
     const typing = discordTypingOf(host.kept);
     let client: DiscordClient | undefined;
     // What is raised, one wake after another in the order the events arrived: the place is
@@ -162,6 +157,9 @@ export const discord: WakeSource = {
           // begins at its moment, and the read after it finds and raises it (ADR-0325).
           watch.missed(heard.message.at);
         }
+        if (heard.where.unknown === true && state.threads.has(heard.where.id)) {
+          late(heard.where.id, heard.message.at);
+        }
         // Joined by no wake that went up, or not taken by Discord with this one: still to do.
         threads.follows(heard.where.id);
       }, shows(heard));
@@ -183,8 +181,9 @@ export const discord: WakeSource = {
       },
       sweep: (pass, until, told) => sweepDiscordGap(running, pass, until, told),
     });
-    /** Whether a session stands on a connection, the servers the last one begun anew named, and how many were begun anew. */
+    /** Whether a session stands on a connection, when it last brought anything, the servers the last one begun anew named, and how many were begun anew. */
     let up = false;
+    let lastHeard: number | undefined;
     let named: readonly string[] = [];
     let sessions = 0;
 
@@ -266,7 +265,24 @@ export const discord: WakeSource = {
       state,
       client: () => (discordConnectionOf(host.kept) === undefined ? undefined : client),
       now,
+      late: (thread, since) => late(thread, since),
     });
+
+    /**
+     * What was written in a thread since that moment is the account's, and the source could not
+     * tell so as it was heard. What it holds is taken now, and the rest is read, as a read after
+     * a gap reads a thread: not where the source knows that nothing was written there since.
+     */
+    const late = (thread: string, since: number): void => {
+      hold.look();
+      const known = state.threads.get(thread);
+      if (
+        known === undefined ||
+        (known.last !== undefined && momentOfSnowflake(known.last) > since)
+      ) {
+        watch.missed(since, thread);
+      }
+    };
 
     /** The threads a read after a gap is at, each with what was nobody's there as the session brought it meanwhile (`DiscordRunning.meanwhile`). */
     const meanwhile = new Map<string, DiscordMessage[]>();
@@ -324,25 +340,25 @@ export const discord: WakeSource = {
           discordStateWrote(state, where.id, message.id);
           watch.left()?.places.own(where.id, message.id);
         }
-        if (where.thread) {
-          follow(host.kept, where.id, message.id);
-          // What a read answered has the bot join once the thread was read, with the wake there
-          // where one is owed (`running.follows`).
-          if (read === undefined) {
-            threads.wrote(where.id);
-          }
-        } else if (!where.direct && !hears.leftOut(where.id)) {
-          follow(host.kept, where.id, message.id);
+        // A place nothing says the kind of may be a thread, and is one the account wrote in then.
+        const unsure = state.begun.get(where.id)?.unsure === true;
+        if (where.thread || unsure || !(where.direct || hears.leftOut(where.id))) {
+          keepFollowed(host.kept, where.id, message.id);
+        }
+        // What a read answered has the bot join once the thread was read, with the wake there
+        // where one is owed (`running.follows`).
+        if (read === undefined && (where.thread || unsure)) {
+          threads.wrote(where.id);
         }
         return meant;
       }
       const heard = meant.heard;
       const named = heard.kind === "mention" || heard.kind === "reply";
-      if (heard.begins !== undefined || (where.thread && named)) {
+      if (heard.begins !== undefined || ((where.thread || where.unknown === true) && named)) {
         // Named there, the account follows the place, whether this wake goes up or not; and in
         // a thread the message is kept as the latest that names it, for a word that let the
         // thread go before it and reaches the source after it.
-        follow(host.kept, where.id, message.id);
+        keepFollowed(host.kept, where.id, message.id);
       } else {
         heardIn(host.kept, where.id);
       }
@@ -377,6 +393,13 @@ export const discord: WakeSource = {
       state,
       now,
       take: running.take,
+      means: (message, channelType) =>
+        discordMeantOf(
+          message,
+          channelType,
+          state,
+          discordHearsOf(host.listens(), host.kept, state),
+        ),
       arrived: () => {
         threads.anew();
         threads.look();
@@ -393,6 +416,8 @@ export const discord: WakeSource = {
       }
       // On a session gone on with, Discord itself sent again what was written meanwhile: no gap.
       up = true;
+      state.behind = undefined;
+      lastHeard = discordNow();
       watch.stands(how === "resumed");
     };
 
@@ -525,6 +550,7 @@ export const discord: WakeSource = {
           // written between the two.
           ended: (heard) => {
             up = false;
+            state.behind = lastHeard;
             watch.ended(heard && signal.aborted);
           },
           // Every event is read by schema by whatever takes it, and one that does not read
@@ -540,6 +566,7 @@ export const discord: WakeSource = {
             // with says that nothing was missed (`resumed`).
             if (up) {
               watch.stands();
+              lastHeard = discordNow();
             }
             if (name === "MESSAGE_CREATE" || name === "MESSAGE_UPDATE") {
               const message = discordMessageOf(data);
@@ -547,6 +574,7 @@ export const discord: WakeSource = {
                 return;
               }
               if (name === "MESSAGE_CREATE") {
+                discordStateBrings(state, message);
                 hold.written(message, discordChannelTypeOf(data));
               } else {
                 hold.changed(message, discordChannelTypeOf(data));

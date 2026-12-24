@@ -7,10 +7,12 @@ import {
   DISCORD_SAID_MOST,
   directAs,
   discordKeptFits,
+  discordOwedOf,
   freshAs,
   KEPT_GATHERED,
   keepBrought,
   keepDiscord,
+  owedAs,
   saidAs,
   unseenAs,
 } from "./discord-kept.js";
@@ -79,6 +81,18 @@ describe("what the discord wake source keeps, read back from a file of the desk"
       keepBrought(kept, placeAt(1), message);
       expect(kept.get(broughtAs(placeAt(1)))).toBe(stands);
     }
+  });
+
+  it("reads back of the joins still owed those that name a thread and a moment, and nothing else", () => {
+    const kept = new Map([
+      [owedAs(placeAt(1)), String(AT)],
+      [owedAs(placeAt(2)), "soon"],
+      ["owed:here", String(AT)],
+      [saidAs(placeAt(3)), String(AT)],
+    ]);
+    discordKeptFits(kept);
+    expect(discordOwedOf(kept)).toEqual([[placeAt(1), AT]]);
+    expect([...kept.keys()]).toEqual([owedAs(placeAt(1)), saidAs(placeAt(3))]);
   });
 
   it("lets go of the oldest of one kind and of nothing else, what stands alone and the latest names kept as they were", () => {

@@ -87,6 +87,8 @@ const SAID = "said:";
  */
 export const unseenAs = (thread: string): string => `unseen:${thread}`;
 const UNSEEN = "unseen:";
+/** A thread the account follows by itself and the bot did not join before the runner stopped: from which moment on it is followed, in milliseconds. */
+export const owedAs = (thread: string): string => `owed:${thread}`;
 /** A direct conversation the source heard in, with the id of the last message heard there: Discord lists a bot none of them. */
 export const directAs = (channel: string): string => `direct:${channel}`;
 /** A channel in which something was written that woke nobody and was not handed over yet (ADR-0216), with the id of the oldest such message noted. */
@@ -116,6 +118,7 @@ const KEPT_MESSAGE = idUnder("carried");
 const KEPT_TOLD = idUnder("told");
 const KEPT_SAID = idUnder("said");
 const KEPT_UNSEEN = idUnder("unseen");
+const KEPT_OWED = idUnder("owed");
 const KEPT_DIRECT = idUnder("direct");
 const KEPT_FRESH = idUnder("fresh");
 const KEPT_REFUSED = idUnder("refused");
@@ -197,7 +200,10 @@ export function discordKeptFits(kept: Map<string, string>, now?: number): void {
             ? toldThen(value)
             : KEPT_REFUSED.test(name)
               ? KEPT_WHY.test(value)
-              : (name === KEPT_GATHERED || KEPT_SAID.test(name) || KEPT_UNSEEN.test(name)) &&
+              : (name === KEPT_GATHERED ||
+                  KEPT_SAID.test(name) ||
+                  KEPT_UNSEEN.test(name) ||
+                  KEPT_OWED.test(name)) &&
                 MOMENT.test(value));
     if (!fits) {
       kept.delete(name);
@@ -237,6 +243,12 @@ export const discordKeptPlaces = (
     .filter((name) => name.startsWith(`${kind}:`) && KEPT_ID.test(name))
     .map((name) => name.slice(kind.length + 1))
     .toReversed();
+
+/** The threads whose joining was still owed as the runner stopped, each with the moment it is followed from (`owedAs`). */
+export const discordOwedOf = (kept: ReadonlyMap<string, string>): [string, number][] =>
+  [...kept].flatMap(([name, value]) =>
+    KEPT_OWED.test(name) ? [[name.slice("owed:".length), Number(value)]] : [],
+  );
 
 /** A channel in which something waits to be handed over gathered, with the oldest message noted there. */
 export interface DiscordWaiting {
@@ -299,6 +311,13 @@ export function keepDiscord(kept: Map<string, string>, name: string, value: stri
 export const keepBrought = (kept: Map<string, string>, place: string, upTo: string): void => {
   const was = kept.get(broughtAs(place));
   keepDiscord(kept, broughtAs(place), isSnowflake(was) && snowflakeBefore(upTo, was) ? was : upTo);
+};
+
+/** Has the account follow a place from a message of its own or one that names it: kept as the latest, and never back to an earlier message. */
+export const keepFollowed = (kept: Map<string, string>, place: string, message: string): void => {
+  const was = kept.get(followedAs(place));
+  const later = isSnowflake(was) && snowflakeBefore(message, was) ? was : message;
+  keepDiscord(kept, followedAs(place), later);
 };
 
 /** Keeps a direct conversation as the latest heard in, within the bound they have. */

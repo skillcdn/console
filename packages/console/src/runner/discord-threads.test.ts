@@ -14,6 +14,7 @@ import {
   keepDiscord,
   keepSaid,
   keepUnseen,
+  owedAs,
   saidAs,
   unseenAs,
 } from "./discord-kept.js";
@@ -1746,6 +1747,18 @@ describe("a join for what the account follows by itself", () => {
     await t.threads.end();
   });
 
+  it("is kept for the next run where Discord answered none by the end of this one, the latest hundred", async () => {
+    const t = part();
+    const thread = (n: number): string => String(710_000_000_000_000_000n + BigInt(n));
+    for (let n = 0; n <= 100; n += 1) {
+      t.state.begun.set(thread(n), { at: AT + n });
+    }
+    await t.threads.end();
+    const kept = [...t.kept].filter(([name]) => name.startsWith("owed:"));
+    expect(kept).toHaveLength(100);
+    expect(kept[0]).toEqual([owedAs(thread(1)), String(AT + 1)]);
+  });
+
   it("is over once Discord did it, and where the account let the thread go meanwhile", async () => {
     let fails = true;
     const rest = (asked: AskedOfDiscord): DiscordAnswer | undefined =>
@@ -1929,7 +1942,7 @@ describe("a thread a message has the account follow, which the bot did not join 
     t.threads.follows(THREAD);
     await t.pass(0);
     expect(t.asks()).toEqual([]);
-    t.state.begun.set(THREAD, AT - 5000);
+    t.state.begun.set(THREAD, { at: AT - 5000 });
     const known = t.state.threads.get(THREAD);
     if (known !== undefined) {
       known.archived = true;
@@ -1956,7 +1969,7 @@ describe("a thread a message has the account follow, which the bot did not join 
       threads: [threadOf()],
       rest: () => ({ status: 403, json: { code: 50001, message: "Missing Access" } }),
     });
-    t.state.begun.set(THREAD, AT - 5000);
+    t.state.begun.set(THREAD, { at: AT - 5000 });
     t.threads.follows(THREAD);
     await t.pass(0);
     expect(t.asks()).toEqual([join()]);

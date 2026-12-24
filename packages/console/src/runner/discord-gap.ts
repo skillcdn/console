@@ -21,6 +21,7 @@ import {
   discordHas,
   discordKeptPlaces,
   followedAs,
+  keepFollowed,
 } from "./discord-kept.js";
 import { type DiscordMessage, discordMessageOf } from "./discord-message.js";
 import {
@@ -193,6 +194,11 @@ export function discordSaidInGap(
   const meant = discordMeantOf(message, direct ? DISCORD_CHANNEL.direct : undefined, state, hears);
   if (meant !== undefined) {
     discordFollowsRead(running, meant, message, hears);
+    if (state.begun.get(message.channel)?.at === message.at) {
+      // Kept as the event of it would be: the read of the gap may come to it only later, or in
+      // the next run of the source, and a word that let the thread go before it is outweighed.
+      keepFollowed(host.kept, message.channel, message.id);
+    }
   }
   return meant?.what === "wakes" && !meant.heard.waits;
 }
@@ -884,7 +890,7 @@ export async function sweepDiscordGap(
         first === undefined &&
         upTo !== undefined &&
         !snowflakeBefore(message.id, upTo) &&
-        (state.begun.get(place.id) ?? Number.POSITIVE_INFINITY) > message.at
+        (state.begun.get(place.id)?.at ?? Number.POSITIVE_INFINITY) > message.at
       ) {
         // Past the moment the read of any place ends at, the session's own to bring: the read
         // takes of it only what stands after the message that has the account follow the thread.

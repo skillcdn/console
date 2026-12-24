@@ -2,9 +2,11 @@ import { firstOf } from "../text.js";
 import {
   type DiscordHeard,
   type DiscordState,
+  discordEndedSince,
   discordHeardKnown,
   discordHearsOf,
   discordMeantOf,
+  discordMemberOf,
   discordPlaceNamed,
   discordPlaceSaid,
   discordPlaceUnsure,
@@ -777,7 +779,11 @@ export async function raiseDiscordWake(
     // The bot joins the thread the message has the account follow, and one that a message
     // before it does (`DiscordState.begun`), where it is no member by now.
     const joins =
-      state?.threads.get(where.id)?.member !== true &&
+      where.thread &&
+      !(
+        state !== undefined &&
+        (discordMemberOf(state, where.id) || discordEndedSince(state, where.id))
+      ) &&
       (heard.joins ||
         (state?.begun.has(where.id) === true &&
           discordHearsOf(host.listens(), host.kept, state).followsThread(where.id)));
