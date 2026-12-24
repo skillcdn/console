@@ -122,9 +122,10 @@ export async function sent(
 export async function holding(page: Page, asked: (method: string, url: URL) => boolean) {
   const answered = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
+  let over = false;
   const handler = async (route: Route) => {
     const request = route.request();
-    if (!asked(request.method(), new URL(request.url()))) {
+    if (over || !asked(request.method(), new URL(request.url()))) {
       await route.fallback();
       return;
     }
@@ -143,7 +144,9 @@ export async function holding(page: Page, asked: (method: string, url: URL) => b
       );
       gate.resolve();
       await (await had).finished();
-      await page.unroute("**/api/v1/**", handler);
+      // The route stays, and lets everything by: what the page reads at once after the answer
+      // would be sent as the route goes, and a request on its way just then is told to nobody.
+      over = true;
       // A turn of the page's own, for what it does with the answer.
       await page.evaluate("new Promise((done) => setTimeout(done, 100))");
     },
