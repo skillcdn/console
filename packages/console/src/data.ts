@@ -88,6 +88,7 @@ import {
   type RestWorkspacePatch,
 } from "./api.js";
 import { followChanges } from "./changes-stream.js";
+import { compareVersions, parseVersion } from "./compat.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import { whileFeedSettles } from "./feed-settles.js";
 import { type Keeper, type Kept, type KeptOptions, keeperOf } from "./kept.js";
@@ -386,7 +387,7 @@ export interface ConsoleData {
   readonly sessionEnded?: boolean | undefined;
   /** The console's version as it was said last, with who is signed in or as the window's stream was opened. */
   readonly consoleVersion?: string | undefined;
-  /** That version where it is another than the one the page was opened on: the console moved, and the page is the one before. */
+  /** The latest version the window heard, where it is later than the one the page was opened on: the console moved, and the page is the one before. */
   readonly newVersion?: string | undefined;
   /** The projects the person may see, by name. */
   readonly projects: readonly RestProject[];
@@ -495,6 +496,30 @@ export function changesWorkspaceLists(write: ClientWrite): boolean {
     !SAID_TO_AN_AGENT.test(write.path) &&
     !PLUGINS_DOING.test(write.path)
   );
+}
+
+/** What a window left open heard of the console's version. */
+export interface HeardVersions {
+  /** The one the page was opened on: the first the console said. */
+  readonly openedOn: string;
+  /** The latest it said since, which is that one until a later one is said. */
+  readonly latest: string;
+}
+
+/**
+ * What a window holds of the console's version once it is said again: a later one, and nothing of
+ * an older. While an update goes over the servers behind one address two versions answer in turn,
+ * and an image may be put back: neither is news to the page a second time.
+ */
+export function heardVersion(held: HeardVersions | undefined, said: string): HeardVersions {
+  if (held === undefined) {
+    return { openedOn: said, latest: said };
+  }
+  const latest = parseVersion(held.latest);
+  const heard = parseVersion(said);
+  return latest !== undefined && heard !== undefined && compareVersions(heard, latest) > 0
+    ? { ...held, latest: said }
+    : held;
 }
 
 /** Where the answers of what is kept of the workspace go. */
@@ -786,11 +811,11 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   const [projectFailure, setProjectFailure] = useState<unknown>(undefined);
   const [live, setLive] = useState(false);
   const [consoleVersion, setConsoleVersion] = useState<string | undefined>(undefined);
-  /** The version the page was opened on: the first the console said. */
-  const [openedOn, setOpenedOn] = useState<string | undefined>(undefined);
-  if (openedOn === undefined && consoleVersion !== undefined) {
-    setOpenedOn(consoleVersion);
-  }
+  const [versions, setVersions] = useState<HeardVersions | undefined>(undefined);
+  const hearVersion = useCallback((said: string) => {
+    setConsoleVersion(said);
+    setVersions((held) => heardVersion(held, said));
+  }, []);
   const [tasks, setTasks] = useState<readonly RestTask[]>([]);
   const [decisions, setDecisions] = useState<readonly RestDecision[]>([]);
   const [goals, setGoals] = useState<readonly RestGoal[]>([]);
@@ -819,7 +844,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     () =>
       keepWorkspace(keeper, client, {
         me: (answer) => {
-          setConsoleVersion(answer.console.version);
+          hearVersion(answer.console.version);
           answered.current = answer;
           endedAs.current = undefined;
           setEnded(undefined);
@@ -868,7 +893,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         agents: setAgents,
         tokens: setTokens,
       }),
-    [keeper, client, reload],
+    [keeper, client, reload, hearVersion],
   );
 
   /** The project the page is on, as it is kept; none where it is on no project. */
@@ -965,7 +990,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     return followChanges({
       url: (away) => client.changesUrl(away),
       onNames: (names, all) => keeper.told(names, all),
-      onVersion: setConsoleVersion,
+      onVersion: hearVersion,
       onLive: (hears, untold) => {
         keeper.live(hears, untold);
         hearing.current = hears && !untold.includes("people");
@@ -973,7 +998,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         setLive(hears);
       },
     });
-  }, [client, keeper, listener]);
+  }, [client, keeper, listener, hearVersion]);
 
   // The project the page is on, kept for as long as the page is on it. Another project, or none,
   // starts over.
@@ -1480,7 +1505,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     loaded,
     sessionEnded: ended !== undefined,
     consoleVersion,
-    newVersion: consoleVersion === openedOn ? undefined : consoleVersion,
+    newVersion: versions?.latest === versions?.openedOn ? undefined : versions?.latest,
     projects,
     people,
     listed,

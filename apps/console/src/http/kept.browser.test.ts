@@ -546,6 +546,41 @@ describe("what the head says wherever a page is scrolled to", () => {
     await page.context().close();
   });
 
+  it("is said of a later version alone, once and until it is opened, while servers of two versions answer in turn", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    // A stream that never comes: who is signed in says the version by itself.
+    await page.route("**/api/v1/changes*", (route) => route.abort());
+    let version = "98.0.0";
+    await page.route("**/api/v1/me", async (route) => {
+      const answer = await route.fetch();
+      const me = (await answer.json()) as { readonly console: object };
+      const said = { ...me, console: { ...me.console, version } };
+      await route.fulfill({ response: answer, json: said });
+    });
+    const heard = async (next: string) => {
+      version = next;
+      const read = page.waitForResponse((response) => response.url().endsWith("/api/v1/me"));
+      await inView(page, "hidden");
+      await inView(page, "visible");
+      await (await read).finished();
+      await page.waitForTimeout(200);
+    };
+    await page.goto(`${console_.origin}/decisions`);
+    await page.locator(".sc-header").waitFor();
+    // An image put back is no new version.
+    await heard("97.0.0");
+    expect(await mark(page).count()).toBe(0);
+    await heard("99.0.0");
+    await mark(page).click();
+    const open = page.getByRole("button", { name: "Open the new version" });
+    await open.waitFor();
+    for (const next of ["98.0.0", "99.0.0", "98.0.0"]) {
+      await heard(next);
+      expect(await open.isVisible(), next).toBe(true);
+    }
+    await page.context().close();
+  });
+
   it("is on a phone that the person is signed out, whose words stand at the top of the page", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     await page.setViewportSize({ width: 390, height: 844 });

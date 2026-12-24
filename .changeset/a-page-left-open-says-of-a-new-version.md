@@ -8,5 +8,5 @@ A mark in the page's head, on every page and wherever it is scrolled to, opens t
 On a phone the same place says that the person is signed out, whose words stand where the page begins and are not seen further down.
 
 For whoever builds on the package: `Shell` takes `notice`, which stands first at the end of the head and which the default pages fill, and a frame of your own shows `props.notice` to have both; `HeadNotice` draws one.
-`ConsoleData.newVersion` is the version the console moved to, and `consoleVersion` is now said with who is signed in too.
+`ConsoleData.newVersion` is the latest version the console said, where it is later than the one the page was opened on, and `consoleVersion` is now said with who is signed in too.
 The language packs have five words more: `common.newVersion` and `common.signedOut.mark`.

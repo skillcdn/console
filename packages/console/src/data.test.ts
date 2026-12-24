@@ -10,6 +10,8 @@ import {
 } from "./api.js";
 import {
   changesWorkspaceLists,
+  type HeardVersions,
+  heardVersion,
   keepWorkspace,
   lastEventOf,
   type WorkspaceKept,
@@ -349,6 +351,54 @@ function windowOn(client: ConsoleClient) {
     ...moves,
   };
 }
+
+describe("the version a console says, heard by a window left open", () => {
+  /** What the window says of a new version after each that it hears. */
+  const news = (...said: readonly string[]) => {
+    let held: HeardVersions | undefined;
+    return said.map((version) => {
+      held = heardVersion(held, version);
+      return held.latest === held.openedOn ? undefined : held.latest;
+    });
+  };
+
+  it("is new where it is later than the one the page was opened on, and the latest is what it says", () => {
+    expect(news("0.8.0")).toEqual([undefined]);
+    expect(news("0.8.0", "0.8.0", "0.8.1", "0.8.1")).toEqual([
+      undefined,
+      undefined,
+      "0.8.1",
+      "0.8.1",
+    ]);
+    expect(news("0.8.9", "0.8.10", "0.9.0")).toEqual([undefined, "0.8.10", "0.9.0"]);
+  });
+
+  it("is said once where two servers of two versions answer in turn, as an update goes over them", () => {
+    expect(news("0.8.0", "0.8.1", "0.8.0", "0.8.1", "0.8.0")).toEqual([
+      undefined,
+      "0.8.1",
+      "0.8.1",
+      "0.8.1",
+      "0.8.1",
+    ]);
+    // The older of the two is no news to a page opened on the newer, nor is an image put back.
+    expect(news("0.8.1", "0.8.0", "0.8.1", "0.8.0")).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("is nothing new where it is no version as the package spells one", () => {
+    expect(news("0.8.0", "", "next", "0.9.0-rc.1")).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+});
 
 describe("what a page that reads by itself reads again on", () => {
   const comment = anEvent({ id: 4, kind: "task.commented" });

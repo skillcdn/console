@@ -79,7 +79,7 @@ Where who is signed in answers nobody where it answered a person, a session ende
 a form keeps what was typed into it, to be copied, where the sign-in page in its place would take it along.
 What a page opened after that asks for is refused (`401`) and, like every refusal for good, not tried again a moment later; a claim that waits and the stream of an agent's session, which ask by themselves, stop at the first refusal.
 On a wide screen the word stays in reach as the page is scrolled; on a phone, where it would cover what is written in, it stands where the page begins, and a mark in the head, which is there wherever the page is scrolled to, says it and opens to the same way on.
-The same place in the head says that the console moved to another version than the page was opened on, which who is signed in and the stream's first word both carry:
+The same place in the head says that the console moved to a later version than the page was opened on, which who is signed in and the stream's first word both carry, and says it once, where two servers of two versions answer in turn too:
 a mark the person opens to read it and to load the new version when they are ready, since what they typed and did not send goes with the page, which therefore never loads itself again.
 The head says one thing at a time, the session's end before a new version; a console served on a token says nothing of it, whose pages are of the command that serves them.
 Where who is signed in answers another person than the one before, who signed in over them in another window of the browser, everything kept is let be, the pages go and the console opens anew, so that nothing of the person before stays on the page.
