@@ -401,9 +401,9 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     };
     const from = (discordCut(LONG) ?? [])[1]?.from ?? 0;
     const HOLDS = `The message that stands holds the first ${from.toLocaleString("en-US")} characters of the words sent: what is left begins after them.`;
-    const ON = "Write them otherwise, and send them on standard input:";
+    const ON = "Write what is left otherwise, and send it on standard input:";
     const KEPT =
-      "The words not sent are kept on this machine, and as they are they would be refused again.";
+      "The words not sent, kept on this machine as you sent them, would be refused again.";
     // In a channel, and after a reply, where what is left goes to the channel itself.
     for (const answers of [false, true]) {
       const at = await filtered(2);
@@ -555,7 +555,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     };
   };
   const HOW_FAR = "What stands there says how far your words went:";
-  const ANEW = "Write them otherwise, and send them on standard input:";
+  const ANEW = "Write what is left otherwise, and send it on standard input:";
 
   it("counts no characters of words --again sent, and prints the line that reads how far they went, played to the end", async () => {
     const FILTER = refuses(400, 200_000);
@@ -567,7 +567,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       expect(at.said.out()).toBe(
         [
           `Sent in part: 1 of the 2 messages the words kept go as stands at ${channel}, the last the message ${second}. The next was not sent (blocked_by_moderation): the server's own moderation refused the words. Say it otherwise.`,
-          `The words not sent are kept on this machine, and as they are they would be refused again. ${HOW_FAR}`,
+          `The words not sent, kept on this machine as you sent them, would be refused again. ${HOW_FAR}`,
           read,
           ANEW,
           `console agent say ${channel} --seen ${second}`,
@@ -593,6 +593,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         of: 2,
         seen: json.last(),
         place: json.channel,
+        otherwise: true,
         kept: true,
       },
     });

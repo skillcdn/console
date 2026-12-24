@@ -16,7 +16,8 @@ interface WakeSource {
   read?(
     host: Pick<WakeHost, "secret" | "fetch" | "writers">,
     where: string,
-    options: { limit?: number; after?: string; now: number; signal: AbortSignal },
+    /** `line` makes a command the account runs next of the one it is given, with the console and the account as they were named. */
+    options: { limit?: number; after?: string; line?(command: string): string; now: number; signal: AbortSignal },
   ): Promise<{ ok: true; parts: WakePart[] } | { ok: false; why: string; says?: string }>;
   /** Sends the account's words where one of its wakes was raised, for `console agent say`, and checks first where it is told the last message read there. */
   say?(
@@ -28,6 +29,7 @@ interface WakeSource {
       /** A thread to open by this name and send the words into, and whether only its members read it. */
       thread?: string;
       private?: boolean;
+      line?(command: string): string;
       now: number;
       signal: AbortSignal;
     },
@@ -48,8 +50,8 @@ interface WakeSource {
         unknown?: boolean;
         /** The source's own sentence for it, with what the account can do. */
         says?: string;
-        /** Where some of the words stand: how many of how many messages, the last of them, the words not sent, how many characters of the words given stand, the place what is left goes to where it is another. */
-        stands?: { parts: number; of: number; seen: string; rest: string; chars?: number; place?: string };
+        /** Where some of the words stand: how many of how many messages, the last of them, the words not sent, whether they are to be written otherwise, how many characters of the words given stand, the place what is left goes to where it is another. */
+        stands?: { parts: number; of: number; seen: string; rest: string; otherwise?: boolean; chars?: number; place?: string };
         notes?: string[];
         crossed?: WakePart[];
       }

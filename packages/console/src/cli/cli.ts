@@ -7981,7 +7981,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
           : `${stillSaid}${cut}Send what is left of your words on standard input, by the moment of the last message that stands:\n${sayLine(`console agent say ${there} --seen <moment>`, values, false)}`
         : stands.otherwise === true
           ? // Refused for what they say: never the line that sends the same words again.
-            `${keeps ? "The words not sent are kept on this machine, and as they are they" : `${stillSaid}As they are, the words not sent`} would be refused again. ${cut}Write them otherwise, and send them on standard input:\n${sayLine(`console agent say ${there} --seen ${stands.seen}`, values, false)}`
+            `${keeps ? "The words not sent, kept on this machine as you sent them," : `${stillSaid}As they are, the words not sent`} would be refused again. ${cut}Write what is left otherwise, and send it on standard input:\n${sayLine(`console agent say ${there} --seen ${stands.seen}`, values, false)}`
           : keeps
             ? marked
               ? `The words not sent go to ${there} itself, after your reply. They are kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. The line below sends them as they are:\n${sayLine(`${next} --again`, values, false)}`
@@ -8002,6 +8002,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
           place: there,
           // Of the words given with this command alone: a program never gave those kept.
           ...(stands.chars === undefined || kept !== undefined ? {} : { chars: stands.chars }),
+          ...(stands.otherwise === true ? { otherwise: true } : {}),
           // Whether what is left is kept on this machine for --again there, under which place
           // where that is not the one it stands in, and where else the words are kept still.
           kept: keeps,
