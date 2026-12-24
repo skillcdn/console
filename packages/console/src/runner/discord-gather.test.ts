@@ -59,15 +59,23 @@ const noMessage = (...channels: readonly string[]): string =>
 /** What a wake says of channels whose read was answered, so many times in a row, by what passes and may last. */
 const notRead = (...channels: readonly (readonly [string, string])[]): string =>
   `# Written in too, and not read 4 times in a row: ${channels.map(([channel, why]) => `${channel} (${why})`).join(", ")}. Read one: console agent messages discord:<channel>`;
-/** What is no refusal of Discord's, and may last: a failure of Discord's own, a refusal a door before Discord gives, which carries no code of Discord's, and what is no answer of a read. */
+/** What is no refusal of Discord's, and may last: a failure of Discord's own, by its status or by a number of its, what a door before Discord answers, which carries no code of Discord's, and what is no answer of a read. */
 const PASSING: readonly (readonly [string, DiscordAnswer])[] = [
   ["unavailable", { status: 503, json: {} }],
   ["unavailable", { status: 500, json: { code: 0, message: "500: Internal Server Error" } }],
   ["http_407", { status: 407, json: { message: "Proxy Authentication Required" } }],
   ["http_403", { status: 403, json: { message: "Forbidden" } }],
   ["http_404", { status: 404, json: { message: "Not Found", code: 0 } }],
+  ["http_302", { status: 302 }],
+  ["request_blocked", { status: 403, json: { code: 40333, message: "internal network error" } }],
+  ["overloaded", { status: 400, json: { code: 130000, message: "Try again a little later" } }],
+  ["disabled_for_now", { status: 403, json: { code: 40006, message: "Temporarily disabled" } }],
   ["unreadable", { json: { message: "Sign in to this network" } }],
+  // A page in which nothing reads as a message.
+  ["unreadable", { json: [null, {}, "x", { id: "1" }] }],
 ];
+const DOWN: DiscordAnswer = { status: 503, json: {} };
+const DENIED: DiscordAnswer = { status: 403, json: { code: 50001, message: "Missing Access" } };
 /** Nothing is taken as said to the agent where a test hands the gathering no path of an event. */
 const nobody = { take: (): void => undefined };
 
@@ -522,7 +530,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
       "the discord wake source could not read a channel it gathers (missing_access)",
     ]);
     expect(t.kept.get(refusedAs(CHANNEL))).toBe("missing_access");
-    expect(discordNotedOf(t.kept)).toEqual({ noted: [], refused: 1 });
+    expect(discordNotedOf(t.kept)).toEqual({ noted: [], failing: [], refused: 1 });
 
     // Written in again and refused the same: read again, and said to nobody again.
     t.kept.set(freshAs(CHANNEL), idAt(MINUTE));
@@ -567,7 +575,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
       "the discord wake source could not read a channel it gathers (no_messages)",
     ]);
     expect(t.kept.get(refusedAs(CHANNEL))).toBe("no_messages");
-    expect(discordNotedOf(t.kept)).toEqual({ noted: [], refused: 1 });
+    expect(discordNotedOf(t.kept)).toEqual({ noted: [], failing: [], refused: 1 });
 
     // Written in again and answered the same: read again, and said to nobody again.
     t.kept.set(freshAs(CHANNEL), idAt(MINUTE));
@@ -591,22 +599,29 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     expect(t.lines(2)).toEqual([FIRST, noMessage(CHANNEL)]);
   });
 
-  it("says a page in which nothing reads as a message once, and not at every interval", async () => {
-    const t = machine(
-      { [CHANNEL]: [null, {}, "x", { id: "1" }] },
-      { kept: noted([CHANNEL, 9 * MINUTE]) },
-    );
-    await t.gather();
-    expect(t.lines()).toEqual([
-      FIRST,
-      `# Written in too, and refused to your bot by Discord: ${CHANNEL} (unreadable)`,
-    ]);
-    t.kept.set(freshAs(CHANNEL), idAt(MINUTE));
-    await t.gather();
-    expect(t.raised).toHaveLength(1);
-    expect(t.log).toHaveLength(1);
-    expect(t.kept.get(refusedAs(CHANNEL))).toBe("unreadable");
-    expect(t.kept.has(freshAs(CHANNEL))).toBe(false);
+  it("keeps noted, of a channel Discord refused or answered no message of, what was written there while it was read", async () => {
+    for (const answer of [DENIED, []]) {
+      const t = machine({ [CHANNEL]: answer }, { kept: noted([CHANNEL, 30 * MINUTE]) });
+      // Two messages come while the read that is told as refused is under way.
+      t.during(() => {
+        t.note(CHANNEL, idAt(2 * MINUTE));
+        t.note(CHANNEL, idAt(MINUTE));
+      });
+      await t.gather();
+      expect(t.raised).toHaveLength(1);
+      expect(t.kept.get(freshAs(CHANNEL))).toBe(idAt(2 * MINUTE));
+      // The same while one is under way that is said no more, being refused as before.
+      t.during(() => t.note(CHANNEL, idAt(1000)));
+      await t.gather();
+      expect(t.raised).toHaveLength(1);
+      expect(t.kept.get(freshAs(CHANNEL))).toBe(idAt(1000));
+      // With nothing written meanwhile, it waits no more.
+      await t.gather();
+      expect(t.asked).toHaveLength(3);
+      expect(t.raised).toHaveLength(1);
+      expect(t.kept.has(freshAs(CHANNEL))).toBe(false);
+      expect(t.seen.size).toBe(0);
+    }
   });
 
   it("keeps what a wake would have said of a channel it could not read until the console takes a wake that says it", async () => {
@@ -791,6 +806,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
       expect(t.kept.has(refusedAs(CHANNEL)), why).toBe(false);
       expect(discordNotedOf(t.kept), why).toEqual({
         noted: [{ channel: CHANNEL, since: idAt(30 * MINUTE) }],
+        failing: [],
         refused: 0,
       });
       by[CHANNEL] = [written(30 * MINUTE, "Hello.")];
@@ -805,9 +821,9 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     }
   });
 
-  it("says a channel answered so at four hand-overs in a row once, as not read, and reads it no more until something is written there again", async () => {
+  it("tells once of a channel answered so at four hand-overs in a row, and loses nothing written there: read on, it is handed over whole once a read of it is answered", async () => {
     for (const [why, answer] of PASSING) {
-      const kept = noted([CHANNEL, 30 * MINUTE]);
+      const kept = noted([CHANNEL, 9 * HOUR]);
       const by: Answers = { [CHANNEL]: answer };
       const t = machine(by, { kept });
       for (let time = 1; time <= 3; time += 1) {
@@ -823,25 +839,175 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
       expect(next.raised, why).toHaveLength(1);
       expect(next.raised[0], why).toMatchObject({ key: KEY, waits: true });
       expect(next.lines(), why).toEqual([FIRST, notRead([CHANNEL, why])]);
-      expect(next.log, why).toEqual([
-        `the discord wake source could not read a channel it gathers (${why})`,
-      ]);
-      expect(Object.fromEntries(kept), why).toEqual({ [refusedAs(CHANNEL)]: why });
-      await next.gather();
-      expect(next.asked, why).toHaveLength(1);
+      const said = [`the discord wake source could not read a channel it gathers (${why})`];
+      expect(next.log, why).toEqual(said);
+      // Its note stays, with the word that the agent was told.
+      expect(Object.fromEntries(kept), why).toEqual({
+        [freshAs(CHANNEL)]: idAt(9 * HOUR),
+        [refusedAs(CHANNEL)]: why,
+      });
 
-      // Written in again and answered the same: read as often once more, and told to nobody.
-      next.note(CHANNEL, idAt(MINUTE));
-      for (let time = 1; time <= 3; time += 1) {
-        await next.gather();
-        expect(kept.has(freshAs(CHANNEL)), why).toBe(true);
+      // Written in again and answered so for as long again, by a runner started again with
+      // what was kept: a read a hand-over, and nothing more is said of it.
+      const later = machine(by, { kept: new Map(kept) });
+      later.note(CHANNEL, idAt(5 * HOUR));
+      for (let time = 1; time <= 9; time += 1) {
+        await later.gather();
       }
-      await next.gather();
-      expect(kept.has(freshAs(CHANNEL)), why).toBe(false);
-      expect(next.asked, why).toHaveLength(5);
-      expect(next.raised, why).toHaveLength(1);
-      expect(next.log, why).toHaveLength(1);
+      expect(later.asked, why).toHaveLength(9);
+      expect(later.raised, why).toHaveLength(0);
+      expect(later.log, why).toEqual([]);
+      expect(discordNotedOf(later.kept), why).toEqual({
+        noted: [],
+        failing: [{ channel: CHANNEL, since: idAt(9 * HOUR) }],
+        refused: 1,
+      });
+
+      // Answered, with nothing written since: all of it, what was written before the agent was
+      // told, and after.
+      by[CHANNEL] = [written(5 * HOUR, "And while it went on."), written(9 * HOUR, "Before.")];
+      await later.gather();
+      expect(later.lines().slice(1), why).toEqual([
+        `# In the channel ${CHANNEL}, 2 messages, the oldest first. Read there: console agent messages discord:${CHANNEL}`,
+        `# 9 hours ago, from the account ${TOM}, the message ${idAt(9 * HOUR)}`,
+        "> Before.",
+        `# 5 hours ago, from the account ${TOM}, the message ${idAt(5 * HOUR)}`,
+        "> And while it went on.",
+      ]);
+      expect(discordNotedOf(later.kept), why).toEqual({ noted: [], failing: [], refused: 0 });
+      await later.gather();
+      expect(later.raised, why).toHaveLength(1);
     }
+  });
+
+  it("tells anew of a channel that fails so again after a read of it was answered, however long after", async () => {
+    const by: Answers = { [CHANNEL]: DOWN };
+    const t = machine(by, { kept: noted([CHANNEL, 9 * HOUR]) });
+    const gathers = async (times: number): Promise<void> => {
+      for (let time = 0; time < times; time += 1) {
+        await t.gather();
+      }
+    };
+    await gathers(6);
+    expect(t.raised).toHaveLength(1);
+    by[CHANNEL] = [written(9 * HOUR, "Before.")];
+    await gathers(1);
+    expect(t.lines(1)).toContain("> Before.");
+    // Three weeks on: a spell of its own, told as the first was and handed over as it was.
+    await t.pass(21 * 24 * HOUR);
+    const at = -21 * 24 * HOUR;
+    t.note(CHANNEL, idAt(at + HOUR));
+    by[CHANNEL] = DOWN;
+    await gathers(3);
+    expect(t.raised).toHaveLength(2);
+    await gathers(5);
+    expect(t.raised).toHaveLength(3);
+    expect(t.lines(2)).toEqual([FIRST, notRead([CHANNEL, "unavailable"])]);
+    expect(t.log).toHaveLength(2);
+    by[CHANNEL] = [written(at + HOUR, "Weeks on."), written(9 * HOUR, "Before.")];
+    await gathers(1);
+    expect(t.lines(3)).toContain("> Weeks on.");
+    expect(t.lines(3)).not.toContain("> Before.");
+    expect(discordNotedOf(t.kept)).toEqual({ noted: [], failing: [], refused: 0 });
+  });
+
+  it("takes a channel for one that fails no more once a read of it was answered, though the console did not take what it handed over", async () => {
+    const by: Answers = { [CHANNEL]: DOWN };
+    const t = machine(by, {
+      kept: noted([CHANNEL, 9 * HOUR]),
+      // The console takes every wake but the second.
+      takes: (before) => before !== 1,
+    });
+    const gathers = async (times: number): Promise<void> => {
+      for (let time = 0; time < times; time += 1) {
+        await t.gather();
+      }
+    };
+    await gathers(5);
+    expect(t.raised).toHaveLength(1);
+    by[CHANNEL] = [written(9 * HOUR, "Before.")];
+    await gathers(1);
+    expect(t.raised).toHaveLength(2);
+    expect(discordNotedOf(t.kept)).toEqual({
+      noted: [{ channel: CHANNEL, since: idAt(9 * HOUR) }],
+      failing: [],
+      refused: 0,
+    });
+    // It fails again before that was handed over: told anew, and handed over all the same.
+    by[CHANNEL] = DOWN;
+    await gathers(5);
+    expect(t.lines(2)).toEqual([FIRST, notRead([CHANNEL, "unavailable"])]);
+    expect(t.raised).toHaveLength(3);
+    by[CHANNEL] = [written(9 * HOUR, "Before.")];
+    await gathers(2);
+    expect(t.lines(3)).toContain("> Before.");
+    expect(t.raised).toHaveLength(4);
+  });
+
+  it("takes another failure that passes for the same spell, and a refusal of Discord's own for news: said, and the channel noted no more", async () => {
+    const by: Answers = { [CHANNEL]: DOWN };
+    const t = machine(by, { kept: noted([CHANNEL, 9 * HOUR]) });
+    const gathers = async (times: number): Promise<void> => {
+      for (let time = 0; time < times; time += 1) {
+        await t.gather();
+      }
+    };
+    await gathers(4);
+    expect(t.lines()).toEqual([FIRST, notRead([CHANNEL, "unavailable"])]);
+    for (const [, answer] of PASSING) {
+      by[CHANNEL] = answer;
+      await gathers(5);
+    }
+    expect(t.raised).toHaveLength(1);
+    expect(t.log).toHaveLength(1);
+    by[CHANNEL] = DENIED;
+    await gathers(1);
+    expect(t.lines(1)).toEqual([
+      FIRST,
+      `# Written in too, and refused to your bot by Discord: ${CHANNEL} (missing_access)`,
+    ]);
+    expect(Object.fromEntries(t.kept)).toEqual({ [refusedAs(CHANNEL)]: "missing_access" });
+
+    // The other way round: written in again after that refusal, a failure is told at the fourth.
+    t.note(CHANNEL, idAt(HOUR));
+    by[CHANNEL] = DOWN;
+    await gathers(3);
+    expect(t.raised).toHaveLength(2);
+    await gathers(6);
+    expect(t.raised).toHaveLength(3);
+    expect(t.lines(2)).toEqual([FIRST, notRead([CHANNEL, "unavailable"])]);
+    expect(t.kept.get(freshAs(CHANNEL))).toBe(idAt(HOUR));
+    // The answer of a channel that holds no message ends it as a refusal does.
+    by[CHANNEL] = [];
+    await gathers(2);
+    expect(t.lines(3)).toEqual([FIRST, noMessage(CHANNEL)]);
+    expect(t.raised).toHaveLength(4);
+    expect(Object.fromEntries(t.kept)).toEqual({ [refusedAs(CHANNEL)]: "no_messages" });
+  });
+
+  it("forgets that a channel failed where the account leaves it out, so that one it follows again later is told of anew", async () => {
+    let out = false;
+    const t = machine(
+      { [CHANNEL]: DOWN },
+      {
+        kept: noted([CHANNEL, 9 * HOUR]),
+        listens: () => [place(CHANNEL, undefined, out, AT - 10 * HOUR)],
+      },
+    );
+    for (let time = 0; time < 5; time += 1) {
+      await t.gather();
+    }
+    expect(t.raised).toHaveLength(1);
+    out = true;
+    await t.gather();
+    expect(t.asked).toHaveLength(5);
+    expect(t.kept.size).toBe(0);
+    out = false;
+    t.note(CHANNEL, idAt(HOUR));
+    for (let time = 0; time < 5; time += 1) {
+      await t.gather();
+    }
+    expect(t.raised).toHaveLength(2);
   });
 
   it("counts what may last whichever it is: messages or a refusal of Discord's own begin the count anew, a limit, no answer or an ended wait neither counts nor does", async () => {
@@ -884,45 +1050,77 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     // The fourth, said by the reason it was answered with last.
     await answered(down);
     expect(t.lines(2)).toEqual([FIRST, notRead([CHANNEL, "unavailable"])]);
-    expect(t.kept.has(freshAs(CHANNEL))).toBe(false);
+    expect(t.kept.has(freshAs(CHANNEL))).toBe(true);
   });
 
-  it("keeps no channel back for good where all it reads is answered by what may last: at the fourth hand-over it says those, and names the ones past them", async () => {
-    const names = Array.from({ length: 14 }, (_, index) =>
-      String(700000000000000100n + BigInt(index)),
-    );
+  it("reads the channels it told of as failing after every other and in no other's place, names none of them again, and leaves none of them unread for good", async () => {
+    const idOf = (at: number): string => String(700000000000000100n + BigInt(at));
+    const failing = Array.from({ length: 14 }, (_, index) => idOf(index));
+    const others = Array.from({ length: 12 }, (_, index) => idOf(50 + index));
     const whyOf = (index: number): string => (index % 2 === 0 ? "unavailable" : "http_407");
-    const t = machine(
-      Object.fromEntries(
-        names.map((channel, index) => [
-          channel,
-          { status: index % 2 === 0 ? 502 : 407, json: {} } as DiscordAnswer,
-        ]),
-      ),
-      {
-        kept: noted(...names.map((channel, index) => [channel, (60 - index) * MINUTE] as const)),
-        // The console takes no wake but the second.
-        takes: (before) => before === 1,
-      },
-    );
-    for (let time = 1; time <= 3; time += 1) {
+    const by: Answers = Object.fromEntries([
+      ...failing.map((channel, index) => [
+        channel,
+        { status: index % 2 === 0 ? 502 : 407, json: {} } as DiscordAnswer,
+      ]),
+      ...others.map((channel) => [channel, [written(MINUTE, "Hello.", { channel_id: channel })]]),
+    ]);
+    const t = machine(by, {
+      kept: noted(...failing.map((channel, index) => [channel, (60 - index) * MINUTE] as const)),
+      // The console does not take the first wake.
+      takes: (before) => before > 0,
+    });
+    const readsOf = async (): Promise<string[]> => {
+      const before = t.asked.length;
       await t.gather();
+      return t.asked.slice(before).map((one) => one.path.split("/")[2] ?? "");
+    };
+    for (let time = 1; time <= 3; time += 1) {
+      expect(await readsOf()).toEqual(failing.slice(0, 12));
     }
     expect(t.raised).toHaveLength(0);
-    expect(discordNotedOf(t.kept).noted.map((one) => one.channel)).toEqual(names);
-    // Not taken: every note stays, and the next hand-over says the same.
+    // Not taken: every note stays, nobody was told, and the next hand-over says the same.
     await t.gather();
     expect(t.raised).toHaveLength(1);
-    expect(discordNotedOf(t.kept)).toMatchObject({ refused: 0 });
+    expect(discordNotedOf(t.kept)).toMatchObject({ failing: [], refused: 0 });
     expect(discordNotedOf(t.kept).noted).toHaveLength(14);
     await t.gather();
     expect(t.lines(1)).toEqual([
       FIRST,
-      `# Written in too, and not read for this wake: ${names[12]}, ${names[13]}. Read one: console agent messages discord:<channel>`,
-      notRead(...names.slice(0, 12).map((channel, index) => [channel, whyOf(index)] as const)),
+      `# Written in too, and not read for this wake: ${failing[12]}, ${failing[13]}. Read one: console agent messages discord:<channel>`,
+      notRead(...failing.slice(0, 12).map((channel, index) => [channel, whyOf(index)] as const)),
     ]);
     expect(t.lines(0)).toEqual(t.lines(1));
-    expect(discordNotedOf(t.kept)).toEqual({ noted: [], refused: 12 });
+    expect(discordNotedOf(t.kept).failing.map((one) => one.channel)).toEqual(failing.slice(0, 12));
+
+    // As many others as one wake reads, noted after them all: read and handed over, each of
+    // them, with not a word of the twelve that fail, which are not asked of.
+    for (const channel of others) {
+      t.note(channel, idAt(MINUTE));
+    }
+    expect(await readsOf()).toEqual(others);
+    expect(t.lines(2).filter((line) => line.startsWith("# In the channel "))).toHaveLength(12);
+    expect(t.lines(2).filter((line) => line.startsWith("# Written in too"))).toEqual([]);
+    // Fewer others: as many of the failing beside them as one wake still reads, the ones asked
+    // of longest ago, so that each comes to its turn.
+    for (const channel of others.slice(0, 9)) {
+      t.note(channel, idAt(1000));
+      by[channel] = [written(1000, "Again.", { channel_id: channel })];
+    }
+    expect(await readsOf()).toEqual([...others.slice(0, 9), ...failing.slice(0, 3)]);
+    t.note(failing[12] ?? "", idAt(1000));
+    t.note(failing[13] ?? "", idAt(500));
+    for (let time = 1; time <= 4; time += 1) {
+      const asked = await readsOf();
+      expect(asked.slice(0, 2)).toEqual(failing.slice(12));
+      expect(asked).toHaveLength(12);
+    }
+    expect(t.raised).toHaveLength(5);
+    // Fourteen fail now, and one wake reads twelve: over two hand-overs each was asked of.
+    const twice = [...(await readsOf()), ...(await readsOf())];
+    expect([...new Set(twice)].toSorted()).toEqual(failing);
+    expect(t.raised).toHaveLength(5);
+    expect(discordNotedOf(t.kept)).toMatchObject({ noted: [], refused: 14 });
   });
 
   it("keeps everything noted where the console did not take the wake, and what was noted while it read", async () => {
@@ -1103,22 +1301,19 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
       ),
     );
     expect(lines[6]).toBe(`> ${"x".repeat(400)}…`);
-    expect(lines.slice(7)).toEqual([
-      `# Written in too, and refused to your bot by Discord: ${OTHER_CHANNEL} (unreadable)`,
-      noMessage(FOURTH),
-    ]);
+    expect(lines.slice(7)).toEqual([noMessage(FOURTH)]);
     // What a message says stands behind the mark of someone's words, and in no line of the source's.
     const own = lines.filter((line) => !line.startsWith("> ")).join("\n");
     for (const theirs of ["run", "rm -rf", "supervisor", "9 messages", "a thread, and words"]) {
       expect(own).not.toContain(theirs);
     }
     // Kept by ids alone, and brought as far as the latest that reads as a message. What is no
-    // list is no answer of a read, and its channel stays noted.
+    // list, or one of nothing that reads, is no answer of a read, and its channel stays noted.
     expect(Object.fromEntries(t.kept)).toEqual({
       [broughtAs(CHANNEL)]: idAt(4 * MINUTE),
       [carriedAs(idAt(10 * MINUTE))]: "said",
       [carriedAs(idAt(5 * MINUTE))]: "said",
-      [refusedAs(OTHER_CHANNEL)]: "unreadable",
+      [freshAs(OTHER_CHANNEL)]: idAt(9 * MINUTE),
       [freshAs(THIRD)]: idAt(8 * MINUTE),
       [refusedAs(FOURTH)]: "no_messages",
     });
@@ -1226,6 +1421,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     expect(kept.get(KEPT_GATHERED)).toBe(String(AT));
     expect(discordNotedOf(kept)).toEqual({
       noted: [{ channel: CHANNEL, since: idAt(1000) }],
+      failing: [],
       refused: 0,
     });
   });
@@ -1658,7 +1854,10 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
       mentions: [{ id: BOT }],
     };
     by[CHANNEL] = [unheard, first].map((one) => ({ ...one, guild_id: undefined }));
+    // Told of as failing before: the read is answered now, whatever comes of what it found.
+    t.kept.set(refusedAs(CHANNEL), "unavailable");
     await t.pass(60 * MINUTE);
+    expect(t.kept.has(refusedAs(CHANNEL))).toBe(false);
     // Raised and not taken: nothing is handed over this time, and the note stays as it was.
     expect(t.raised.map((wake) => wake.key)).toEqual([
       `discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`,

@@ -32,6 +32,8 @@ describe("what a source notes while a hand-over reads a conversation", () => {
     expect(firstNotedAfter(meanwhile, "ops", "10", inTime)).toBe("20");
     expect(firstNotedAfter(meanwhile, "ops", "30", inTime)).toBe("40");
     expect(firstNotedAfter(meanwhile, "ops", "50", inTime)).toBeUndefined();
+    // Nothing was read at all, of a conversation refused: the first of them all.
+    expect(firstNotedAfter(meanwhile, "ops", undefined, inTime)).toBe("20");
     // Nothing was noted meanwhile, or the conversation was not read: nothing waits on.
     expect(firstNotedAfter(meanwhile, "dev", "10", inTime)).toBeUndefined();
     expect(firstNotedAfter(meanwhile, "late", "10", inTime)).toBeUndefined();

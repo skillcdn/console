@@ -140,6 +140,12 @@ export const discordLasts = (why: string): boolean =>
   why.startsWith("http_") || why === "unreadable" || PASSES.has(why);
 
 /**
+ * Whether what a read came to is a failure that may last, whoever's it is: Discord's own
+ * (`unavailable`), or what `discordLasts` names. A gathering counts these (`gatherCount`).
+ */
+export const discordFails = (why: string): boolean => why === "unavailable" || discordLasts(why);
+
+/**
  * Whether what was asked of a place came to nothing for now, and may not the next time: a
  * limit Discord names, a request that did not go through or was not waited for, a failure of
  * Discord's own, a token Discord takes no more, which the account may replace, and what says

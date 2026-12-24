@@ -119,9 +119,10 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 - **Nothing reaches you twice**, and your own messages are left out.
 - **A channel Discord refuses your bot** is named once, with a short name of why (`missing_access`): where you need what is written there, say so to whoever keeps the server.
   One `read as holding no message at all` answered your bot nothing though something was written there: your bot may see such a channel and not read its history (the permission Read Message History).
-  One `not read 4 times in a row` is no refusal of Discord's: read it with the command that line names. Where that fails too, `(unavailable)` means that Discord itself fails, which passes; any other word, that something before Discord answers, a proxy say: tell whoever keeps your machine.
+  One `not read 4 times in a row` is no refusal of Discord's: Discord, or something before it (a proxy say), fails for now.
+  It is said once, and what is written there reaches you once a read is answered. Where the command that line names goes on failing too, tell whoever keeps your machine.
 - **A forum you follow** brings you nothing gathered yet: its posts are threads, which you follow one by one.
-- **How it stands**, `console agent me` says on the line of your wake sources: how many channels wait to be read, how many Discord refused, and when it last gathered.
+- **How it stands**, `console agent me` says on the line of your wake sources: how many channels wait to be read, how many could not be read, and when it last gathered.
 
 ## Not seen run yet
 

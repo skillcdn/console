@@ -51,18 +51,26 @@ Written from Discord's documentation and tested against invented events and answ
   - **What cannot be read.**
     A channel Discord refuses the bot is named in the wake by the source's short name of why (`Written in too, and refused to your bot by Discord: 700000000000000001 (missing_access)`), in a wake of its own that waits where nothing else is handed over, and said in a line of the runner's.
     The source keeps the name under the channel (`refused:<channel>`), and the channel is noted no more until something is written there again: it is then read again, and said again only where Discord answers otherwise, or refuses again after a read that it answered.
-    A page of messages in which nothing reads as one is taken as a refusal (`unreadable`), and said once as one is.
+    What was written there while a refused read was under way, of which that read says nothing, keeps the channel noted from the first such message.
     A channel that answers no message at all, though one was heard there, is said in a line of its own: `Written in too, and read as holding no message at all: 700000000000000001. Discord answers so where a bot may see a channel and not read its history (the permission Read Message History)`.
     Discord's documentation says a bot without that permission is answered no messages and no refusal, and the source claims no more than the answer; it keeps the channel as one refused (`refused:<channel>`, under `no_messages`), counts it among those refused, and says it again only after a read that answered messages.
     What a wake would have said of a channel it could not read stays noted until the console took a wake that says it: the name is kept, and the note let go, only then.
     A channel whose read came to nothing for now stays noted: no answer in time, a limit, whichever Discord names and however long it asks to be left alone, and a token Discord takes no more, which the account may replace.
-    So does one whose read was answered by what is no refusal of Discord's and may last, for three hand-overs: a failure of Discord's own (`unavailable`, any 5xx), a refusal that carries no code of Discord's (`http_<status>`), which a door before Discord may give, or an answer that is no page of messages (`unreadable`).
-    At the fourth in a row, whichever of them each was, it is said once, as a refused one is and under the same name kept, by the latest reason and in a line of its own that says of nobody that it refused or failed:
-    `Written in too, and not read 4 times in a row: 700000000000000001 (unavailable). Read one: console agent messages discord:<channel>`; and it is noted no more until something is written there again.
+    So does one whose read fails, which passes and may last:
+    where Discord, or something before it, fails for now (`unavailable`, any 5xx); where Discord refuses whatever is asked for now (`request_blocked`, `overloaded`, `disabled_for_now`);
+    where the answer carries no code of Discord's (`http_<status>`), as a door before Discord gives; and where it is no page of messages, or one in which nothing reads as a message (`unreadable`).
+    At the fourth hand-over in a row, whichever of them each was, that is said once, by the latest reason and in a line of its own that says of nobody that it refused or failed:
+    `Written in too, and not read 4 times in a row: 700000000000000001 (unavailable). Read one: console agent messages discord:<channel>`.
+    Where it goes on, whoever keeps the machine is to know: the skill's page has the agent tell them.
+    The channel stays noted, and the reason is kept as a refusal's is (`refused:<channel>`), across a runner started again too.
+    It is read on, one read a hand-over, after the channels that wait their turn and in the place of none, the one read longest ago first, with nothing more said of it, by whatever it fails; past what one wake reads it waits, and is not named among those not read.
+    Once a read of it is answered, what was written there since it was noted is handed over as any channel's is, and it is told anew where it fails so again.
+    A refusal of Discord's own ends that too, and so does an answer that holds no message: each is said as it is of any channel, and the note let go.
+    So nothing written in a channel that fails is lost in silence, no wake is raised twice for one spell, and a channel that fails for long keeps no other back.
     Messages, or a refusal of Discord's own, begin the count anew, and a read that came to nothing otherwise neither counts nor does; the hand-overs are counted in memory, across a session that ends, so only a runner started again counts anew.
     Where no read was answered at all, and no channel is said as not read, nothing is raised and every note stays, however many channels wait and whether or not some would only have been named.
     The source reads with the token it listens with, so nothing here is the counterpart of what Slack's source says where the member's token is missing.
-  - **How it stands** is said to the runner each time the source looks, and once it gathered ([Wake sources](wake-sources.md)): how many channels wait, how many Discord refused, and when it last gathered or began to; that it reads, for as long as it holds the calls of a token.
+  - **How it stands** is said to the runner each time the source looks, and once it gathered ([Wake sources](wake-sources.md)): how many channels wait their turn, how many could not be read, refused or told of as failing, and when it last gathered or began to; that it reads, for as long as it holds the calls of a token.
   - **A restart loses nothing that was noted.**
     The notes and the moment of the last hand-over are among what the source keeps from one runner to the next, and are never let go for the latest names a busy hour brings.
     What was written while nothing listened is read once a session begun anew stands ([ADR-0325](../../adr/messenger.md), [What was written at Discord while nothing listened](discord-gap.md)): what wakes nobody of it in a channel followed is noted as an event of it is, and handed over at the interval.

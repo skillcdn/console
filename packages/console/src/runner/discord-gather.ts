@@ -9,6 +9,7 @@ import { discordSaidInGap } from "./discord-gap.js";
 import {
   broughtAs,
   carriedAs,
+  type DiscordWaiting,
   discordHas,
   discordNotedOf,
   freshAs,
@@ -25,8 +26,8 @@ import {
   DISCORD_CHANNEL,
   type DiscordClient,
   type DiscordRefusal,
+  discordFails,
   discordForNow,
-  discordLasts,
   isSnowflake,
   momentOfSnowflake,
   snowflakeBefore,
@@ -76,13 +77,6 @@ const byPerson = (message: DiscordMessage): boolean =>
 
 const inTime = (one: string, other: string): number =>
   snowflakeBefore(one, other) ? -1 : snowflakeBefore(other, one) ? 1 : 0;
-
-/**
- * Whether an answer is no refusal of Discord's and may last all the same, so that the hand-overs
- * it comes at are counted (`gatherCount`): a failure of Discord's own, and what is none of its
- * own answers.
- */
-const mayLast = (why: string): boolean => why === "unavailable" || discordLasts(why);
 
 /**
  * A message of a channel as a gathered wake carries it (ADR-0216): who wrote it and how long
@@ -184,12 +178,16 @@ interface GatheredChannel extends GatheredPlace {
  *
  * What a wake could not read: a read that came to nothing for now (`discordForNow`) leaves its
  * channel noted for the next time, and where none was answered nothing is raised at all. A
- * channel Discord refused, one whose page holds nothing that reads as a message, and one that
- * answered no message at all are said in the wake, once for the source's word of why, and
- * noted no more until something is written there again. So is one whose read failed at Discord,
- * or was answered by none of Discord's own answers, at `MAX_GATHER_PASSING` hand-overs in a
- * row, as a channel that was not read. What a wake the console did not take would have said
- * stays noted. A channel neither read nor named waits for the next interval.
+ * channel Discord refused and one that answered no message at all are said in the wake, once
+ * for the source's word of why, and noted no more until something is written there again, what
+ * was written while it was read among that. What a wake the console did not take would have
+ * said stays noted. A channel neither read nor named waits for the next interval.
+ *
+ * One whose read failed (`discordFails`), a page that holds nothing that reads as a message
+ * among that, at `MAX_GATHER_PASSING` hand-overs in a row is said once as not read, and its
+ * note stays, so that nothing written there is lost: it is read on, after the others and in no
+ * other's place, with nothing said of it, until a read of it is answered. What was written
+ * since is handed over then, and it is told anew where it fails so again.
  *
  * The id of a message is kept, and of where it was written, never a word of one.
  */
@@ -212,8 +210,24 @@ export async function raiseDiscordGathered(
     host.kept.delete(freshAs(channel));
     seen.delete(channel);
     count.anew(channel);
+    // That the agent was told of it as failing goes with its note: noted again, and failing
+    // still or again, it is told of anew.
+    if (discordFails(host.kept.get(refusedAs(channel)) ?? "")) {
+      host.kept.delete(refusedAs(channel));
+    }
   };
-  const noted = discordNotedOf(host.kept).noted.filter((one) => {
+  /**
+   * Noted no more, where Discord refused the channel: unless something was noted there while it
+   * was read, which that read says nothing of. It then waits on from the first such message.
+   */
+  const letGo = (channel: string): void => {
+    const next = firstNotedAfter(seen, channel, undefined, inTime);
+    forget(channel);
+    if (next !== undefined) {
+      keepDiscord(host.kept, freshAs(channel), next);
+    }
+  };
+  const readable = (one: DiscordWaiting): boolean => {
     // Left out by the account's word since it was noted: read no more.
     if (hears.leftOut(one.channel)) {
       forget(one.channel);
@@ -221,13 +235,18 @@ export async function raiseDiscordGathered(
     }
     // A read after a gap has the place first: its wake is owed still, and the note stays.
     return owes?.(one.channel) !== true;
-  });
-  if (noted.length === 0) {
+  };
+  const waiting = discordNotedOf(host.kept);
+  const noted = waiting.noted.filter(readable).sort((one, other) => inTime(one.since, other.since));
+  // Those the agent was told of as failing are read after the others, by the reads the others
+  // leave, the one read longest ago first; past them such a one waits, and is named no more.
+  const failing = waiting.failing.filter(readable);
+  const told: ReadonlySet<string> = new Set(failing.map((one) => one.channel));
+  const asked = [...noted, ...failing].slice(0, MAX_GATHER_READ);
+  const unread = noted.slice(MAX_GATHER_READ);
+  if (asked.length === 0) {
     return;
   }
-  noted.sort((one, other) => inTime(one.since, other.since));
-  const asked = noted.slice(0, MAX_GATHER_READ);
-  const unread = noted.slice(MAX_GATHER_READ);
   const handOver = async (): Promise<void> => {
     // What was brought or carried before the agent's conversation began, that conversation
     // holds no more: an id counts only where its moment is of since then.
@@ -245,20 +264,49 @@ export async function raiseDiscordGathered(
           const read = await client
             .messages(one.channel, { limit: READ_MESSAGES }, { until })
             .catch((): DiscordRefusal => ({ ok: false, why: "failed", refused: false }));
-          return { ...one, mark, read };
+          if (!read.ok) {
+            return { ...one, mark, read };
+          }
+          const page = read.messages.slice(0, READ_MESSAGES);
+          // An answer of a read names no server: the channel's is what a session said of it.
+          const known = state.channels.get(one.channel);
+          const messages = page
+            .flatMap((raw) => {
+              const message = discordMessageOf(raw, known?.server);
+              return message === undefined ? [] : [message];
+            })
+            .sort((message, other) => inTime(message.id, other.id));
+          if (page.length > 0 && messages.length === 0) {
+            // A page in which nothing reads as a message is no answer the source can go by.
+            const unreadable: DiscordRefusal = { ok: false, why: "unreadable", refused: false };
+            return { ...one, mark, read: unreadable };
+          }
+          return {
+            ...one,
+            mark,
+            read: { ok: true, messages, many: page.length, type: known?.type } as const,
+          };
         }),
       );
-      // A channel whose read fails so, hand-over after hand-over, would keep its note and take a
-      // read each time for good: after so many in a row it is said as not read, once, and noted
-      // no more.
+      // A channel whose read fails, hand-over after hand-over, is said as not read after so many
+      // in a row, once. Told of so already, it is no news, by whatever it fails now: it is kept
+      // by its reason again, as the one read last, so that each such has its turn.
       const lasting = new Set<string>();
       for (const { channel, read } of reads) {
-        if (!read.ok && mayLast(read.why)) {
+        const why = host.kept.get(refusedAs(channel));
+        if (told.has(channel) && why !== undefined && !read.ok && discordForNow(read)) {
+          keepDiscord(host.kept, refusedAs(channel), why);
+        } else if (!read.ok && discordFails(read.why)) {
           if (count.passing(channel)) {
             lasting.add(channel);
           }
         } else if (read.ok || !discordForNow(read)) {
           count.anew(channel);
+        }
+        if (read.ok && read.messages.length > 0) {
+          // Read since it was refused, or told of as failing: where it is so again after this,
+          // it is said again, whether or not the console takes what is handed over now.
+          host.kept.delete(refusedAs(channel));
         }
       }
       const refused: {
@@ -278,33 +326,20 @@ export async function raiseDiscordGathered(
           }
           return [];
         }
-        const page = one.read.messages.slice(0, READ_MESSAGES);
-        if (page.length === 0) {
-          // A message was heard there, and none is answered: not a note of a message deleted
-          // since, which the messages before it would be answered for.
-          refused.push({ channel: one.channel, why: NO_MESSAGES });
-          return [];
-        }
-        // An answer of a read names no server: the channel's is what a session said of it.
-        const known = state.channels.get(one.channel);
-        const read = page
-          .flatMap((raw) => {
-            const message = discordMessageOf(raw, known?.server);
-            return message === undefined ? [] : [message];
-          })
-          .sort((message, other) => inTime(message.id, other.id));
+        const read = one.read.messages;
         const oldest = read[0];
         const latest = read.at(-1);
         if (oldest === undefined || latest === undefined) {
-          // A page in which nothing reads as a message is no answer the source can go by.
-          refused.push({ channel: one.channel, why: "unreadable" });
+          // A message was heard there, and none is answered: not a note of a message deleted
+          // since, which the messages before it would be answered for.
+          refused.push({ channel: one.channel, why: NO_MESSAGES });
           return [];
         }
         const from = one.mark ?? one.since;
         // What was noted is a channel of a server, whatever a session says of it by now: a
         // message of one no session said the server of is nobody's by the rule, and never the
         // direct message a message of no server would be taken for.
-        const type = known?.type ?? DISCORD_CHANNEL.text;
+        const type = one.read.type ?? DISCORD_CHANNEL.text;
         const fresh: DiscordMessage[] = [];
         for (const message of read) {
           if (mine(message, me)) {
@@ -338,7 +373,7 @@ export async function raiseDiscordGathered(
             picked: fewOf(fresh, byPerson, (message, other) => inTime(message.id, other.id)),
             upTo: latest.id,
             // As many as were asked for, none of them from before: there were more.
-            more: page.length >= READ_MESSAGES && snowflakeBefore(from, oldest.id),
+            more: one.read.many >= READ_MESSAGES && snowflakeBefore(from, oldest.id),
           },
         ];
       });
@@ -481,10 +516,6 @@ export async function raiseDiscordGathered(
     };
     // Read, with nothing new to the agent in it: brought as far as it was read all the same.
     settle(news.filter((one) => one.fresh.length === 0));
-    // Read since it was refused: a refusal after this is said again.
-    for (const { channel } of news) {
-      host.kept.delete(refusedAs(channel));
-    }
     // A refusal is said once, by its reason: written in again, the channel is read again, and
     // said again only where Discord answers otherwise. One still to be said stays noted until
     // the console took the wake that says it.
@@ -492,7 +523,7 @@ export async function raiseDiscordGathered(
       if (host.kept.get(refusedAs(one.channel)) !== one.why) {
         return true;
       }
-      forget(one.channel);
+      letGo(one.channel);
       return false;
     });
     if (refused.length > 0) {
@@ -572,10 +603,15 @@ export async function raiseDiscordGathered(
     for (const one of named) {
       forget(one.channel);
     }
-    // Said, and kept by its reason: noted no more until something is written there again.
+    // Said, and kept by its reason. Noted no more until something is written there again where
+    // Discord refused it; read on where it failed, since what fails passes.
     for (const one of refused) {
+      if (one.lasting === true) {
+        count.anew(one.channel);
+      } else {
+        letGo(one.channel);
+      }
       keepDiscord(host.kept, refusedAs(one.channel), one.why);
-      forget(one.channel);
     }
   };
   // From the moment a channel's read is asked until the hand-over is through with it, what is

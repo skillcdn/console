@@ -3,7 +3,7 @@ import {
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
 } from "../limits.js";
-import { isSnowflake, snowflakeBefore } from "./discord-rest.js";
+import { discordFails, isSnowflake, snowflakeBefore } from "./discord-rest.js";
 import { GAP_MARKS, gapKept, gapKeptFits, gapMarked, gapWoke } from "./messenger-gap.js";
 import { keep as keepLatest, toldBy } from "./messenger-kept.js";
 
@@ -87,9 +87,9 @@ export const freshAs = (channel: string): string => `fresh:${channel}`;
 /** When the source last handed over what it gathered, or first listened, in milliseconds since the epoch. */
 export const KEPT_GATHERED = "gathered";
 /**
- * A channel Discord refused the bot the read of, with the source's short name of why
- * (ADR-0216): named to the agent once, and again only where it was read since or is refused
- * for another reason.
+ * A channel that could not be read, with the source's short name of why (ADR-0216): Discord
+ * refused the bot the read, or the read failed so many times in a row (`discordFails`). Named
+ * to the agent once, and again only where it was read since, or is refused for another reason.
  */
 export const refusedAs = (channel: string): string => `refused:${channel}`;
 
@@ -228,21 +228,42 @@ export const discordKeptPlaces = (
     .map((name) => name.slice(kind.length + 1))
     .toReversed();
 
-/** The channels in which something waits to be handed over gathered, each with the first message noted there, and how many Discord refused the read of. */
+/** A channel in which something waits to be handed over gathered, with the first message noted there. */
+export interface DiscordWaiting {
+  readonly channel: string;
+  readonly since: string;
+}
+
+/**
+ * The channels in which something waits to be handed over gathered: those that wait their turn
+ * (`noted`), and those the agent was told of as failing (`failing`), the one read longest ago
+ * first, since each is kept by its reason again as it is read. And how many could not be read,
+ * refused or failing: a failing one is counted there, and not among those that wait their turn.
+ */
 export function discordNotedOf(kept: ReadonlyMap<string, string>): {
-  readonly noted: { readonly channel: string; readonly since: string }[];
+  readonly noted: DiscordWaiting[];
+  readonly failing: DiscordWaiting[];
   readonly refused: number;
 } {
-  const noted: { readonly channel: string; readonly since: string }[] = [];
+  const noted: DiscordWaiting[] = [];
+  const failing: DiscordWaiting[] = [];
   let refused = 0;
   for (const [name, value] of kept) {
     if (KEPT_FRESH.test(name)) {
-      noted.push({ channel: name.slice("fresh:".length), since: value });
+      const channel = name.slice("fresh:".length);
+      if (!discordFails(kept.get(refusedAs(channel)) ?? "")) {
+        noted.push({ channel, since: value });
+      }
     } else if (KEPT_REFUSED.test(name)) {
       refused += 1;
+      const channel = name.slice("refused:".length);
+      const since = kept.get(freshAs(channel));
+      if (discordFails(value) && since !== undefined) {
+        failing.push({ channel, since });
+      }
     }
   }
-  return { noted, refused };
+  return { noted, failing, refused };
 }
 
 /**

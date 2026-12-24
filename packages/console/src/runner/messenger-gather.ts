@@ -55,25 +55,26 @@ export function noteMeanwhile(
 
 /**
  * The first message noted in a conversation while it was read that is after what was read
- * (`upTo`), in the order `inTime` puts two in: what the conversation waits on from. Nothing
- * where all that was noted meanwhile was read, or nothing was.
+ * (`upTo`), in the order `inTime` puts two in: what the conversation waits on from. The first
+ * of all of them where nothing was read (`undefined`), as of a conversation refused; nothing
+ * where all that was noted meanwhile was read, or nothing was noted.
  */
 export function firstNotedAfter(
   meanwhile: NotedMeanwhile,
   conversation: string,
-  upTo: string,
+  upTo: string | undefined,
   inTime: (one: string, other: string) => number,
 ): string | undefined {
   return (meanwhile.get(conversation) ?? [])
-    .filter((message) => inTime(upTo, message) < 0)
+    .filter((message) => upTo === undefined || inTime(upTo, message) < 0)
     .sort(inTime)[0];
 }
 
 /**
  * After how many hand-overs in a row at which a conversation's read came to an answer that
  * passes and may last, a failure of the messenger's own say, the conversation is said as not
- * read, once, and noted no more. Its note would else take one of the reads of every hand-over
- * for good, and so many such notes would keep every other conversation back.
+ * read, once. In its turn among the others it would take one of the reads of every hand-over
+ * for as long as that lasts, and so many such would keep every other conversation back.
  */
 export const MAX_GATHER_PASSING = 4;
 /** For how many conversations of a source that is remembered, the latest counted. */
