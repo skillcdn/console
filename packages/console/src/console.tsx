@@ -771,10 +771,7 @@ function PluginSettingsPage(props: {
         setDetail(await client.plugin(detail.key).get());
         await data.actions.refreshPlugins();
       }}
-      onPurged={() => {
-        void data.actions.refreshPlugins();
-        navigation.replace(pluginSettingsHref());
-      }}
+      onPurged={() => navigation.replace(pluginSettingsHref())}
     />
   );
 }
@@ -3216,10 +3213,10 @@ function WorkspaceSettingsPage(props: {
             signIn={data.me?.signIn}
             busy={busy}
             onSubmit={(patch) =>
-              void act(async () => {
-                await data.actions.updateWorkspace(patch);
-                navigation.replace(PATHS.settings);
-              })
+              void act(
+                () => data.actions.updateWorkspace(patch),
+                () => navigation.replace(PATHS.settings),
+              )
             }
             onCancel={() => navigation.back(PATHS.settings)}
           />

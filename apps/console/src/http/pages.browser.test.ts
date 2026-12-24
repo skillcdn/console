@@ -1796,6 +1796,61 @@ describe("what is answered once the person went on", () => {
     expect(await refusal.count()).toBe(0);
     await page.context().close();
   });
+
+  it("takes nobody back to the settings they saved, nor to the list of a plugin they purged", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    /** Presses what sends something, goes on to the people before it is answered, and says where the page is after. */
+    const leaving = async (
+      asked: (method: string, url: URL) => boolean,
+      press: Locator,
+    ): Promise<string> => {
+      const answer = await holding(page, asked);
+      await press.click();
+      await answer.went;
+      await page.getByRole("link", { name: "People", exact: true }).first().click();
+      await page.waitForURL(`${console_.origin}/people`);
+      // What a page does with the answer it does once the lists were read again after it.
+      const read = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/v1/plugins",
+      );
+      await answer.letGo();
+      await (await read).finished();
+      await page.evaluate("new Promise((done) => setTimeout(done, 200))");
+      return page.url();
+    };
+    try {
+      await page.goto(`${console_.origin}/settings?services`);
+      await page.getByLabel("Short name").fill("acme");
+      expect(
+        await leaving(
+          (method, url) => method === "PATCH" && url.pathname === "/api/v1/workspace",
+          page.getByRole("button", { name: "Save", exact: true }),
+        ),
+      ).toBe(`${console_.origin}/people`);
+      const { workspace } = (await sent(page, "GET", "/api/v1/me")) as {
+        readonly workspace: { readonly handle: string | null };
+      };
+      expect(workspace.handle).toBe("acme");
+
+      await sent(page, "POST", "/api/v1/plugins/chat/enable", {
+        consent: ["outbound:chat.example.test"],
+        board: null,
+        projects: "all",
+      });
+      await sent(page, "POST", "/api/v1/plugins/chat/disable");
+      await page.goto(`${console_.origin}/settings/plugins/chat`);
+      await page.getByLabel("Type chat").fill("chat");
+      expect(
+        await leaving(
+          (method, url) => method === "POST" && url.pathname === "/api/v1/plugins/chat/purge",
+          page.getByRole("button", { name: "Purge", exact: true }),
+        ),
+      ).toBe(`${console_.origin}/people`);
+    } finally {
+      await sent(page, "PATCH", "/api/v1/workspace", { handle: null });
+      await page.context().close();
+    }
+  });
 });
 
 describe("a column of the board that folds", () => {

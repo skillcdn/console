@@ -189,7 +189,7 @@ export interface PluginSettingsViewProps {
    * fails, the view says the plugin could not be read again, and the change stands taken.
    */
   readonly onChanged: () => Promise<void>;
-  /** Where the list is, for after a purge. */
+  /** Called once the console took a purge, to go on to the list; not where the person went on by themselves meanwhile. */
   readonly onPurged: () => void;
 }
 
@@ -1921,8 +1921,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
                     void act(async () => {
                       await plugin.purge(confirm);
                       setPurged(true);
-                      props.onPurged();
-                    });
+                    }, props.onPurged);
                   }}
                 >
                   <input
