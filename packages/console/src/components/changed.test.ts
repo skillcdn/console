@@ -52,5 +52,12 @@ describe("what a form sends of what two people have open at once", () => {
     // An item may stand twice, and one of the two is taken off by itself.
     expect(listLaid(["a", "a"], ["a"], ["a", "a", "b"])).toEqual(["a", "b"]);
     expect(listLaid(["a"], ["a", "a"], ["a", "b"])).toEqual(["a", "b", "a"]);
+    // An item of several parts is known by them, read anew as it is each time.
+    const link = (url: string) => ({ url, label: "" });
+    expect(listLaid([link("a")], [link("a"), link("b")], [link("a"), link("c")])).toEqual([
+      link("a"),
+      link("c"),
+      link("b"),
+    ]);
   });
 });

@@ -26,6 +26,7 @@ import {
   type RestDecisionInput,
   type RestDecisionPatch,
   type RestEvent,
+  type RestGoalInput,
   type RestMe,
   type RestMember,
   type RestMemberDirectories,
@@ -1382,9 +1383,14 @@ function TaskPage(props: {
         onCancel={() => navigation.back(here)}
         busy={busy}
         error={error}
-        onChange={(target, patch) =>
+        onChange={(target, patch, laidOn = () => patch) =>
           void act(
-            () => data.actions.updateTask(target.id, patch),
+            () =>
+              saveLaid(
+                () => fetchTask(target.id),
+                laidOn,
+                (changed) => data.actions.updateTask(target.id, changed),
+              ),
             () => navigation.replace(here),
           )
         }
@@ -1764,9 +1770,9 @@ function ProjectPage(props: {
             categories={data.categories}
             findGoals={data.actions.findGoals}
             busy={busy}
-            onSubmit={(input: RestTaskInput) =>
+            onSubmit={(input) =>
               void act(
-                () => data.actions.createTask(input),
+                () => data.actions.createTask(input as RestTaskInput),
                 (made) => navigation.replace(taskHref(key, made.number)),
               )
             }
@@ -1903,7 +1909,7 @@ function ProjectPage(props: {
               busy={busy}
               onSubmit={(input) =>
                 void act(
-                  () => data.actions.createGoal(input),
+                  () => data.actions.createGoal(input as RestGoalInput),
                   (made) => navigation.replace(goalHref(key, made.id)),
                 )
               }

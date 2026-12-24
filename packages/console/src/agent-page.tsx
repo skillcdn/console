@@ -58,6 +58,7 @@ import {
 } from "./components/agent-page.js";
 import { AgentTurnsView, TurnPeriodPicker, turnPeriodsFor } from "./components/agent-turns.js";
 import { AgentPictureSave } from "./components/agents.js";
+import { useChanging } from "./components/changed.js";
 import { RECORD_PAGE_SIZE, restOf } from "./components/paged.js";
 import {
   AgentHandOver,
@@ -1121,38 +1122,42 @@ function AgentSettings(props: {
     [client, handle, viaToken],
   );
   const signIns = useRead(keeperOf(client), readSignIns, { on: agentName(handle) });
-  const [name, setName] = useState(agent.person.name ?? "");
-  const [role, setRole] = useState(agent.person.title ?? "");
-  const [dayStart, setDayStart] = useState(agent.hours?.dayStart ?? "");
-  const [dayEnd, setDayEnd] = useState(agent.hours?.dayEnd ?? "");
-  const hoursUnchanged =
-    dayStart === (agent.hours?.dayStart ?? "") && dayEnd === (agent.hours?.dayEnd ?? "");
+  const persona = { name: agent.person.name ?? "", title: agent.person.title ?? "" };
+  const personaForm = useChanging(persona);
+  const { name, title } = personaForm.here;
+  const hours = { dayStart: agent.hours?.dayStart ?? "", dayEnd: agent.hours?.dayEnd ?? "" };
+  const hoursForm = useChanging(hours);
+  const { dayStart, dayEnd } = hoursForm.here;
+  const hoursChanged = hoursForm.laidOn(hours);
+  const hoursUnchanged = Object.keys(hoursChanged).length === 0;
   const saveHours = (event: FormEvent) => {
     event.preventDefault();
     void act(async () => {
-      await client.updateAgent(handle, {
-        dayStart: dayStart.length === 0 ? null : dayStart,
-        dayEnd: dayEnd.length === 0 ? null : dayEnd,
-      });
+      // The one of the two that was changed: an empty field is no hour.
+      await client.updateAgent(
+        handle,
+        Object.fromEntries(
+          Object.entries(hoursChanged).map(([hour, at]) => [hour, at === "" ? null : at]),
+        ),
+      );
       onChanged();
     });
   };
   const kept: readonly RestAgentSecret[] = secrets.value?.items ?? [];
   const where: readonly RestSession[] = signIns.value?.items ?? [];
+  const unchanged = name.trim() === persona.name && title.trim() === persona.title;
   const savePersona = (event: FormEvent) => {
     event.preventDefault();
+    // As they are sent, so that they are no change any more once they stand.
+    personaForm.change({ name: name.trim(), title: title.trim() });
     void act(async () => {
       await client.updateAgent(handle, {
-        ...(name.trim() === (agent.person.name ?? "") ? {} : { name: name.trim() }),
-        ...(role.trim() === (agent.person.title ?? "")
-          ? {}
-          : { title: role.trim().length === 0 ? null : role.trim() }),
+        ...(name.trim() === persona.name ? {} : { name: name.trim() }),
+        ...(title.trim() === persona.title ? {} : { title: title.trim() || null }),
       });
       onChanged();
     });
   };
-  const unchanged =
-    name.trim() === (agent.person.name ?? "") && role.trim() === (agent.person.title ?? "");
   const approvals = (
     <AgentApprovals
       // Another link is another question: what was approved by the one before is not said of it.
@@ -1191,15 +1196,15 @@ function AgentSettings(props: {
               <input
                 className="sc-input"
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => personaForm.change({ name: event.target.value })}
               />
             </label>
             <label className="sc-field">
               <span className="sc-field-label">{page.settings.persona.role}</span>
               <input
                 className="sc-input"
-                value={role}
-                onChange={(event) => setRole(event.target.value)}
+                value={title}
+                onChange={(event) => personaForm.change({ title: event.target.value })}
               />
             </label>
             <Button type="submit" disabled={busy || unchanged || name.trim().length === 0}>
@@ -1216,7 +1221,7 @@ function AgentSettings(props: {
                 className="sc-input"
                 type="time"
                 value={dayStart}
-                onChange={(event) => setDayStart(event.target.value)}
+                onChange={(event) => hoursForm.change({ dayStart: event.target.value })}
               />
             </label>
             <label className="sc-field">
@@ -1225,7 +1230,7 @@ function AgentSettings(props: {
                 className="sc-input"
                 type="time"
                 value={dayEnd}
-                onChange={(event) => setDayEnd(event.target.value)}
+                onChange={(event) => hoursForm.change({ dayEnd: event.target.value })}
               />
             </label>
             <Button type="submit" disabled={busy || hoursUnchanged}>

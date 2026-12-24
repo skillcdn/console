@@ -11,7 +11,7 @@ import type {
   RestPerson,
   RestRun,
   RestTask,
-  RestTaskInput,
+  RestTaskPatch,
   RestVerdictInput,
   TaskState,
 } from "../api.js";
@@ -94,7 +94,12 @@ export interface TaskViewProps {
   readonly onCancel?: (() => void) | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | undefined;
-  readonly onChange: (task: RestTask, patch: RestTaskInput) => void;
+  /** Called with what was changed of the task on its form, and with the way to lay the same on it as it was read since (`TaskForm`). */
+  readonly onChange: (
+    task: RestTask,
+    patch: RestTaskPatch,
+    laidOn?: (now: RestTask) => RestTaskPatch,
+  ) => void;
   /** Called with the state the task is moved to; left out, its state is read here and not changed, as in an archived project. */
   readonly onMove?: ((task: RestTask, state: TaskState) => void) | undefined;
   /** Called with a decision raised about the task, and the files put on it (ADR-0055). */
@@ -171,7 +176,7 @@ export function TaskView(props: TaskViewProps) {
             findGoals={props.findGoals}
             busy={props.busy}
             error={props.error}
-            onSubmit={(input) => props.onChange(task, input)}
+            onSubmit={(patch, laidOn) => props.onChange(task, patch, laidOn)}
             onCancel={props.onCancel}
           />
         </div>

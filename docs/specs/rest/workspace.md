@@ -89,6 +89,7 @@ Every workspace starts with `engineering`, `product`, `design`, `marketing` and 
 Kept by an administrator, signed in or through their agent's token.
 `POST` takes `key`, `name` and optionally `color` (default `gray`), answers `201` with the category and writes a `category.created` event in the workspace's own feed with `key` and `name`; a key taken is `category.key_taken`, and the workspace holds at most `MAX_CATEGORIES` (`category.too_many`).
 `PATCH` takes any of `name` and `color`, answers the category and writes `category.updated` naming the `fields`; what is already so writes nothing; the key does not change.
+A category's row on the page sends the one of the two that was changed there, and shows the other as it stands.
 `DELETE` answers `204` and writes `category.removed`; a category tasks or goals are sorted into is `category.in_use` until they are moved out of it.
 
 ## `GET /api/v1/pictures?src=`

@@ -107,6 +107,7 @@ It answers the agent with its `accounts` as they are from then on, and writes `p
 And it keeps the hours of the account's day ([ADR-0085](../../adr/agent-sessions.md)), for a supervisor and for the account itself: `dayStart` and `dayEnd`, each an hour and a minute as `09:00` in the workspace's time zone, or `null`, which is the usual start, `DEFAULT_DAY_START`, and a day with no end.
 The console sends the account its briefings by them ([runner.md](../runner/the-boards-wakes.md)).
 An agent read by a supervisor or by itself carries `hours`, `{ "dayStart", "dayEnd" }`, the start as it is acted on; a change writes `person.updated` with the `fields` that changed, `dayStart` and `dayEnd`.
+The page's forms of the persona and of the day send what was changed on them, and show what was not as it stands.
 
 An avatar is nothing but its parts ([ADR-0084](../../adr/agent-accounts.md); [ADR-0097](../../adr/look.md)):
 a person object carries `avatarParts`, `{ "set", "palette", "ground", "form", "material", "accent", "vein" }`, each a whole number from 0 to 255 beside the set's version, and whoever shows the picture draws it with the package (`avatarPixels`, `avatarDataUrl`, the `Avatar` component).

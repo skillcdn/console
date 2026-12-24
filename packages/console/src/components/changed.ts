@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 // What a form sends of what two people may have open at once: what this person changed on it,
 // laid on what stands when they save it. A form that sends all it holds takes back whatever
 // somebody else saved while it was open, without a word to either of them.
@@ -41,7 +43,7 @@ export function changedOf<T extends object>(opened: T, here: T, stands: T): Part
 function without<T>(items: readonly T[], taken: readonly T[]): readonly T[] {
   const left = [...taken];
   return items.filter((item) => {
-    const at = left.indexOf(item);
+    const at = left.findIndex((one) => sameValue(one, item));
     if (at === -1) {
       return true;
     }
@@ -66,4 +68,72 @@ export function listLaid<T>(
   }
   const theirs = without(stands, from);
   return [...without(stands, without(from, to)), ...without(without(to, from), theirs)];
+}
+
+/** What was changed on a form, by its field: what stood when it was first changed, and what it was changed to. */
+type Changes<T> = { readonly [K in keyof T]?: { readonly from: T[K]; readonly to: T[K] } };
+
+/** The changes laid on what stands, those of them alone that do not stand already; of a list what was put on it and taken off it. */
+function laidOf<T extends object>(changes: Changes<T>, stands: T): Partial<T> {
+  const laid: Partial<T> = {};
+  for (const name of Object.keys(changes) as (keyof T)[]) {
+    const change = changes[name];
+    if (change !== undefined) {
+      const { from, to } = change;
+      const value =
+        Array.isArray(from) && Array.isArray(to)
+          ? (listLaid(from, to, stands[name] as readonly unknown[]) as T[keyof T])
+          : to;
+      if (!sameValue(value, stands[name])) {
+        laid[name] = value;
+      }
+    }
+  }
+  return laid;
+}
+
+/** A form over what stands: what it shows, and what was changed on it. */
+export interface Changing<T extends object> {
+  /** Its fields: one changed here as it was changed, and every other as it stands now, whoever changed it. */
+  readonly here: T;
+  /** Gives some of the fields a value. */
+  readonly change: (values: Partial<T>) => void;
+  /** What was changed here laid on what stands, and nothing else: what is to be sent. */
+  readonly laidOn: (stands: T) => Partial<T>;
+}
+
+/**
+ * The fields of a form over `stands`, which the page reads again while the form is open. A change
+ * made here ends once it stands, saved here or by somebody else: what is made of the field after
+ * that is shown, and nothing is left to send.
+ */
+export function useChanging<T extends object>(stands: T): Changing<T> {
+  const [changes, setChanges] = useState<Changes<T>>({});
+  const laid = laidOf(changes, stands);
+  const names = Object.keys(changes) as (keyof T)[];
+  const left = names.filter((name) => name in laid);
+  if (left.length < names.length) {
+    setChanges(Object.fromEntries(left.map((name) => [name, changes[name]])) as Changes<T>);
+  }
+  const here = { ...stands };
+  for (const name of left) {
+    here[name] = changes[name]?.to as T[keyof T];
+  }
+  return {
+    here,
+    change: (values) =>
+      setChanges((current) => {
+        const next: { -readonly [K in keyof T]?: Changes<T>[K] } = { ...current };
+        for (const name of Object.keys(values) as (keyof T)[]) {
+          const to = values[name] as T[keyof T];
+          if (sameValue(to, stands[name])) {
+            delete next[name];
+          } else {
+            next[name] = { from: (current[name] ?? { from: stands[name] }).from, to };
+          }
+        }
+        return next;
+      }),
+    laidOn: (now) => laidOf(changes, now),
+  };
 }

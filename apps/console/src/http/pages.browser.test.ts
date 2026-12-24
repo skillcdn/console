@@ -1819,6 +1819,134 @@ describe("a form two people have open at once", () => {
     }
   });
 
+  it("shows a category as somebody else made it meanwhile, and sends what was changed on its row", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    const path = "/api/v1/categories/shared-row";
+    await sent(page, "POST", "/api/v1/categories", {
+      key: "shared-row",
+      name: "Shared",
+      color: "blue",
+    });
+    await page.goto(`${console_.origin}/categories`);
+    const row = page.locator(".sc-category-row", { hasText: "shared-row" });
+    const name = page.getByLabel("Name of shared-row");
+    const color = page.getByLabel("Colour of shared-row");
+    const save = row.getByRole("button", { name: "Save", exact: true });
+    await name.fill("Shared by two");
+    await sent(page, "PATCH", path, { color: "teal" });
+    await expect.poll(() => color.inputValue(), { timeout: 10_000 }).toBe("teal");
+    expect(await patched(page, save)).toEqual({ name: "Shared by two" });
+    // Saved and read again, it is nobody's change any more: what is made of it later is shown, not offered to be undone.
+    const remove = row.getByRole("button", { name: "Remove", exact: true });
+    await expect.poll(() => remove.isEnabled()).toBe(true);
+    await sent(page, "PATCH", path, { name: "Renamed" });
+    await expect.poll(() => name.inputValue(), { timeout: 10_000 }).toBe("Renamed");
+    expect(await save.isDisabled()).toBe(true);
+    expect(await color.inputValue()).toBe("teal");
+    await sent(page, "DELETE", path);
+    await page.context().close();
+  });
+
+  it("sends of an agent's name, what it does and its day the one that was changed", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await mira(page);
+    const path = "/api/v1/agents/mira";
+    const stands = async () => {
+      const { person, hours } = (await sent(page, "GET", path)) as {
+        readonly person: { readonly name: string; readonly title: string | null };
+        readonly hours: { readonly dayStart: string; readonly dayEnd: string | null };
+      };
+      return { name: person.name, title: person.title, ...hours };
+    };
+    const before = await stands();
+    await page.goto(`${console_.origin}/agents/mira/settings`);
+    const form = (title: string) => page.getByRole("region", { name: title, exact: true });
+    const persona = form("Persona");
+    const day = form("Its day");
+    try {
+      await persona.getByLabel("Name").fill("Mira Two");
+      await day.getByLabel("Starts").fill("08:30");
+      await sent(page, "PATCH", path, { title: "Keeps the releases", dayEnd: "17:45" });
+      const role = persona.getByLabel("What it does");
+      await expect.poll(() => role.inputValue(), { timeout: 10_000 }).toBe("Keeps the releases");
+      await expect.poll(() => day.getByLabel("Ends").inputValue()).toBe("17:45");
+      expect(await patched(page, persona.getByRole("button", { name: "Save" }))).toEqual({
+        name: "Mira Two",
+      });
+      const saveDay = day.getByRole("button", { name: "Save" });
+      await expect.poll(() => saveDay.isEnabled()).toBe(true);
+      expect(await patched(page, saveDay)).toEqual({ dayStart: "08:30" });
+      await expect.poll(stands).toMatchObject({
+        name: "Mira Two",
+        title: "Keeps the releases",
+        dayStart: "08:30",
+        dayEnd: "17:45",
+      });
+    } finally {
+      await sent(page, "PATCH", path, before);
+      await page.context().close();
+    }
+  });
+
+  it("sends of a task what was changed on its form, a list with what the other added to it", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    await sent(admin, "POST", "/api/v1/projects", { key: "both", name: "Both" });
+    const tasks = "/api/v1/projects/both/tasks";
+    const made = (await sent(admin, "POST", tasks, {
+      title: "Write it down",
+      links: [{ url: "https://example.com/first", label: "First" }],
+    })) as { readonly id: string; readonly number: number };
+    const page = await admin.context().newPage();
+    await deaf(page);
+    await page.goto(`${console_.origin}/projects/both/tasks/${made.number}?edit`);
+    await page.getByLabel("Title", { exact: true }).fill("Write it all down");
+    await page.getByRole("button", { name: "Add a link" }).click();
+    await page.locator('.sc-link-row input[type="url"]').last().fill("https://example.com/mine");
+    const theirs = [
+      { url: "https://example.com/first", label: "First" },
+      { url: "https://example.com/theirs", label: null },
+    ];
+    await sent(admin, "PATCH", `${tasks}/${made.id}`, {
+      body: "Where it is.",
+      priority: "high",
+      links: theirs,
+    });
+    const links = [...theirs, { url: "https://example.com/mine", label: null }];
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    expect(await patched(page, save)).toEqual({ title: "Write it all down", links });
+    await page.waitForURL((address) => !address.search.includes("edit"));
+    expect(await sent(admin, "GET", `${tasks}/${made.id}`)).toMatchObject({
+      title: "Write it all down",
+      body: "Where it is.",
+      priority: "high",
+      links,
+    });
+    await admin.context().close();
+  });
+
+  it("shows a goal as somebody else left it meanwhile, and sends what was changed on its form", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "both-goals", name: "Both goals" });
+    const goals = "/api/v1/projects/both-goals/goals";
+    const { id } = (await sent(page, "POST", goals, { title: "Ship it" })) as {
+      readonly id: string;
+    };
+    await page.goto(`${console_.origin}/projects/both-goals/roadmap/${id}?edit`);
+    await page.getByLabel("Title", { exact: true }).fill("Ship it twice");
+    await sent(page, "PATCH", `${goals}/${id}`, { state: "active", dueOn: "2027-02-01" });
+    const state = page.getByLabel(/^State/);
+    await expect.poll(() => state.inputValue(), { timeout: 10_000 }).toBe("active");
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    expect(await patched(page, save)).toEqual({ title: "Ship it twice" });
+    await page.waitForURL((address) => !address.search.includes("edit"));
+    expect(await sent(page, "GET", `${goals}/${id}`)).toMatchObject({
+      title: "Ship it twice",
+      state: "active",
+      dueOn: "2027-02-01",
+    });
+    await page.context().close();
+  });
+
   it("lays a save on the workspace as it stands though the page heard nothing, and sends nothing where that cannot be read", async () => {
     const slack = { kind: "slack", workspace: "acme.slack.com" };
     const admin = await signedIn(BROWSER_ADMIN);

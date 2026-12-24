@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import {
   agentLabel,
   GOAL_STATES,
@@ -8,12 +8,14 @@ import {
   type RestCategory,
   type RestGoal,
   type RestGoalInput,
+  type RestGoalPatch,
   type RestTask,
   TASK_STATES,
 } from "../api.js";
 import { formatDays, monthOf } from "../dates.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import { GOAL_TASK_VIEWS, type GoalTaskView } from "../router.js";
+import { useChanging } from "./changed.js";
 import { Markdown } from "./markdown.js";
 import { TaskList } from "./task-list.js";
 import {
@@ -86,31 +88,41 @@ export interface GoalFormProps {
   readonly categories?: readonly RestCategory[] | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | undefined;
-  readonly onSubmit: (input: RestGoalInput) => void;
+  /** Given a new goal whole, and of one that stands what was changed on it, and nothing else. */
+  readonly onSubmit: (input: RestGoalInput | RestGoalPatch) => void;
   readonly onCancel?: (() => void) | undefined;
 }
+
+/** The fields of a goal as the form holds them: an empty one where the goal has none. */
+const goalFields = (goal: RestGoal | undefined) => ({
+  title: goal?.title ?? "",
+  body: goal?.body ?? "",
+  state: goal?.state ?? ("planned" as GoalState),
+  category: goal?.category?.key ?? "",
+  startsOn: goal?.startsOn ?? "",
+  dueOn: goal?.dueOn ?? "",
+});
+
+/** What the form holds as it is sent: a field left empty names none. */
+const goalSent = (fields: Partial<ReturnType<typeof goalFields>>): RestGoalPatch => ({
+  ...fields,
+  ...(fields.title === undefined ? {} : { title: fields.title.trim() }),
+  ...(fields.category === undefined ? {} : { category: fields.category || null }),
+  ...(fields.startsOn === undefined ? {} : { startsOn: fields.startsOn || null }),
+  ...(fields.dueOn === undefined ? {} : { dueOn: fields.dueOn || null }),
+});
 
 export function GoalForm(props: GoalFormProps) {
   const words = useWords();
   const form = words.roadmap.form;
   const { goal } = props;
-  const [title, setTitle] = useState(goal?.title ?? "");
-  const [body, setBody] = useState(goal?.body ?? "");
-  const [state, setState] = useState<GoalState>(goal?.state ?? "planned");
-  const [category, setCategory] = useState(goal?.category?.key ?? "");
-  const [startsOn, setStartsOn] = useState(goal?.startsOn ?? "");
-  const [dueOn, setDueOn] = useState(goal?.dueOn ?? "");
+  const stands = goalFields(goal);
+  const { here, change, laidOn } = useChanging(stands);
+  const { title, body, state, category, startsOn, dueOn } = here;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    props.onSubmit({
-      title: title.trim(),
-      body,
-      state,
-      category: category === "" ? null : category,
-      startsOn: startsOn === "" ? null : startsOn,
-      dueOn: dueOn === "" ? null : dueOn,
-    });
+    props.onSubmit(goalSent(goal === undefined ? here : laidOn(stands)));
   };
 
   return (
@@ -125,7 +137,7 @@ export function GoalForm(props: GoalFormProps) {
             value={title}
             maxLength={MAX_TITLE_LENGTH}
             required
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => change({ title: event.target.value })}
           />
         </label>
         <label className="sc-field">
@@ -136,7 +148,7 @@ export function GoalForm(props: GoalFormProps) {
             maxLength={MAX_BODY_LENGTH}
             rows={4}
             placeholder={form.bodyPlaceholder}
-            onChange={(event) => setBody(event.target.value)}
+            onChange={(event) => change({ body: event.target.value })}
           />
         </label>
       </div>
@@ -148,7 +160,7 @@ export function GoalForm(props: GoalFormProps) {
             <select
               className="sc-input"
               value={state}
-              onChange={(event) => setState(event.target.value as GoalState)}
+              onChange={(event) => change({ state: event.target.value as GoalState })}
             >
               {GOAL_STATES.map((candidate) => (
                 <option key={candidate} value={candidate}>
@@ -163,7 +175,7 @@ export function GoalForm(props: GoalFormProps) {
               <select
                 className="sc-input"
                 value={category}
-                onChange={(event) => setCategory(event.target.value)}
+                onChange={(event) => change({ category: event.target.value })}
               >
                 <option value="">{form.noCategory}</option>
                 {props.categories.map((candidate) => (
@@ -186,7 +198,7 @@ export function GoalForm(props: GoalFormProps) {
               type="date"
               value={startsOn}
               max={dueOn === "" ? undefined : dueOn}
-              onChange={(event) => setStartsOn(event.target.value)}
+              onChange={(event) => change({ startsOn: event.target.value })}
             />
           </label>
           <label className="sc-field">
@@ -196,7 +208,7 @@ export function GoalForm(props: GoalFormProps) {
               type="date"
               value={dueOn}
               min={startsOn === "" ? undefined : startsOn}
-              onChange={(event) => setDueOn(event.target.value)}
+              onChange={(event) => change({ dueOn: event.target.value })}
             />
           </label>
         </div>

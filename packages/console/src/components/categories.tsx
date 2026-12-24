@@ -9,6 +9,7 @@ import {
   type RestCategoryPatch,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { useChanging } from "./changed.js";
 import { isKey, KeyField } from "./key-field.js";
 import { keyOf } from "./projects.js";
 import { afterRecorded, takenBy } from "./taken.js";
@@ -40,9 +41,15 @@ function CategoryRow(props: {
 }) {
   const words = useWords();
   const { category } = props;
-  const [name, setName] = useState(category.name);
-  const [color, setColor] = useState<CategoryColor>(category.color);
-  const changed = name.trim() !== category.name || color !== category.color;
+  const stands = { name: category.name, color: category.color };
+  const { here, change, laidOn } = useChanging<typeof stands>(stands);
+  const { name, color } = here;
+  const { name: named, ...recoloured } = laidOn(stands);
+  const patch: RestCategoryPatch =
+    named === undefined || named.trim() === category.name
+      ? recoloured
+      : { ...recoloured, name: named.trim() };
+  const changed = Object.keys(patch).length > 0;
   if (props.onChange === undefined) {
     return (
       <li className="sc-sheet sc-category-row">
@@ -58,7 +65,9 @@ function CategoryRow(props: {
         onSubmit={(event) => {
           event.preventDefault();
           if (changed && name.trim() !== "") {
-            props.onChange?.(category, { name: name.trim(), color });
+            // As it is sent, so that it is no change any more once it stands.
+            change({ name: name.trim() });
+            props.onChange?.(category, patch);
           }
         }}
       >
@@ -70,7 +79,7 @@ function CategoryRow(props: {
             value={name}
             maxLength={MAX_CATEGORY_NAME_LENGTH}
             required
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => change({ name: event.target.value })}
           />
         </label>
         <code className="sc-project-key">{category.key}</code>
@@ -79,7 +88,7 @@ function CategoryRow(props: {
           <select
             className="sc-input"
             value={color}
-            onChange={(event) => setColor(event.target.value as CategoryColor)}
+            onChange={(event) => change({ color: event.target.value as CategoryColor })}
           >
             {CATEGORY_COLORS.map((candidate) => (
               <option key={candidate} value={candidate}>

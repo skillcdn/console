@@ -11,10 +11,12 @@ import {
   type RestPerson,
   type RestTask,
   type RestTaskInput,
+  type RestTaskPatch,
   TASK_PRIORITIES,
   TASK_STATES,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { useChanging } from "./changed.js";
 import { Picker, type PickerSearch } from "./picker.js";
 import { peopleSearch } from "./searches.js";
 import { useRefocus } from "./taken.js";
@@ -61,7 +63,15 @@ export interface TaskFormProps {
   readonly findGoals?: GoalSearch | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | undefined;
-  readonly onSubmit: (input: RestTaskInput) => void;
+  /**
+   * Given a new task whole, and of one that stands what was changed on it, and nothing else;
+   * with it the way to lay the same on the task as it was read since, for a save that reads it
+   * first: the people at work on it and its links are lists, sent whole.
+   */
+  readonly onSubmit: (
+    input: RestTaskInput | RestTaskPatch,
+    laidOn?: (now: RestTask) => RestTaskPatch,
+  ) => void;
   readonly onCancel?: (() => void) | undefined;
 }
 
@@ -100,55 +110,66 @@ export function refusesReviewer(
   return error !== undefined && error === words.errors["task.invalid_reviewer"];
 }
 
+/** The fields of a task as the form holds them: an empty one where the task has none. */
+const taskFields = (task: RestTask | undefined) => ({
+  title: task?.title ?? "",
+  body: task?.body ?? "",
+  state: task?.state ?? ("idea" as RestTask["state"]),
+  priority: task?.priority ?? ("normal" as RestTask["priority"]),
+  workerIds: (task?.workers.map((worker) => worker.id) ?? []) as readonly string[],
+  reviewerId: task?.reviewer?.id ?? null,
+  // What is chosen is kept by id, so that a parent or a goal the page has not read back yet is
+  // kept as it is rather than dropped.
+  parentId: task?.parentId ?? null,
+  category: task?.category?.key ?? "",
+  goalId: task?.goalId ?? null,
+  startsOn: task?.startsOn ?? "",
+  dueOn: task?.dueOn ?? "",
+  links: (task?.links.map((link) => ({ url: link.url, label: link.label ?? "" })) ??
+    []) as readonly LinkDraft[],
+});
+
+/** What the form holds as it is sent: a field left empty names none, and a link without an address is none. */
+const taskSent = (fields: Partial<ReturnType<typeof taskFields>>): RestTaskPatch => {
+  const { title, workerIds, category, startsOn, dueOn, links, ...others } = fields;
+  return {
+    ...others,
+    ...(title === undefined ? {} : { title: title.trim() }),
+    ...(workerIds === undefined ? {} : { workerIds: [...workerIds] }),
+    ...(category === undefined ? {} : { category: category || null }),
+    ...(startsOn === undefined ? {} : { startsOn: startsOn || null }),
+    ...(dueOn === undefined ? {} : { dueOn: dueOn || null }),
+    ...(links === undefined
+      ? {}
+      : {
+          links: links
+            .filter((link) => link.url.trim().length > 0)
+            .map((link) => ({ url: link.url.trim(), label: link.label.trim() || null })),
+        }),
+  };
+};
+
 export function TaskForm(props: TaskFormProps) {
   const words = useWords();
   const form = words.task.form;
   const { task } = props;
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [body, setBody] = useState(task?.body ?? "");
-  const [state, setState] = useState(task?.state ?? "idea");
-  const [priority, setPriority] = useState(task?.priority ?? "normal");
-  const [workerIds, setWorkerIds] = useState<readonly string[]>(
-    task?.workers.map((worker) => worker.id) ?? [],
-  );
-  // What is chosen is kept by id, so that a parent or a goal the page has not read back yet is
-  // kept as it is rather than dropped; the one chosen here is kept whole, to be shown.
-  const [parentId, setParentId] = useState<string | null>(task?.parentId ?? null);
+  const { here, change, laidOn } = useChanging(taskFields(task));
+  const { title, body, state, priority, workerIds, reviewerId, parentId } = here;
+  const { category, goalId, startsOn, dueOn, links } = here;
+  // The parent, the goal and the reviewer chosen here are kept whole, to be shown.
   const [parentChosen, setParentChosen] = useState<RestTask | undefined>(undefined);
-  const [goalId, setGoalId] = useState<string | null>(task?.goalId ?? null);
   const [goalChosen, setGoalChosen] = useState<RestGoal | undefined>(undefined);
-  // The reviewer is kept whole: one the task is read with who is not among those offered is
-  // shown as they are, and refused by the console only where named anew. One who may no
-  // longer work in the project is read as nobody, and a change that sends nobody keeps them.
-  const [reviewer, setReviewer] = useState<RestPerson | undefined>(task?.reviewer ?? undefined);
-  const [category, setCategory] = useState(task?.category?.key ?? "");
-  const [startsOn, setStartsOn] = useState(task?.startsOn ?? "");
-  const [dueOn, setDueOn] = useState(task?.dueOn ?? "");
-  const [links, setLinks] = useState<readonly LinkDraft[]>(
-    task?.links.map((link) => ({ url: link.url, label: link.label ?? "" })) ?? [],
-  );
+  const [reviewerChosen, setReviewerChosen] = useState<RestPerson | undefined>(undefined);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    props.onSubmit({
-      title: title.trim(),
-      body,
-      state,
-      priority,
-      workerIds: [...workerIds],
-      ...(props.reviewers === undefined ? {} : { reviewerId: reviewer?.id ?? null }),
-      parentId,
-      category: category === "" ? null : category,
-      goalId,
-      startsOn: startsOn === "" ? null : startsOn,
-      dueOn: dueOn === "" ? null : dueOn,
-      links: links
-        .filter((link) => link.url.trim().length > 0)
-        .map((link) => ({
-          url: link.url.trim(),
-          label: link.label.trim() === "" ? null : link.label.trim(),
-        })),
-    });
+    if (task === undefined) {
+      const offered = props.reviewers !== undefined;
+      props.onSubmit(taskSent(offered ? here : { ...here, reviewerId: undefined }));
+    } else {
+      const patchOf = (now: RestTask) => taskSent(laidOn(taskFields(now)));
+      props.onSubmit(patchOf(task), patchOf);
+    }
   };
 
   // A worker is one of the people, or one the task had who is no longer among them.
@@ -176,6 +197,15 @@ export function TaskForm(props: TaskFormProps) {
         : props.goal?.id === goalId
           ? props.goal
           : undefined;
+  // One the task is read with who is not among those offered is shown as they are, and refused
+  // by the console only where named anew. One who may no longer work in the project is read as
+  // nobody, and stays who they are where nobody else is named.
+  const reviewer =
+    reviewerId === null
+      ? undefined
+      : reviewerChosen?.id === reviewerId
+        ? reviewerChosen
+        : (task?.reviewer ?? undefined);
   const held = <span className="sc-muted">&hellip;</span>;
   const categories = props.categories ?? [];
   const datesInOrder = startsOn === "" || dueOn === "" || startsOn <= dueOn;
@@ -207,7 +237,7 @@ export function TaskForm(props: TaskFormProps) {
             placeholder={form.titlePlaceholder}
             maxLength={MAX_TITLE_LENGTH}
             required
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => change({ title: event.target.value })}
           />
         </label>
         <label className="sc-field">
@@ -218,7 +248,7 @@ export function TaskForm(props: TaskFormProps) {
             maxLength={MAX_BODY_LENGTH}
             rows={6}
             placeholder={form.bodyPlaceholder}
-            onChange={(event) => setBody(event.target.value)}
+            onChange={(event) => change({ body: event.target.value })}
           />
         </label>
       </div>
@@ -230,7 +260,7 @@ export function TaskForm(props: TaskFormProps) {
             <select
               className="sc-input"
               value={state}
-              onChange={(event) => setState(event.target.value as typeof state)}
+              onChange={(event) => change({ state: event.target.value as typeof state })}
             >
               {TASK_STATES.map((candidate) => (
                 <option key={candidate} value={candidate}>
@@ -244,7 +274,7 @@ export function TaskForm(props: TaskFormProps) {
             <select
               className="sc-input"
               value={priority}
-              onChange={(event) => setPriority(event.target.value as typeof priority)}
+              onChange={(event) => change({ priority: event.target.value as typeof priority })}
             >
               {TASK_PRIORITIES.map((candidate) => (
                 <option key={candidate} value={candidate}>
@@ -259,7 +289,7 @@ export function TaskForm(props: TaskFormProps) {
               <select
                 className="sc-input"
                 value={category}
-                onChange={(event) => setCategory(event.target.value)}
+                onChange={(event) => change({ category: event.target.value })}
               >
                 <option value="">{form.noCategory}</option>
                 {categories.map((candidate) => (
@@ -282,7 +312,7 @@ export function TaskForm(props: TaskFormProps) {
               {chosenWorkers.map((person) => (
                 <Chip
                   key={person.id}
-                  onRemove={() => setWorkerIds(workerIds.filter((id) => id !== person.id))}
+                  onRemove={() => change({ workerIds: workerIds.filter((id) => id !== person.id) })}
                   removeLabel={`${words.common.remove}: ${personName(person)}`}
                 >
                   <PersonChip person={person} />
@@ -300,7 +330,7 @@ export function TaskForm(props: TaskFormProps) {
                   placeholder={form.addWorker}
                   onChange={(person) => {
                     if (person !== undefined) {
-                      setWorkerIds([...workerIds, person.id]);
+                      change({ workerIds: [...workerIds, person.id] });
                     }
                   }}
                 />
@@ -324,7 +354,10 @@ export function TaskForm(props: TaskFormProps) {
                 placeholder={form.chooseReviewer}
                 disabled={props.busy}
                 errorId={reviewerRefused ? reviewerErrorId : undefined}
-                onChange={setReviewer}
+                onChange={(chosen) => {
+                  setReviewerChosen(chosen);
+                  change({ reviewerId: chosen?.id ?? null });
+                }}
               />
               {reviewerRefused ? (
                 <p id={reviewerErrorId} className="sc-form-error" role="alert">
@@ -347,7 +380,7 @@ export function TaskForm(props: TaskFormProps) {
               className="sc-input"
               type="date"
               value={startsOn}
-              onChange={(event) => setStartsOn(event.target.value)}
+              onChange={(event) => change({ startsOn: event.target.value })}
             />
           </label>
           <label className="sc-field">
@@ -357,7 +390,7 @@ export function TaskForm(props: TaskFormProps) {
               type="date"
               value={dueOn}
               min={startsOn === "" ? undefined : startsOn}
-              onChange={(event) => setDueOn(event.target.value)}
+              onChange={(event) => change({ dueOn: event.target.value })}
             />
           </label>
         </div>
@@ -381,7 +414,7 @@ export function TaskForm(props: TaskFormProps) {
                   disabled={props.busy}
                   onChange={(chosen) => {
                     setGoalChosen(chosen);
-                    setGoalId(chosen?.id ?? null);
+                    change({ goalId: chosen?.id ?? null });
                   }}
                 />
               </div>
@@ -401,7 +434,7 @@ export function TaskForm(props: TaskFormProps) {
                   exclude={(candidate) => candidate.id === task?.id}
                   onChange={(chosen) => {
                     setParentChosen(chosen);
-                    setParentId(chosen?.id ?? null);
+                    change({ parentId: chosen?.id ?? null });
                   }}
                 />
               </div>
@@ -422,11 +455,11 @@ export function TaskForm(props: TaskFormProps) {
                 maxLength={MAX_URL_LENGTH}
                 value={link.url}
                 onChange={(event) =>
-                  setLinks(
-                    links.map((entry, at) =>
+                  change({
+                    links: links.map((entry, at) =>
                       at === index ? { ...entry, url: event.target.value } : entry,
                     ),
-                  )
+                  })
                 }
               />
               <input
@@ -435,17 +468,17 @@ export function TaskForm(props: TaskFormProps) {
                 maxLength={MAX_LINK_LABEL_LENGTH}
                 value={link.label}
                 onChange={(event) =>
-                  setLinks(
-                    links.map((entry, at) =>
+                  change({
+                    links: links.map((entry, at) =>
                       at === index ? { ...entry, label: event.target.value } : entry,
                     ),
-                  )
+                  })
                 }
               />
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setLinks(links.filter((_, at) => at !== index))}
+                onClick={() => change({ links: links.filter((_, at) => at !== index) })}
               >
                 {words.common.remove}
               </Button>
@@ -455,7 +488,7 @@ export function TaskForm(props: TaskFormProps) {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setLinks([...links, { url: "", label: "" }])}
+              onClick={() => change({ links: [...links, { url: "", label: "" }] })}
             >
               {form.addLink}
             </Button>

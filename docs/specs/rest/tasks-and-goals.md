@@ -52,6 +52,7 @@ One task, by its id or by its number in the project (`/tasks/7`): the pages hold
 A task is read with `reviewer`, the member who judges it when it is up for review, or `null` where its owner does.
 A member named who may no longer work in the project, deactivated or taken off a private one, is read as `null`, and its owner judges it until they may work there again.
 A patch takes the id and names only what changes, with the same fields as a creation; a field set to `null` clears it, and `workerIds` names the workers whole, in place of those there were, only the newcomers being checked, `[]` leaving nobody on it.
+The form of a task sends what was changed on it and shows every other field as it stands, whoever changed it; the workers and the links, which a patch names whole, are laid on the task read within the save: what was put on here and taken off here, and nothing of what somebody else did.
 A change of `state` is a `task.moved` event with `from` and `to`; any other change is one `task.updated` event naming the `fields` (`workers`, `reviewer`, `category`, `goalId`, `startsOn` and `dueOn` among them, as the input names them), and, where the change put anyone to work on it, their ids (`workersAdded`).
 The event says what each field named was and became, in `changes` ([ADR-0257](../../adr/board.md)): `{ from, to }` for `title`, `priority`, `startsOn`, `dueOn`, `category` (the key), `goalId`, `parentId` and `reviewer` (the member's id), `null` for none;
 `{ added, removed }`, ids, for `workers`; nothing for `links`; and for `body`, `{ diff, added, removed, cut? }`:
@@ -127,5 +128,6 @@ or `null` when a person set it themselves; [ADR-0056](../../adr/board.md)), `tas
 
 One goal, for whoever may see the project.
 The patch, for an owner, takes any of `title`, `body`, `state`, `category`, `startsOn` and `dueOn` (`null` for none), answers the goal and writes `goal.updated` naming the `fields` (`category`, `startsOn` and `dueOn` among them, as the input names them); a patch that changes nothing writes nothing.
+The form of a goal sends what was changed on it and shows every other field as it stands.
 A goal is never deleted: one let go is `dropped`.
 A task works towards a goal through its `goalId`; the goal's events are read from the project's feed with `goal=<id>`.
