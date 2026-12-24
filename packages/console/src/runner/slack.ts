@@ -16,9 +16,11 @@ import {
   gapKept,
   gapKeptFits,
   gapMark,
+  gapMarkTold,
   gapPaced,
   gapSince,
   gapSpan,
+  gapTold,
   gapWatch,
   gapWoke,
   lateLine,
@@ -1318,6 +1320,99 @@ const markedAs = (channel: string, ts: string): string => `${channel}:${ts}`;
 const wokeAlready = (kept: ReadonlyMap<string, string>, channel: string, ts: string): boolean =>
   kept.get(carriedAs(channel, ts)) === "woke" || gapWoke(kept, markedAs(channel, ts));
 
+/** A place as the source keeps what a wake brought from it (`broughtOf`), after the first word of that name. */
+const placeAfter = (place: string): string => place.slice("brought:".length);
+
+/**
+ * The name the source keeps under, for a place (`broughtOf`), between which moments what was
+ * said to the agent there so as to wake it was told to it in a count (`toldTo`): `from-to`, a
+ * few such stretches, the oldest first.
+ */
+const toldAs = (place: string): string => `told:${placeAfter(place)}`;
+
+/** How many stretches a place is kept as told of: past them, the two oldest become one. */
+const TOLD_SPANS = 4;
+
+/** Two moments of the messenger's, the first no later than the second. */
+type Span = readonly [from: string, to: string];
+
+/**
+ * Between which moments what was said to the agent in a place was told to it in a count
+ * (`toldTo`): by the name kept among the latest, and while a gap is read by the place's mark,
+ * which outlasts them (ADR-0325). Nothing where what stands there is none.
+ */
+const toldOf = (kept: ReadonlyMap<string, string>, place: string): Span[] => {
+  const value = kept.get(toldAs(place)) ?? gapTold(kept, placeAfter(place));
+  return value === undefined || !KEPT_SPANS.test(value)
+    ? []
+    : value.split(",").map((one): Span => {
+        const [from = "", to = ""] = one.split("-");
+        return [from, to];
+      });
+};
+
+/** Whether a moment lies in one of such stretches. */
+const toldIn = (spans: readonly Span[], ts: string): boolean =>
+  spans.some(([from, to]) => !before(ts, from) && !before(to, ts));
+
+/**
+ * Keeps that the messages of a place at these moments were told to the agent in a count
+ * (ADR-0325): a wake counted them as said to it without carrying them, with the command that
+ * reads them. One name for the place, whatever the count, so that a wake keeps no more names
+ * than it carries lines and a few: the stretch from the earliest of them to the latest, in
+ * which every message said to the agent there so as to wake it woke it already, is marked on
+ * a line of the wake, is counted in it, or stands before the account's own later word. A
+ * stretch kept before that lies within it becomes one with it, and it is kept beside the
+ * others, so many of them (`TOLD_SPANS`): past those the two oldest become one, with what
+ * lies between them. While a gap is read the same is marked, one mark a place (`gapMarkTold`).
+ */
+function toldTo(kept: Map<string, string>, place: string, moments: readonly string[]): void {
+  const [first] = moments;
+  if (first === undefined) {
+    return;
+  }
+  let from = first;
+  let to = first;
+  for (const one of moments) {
+    from = before(one, from) ? one : from;
+    to = before(to, one) ? one : to;
+  }
+  const spans = [...toldOf(kept, place), [from, to] as const].sort(([one], [other]) =>
+    before(one, other) ? -1 : before(other, one) ? 1 : 0,
+  );
+  const joined: Span[] = [];
+  for (const span of spans) {
+    const last = joined.at(-1);
+    if (last !== undefined && !before(last[1], span[0])) {
+      joined[joined.length - 1] = [last[0], before(last[1], span[1]) ? span[1] : last[1]];
+    } else {
+      joined.push(span);
+    }
+  }
+  while (joined.length > TOLD_SPANS) {
+    const [oldest, next] = joined;
+    if (oldest === undefined || next === undefined) {
+      break;
+    }
+    joined.splice(0, 2, [oldest[0], next[1]]);
+  }
+  const value = joined.map(([one, other]) => `${one}-${other}`).join(",");
+  keep(kept, toldAs(place), value);
+  gapMarkTold(kept, placeAfter(place), value);
+}
+
+/**
+ * Whether the agent has a message already: it woke the agent, or was carried to it as said to
+ * it (`wokeAlready`), or a wake counted it as said to the agent (`toldTo`), which is said of
+ * what would have woken it alone: what would only have waited (ADR-0214) is never counted so.
+ */
+const toldAlready = (
+  kept: ReadonlyMap<string, string>,
+  heard: Pick<Heard, "channel" | "thread" | "ts" | "waits">,
+): boolean =>
+  wokeAlready(kept, heard.channel, heard.ts) ||
+  (!heard.waits && toldIn(toldOf(kept, broughtOf(heard)), heard.ts));
+
 /** The name the source keeps the moment under at which a wake last said, of a conversation or a thread, what to judge by whether to answer. */
 const judgedOf = (heard: Pick<Heard, "channel" | "thread">): string =>
   `judged:${heard.channel}:${heard.thread ?? ""}`;
@@ -1366,6 +1461,9 @@ const KEPT_FRESH = /^fresh:[A-Z0-9]{1,24}$/;
 const KEPT_REFUSED = /^refused:[A-Z0-9]{1,24}$/;
 const KEPT_WHY = /^[a-z_]{1,60}$/;
 const KEPT_PLACE = /^(?:brought|judged|answered):[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
+const KEPT_TOLD = /^told:[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
+const KEPT_SPANS =
+  /^[0-9]{1,12}\.[0-9]{1,9}-[0-9]{1,12}\.[0-9]{1,9}(?:,[0-9]{1,12}\.[0-9]{1,9}-[0-9]{1,12}\.[0-9]{1,9}){0,3}$/;
 const KEPT_FOLLOWED = /^followed:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
 const KEPT_JOINED = /^joined:[A-Z0-9]{1,24}$/;
 const KEPT_MESSAGE = /^carried:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
@@ -1374,10 +1472,10 @@ const KEPT_MOMENT = /^[0-9]{1,12}\.[0-9]{1,9}$/;
 /**
  * Holds what the source kept to its own shapes (ADR-0166): a moment of the messenger's under a
  * place, under a thread followed and under a channel the agent was added to (ADR-0191), `woke`
- * or `said` under a message. It is read back from a file of the desk, where anything may
- * stand, and compared as it is: a moment that is none, a number without end say, would count
- * everything said in a place as brought, for good. Anything else is nothing kept for that
- * name. Beside them, until when a status of the source's own stands (ADR-0170), and, each a
+ * or `said` under a message, a few stretches between two such moments under a place told of
+ * (`toldTo`). It is read back from a file of the desk, where anything may stand, and compared
+ * as it is: a moment that is none, a number without end say, would count everything said in a
+ * place as brought, for good. Anything else is nothing kept for that name. Beside them, until when a status of the source's own stands (ADR-0170), and, each a
  * moment, where something waits to be handed over gathered, when that was last done and when
  * the agent was told that nothing is, and under a conversation refused, the messenger's word
  * (ADR-0216); and the two moments of the source's listening (ADR-0325), as every messenger's
@@ -1391,14 +1489,16 @@ function ownShapes(kept: Map<string, string>): void {
         ? keptStatusFits(value)
         : KEPT_REFUSED.test(name)
           ? KEPT_WHY.test(value)
-          : KEPT_PLACE.test(name) ||
-              KEPT_FOLLOWED.test(name) ||
-              KEPT_JOINED.test(name) ||
-              KEPT_FRESH.test(name) ||
-              name === KEPT_GATHERED ||
-              name === KEPT_TOKENLESS
-            ? KEPT_MOMENT.test(value)
-            : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said"));
+          : KEPT_TOLD.test(name)
+            ? KEPT_SPANS.test(value)
+            : KEPT_PLACE.test(name) ||
+                KEPT_FOLLOWED.test(name) ||
+                KEPT_JOINED.test(name) ||
+                KEPT_FRESH.test(name) ||
+                name === KEPT_GATHERED ||
+                name === KEPT_TOKENLESS
+              ? KEPT_MOMENT.test(value)
+              : KEPT_MESSAGE.test(name) && (value === "woke" || value === "said"));
     if (!fits) {
       kept.delete(name);
     }
@@ -1654,8 +1754,10 @@ interface Prior {
   readonly stood?: readonly string[] | undefined;
   /** Whether the read failed for now where whoever raises has another try to come (`Told.patient`): nothing is raised. */
   readonly unread?: boolean | undefined;
-  /** The moments of the messages it does not carry and counts as said to the agent (ADR-0325): kept as messages that woke, since the agent was told of them. */
+  /** The moments of the messages of its place that it does not carry and counts as said to the agent (ADR-0325): kept as told, in one name for the place (`toldTo`). */
   readonly counted?: readonly string[] | undefined;
+  /** And of those of another place it counts so, a reply sent to the channel too, each with its place: kept as told there. */
+  readonly elsewhere?: readonly (readonly [ts: string, place: string])[] | undefined;
 }
 
 /**
@@ -1664,16 +1766,20 @@ interface Prior {
  */
 const saidBefore = (
   kept: ReadonlyMap<string, string>,
-  heard: Pick<Heard, "channel" | "ts" | "waits">,
+  heard: Pick<Heard, "channel" | "thread" | "ts" | "waits">,
   told: Told | undefined,
-): Set<string> =>
-  new Set(
-    heard.waits
-      ? []
-      : (told?.said ?? []).filter(
-          (ts) => before(ts, heard.ts) && !wokeAlready(kept, heard.channel, ts),
-        ),
+): Set<string> => {
+  if (heard.waits || told === undefined) {
+    return new Set();
+  }
+  // Nor is one a wake counted already, without carrying it (`toldTo`).
+  const spans = toldOf(kept, broughtOf(heard));
+  return new Set(
+    told.said.filter(
+      (ts) => before(ts, heard.ts) && !wokeAlready(kept, heard.channel, ts) && !toldIn(spans, ts),
+    ),
   );
+};
 
 /**
  * What a line that carries nothing of what was said before a message adds (ADR-0325): how many
@@ -1876,10 +1982,48 @@ async function beforeOf(
   // Nothing of the place is in the agent's conversation, and something was said there before
   // that conversation began: what is carried is what leads up to the message, whoever wrote it.
   const anew = last === -1 && earlier.some((message) => !held(message.ts));
+  // Whether a message read here would have woken the agent at once, by the rules an event of
+  // it meets as a read judges them, and as what: told only where the event says which member
+  // it was delivered for, without which those rules cannot tell what is said to it. The rules
+  // are asked for once, and only where a message is judged.
+  let hears: Hears | undefined;
+  const wakes = (message: HeardMessage): Heard | undefined => {
+    if (heard.member === undefined) {
+      return undefined;
+    }
+    hears ??= hearsOf(host.listens(), host.kept);
+    const where: Swept = {
+      id: heard.channel,
+      kind: heard.direct ? "im" : heard.group ? "mpim" : "channel",
+      shared: undefined,
+    };
+    const me: Installed = { member: heard.member, team: heard.own[0], enterprise: heard.own[1] };
+    const one = heardOf(eventOf(message, where, me), hears, true);
+    return one === undefined || one.waits ? undefined : one;
+  };
+  // Nor is what a wake counted as said to the agent, without carrying it (`toldTo`): the agent
+  // was told of it, with the command that reads it.
+  const stretches = new Map<string, readonly Span[]>();
+  const countedBefore = (message: HeardMessage): boolean => {
+    const place = broughtOf({
+      channel: heard.channel,
+      thread:
+        message.thread_ts !== undefined && message.thread_ts !== message.ts
+          ? message.thread_ts
+          : undefined,
+    });
+    const spans = stretches.get(place) ?? toldOf(host.kept, place);
+    stretches.set(place, spans);
+    return toldIn(spans, message.ts) && wakes(message) !== undefined;
+  };
   const since = earlier
     .slice(last + 1)
     .filter(
-      (message) => !(held(message.ts) && host.kept.has(carriedAs(heard.channel, message.ts))),
+      (message) =>
+        !(
+          held(message.ts) &&
+          (host.kept.has(carriedAs(heard.channel, message.ts)) || countedBefore(message))
+        ),
     );
   const latest = since.toReversed().slice(0, anew ? MAX_BEFORE_ANEW : MAX_BEFORE);
   // While a gap is read (ADR-0325): which of them, written in it, would each have woken the
@@ -1890,20 +2034,17 @@ async function beforeOf(
   const gap =
     heard.member === undefined || heard.waits ? undefined : gapSince(host.kept, host.now?.() ?? 0);
   const toAgent = new Set(since.map((message) => message.ts).filter((ts) => saidToo.has(ts)));
-  if (gap !== undefined && heard.member !== undefined) {
-    const hears = hearsOf(host.listens(), host.kept);
-    const where: Swept = {
-      id: heard.channel,
-      kind: heard.direct ? "im" : heard.group ? "mpim" : "channel",
-      shared: undefined,
-    };
-    const me: Installed = { member: heard.member, team: heard.own[0], enterprise: heard.own[1] };
+  /** Of them, the ones of another place than the wake's, each with its place: a reply sent to the channel too is of its thread. */
+  const elsewhere = new Map<string, string>();
+  if (gap !== undefined) {
+    const here = broughtOf(heard);
     for (const message of since) {
-      const one = before(momentAt(gap), message.ts)
-        ? heardOf(eventOf(message, where, me), hears, true)
-        : undefined;
-      if (one !== undefined && !one.waits) {
+      const one = before(momentAt(gap), message.ts) ? wakes(message) : undefined;
+      if (one !== undefined) {
         toAgent.add(message.ts);
+        if (broughtOf(one) !== here) {
+          elsewhere.set(message.ts, broughtOf(one));
+        }
       }
     }
   }
@@ -2078,7 +2219,12 @@ async function beforeOf(
     judged: saidInFull,
     answered: naming,
     stood,
-    counted: [...[...toAgent].filter((ts) => !stood.includes(ts)), ...further, ...behind],
+    counted: [
+      ...[...toAgent].filter((ts) => !stood.includes(ts) && !elsewhere.has(ts)),
+      ...further,
+      ...behind,
+    ],
+    elsewhere: [...elsewhere].filter(([ts]) => !stood.includes(ts)),
   };
 }
 
@@ -2119,7 +2265,7 @@ async function raiseOf(
   told?: Told,
 ): Promise<boolean | "unread"> {
   const message = carriedAs(heard.channel, heard.ts);
-  if (wokeAlready(host.kept, heard.channel, heard.ts)) {
+  if (toldAlready(host.kept, heard)) {
     return true;
   }
   const { parts, prior } = await within(host, reading, async (until) => {
@@ -2186,10 +2332,11 @@ async function raiseOf(
     }
   }
   // What the wake counted as said to the agent and did not carry: the agent was told of it,
-  // with the command that reads it, and nothing raises it again.
-  for (const ts of prior.counted ?? []) {
-    keep(host.kept, carriedAs(heard.channel, ts), "woke");
-    gapMark(host.kept, markedAs(heard.channel, ts));
+  // with the command that reads it, and nothing raises or counts it again. Kept in one name
+  // for the place, whatever the count; a reply sent to the channel too, in its thread's.
+  toldTo(host.kept, broughtOf(heard), prior.counted ?? []);
+  for (const [ts, place] of prior.elsewhere ?? []) {
+    toldTo(host.kept, place, [ts]);
   }
   keep(host.kept, message, "woke");
   gapMark(host.kept, markedAs(heard.channel, heard.ts));
@@ -3036,7 +3183,7 @@ async function raiseGathered(
   }
   // Whether a wake is owed a message still: nothing woke for it, and none is on its way.
   const owed = (one: Heard): boolean =>
-    !wokeAlready(host.kept, one.channel, one.ts) && !among.awaited(one.channel, one.ts);
+    !toldAlready(host.kept, one) && !among.awaited(one.channel, one.ts);
   /** The conversations a place of which came back unread this time: not handed over. */
   const waiting = new Set<string>();
   /** When the account last wrote in a place, as far as this hand-over knows. */
@@ -3905,7 +4052,7 @@ function raisesOf(
    * carried since among what was said before another, which is read already.
    */
   const owes = (one: Heard): boolean =>
-    !wokeAlready(host.kept, one.channel, one.ts) &&
+    !toldAlready(host.kept, one) &&
     !(one.waits && host.kept.get(carriedAs(one.channel, one.ts)) === "said");
   /** Raises the one wake of a place, where one is owed it and this pass still raises. */
   const handOver = async (place: string): Promise<void> => {
@@ -4663,7 +4810,7 @@ export const slack: WakeSource = {
             onTheWay.delete(awaited);
           }
         },
-        !(heard.waits || wokeAlready(host.kept, heard.channel, heard.ts)),
+        !(heard.waits || toldAlready(host.kept, heard)),
       );
     };
     const join = (joined: Joined): void => {

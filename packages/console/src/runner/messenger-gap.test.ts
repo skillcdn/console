@@ -20,9 +20,11 @@ import {
   gapKept,
   gapKeptFits,
   gapMark,
+  gapMarkTold,
   gapPaced,
   gapSince,
   gapSpan,
+  gapTold,
   gapWatch,
   gapWoke,
   KEPT_BEHIND,
@@ -1293,6 +1295,84 @@ describe("the marks of what woke while a gap is read", () => {
       expect(gapWoke(kept, hostile)).toBe(false);
     }
     expect(kept.size).toBe(before);
+  });
+
+  it("hold what a place was told of in one mark of its own, whatever it stands for: only while a gap is read, among the latest, and held to a shape", async () => {
+    const told = "1762800000.000100-1762800060.000200";
+    const none = new Map<string, string>([[KEPT_LISTENED, String(T0)]]);
+    gapMarkTold(none, "C0OPS:", told);
+    expect(gapTold(none, "C0OPS:")).toBeUndefined();
+    expect([...none.keys()]).toEqual([KEPT_LISTENED]);
+
+    const at = watched({ kept: new Map([[KEPT_LISTENED, String(T0 - DAY)]]) });
+    at.watch.stands();
+    await settled();
+    gapMarkTold(at.kept, "C0OPS:", told);
+    gapMark(at.kept, "C0OPS:1762800120.000300");
+    expect(gapTold(at.kept, "C0OPS:")).toBe(told);
+    expect(gapTold(at.kept, "D0DIRECT:")).toBeUndefined();
+    // Told of again, the place has its one mark still, with what stands now, as the latest.
+    const more = "1762800000.000100-1762800180.000400";
+    gapMarkTold(at.kept, "C0OPS:", more);
+    expect([...at.kept.keys()].filter((name) => name.startsWith("late:"))).toEqual([
+      "late:C0OPS:1762800120.000300",
+      "late:told:C0OPS:",
+    ]);
+    expect(gapTold(at.kept, "C0OPS:")).toBe(more);
+    // No message is taken for one that woke by it.
+    expect(gapWoke(at.kept, "told:C0OPS:")).toBe(false);
+    // A pass that leaves something keeps it for the next, and it is let go with the gap.
+    at.sweeps[0]?.through("one conversation");
+    await at.pass(GAP_AGAIN_MS);
+    expect(gapTold(at.kept, "C0OPS:")).toBe(more);
+    at.sweeps[1]?.through();
+    await settled();
+    expect(Object.fromEntries(at.kept)).toEqual({
+      [KEPT_LISTENED]: String(T0 + GAP_AGAIN_MS),
+    });
+
+    // Read back from a file, the name is this part's own and holds such a value alone.
+    expect(gapKept("late:told:C0OPS:")).toBe(true);
+    expect(gapKeptFits("late:told:C0OPS:", more)).toBe(true);
+    expect(gapKeptFits("late:told:C0OPS:", `${told},${more}`)).toBe(true);
+    for (const hostile of ["woke", "", "1 2", "1-2\n3-4", "soon", "1".repeat(201)]) {
+      expect(gapKeptFits("late:told:C0OPS:", hostile)).toBe(false);
+    }
+    expect(gapKeptFits("late:C0OPS:1762800120.000300", more)).toBe(false);
+
+    // Among the latest two hundred with the marks of what woke, and nothing else marked by it.
+    const kept = new Map<string, string>([[KEPT_BEHIND, String(T0 - DAY)]]);
+    gapMarkTold(kept, "C0OPS:", told);
+    const before = kept.size;
+    for (const [place, value] of [
+      ["C0OPS:", "woke"],
+      ["C0OPS:", ""],
+      ["C0OPS:", "1".repeat(201)],
+      ["C0OPS 1", told],
+      ["C0OPS\n1", told],
+      ["1".repeat(76), told],
+    ] as const) {
+      gapMarkTold(kept, place, value);
+      expect(gapTold(kept, place)).toBe(place === "C0OPS:" ? told : undefined);
+    }
+    expect(kept.size).toBe(before);
+    // What stands under the name in another shape is nothing told.
+    kept.set("late:told:D0DIRECT:", "woke");
+    expect(gapTold(kept, "D0DIRECT:")).toBeUndefined();
+    kept.delete("late:told:D0DIRECT:");
+    for (let one = 0; one < GAP_MARKS - 1; one += 1) {
+      gapMark(kept, `C0OPS:${one}`);
+    }
+    expect(gapTold(kept, "C0OPS:")).toBe(told);
+    gapMark(kept, "C0OPS:last");
+    expect(gapTold(kept, "C0OPS:")).toBeUndefined();
+    expect([...kept.keys()].filter((name) => name.startsWith("late:"))).toHaveLength(GAP_MARKS);
+    // And one more of its own lets go of the oldest mark there is, as a message's does.
+    gapMarkTold(kept, "D0DIRECT:", told);
+    expect([...kept.keys()].filter((name) => name.startsWith("late:"))).toHaveLength(GAP_MARKS);
+    expect(gapWoke(kept, "C0OPS:0")).toBe(false);
+    expect(gapWoke(kept, "C0OPS:1")).toBe(true);
+    expect(gapTold(kept, "D0DIRECT:")).toBe(told);
   });
 });
 

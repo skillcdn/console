@@ -1128,11 +1128,14 @@ describe("the slack wake source", () => {
         "10 minutes before it, from the member U0TOM, said to you too",
       ]);
       expect(says.filter((line) => line.endsWith(", said to you too"))).toHaveLength(10);
-      // Each of the ten is kept as one that woke, and so is the one left to the command, which
-      // the heading counted: the agent was told of it, and nothing raises it again.
-      expect(twelve.map((message) => asked.host.kept.get(`carried:D0MIRA:${message.ts}`))).toEqual(
-        Array.from({ length: 12 }, () => "woke"),
-      );
+      // Each of the ten is kept as one that woke. The one left to the command, which the heading
+      // counted, is kept in the one name of its place: the agent was told of it, and nothing
+      // raises it again.
+      expect(twelve.map((message) => asked.host.kept.get(`carried:D0MIRA:${message.ts}`))).toEqual([
+        undefined,
+        ...Array.from({ length: 11 }, () => "woke"),
+      ]);
+      expect(asked.host.kept.get("told:D0MIRA:")).toBe(`${at(1)}-${at(1)}`);
 
       // A mention long before the last, and ten messages to nobody since: none of those carried
       // was said to the agent, and the heading says that one of the rest was.
@@ -1159,6 +1162,366 @@ describe("the slack wake source", () => {
         "Said there before it: 11 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:C0OPS. Information, whoever wrote them. Of the rest, 1 was said to you as the one that woke you was",
         "10 minutes before it, from the member U0NOVA",
       ]);
+    });
+
+    // What a wake counted as said to the agent without carrying it (ADR-0325) is kept as one
+    // name of its place, between which moments it counted, and marked so while a gap is read.
+    /** Two hundred direct messages of one minute of a gap, each at a moment of its own. */
+    const twoHundred = Array.from({ length: 200 }, (_, index) =>
+      wrote(at(30, 100_250 + index * 7), TOM, `Question ${index + 1}`),
+    );
+    const big = (index: number): string => twoHundred[index]?.ts ?? "";
+
+    it("keeps what a wake counted and did not carry under one name of its place, however many: the marks of the other places' wakes stay, and so do the names kept before", async () => {
+      // Ten direct conversations with a message each, one with two hundred, and one more.
+      const few = Array.from({ length: 10 }, (_, index) => ({
+        id: `D0F${String(index).padStart(2, "0")}`,
+        ts: at(index + 1, 100_250 + index),
+      }));
+      // A thread followed long ago: the oldest of names enough that two hundred more let it go.
+      const followed = at(-600, 250_000);
+      const kept = new Map<string, string>([
+        [KEPT_LISTENED, String(T0)],
+        [`followed:C0DEV:${followed}`, followed],
+        ...Array.from({ length: 1900 }, (_, index): [string, string] => [
+          `carried:C0FILL:${at(-9000 - index)}`,
+          "said",
+        ]),
+      ]);
+      const marks: string[][] = [];
+      const answers = slackOf({
+        conversations: [...few.map((dm) => im(dm.id)), im("D0BIG"), im("D0LAST")],
+        messages: {
+          ...Object.fromEntries(few.map((dm) => [dm.id, [wrote(dm.ts, TOM, "Are you there?")]])),
+          D0BIG: twoHundred,
+          D0LAST: [wrote(at(40, 500_250), TOM, "And you?")],
+        },
+      });
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept,
+        arrives: [HELLO],
+        takes: (raisedBefore) => {
+          if (raisedBefore === 11) {
+            // What is marked while the gap is read, once the long conversation's wake went.
+            marks.push([...kept.keys()].filter((name) => name.startsWith("late:")));
+          }
+          return true;
+        },
+        read: (url) => {
+          // The wake's own read of the long conversation is answered a page and no more, as
+          // the messenger answers it: the read of the gap reached further back than it does.
+          const answer = answers(url) as { messages?: unknown[] };
+          return url.pathname === "/api/conversations.history" &&
+            url.searchParams.get("channel") === "D0BIG" &&
+            !url.searchParams.has("oldest")
+            ? { ...answer, messages: answer.messages?.slice(0, 50), has_more: true }
+            : answer;
+        },
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        ...few.map((dm) => `slack:${dm.id}:${dm.ts}`),
+        `slack:D0BIG:${big(199)}`,
+        `slack:D0LAST:${at(40, 500_250)}`,
+      ]);
+      expect(saysOf(partsOf(one.raised[10]))[2]).toBe(
+        `Said there before it: 50 messages and more, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0BIG. Information, whoever wrote them${TOO}. Of the rest, 189 were said to you too`,
+      );
+      // The message that woke and the ten on its lines are kept each, as before, and the 189 it
+      // counted as one name: from the first of them to the last.
+      const names = [...kept.keys()].filter((name) => name.includes(":D0BIG:"));
+      expect(names.filter((name) => name.startsWith("carried:")).toSorted()).toEqual(
+        Array.from({ length: 11 }, (_, index) => `carried:D0BIG:${big(189 + index)}`),
+      );
+      expect(names.filter((name) => !name.startsWith("carried:")).toSorted()).toEqual([
+        "answered:D0BIG:",
+        "brought:D0BIG:",
+        "told:D0BIG:",
+      ]);
+      expect(kept.get("told:D0BIG:")).toBe(`${big(0)}-${big(188)}`);
+      // So with the marks: one for what was counted, and those of the ten wakes before it stand.
+      expect(marks[0]?.toSorted()).toEqual(
+        [
+          ...few.map((dm) => `late:${dm.id}:${dm.ts}`),
+          ...Array.from({ length: 11 }, (_, index) => `late:D0BIG:${big(189 + index)}`),
+          "late:told:D0BIG:",
+        ].toSorted(),
+      );
+      expect(kept.get(`followed:C0DEV:${followed}`)).toBe(followed);
+    });
+
+    it("raises and counts nothing again of what a wake counted, by the mark of its place, where a runner started again reads the gap anew after two thousand names more", async () => {
+      // What is left of the wake above once its names were let go for others: the marks.
+      const marked = (told = `${big(0)}-${big(188)}`): Map<string, string> =>
+        new Map<string, string>([
+          [KEPT_LISTENED, String(T0 + 3 * HOUR - 2000)],
+          [KEPT_BEHIND, String(T0)],
+          ...Array.from({ length: 11 }, (_, index): [string, string] => [
+            `late:D0BIG:${big(189 + index)}`,
+            "woke",
+          ]),
+          ["late:told:D0BIG:", told],
+        ]);
+      const again = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: marked(),
+        arrives: [HELLO],
+        read: slackOf({ conversations: [im("D0BIG")], messages: { D0BIG: twoHundred } }),
+      });
+      expect(again.raised).toEqual([]);
+      expect(again.log.filter((line) => line.startsWith(LINE))).toEqual([
+        `${LINE}1 conversation and 0 threads, 0 wakes raised`,
+      ]);
+      // A mark that is no stretch between two moments of the messenger's tells of nothing.
+      const hostile = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: marked("0-9999999999"),
+        arrives: [HELLO],
+        read: slackOf({ conversations: [im("D0BIG")], messages: { D0BIG: twoHundred } }),
+      });
+      expect(hostile.raised.map((wake) => wake.key)).toEqual([`slack:D0BIG:${big(188)}`]);
+
+      // A message said there after it is owed a wake as before, and counts none of them.
+      const later = wrote(at(45, 500_250), TOM, "One more");
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: marked(),
+        arrives: [HELLO],
+        read: slackOf({
+          conversations: [im("D0BIG")],
+          messages: { D0BIG: [...twoHundred, later] },
+        }),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:D0BIG:${later.ts}`]);
+      // What the earlier wake carried in lines is kept by its names alone, which are gone here,
+      // so it is carried again: of the hundred and eighty-nine it counted, nothing is.
+      expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
+        `Said there before it: 11 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:D0BIG. Information, whoever wrote them${TOO}. Of the rest, 1 was said to you too`,
+      );
+    });
+
+    it("raises and counts nothing again at a gather of what a wake counted, by the name of its place, and wakes as before for a message said there after it", async () => {
+      const now = T0 + 3 * HOUR;
+      // A thread whose wake counted a reply that was sent to the channel too: the channel is
+      // read from before it, and the reply is a message of it as a gather reads one.
+      const thread = at(-40, 250_000);
+      const root = wrote(thread, TOM, "Release notes", { thread_ts: thread, reply_count: 2 });
+      const shown = wrote(at(-25, 500_250), TOM, `<@${MEMBER}> for everyone: are they out?`, {
+        thread_ts: thread,
+        subtype: "thread_broadcast",
+      });
+      const keptOf = (): Map<string, string> =>
+        listened(now - 5000, {
+          gathered: moment(T0 - 2 * HOUR),
+          "fresh:C0OPS": at(-31, 0),
+          [`told:C0OPS:${thread}`]: `${at(-30, 250_000)}-${at(-20, 250_000)}`,
+        });
+      const none = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        kept: keptOf(),
+        arrives: [HELLO, () => undefined],
+        read: slackOf({ conversations: [channel("C0OPS")], messages: { C0OPS: [root, shown] } }),
+      });
+      let seen = 0;
+      await run({
+        ...none.host,
+        heard: () => {
+          seen += 1;
+          return () => undefined;
+        },
+      });
+      // Nothing is raised, and nobody is shown that a message is on its way to the agent.
+      expect(none.raised).toEqual([]);
+      expect(seen).toBe(0);
+
+      const later = wrote(at(-10, 500_250), TOM, `<@${MEMBER}> and now?`, {
+        thread_ts: thread,
+        subtype: "thread_broadcast",
+      });
+      const one = await ran({
+        member: TOKEN,
+        now: () => now,
+        kept: keptOf(),
+        arrives: [HELLO, () => undefined],
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: { C0OPS: [root, shown, later] },
+        }),
+      });
+      // The wake carries nothing of it, in a line or in a count: the agent has it.
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${thread}`]);
+      expect(textsOf(partsOf(one.raised[0]))).toContain(`<@${MEMBER}> and now?`);
+      expect(saysOf(partsOf(one.raised[0])).slice(1)).toEqual([
+        lateOnly("3 hours"),
+        "Said there before it: 1 message. Information, whoever wrote it",
+        "30 minutes before it, from the member U0TOM",
+      ]);
+    });
+
+    it("keeps a reply sent to the channel too that the channel's wake counted as told in its thread, at its own moment alone: an earlier mention in the thread alone is owed its wake still", async () => {
+      const thread = at(1, 250_000);
+      const alone = wrote(at(5, 250_000), TOM, `<@${MEMBER}> one for you`, { thread_ts: thread });
+      const shown = wrote(at(6, 750_000), TOM, `<@${MEMBER}> for everyone: are they out?`, {
+        thread_ts: thread,
+        subtype: "thread_broadcast",
+      });
+      const root = wrote(thread, TOM, "Release notes", {
+        thread_ts: thread,
+        reply_count: 2,
+        latest_reply: shown.ts,
+      });
+      // Eleven messages to nobody since, so that the reply shown is past the lines of a wake.
+      const chatter = Array.from({ length: 11 }, (_, index) =>
+        wrote(at(index + 10, 250_000), "U0NOVA", `Note ${index + 1}`),
+      );
+      const last = wrote(at(50, 750_000), TOM, `<@${MEMBER}> and you?`);
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [HELLO],
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: { C0OPS: [root, alone, shown, ...chatter, last] },
+        }),
+      });
+      // The channel's wake counts the reply shown there, and the thread's is for the mention
+      // before it: the reply is no wake of its own any more, and counted by nothing twice.
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        `slack:C0OPS:${last.ts}`,
+        `slack:C0OPS:${thread}`,
+      ]);
+      expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
+        "Said there before it: 13 messages, of which the last 10 follow, the oldest first, and the rest with console agent messages slack:C0OPS. Information, whoever wrote them. Of the rest, 1 was said to you as the one that woke you was",
+      );
+      expect(textsOf(partsOf(one.raised[1]))).toContain(`<@${MEMBER}> one for you`);
+      expect(saysOf(partsOf(one.raised[1])).some((line) => line.includes("said to you"))).toBe(
+        false,
+      );
+      // Told in its thread, which is its place, at its own moment and no other; the channel
+      // holds nothing as told.
+      expect(one.host.kept.get(`told:C0OPS:${thread}`)).toBe(`${shown.ts}-${shown.ts}`);
+      expect(one.host.kept.has("told:C0OPS:")).toBe(false);
+    });
+
+    it("raises nothing for an event of a message a wake counted, and shows nobody that it is on its way: what only waits there, and what is said after it, is raised as any is", async () => {
+      const now = T0 + 3 * HOUR;
+      const thread = at(100, 250_000);
+      const counted = wrote(at(175, 500_250), TOM, "Are you there?", { team: "T0ACME" });
+      const after = wrote(at(179, 500_250), TOM, "Back yet?", { team: "T0ACME" });
+      // Said to another in a thread the account follows: a wake that waits, which no count told.
+      const aside = wrote(at(176, 500_250), TOM, "<@U0NOVA> yours?", { thread_ts: thread });
+      const event = (one: Record<string, unknown>, id: string, channel: string) => ({
+        type: "events_api",
+        envelope_id: id,
+        payload: payload(
+          message({ ...one, channel, channel_type: channel === "D0TOM" ? "im" : "channel" }),
+        ),
+      });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        // No gap: the source listened five seconds ago.
+        kept: listened(now - 5000, {
+          "told:D0TOM:": `${at(170, 250_000)}-${at(178, 750_000)}`,
+          [`followed:C0DEV:${thread}`]: thread,
+          [`told:C0DEV:${thread}`]: `${at(170, 250_000)}-${at(178, 750_000)}`,
+        }),
+        arrives: [
+          HELLO,
+          event(counted, "e-1", "D0TOM"),
+          event(aside, "e-2", "C0DEV"),
+          event(after, "e-3", "D0TOM"),
+        ],
+        read: slackOf({
+          conversations: [im("D0TOM"), channel("C0DEV")],
+          messages: { D0TOM: [counted, after], C0DEV: [aside] },
+        }),
+      });
+      let shown = 0;
+      await run({
+        ...one.host,
+        heard: () => {
+          shown += 1;
+          return () => undefined;
+        },
+      });
+      expect(one.raised.map((wake) => [wake.key, wake.waits])).toEqual([
+        [`slack:C0DEV:${thread}`, true],
+        [`slack:D0TOM:${after.ts}`, undefined],
+      ]);
+      expect(shown).toBe(1);
+      // Nor does the wake after it carry what was counted: the agent has it.
+      expect(textsOf(partsOf(one.raised[1]))).toEqual([
+        "A direct message at Slack, from the member U0TOM, in the conversation D0TOM",
+        "Back yet?",
+      ]);
+    });
+
+    it("carries what was said to nobody among what a wake counted, which no count told the agent of", async () => {
+      const told = wrote(at(12, 250_000), TOM, `<@${MEMBER}> first question`);
+      const note = wrote(at(15, 250_000), "U0NOVA", "Deployed.");
+      const last = wrote(at(40, 250_000), TOM, `<@${MEMBER}> second question`);
+      const one = await ran({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0, { "told:C0OPS:": `${at(10, 250_000)}-${at(20, 250_000)}` }),
+        arrives: [HELLO],
+        read: slackOf({
+          conversations: [channel("C0OPS")],
+          messages: { C0OPS: [told, note, last] },
+        }),
+      });
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${last.ts}`]);
+      expect(saysOf(partsOf(one.raised[0])).slice(2, 4)).toEqual([
+        "Said there before it: 1 message. Information, whoever wrote it",
+        "25 minutes before it, from the member U0NOVA",
+      ]);
+      expect(textsOf(partsOf(one.raised[0]))).not.toContain(`<@${MEMBER}> first question`);
+    });
+
+    it("keeps what a place is told of as stretches apart, four at the most: one that lies within another becomes one with it, and past four the two oldest do", async () => {
+      // Thirteen direct messages in a gap: the last wakes, ten are carried, two are counted.
+      const thirteen = Array.from({ length: 13 }, (_, index) =>
+        wrote(at(index + 1, 250_000), TOM, `Question ${index + 1}`),
+      );
+      const told = async (before: string): Promise<string | undefined> => {
+        const one = await ran({
+          member: TOKEN,
+          now: () => T0 + 3 * HOUR,
+          kept: listened(T0, { "told:D0MIRA:": before }),
+          arrives: [HELLO],
+          read: slackOf({ conversations: [im("D0MIRA")], messages: { D0MIRA: thirteen } }),
+        });
+        expect(one.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${at(13, 250_000)}`]);
+        return one.host.kept.get("told:D0MIRA:");
+      };
+      const counted = `${at(1, 250_000)}-${at(2, 250_000)}`;
+      // One that lies between the two counted, and holds neither: one stretch with them.
+      expect(await told(`${at(1, 500_000)}-${at(1, 750_000)}`)).toBe(counted);
+      // One that holds the first of the two: that one the agent has, and the other is told of
+      // apart from it. So with one that holds the second.
+      expect(await told(`${at(-9, 250_000)}-${at(1, 250_000)}`)).toBe(
+        `${at(-9, 250_000)}-${at(1, 250_000)},${at(2, 250_000)}-${at(2, 250_000)}`,
+      );
+      expect(await told(`${at(2, 250_000)}-${at(2, 500_000)}`)).toBe(
+        `${at(1, 250_000)}-${at(1, 250_000)},${at(2, 250_000)}-${at(2, 500_000)}`,
+      );
+      // Apart from three kept before, it is the fourth, in the order of their moments.
+      const far = (minutes: number): string =>
+        `${at(minutes, 250_000)}-${at(minutes + 1, 250_000)}`;
+      expect(await told([far(-90), far(-60), far(100)].join(","))).toBe(
+        [far(-90), far(-60), counted, far(100)].join(","),
+      );
+      // Apart from four, the two oldest become one, with what lies between them.
+      expect(await told([far(-90), far(-60), far(-30), far(100)].join(","))).toBe(
+        [`${at(-90, 250_000)}-${at(-59, 250_000)}`, far(-30), counted, far(100)].join(","),
+      );
     });
 
     it("counts no wake the console did not take, keeps nothing of it, and raises it again in the next pass, the gap kept until then", async () => {
@@ -3522,8 +3885,8 @@ describe("the slack wake source", () => {
         late("2 hours"),
         `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread}`,
       ]);
-      // Told of, so kept as one that woke: nothing raises it again.
-      expect(one.host.kept.get(`carried:C0OPS:${at(50)}`)).toBe("woke");
+      // Told of, so kept as told in the one name of its place: nothing raises it again.
+      expect(one.host.kept.get(`told:C0OPS:${thread}`)).toBe(`${at(50)}-${at(50)}`);
       expect(one.host.kept.get(`carried:C0OPS:${at(60)}`)).toBe("woke");
       expect(one.log).toContain(`${LINE}1 conversation and 1 thread, 1 wake raised`);
 
@@ -3589,7 +3952,7 @@ describe("the slack wake source", () => {
       expect(saysOf(partsOf(long.raised[0]))[2]).toBe(
         `The thread is longer than a wake reads, so what was said there before it is not carried, and 1 of those messages was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread}`,
       );
-      expect(long.host.kept.get(`carried:C0OPS:${at(50)}`)).toBe("woke");
+      expect(long.host.kept.get(`told:C0OPS:${thread}`)).toBe(`${at(50)}-${at(50)}`);
 
       const outside = slackOf({
         conversations: [channel("C0OPS")],
@@ -3617,7 +3980,7 @@ describe("the slack wake source", () => {
       expect(saysOf(partsOf(down.raised[0]))[2]).toBe(
         "What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
       );
-      expect(down.host.kept.get(`carried:C0OPS:${at(10)}`)).toBe("woke");
+      expect(down.host.kept.get("told:C0OPS:")).toBe(`${at(10)}-${at(10)}`);
       expect(JSON.stringify(down.log)).not.toContain("ENOTFOUND");
     });
 
@@ -3835,7 +4198,7 @@ describe("the slack wake source", () => {
         "What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
       ]);
       expect(textsOf(partsOf(twice.raised[2]))).toContain("Who reviews the parser?");
-      expect(twice.host.kept.get(`carried:C0OPS:${at(-25)}`)).toBe("woke");
+      expect(twice.host.kept.get("told:C0OPS:")).toBe(`${at(-25)}-${at(-25)}`);
       expect(twice.host.kept.has("fresh:C0OPS")).toBe(false);
     });
 
@@ -4001,8 +4364,8 @@ describe("the slack wake source", () => {
       expect(saysOf(partsOf(one.raised[0]))[2]).toBe(
         "Said there before it: 6 messages, none of which fits in this wake, and 1 of those messages was said to you as the one that woke you was: console agent messages slack:C0OPS",
       );
-      // Counted, with the command that reads it: kept as a message that woke.
-      expect(one.host.kept.get(`carried:C0OPS:${at(20)}`)).toBe("woke");
+      // Counted, with the command that reads it: kept as told, in the one name of its place.
+      expect(one.host.kept.get("told:C0OPS:")).toBe(`${at(20)}-${at(20)}`);
     });
 
     // A read judges a reply by since when the account follows its thread (ADR-0191, ADR-0325):
@@ -4547,7 +4910,9 @@ describe("the slack wake source", () => {
       expect(saysOf(partsOf(one.raised[1]))).toContain(
         `Of what was said there earlier, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS:${thread}`,
       );
-      expect(one.host.kept.get(`carried:C0OPS:${at(-25, 250_000)}`)).toBe("woke");
+      expect(one.host.kept.get(`told:C0OPS:${thread}`)).toBe(
+        `${at(-25, 250_000)}-${at(-25, 250_000)}`,
+      );
       expect(textsOf(partsOf(one.raised[2]))).toContain("Lunch?");
     });
 

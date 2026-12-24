@@ -79,6 +79,9 @@ const MARK = /^late:[A-Za-z0-9.:_-]{1,80}$/;
 const MARKED = "late:";
 /** Whether a name is a mark of what woke while a gap is read (`gapMark`), by the one test of it: the two moments a gap is told by are none. */
 export const gapMarked = (name: string): boolean => name.startsWith(MARKED);
+/** The name what a place was told of is marked under meanwhile (`gapMarkTold`): the place as the source names it after it, and a value of the source's own, held to this. */
+const TOLD = "told:";
+const TOLD_VALUE = /^[0-9.,-]{1,200}$/;
 
 /** A moment as this part keeps one, or nothing where what stands there is none. */
 const momentOf = (value: string | undefined): number | undefined =>
@@ -92,7 +95,8 @@ export const gapKeptFits = (name: string, value: string): boolean | undefined =>
   name === KEPT_LISTENED || name === KEPT_BEHIND
     ? MOMENT.test(value)
     : gapMarked(name)
-      ? MARK.test(name) && value === "woke"
+      ? MARK.test(name) &&
+        (name.startsWith(`${MARKED}${TOLD}`) ? TOLD_VALUE.test(value) : value === "woke")
       : undefined;
 
 /**
@@ -127,6 +131,11 @@ export function gapMark(kept: Map<string, string>, message: string): void {
   }
   kept.delete(name);
   kept.set(name, "woke");
+  latestMarks(kept);
+}
+
+/** Lets go of the oldest marks past the most (`GAP_MARKS`). */
+function latestMarks(kept: Map<string, string>): void {
   const marks = [...kept.keys()].filter(gapMarked);
   for (const oldest of marks.slice(0, Math.max(0, marks.length - GAP_MARKS))) {
     kept.delete(oldest);
@@ -136,6 +145,29 @@ export function gapMark(kept: Map<string, string>, message: string): void {
 /** Whether a message is marked as one that woke while the gap is read (`gapMark`). */
 export const gapWoke = (kept: ReadonlyMap<string, string>, message: string): boolean =>
   kept.get(`${MARKED}${message}`) === "woke";
+
+/**
+ * Marks, for as long as a gap is being read, what a place was told of beside the messages that
+ * woke there: a value of the source's own, the moments between which a wake counted what was
+ * said to the agent say. One mark a place, whatever it stands for, so that a wake which counts
+ * two hundred messages costs the marks one and not two hundred; among the latest marks, and
+ * let go with the gap as they are. Nothing is marked while no gap is read.
+ */
+export function gapMarkTold(kept: Map<string, string>, place: string, told: string): void {
+  const name = `${MARKED}${TOLD}${place}`;
+  if (!kept.has(KEPT_BEHIND) || !MARK.test(name) || !TOLD_VALUE.test(told)) {
+    return;
+  }
+  kept.delete(name);
+  kept.set(name, told);
+  latestMarks(kept);
+}
+
+/** What a place is marked as told of while the gap is read (`gapMarkTold`), or nothing. */
+export const gapTold = (kept: ReadonlyMap<string, string>, place: string): string | undefined => {
+  const told = kept.get(`${MARKED}${TOLD}${place}`);
+  return told !== undefined && TOLD_VALUE.test(told) ? told : undefined;
+};
 
 /** One pass of a read of a gap, as a source is asked for it. */
 export interface GapPass<Left> {

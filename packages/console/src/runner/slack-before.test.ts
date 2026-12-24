@@ -1424,7 +1424,17 @@ describe("the slack wake source", () => {
         ["joined:C0OLD", "yesterday"],
         ["joined:", "1762800000.000100"],
         ["answered:D0TOM:", "soon"],
+        ["told:D0TOM:", "woke"],
+        ["told:D0TOM:1762800000.000100", "1762800000.000100"],
+        ["told:lowercase:", "1762800000.000100-1762800060.000100"],
+        [
+          "told:G0TEAM:",
+          Array.from({ length: 5 }, (_, at) => `176280${at}000.000100-176280${at}060.000100`).join(
+            ",",
+          ),
+        ],
         // And what it did keep, which stays.
+        ["told:D0MIRA:", "1762799000.000100-1762799060.000100,1762799500.000100-1762799500.000100"],
         ["answered:D0MIRA:", "1762800000.000100"],
         ["followed:C0OPS:1762800000.000100", "1762800060.000100"],
         ["joined:C0NEW", "1762800300.000100"],
@@ -1462,6 +1472,7 @@ describe("the slack wake source", () => {
       // What was none of its shapes is gone, what was its own stays, and what this wake
       // brought is kept in its shapes.
       expect(Object.fromEntries(kept)).toEqual({
+        "told:D0MIRA:": "1762799000.000100-1762799060.000100,1762799500.000100-1762799500.000100",
         "answered:D0MIRA:": "1762800000.000100",
         "followed:C0OPS:1762800000.000100": "1762800060.000100",
         "joined:C0NEW": "1762800300.000100",
