@@ -18,7 +18,7 @@ import { CHAT_PLUGIN_DIR } from "../testing/plugins.js";
 // was typed in it. The package's tests draw each of these states; that a page gets into them is
 // seen here, with the console's answer to one request put in its place by the browser.
 
-const { console_, signedIn } = browserOn(process.env, {
+const { console_, signedIn, commandOf } = browserOn(process.env, {
   // The fixture whose secret keeps a value per key, for the form of such a secret.
   plugins: [{ name: "console-plugin-chat", dir: CHAT_PLUGIN_DIR }],
 });
@@ -1480,32 +1480,14 @@ describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295, 
     await mira(admin);
 
     // The runner speaks through the command signed in as the account itself.
-    const account = await signedIn("dana");
-    const asJson = { "content-type": "application/json" };
-    const begun = (await (
-      await fetch(`${console_.origin}${REST_ROUTES.connect}`, {
-        method: "POST",
-        headers: asJson,
-        body: JSON.stringify({ agent: "console", as: "self" }),
-      })
-    ).json()) as { readonly code: string; readonly secret: string };
-    await sent(account, "POST", connectPath(begun.code, "approve"));
-    const claim = (await (
-      await fetch(`${console_.origin}${CLAIM_PATH}`, {
-        method: "POST",
-        headers: asJson,
-        body: JSON.stringify({ secret: begun.secret }),
-      })
-    ).json()) as { readonly status: string; readonly secret: string };
-    expect(claim.status).toBe("signed_in");
-    await account.context().close();
+    const runner = await commandOf("dana");
 
     const at = new Date().toISOString();
     const GB = 1024 ** 3;
     const MB = 1024 ** 2;
     const heard = await fetch(`${console_.origin}${agentPath("me", "runner")}`, {
       method: "PUT",
-      headers: { ...asJson, authorization: `Bearer ${claim.secret}` },
+      headers: runner,
       body: JSON.stringify({
         state: "running",
         reason: "started",

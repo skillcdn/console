@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import type { RestAgentRunner, RestWorkspaceServices } from "../api.js";
+import type { RestAgent, RestAgentRunner, RestWorkspaceServices } from "../api.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawer, drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
 import { aRunner, aSession, aStanding, HEARD, idOf } from "../testing/fixtures.js";
@@ -34,8 +34,8 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(brief).toContain("sc-badge-success");
     expect(brief).toContain(">Running<");
     expect(brief).not.toContain("since");
-    // An account at work carries the dot of what is at work this moment, where it is said in a
-    // word and where there is room alike; no other state does.
+    // One its runner runs, of a console that does not say what it is at, carries the dot of what
+    // is at work this moment, where it is said in a word and where there is room alike.
     expect(brief).toContain("sc-badge-live");
     expect(drawAgentStateBadge({ state: standing("running", "started") })).toContain(
       "sc-badge-live",
@@ -80,7 +80,81 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(full).not.toContain("sc-badge-live");
   });
 
-  it("says that an agent waits, and until when, while its runner waits to go on with work that was cut (ADR-0321)", () => {
+  describe("of one its runner runs, by what is under way (ADR-0332)", () => {
+    const now = Date.parse("2026-11-10T11:38:00.000Z");
+    const moment = (clock: string) => `2026-11-10T${clock}:00.000Z`;
+    const state = standing("running", "started", {
+      since: "2026-11-09T19:41:00.000Z",
+      heardAt: moment("11:38"),
+    });
+    const none = {
+      turn: null,
+      subagents: null,
+      lastAt: moment("11:37"),
+      turnEndedAt: null,
+      endedAt: null,
+    };
+    const draw = (work: Partial<NonNullable<RestAgent["work"]>>, full = true) =>
+      drawAgentStateBadge({
+        state,
+        work: { ...none, ...work },
+        now,
+        ...(full ? {} : { full: undefined }),
+      });
+
+    it("tells one at work from one that is free by its word, its dot and its tone", () => {
+      const turn = { since: moment("11:15"), by: "board" };
+      const busy = draw({ turn }, false);
+      expect(busy).toContain(">At work<");
+      expect(busy).toContain("sc-badge-accent");
+      expect(busy).toContain("sc-badge-live");
+      const free = draw({ endedAt: moment("10:56") }, false);
+      expect(free).toContain(">Free<");
+      expect(free).toContain("sc-badge-success");
+      expect(free).not.toContain("sc-badge-live");
+      // Why its runner runs it is said of neither.
+      expect(busy + free).not.toContain("title=");
+    });
+
+    it("says at the head how long and with what, then since when its runner runs it", () => {
+      const turn = { since: moment("11:15"), by: "board" };
+      expect(textOf(draw({ turn, subagents: { count: 2, since: moment("11:20") } }))).toMatch(
+        /^ At work for 23 min · 2 sub-agents · since .+ · Board +runner on since .+ · runner last heard from .+ $/,
+      );
+      expect(
+        textOf(
+          draw({ subagents: { count: 4, since: moment("11:19") }, turnEndedAt: moment("11:20") }),
+        ),
+      ).toMatch(/^ At work 4 sub-agents · for 19 min · its turn ended at .+ +runner on since /);
+      expect(textOf(draw({ endedAt: moment("10:56"), turnEndedAt: moment("10:56") }))).toMatch(
+        /^ Free nothing to do for 42 min · last turn ended at .+ +runner on since /,
+      );
+      // One it never had anything to do for says no moment, and no "undefined" of one.
+      expect(textOf(draw({}))).toMatch(/^ Free nothing to do +runner on since /);
+    });
+
+    it("says that nothing was heard of its work for a while, where the moment stood", () => {
+      const quiet = draw({
+        turn: { since: moment("10:30"), by: "board" },
+        lastAt: moment("11:04"),
+      });
+      expect(quiet).toContain(">At work<");
+      expect(quiet).toMatch(/sc-badge-warning[^>]*>last active 34 min ago</);
+      expect(quiet).not.toContain("Board");
+    });
+
+    it("says work that began or ended this minute in words, and not as a length of nothing", () => {
+      expect(textOf(draw({ turn: { since: moment("11:38"), by: "itself" } }))).toMatch(
+        /^ At work just started · since /,
+      );
+      const ended = "2026-11-10T11:37:30.000Z";
+      expect(textOf(draw({ endedAt: ended, turnEndedAt: ended }))).toMatch(
+        /^ At work just finished · last turn ended at /,
+      );
+    });
+  });
+
+  it("says that an agent's work was cut, and until when its runner waits to go on with it (ADR-0321)", () => {
     const waiting = drawAgentStateBadge({
       state: {
         ...standing("running", "was_cut"),
@@ -90,7 +164,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       },
     });
     expect(waiting).toContain("sc-badge-warning");
-    expect(waiting).toContain(">Waiting<");
+    expect(waiting).toContain(">Interrupted<");
     expect(waiting).not.toContain("sc-badge-live");
     expect(waiting).not.toContain("Running");
     // Since it was cut, and not since it began to run days before.

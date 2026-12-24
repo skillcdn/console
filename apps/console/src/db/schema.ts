@@ -57,6 +57,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { SessionWork } from "../transcript-work.js";
 
 // One file on purpose: drizzle-kit reads it directly. The data model is documented in the
 // workspace's README.md; the vocabulary the constraints are made of is the package's.
@@ -849,6 +850,12 @@ export const transcriptSessions = transcript.table(
     /** The number of its last event; 0 for none. */
     events: integer().notNull().default(0),
     lastEventAt: instant(),
+    /**
+     * What its agent is at (ADR-0332), folded from its events as they arrive: the turn under
+     * way, the sub-agents at work and when the last of either ended. Null for a session with no
+     * event since the console keeps it, and none to carry from the one before.
+     */
+    work: jsonb().$type<SessionWork>(),
     /**
      * The head of the chain its events' digests fold to (ADR-0090), by which a month that was
      * put away is checked when it is back; null for a session begun before the chain was kept.

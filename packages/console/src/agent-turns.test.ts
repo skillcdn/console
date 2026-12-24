@@ -10,6 +10,7 @@ import {
   turnSteps,
   wakerOf,
   wakersOf,
+  workedTime,
 } from "./agent-turns.js";
 import type { RestAgentConversation, RestAgentTurn, RestAgentTurns } from "./schemas.js";
 
@@ -102,6 +103,68 @@ describe("what began a turn", () => {
     expect(wakerOf(turn({ woke: [{ ...runner, kind: "product" }] }))).toBe("runner");
     expect(wakerOf(turn({ woke: [runner, signal("board")] }))).toBe("runner");
     expect(wakersOf(turn({ woke: [runner, signal("board")] }))).toEqual(["runner", "board"]);
+  });
+});
+
+describe("how long an account was at work over a stretch (ADR-0332)", () => {
+  const now = new Date(2026, 11, 7, 12);
+  const MINUTE = 60_000;
+  const read = (items: readonly RestAgentTurn[], over: { since?: string; cut?: boolean } = {}) => ({
+    items,
+    since: at(1, 0),
+    cut: false,
+    ...over,
+  });
+  const ran = (begun: string, last: string, subagentsAfter?: { from: string; to: string }[]) =>
+    turn({ begun, last, ...(subagentsAfter === undefined ? {} : { subagentsAfter }) });
+
+  it("counts each moment once, however many sub-agents and turns ran in it", () => {
+    const worked = workedTime(
+      read([
+        // The newest first, as the console answers them: a turn within the sub-agents of the
+        // one before it, whose stretches overlap one another.
+        ran(at(7, 9, 40), at(7, 9, 50)),
+        ran(at(7, 9), at(7, 9, 20), [
+          { from: at(7, 9, 20), to: at(7, 10) },
+          { from: at(7, 9, 30), to: at(7, 9, 45) },
+        ]),
+      ]),
+      "week",
+      now,
+    );
+    expect(worked.worked).toBe(60 * MINUTE);
+    expect(worked.steps).toEqual([0, 0, 0, 0, 0, 0, 60 * MINUTE]);
+    // Of the six days and a half that passed since the stretch began, nights and all.
+    expect(worked.share).toBeCloseTo(60 / (6.5 * 24 * 60), 10);
+  });
+
+  it("gives each step its own part of work that ran over midnight, or on through hours", () => {
+    const over = read([ran(at(5, 23, 30), at(6, 0, 45))]);
+    expect(workedTime(over, "week", now).steps.slice(-3)).toEqual([30 * MINUTE, 45 * MINUTE, 0]);
+    const long = workedTime(read([ran(at(7, 8, 30), at(7, 11, 10))]), "day", now);
+    expect(long.steps.slice(-5)).toEqual([30 * MINUTE, 60 * MINUTE, 60 * MINUTE, 10 * MINUTE, 0]);
+    expect(long.worked).toBe(160 * MINUTE);
+  });
+
+  it("is out of the time since the figures begin, where that is later than the stretch", () => {
+    // A reader who reads from the fifth on alone, and a stretch of more turns than are read.
+    const items = [ran(at(7, 6), at(7, 12)), ran(at(7, 0), at(7, 1))];
+    expect(workedTime(read(items, { since: at(5, 0) }), "week", now).share).toBeCloseTo(7 / 60, 10);
+    expect(workedTime(read(items, { cut: true }), "week", now).share).toBeCloseTo(7 / 12, 10);
+    // What ran before the figures begin, or is said to have ended after now, is not counted.
+    const past = workedTime(read([ran(at(6, 23), at(7, 13))], { since: at(7, 0) }), "week", now);
+    expect(past).toMatchObject({ worked: 12 * 60 * MINUTE, share: 1 });
+  });
+
+  it("is none of a stretch in which nothing ran", () => {
+    expect(workedTime(read([]), "week", now)).toEqual({
+      worked: 0,
+      share: 0,
+      steps: [0, 0, 0, 0, 0, 0, 0],
+    });
+    // A turn of one event has no length, and one whose moments are out of order none either.
+    const none = read([turn(), ran(at(7, 9), at(7, 8))]);
+    expect(workedTime(none, "week", now).worked).toBe(0);
   });
 });
 

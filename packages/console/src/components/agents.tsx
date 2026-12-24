@@ -1,5 +1,5 @@
 import { type FormEvent, useContext, useEffect, useState } from "react";
-import { reasonMoment, shownState } from "../agent-state.js";
+import { reasonMoment, shownState, shownWork, standingCounts } from "../agent-state.js";
 import {
   hostOfLogin,
   isHandle,
@@ -22,7 +22,8 @@ import {
   MAX_PERSON_TITLE_LENGTH,
 } from "../limits.js";
 import { agentLoginOf } from "../services.js";
-import { AgentStateBadge, AgentUsageFact, stateReasonWords } from "./agent-page.js";
+import { AgentStateBadge, AgentUsageFact, stateReasonWords, workWords } from "./agent-page.js";
+import { useClock } from "./clock.js";
 import { supervisedBy } from "./people.js";
 import { Picker } from "./picker.js";
 import { peopleSearch } from "./searches.js";
@@ -115,13 +116,43 @@ export interface AgentAccountListProps {
   readonly empty?: React.ReactNode;
   /** Where an account's own page is; given, the whole card leads there, and left out, nothing does. */
   readonly href?: ((agent: RestAgent) => string) | undefined;
-  /** The moment a window of an account's allowance is read against; now, where none is given. */
+  /**
+   * The moment the list is read at, a window of an account's allowance and how long it is at
+   * work; the page's own clock, where none is given.
+   */
   readonly now?: number | undefined;
 }
 
 /**
+ * How the agent accounts of a list stand, in one line over it (ADR-0332): how many are at work
+ * and how many are free, and, only where there are any, those whose work was cut and those
+ * someone has to look at. Nothing for one account, whose card says it, and nothing where no
+ * runner was heard from yet.
+ */
+export function AgentAccountCounts(props: {
+  readonly agents: readonly RestAgent[];
+  readonly now?: number | undefined;
+}) {
+  const words = useWords().agents;
+  const states = words.page.state;
+  const now = useClock(props.now);
+  const counts = standingCounts(props.agents, now);
+  if (props.agents.length < 2 || Object.values(counts).every((count) => count === 0)) {
+    return null;
+  }
+  const said: readonly (readonly [string, number])[] = [
+    [states.at_work, counts.atWork],
+    [states.free, counts.free],
+    ...(counts.cut === 0 ? [] : [[states.cut, counts.cut] as const]),
+    ...(counts.look === 0 ? [] : [[words.accounts.look, counts.look] as const]),
+  ];
+  return <p className="sc-note">{said.map(([word, count]) => `${word} ${count}`).join(" · ")}</p>;
+}
+
+/**
  * Agent accounts, a card each, for whoever looks after several: the picture, the name with the
- * handle and what it does, and across from them how it stands; then why it stands so, with
+ * handle and what it does, and across from them how it stands; then what it is at, how long and
+ * with how many sub-agents, where its runner runs it (ADR-0332), or why it does not, with
  * when that was said where it is another moment than the state's, and under it the state with
  * since when it stands; what it runs, and whom it reports to where that is someone else. Rows of one
  * shape, so that the cards read alike down a column. The whole card leads to the account's
@@ -131,6 +162,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
   const words = useWords();
   const accounts = words.agents.accounts;
   const states = words.agents.page.state;
+  const now = useClock(props.now);
   if (props.agents.length === 0) {
     return <>{props.empty ?? null}</>;
   }
@@ -142,7 +174,9 @@ export function AgentAccountList(props: AgentAccountListProps) {
         const out = person.status !== "active";
         const invited = person.invited === true;
         const title = person.title ?? "";
-        const state = agent.state === null ? null : shownState(agent.state);
+        const state = shownState(agent, now) ?? null;
+        const work = shownWork(agent, now);
+        const at = work === undefined ? undefined : workWords(words.agents.page, work, now);
         // The reason has a moment of its own where it was said under a state that stayed; the
         // state's moment is said with the state's word, so that neither reads as the other's.
         const said = state === null ? undefined : reasonMoment(state);
@@ -177,7 +211,12 @@ export function AgentAccountList(props: AgentAccountListProps) {
                 {out ? (
                   <Badge>{words.people.deactivated}</Badge>
                 ) : state !== null ? (
-                  <AgentStateBadge state={agent.state} usage={agent.usage} />
+                  <AgentStateBadge
+                    state={agent.state}
+                    work={agent.work}
+                    usage={agent.usage}
+                    now={now}
+                  />
                 ) : (
                   <Badge tone={invited ? "warning" : "neutral"}>
                     {invited ? accounts.invited : states.unset}
@@ -191,6 +230,11 @@ export function AgentAccountList(props: AgentAccountListProps) {
                 <dd>
                   {state === null ? (
                     <span className="sc-muted">{invited ? accounts.invitedHint : states.none}</span>
+                  ) : at !== undefined ? (
+                    <span className="sc-agent-card-now">
+                      <span>{at.said}</span>
+                      {at.more !== undefined && <span className="sc-muted">{at.more}</span>}
+                    </span>
                   ) : (
                     <span className="sc-agent-card-now">
                       {state.reason !== null && (
@@ -233,7 +277,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
                   </dd>
                 </div>
               )}
-              <AgentUsageFact usage={agent.usage} now={props.now} />
+              <AgentUsageFact usage={agent.usage} now={now} />
               {manager?.id !== props.me?.id || manager === null ? (
                 <div className="sc-person-fact">
                   <dt>{words.people.manager}</dt>

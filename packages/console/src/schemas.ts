@@ -1377,6 +1377,27 @@ export const restAgentStateSchema = z.object({
 });
 export type RestAgentState = z.infer<typeof restAgentStateSchema>;
 
+/**
+ * What an agent account its runner runs is at (ADR-0332), read off its session as its events
+ * arrive: the turn under way, the sub-agents at work, and when the last of either ended. The
+ * moments are the console's own, of when it received what says so. How long an account is still
+ * called at work after its work ended is whoever shows it's to say, and the pages and the
+ * command say a minute.
+ */
+export const restAgentWorkSchema = z.object({
+  /** The turn under way: since when, and what began it, a signal's source, `runner`, `itself` or `other`; `null` for none. */
+  turn: z.nullable(z.object({ since: instant, by: z.string() })),
+  /** The sub-agents at work, in the turn or past the end of the one that started them: how many, and since when the first of them is; `null` for none. */
+  subagents: z.nullable(z.object({ count, since: instant })),
+  /** When the console last received anything of its session; `null` where it never did. */
+  lastAt: z.nullable(instant),
+  /** When its last turn ended, the one before where one is under way; `null` where nothing says. */
+  turnEndedAt: z.nullable(instant),
+  /** When the last of its work ended, a turn or a sub-agent; `null` while any is under way, and where nothing says. */
+  endedAt: z.nullable(instant),
+});
+export type RestAgentWork = z.infer<typeof restAgentWorkSchema>;
+
 /** What a runner last said of itself, for the account's supervisors and for the account: where it runs, with what, what it offers and runs with, and what was chosen for it. */
 export const restAgentRunnerSchema = z.object({
   delivered: z.int(),
@@ -1763,6 +1784,12 @@ export const restAgentTurnSchema = z.object({
   written: z.nullable(count),
   /** The conversation as the last of its requests read it, in tokens; `null` where the product did not say. */
   context: z.nullable(count),
+  /**
+   * Where sub-agents of its session were at work after it ended and before the next turn began
+   * (ADR-0332), as the runner said the moments: left out where none was. With the turn itself it
+   * is the time the account worked, however many sub-agents ran at once.
+   */
+  subagentsAfter: z.optional(z.array(z.object({ from: instant, to: instant }))),
 });
 export type RestAgentTurn = z.infer<typeof restAgentTurnSchema>;
 
@@ -2304,6 +2331,8 @@ export const restAgentSchema = z.object({
   supervised: z.boolean(),
   /** How it stands, as its runner last said or the console noted (ADR-0085); `null` while no runner has ever said. */
   state: z.nullable(restAgentStateSchema),
+  /** What it is at (ADR-0332), for whoever sees how it stands; left out where its runner does not run it, as its state says why. */
+  work: z.optional(restAgentWorkSchema),
   /** What its runner last said of itself and what was chosen for it: answered to its supervisors and to the account, `null` to anyone else and while there is none. */
   runner: z.nullable(restAgentRunnerSchema),
   /**

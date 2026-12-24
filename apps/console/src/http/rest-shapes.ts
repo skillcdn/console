@@ -60,6 +60,7 @@ import type { SessionPlace } from "../db/queries/sessions.js";
 import type { GlanceTask, TaskRecord } from "../db/queries/tasks.js";
 import type { TeamRecord } from "../db/queries/teams.js";
 import type { TokenRecord } from "../db/queries/tokens.js";
+import { restWorkOf, type WorkedSession } from "../transcript-work.js";
 
 // What the records of the database are on the wire. The shapes are the package's; this is the
 // one place they are built, so that the server and its tests agree with the schemas. Absent
@@ -118,8 +119,10 @@ export function restAgent(
   agent: AgentRecord,
   runner?: RunnerRecord | undefined,
   detailed = false,
-  /** What is answered of one account alone: the accounts it holds elsewhere. */
   more: {
+    /** Its last session, which says what it is at (ADR-0332). */
+    readonly session?: WorkedSession | undefined;
+    /** What is answered of one account alone: the accounts it holds elsewhere. */
     readonly accounts?: Readonly<Record<string, string>> | undefined;
     /** What its first sign-in is held to (ADR-0126), while it waits for one at a git host. */
     readonly firstSignIn?: FirstSignIn | undefined;
@@ -127,6 +130,7 @@ export function restAgent(
     readonly machineRoom?: boolean | undefined;
   } = {},
 ): RestAgent {
+  const work = runner === undefined ? undefined : restWorkOf(runner, more.session);
   return {
     ...(more.firstSignIn === undefined ? {} : { firstSignIn: more.firstSignIn }),
     // The hours it keeps, for whoever reads what else is chosen for it.
@@ -153,6 +157,8 @@ export function restAgent(
             heardAt: runner.heardAt?.toISOString() ?? null,
             until: runner.stateUntil?.toISOString() ?? null,
           },
+    // What it is at (ADR-0332), for whoever sees how it stands, while its runner runs it.
+    ...(work === undefined ? {} : { work }),
     // What its product last said of its allowance (ADR-0156), for whoever sees how it stands.
     ...(runner?.usage === undefined || runner.usage.length === 0
       ? {}

@@ -579,6 +579,14 @@ export function registerAgentTranscriptRest(
         cached: turn.cached ?? null,
         written: turn.written ?? null,
         context: turn.context ?? null,
+        ...(turn.subagentsAfter.length === 0
+          ? {}
+          : {
+              subagentsAfter: turn.subagentsAfter.map((one) => ({
+                from: one.from.toISOString(),
+                to: one.to.toISOString(),
+              })),
+            }),
       })),
       more: read.more,
       since: from.toISOString(),

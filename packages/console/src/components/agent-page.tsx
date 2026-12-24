@@ -11,10 +11,13 @@ import {
 } from "react";
 import {
   coresWords,
+  lengthParts,
   machineUseTone,
   reasonMoment,
   type ShownState,
+  type ShownWork,
   shownState,
+  shownWork,
 } from "../agent-state.js";
 import {
   type AgentState,
@@ -57,6 +60,7 @@ import { type Messages, useLanguage, useWords } from "../i18n/index.js";
 import { listenPlaceOf, listensInOrder } from "../listen-kind.js";
 import { placeHrefOf } from "../services.js";
 import { FigureTable } from "./charts.js";
+import { useClock } from "./clock.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { RECORD_PAGE_SIZE, SHORT_PAGE_SIZE, ShowMore, useMoreWords, usePaged } from "./paged.js";
@@ -86,12 +90,17 @@ import {
 // A picture of the session is shown by its address at the console, and any other file is offered
 // to save.
 
-/** How an agent stands, in a word, with the tone of it. */
+/**
+ * How an agent stands, in a word, with the tone of it. At work and free are told apart by more
+ * than their tone, as the badge of what is under way has its dot (ADR-0332).
+ */
 const STATE_TONES: Readonly<
-  Record<ShownState["state"], "success" | "neutral" | "warning" | "danger">
+  Record<ShownState["state"], "accent" | "success" | "neutral" | "warning" | "danger">
 > = {
+  at_work: "accent",
+  free: "success",
   running: "success",
-  waiting: "warning",
+  cut: "warning",
   stopped: "neutral",
   refused: "warning",
   failed: "danger",
@@ -214,12 +223,72 @@ export function stateReasonWords(
 }
 
 /**
+ * What an account its runner runs is at, in the page's words (ADR-0332): how long, and with how
+ * many sub-agents; then since when and what began it, or when its last turn ended. Work under
+ * way that nothing was heard of for a while says that in the second's place.
+ */
+export function workWords(
+  words: Messages["agents"]["page"],
+  work: ShownWork,
+  now: number,
+): { readonly said: string; readonly more: ReactNode } {
+  const at = words.work;
+  /** How long it is since a moment; nothing under a minute, or where none is known. */
+  const length = (since: string | undefined): string | undefined => {
+    const parts = since === undefined ? undefined : lengthParts(since, now);
+    return parts && at.length(parts.days, parts.hours, parts.minutes);
+  };
+  const moment = (around: { readonly before: string; readonly after: string }, iso: string) => (
+    <>
+      {around.before}
+      <Time iso={iso} precision="clock" />
+      {around.after}
+    </>
+  );
+  if (work.at === "held" || work.at === "free") {
+    const free = length(work.since);
+    return {
+      said: work.at === "held" ? at.ended : free === undefined ? at.freeNow : at.free(free),
+      more: work.turnEnded === undefined ? undefined : moment(at.lastTurn, work.turnEnded),
+    };
+  }
+  const lasted = length(work.since);
+  const going = lasted === undefined ? at.begun : at.going(lasted);
+  const subagents = work.subagents === 0 ? [] : [at.subagents(work.subagents)];
+  const silent = length(work.quiet);
+  const quiet = silent !== undefined && <Badge tone="warning">{at.quiet(silent)}</Badge>;
+  if (work.at === "subagents") {
+    return {
+      said: [...subagents, going].join(" · "),
+      more:
+        quiet || (work.turnEnded === undefined ? undefined : moment(at.turnEnded, work.turnEnded)),
+    };
+  }
+  return {
+    said: [going, ...subagents].join(" · "),
+    more: quiet || (
+      <>
+        {moment(at.started, work.since)}
+        {" · "}
+        {words.turns.wakers[work.by]}
+      </>
+    ),
+  };
+}
+
+/**
  * The state of an agent account as a badge: the word, and where there is room since when it
  * stands so, right after the word it is the moment of, then why, with when that was said where
- * it is another moment than the state's.
+ * it is another moment than the state's. Of one its runner runs, the word is whether it is at
+ * work, and beside it what it is at, then in a line under it since when its runner runs it
+ * (ADR-0332).
  */
 export function AgentStateBadge(props: {
   readonly state: RestAgent["state"];
+  /** What the account is at, where the console says it. */
+  readonly work?: RestAgent["work"];
+  /** The moment it is read at; the page's own clock where left out. */
+  readonly now?: number | undefined;
   /** With since when it stands so, why, and when its runner was last heard from. */
   readonly full?: boolean | undefined;
   /** What its product last said of its allowance: names the window a usage limit stands in. */
@@ -227,8 +296,9 @@ export function AgentStateBadge(props: {
 }) {
   const agents = useWords().agents;
   const words = agents.page.state;
-  const state = props.state === null ? null : shownState(props.state);
-  if (state === null) {
+  const now = useClock(props.now);
+  const state = shownState(props, now);
+  if (state === undefined) {
     // Where there is room, an account no runner has spoken for says so as the others say how they
     // stand: a word in a badge, and why beside it.
     return props.full === true ? (
@@ -242,18 +312,51 @@ export function AgentStateBadge(props: {
   }
   const reason = stateReasonWords(agents, state, props.usage);
   const said = reasonMoment(state);
+  const work = shownWork(props, now);
   const badge = (
     <Badge
       tone={STATE_TONES[state.state]}
       kind="state"
-      live={state.state === "running"}
-      title={reason}
+      live={state.state === "at_work" || state.state === "running"}
+      title={work === undefined ? reason : undefined}
     >
       {words[state.state]}
     </Badge>
   );
   if (props.full !== true) {
     return badge;
+  }
+  const heard = state.heardAt !== null && (
+    <>
+      {" · "}
+      {words.heard} <Time iso={state.heardAt} precision="clock" />
+    </>
+  );
+  if (work !== undefined) {
+    const { said: at, more } = workWords(agents.page, work, now);
+    const { runs } = agents.page.work;
+    return (
+      <>
+        <span className="sc-agent-state">
+          {badge}
+          <span className="sc-note">
+            {at}
+            {more !== undefined && (
+              <>
+                {" · "}
+                {more}
+              </>
+            )}
+          </span>
+        </span>
+        <span className="sc-note">
+          {runs.before}
+          <Time iso={state.since} precision="clock" />
+          {runs.after}
+          {heard}
+        </span>
+      </>
+    );
   }
   return (
     <span className="sc-agent-state">
@@ -283,12 +386,7 @@ export function AgentStateBadge(props: {
             )}
           </>
         )}
-        {state.heardAt !== null && (
-          <>
-            {" · "}
-            {words.heard} <Time iso={state.heardAt} precision="clock" />
-          </>
-        )}
+        {heard}
       </span>
     </span>
   );

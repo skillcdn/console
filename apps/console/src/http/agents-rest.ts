@@ -57,6 +57,7 @@ import {
   type PersonRecord,
 } from "../db/queries/people.js";
 import type { TokenRecord } from "../db/queries/tokens.js";
+import { workOfAccounts } from "../db/queries/transcript.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -147,6 +148,8 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
         : organization?.host === account.host
           ? "member"
           : "login";
+  /** An account's last session, which says what it is at (ADR-0332). */
+  const lastSessionOf = async (id: string) => (await workOfAccounts(database, [id])).get(id);
   /**
    * The id of the account the host says `login` is, among the organization's members; nothing
    * where no organization is read at that host, where it has no member called so, and where it
@@ -336,18 +339,24 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     const { person } = caller;
     const settings = await readWorkspaceSettings(database, person.workspaceId);
     const agents = await listAgents(database, person.workspaceId, readerOf(person, settings));
-    // How each stands, for whoever sees it; what its runner said, for its supervisors and itself.
-    const runners = await runnersOf(
-      database,
-      agents.map((agent) => agent.person.id),
-    );
+    // How each stands and what it is at, for whoever sees it; what its runner said, for its
+    // supervisors and itself. A row an account each, and none of what a session said.
+    const ids = agents.map((agent) => agent.person.id);
+    const [runners, lasts] = await Promise.all([
+      runnersOf(database, ids),
+      workOfAccounts(database, ids),
+    ]);
     const body: RestAgents = {
       items: agents.map((agent) =>
         restAgent(
           agent,
           runners.get(agent.person.id),
           agent.supervised || agent.person.id === person.id,
-          { firstSignIn: firstSignInOf(agent.person), machineRoom: configuresWorkspace(person) },
+          {
+            session: lasts.get(agent.person.id),
+            firstSignIn: firstSignInOf(agent.person),
+            machineRoom: configuresWorkspace(person),
+          },
         ),
       ),
     };
@@ -544,6 +553,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
             });
       return c.json(
         restAgent(agent, runner, true, {
+          session: await lastSessionOf(agent.person.id),
           accounts: held,
           firstSignIn: firstSignInOf(agent.person),
         }),
@@ -574,6 +584,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
         await findRunner(database, agent.person.id),
         agent.supervised || agent.person.id === person.id,
         {
+          session: await lastSessionOf(agent.person.id),
           accounts: await accountsOfAgent(database, agent.person.id),
           firstSignIn: firstSignInOf(agent.person),
           machineRoom: configuresWorkspace(person),

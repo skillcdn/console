@@ -168,8 +168,13 @@
   font-size: var(--sc-text-sm);
 }
 
-/* The views of the agents' page stand as the people's do. */
-.sc-agents-views {
+/* Over the agents: whose are shown, and across from it how they stand, in a line under it on a phone. */
+.sc-agents-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sc-space-2) var(--sc-space-4);
   margin-bottom: var(--sc-space-5);
 }
 

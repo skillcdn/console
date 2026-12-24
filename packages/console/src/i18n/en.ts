@@ -2501,8 +2501,12 @@ export const en = {
         none: "No runner has been heard from yet",
         unset: "Not set up",
         running: "Running",
+        /** Its runner runs it, and a turn or a sub-agent is under way (ADR-0332). */
+        at_work: "At work",
+        /** Its runner runs it, and nothing is under way. */
+        free: "Free",
         /** Its work was cut, and its runner goes on with it by itself at the moment said (ADR-0321). */
-        waiting: "Waiting",
+        cut: "Interrupted",
         stopped: "Stopped",
         refused: "Refused",
         failed: "Failed",
@@ -2536,6 +2540,32 @@ export const en = {
         },
         /** The reason `usage_limit` where its product said which window the limit stands in, by the name the usage shows (ADR-0232): "its product's usage limit is reached (5 hours)". */
         usageLimitIn: (window: string) => `its product's usage limit is reached (${window})`,
+      },
+      /** What an account its runner runs is at (ADR-0332), in two short lines on its card and in one at the head of its page. */
+      work: {
+        /** A length of time in its two largest parts: "3 days 2 h", "1 h 20 min", "42 min". */
+        length: (days: number, hours: number, minutes: number) =>
+          days > 0
+            ? `${days === 1 ? "1 day" : `${days} days`}${hours === 0 ? "" : ` ${hours} h`}`
+            : hours > 0
+              ? `${hours} h${minutes === 0 ? "" : ` ${minutes} min`}`
+              : `${minutes} min`,
+        /** Under a minute since it began. */
+        begun: "just started",
+        going: (length: string) => `for ${length}`,
+        subagents: (count: number) => (count === 1 ? "1 sub-agent" : `${count} sub-agents`),
+        started: { before: "since ", after: "" },
+        /** Under the sub-agents that go on past their turn. */
+        turnEnded: { before: "its turn ended at ", after: "" },
+        ended: "just finished",
+        free: (length: string) => `nothing to do for ${length}`,
+        /** Where nothing says since when. */
+        freeNow: "nothing to do",
+        lastTurn: { before: "last turn ended at ", after: "" },
+        /** Work under way that nothing was heard of for a while. */
+        quiet: (length: string) => `last active ${length} ago`,
+        /** At the head of its page: since when its runner runs it. */
+        runs: { before: "runner on since ", after: "" },
       },
       live: {
         transcript: "What the agent is doing",
@@ -2896,6 +2926,10 @@ export const en = {
         idle: "No tool called",
         /** What the turns' requests read, the conversation whole at each. */
         read: "Input tokens",
+        /** How long a turn or a sub-agent ran, over the figure itself, with its share of the period. */
+        atWork: (share: string) => `At work · ${share}`,
+        atWorkNote:
+          "At work is how long a turn or a sub-agent ran, with its share of the period. It is another figure than the usage above, which is of the subscription's limit.",
         /** Of what was read, the share the product read from its cache. */
         cached: "Cached input",
         /** What the turns' requests wrote. */
@@ -2907,7 +2941,7 @@ export const en = {
         saidOf: (written: string, cached: string, counted: string) =>
           `Output tokens were recorded for ${written} and cached input for ${cached} of the ${counted} turns whose count was recorded.`,
         /** The conversation as the last counted request read it, in tokens. */
-        context: "Current context",
+        context: "Context now",
         bySteps: { day: "Turns by hour", week: "Turns by day", month: "Turns by day" },
         worked: "Tool called",
         idleSeries: "No tool called",
@@ -3128,7 +3162,7 @@ export const en = {
     },
     needYou: {
       title: "Agents that need you",
-      intro: "Agents that report to you and are not running.",
+      intro: "Agents that report to you and have stopped, failed or gone quiet.",
     },
     // What an account's product last said of what its subscription allows (ADR-0156). A window
     // is named as its driver calls it; the two every product has are said in the person's words.
@@ -3159,6 +3193,8 @@ export const en = {
         body: "An account whose manager you are, or whose manager reports to you, is listed here. Every agent account of the workspace is among the people.",
       },
       now: "Now",
+      /** Over the list, how many someone has to look at, beside how many are at work and free (ADR-0332). */
+      look: "Needs a look",
       runs: "Runs",
       usage: "Usage",
       invited: "Invited",

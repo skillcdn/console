@@ -17,6 +17,10 @@ function events(...said: (readonly [TranscriptKind, Partial<TurnEvent>?])[]): Tu
     receivedAt: at(index),
     parent: undefined,
     call: undefined,
+    answers: undefined,
+    starts: false,
+    background: false,
+    over: false,
     unread: false,
     completed: false,
     read: undefined,
@@ -84,6 +88,7 @@ describe("an account's turns", () => {
         cached: 63_140,
         written: 53,
         context: 43_093,
+        subagentsAfter: [],
       },
     ]);
     expect(conversation).toEqual({
@@ -98,6 +103,96 @@ describe("an account's turns", () => {
         written: 53,
         context: 43_093,
       },
+    });
+  });
+
+  describe("where sub-agents went on past it (ADR-0332)", () => {
+    const starts = (call: string) => ["tool_call", { call, starts: true }] as const;
+    const goesOn = (answers: string) => ["tool_result", { answers, background: true }] as const;
+    const over = (parent: string) => ["status", { parent, over: true }] as const;
+    const stretches = (
+      said: readonly (readonly [TranscriptKind, Partial<TurnEvent>?])[],
+      more: { beyond?: readonly TurnEvent[]; running?: readonly string[] } = {},
+    ) =>
+      readTurns(
+        [
+          {
+            session: session("s1"),
+            events: events(...said),
+            ...(more.beyond === undefined ? {} : { beyond: more.beyond }),
+          },
+        ],
+        true,
+        more.running === undefined ? undefined : { calls: [], running: more.running },
+      ).turns.map((turn) =>
+        turn.subagentsAfter.map(({ from, to }) => [
+          (from.getTime() - T0) / 60_000,
+          (to.getTime() - T0) / 60_000,
+        ]),
+      );
+
+    it("is one stretch from the turn's end to the last of them, however many overlap", () => {
+      expect(
+        stretches([
+          ["wake"],
+          starts("c1"),
+          starts("c2"),
+          goesOn("c1"),
+          goesOn("c2"),
+          done(),
+          ["assistant", { parent: "c1" }],
+          over("c1"),
+          ["tool_call", { parent: "c2", call: "c3" }],
+          over("c2"),
+          ["wake"],
+          done(),
+        ]),
+      ).toEqual([[[5, 9]], []]);
+    });
+
+    it("ends where the next turn begins, and goes on after that one where they do", () => {
+      expect(
+        stretches([["wake"], starts("c1"), goesOn("c1"), done(), ["wake"], done(), over("c1")]),
+      ).toEqual([[[3, 4]], [[5, 6]]]);
+    });
+
+    it("is another where one that ended is started again, and none where nothing went on", () => {
+      expect(
+        stretches([
+          ["wake"],
+          starts("c1"),
+          goesOn("c1"),
+          done(),
+          over("c1"),
+          ["status"],
+          ["assistant", { parent: "c1" }],
+          over("c1"),
+        ]),
+      ).toEqual([
+        [
+          [3, 4],
+          [6, 7],
+        ],
+      ]);
+      // One the turn waited for ended with it, and so did one that never answered.
+      expect(
+        stretches([
+          ["wake"],
+          starts("c1"),
+          ["tool_result", { answers: "c1" }],
+          starts("c2"),
+          done(),
+          ["status"],
+        ]),
+      ).toEqual([[]]);
+    });
+
+    it("reads those at work where the read begins, and what they did past the last turn read", () => {
+      const said = [["wake"], done()] as const;
+      const [later] = events(["assistant", { parent: "c1" }]);
+      const beyond = [{ ...(later as TurnEvent), n: 9, at: at(12) }];
+      expect(stretches(said, { beyond, running: ["c1"] })).toEqual([[[1, 12]]]);
+      expect(stretches(said, { beyond })).toEqual([[]]);
     });
   });
 

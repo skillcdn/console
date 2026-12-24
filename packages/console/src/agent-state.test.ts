@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  lengthParts,
   MACHINE_USE_FULL,
   MACHINE_USE_NEAR,
   machineUseTone,
+  needsLook,
   reasonMoment,
   shownState,
+  shownWork,
+  standingCounts,
 } from "./agent-state.js";
+import type { RestAgentWork } from "./schemas.js";
 
 describe("the moment of the reason an agent account stands for", () => {
   const SINCE = "2026-11-23T08:41:00.000Z";
@@ -44,15 +49,149 @@ describe("how an agent account is shown to stand", () => {
     until: null,
   } as const;
 
-  it("is as the console keeps it, and waits since it was cut while its runner waits to go on (ADR-0321)", () => {
-    expect(shownState(running)).toEqual(running);
+  it("is as the console keeps it, and cut since then while its runner waits to go on (ADR-0321)", () => {
+    expect(shownState({ state: null })).toBeUndefined();
+    expect(shownState({ state: running })).toEqual(running);
     const cut = { ...running, reason: "was_cut", until: "2026-11-25T14:27:00.000Z" };
-    expect(shownState(cut)).toEqual({ ...cut, state: "waiting", since: AT });
+    const shown = shownState({ state: cut });
+    expect(shown).toEqual({ ...cut, state: "cut", since: AT });
     // The moment it was cut is the state's: no second one is shown beside the reason.
-    expect(reasonMoment(shownState(cut))).toBeUndefined();
-    expect(shownState({ ...cut, reasonAt: null }).since).toBe(running.since);
+    expect(shown && reasonMoment(shown)).toBeUndefined();
+    expect(shownState({ state: { ...cut, reasonAt: null } })?.since).toBe(running.since);
     // Heard from no more, it does not wait.
-    expect(shownState({ ...cut, state: "unheard" }).state).toBe("unheard");
+    expect(shownState({ state: { ...cut, state: "unheard" } })?.state).toBe("unheard");
+  });
+
+  describe("by what is under way in its session (ADR-0332)", () => {
+    const NOW = Date.parse("2026-11-25T14:20:00.000Z");
+    const ago = (seconds: number) => new Date(NOW - seconds * 1_000).toISOString();
+    const none: RestAgentWork = {
+      turn: null,
+      subagents: null,
+      lastAt: ago(5),
+      turnEndedAt: null,
+      endedAt: null,
+    };
+    const agent = (work: Partial<RestAgentWork>) => ({
+      state: running,
+      work: { ...none, ...work },
+    });
+    const word = (work: Partial<RestAgentWork>, now = NOW) => shownState(agent(work), now)?.state;
+
+    it("is at work while a turn or a sub-agent is under way, and free where nothing is", () => {
+      expect(word({ turn: { since: ago(600), by: "board" } })).toBe("at_work");
+      expect(word({ subagents: { count: 2, since: ago(600) }, turnEndedAt: ago(300) })).toBe(
+        "at_work",
+      );
+      expect(word({})).toBe("free");
+    });
+
+    it("turns back a minute after the last of its work ended, by the clock alone", () => {
+      const ended = { turnEndedAt: ago(0), endedAt: ago(0) };
+      expect(word(ended)).toBe("at_work");
+      expect(word(ended, NOW + 59_999)).toBe("at_work");
+      expect(word(ended, NOW + 60_000)).toBe("free");
+      // The console's clock some seconds ahead of the reader's: its work ended just now.
+      expect(word(ended, NOW - 5_000)).toBe("at_work");
+    });
+
+    it("stands as its runner said where it does not run it, whatever its session was at", () => {
+      const work = { ...none, turn: { since: ago(600), by: "board" } };
+      expect(shownState({ state: { ...running, state: "stopped" }, work }, NOW)?.state).toBe(
+        "stopped",
+      );
+      expect(shownState({ state: { ...running, reason: "was_cut" }, work }, NOW)?.state).toBe(
+        "cut",
+      );
+      expect(shownWork({ state: { ...running, state: "failed" }, work }, NOW)).toBeUndefined();
+      expect(shownWork({ state: { ...running, reason: "was_cut" }, work }, NOW)).toBeUndefined();
+      expect(shownWork({ state: running }, NOW)).toBeUndefined();
+    });
+
+    it("says since when, what began it and with how many sub-agents", () => {
+      expect(
+        shownWork(
+          agent({
+            turn: { since: ago(600), by: "board" },
+            subagents: { count: 2, since: ago(60) },
+          }),
+          NOW,
+        ),
+      ).toEqual({ at: "turn", since: ago(600), by: "board", subagents: 2, quiet: undefined });
+      // What a later console says began it is a word this page does not know.
+      expect(shownWork(agent({ turn: { since: ago(5), by: "<b>tide</b>" } }), NOW)).toMatchObject({
+        by: "other",
+        subagents: 0,
+      });
+      expect(
+        shownWork(agent({ subagents: { count: 4, since: ago(900) }, turnEndedAt: ago(300) }), NOW),
+      ).toEqual({
+        at: "subagents",
+        since: ago(900),
+        subagents: 4,
+        turnEnded: ago(300),
+        quiet: undefined,
+      });
+      expect(shownWork(agent({ endedAt: ago(20), turnEndedAt: ago(20) }), NOW)).toEqual({
+        at: "held",
+        since: ago(20),
+        turnEnded: ago(20),
+      });
+      expect(shownWork(agent({ endedAt: ago(90), turnEndedAt: ago(400) }), NOW)).toEqual({
+        at: "free",
+        since: ago(90),
+        turnEnded: ago(400),
+      });
+    });
+
+    it("says when work was last heard of only after ten minutes of nothing, and of work alone", () => {
+      const turn = { since: ago(3_600), by: "board" };
+      expect(shownWork(agent({ turn, lastAt: ago(600) }), NOW)).toMatchObject({ quiet: undefined });
+      expect(shownWork(agent({ turn, lastAt: ago(601) }), NOW)).toMatchObject({ quiet: ago(601) });
+      // Quiet or not, it is at work.
+      expect(word({ turn, lastAt: ago(7_200) })).toBe("at_work");
+      expect(shownWork(agent({ lastAt: ago(7_200) }), NOW)).not.toHaveProperty("quiet");
+    });
+
+    it("counts how many stand how, those that are out in none", () => {
+      const person = { status: "active" } as const;
+      const at = (state: string, reason: string | null = null) => ({
+        ...running,
+        state: state as "running",
+        reason,
+      });
+      const turn = { ...none, turn: { since: ago(60), by: "board" } };
+      expect(
+        standingCounts(
+          [
+            { person, state: running, work: turn },
+            { person, state: running, work: none },
+            { person, state: running, work: none },
+            { person, state: at("running", "was_cut"), work: turn },
+            { person, state: at("stopped") },
+            { person, state: at("unheard") },
+            { person, state: null },
+            { person: { status: "deactivated" }, state: running, work: turn },
+            { person: { status: "deactivated" }, state: at("failed") },
+          ],
+          NOW,
+        ),
+      ).toEqual({ atWork: 1, free: 2, cut: 1, look: 2 });
+      expect(needsLook({ state: at("refused") })).toBe(true);
+      expect(needsLook({ state: at("running", "was_cut") })).toBe(false);
+      expect(needsLook({ state: null })).toBe(false);
+    });
+  });
+
+  it("says a length of time in its two largest parts, and nothing of less than a minute", () => {
+    const from = "2026-11-25T14:00:00.000Z";
+    const after = (minutes: number) => lengthParts(from, Date.parse(from) + minutes * 60_000);
+    expect(after(0.99)).toBeUndefined();
+    expect(after(-5)).toBeUndefined();
+    expect(lengthParts("no moment", 0)).toBeUndefined();
+    expect(after(1)).toEqual({ days: 0, hours: 0, minutes: 1 });
+    expect(after(80)).toEqual({ days: 0, hours: 1, minutes: 20 });
+    expect(after(3 * 1_440 + 125)).toEqual({ days: 3, hours: 2, minutes: 0 });
   });
 });
 

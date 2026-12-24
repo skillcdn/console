@@ -1,0 +1,1 @@
+ALTER TABLE "transcript"."sessions" ADD COLUMN "work" jsonb;

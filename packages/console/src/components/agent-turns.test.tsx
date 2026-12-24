@@ -91,7 +91,7 @@ describe("an account's turns on its page", () => {
     // Of what the turn that said so read: the turn of a runner before says nothing of it.
     expect(page).toContain('Cached input</dt><dd class="sc-stat-value">96%');
     expect(page).toContain('Output tokens</dt><dd class="sc-stat-value">4,200');
-    expect(page).toContain('Current context</dt><dd class="sc-stat-value">310K');
+    expect(page).toContain('Context now</dt><dd class="sc-stat-value">310K');
     // Two of the three turns were counted: the tokens say so.
     expect(page).toContain("Tokens are summed over the 2 of 3 turns whose count was recorded.");
     // And one of those two said what it wrote and read from the cache: the two figures say so.
@@ -100,6 +100,33 @@ describe("an account's turns on its page", () => {
     );
     // Nothing on the page is said in bytes.
     expect(page).not.toMatch(/\d\s?(KB|MB|B)\b|bytes|[Cc]onversation size/);
+  });
+
+  it("says second how long the account was at work, and of how much of the period (ADR-0332)", () => {
+    // Two minutes of a week.
+    const short = html({ read: read() });
+    expect(short).toMatch(/Turns<\/dt>.*?At work · under 1%<\/dt><dd class="sc-stat-value">2 min</);
+    // A turn of two hours whose sub-agents went on for six more, with another turn within them.
+    const long = read({
+      items: [
+        turn({ begun: at(7, 12), last: at(7, 13) }),
+        turn({
+          begun: at(7, 8),
+          last: at(7, 10),
+          subagentsAfter: [{ from: at(7, 10), to: at(7, 16) }],
+        }),
+      ],
+    });
+    expect(html({ read: long, period: "day" })).toMatch(
+      /At work · 35%<\/dt><dd class="sc-stat-value">8 h</,
+    );
+    const korean = html({ read: long, korean: true });
+    expect(korean).toMatch(/작업 시간 · 5%<\/dt><dd class="sc-stat-value">8시간</);
+    expect(korean).toContain(
+      "작업 시간은 턴이나 서브 에이전트가 움직인 시간이고, 비율은 고른 기간에서 차지하는 몫입니다. 위의 사용량(구독 한도)과는 다른 값입니다.",
+    );
+    // With nothing at work there is nothing to tell apart from the usage.
+    expect(html({ read: read({ items: [] }) })).not.toContain("subscription");
   });
 
   it("says of how many counted turns the output and the cached input are, where a runner of before counted some (ADR-0265)", () => {
@@ -141,7 +168,7 @@ describe("an account's turns on its page", () => {
         },
       }),
     });
-    expect(page).not.toContain("Current context");
+    expect(page).not.toContain("Context now");
     expect(page).toContain("Last compacted");
     // It says so where the conversation is said, and says nothing of it where one was counted.
     expect(page).toContain("1 session · no token count yet");
@@ -162,7 +189,7 @@ describe("an account's turns on its page", () => {
         },
       }),
     });
-    expect(page).toContain('Current context</dt><dd class="sc-stat-value">310K');
+    expect(page).toContain('Context now</dt><dd class="sc-stat-value">310K');
     expect(page).not.toContain("no token count yet");
   });
 
@@ -174,7 +201,7 @@ describe("an account's turns on its page", () => {
       }),
     });
     expect(page).toContain("No turn in this period has a token count recorded.");
-    for (const figure of ["Input tokens", "Cached input", "Output tokens", "Current context"]) {
+    for (const figure of ["Input tokens", "Cached input", "Output tokens", "Context now"]) {
       expect(page).not.toContain(figure);
     }
     expect(page).not.toContain("sc-chart-lines");
@@ -235,7 +262,7 @@ describe("an account's turns on its page", () => {
   it("says there was no turn, and still shows the conversation as it stands", () => {
     const page = html({ read: read({ items: [] }) });
     expect(page).toContain("No turns in this period");
-    expect(page).toContain('Current context</dt><dd class="sc-stat-value">310K');
+    expect(page).toContain('Context now</dt><dd class="sc-stat-value">310K');
     expect(page).not.toContain("sc-chart");
   });
 

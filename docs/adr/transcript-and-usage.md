@@ -74,6 +74,16 @@ Rejected: a new conversation begun by the runner past a size, a bound that cuts 
 the turns under the list of sessions, since a conversation runs through several sessions and a stretch through several conversations.
 Spec: [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessions and the transcript"; [cli/agent-signals.md](../specs/cli/agent-signals.md), "Commands for an agent account's signals and messages".
 
+## ADR-0332: What an agent account is at is folded onto its session's row as its events arrive
+
+Whether an account its runner runs is at work, in a turn or by sub-agents that go on past one, is kept on its session's row, folded from the events' kinds and facts in the statement that counts them there, and carried to the next session as when it ended.
+It is answered as `work` beside the state, of the open session the runner names alone: a runner that died in a turn leaves nothing at work.
+The pages and the command show at work and free in the place of `running`, and hold at work for a minute after the last of it ended, by the reader's own clock.
+Why: a list read all day must not read transcripts: fourteen accounts of twenty thousand events each took eleven seconds so, six tenths of a second with three indexes that doubled the cost of a write, and two milliseconds off a row an account.
+Turns follow one another within seconds, and a word that changes with each is read by nobody.
+Rejected: the runner's row, which every heartbeat locks; a word in the heartbeat, which comes behind and only from new runners; two more states of the vocabulary, since nothing that acts on a state does otherwise for either; an event of the feed a turn, which tells nobody anything; how busy an account is on the list, which reads as a mark for the agent.
+Spec: [rest/agent-runner.md](../specs/rest/agent-runner.md), "How an agent stands"; [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessions and the transcript".
+
 ## ADR-0265, ADR-0270: A turn's cost is its product's own counts of tokens, and a conversation's size its last context
 
 What a turn cost is said in tokens, by the product's own counts alone: what its requests read, how much of that came from the product's cache, what they wrote, and the context its last request read.

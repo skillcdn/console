@@ -208,7 +208,7 @@ export function weekOfTurns(now: Date, until: Date): readonly RestTranscriptEven
             kind: "tool_call",
             at: moment(3),
             text: JSON.stringify({ description: "Find the tests that name the field errors" }),
-            data: { tool: "Task", id: parent },
+            data: { tool: "Task", id: parent, starts: "searcher" },
           },
           true,
         );

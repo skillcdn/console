@@ -1,0 +1,289 @@
+import {
+  agentPath,
+  REST_ROUTES,
+  restAgentSchema,
+  restAgentSessionSchema,
+  restAgentsSchema,
+  restRunnerHeartbeatSchema,
+  restSignalSchema,
+  restTranscriptBatchSchema,
+} from "@skillcdn/console/api";
+import { sql } from "drizzle-orm";
+import { Client } from "pg";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { drizzleOf } from "./db/client.js";
+import { noteUnheardRunners } from "./db/queries/agent-runners.js";
+import { EVENTS_CHANNEL } from "./db/queries/events.js";
+import { apiOf, bearer, boardOf } from "./testing/api.js";
+import { createFixtureProvider } from "./testing/fixture-provider.js";
+
+// What an agent account its runner runs is at (ADR-0332): the turn under way and the sub-agents
+// at work, kept with its session as its events arrive, answered with the account and told to the
+// pages that show it when it changes. On a database of its own, with a clock the test moves.
+
+/** When the test under way began, by its clock: each an hour after the one before. */
+let start = Date.parse("2026-12-10T09:00:00.000Z");
+let now = new Date(start);
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  clock: { now: () => now },
+});
+const { send, readAs, sendAs, commandOf } = apiOf(h);
+/** The clock some minutes after the test began. */
+const minute = (minutes: number) => new Date(start + minutes * 60_000);
+const iso = (minutes: number) => minute(minutes).toISOString();
+
+let alice: string;
+let bob: string;
+let command: string;
+let miraId: string;
+let session: string;
+let n = 0;
+
+const agentOf = async (cookie = alice) =>
+  await readAs(restAgentSchema, { cookie }, agentPath("mira"));
+const workOf = async () => (await agentOf()).work;
+const heartbeat = async (over: Record<string, unknown> = {}) =>
+  await sendAs(restRunnerHeartbeatSchema, bearer(command), "PUT", agentPath("me", "runner"), {
+    state: "running",
+    reason: "started",
+    delivered: 0,
+    session,
+    machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+    runner: "0.8.0",
+    product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+    offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+    running: { model: null, effort: null },
+    sources: [],
+    usage: [],
+    reasonAt: now.toISOString(),
+    signIn: null,
+    ...over,
+  });
+const begin = async (resumed = false) => {
+  session = (
+    await sendAs(restAgentSessionSchema, bearer(command), "POST", agentPath("me", "sessions"), {
+      product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+      model: "opus",
+      effort: null,
+      resumed,
+      machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+    })
+  ).id;
+  n = 0;
+};
+/** Events as the runner sends them, received at the clock's moment. */
+const says = async (
+  ...events: readonly (readonly [string, Record<string, unknown>?])[]
+): Promise<void> => {
+  await sendAs(
+    restTranscriptBatchSchema,
+    bearer(command),
+    "POST",
+    agentPath("me", "sessions", session, "events"),
+    {
+      events: events.map(([kind, data]) => {
+        n += 1;
+        // The runner's clock is an hour behind: no moment that is answered is its.
+        const at = new Date(now.getTime() - 3_600_000).toISOString();
+        return { n, kind, at, text: "x", ...(data === undefined ? {} : { data }) };
+      }),
+    },
+  );
+};
+const woken = (source: string, signal: number | null = null) =>
+  ["wake", { signal, kind: "wake", source, key: null }] as const;
+const DONE = ["status", { turn: "completed" }] as const;
+
+/** Everything the console's pages are told while something is done. */
+async function toldBy(does: () => Promise<void>): Promise<string[]> {
+  const heard: string[] = [];
+  const listener = new Client({ connectionString: h.testDatabase.connectionString });
+  await listener.connect();
+  try {
+    listener.on("notification", ({ payload }) => heard.push(payload ?? ""));
+    await listener.query(`listen ${EVENTS_CHANNEL}`);
+    await does();
+    // A word of the test's own, behind whatever was told before it.
+    await drizzleOf(h.database).execute(sql`select pg_notify(${EVENTS_CHANNEL}, 'the end')`);
+    await expect.poll(() => heard.at(-1)).toBe("the end");
+    return heard.slice(0, -1).filter((one) => one.startsWith("agent:"));
+  } finally {
+    await listener.end();
+  }
+}
+
+beforeAll(async () => {
+  alice = await h.signIn("alice");
+  bob = await h.signIn("bob");
+  await sendAs(restAgentSchema, alice, "POST", REST_ROUTES.agents, {
+    host: "gh",
+    login: "carol",
+    handle: "mira",
+    name: "Mira",
+  });
+  command = await commandOf(await h.signIn("carol"));
+  miraId = (await agentOf()).person.id;
+});
+
+describe("what an agent account is at (ADR-0332)", () => {
+  beforeEach(() => {
+    start += 3_600_000;
+    now = minute(0);
+  });
+
+  it("is said of one its runner runs, as its events tell it and by the console's clock", async () => {
+    expect(await workOf()).toBeUndefined();
+    await begin();
+    await heartbeat();
+    const none = { turn: null, subagents: null, lastAt: null, turnEndedAt: null, endedAt: null };
+    expect(await workOf()).toEqual(none);
+
+    now = minute(1);
+    await says(["status"], woken("board"), ["assistant"]);
+    const turn = { since: iso(1), by: "board" };
+    expect(await workOf()).toEqual({ ...none, turn, lastAt: iso(1) });
+
+    // Two sub-agents, one of which the turn waits for.
+    now = minute(2);
+    await says(
+      ["tool_call", { tool: "Agent", id: "c1", starts: "Explore" }],
+      ["tool_result", { id: "c1", background: true }],
+      ["tool_call", { tool: "Agent", id: "c2", starts: "Explore" }],
+    );
+    expect(await workOf()).toMatchObject({ turn, subagents: { count: 2, since: iso(2) } });
+
+    now = minute(3);
+    await says(DONE);
+    expect(await workOf()).toEqual({
+      turn: null,
+      subagents: { count: 1, since: iso(2) },
+      lastAt: iso(3),
+      turnEndedAt: iso(3),
+      endedAt: null,
+    });
+
+    now = minute(9);
+    await says(["status", { parent: "c1", over: "completed" }]);
+    const free = {
+      turn: null,
+      subagents: null,
+      lastAt: iso(9),
+      turnEndedAt: iso(3),
+      endedAt: iso(9),
+    };
+    expect(await workOf()).toEqual(free);
+
+    // The list says the same, to whoever sees how the account stands, and reads no event for it.
+    await drizzleOf(h.database).execute(
+      sql`delete from transcript.events where session_id = ${session}`,
+    );
+    for (const cookie of [alice, bob]) {
+      const list = await readAs(restAgentsSchema, { cookie }, REST_ROUTES.agents);
+      expect(list.items.map((one) => [one.state?.state, one.work])).toEqual([["running", free]]);
+    }
+  });
+
+  it("says what woke it, the first that did not wait where some of it had", async () => {
+    await begin();
+    await heartbeat();
+    const waited = await sendAs(restSignalSchema, alice, "POST", agentPath("mira", "signals"), {
+      kind: "tell",
+      text: "When you have a moment.",
+      waits: true,
+    });
+    now = minute(1);
+    await says(woken("person", waited.number));
+    expect((await workOf())?.turn).toEqual({ since: iso(1), by: "person" });
+    now = minute(2);
+    await says(woken("messenger"));
+    expect((await workOf())?.turn).toEqual({ since: iso(1), by: "messenger" });
+    await says(woken("board"));
+    expect((await workOf())?.turn).toEqual({ since: iso(1), by: "messenger" });
+    await says(DONE);
+  });
+
+  it("is not at work for ever where its runner died in the middle of a turn", async () => {
+    await begin();
+    await heartbeat();
+    now = minute(1);
+    await says(woken("board"));
+    now = minute(8);
+    expect(await noteUnheardRunners(h.database, { before: minute(6), now })).toBe(1);
+    const unheard = await agentOf();
+    expect(unheard.state?.state).toBe("unheard");
+    expect(unheard.work).toBeUndefined();
+
+    // Back, with no session yet: nothing is under way, and its work ended when last heard of.
+    now = minute(10);
+    await heartbeat({ session: null });
+    const ended = {
+      turn: null,
+      subagents: null,
+      lastAt: iso(1),
+      turnEndedAt: iso(1),
+      endedAt: iso(1),
+    };
+    expect(await workOf()).toEqual(ended);
+    // And in the session it begins then: what went before is said of it until it does something.
+    await begin(true);
+    await heartbeat();
+    expect(await workOf()).toEqual({ ...ended, lastAt: null });
+  });
+
+  it("is at nothing while its work is cut and its runner waits to go on with it (ADR-0321)", async () => {
+    await begin();
+    await heartbeat();
+    now = minute(1);
+    await says(woken("board"), ["error"]);
+    await heartbeat({ reason: "was_cut", until: iso(6) });
+    const cut = await agentOf();
+    expect(cut.state).toMatchObject({ state: "running", reason: "was_cut" });
+    expect(cut.work).toMatchObject({ turn: null, subagents: null });
+  });
+
+  it("is told to the pages as its work begins and ends, and not at every event", async () => {
+    await begin();
+    await heartbeat();
+    const named = `agent:${miraId}`;
+    now = minute(1);
+    expect(await toldBy(() => says(woken("board")))).toEqual([named]);
+    const between = async () => {
+      for (let batch = 0; batch < 5; batch += 1) {
+        await says(["thinking"], ["tool_call", { tool: "Read", id: `r${batch}` }], ["tool_result"]);
+      }
+    };
+    expect(await toldBy(between)).toEqual([]);
+    // One more sub-agent is news, and what it does is none.
+    const starts = ["tool_call", { tool: "Agent", id: "c1", starts: "Explore" }] as const;
+    expect(await toldBy(() => says(starts))).toEqual([named]);
+    expect(await toldBy(() => says(["tool_call", { id: "s1", parent: "c1" }]))).toEqual([]);
+    // Heard of again after a while of nothing: a page may say that it is quiet.
+    now = minute(12);
+    expect(await toldBy(() => says(["assistant"]))).toEqual([named]);
+    expect(await toldBy(() => says(DONE))).toEqual([named]);
+    // A session its runner names no more: what was under way in it is not.
+    expect(await toldBy(async () => void (await heartbeat({ session: null })))).toEqual([named]);
+  });
+
+  it("is read as data: what a runner names a sub-agent by is held to a length and a number", async () => {
+    await begin();
+    await heartbeat();
+    now = minute(1);
+    await says(woken("board"));
+    for (let batch = 0; batch < 3; batch += 1) {
+      const starts = Array.from({ length: 50 }, (_, index) => {
+        const id = `${batch}-${index}-${"<b>".repeat(20)}`;
+        return ["tool_call", { tool: "Agent", id, starts: "Explore" }] as const;
+      });
+      await says(...starts);
+    }
+    expect((await workOf())?.subagents).toEqual({ count: 100, since: iso(1) });
+    await says(DONE);
+    expect(await workOf()).toMatchObject({ turn: null, subagents: null });
+    const { status } = await send(alice, "GET", REST_ROUTES.agents);
+    expect(status).toBe(200);
+  });
+});

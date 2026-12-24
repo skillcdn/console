@@ -15,6 +15,13 @@ why, one of a short list of words (`started`, `resumed`, `reset`, `completed`, `
 the same moment as `since` where the two came together, `null` where the console keeps none, a row of before; a reason is shown beside this moment or beside none, never beside `since`.
 `until` is until when it stands so, where its runner said ([ADR-0150](../../adr/transcript-and-usage.md)): the moment a usage limit resets, or its runner goes on with work that was cut, `null` where nothing says.
 It is `null` until a runner has said anything of the account, and answered to whoever sees the account.
+`work` is what the account is at ([ADR-0332](../../adr/transcript-and-usage.md)), answered while its state is `running` and left out otherwise, to whoever sees the account: `{ "turn", "subagents", "lastAt", "turnEndedAt", "endedAt" }`.
+`turn` is the turn under way, `{ "since", "by" }`: since when, and what began it, the source of the first signal it was handed that did not wait, `runner` where the runner's own word began it and `itself` where the product did; `null` where none is.
+`subagents` is the sub-agents at work, `{ "count", "since" }`, a hundred at most and since the oldest of them; `null` where none is: they may go on past the turn that started them.
+`lastAt` is when anything was last heard of its session, `turnEndedAt` when its last turn ended, and `endedAt` when the last of its work did, `null` while any is under way; each `null` where nothing says.
+The moments are the console's own, of when it received what says so.
+A turn and a sub-agent are under way only in the open session its runner names, so that nothing is of an account whose runner died in the middle of one, and nothing is while its runner waits to go on with work that was cut.
+The pages and the command show an account as at work from the first of its work until a minute after `endedAt`, and as free from then on: that minute is counted where it is shown, and no answer says it.
 `usage` is what its product last said of what its subscription allows ([ADR-0156](../../adr/transcript-and-usage.md)), a window each, `{ "name", "used", "resetsAt", "near"?, "at" }`:
 the name its driver gives the window, the share used from 0 to 1 and the moment it resets, `null` each where the product does not say, whether the product calls it near its limit, and when the product said so.
 It is answered to whoever sees the account, and left out where its runner has said none; a window whose reset has passed is of a window that is over, and the pages and the command leave it out, as they do one that names no reset once it was last said more than eight days ago.

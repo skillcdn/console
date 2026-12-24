@@ -284,7 +284,8 @@ describe("an agent account's turns (ADR-0233)", () => {
     // A sub-agent of the first turn goes on in the background of the two after it.
     await batch(one, [
       ["wake", "Look.", woken],
-      ["tool_call", "Explore", { tool: "Agent", id: "c1" }],
+      ["tool_call", "Explore", { tool: "Agent", id: "c1", starts: "Explore" }],
+      ["tool_result", "It looks.", { id: "c1", background: true }],
       ["tool_call", "src/", { tool: "Glob", id: "s1", parent: "c1" }],
       done(100),
     ] as const);
@@ -294,6 +295,7 @@ describe("an agent account's turns (ADR-0233)", () => {
       ["assistant", "Two."],
       done(200),
     ] as const);
+    await batch(one, [["assistant", "Half read.", { parent: "c1" }]]);
     await batch(one, [["status", "Compacted.", { compacted: true, before: 1_000 }]]);
     await batch(one, [
       ["wake", "Three.", woken],
@@ -306,6 +308,7 @@ describe("an agent account's turns (ADR-0233)", () => {
       ["tool_call", "README.md", { tool: "Read", id: "c4" }],
       done(300),
     ] as const);
+    await batch(one, [["status", "All read.", { parent: "c1", over: "completed" }]]);
     expect(
       (await send(as, "POST", agentPath("me", "sessions", one, "end"), { how: "stopped" })).status,
     ).toBe(200);
@@ -331,6 +334,14 @@ describe("an agent account's turns (ADR-0233)", () => {
       ["completed", 0, 0],
       ["completed", 1, 3],
     ]);
+    // The sub-agent went on past each turn until the next began, and past the fourth until it
+    // ended (ADR-0332): by the seconds of the events, which are their numbers.
+    const second = (iso: string) => Math.round((Date.parse(iso) - Date.UTC(2031, 2, 3, 9)) / 1_000);
+    expect(
+      whole.items.map((turn) =>
+        turn.subagentsAfter?.map(({ from, to }) => [second(from), second(to)]),
+      ),
+    ).toEqual([undefined, undefined, [[18, 19]], [[15, 16]], [[9, 12]], [[5, 6]]]);
     expect(whole.conversation).toMatchObject({ from: "compacted", sessions: 2 });
     // The last counted turn ended after the compaction: it says how large the conversation is.
     expect(whole.conversation?.last).toMatchObject({ read: 400, context: 200 });

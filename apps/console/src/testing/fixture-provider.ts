@@ -60,6 +60,9 @@ const PREVIEW_PEOPLE: Readonly<Record<string, ProviderAccount>> = {
   "acme-otis": plain("1103", "acme-otis"),
   "acme-wren": plain("1104", "acme-wren"),
   "acme-pax": plain("1105", "acme-pax"),
+  "acme-nell": plain("1106", "acme-nell"),
+  "acme-ivo": plain("1107", "acme-ivo"),
+  "acme-tess": plain("1108", "acme-tess"),
 };
 
 const PEOPLE: Readonly<Record<ProviderKey, Readonly<Record<string, ProviderAccount>>>> = {

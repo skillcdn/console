@@ -8,6 +8,7 @@ import {
   turnDays,
   turnFigures,
   wakersOf,
+  workedTime,
 } from "../agent-turns.js";
 import { formatDay } from "../dates.js";
 import { useLanguage, useWords } from "../i18n/index.js";
@@ -97,8 +98,8 @@ export interface AgentTurnsViewProps {
 }
 
 /**
- * An account's turns over a stretch: the few figures first, how many turns, how many called no
- * tool, the tokens they read, how much of that from the product's cache, the tokens they wrote
+ * An account's turns over a stretch: the few figures first, how many turns, how long it was at
+ * work and of how much of the stretch (ADR-0332), how many called no tool, the tokens they read, how much of that from the product's cache, the tokens they wrote
  * and the context now, each with its run, and under them of how many turns a sum is where it is
  * not of all; the turns step by step as stacked columns, those that called no tool on those
  * that called one, beside what began them as one whole in its parts; the context turn by turn;
@@ -107,11 +108,19 @@ export interface AgentTurnsViewProps {
  * under that: the command prints each whole.
  */
 export function AgentTurnsView(props: AgentTurnsViewProps) {
-  const words = useWords().agents.page.turns;
+  const page = useWords().agents.page;
+  const words = page.turns;
   const { tag } = useLanguage();
   const { read, period, now } = props;
   const [shown, setShown] = useState(PAGE_SIZE);
   const figures = turnFigures(read.items, period, now);
+  const time = workedTime(read, period, now);
+  /** A time in hours and minutes; in hours alone from ten on, where the minutes say nothing. */
+  const hours = (ms: number): string => {
+    const minutes = Math.round(ms / 60_000);
+    const whole = minutes < 600 ? minutes : Math.round(minutes / 60) * 60;
+    return page.work.length(0, Math.floor(whole / 60), whole % 60);
+  };
   const { conversation } = read;
   const count = (value: number): string => value.toLocaleString(tag);
   const short = (value: number): string =>
@@ -146,6 +155,7 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
           ),
         ]
       : []),
+    ...(time.worked > 0 ? [words.atWorkNote] : []),
   ];
   const stats = (
     <Stats label={words.figures}>
@@ -153,6 +163,15 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
         label={words.turns}
         value={count(figures.turns)}
         trend={figures.steps.map((step) => step.turns)}
+      />
+      <Stat
+        label={words.atWork(
+          time.share > 0 && time.share < 0.005
+            ? page.settings.runner.use.belowOne
+            : percent(time.share),
+        )}
+        value={hours(time.worked)}
+        trend={time.steps}
       />
       <Stat
         label={words.idle}

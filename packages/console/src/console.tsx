@@ -58,6 +58,7 @@ import {
 } from "./api.js";
 import { AVATAR_SETS, type AvatarSet } from "./avatar.js";
 import {
+  AgentAccountCounts,
   AgentAccountForm,
   type AgentAccountFormProps,
   AgentAccountList,
@@ -4919,19 +4920,22 @@ function WorkspacePage(props: {
             </LinkButton>
           )}
         </div>
-        <nav className="sc-subtabs sc-agents-views" aria-label={agents.views.aria}>
-          {views.map((one) => (
-            <a
-              key={one.view}
-              className={cx("sc-tab", one.view === view && "sc-tab-current")}
-              href={agentsHref(one.view)}
-              aria-current={one.view === view ? "page" : undefined}
-            >
-              {one.label}
-              <span className="sc-tab-count">{one.count}</span>
-            </a>
-          ))}
-        </nav>
+        <div className="sc-agents-bar">
+          <nav className="sc-subtabs" aria-label={agents.views.aria}>
+            {views.map((one) => (
+              <a
+                key={one.view}
+                className={cx("sc-tab", one.view === view && "sc-tab-current")}
+                href={agentsHref(one.view)}
+                aria-current={one.view === view ? "page" : undefined}
+              >
+                {one.label}
+                <span className="sc-tab-count">{one.count}</span>
+              </a>
+            ))}
+          </nav>
+          {view !== "connected" && <AgentAccountCounts agents={[...mine, ...others]} />}
+        </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
         {view !== "connected" ? (
           <>

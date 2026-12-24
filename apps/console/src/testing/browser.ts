@@ -1,3 +1,10 @@
+import {
+  CLAIM_PATH,
+  connectPath,
+  REST_ROUTES,
+  restClaimSchema,
+  restConnectionSchema,
+} from "@skillcdn/console/api";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
 import { afterAll, beforeAll } from "vitest";
 import { lazily } from "./api.js";
@@ -49,7 +56,33 @@ export function browserOn(
     await signIn(page, person);
     return page;
   };
-  return { console_, newPage, signIn, signedIn };
+  /**
+   * The headers of the command signed in as an agent account itself, by the login the account
+   * signs in with: what its runner speaks through.
+   */
+  const commandOf = async (login: string): Promise<Readonly<Record<string, string>>> => {
+    const account = await signedIn(login);
+    const headers = { "content-type": "application/json" };
+    const post = async (path: string, body: unknown): Promise<unknown> =>
+      await (
+        await fetch(`${console_.origin}${path}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).json();
+    const begun = restConnectionSchema.parse(
+      await post(REST_ROUTES.connect, { agent: "console", as: "self" }),
+    );
+    await sent(account, "POST", connectPath(begun.code, "approve"));
+    const claim = restClaimSchema.parse(await post(CLAIM_PATH, { secret: begun.secret }));
+    await account.context().close();
+    if (claim.status !== "signed_in") {
+      throw new Error(`the command is not signed in: ${claim.status}`);
+    }
+    return { ...headers, authorization: `Bearer ${claim.secret}` };
+  };
+  return { console_, newPage, signIn, signedIn, commandOf };
 }
 
 /**

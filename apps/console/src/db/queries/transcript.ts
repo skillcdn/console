@@ -11,8 +11,22 @@ import { DomainError } from "../../errors.js";
 import type { KeptBytes } from "../../picture-bytes.js";
 import { type BlobStore, isMonth } from "../../ports/blob-store.js";
 import { chainNext, chainStart, eventDigest } from "../../transcript-chain.js";
-import { type Database, drizzleOf } from "../client.js";
-import { people, transcriptEvents, transcriptFiles, transcriptSessions } from "../schema.js";
+import {
+  NO_WORK,
+  signalsIn,
+  type WorkedSession,
+  workAfter,
+  workEnded,
+  workShownAnew,
+} from "../../transcript-work.js";
+import { type Database, drizzleOf, type Transaction } from "../client.js";
+import {
+  agentSignals,
+  people,
+  transcriptEvents,
+  transcriptFiles,
+  transcriptSessions,
+} from "../schema.js";
 import { AGENTS_CHANNEL } from "./agent-runners.js";
 import { tellAgent } from "./changes.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
@@ -36,6 +50,13 @@ const NO_PARTITION = "23514";
 
 /** The hour what a runner writes is counted over (ADR-0132). */
 const HOUR_MS = 60 * 60_000;
+
+/**
+ * How long nothing was heard of a session before what comes next is told to its account's pages
+ * (ADR-0332): they say of work under way when it was last heard of from ten minutes on, and what
+ * a page shows is read every five minutes where nothing tells of it.
+ */
+const QUIET_TOLD_MS = 5 * 60_000;
 
 /** How many seconds until what was written at `at` is an hour old: when what was refused may be tried again. */
 const secondsUntilOld = (at: Date, now: Date): number =>
@@ -419,6 +440,9 @@ export async function beginSession(
         .where(eq(transcriptSessions.id, previous.id));
       await tx.execute(sql`select pg_notify(${AGENTS_CHANNEL}, ${previous.id})`);
     }
+    // When the account's last turn ended, and the last of its work, goes with it from one
+    // session to the next (ADR-0332): a list reads its last session alone.
+    const before = (await workedIn(tx, [account.id])).get(account.id);
     const [row] = await tx
       .insert(transcriptSessions)
       .values({
@@ -431,6 +455,7 @@ export async function beginSession(
         effort: session.effort,
         resumed: session.resumed,
         machine: session.machine,
+        work: before === undefined ? null : { ...NO_WORK, ...workEnded(before) },
       })
       .returning();
     if (row === undefined) {
@@ -511,6 +536,59 @@ export async function openSessionOf(
     .where(and(eq(transcriptSessions.personId, personId), isNull(transcriptSessions.endedAt)))
     .limit(1);
   return row === undefined ? undefined : toSession(row);
+}
+
+/**
+ * What each of some accounts is at, as its last session says it (ADR-0332): a row an account,
+ * by the index their sessions are found by, and no event of any. What a listing of agent
+ * accounts reads at every request.
+ */
+export const workOfAccounts = (
+  database: Database,
+  personIds: readonly string[],
+): Promise<Map<string, WorkedSession>> => workedIn(drizzleOf(database), personIds);
+
+async function workedIn(
+  handle: Pick<Transaction, "select">,
+  personIds: readonly string[],
+): Promise<Map<string, WorkedSession>> {
+  if (personIds.length === 0) {
+    return new Map();
+  }
+  const last = handle
+    .select({
+      id: transcriptSessions.id,
+      endedAt: transcriptSessions.endedAt,
+      lastEventAt: transcriptSessions.lastEventAt,
+      work: transcriptSessions.work,
+    })
+    .from(transcriptSessions)
+    .where(eq(transcriptSessions.personId, people.id))
+    .orderBy(desc(transcriptSessions.startedAt), desc(transcriptSessions.id))
+    .limit(1)
+    .as("last");
+  const rows = await handle
+    .select({
+      personId: people.id,
+      id: last.id,
+      endedAt: last.endedAt,
+      lastEventAt: last.lastEventAt,
+      work: last.work,
+    })
+    .from(people)
+    .innerJoinLateral(last, sql`true`)
+    .where(inArray(people.id, [...personIds]));
+  return new Map(
+    rows.map((row) => [
+      row.personId,
+      {
+        id: row.id,
+        endedAt: row.endedAt ?? undefined,
+        lastEventAt: row.lastEventAt ?? undefined,
+        work: row.work ?? undefined,
+      },
+    ]),
+  );
 }
 
 /**
@@ -779,6 +857,8 @@ export async function appendEvents(
           events: transcriptSessions.events,
           endedAt: transcriptSessions.endedAt,
           chain: transcriptSessions.chain,
+          lastEventAt: transcriptSessions.lastEventAt,
+          work: transcriptSessions.work,
         })
         .from(transcriptSessions)
         .where(eq(transcriptSessions.id, sessionId))
@@ -857,11 +937,39 @@ export async function appendEvents(
         return { ...held, month: session.month, personId: account.id, receivedAt: now, digest };
       });
       await tx.insert(transcriptEvents).values(rows).onConflictDoNothing();
+      // What its agent is at from here on (ADR-0332). Whether a signal waited is the signal's
+      // record: read for a batch that hands one over, which few do.
+      const signals = signalsIn(rows);
+      const waited =
+        signals.length === 0
+          ? []
+          : await tx
+              .select({ number: agentSignals.number })
+              .from(agentSignals)
+              .where(
+                and(
+                  eq(agentSignals.personId, account.id),
+                  inArray(agentSignals.number, signals),
+                  eq(agentSignals.waits, true),
+                ),
+              );
+      const work = workAfter(
+        locked.work,
+        rows,
+        now,
+        new Set(waited.map((signal) => signal.number)),
+      );
       await tx
         .update(transcriptSessions)
-        .set({ events: last, lastEventAt: now, chain })
+        .set({ events: last, lastEventAt: now, chain, work })
         .where(eq(transcriptSessions.id, sessionId));
       await tx.execute(sql`select pg_notify(${AGENTS_CHANNEL}, ${sessionId})`);
+      if (
+        workShownAnew(locked.work, work) ||
+        now.getTime() - (locked.lastEventAt?.getTime() ?? 0) >= QUIET_TOLD_MS
+      ) {
+        await tellAgent(tx, account.id);
+      }
       return { last };
     });
   } catch (error) {

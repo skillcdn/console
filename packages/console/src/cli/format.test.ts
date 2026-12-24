@@ -11,6 +11,7 @@ import {
 } from "../limits.js";
 import type { RestPluginOperation } from "../plugin/rest-schemas.js";
 import {
+  type RestAgent,
   type RestDecision,
   type RestGoal,
   type RestTask,
@@ -35,6 +36,7 @@ import {
 } from "../testing/fixtures.js";
 import {
   calledOf,
+  formatAgentLine,
   formatAgentState,
   formatCommented,
   formatConversation,
@@ -483,12 +485,66 @@ describe("how an agent account stands, in a line", () => {
   } as const;
   const SINCE = "2026-11-23T08:41:00.000Z";
   const HEARD = "2026-11-25T14:20:00.000Z";
+  const NOW = Date.parse("2026-11-25T14:20:30.000Z");
+  const standing = (agent: RestAgent) => formatAgentState(agent, NOW);
+
+  it("says of one its runner runs what it is at, in the words of its card (ADR-0332)", () => {
+    const state = {
+      state: "running",
+      reason: "started",
+      since: SINCE,
+      reasonAt: SINCE,
+      heardAt: HEARD,
+      until: null,
+    } as const;
+    const none = { turn: null, subagents: null, lastAt: HEARD, turnEndedAt: null, endedAt: null };
+    const at = (work: Partial<typeof none | NonNullable<RestAgent["work"]>>): RestAgent => ({
+      ...mira,
+      state,
+      work: { ...none, ...work },
+    });
+    const runs = `; its runner runs since ${SINCE}, last heard from ${HEARD}`;
+    const clock = (time: string) => `2026-11-25T${time}:00.000Z`;
+    const turn = { since: clock("13:57"), by: "board" };
+    expect(standing(at({ turn }))).toBe(`at work since ${clock("13:57")} (board)${runs}`);
+    const both = at({
+      turn,
+      subagents: { count: 2, since: clock("14:02") },
+      lastAt: clock("14:05"),
+    });
+    expect(standing(both)).toBe(
+      `at work since ${clock("13:57")} (board), 2 sub-agents, last active ${clock("14:05")}${runs}`,
+    );
+    const after = at({
+      subagents: { count: 1, since: clock("14:02") },
+      turnEndedAt: clock("14:03"),
+    });
+    expect(standing(after)).toBe(
+      `at work: 1 sub-agent since ${clock("14:02")}, its turn ended ${clock("14:03")}${runs}`,
+    );
+    const free = at({ endedAt: clock("14:10"), turnEndedAt: clock("14:03") });
+    expect(standing(free)).toBe(`free since ${clock("14:10")}${runs}`);
+    expect(standing(at({}))).toBe(`free${runs}`);
+    expect(standing(at({ endedAt: HEARD }))).toBe(`at work, just finished${runs}`);
+    // Among others an account says the word alone, before the rest of its line.
+    const line = (agent: RestAgent) => formatAgentLine(agent, NOW);
+    expect(line(both)).toContain("  at work  (signs in as ");
+    expect(line(after)).toContain("  at work  (");
+    expect(line(free)).toContain("  free  (");
+    expect(line(at({ endedAt: HEARD }))).toContain("  at work  (");
+    expect(line({ ...mira, state: { ...state, state: "stopped" } })).toContain("  stopped  (");
+    expect(line(mira)).toContain("  no runner yet  (");
+    const out = { ...both, person: { ...both.person, status: "deactivated" as const } };
+    expect(line(out)).not.toContain("at work");
+    // By itself, its line says who it is, and its state has a line of its own.
+    expect(formatAgentLine(both)).not.toContain("at work");
+  });
 
   it("says since when the state stands, and the reason apart from it with its own moment", () => {
     // A reason said later, under a state that stayed: its moment is its own, and the moment
     // after `since` stays the state's.
     expect(
-      formatAgentState({
+      standing({
         ...mira,
         state: {
           state: "running",
@@ -504,9 +560,9 @@ describe("how an agent account stands, in a line", () => {
     );
   });
 
-  it("says that an agent waits where its work was cut and its runner goes on with it later (ADR-0321)", () => {
+  it("says that an agent's work was cut and its runner goes on with it later (ADR-0321)", () => {
     expect(
-      formatAgentState({
+      standing({
         ...mira,
         state: {
           state: "running",
@@ -518,14 +574,14 @@ describe("how an agent account stands, in a line", () => {
         },
       }),
     ).toBe(
-      `waiting since 2026-11-25T14:12:00.000Z, until 2026-11-25T14:27:00.000Z; why: its work was cut, and its runner goes on with it by itself; its runner was last heard from ${HEARD}`,
+      `interrupted since 2026-11-25T14:12:00.000Z, until 2026-11-25T14:27:00.000Z; why: its work was cut, and its runner goes on with it by itself; its runner was last heard from ${HEARD}`,
     );
   });
 
   it("says a reason that came with its state, or that the console keeps no moment for, with none", () => {
     // With the state, a few seconds apart by two machines' clocks: one moment, the state's.
     expect(
-      formatAgentState({
+      standing({
         ...mira,
         state: {
           state: "failed",
@@ -539,13 +595,13 @@ describe("how an agent account stands, in a line", () => {
     ).toBe(`failed since ${SINCE}, until 2026-11-23T13:00:00.000Z; why: usage limit`);
     // One it keeps no moment for: never the state's moment as the reason's.
     const running = { state: "running", since: SINCE, reasonAt: null, until: null } as const;
-    expect(
-      formatAgentState({ ...mira, state: { ...running, reason: "reset", heardAt: HEARD } }),
-    ).toBe(`running since ${SINCE}; why: reset; its runner was last heard from ${HEARD}`);
-    expect(formatAgentState({ ...mira, state: { ...running, reason: null, heardAt: null } })).toBe(
+    expect(standing({ ...mira, state: { ...running, reason: "reset", heardAt: HEARD } })).toBe(
+      `running since ${SINCE}; why: reset; its runner was last heard from ${HEARD}`,
+    );
+    expect(standing({ ...mira, state: { ...running, reason: null, heardAt: null } })).toBe(
       `running since ${SINCE}`,
     );
-    expect(formatAgentState(mira)).toBe("no runner has been heard from yet");
+    expect(standing(mira)).toBe("no runner has been heard from yet");
   });
 
   it("says which window a usage limit stands in, where its product said which (ADR-0232)", () => {
@@ -563,12 +619,12 @@ describe("how an agent account stands, in a line", () => {
       { name: "5-hour", used: 1, resetsAt: until, at },
       { name: "weekly", used: 0.64, resetsAt: "2026-11-27T05:00:00.000Z", at },
     ];
-    expect(formatAgentState({ ...mira, state: limited, usage })).toBe(
+    expect(standing({ ...mira, state: limited, usage })).toBe(
       `failed since ${SINCE}, until ${until}; why: usage limit, in its 5-hour window`,
     );
     // The week's: the account is back in days, not hours.
     expect(
-      formatAgentState({
+      standing({
         ...mira,
         state: { ...limited, until: "2026-11-27T05:00:00.000Z" },
         usage: [
@@ -580,11 +636,11 @@ describe("how an agent account stands, in a line", () => {
       `failed since ${SINCE}, until 2026-11-27T05:00:00.000Z; why: usage limit, in its weekly window`,
     );
     // A product that said nothing of its windows: nothing is guessed.
-    expect(formatAgentState({ ...mira, state: limited })).toBe(
+    expect(standing({ ...mira, state: limited })).toBe(
       `failed since ${SINCE}, until ${until}; why: usage limit`,
     );
     // Another reason names no window, whatever the usage says.
-    expect(formatAgentState({ ...mira, state: { ...limited, reason: "crashed" }, usage })).toBe(
+    expect(standing({ ...mira, state: { ...limited, reason: "crashed" }, usage })).toBe(
       `failed since ${SINCE}, until ${until}; why: crashed`,
     );
   });

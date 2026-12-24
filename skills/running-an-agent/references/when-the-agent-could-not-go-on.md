@@ -9,7 +9,7 @@ A stop, a restart and a reset end the session at once, subagents and all ([ADR-0
 
 | It stands as | What it means | What to do |
 |---|---|---|
-| Waiting | Its work was cut more than once in a row, by the end of its machine, its runner or its product, and its runner goes on with it by itself at the moment the page says | Nothing; what you send is tried at once |
+| Interrupted | Its work was cut more than once in a row, by the end of its machine, its runner or its product, and its runner goes on with it by itself at the moment the page says | Nothing; what you send is tried at once |
 | `stopped` | A supervisor stopped it; nothing reaches it | Restart on its page (`console agent restart <handle>`) goes on with its conversation |
 | `refused` | Its model would not answer | Say it otherwise, in the box of its page (`console agent tell <handle> "<words>"`), or choose another model or effort under Settings (`console agent set <handle> --model <name>`): what a supervisor sends is tried at once, in the same conversation |
 | `failed` | Its product could not go on: not signed in, it did not start, its subscription is used up until a window resets (`usage_limit`), or its machine, its runner or its product ended in the middle of its work four times in a row (`cut_again`) | Mend what the reason says, the product's sign-in on its machine for `sign_in`, then Restart on its page (`console agent restart <handle>`). |

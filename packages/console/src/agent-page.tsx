@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { needsLook } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
 import { periodStart, readTurnsSince, type TurnPeriod } from "./agent-turns.js";
 import {
@@ -1271,7 +1272,7 @@ export function AgentPage(props: AgentPageProps) {
               <span className="sc-muted">@{person.handle}</span>
             </div>
             {(person.title ?? "") !== "" && <p className="sc-lead">{person.title}</p>}
-            <AgentStateBadge state={agent.state} usage={agent.usage} full />
+            <AgentStateBadge state={agent.state} work={agent.work} usage={agent.usage} full />
           </div>
           <dl className="sc-facts-row sc-agent-head-facts">
             {usage.length > 0 && (
@@ -1375,8 +1376,9 @@ export function AgentPage(props: AgentPageProps) {
 }
 
 /**
- * The agents that report to a person and are not running, on that person's plate: each with how
- * it stands and the way to its page, so that whoever manages several is told once where to look.
+ * The agents that report to a person and that someone has to look at, on that person's plate:
+ * each with how it stands and the way to its page, so that whoever manages several is told once
+ * where to look.
  */
 export function AgentsNeedingYou(props: {
   readonly agents: readonly RestAgent[];
@@ -1385,11 +1387,7 @@ export function AgentsNeedingYou(props: {
   const words = useWords().agents.needYou;
   const waiting = props.agents.filter(
     (agent) =>
-      agent.manager?.id === props.me &&
-      agent.person.status === "active" &&
-      agent.state !== null &&
-      agent.state !== undefined &&
-      agent.state.state !== "running",
+      agent.manager?.id === props.me && agent.person.status === "active" && needsLook(agent),
   );
   if (props.me === undefined || waiting.length === 0) {
     return null;

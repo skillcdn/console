@@ -1,0 +1,124 @@
+import process from "node:process";
+import { agentPath, restAgentSessionSchema } from "@skillcdn/console/api";
+import type { Page } from "playwright";
+import { beforeAll, describe, expect, it } from "vitest";
+import { browserOn, sent } from "../testing/browser.js";
+import { BROWSER_ADMIN } from "../testing/browser-console.js";
+
+// How an agent account stands on the pages as its work begins and ends (ADR-0332): its badge
+// turns by what the console is told, with no reload, and back a minute after the last of its
+// work, by the page's own clock and with nothing more told or read.
+
+const { console_, signedIn, commandOf } = browserOn(process.env);
+
+let runner: Readonly<Record<string, string>>;
+let session: string;
+let n = 0;
+
+const says = async (method: string, path: string, body: unknown): Promise<unknown> => {
+  const response = await fetch(`${console_.origin}${path}`, {
+    method,
+    headers: runner,
+    body: JSON.stringify(body),
+  });
+  expect(response.ok, `${path}: ${response.status}`).toBe(true);
+  return await response.json();
+};
+const events = async (
+  ...done: readonly (readonly [string, Readonly<Record<string, unknown>>])[]
+): Promise<void> => {
+  await says("POST", agentPath("me", "sessions", session, "events"), {
+    events: done.map(([kind, data]) => {
+      n += 1;
+      return { n, kind, at: new Date().toISOString(), text: "x", data };
+    }),
+  });
+};
+const WOKEN = ["wake", { signal: null, kind: "wake", source: "board", key: null }] as const;
+const DONE = ["status", { turn: "completed" }] as const;
+
+/** The badge at the head of the account's page, or on its card. */
+const badge = (page: Page) =>
+  page.locator(".sc-agent-state .sc-badge, .sc-agent-card-state .sc-badge").first();
+const stands = async (page: Page, word: string): Promise<void> => {
+  await expect.poll(() => badge(page).textContent(), { timeout: 15_000 }).toBe(word);
+};
+
+beforeAll(async () => {
+  const admin = await signedIn(BROWSER_ADMIN);
+  for (const [login, handle, name] of [
+    ["dana", "mira", "Mira"],
+    ["erin", "nell", "Nell"],
+  ]) {
+    await sent(admin, "POST", "/api/v1/agents", { host: "gh", login, handle, name });
+  }
+  await admin.context().close();
+  runner = await commandOf("dana");
+  const product = { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true };
+  const machine = { name: "mac-mini", os: "macOS 15.1", user: "mira" };
+  session = restAgentSessionSchema.parse(
+    await says("POST", agentPath("me", "sessions"), {
+      product,
+      model: "opus",
+      effort: null,
+      resumed: false,
+      machine,
+    }),
+  ).id;
+  await says("PUT", agentPath("me", "runner"), {
+    state: "running",
+    reason: "started",
+    delivered: 0,
+    session,
+    machine,
+    runner: "0.8.0",
+    product,
+    offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+    running: { model: null, effort: null },
+    sources: [],
+    usage: [],
+    reasonAt: new Date().toISOString(),
+    signIn: null,
+  });
+}, 180_000);
+
+describe("an agent account at work and free (ADR-0332)", () => {
+  it("turns on its page as its work begins and ends, with nothing pressed and nothing loaded again", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.goto(`${console_.origin}/agents/mira`);
+    await stands(page, "Free");
+    await page.evaluate("window.unloaded = 'never'");
+
+    await events(WOKEN, ["tool_call", { tool: "Agent", id: "c1", starts: "Explore" }]);
+    await stands(page, "At work");
+    const head = page.locator(".sc-agent-state");
+    await expect.poll(() => head.textContent()).toContain("1 sub-agent");
+    // The turn ends and what it started goes on: it is at work.
+    await events(["tool_result", { id: "c1", background: true }], DONE);
+    await expect.poll(() => head.textContent(), { timeout: 15_000 }).toContain("its turn ended at");
+    await stands(page, "At work");
+    await events(["status", { parent: "c1", over: "completed" }]);
+    await expect.poll(() => head.textContent(), { timeout: 15_000 }).toContain("just finished");
+    await stands(page, "At work");
+    expect(await page.evaluate("window.unloaded")).toBe("never");
+    await page.context().close();
+  });
+
+  it("is free on the list a minute after the last of its work, by the page's own clock", async () => {
+    await events(WOKEN, DONE);
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.clock.install();
+    await page.goto(`${console_.origin}/agents`);
+    await stands(page, "At work");
+    const main = page.locator(".sc-main");
+    expect(await main.textContent()).toContain("At work 1 · Free 0");
+    // From here on the console answers nothing of the accounts: the page has the time itself.
+    await page.route("**/api/v1/agents", (route) => route.abort());
+    await page.clock.fastForward(30_000);
+    await stands(page, "At work");
+    await page.clock.fastForward(35_000);
+    await stands(page, "Free");
+    expect(await main.textContent()).toContain("At work 0 · Free 1");
+    await page.context().close();
+  });
+});

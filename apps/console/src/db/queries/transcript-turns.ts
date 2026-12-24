@@ -4,7 +4,7 @@ import {
   type RunnerWake,
   TRANSCRIPT_COMPACTED_WORDS,
 } from "@skillcdn/console/api";
-import { and, asc, desc, eq, gt, inArray, lt, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import {
   type CountedTurn,
   countedEarlier,
@@ -121,6 +121,9 @@ const costOf = (row: {
   context: countOf(row.context),
 });
 
+/** An answer that says the sub-agent its call started goes on in the background (ADR-0161). */
+const goesOn = sql`${kind} = 'tool_result' and coalesce(${data}->>'background' = 'true', false)`;
+
 /** An event as a turn is read off it: its kind, its facts and its moments. */
 const COLUMNS = {
   session: transcriptEvents.sessionId,
@@ -130,6 +133,10 @@ const COLUMNS = {
   receivedAt: transcriptEvents.receivedAt,
   parent: sql<string | null>`${data}->>'parent'`,
   call: sql<string | null>`case when ${kind} = 'tool_call' then ${data}->>'id' end`,
+  answers: sql<string | null>`case when ${kind} = 'tool_result' then ${data}->>'id' end`,
+  starts: sql<boolean>`(${kind} = 'tool_call' and ${data} ? 'starts')`,
+  background: sql<boolean>`(${goesOn})`,
+  over: sql<boolean>`(${kind} = 'status' and ${data} ? 'over')`,
   unread,
   completed,
   read: sql<string | null>`case when ${completed} then ${data}->>'read' end`,
@@ -157,6 +164,10 @@ function eventsBySession(
     receivedAt: Date;
     parent: string | null;
     call: string | null;
+    answers: string | null;
+    starts: boolean;
+    background: boolean;
+    over: boolean;
     unread: boolean;
     completed: boolean;
     read: string | null;
@@ -181,6 +192,10 @@ function eventsBySession(
       receivedAt: row.receivedAt,
       parent: wordOf(row.parent),
       call: wordOf(row.call),
+      answers: wordOf(row.answers),
+      starts: row.starts === true,
+      background: row.background === true,
+      over: row.over === true,
       unread: row.unread === true,
       completed: row.completed === true,
       ...costOf(row),
@@ -571,8 +586,26 @@ export async function readAccountTurns(
               ),
             )
             .orderBy(asc(transcriptEvents.n));
+    // What came after the last turn read, to the event the next one begins with: how long
+    // sub-agents went on past it (ADR-0332).
+    const beyond =
+      end === undefined || end !== until || last === undefined
+        ? []
+        : await db
+            .select(COLUMNS)
+            .from(transcriptEvents)
+            .where(
+              and(
+                eq(transcriptEvents.month, last.month),
+                eq(transcriptEvents.sessionId, last.id),
+                gt(transcriptEvents.n, until.n),
+                sql`${transcriptEvents.n} <= coalesce((select min(next.n) from ${transcriptEvents} as next where next.month = ${last.month} and next.session_id = ${last.id} and next.n > ${until.n} and next.data->>'parent' is null and (next.kind in ('assistant', 'thinking', 'tool_call', 'tool_result') or (next.kind in ('wake', 'person') and next.data->>'unread' is distinct from 'true') or (next.kind = 'status' and (next.data ? 'woken' or next.data->>'limit' = 'back')))), 2147483647)`,
+              ),
+            )
+            .orderBy(asc(transcriptEvents.n));
     const eventsOf = eventsBySession(rows);
     const tailOf = eventsBySession(tail);
+    const beyondOf = eventsBySession(beyond);
     // The calls above the boundary that a sub-agent's call below names: of a turn before it,
     // the one before a compaction among them, which the whole conversation read counts it to.
     const head = start[boundary.index];
@@ -589,6 +622,34 @@ export async function readAccountTurns(
                   and below.session_id = ${head.id} and below.n > ${boundary.n} and below.kind = 'tool_call'
                   and below.data->>'parent' = ${data}->>'id')`)
           ).rows.map((row) => row.id);
+    // The sub-agents at work in the background at the boundary: told to go on, and not said to
+    // have ended by then. A few rows of the session, read in one pass over it.
+    const running = new Set<string>();
+    if (boundary.n > 0 && head !== undefined) {
+      const said = await db
+        .select({
+          goesOn: sql<boolean>`(${goesOn})`,
+          id: sql<string | null>`${data}->>'id'`,
+          parent: sql<string | null>`${data}->>'parent'`,
+        })
+        .from(transcriptEvents)
+        .where(
+          and(
+            eq(transcriptEvents.month, head.month),
+            eq(transcriptEvents.sessionId, head.id),
+            lte(transcriptEvents.n, boundary.n),
+            or(goesOn, sql`(${kind} = 'status' and ${data} ? 'over')`),
+          ),
+        )
+        .orderBy(asc(transcriptEvents.n));
+      for (const { goesOn: on, id, parent } of said) {
+        if (on && id !== null) {
+          running.add(id);
+        } else if (!on && parent !== null) {
+          running.delete(parent);
+        }
+      }
+    }
     return readTurns(
       start.slice(boundary.index, (end?.index ?? start.length - 1) + 1).map((session) => ({
         session: {
@@ -599,9 +660,14 @@ export async function readAccountTurns(
         } satisfies TurnSession,
         events: eventsOf.get(session.id) ?? [],
         after: tailOf.get(session.id),
+        beyond: beyondOf.get(session.id),
       })),
       fromStart,
-      { conversation: midway ? (await conversationAt(boundary)).conversation : undefined, calls },
+      {
+        conversation: midway ? (await conversationAt(boundary)).conversation : undefined,
+        calls,
+        running: [...running],
+      },
     );
   };
 

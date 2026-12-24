@@ -42,7 +42,7 @@ It is a page of this server alone: the build reads `index.html` and nothing else
 It is for this machine alone and takes no `--public-url`.
 Vite runs there as the middleware of a listener of the console's own, never as a server of its own: Vite's server ends the whole process when its input ends, which the input of a process started in the background does at once.
 
-Both start with the work of one invented organization, made once (`src/testing/preview-board.ts`): six people and six agent accounts, one in every state an account stands in, five projects, one private and one empty, with tasks, goals, decisions, runs, comments and documents, so that every page has something to show.
+Both start with the work of one invented organization, made once (`src/testing/preview-board.ts`): six people and nine agent accounts, one in every state an account stands in and at work in each way, five projects, one private and one empty, with tasks, goals, decisions, runs, comments and documents, so that every page has something to show.
 `alice`'s front page holds a project at every size beside the example plugin's widget; `bob`'s shows one board at a glance.
 With `--keep` the work is made the first time and kept.
 
@@ -282,6 +282,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - The agent accounts, each file by what its first line names: `src/agents.int.test.ts` (the account, its manager and its supervisors, ADR-0084), `src/command-session.int.test.ts` (the command signed in as the account itself), `src/agent-invitations.int.test.ts` and `src/agent-onboarding.int.test.ts` (the invitation and the setup, ADR-0088;
   the onboarding, the console's first message to an account, ADR-0181), `src/agent-runner.int.test.ts`, `src/runner.int.test.ts` and `src/runner-bounds.int.test.ts` (the runner's routes, a runner and the console together,
   and what a runner writes within an hour, ADR-0085 and ADR-0132), `src/agent-writers.int.test.ts` (who wrote at a messenger, ADR-0164), `src/agent-transcript.int.test.ts` (the sessions and their transcript, ADR-0086),
+  `src/agent-work.int.test.ts` (what an account is at, ADR-0332),
   `src/transcript-age.int.test.ts` (who reads an event by its age, and the months the worker puts away, ADR-0230), `src/agent-secrets.int.test.ts` (the secret store, ADR-0087), `src/board-wakes.int.test.ts` and `src/briefings.int.test.ts` (whom the board wakes, and the briefings), and `src/workspace-services.int.test.ts` (the services a workspace's agents work with, ADR-0089).
 - The plugins: `src/plugins/*.int.test.ts` cover the host, the record store, the dispatcher, the scheduler and a plugin's schema of its own, as the console's own user and as one that is no superuser;
   `src/http/plugins.int.test.ts` and the `src/http/plugin-*.int.test.ts` beside it cover the plugins' routes: installs with their consent, a command by its words, records, events, the board through a plugin, a secret kept per key, and the headers of the frame;
@@ -304,7 +305,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   inside the frame the origin is opaque, the cookie, the storage and the console's page are out of reach, no request leaves it, and a call the bridge does not know is dropped unanswered; the frame opened as a page of its own is not found;
   and the example plugin's page and widget behind `console serve`, the package's command run as a person runs it, with a token: the frames' files read from the command as anyone, the rest carried with the token, and nothing refused but what the console itself refuses a token.
   `pnpm test:browser`, apart from `pnpm check` and `vitest run`; CI runs it as a job of its own.
-  Beside it, `src/http/home.browser.test.ts` drives the front page as a person arranges it, `src/http/setup.browser.test.ts` the guide an invitation leads a machine to, `src/http/shell.browser.test.ts` the header over the pages, and `src/http/pages.browser.test.ts` what a page does once the console answered, with the answer to one request put in its place by the browser:
+  Beside it, `src/http/home.browser.test.ts` drives the front page as a person arranges it, `src/http/setup.browser.test.ts` the guide an invitation leads a machine to, `src/http/shell.browser.test.ts` the header over the pages,
+  `src/http/agents.browser.test.ts` how an agent account stands as its work begins and ends (ADR-0332), and `src/http/pages.browser.test.ts` what a page does once the console answered, with the answer to one request put in its place by the browser:
   a read that failed said where what was read would stand, and a secret's form, of one value or of a key and its value, that keeps what was typed where the console refused it;
   and `src/http/desk-records.browser.test.ts` a desk's records on its pages, built from the package and served by `console serve --records`: a file that could not be read named, and what it held never said to be none, nor waited for without end.
 
@@ -479,7 +481,8 @@ Some tables need more than their row:
   `read_at` once they read it, one moment for all that a request marks, by which the pages tell what was new when a list was opened.
   Dated by the event; let go after ninety days by the janitor.
   What a member chose to be told of is `people.notifications`: the kinds they turned on or off, the projects turned off and whether their own agents count, and null while they chose nothing; what a plugin that carries notifications elsewhere sends of them is that plugin's to keep, in its own records or tables.
-- `transcript.sessions`: the account (`person_id`) and its `workspace_id`; the `month` it began in (`2026-11`; checked), under which everything of it is kept; `started_at`, `ended_at` and how it `ended` (checked; null each while open); what it ran (`product`, `model`, `effort`, `resumed`, `machine`); the number of its last event (`events`) and when that came (`last_event_at`);
+- `transcript.sessions`: the account (`person_id`) and its `workspace_id`; the `month` it began in (`2026-11`; checked), under which everything of it is kept; `started_at`, `ended_at` and how it `ended` (checked; null each while open); what it ran (`product`, `model`, `effort`, `resumed`, `machine`);
+  the number of its last event (`events`) and when that came (`last_event_at`); what its agent is at (`work`: the turn under way, the sub-agents at work and when the last of either ended, folded as its events arrive, [ADR-0332](../../docs/adr/transcript-and-usage.md); null for a session of before);
   and `chain`, the head of the chain its events' digests fold to ([ADR-0090](../../docs/adr/transcript-and-usage.md)), null for a session begun before the chain was kept;
   and `sealed`, the numbers of its events that were sealed, in the order they were ([ADR-0103](../../docs/adr/transcript-and-usage.md)), which a month that was put away is held to.
   The row stays whatever becomes of its month.

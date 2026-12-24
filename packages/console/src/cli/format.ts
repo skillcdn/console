@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { coresWords, reasonMoment, shownState } from "../agent-state.js";
+import {
+  coresWords,
+  reasonMoment,
+  type ShownState,
+  shownState,
+  shownWork,
+} from "../agent-state.js";
 import { contextOf } from "../agent-turns.js";
 import {
   usageLimitWindow,
@@ -209,11 +215,11 @@ export function formatPersonLine(person: RestPerson, reportsTo?: string | undefi
 }
 
 /**
- * One agent account (ADR-0084): its handle, its name and what it does, the login it signs in
- * with, whom it reports to where the asker sees them, and that nobody signed in with it yet or
- * that it is out, where so.
+ * One agent account (ADR-0084): its handle, its name and what it does, how it stands, in a
+ * word, where it is listed among others (ADR-0332), the login it signs in with, whom it reports
+ * to where the asker sees them, and that nobody signed in with it yet or that it is out, where so.
  */
-export function formatAgentLine(agent: RestAgent): string {
+export function formatAgentLine(agent: RestAgent, listedAt?: number): string {
   const { person, manager } = agent;
   const called = [person.name, person.title].filter(
     (word): word is string => typeof word === "string" && word.length > 0,
@@ -233,7 +239,20 @@ export function formatAgentLine(agent: RestAgent): string {
       : []),
     ...(person.status === "active" ? [] : ["deactivated"]),
   ].join(", ");
-  return `@${person.handle ?? person.login}  ${called.join(", ")}  (${standing})`;
+  const state = listedAt === undefined ? undefined : shownState(agent, listedAt);
+  // Of one nobody signed in with yet, the brackets say so: it has no runner as a matter of course.
+  const stands =
+    state !== undefined
+      ? [STATE_WORDS[state.state]]
+      : person.invited === true
+        ? []
+        : ["no runner yet"];
+  return [
+    `@${person.handle ?? person.login}`,
+    called.join(", "),
+    ...(listedAt === undefined || person.status !== "active" ? [] : stands),
+    `(${standing})`,
+  ].join("  ");
 }
 
 /**
@@ -344,7 +363,7 @@ export function formatAgent(
   const { runner } = agent;
   return [
     formatAgentLine(agent),
-    `state: ${formatAgentState(agent)}`,
+    `state: ${formatAgentState(agent, now)}`,
     ...formatAgentUsage(agent.usage, now),
     ...(conversation === undefined ? [] : [`conversation: ${formatConversation(conversation)}`]),
     ...(runner === null
@@ -587,13 +606,19 @@ export function formatOwnWakeLine(wake: RestOwnWake): string {
  * from. The moment after `since` is the state's alone, and the reason stands apart
  * from it, after `why:`: with when it was said where that is another moment than the state's,
  * a turn that completed or a new conversation under a state that stayed, and with none where
- * it came with the state or the console keeps no moment for it.
+ * it came with the state or the console keeps no moment for it. Of one its runner runs, it is
+ * what the account is at (ADR-0332), then since when its runner runs it.
  */
-export function formatAgentState(agent: RestAgent): string {
-  if (agent.state === null) {
+export function formatAgentState(agent: RestAgent, now: number): string {
+  const state = shownState(agent, now);
+  if (state === undefined) {
     return "no runner has been heard from yet";
   }
-  const state = shownState(agent.state);
+  const at = formatAgentWork(agent, now);
+  if (at !== undefined) {
+    const heard = state.heardAt === null ? "" : `, last heard from ${moment(state.heardAt)}`;
+    return `${at}; its runner runs since ${moment(state.since)}${heard}`;
+  }
   const said = reasonMoment(state);
   const until = state.until === null ? "" : `, until ${moment(state.until)}`;
   // Which window a usage limit stands in, where its product said (ADR-0232): a few hours, or the week.
@@ -602,10 +627,47 @@ export function formatAgentState(agent: RestAgent): string {
   const why =
     state.reason === null
       ? ""
-      : `; why: ${state.state === "waiting" ? "its work was cut, and its runner goes on with it by itself" : state.reason.replaceAll("_", " ")}${window === undefined ? "" : `, in its ${window} window`}${said === undefined ? "" : `, said ${moment(said)}`}`;
+      : `; why: ${state.state === "cut" ? "its work was cut, and its runner goes on with it by itself" : state.reason.replaceAll("_", " ")}${window === undefined ? "" : `, in its ${window} window`}${said === undefined ? "" : `, said ${moment(said)}`}`;
   const heard =
     state.heardAt === null ? "" : `; its runner was last heard from ${moment(state.heardAt)}`;
-  return `${state.state} since ${moment(state.since)}${until}${why}${heard}`;
+  return `${STATE_WORDS[state.state]} since ${moment(state.since)}${until}${why}${heard}`;
+}
+
+/** The word of how an agent account stands: the one on its badge on the pages (ADR-0332). */
+const STATE_WORDS: Readonly<Record<ShownState["state"], string>> = {
+  at_work: "at work",
+  free: "free",
+  cut: "interrupted",
+  running: "running",
+  stopped: "stopped",
+  refused: "refused",
+  failed: "failed",
+  unheard: "unheard",
+};
+
+/**
+ * What an account its runner runs is at (ADR-0332), in the words of its card on the pages: a
+ * turn under way, since when, what began it and with how many sub-agents; the sub-agents that
+ * go on past their turn; or free, since when; and when it was last active, where nothing was
+ * heard of its work for a while. Nothing where its state says why it does not run.
+ */
+function formatAgentWork(agent: RestAgent, now: number): string | undefined {
+  const work = shownWork(agent, now);
+  if (work === undefined) {
+    return undefined;
+  }
+  if (work.at === "held" || work.at === "free") {
+    const since = work.since === undefined ? "" : ` since ${moment(work.since)}`;
+    return work.at === "free" ? `free${since}` : `at work, just finished`;
+  }
+  const quiet = work.quiet === undefined ? "" : `, last active ${moment(work.quiet)}`;
+  const count = work.subagents;
+  const subagents = count === 1 ? "1 sub-agent" : `${count} sub-agents`;
+  if (work.at === "subagents") {
+    const ended = work.turnEnded === undefined ? "" : `, its turn ended ${moment(work.turnEnded)}`;
+    return `at work: ${subagents} since ${moment(work.since)}${ended}${quiet}`;
+  }
+  return `at work since ${moment(work.since)} (${work.by})${count === 0 ? "" : `, ${subagents}`}${quiet}`;
 }
 
 /**

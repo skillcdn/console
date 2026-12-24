@@ -9,7 +9,7 @@ import type { PictureColour } from "./preview-pictures.js";
 /** The people who sign in: the fixture's three, and three more let in for the preview. */
 export type Member = "alice" | "bob" | "carol" | "dana" | "eli" | "gus";
 /** The agent accounts, by handle. */
-export type Agent = "mira" | "juno" | "otis" | "wren" | "pax" | "remy";
+export type Agent = "mira" | "nell" | "ivo" | "tess" | "juno" | "otis" | "wren" | "pax" | "remy";
 export type Who = Member | Agent;
 
 export const MEMBERS: readonly {
@@ -46,6 +46,8 @@ export const AGENTS: readonly {
   readonly manager: Member;
   /** How it stands; `invited` was never set up, `unheard` is the console's own word. */
   readonly state: "running" | "stopped" | "refused" | "failed" | "unheard" | "invited";
+  /** What one that runs is at, but for the one with a conversation: its script (`AT_WORK`). */
+  readonly work?: keyof typeof AT_WORK;
   readonly product: "claude" | "codex";
   readonly machine: string;
   /** How long ago it came to stand so, and was last heard from, in minutes. */
@@ -66,6 +68,43 @@ export const AGENTS: readonly {
     heard: 0,
     // It went on with its conversation a while after it started: a reason with a moment of its own.
     said: 20,
+  },
+  {
+    handle: "nell",
+    name: "Nell",
+    title: "Data analyst",
+    manager: "alice",
+    state: "running",
+    work: "free",
+    product: "claude",
+    machine: "studio-2",
+    since: 3 * 24 * 60,
+    heard: 0,
+  },
+  {
+    handle: "ivo",
+    name: "Ivo",
+    title: "Accessibility reviewer",
+    manager: "alice",
+    state: "running",
+    work: "subagents",
+    product: "claude",
+    machine: "studio-3",
+    since: 7 * 60,
+    heard: 0,
+  },
+  {
+    handle: "tess",
+    name: "Tess",
+    title: "Translator",
+    manager: "carol",
+    state: "running",
+    work: "cut",
+    product: "claude",
+    machine: "studio-3",
+    since: 26 * 60,
+    heard: 0,
+    said: 4,
   },
   {
     handle: "juno",
@@ -123,6 +162,73 @@ export const AGENTS: readonly {
     heard: 0,
   },
 ];
+
+/** One thing of a session, and how long ago it was, in minutes. */
+interface WorkEvent {
+  readonly ago: number;
+  readonly kind: "wake" | "assistant" | "tool_call" | "tool_result" | "status" | "error";
+  readonly text: string;
+  readonly data?: Readonly<Record<string, string | number | boolean | null>>;
+}
+
+/** The sub-agents that go on past the turn that started them, by the call of each. */
+const LOOKING = ["the sign-up form", "the front page", "the handbook", "the docs on a phone"];
+
+/**
+ * What the sessions of the accounts that run hold, beside the one with a conversation: one whose
+ * turn is over; one whose turn is over and whose sub-agents go on; and one whose turn was cut.
+ */
+export const AT_WORK: Readonly<Record<"free" | "subagents" | "cut", readonly WorkEvent[]>> = {
+  free: [
+    {
+      ago: 56,
+      kind: "wake",
+      text: "The weekly numbers are due.",
+      data: { kind: "wake", source: "schedule", key: "weekly-numbers" },
+    },
+    { ago: 48, kind: "assistant", text: "The numbers of the week are on the task." },
+    { ago: 42, kind: "status", text: "The turn completed.", data: { turn: "completed" } },
+  ],
+  subagents: [
+    {
+      ago: 21,
+      kind: "wake",
+      text: "A task was given to you: the pages read with a screen reader.",
+      data: { kind: "wake", source: "board", key: "website#12" },
+    },
+    ...LOOKING.map((what, at) => ({
+      ago: 19,
+      kind: "tool_call" as const,
+      text: JSON.stringify({ description: `Read ${what}` }),
+      data: { tool: "Task", id: `look-${at}`, starts: "reader" },
+    })),
+    ...LOOKING.map((what, at) => ({
+      ago: 19,
+      kind: "tool_result" as const,
+      text: `Reading ${what} in the background.`,
+      data: { id: `look-${at}`, error: false, background: true },
+    })),
+    { ago: 18, kind: "status", text: "The turn completed.", data: { turn: "completed" } },
+    {
+      ago: 1,
+      kind: "assistant",
+      text: "The form's labels are read in order.",
+      data: { parent: "look-0" },
+    },
+  ],
+  cut: [
+    {
+      ago: 31,
+      kind: "wake",
+      text: "A comment on #9 in website.",
+      data: { kind: "wake", source: "board", key: "website#9" },
+    },
+    { ago: 4, kind: "error", text: "The connection to the model was lost." },
+  ],
+};
+
+/** In how many minutes the one whose work was cut goes on with it. */
+export const GOES_ON_IN = 8;
 
 export const TEAMS: readonly {
   readonly key: string;

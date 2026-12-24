@@ -74,13 +74,21 @@ export type TurnWaker = SignalSource | "runner" | "itself" | "other";
 const isSignalSource = (value: string | null): value is SignalSource =>
   value !== null && (SIGNAL_SOURCES as readonly string[]).includes(value);
 
-/** Where one thing a turn was handed came from, as the page names it. */
-const wakerFrom = (signal: Pick<RestTurnSignal, "source">): TurnWaker => {
-  if (signal.source === RUNNER_SOURCE) {
+/** What the source of something a turn was handed is as the pages name it: `other` for one they do not know. */
+export const wakerOfSource = (source: string | null): TurnWaker => {
+  if (source === RUNNER_SOURCE) {
     return "runner";
   }
-  return isSignalSource(signal.source) ? signal.source : "other";
+  return isSignalSource(source) ? source : "other";
 };
+
+/** What began a turn by the word an answer says it in (`RestAgentWork`), read as a word: `other` for one a later console says. */
+export const wakerNamed = (word: string): TurnWaker =>
+  word === "itself" ? word : wakerOfSource(word);
+
+/** Where one thing a turn was handed came from, as the page names it. */
+const wakerFrom = (signal: Pick<RestTurnSignal, "source">): TurnWaker =>
+  wakerOfSource(signal.source);
 
 /**
  * What began a turn: where the first signal it was handed that did not wait came from, the
@@ -239,6 +247,63 @@ export function turnFigures(
       .map(([waker, begun]) => ({ waker, ...turnSums(begun) }))
       .sort((one, other) => other.turns - one.turns),
   };
+}
+
+/** How long an account was at work over a stretch, and of how much of it. */
+export interface WorkedTime {
+  /** In milliseconds. */
+  readonly worked: number;
+  /** Of the time that passed since the figures begin, nights and all, from 0 to 1. */
+  readonly share: number;
+  /** Step by step, in milliseconds, as `turnSteps` has them. */
+  readonly steps: readonly number[];
+}
+
+/**
+ * How long an account was at work over a stretch (ADR-0332): the time in which a turn ran or a
+ * sub-agent went on past the turn that started it, each moment once however many ran in it. It
+ * is out of the time since the stretch began, or since the figures do where they begin later:
+ * where the reader reads less far back (`since`), or where there were more turns than the page
+ * reads (`cut`).
+ */
+export function workedTime(
+  read: Pick<TurnsRead, "items" | "since" | "cut">,
+  period: TurnPeriod,
+  now: Date,
+): WorkedTime {
+  const steps = turnSteps(period, now);
+  const end = now.getTime();
+  const oldest = read.cut ? read.items.at(-1)?.begun : undefined;
+  const begins = [periodStart(period, now).getTime(), Date.parse(read.since)];
+  const start = Math.max(...begins, ...(oldest === undefined ? [] : [Date.parse(oldest)]));
+  const spans = read.items
+    .flatMap((turn) => [
+      [Date.parse(turn.begun), Date.parse(turn.last)] as const,
+      ...(turn.subagentsAfter ?? []).map(
+        (after) => [Date.parse(after.from), Date.parse(after.to)] as const,
+      ),
+    ])
+    .map(([from, to]) => [Math.max(from, start), Math.min(to, end)] as const)
+    .filter(([from, to]) => to > from)
+    .sort(([one], [other]) => one - other);
+  const worked = steps.map(() => 0);
+  let done = start;
+  let at = 0;
+  for (const [begun, to] of spans) {
+    // What of the span no span before it covered, a step at a time.
+    let from = Math.max(begun, done);
+    while (from < to) {
+      while (at < steps.length - 1 && from >= (steps[at + 1]?.start.getTime() ?? end)) {
+        at += 1;
+      }
+      const until = Math.min(to, steps[at + 1]?.start.getTime() ?? end);
+      worked[at] = (worked[at] ?? 0) + (until - from);
+      from = until;
+    }
+    done = Math.max(done, to);
+  }
+  const sum = worked.reduce((whole, one) => whole + one, 0);
+  return { worked: sum, share: end > start ? sum / (end - start) : 0, steps: worked };
 }
 
 /** The turns of one day, the newest first, and what they came to. */

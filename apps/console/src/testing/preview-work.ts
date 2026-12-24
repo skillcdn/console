@@ -12,18 +12,21 @@ import {
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
 import { drizzleOf } from "../db/client.js";
+import { type SessionWork, type WorkEvent, workAfter, workEnded } from "../transcript-work.js";
 import { APP_VERSION } from "../version.js";
 import type { Harness } from "./harness.js";
 import {
   AGENTS,
   type Agent,
   ANSWERED,
+  AT_WORK,
   CATEGORIES,
   COMMENTS,
   CONFIRMATION_LINK,
   type DecisionData,
   FIELD_ERRORS,
   FULL_TASK,
+  GOES_ON_IN,
   type GoalData,
   HANDBOOK,
   HANDBOOK_GOALS,
@@ -636,7 +639,7 @@ const REASONS = {
  * share of the short window and of the week with when each resets, and how long ago it was
  * said. One far from its limit, with the week of a model beside the plan's; one near it in the
  * short window; one whose plan keeps no short window, the week and the model's alone; one near
- * it in the week whose short window has reset since its runner went quiet; and one whose
+ * it in the week whose short window has reset since its runner went quiet; and those whose
  * product never said.
  */
 const USAGE: Partial<
@@ -705,7 +708,10 @@ async function seedAgents(
     const beat = async (session: string | null, delivered: number): Promise<void> => {
       await runner.runnerHeartbeat({
         state: state === "unheard" ? "running" : state,
-        reason: REASONS[state],
+        reason: agent.work === "cut" ? "was_cut" : REASONS[state],
+        ...(agent.work === "cut"
+          ? { until: new Date(now.getTime() + GOES_ON_IN * 60_000).toISOString() }
+          : {}),
         delivered,
         session,
         machine,
@@ -733,9 +739,15 @@ async function seedAgents(
         machine,
       });
       const at = new Date(now.getTime() - agent.since * 60_000).toISOString();
+      const does = agent.work === undefined ? [] : AT_WORK[agent.work];
       await runner.sendTranscript(session.id, {
         events: [
           { n: 1, kind: "status", at, text: "The product started.", data: { line: "started" } },
+          ...does.map(({ ago, ...event }, place) => ({
+            ...event,
+            n: place + 2,
+            at: new Date(now.getTime() - ago * 60_000).toISOString(),
+          })),
           ...(state === "refused"
             ? [
                 {
@@ -769,7 +781,7 @@ async function seedAgents(
           how: state === "stopped" ? "stopped" : "crashed",
         });
       }
-      await beat(state === "unheard" ? session.id : null, delivered);
+      await beat(state === "unheard" || state === "running" ? session.id : null, delivered);
       continue;
     }
 
@@ -998,4 +1010,43 @@ async function agePreviewAgents(harness: Harness, now: Date): Promise<void> {
     ) as kept
     where kept.month = session.month and kept.session_id = session.id
   `);
+  // And what each session's agent is at, folded again from the events as they now stand: the
+  // console folds it as they come (ADR-0332), and they came all at once.
+  const { rows: sessions } = await handle.execute<{
+    id: string;
+    person: string;
+    ended: Date | null;
+  }>(sql`
+    select id, person_id as person, ended_at as ended
+    from transcript.sessions order by started_at, id
+  `);
+  const last = new Map<string, SessionWork>();
+  for (const session of sessions) {
+    const { rows: events } = await handle.execute<
+      Pick<WorkEvent, "kind" | "data"> & { at: Date } & Record<string, unknown>
+    >(sql`
+      select kind, data, received_at as at
+      from transcript.events where session_id = ${session.id} order by n
+    `);
+    const { rows: waits } = await handle.execute<{ number: number }>(sql`
+      select number from agent_signals where person_id = ${session.person} and waits
+    `);
+    const waited = new Set(waits.map((row) => Number(row.number)));
+    let work: SessionWork = { agents: [], ...last.get(session.person) };
+    for (const event of events) {
+      work = workAfter(work, [event], new Date(event.at), waited);
+    }
+    const heard = events.at(-1)?.at;
+    last.set(session.person, {
+      agents: [],
+      ...workEnded({
+        work,
+        endedAt: session.ended === null ? undefined : new Date(session.ended),
+        lastEventAt: heard === undefined ? undefined : new Date(heard),
+      }),
+    });
+    await handle.execute(sql`
+      update transcript.sessions set work = ${JSON.stringify(work)}::jsonb where id = ${session.id}
+    `);
+  }
 }

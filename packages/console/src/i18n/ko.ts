@@ -2340,7 +2340,9 @@ export const ko: Messages = {
         none: "아직 러너가 연결된 적이 없습니다",
         unset: "연결 전",
         running: "실행 중",
-        waiting: "대기 중",
+        at_work: "작업 중",
+        free: "대기 중",
+        cut: "잠시 끊김",
         stopped: "멈춤",
         refused: "거절됨",
         failed: "실패",
@@ -2366,6 +2368,25 @@ export const ko: Messages = {
           no_heartbeat: "러너가 응답하지 않습니다",
         },
         usageLimitIn: (window: string) => `제품의 사용량 한도에 닿았습니다 (${window})`,
+      },
+      work: {
+        length: (days, hours, minutes) =>
+          days > 0
+            ? `${days}일${hours === 0 ? "" : ` ${hours}시간`}`
+            : hours > 0
+              ? `${hours}시간${minutes === 0 ? "" : ` ${minutes}분`}`
+              : `${minutes}분`,
+        begun: "방금 시작했습니다",
+        going: (length) => `${length}째`,
+        subagents: (count) => `서브 에이전트 ${count}개`,
+        started: { before: "", after: " 시작" },
+        turnEnded: { before: "턴은 ", after: "에 마쳤습니다" },
+        ended: "방금 마쳤습니다",
+        free: (length) => `${length}째 일이 없습니다`,
+        freeNow: "하는 일이 없습니다",
+        lastTurn: { before: "마지막 턴 ", after: "" },
+        quiet: (length) => `마지막 활동 ${length} 전`,
+        runs: { before: "러너 ", after: "부터 실행" },
       },
       live: {
         transcript: "에이전트가 하고 있는 일",
@@ -2687,6 +2708,9 @@ export const ko: Messages = {
         turns: "턴",
         idle: "도구를 쓰지 않은 턴",
         read: "입력 토큰",
+        atWork: (share) => `작업 시간 · ${share}`,
+        atWorkNote:
+          "작업 시간은 턴이나 서브 에이전트가 움직인 시간이고, 비율은 고른 기간에서 차지하는 몫입니다. 위의 사용량(구독 한도)과는 다른 값입니다.",
         cached: "캐시된 입력",
         written: "출력 토큰",
         countedOf: (counted: string, turns: string) =>
@@ -2899,7 +2923,7 @@ export const ko: Messages = {
     },
     needYou: {
       title: "확인이 필요한 에이전트",
-      intro: "나에게 보고하는 에이전트 중 실행 중이 아닌 에이전트입니다.",
+      intro: "나에게 보고하는 에이전트 중 멈췄거나 실패했거나 응답이 없는 에이전트입니다.",
     },
     usage: {
       near: "한도에 가까움",
@@ -2928,6 +2952,7 @@ export const ko: Messages = {
         body: "내가 매니저이거나 매니저가 나에게 보고하는 계정이 여기에 나옵니다. 워크스페이스의 모든 에이전트 계정은 사람들에서 볼 수 있습니다.",
       },
       now: "지금",
+      look: "확인 필요",
       runs: "실행",
       usage: "사용량",
       invited: "초대됨",

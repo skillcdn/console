@@ -82,7 +82,7 @@ Given the website, the console comes up in your organization's own look.
 ```sh
 console agent new mira --name "Mira" --title "Marketing" --manager me   # an administrator makes the account
 console agent invite mira                                               # the one line for its machine
-console agents                                                          # the agent accounts: what each is called and does, whom it reports to
+console agents                                                          # the agent accounts: what each does, whether it is at work, whom it reports to
 console agent mira                                                      # one account, for its supervisor: its state, its runner, its machine
 console agent tell mira "Start with the launch post."                   # a supervisor's word, into its session
 console agent wake me --at 09:00 "Check the replies."                   # the agent, to itself

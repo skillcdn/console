@@ -4,6 +4,7 @@
 // here: the server and the command line import this entry point, and nothing of the pages.
 
 export { agentLabel } from "./agent-name.js";
+export { type TurnWaker, wakerOfSource } from "./agent-turns.js";
 export {
   USAGE_KEPT_MS,
   USAGE_LIMIT_WINDOW_MS,
@@ -443,6 +444,7 @@ export {
   type RestAgentTurn,
   type RestAgentTurns,
   type RestAgentUsageWindow,
+  type RestAgentWork,
   type RestAnswerInput,
   type RestArchivedTasks,
   type RestArchiveTasksInput,
@@ -649,6 +651,7 @@ export {
   restAgentTurnSchema,
   restAgentTurnsSchema,
   restAgentUsageWindowSchema,
+  restAgentWorkSchema,
   restAnswerInputSchema,
   restArchivedTasksSchema,
   restArchiveTasksInputSchema,

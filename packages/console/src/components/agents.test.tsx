@@ -5,6 +5,7 @@ import { count, drawn, drawnIn, metersOf, nothing } from "../testing/drawing.js"
 import { ALICE, agentAccount, aRunner, aStanding, BOB, idOf, person } from "../testing/fixtures.js";
 import { AgentStateBadge, AgentUsage } from "./agent-page.js";
 import {
+  AgentAccountCounts,
   AgentAccountForm,
   AgentAccountList,
   AgentPictureSave,
@@ -136,7 +137,60 @@ describe("the agent accounts (ADR-0084)", () => {
       expect(count(together, "<time ")).toBe(2);
     });
 
-    it("says that an account waits where its work was cut and its runner goes on with it later (ADR-0321)", () => {
+    describe("of those their runners run, by what is under way (ADR-0332)", () => {
+      const now = Date.parse("2026-11-10T11:38:00.000Z");
+      const state = aStanding("running", "started", { since: "2026-11-09T19:41:00.000Z" });
+      const work = {
+        turn: { since: "2026-11-10T11:15:00.000Z", by: "board" },
+        subagents: { count: 2, since: "2026-11-10T11:20:00.000Z" },
+        lastAt: "2026-11-10T11:37:00.000Z",
+        turnEndedAt: null,
+        endedAt: null,
+      };
+      const free = { ...work, turn: null, subagents: null, endedAt: "2026-11-10T10:56:00.000Z" };
+
+      it("says on a card how long, with how many sub-agents, and under it since when", () => {
+        const list = <AgentAccountList agents={[row({ state, work })]} now={now} />;
+        const seen = drawn(list);
+        expect(seen).toContain(">At work<");
+        expect(seen).toMatch(
+          /<span>for 23 min · 2 sub-agents<\/span><span class="sc-muted">since <time[^>]*dateTime="2026-11-10T11:15:00\.000Z"[^>]*>[^<]+<\/time> · Board<\/span>/,
+        );
+        // Since when its runner runs it is said at the head of its own page.
+        expect(seen).not.toContain("2026-11-09T19:41");
+        expect(drawnIn(KOREAN, list)).toMatch(
+          /<span>23분째 · 서브 에이전트 2개<\/span><span class="sc-muted"><time[^>]*>[^<]+<\/time> 시작 · 보드<\/span>/,
+        );
+        const waits = drawnIn(
+          KOREAN,
+          <AgentAccountList agents={[row({ state, work: free })]} now={now} />,
+        );
+        expect(waits).toContain(">대기 중<");
+        expect(waits).toContain("<span>42분째 일이 없습니다</span>");
+      });
+
+      it("counts over the list how many stand how, naming only what there is to look at", () => {
+        const agents = [
+          row({ state, work }),
+          row({ state, work: free }),
+          row({ state, work: free }),
+          row(),
+        ];
+        const counts = (of: readonly RestAgent[]) => <AgentAccountCounts agents={of} now={now} />;
+        expect(drawn(counts(agents))).toBe('<p class="sc-note">At work 1 · Free 2</p>');
+        const cut = row({ state: { ...state, reason: "was_cut" } });
+        const failed = row({ state: { ...state, state: "failed" } });
+        expect(drawnIn(KOREAN, counts([...agents, cut, failed, failed]))).toBe(
+          '<p class="sc-note">작업 중 1 · 대기 중 2 · 잠시 끊김 1 · 확인 필요 2</p>',
+        );
+        // One account says it on its card.
+        expect(drawn(counts([row({ state, work })]))).toBe("");
+        // Nor is there anything to count where no runner was heard from yet.
+        expect(drawn(counts([row(UNHEARD), row(UNHEARD)]))).toBe("");
+      });
+    });
+
+    it("says that an account's work was cut and its runner goes on with it later (ADR-0321)", () => {
       const state = aStanding("running", "was_cut", {
         since: "2026-11-08T08:41:00.000Z",
         reasonAt: limit.since,
@@ -144,10 +198,10 @@ describe("the agent accounts (ADR-0084)", () => {
       });
       const list = listOf(row({ state }));
       expect(drawn(list)).toMatch(
-        /<span>its work was cut, and its runner goes on with it by itself<\/span><span class="sc-muted">waiting since <time[^>]*dateTime="2026-11-10T14:12:00\.000Z"/,
+        /<span>its work was cut, and its runner goes on with it by itself<\/span><span class="sc-muted">interrupted since <time[^>]*dateTime="2026-11-10T14:12:00\.000Z"/,
       );
       const korean = drawnIn(KOREAN, list);
-      expect(korean).toContain(">대기 중<");
+      expect(korean).toContain(">잠시 끊김<");
       expect(korean).not.toContain("실행 중");
     });
 

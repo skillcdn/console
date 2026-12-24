@@ -553,11 +553,13 @@ export async function recordHeartbeat(
       throw new Error("agent runner update returned no row");
     }
     // What a page of the account shows at once, that it waits to go on with work that was cut
-    // among it (ADR-0321); what a heartbeat says over and over, when it was heard and what is
-    // left of its allowance, a page reads on its own beat.
+    // among it (ADR-0321), and the session what it is at is read in (ADR-0332); what a heartbeat
+    // says over and over, when it was heard and what is left of its allowance, a page reads on
+    // its own beat.
     if (
       tell ||
       row.delivered !== before.delivered ||
+      row.sessionId !== before.sessionId ||
       before.heardAt === null ||
       (reason === "was_cut") !== (before.reason === "was_cut")
     ) {

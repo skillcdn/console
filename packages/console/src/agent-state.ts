@@ -1,4 +1,5 @@
-import type { RestAgentState } from "./schemas.js";
+import { type TurnWaker, wakerNamed } from "./agent-turns.js";
+import type { RestAgent, RestAgentState, RestAgentWork } from "./schemas.js";
 import type { AgentState } from "./vocabulary.js";
 
 // How an agent account stands (ADR-0085), as the pages and the command read it: the state has
@@ -33,21 +34,169 @@ export function reasonMoment(
     : at;
 }
 
-/** How an agent account is shown to stand: `waiting` is a word of the pages and the command, and no state of the console's. */
+/**
+ * How an agent account is shown to stand. Three are words of the pages and the command, and no
+ * state of the console's: `at_work` and `free` are what an account its runner runs is, by what
+ * is under way in its session (ADR-0332), and `cut` is one whose work was cut (ADR-0321).
+ * `running` is shown only of a console that does not say what an account is at.
+ */
 export interface ShownState extends Omit<RestAgentState, "state"> {
-  readonly state: AgentState | "waiting";
+  readonly state: AgentState | "at_work" | "free" | "cut";
 }
 
 /**
- * How an agent account stands, as the pages and the command show it: as the console keeps it,
- * but for one whose work was cut and whose runner waits before it goes on with it (ADR-0321).
- * It stands as running, since its runner puts it right by itself and nobody is told, and
- * nothing runs all the same: it is waiting, since it was cut.
+ * How long an account is shown at work after the last of its work ended (ADR-0332): turns
+ * follow one another within seconds, and a word that changes with each is read by nobody.
  */
-export function shownState(state: RestAgentState): ShownState {
-  return state.state === "running" && state.reason === "was_cut"
-    ? { ...state, state: "waiting", since: state.reasonAt ?? state.since }
-    : state;
+export const WORK_HELD_MS = 60_000;
+
+/** How long nothing is heard of work under way before that is said beside it (ADR-0332): a word more, and no state. */
+export const WORK_QUIET_MS = 10 * 60_000;
+
+/** What of an agent account its state is read off. */
+type Standing = Pick<RestAgent, "state"> & { readonly work?: RestAgent["work"] };
+
+/** Whether what an account was at ended so lately that it is shown at work still. */
+const isHeld = (work: RestAgentWork, now: number): boolean => {
+  const ended = work.endedAt === null ? Number.NaN : Date.parse(work.endedAt);
+  return now - ended < WORK_HELD_MS;
+};
+
+/**
+ * How an agent account stands at a moment, as the pages and the command show it; nothing where
+ * no runner was heard from yet. As the console keeps it, but for one its runner runs: that is
+ * at work while a turn or a sub-agent is under way and for a minute after the last of them
+ * ended, and free otherwise. And one whose work was cut and whose runner waits before it goes
+ * on with it (ADR-0321) stands as running, since its runner puts it right by itself and nobody
+ * is told, and nothing runs all the same: it is shown as cut, since then.
+ */
+export function shownState(agent: Standing, now: number = Date.now()): ShownState | undefined {
+  const { state, work } = agent;
+  if (state === null) {
+    return undefined;
+  }
+  if (state.state !== "running") {
+    return state;
+  }
+  if (state.reason === "was_cut") {
+    return { ...state, state: "cut", since: state.reasonAt ?? state.since };
+  }
+  if (work === undefined) {
+    return state;
+  }
+  const atWork = work.turn !== null || work.subagents !== null || isHeld(work, now);
+  return { ...state, state: atWork ? "at_work" : "free" };
+}
+
+/**
+ * Whether an account waits for someone to look at it: its runner said, or the console noted,
+ * that it does not run. One no runner was ever heard from is not set up yet, which its card says.
+ */
+export const needsLook = (agent: Pick<RestAgent, "state">): boolean =>
+  agent.state !== null && agent.state !== undefined && agent.state.state !== "running";
+
+/** What an account its runner runs is at, as a row of two lines says it (ADR-0332). */
+export type ShownWork =
+  /** A turn is under way, with sub-agents or none. */
+  | {
+      readonly at: "turn";
+      readonly since: string;
+      readonly by: TurnWaker;
+      readonly subagents: number;
+      readonly quiet: string | undefined;
+    }
+  /** The turn is over, and sub-agents it started go on. */
+  | {
+      readonly at: "subagents";
+      readonly since: string;
+      readonly subagents: number;
+      readonly turnEnded: string | undefined;
+      readonly quiet: string | undefined;
+    }
+  /** Nothing is under way, since less than a minute ago. */
+  | {
+      readonly at: "held";
+      readonly since: string | undefined;
+      readonly turnEnded: string | undefined;
+    }
+  /** Nothing is under way. */
+  | {
+      readonly at: "free";
+      readonly since: string | undefined;
+      readonly turnEnded: string | undefined;
+    };
+
+/** What an account is at, at a moment; nothing where the console does not say, or its state says why it is at nothing. */
+export function shownWork(agent: Standing, now: number = Date.now()): ShownWork | undefined {
+  const { work } = agent;
+  const shown = shownState(agent, now)?.state;
+  if (work === undefined || (shown !== "at_work" && shown !== "free")) {
+    return undefined;
+  }
+  // Nothing heard for a while of work under way: a long command, or an agent that hangs.
+  const heard = work.lastAt === null ? Number.NaN : Date.parse(work.lastAt);
+  const quiet = now - heard > WORK_QUIET_MS ? (work.lastAt ?? undefined) : undefined;
+  const turnEnded = work.turnEndedAt ?? undefined;
+  if (work.turn !== null) {
+    const { since, by } = work.turn;
+    return { at: "turn", since, by: wakerNamed(by), subagents: work.subagents?.count ?? 0, quiet };
+  }
+  if (work.subagents !== null) {
+    const { since, count } = work.subagents;
+    return { at: "subagents", since, subagents: count, turnEnded, quiet };
+  }
+  return { at: shown === "free" ? "free" : "held", since: work.endedAt ?? undefined, turnEnded };
+}
+
+/**
+ * How long it is from a moment to another in the two largest parts that say it, days and
+ * hours, hours and minutes, or minutes; nothing under a minute, or where either is no moment.
+ */
+export function lengthParts(
+  from: string,
+  now: number,
+): { readonly days: number; readonly hours: number; readonly minutes: number } | undefined {
+  const whole = Math.floor((now - Date.parse(from)) / 60_000);
+  if (!(whole >= 1)) {
+    return undefined;
+  }
+  const days = Math.floor(whole / 1_440);
+  return {
+    days,
+    hours: Math.floor(whole / 60) % 24,
+    minutes: days > 0 ? 0 : whole % 60,
+  };
+}
+
+/** How many of some accounts stand how: what a line over a list of them says. */
+export interface StandingCounts {
+  readonly atWork: number;
+  readonly free: number;
+  readonly cut: number;
+  readonly look: number;
+}
+
+export function standingCounts(
+  agents: readonly (Standing & { readonly person: Pick<RestAgent["person"], "status"> })[],
+  now: number = Date.now(),
+): StandingCounts {
+  const counts = { atWork: 0, free: 0, cut: 0, look: 0 };
+  for (const agent of agents) {
+    if (agent.person.status !== "active") {
+      continue;
+    }
+    const state = shownState(agent, now)?.state;
+    if (state === "at_work") {
+      counts.atWork += 1;
+    } else if (state === "free") {
+      counts.free += 1;
+    } else if (state === "cut") {
+      counts.cut += 1;
+    } else if (needsLook(agent)) {
+      counts.look += 1;
+    }
+  }
+  return counts;
 }
 
 /**

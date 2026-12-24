@@ -344,12 +344,25 @@ describe("the preview console", () => {
       ),
     ).toEqual({
       mira: "running",
+      nell: "running",
+      ivo: "running",
+      tess: "running",
       juno: "stopped",
       otis: "refused",
       wren: "failed",
       pax: "unheard",
       remy: null,
     });
+    // Those their runners run, each at something else (ADR-0332): one at work, one free, one
+    // whose sub-agents go on past its turn, and one whose work was cut.
+    const workOf = (handle: string) =>
+      agents.items.find((one) => one.person.handle === handle)?.work;
+    expect(workOf("mira")).toMatchObject({ turn: { by: "board" }, subagents: { count: 2 } });
+    expect(workOf("nell")).toMatchObject({ turn: null, subagents: null });
+    expect(Date.now() - Date.parse(workOf("nell")?.endedAt ?? "")).toBeGreaterThan(40 * 60_000);
+    expect(workOf("ivo")).toMatchObject({ turn: null, subagents: { count: 4 }, endedAt: null });
+    expect(workOf("tess")).toMatchObject({ turn: null, subagents: null });
+    expect(workOf("juno")).toBeUndefined();
     const sessions = await read(agentPath("mira", "sessions"));
     expect(sessions.items).toHaveLength(3);
     expect(Number(sessions.items[0]?.events)).toBeGreaterThan(20);
