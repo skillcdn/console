@@ -1919,8 +1919,7 @@ async function beforeOf(
   }
   // What was written or brought before the agent's conversation began, that conversation holds
   // no more: a moment of the messenger's is held only from then on.
-  const began = host.began?.() ?? 0;
-  const held = (moment: string): boolean => Number(moment) * 1000 >= began;
+  const held = (moment: string): boolean => inConversation(host, moment);
   // How the agent sends where several are (ADR-0192), the last line of a wake: the command
   // that checks at the moment of sending, with the place an answer goes to and the moment of
   // the message that woke, which is the last the agent read there. A message of a channel is
@@ -3126,6 +3125,14 @@ interface Installed {
  */
 const AHEAD = new WeakMap<object, number>();
 
+/** A moment of the machine's clock by the messenger's, in milliseconds since the epoch, as far as an answer said how the two stand (`AHEAD`): what a moment of the messenger's is held against. */
+const slackTime = (host: Pick<WakeHost, "kept">, at: number): number =>
+  at + (AHEAD.get(host.kept) ?? 0);
+
+/** Whether the agent's present conversation holds what was written, or brought to it, at a moment of the messenger's: it began no later (`WakeHost.began`). */
+const inConversation = (host: Pick<WakeHost, "kept" | "began">, moment: string): boolean =>
+  Number(moment) * 1000 >= slackTime(host, host.began?.() ?? 0);
+
 /**
  * From when a message that would have woken the agent is one of the gap being read, in
  * milliseconds since the epoch by the messenger's clock, as the read of the gap goes
@@ -3383,7 +3390,8 @@ async function raiseGathered(
         again.unread.delete(place);
         continue;
       }
-      const late = (host.now?.() ?? now) - Math.round(Number(heard.ts) * 1000) >= LATE_FROM_MS;
+      const written = Math.round(Number(heard.ts) * 1000);
+      const late = slackTime(host, host.now?.() ?? now) - written >= LATE_FROM_MS;
       // Whoever wrote sees that the agent has the message now, as with an event's (ADR-0170).
       const over = host.heard?.();
       let has: boolean | "unread";
@@ -3506,9 +3514,7 @@ async function raiseGathered(
   for (const one of asked) {
     meanwhile.set(one.channel, []);
   }
-  const began = host.began?.() ?? 0;
-  const held = (moment: string): boolean => Number(moment) * 1000 >= began;
-  const seconds = Math.floor(now / 1000);
+  const held = (moment: string): boolean => inConversation(host, moment);
   const [whose, reads] = await within(host, reading, async (until) => {
     // Whose the token is, where no event of this run said it: the account's own messages are
     // told by it, in a conversation a runner before this one noted.
@@ -3677,7 +3683,7 @@ async function raiseGathered(
           ...one.picked.flatMap((message) => [
             ...gatheredMessage(
               message,
-              { own: one.about?.own ?? [], now: seconds },
+              { own: one.about?.own ?? [], now: Math.floor(slackTime(host, now) / 1000) },
               whos.get(one.about?.home) ?? NOBODY,
             ),
           ]),
@@ -4034,8 +4040,7 @@ const lateOf = (host: Pick<WakeHost, "now" | "kept">, heard: Heard, unheard: boo
   ...heard,
   saying: (who) => {
     const [first, ...rest] = heard.saying(who);
-    const now = (host.now?.() ?? 0) + (AHEAD.get(host.kept) ?? 0);
-    const ago = Math.floor(now / 1000) - secondsOf(heard.ts);
+    const ago = Math.floor(slackTime(host, host.now?.() ?? 0) / 1000) - secondsOf(heard.ts);
     return first === undefined
       ? rest
       : [first, { says: lateLine(ago, unheard ? "Slack" : undefined) }, ...rest];
@@ -4772,12 +4777,11 @@ async function sweepOf(
   // What wakes nobody is noted for the gather as an event of it is, but for what the agent
   // was handed already: a message a wake carried, or one of before the last a wake brought it
   // from there, which a gather would read for nothing.
-  const began = host.began?.() ?? 0;
   const note = (noted: Noted): void => {
     const mark = host.kept.get(broughtOf({ channel: noted.channel, thread: undefined }));
     if (
-      Number(noted.ts) * 1000 >= began &&
-      ((mark !== undefined && Number(mark) * 1000 >= began && !before(mark, noted.ts)) ||
+      inConversation(host, noted.ts) &&
+      ((mark !== undefined && inConversation(host, mark) && !before(mark, noted.ts)) ||
         host.kept.has(carriedAs(noted.channel, noted.ts)))
     ) {
       return;

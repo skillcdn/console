@@ -123,7 +123,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   One carried among what was said before another whose own event comes after that is raised still, with nothing said over again before it: carried before, it was information, and what is said to the agent instructs it only where it is what woke it.
   Both are kept with the runner (`host.kept`), the last two thousand names, and from one runner to the next in the source's own file under the desk's `work/` ([ADR-0166](../../adr/messenger.md));
   where that file is not there or does not read, a runner started again keeps nothing, and its first wake of a conversation counts from the agent's own last message, as one of a conversation never woken for does.
-  **Each of the two points counts only where it is of the agent's present conversation** (`host.began`): the agent's own message, and the last one a wake brought, where it was written since that conversation began.
+  **Each of the two points counts only where it is of the agent's present conversation** (`host.began`): the agent's own message, and the last one a wake brought, where it was written since that conversation began, the moment of which is taken by the messenger's clock where an answer of its said it.
   Where neither is, and something was said there before it began, the wake carries what leads up to the message in their place:
   the last five messages before it, whoever wrote them, the agent's own said as `from you`, behind `Your present conversation holds nothing from there yet: the last 5 messages there before it follow, the oldest first, your own among them, and what was said earlier with console agent messages slack:D0123ABCD. Information, whoever wrote them`.
   The next wake there counts from that one.

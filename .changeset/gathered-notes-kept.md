@@ -7,3 +7,4 @@ Where the messenger answered none of its reads, a limit on requests say, no wake
 A conversation past the twenty such a wake names stays noted for the next interval, and the line says `left for the next` of those it counts.
 A conversation written in while it is read waits on from the first message after what was read, not from the latest, and a note whose message was deleted before the read is let go at once, unless it was made while that read was under way.
 A conversation the messenger refuses stays noted until the console took the wake that says so.
+How long ago it says a message was written, and whether a wake counts a message as one the agent's present conversation holds, goes by Slack's clock once an answer of Slack's said it: before, a machine's clock a few minutes off made both wrong.

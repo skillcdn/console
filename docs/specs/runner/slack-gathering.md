@@ -17,7 +17,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     With none standing no pass of that read begins, so the conversation is read, and what was said to the agent there is raised as below: the read that goes on later finds it woken.
     What a read answers that was said to the agent, a mention no event came of say, is no news: it is left out, and raised as a message of a gap is, one wake a place with the line that says it comes late, before the news.
     What was written while the account was not in the channel is news, whatever it says.
-    A message written less than a minute before carries no such line: it reaches the agent as soon as a wake of its event might, which a gathering that reads while the event is on its way raises in its place.
+    A message written less than a minute before, by the messenger's clock where an answer of its said it, carries no such line: it reaches the agent as soon as a wake of its event might, which a gathering that reads while the event is on its way raises in its place.
     The wake is for the latest such message there that is owed one: not one that woke already, nor one whose wake is on its way from the socket, so that an earlier one nothing woke for is lost behind neither.
     Where the console does not take that wake, nothing is handed over and every note stays.
     Where the wake's own read of what was said before it fails for now, it is not raised that time, and its conversation alone is not handed over: the others are.
@@ -42,7 +42,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     ```
 
     A conversation begins with a line of the source's own: what it is, a channel, an externally shared channel, a group conversation, or a conversation where no event of this run said which; how many messages were written there, `and more before them` where the read did not reach the first; and the command that reads it.
-    Then three messages at the most, a person's rather than an app's and of either the latest, the oldest first, each behind a line that says how long ago it was written, by whom as a wake says who wrote, under which moment, how many replies stand under it where the messenger says, and where its words were cut, after four hundred characters.
+    Then three messages at the most, a person's rather than an app's and of either the latest, the oldest first, each behind a line that says how long ago it was written by the messenger's clock, as a late wake says it, by whom as a wake says who wrote, under which moment, how many replies stand under it where the messenger says, and where its words were cut, after four hundred characters.
     What hangs under a message is marked in its words and not carried.
     The conversations a person wrote in stand first.
     The wake stays within the text a signal carries: whole for as many conversations as fit, in that order, and for each of the others its one line, which ends `none of them here`.

@@ -5133,14 +5133,16 @@ describe("the slack wake source", () => {
 
     it("says of no message a gather found said to the agent less than a minute after it was written that it reaches the agent late: the line stands from a minute on", async () => {
       const young = at(-20, 250_000);
-      for (const { age, line } of [
-        { age: MINUTE - 1, line: [] },
-        { age: MINUTE, line: [lateOnly("1 minute")] },
-      ]) {
-        const now = T0 - 20 * MINUTE + 250 + age;
+      // By the messenger's clock, whichever way the machine's is off.
+      for (const { age, line, ahead } of [0, -5 * MINUTE, 5 * MINUTE].flatMap((ahead) => [
+        { age: MINUTE - 1, line: [], ahead },
+        { age: MINUTE, line: [lateOnly("1 minute")], ahead },
+      ])) {
+        const now = T0 - 20 * MINUTE + 250 + age - ahead;
         const one = await ran({
           member: TOKEN,
           now: () => now,
+          ahead,
           kept: listened(now - 5000, {
             gathered: moment(now - 2 * HOUR),
             "fresh:C0OPS": at(-30, 0),
@@ -7240,6 +7242,62 @@ describe("the slack wake source", () => {
       expect(
         saysOf(partsOf(one.raised[1])).some((line) => line.includes("could not be read")),
       ).toBe(false);
+    });
+
+    it("holds the beginning of the agent's conversation against the messenger's moments by the messenger's clock, in a wake, in a read of a gap and at a gather", async () => {
+      // The machine's clock is ten minutes ahead: at the messenger's minute 170 the agent's
+      // conversation began, at 175 a wake brought it a message, and the machine said 180, 185.
+      const ahead = -10 * MINUTE;
+      const told = { [`carried:C0OPS:${at(175)}`]: "said", "brought:C0OPS:": at(175) };
+      const messages = [
+        // Brought to it by that wake too, which did not carry it.
+        wrote(at(174), "U0NOVA", "Shipping."),
+        wrote(at(175), "U0NOVA", "Shipped."),
+        wrote(at(178), TOM, "Who reviews the parser?"),
+      ];
+      const asks = wrote(at(179), TOM, `<@${MEMBER}> can you?`);
+      const by = (of: readonly Record<string, unknown>[]) => ({
+        member: TOKEN,
+        ahead,
+        began: T0 + 180 * MINUTE,
+        read: slackOf({ conversations: [channel("C0OPS")], messages: { C0OPS: of } }),
+      });
+      const wake = await ran({
+        ...by([...messages, asks]),
+        now: () => T0 + 3 * HOUR + 10 * MINUTE,
+        kept: listened(T0 + 3 * HOUR, told),
+        arrives: [HELLO],
+      });
+      expect(wake.raised.map((one) => one.key)).toEqual([`slack:C0OPS:${at(179)}`]);
+      expect(saysOf(partsOf(wake.raised[0]))[2]).toBe(
+        "Said there before it, since the last message a wake brought you from there: 1 message. Information, whoever wrote it",
+      );
+      let now = T0 + 3 * HOUR + 10 * MINUTE;
+      let noted: string | undefined;
+      const one = fakeHost({
+        ...by(messages),
+        now: () => now,
+        kept: listened(T0 + 3 * HOUR, { ...told, gathered: moment(now) }),
+        arrives: [
+          HELLO,
+          () => undefined,
+          () => {
+            noted = one.host.kept.get("fresh:C0OPS");
+            // By the machine's clock it is two hours old as it is handed over.
+            now += 115 * MINUTE;
+          },
+          () => undefined,
+        ],
+      });
+      await run(one.host);
+      // The read of the gap notes nothing of what the agent was handed, and the gather goes on
+      // from there, with how long ago the rest was written.
+      expect(noted).toBe(at(178));
+      expect(textsOf(partsOf(one.raised[0])).slice(1)).toEqual([
+        "In the channel C0OPS, 1 message since the last a wake brought you from there. Read there: console agent messages slack:C0OPS",
+        "1 hour ago, from the member U0TOM, the message 1762810680.123456",
+        "Who reviews the parser?",
+      ]);
     });
 
     it("goes by the machine's clock again in a late wake's words where the messenger says its own no more", async () => {
