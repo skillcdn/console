@@ -4659,6 +4659,24 @@ describe("the slack wake source", () => {
         }),
       });
       expect(more.host.kept.get("fresh:C0DEV")).toBe(at(10));
+      // The wake of a thread carried the message the thread began with, and nothing brought
+      // the agent the channel: the one message is not news of it, and the next one is.
+      for (const [later, noted] of [
+        [[], undefined],
+        [[wrote(at(10), TOM, "Anyone?")], at(10)],
+      ] as const) {
+        const thread = await ran({
+          member: TOKEN,
+          now: () => T0 + 3 * HOUR,
+          kept: listened(T0, { [`carried:C0DEV:${before}`]: "said" }),
+          arrives: [HELLO],
+          read: slackOf({
+            conversations: [channel("C0DEV")],
+            messages: { C0DEV: [wrote(before, TOM, "Who reviews the parser?"), ...later] },
+          }),
+        });
+        expect(thread.host.kept.get("fresh:C0DEV")).toBe(noted);
+      }
     });
 
     it("counts among the rest said to the agent what the read of the gap found further back than the wake's own read reaches", async () => {
