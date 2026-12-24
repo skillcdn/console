@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ApiError } from "./api.js";
 import { en, type Messages } from "./i18n/en.js";
 import { useWords } from "./i18n/index.js";
@@ -35,26 +35,66 @@ export function saysGone(failure: unknown): boolean {
   return failure instanceof ApiError && failure.status === 404;
 }
 
+/** The address the pages are at, the path with its query: what a page says of a change belongs to it. */
+export const AddressContext = createContext("");
+
+/** What a change was refused with, or failed with: the words for the page, the console's code, and the address it was done at. */
+interface Failed {
+  readonly at: string;
+  readonly words: string;
+  readonly code: string | undefined;
+}
+
+/**
+ * Runs a change, and answers whether it went through. `then` is what the page does with the
+ * answer, going on to what was made among it: left out where the person went on by themselves
+ * before the answer came, whom it would take back to a page they left.
+ */
+export type Act = <T>(work: () => Promise<T>, then?: (answer: T) => void) => Promise<boolean>;
+
 /**
  * Runs a change, keeps what went wrong for the page, and says when it is busy. `act` answers
  * whether the change went through, for a form that keeps what was written in it where it did not;
  * `code` is what the console refused the last one with, for a page that offers a way on from it.
+ * What went wrong is said at the address it was done at and gone once the person leaves it: under
+ * another page it would say something of what it is not about, and a form opened again would say
+ * what was refused in it before. Where the person had left before the answer came, it waits for
+ * them to come back.
  */
 export function useAction() {
   const words = useWords();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [code, setCode] = useState<string | undefined>(undefined);
-  const act = async (work: () => Promise<unknown>): Promise<boolean> => {
+  const [failed, setFailed] = useState<Failed | undefined>(undefined);
+  const address = useContext(AddressContext);
+  const [shownAt, setShownAt] = useState(address);
+  if (shownAt !== address) {
+    setShownAt(address);
+    setFailed((last) => (last?.at === address ? last : undefined));
+  }
+  const said = failed?.at === address ? failed : undefined;
+  /** Where the page is now; nowhere once it is gone. */
+  const here = useRef<string | undefined>(address);
+  useEffect(() => {
+    here.current = address;
+    return () => {
+      here.current = undefined;
+    };
+  }, [address]);
+  const act: Act = async (work, then) => {
     setBusy(true);
-    setError(undefined);
-    setCode(undefined);
+    setFailed(undefined);
     try {
-      await work();
+      const answer = await work();
+      if (here.current === address) {
+        then?.(answer);
+      }
       return true;
     } catch (failure) {
-      setError(errorWords(failure, words.common.somethingWentWrong, words));
-      setCode(failure instanceof ApiError ? failure.code : undefined);
+      setFailed({
+        at: address,
+        words: errorWords(failure, words.common.somethingWentWrong, words),
+        code: failure instanceof ApiError ? failure.code : undefined,
+      });
       return false;
     } finally {
       setBusy(false);
@@ -66,13 +106,12 @@ export function useAction() {
    */
   const send = async <T>(work: () => Promise<T>): Promise<T> => {
     setBusy(true);
-    setError(undefined);
-    setCode(undefined);
+    setFailed(undefined);
     try {
       return await work();
     } finally {
       setBusy(false);
     }
   };
-  return { busy, error, code, act, send };
+  return { busy, error: said?.words, code: said?.code, act, send };
 }

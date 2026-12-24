@@ -51,6 +51,41 @@ async function answering(
   return () => page.unroute("**/api/v1/**", handler);
 }
 
+/**
+ * Holds the console's answer to some of the page's requests back until it is let go: what a
+ * slow line does. The console is asked at once; `went` resolves once it has been.
+ */
+async function holding(page: Page, asked: (method: string, url: URL) => boolean) {
+  const answered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const handler = async (route: Route) => {
+    const request = route.request();
+    if (!asked(request.method(), new URL(request.url()))) {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    answered.resolve();
+    await gate.promise;
+    await route.fulfill({ response });
+  };
+  await page.route("**/api/v1/**", handler);
+  return {
+    went: answered.promise,
+    /** Lets the answer go, and waits until the page has had it. */
+    letGo: async () => {
+      const had = page.waitForResponse((response) =>
+        asked(response.request().method(), new URL(response.url())),
+      );
+      gate.resolve();
+      await (await had).finished();
+      await page.unroute("**/api/v1/**", handler);
+      // A turn of the page's own, for what it does with the answer.
+      await page.evaluate("new Promise((done) => setTimeout(done, 100))");
+    },
+  };
+}
+
 /** A read of one path, whatever its query. */
 const readOf =
   (path: string, also: (url: URL) => boolean = () => true) =>
@@ -1594,6 +1629,81 @@ describe("what a runner said of itself, at a phone's width (ADR-0293, ADR-0295, 
       await sent(admin, "PATCH", "/api/v1/me", { language: "en" });
     }
     await admin.context().close();
+  });
+});
+
+describe("what is answered once the person went on", () => {
+  it("lays no task's bell on another, takes nobody back to a form they left, and says a refusal at its form alone", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "late", name: "Late" });
+    const whole = (await sent(page, "POST", "/api/v1/projects/late/tasks", {
+      title: "The whole",
+    })) as { readonly id: string };
+    await sent(page, "POST", "/api/v1/projects/late/tasks", {
+      title: "A part",
+      parentId: whole.id,
+    });
+    const part = `${console_.origin}/projects/late/tasks/2`;
+    const wholeAt = `${console_.origin}/projects/late/tasks/1`;
+    const bell = page.getByRole("button", { name: /^Turn this task's notifications/ });
+    const toWhole = page.locator('.sc-main a[href="/projects/late/tasks/1"]').first();
+
+    // The bell of the part, turned off just before going on to the task it is part of.
+    await page.goto(part);
+    await bell.waitFor();
+    expect(await bell.getAttribute("aria-pressed")).toBe("true");
+    const follow = await holding(
+      page,
+      (method, url) => method === "PUT" && url.pathname.endsWith("/follow"),
+    );
+    await bell.click();
+    await follow.went;
+    await toWhole.click();
+    await page.waitForURL(wholeAt);
+    await page.locator("h1", { hasText: "The whole" }).waitFor();
+    await expect.poll(() => bell.getAttribute("aria-pressed")).toBe("true");
+    await follow.letGo();
+    expect(await bell.getAttribute("aria-pressed")).toBe("true");
+    // The press itself is kept: the part's bell is off.
+    await page.goBack();
+    await page.waitForURL(part);
+    await expect.poll(() => bell.getAttribute("aria-pressed")).toBe("false");
+
+    // A form saved, and left before the console said so: the person stays where they went.
+    await page.goto(`${part}?edit`);
+    const title = page.locator(".sc-main form input").first();
+    await title.fill("A part, renamed");
+    const save = await holding(page, (method) => method === "PATCH");
+    await page.locator('.sc-main form button[type="submit"]').click();
+    await save.went;
+    await page.locator('a[href="/projects/late"]').first().click();
+    await page.waitForURL(`${console_.origin}/projects/late`);
+    await save.letGo();
+    expect(page.url()).toBe(`${console_.origin}/projects/late`);
+    await page.locator("text=A part, renamed").first().waitFor();
+
+    // A form of rules that was refused, cancelled and opened again: it says nothing of before.
+    const settings = `${console_.origin}/projects/late/settings`;
+    await page.goto(settings);
+    const write = page.locator('a[href="/projects/late/settings?rules"]');
+    await write.click();
+    const back = await answering(page, (method) => method === "PUT", {
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { code: "document.conflict", message: "Refused." } }),
+    });
+    await page.locator(".sc-main form textarea").fill("Work in small steps.");
+    await page.locator('.sc-main form button[type="submit"]').click();
+    const refusal = page.locator(".sc-main .sc-callout-danger");
+    await refusal.waitFor();
+    await back();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.waitForURL(settings);
+    expect(await refusal.count()).toBe(0);
+    await write.click();
+    await page.locator(".sc-main form textarea").waitFor();
+    expect(await refusal.count()).toBe(0);
+    await page.context().close();
   });
 });
 

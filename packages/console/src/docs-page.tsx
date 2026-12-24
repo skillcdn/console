@@ -175,15 +175,6 @@ export function DocsPage(props: DocsPageProps) {
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [searched, setSearched] = useState(0);
   const { busy, error, code, act } = useAction();
-  // What a change was refused with is said where it was made, and left there: under another
-  // page, or once a form is closed, it would say something of what it is not about.
-  const address = docHref(props.project.key, path, view);
-  const [changedAt, setChangedAt] = useState(address);
-  const change = (work: () => Promise<unknown>): Promise<boolean> => {
-    setChangedAt(address);
-    return act(work);
-  };
-  const refused = changedAt === address ? error : undefined;
   // Where the form of a new page was last sent to; and the page it wrote, where a picture sent
   // after the words was refused: the page is its own by then, and the next write goes on from it.
   const [sentTo, setSentTo] = useState("");
@@ -204,6 +195,9 @@ export function DocsPage(props: DocsPageProps) {
   const wanted = view.kind === "read" ? view.version : undefined;
   const query = view.kind === "search" ? view.q : undefined;
   const latest = document?.version;
+  /** Shows a page as a change of it was answered: not over another one the person went on to meanwhile. */
+  const show = (changed: RestDocument) =>
+    setDocument((shown) => (shown?.path === changed.path ? changed : shown));
 
   // The folder and the page at the path, asked for again whenever a page of the project changed,
   // and when a person asks after a read that failed.
@@ -354,9 +348,9 @@ export function DocsPage(props: DocsPageProps) {
       {problem !== undefined && (
         <DocumentsUnread said={problem} onAgain={() => setSearched((count) => count + 1)} />
       )}
-      {refused !== undefined && (
+      {error !== undefined && (
         <WriteRefused
-          said={isNew && code === "document.conflict" ? words.taken : refused}
+          said={isNew && code === "document.conflict" ? words.taken : error}
           code={isNew || view.kind === "edit" ? code : undefined}
           pageHref={isNew ? toDoc(sentTo) : here}
         />
@@ -399,18 +393,20 @@ export function DocsPage(props: DocsPageProps) {
             folder={folder}
             busy={busy}
             onSubmit={(input) =>
-              void change(async () => {
-                setSentTo(input.path);
-                const own = begun.current?.path === input.path ? begun.current : undefined;
-                const written = await actions.writeDocument(input.path, {
-                  title: input.title,
-                  body: input.body,
-                  baseVersion: own?.version ?? input.baseVersion,
-                });
-                begun.current = written;
-                await attachAll(written.path, input.files, written);
-                navigation.replace(toDoc(written.path));
-              })
+              void act(
+                async () => {
+                  setSentTo(input.path);
+                  const own = begun.current?.path === input.path ? begun.current : undefined;
+                  const written = await actions.writeDocument(input.path, {
+                    title: input.title,
+                    body: input.body,
+                    baseVersion: own?.version ?? input.baseVersion,
+                  });
+                  begun.current = written;
+                  return attachAll(written.path, input.files, written);
+                },
+                (written) => navigation.replace(toDoc(written.path)),
+              )
             }
             onCancel={() => navigation.back(here)}
           />
@@ -443,17 +439,19 @@ export function DocsPage(props: DocsPageProps) {
               document={page}
               busy={busy}
               onSubmit={(input) =>
-                void change(async () => {
-                  const written = await actions.writeDocument(page.path, {
-                    title: input.title,
-                    body: input.body,
-                    baseVersion: input.baseVersion,
-                  });
-                  // The page as it stands from here on, whatever becomes of the pictures.
-                  setDocument(written);
-                  setDocument(await attachAll(page.path, input.files, written));
-                  navigation.replace(here);
-                })
+                void act(
+                  async () => {
+                    const written = await actions.writeDocument(page.path, {
+                      title: input.title,
+                      body: input.body,
+                      baseVersion: input.baseVersion,
+                    });
+                    // The page as it stands from here on, whatever becomes of the pictures.
+                    show(written);
+                    show(await attachAll(page.path, input.files, written));
+                  },
+                  () => navigation.replace(here),
+                )
               }
               onCancel={() => navigation.back(here)}
             />
@@ -483,20 +481,20 @@ export function DocsPage(props: DocsPageProps) {
             number === undefined ? here : docHref(key, path, { kind: "read", version: number })
           }
           onArchive={() =>
-            void change(async () => {
-              setDocument(await actions.archiveDocument(page.path));
+            void act(async () => {
+              show(await actions.archiveDocument(page.path));
             })
           }
           onRestore={() =>
-            void change(async () => {
-              setDocument(await actions.restoreDocument(page.path));
+            void act(async () => {
+              show(await actions.restoreDocument(page.path));
             })
           }
           // Answered with whether the console took it: the form keeps the file and its name where not.
           onAttach={(file, label) =>
-            change(async () => {
+            act(async () => {
               const bytes = new Uint8Array(await file.arrayBuffer());
-              setDocument(
+              show(
                 await actions.attachDocumentFile(page.path, {
                   name: file.name,
                   bytes,

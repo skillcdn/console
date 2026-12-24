@@ -217,7 +217,7 @@ import {
 import { projectPath } from "./routes.js";
 import { SetupPage } from "./setup-page.js";
 import { currentTab, tabTitle } from "./tab-title.js";
-import { errorWords, saysGone, useAction } from "./use-action.js";
+import { type Act, AddressContext, errorWords, saysGone, useAction } from "./use-action.js";
 import { useGlances } from "./use-glances.js";
 import { goneFor } from "./use-read.js";
 
@@ -579,13 +579,14 @@ function ProjectsPage(props: {
             skillsSource={data.me?.workspace.skills.source}
             organizationAddress={data.me?.workspace.skills.address ?? null}
             onSubmit={(input, icon) =>
-              void act(async () => {
-                const made = await data.actions.createProject(
-                  input as RestProjectInput,
-                  icon instanceof File ? uploadOf(icon) : undefined,
-                );
-                navigation.replace(projectHref(made.key));
-              })
+              void act(
+                () =>
+                  data.actions.createProject(
+                    input as RestProjectInput,
+                    icon instanceof File ? uploadOf(icon) : undefined,
+                  ),
+                (made) => navigation.replace(projectHref(made.key)),
+              )
             }
             onCancel={() => navigation.back(PATHS.projects)}
           />
@@ -1037,7 +1038,7 @@ function TaskPage(props: {
   readonly navigation: Navigation;
   readonly busy: boolean;
   readonly error: string | undefined;
-  readonly act: (work: () => Promise<unknown>) => Promise<unknown>;
+  readonly act: Act;
   /** Runs a change whose failure its form says in its place: the verdict, a comment. */
   readonly send: <T>(work: () => Promise<T>) => Promise<T>;
 }) {
@@ -1101,12 +1102,15 @@ function TaskPage(props: {
       ),
     [],
   );
-  // What the reader is told of this task (ADR-0157): read with it.
+  // What the reader is told of this task (ADR-0157): read with it, and kept with the task it is
+  // of, since the answer to a press may come once the page went on to another.
   const { taskFollow, followTask } = data.actions;
-  const [follow, setFollow] = useState<RestTaskFollow | undefined>(undefined);
+  const [followOf, setFollowOf] = useState<
+    { readonly task: string; readonly follow: RestTaskFollow } | undefined
+  >(undefined);
   const followed = task?.id;
+  const follow = followOf !== undefined && followOf.task === followed ? followOf.follow : undefined;
   useEffect(() => {
-    setFollow(undefined);
     if (followed === undefined) {
       return;
     }
@@ -1114,7 +1118,7 @@ function TaskPage(props: {
     taskFollow(followed, controller.signal)
       .then((found) => {
         if (!controller.signal.aborted) {
-          setFollow(found);
+          setFollowOf({ task: followed, follow: found });
           settle("follow", undefined);
         }
       })
@@ -1354,10 +1358,10 @@ function TaskPage(props: {
         busy={busy}
         error={error}
         onChange={(target, patch) =>
-          void act(async () => {
-            await data.actions.updateTask(target.id, patch);
-            navigation.replace(here);
-          })
+          void act(
+            () => data.actions.updateTask(target.id, patch),
+            () => navigation.replace(here),
+          )
         }
         onMove={
           archived
@@ -1365,11 +1369,13 @@ function TaskPage(props: {
             : (target, state) => void act(() => data.actions.updateTask(target.id, { state }))
         }
         onRaiseDecision={(input, files) =>
-          void act(async () => {
-            await data.actions.raiseDecision(input, uploadsOf(files));
-            await readThread(task.id);
-            navigation.replace(here);
-          })
+          void act(
+            async () => {
+              await data.actions.raiseDecision(input, uploadsOf(files));
+              await readThread(task.id);
+            },
+            () => navigation.replace(here),
+          )
         }
         onAnswer={(decision, input) =>
           void act(async () => {
@@ -1409,7 +1415,12 @@ function TaskPage(props: {
                 busy,
                 onChange: (on) =>
                   void act(async () => {
-                    setFollow(await followTask(task.id, on));
+                    const found = await followTask(task.id, on);
+                    setFollowOf((held) =>
+                      held === undefined || held.task === task.id
+                        ? { task: task.id, follow: found }
+                        : held,
+                    );
                   }),
               }
         }
@@ -1417,10 +1428,10 @@ function TaskPage(props: {
           archived
             ? undefined
             : (target) =>
-                void act(async () => {
-                  await data.actions.archiveTask(target.id);
-                  navigation.go(projectHref(key, "archive"));
-                })
+                void act(
+                  () => data.actions.archiveTask(target.id),
+                  () => navigation.go(projectHref(key, "archive")),
+                )
         }
         onRestore={
           archived
@@ -1725,10 +1736,10 @@ function ProjectPage(props: {
             findGoals={data.actions.findGoals}
             busy={busy}
             onSubmit={(input: RestTaskInput) =>
-              void act(async () => {
-                const made = await data.actions.createTask(input);
-                navigation.replace(taskHref(key, made.number));
-              })
+              void act(
+                () => data.actions.createTask(input),
+                (made) => navigation.replace(taskHref(key, made.number)),
+              )
             }
             onCancel={() => navigation.back(projectHref(key))}
           />
@@ -1862,10 +1873,10 @@ function ProjectPage(props: {
               categories={data.categories}
               busy={busy}
               onSubmit={(input) =>
-                void act(async () => {
-                  const made = await data.actions.createGoal(input);
-                  navigation.replace(goalHref(key, made.id));
-                })
+                void act(
+                  () => data.actions.createGoal(input),
+                  (made) => navigation.replace(goalHref(key, made.id)),
+                )
               }
               onCancel={() => navigation.back(projectHref(key, "roadmap"))}
             />
@@ -1930,10 +1941,10 @@ function ProjectPage(props: {
               categories={data.categories}
               busy={busy}
               onSubmit={(input) =>
-                void act(async () => {
-                  await data.actions.updateGoal(goal.id, input);
-                  navigation.replace(here);
-                })
+                void act(
+                  () => data.actions.updateGoal(goal.id, input),
+                  () => navigation.replace(here),
+                )
               }
               onCancel={() => navigation.back(here)}
             />
@@ -2081,10 +2092,10 @@ function ProjectPage(props: {
             me={data.me?.person ?? undefined}
             busy={busy}
             onSubmit={(input: RestDecisionInput, files: readonly File[]) =>
-              void act(async () => {
-                const made = await data.actions.raiseDecision(input, uploadsOf(files));
-                navigation.replace(decisionHref(key, made.id));
-              })
+              void act(
+                () => data.actions.raiseDecision(input, uploadsOf(files)),
+                (made) => navigation.replace(decisionHref(key, made.id)),
+              )
             }
             onCancel={() => navigation.back(projectHref(key, "decisions"))}
           />
@@ -2420,15 +2431,17 @@ function ProjectSettingsPage(props: {
             skillsSource={skills?.source}
             organizationAddress={skills?.address ?? null}
             onSubmit={(input, icon) =>
-              void act(async () => {
-                await data.actions.updateProject(input as RestProjectPatch);
-                if (icon === null) {
-                  await data.actions.removeProjectIcon();
-                } else if (icon !== undefined) {
-                  await data.actions.setProjectIcon(uploadOf(icon));
-                }
-                navigation.replace(here);
-              })
+              void act(
+                async () => {
+                  await data.actions.updateProject(input as RestProjectPatch);
+                  if (icon === null) {
+                    await data.actions.removeProjectIcon();
+                  } else if (icon !== undefined) {
+                    await data.actions.setProjectIcon(uploadOf(icon));
+                  }
+                },
+                () => navigation.replace(here),
+              )
             }
             onCancel={() => navigation.back(here)}
           />
@@ -2453,14 +2466,15 @@ function ProjectSettingsPage(props: {
                 template={PROJECT_RULES_TEMPLATE}
                 busy={busy}
                 onSubmit={(input) =>
-                  void act(async () => {
-                    await data.actions.writeDocument(RULES_PATH, {
-                      title: RULES_TITLE,
-                      body: input.body,
-                      baseVersion: input.baseVersion,
-                    });
-                    navigation.replace(here);
-                  })
+                  void act(
+                    () =>
+                      data.actions.writeDocument(RULES_PATH, {
+                        title: RULES_TITLE,
+                        body: input.body,
+                        baseVersion: input.baseVersion,
+                      }),
+                    () => navigation.replace(here),
+                  )
                 }
                 onCancel={() => navigation.back(here)}
               />
@@ -2490,19 +2504,19 @@ function ProjectSettingsPage(props: {
           onCancelConnect={data.actions.cancelPackTokenConnection}
           onConnected={() => navigation.replace(here)}
           onSubmit={(token) =>
-            void act(async () => {
-              await data.actions.setPackToken(token);
-              navigation.replace(here);
-            })
+            void act(
+              () => data.actions.setPackToken(token),
+              () => navigation.replace(here),
+            )
           }
           onRemove={
             project.packToken === null
               ? undefined
               : () =>
-                  void act(async () => {
-                    await data.actions.removePackToken();
-                    navigation.replace(here);
-                  })
+                  void act(
+                    () => data.actions.removePackToken(),
+                    () => navigation.replace(here),
+                  )
           }
           onBack={() => navigation.back(here)}
         />
@@ -2782,6 +2796,8 @@ function SkillNotesPage(props: { readonly data: ConsoleData }) {
               <input
                 type="checkbox"
                 checked={closed}
+                // Not while the rest of the list there is read, which would be put under the other's.
+                disabled={busy}
                 onChange={(event) => setClosed(event.target.checked)}
               />
               {said.showClosed}
@@ -3081,12 +3097,14 @@ function WorkspaceSettingsPage(props: {
             people={data.people}
             busy={busy}
             onSubmit={(patch) =>
-              void act(async () => {
-                await data.actions.updateWorkspace(patch);
-                // The panel says who keeps the skills as the console answers it: asked again.
-                setKept(await readNotes({ state: "open", limit: 1 }));
-                navigation.replace(PATHS.settings);
-              })
+              void act(
+                async () => {
+                  await data.actions.updateWorkspace(patch);
+                  // The panel says who keeps the skills as the console answers it: asked again.
+                  setKept(await readNotes({ state: "open", limit: 1 }));
+                },
+                () => navigation.replace(PATHS.settings),
+              )
             }
             onCancel={() => navigation.back(PATHS.settings)}
           />
@@ -3111,15 +3129,17 @@ function WorkspaceSettingsPage(props: {
                 template=""
                 busy={busy}
                 onSubmit={(input) =>
-                  void act(async () => {
-                    setRules(
-                      await data.actions.writeRules({
-                        body: input.body,
-                        baseVersion: input.baseVersion,
-                      }),
-                    );
-                    navigation.replace(PATHS.settings);
-                  })
+                  void act(
+                    async () => {
+                      setRules(
+                        await data.actions.writeRules({
+                          body: input.body,
+                          baseVersion: input.baseVersion,
+                        }),
+                      );
+                    },
+                    () => navigation.replace(PATHS.settings),
+                  )
                 }
                 onCancel={() => navigation.back(PATHS.settings)}
               />
@@ -3154,19 +3174,19 @@ function WorkspaceSettingsPage(props: {
           onCancelConnect={data.actions.cancelWorkspacePackTokenConnection}
           onConnected={() => navigation.replace(PATHS.settings)}
           onSubmit={(token) =>
-            void act(async () => {
-              await data.actions.setWorkspacePackToken(token);
-              navigation.replace(PATHS.settings);
-            })
+            void act(
+              () => data.actions.setWorkspacePackToken(token),
+              () => navigation.replace(PATHS.settings),
+            )
           }
           onRemove={
             held === null
               ? undefined
               : () =>
-                  void act(async () => {
-                    await data.actions.removeWorkspacePackToken();
-                    navigation.replace(PATHS.settings);
-                  })
+                  void act(
+                    () => data.actions.removeWorkspacePackToken(),
+                    () => navigation.replace(PATHS.settings),
+                  )
           }
           onBack={() => navigation.back(PATHS.settings)}
         />
@@ -3224,10 +3244,10 @@ function WorkspaceSettingsPage(props: {
             workspace={workspace}
             busy={busy}
             onSubmit={(patch) =>
-              void act(async () => {
-                await data.actions.updateWorkspace(patch);
-                navigation.replace(PATHS.settings);
-              })
+              void act(
+                () => data.actions.updateWorkspace(patch),
+                () => navigation.replace(PATHS.settings),
+              )
             }
             onCancel={() => navigation.back(PATHS.settings)}
           />
@@ -4530,12 +4550,12 @@ function NewAgentPage(props: {
             busy={busy}
             error={error}
             onSubmit={(input) =>
-              void act(async () => {
-                await data.actions.createAgent(input);
+              void act(
+                () => data.actions.createAgent(input),
                 // To the account's page, which says what is next: the invitation that leads a
                 // machine to it, made there.
-                navigation.replace(agentHref(input.handle));
-              })
+                () => navigation.replace(agentHref(input.handle)),
+              )
             }
             onCancel={() => navigation.back(PATHS.agents)}
           />
@@ -4574,6 +4594,8 @@ function WorkspacePage(props: {
   if (route.name === "plugins-settings") {
     return (
       <PluginSettingsPage
+        // Of its own for each plugin: what a change of one answers is laid on no other.
+        key={route.plugin ?? ""}
         plugin={route.plugin}
         data={data}
         client={client}
@@ -4590,7 +4612,14 @@ function WorkspacePage(props: {
     return <MyDecisionsPage data={data} />;
   }
   if (route.name === "my-decision") {
-    return <MyDecisionPage id={route.id} data={data} />;
+    return (
+      <MyDecisionPage
+        // Of its own for each decision: the answer to a press on one is laid on no other.
+        key={route.id}
+        id={route.id}
+        data={data}
+      />
+    );
   }
   if (route.name === "notification-settings") {
     return <NotificationSettingsPage data={data} />;
@@ -4716,10 +4745,10 @@ function WorkspacePage(props: {
             <TeamForm
               busy={busy}
               onSubmit={(input) =>
-                void act(async () => {
-                  await data.actions.createTeam(input);
-                  navigation.replace(PATHS.teams);
-                })
+                void act(
+                  () => data.actions.createTeam(input),
+                  () => navigation.replace(PATHS.teams),
+                )
               }
               onCancel={() => navigation.back(PATHS.teams)}
             />
@@ -4767,10 +4796,10 @@ function WorkspacePage(props: {
               providers={data.me?.signIn ?? []}
               busy={busy}
               onSubmit={(input) =>
-                void act(async () => {
-                  await data.actions.createListing(input);
-                  navigation.replace(PATHS.people);
-                })
+                void act(
+                  () => data.actions.createListing(input),
+                  () => navigation.replace(PATHS.people),
+                )
               }
               onCancel={() => navigation.back(PATHS.people)}
             />
@@ -4836,7 +4865,15 @@ function WorkspacePage(props: {
     );
   }
   if (route.name === "person-agents") {
-    return <PersonAgentsPage id={route.id} data={data} components={components} />;
+    return (
+      <PersonAgentsPage
+        // Of its own for each member: what is one's is shown under no other's name.
+        key={route.id}
+        id={route.id}
+        data={data}
+        components={components}
+      />
+    );
   }
   if (route.name === "connect") {
     return <ConnectPage code={route.code} data={data} navigation={navigation} />;
@@ -5019,10 +5056,12 @@ function WorkspacePage(props: {
                   daysAtMost={data.me?.workspace.tokenDaysAtMost}
                   busy={busy}
                   onSubmit={(input) =>
-                    void act(async () => {
-                      setFresh(await data.actions.createToken(input));
-                      navigation.replace(agentsHref("connected"));
-                    })
+                    void act(
+                      async () => {
+                        setFresh(await data.actions.createToken(input));
+                      },
+                      () => navigation.replace(agentsHref("connected")),
+                    )
                   }
                   onCancel={() => navigation.back(agentsHref("connected"))}
                 />
@@ -5483,9 +5522,11 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
     }, [tab, address]);
     return (
       <LanguageContext.Provider value={pack}>
-        <RemotePicturesContext.Provider value={pictureSrc}>
-          <AvatarSetsContext.Provider value={avatarSets}>{content}</AvatarSetsContext.Provider>
-        </RemotePicturesContext.Provider>
+        <AddressContext.Provider value={address}>
+          <RemotePicturesContext.Provider value={pictureSrc}>
+            <AvatarSetsContext.Provider value={avatarSets}>{content}</AvatarSetsContext.Provider>
+          </RemotePicturesContext.Provider>
+        </AddressContext.Provider>
       </LanguageContext.Provider>
     );
   }
