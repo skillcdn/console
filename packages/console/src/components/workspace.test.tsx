@@ -4,16 +4,22 @@ import { servicesAnswerOf } from "../services.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
   deviceTimeZone,
+  type MessengerSlot,
   messengerAdded,
+  messengerChanged,
+  messengerRemoved,
   messengersToAdd,
   offsetOf,
+  serviceNamed,
   timeZoneGroups,
   WorkspaceServicesForm,
+  type WorkspaceServicesHeld,
   WorkspaceServicesView,
   WorkspaceSettingsForm,
   WorkspaceSettingsView,
   workspaceServicesHeld,
   workspaceServicesPatch,
+  workspaceServicesProblems,
 } from "./workspace.js";
 
 describe("the workspace's settings", () => {
@@ -80,6 +86,64 @@ describe("the workspace's settings", () => {
       expect(html).toContain("&lt;b&gt;chat&lt;/b&gt;.acme.example");
     });
 
+    it("says which service a field is of, and names the one it does not know by its name", () => {
+      // Two services of one kind have fields of one name: what each stands in is named.
+      for (const name of ["Sign-in", "Git host"]) {
+        const label = new RegExp(`<label id="([^"]+)" class="sc-settings-label"[^>]*>${name}<`);
+        const id = label.exec(form)?.[1];
+        expect(id).toBeDefined();
+        expect(form).toContain(
+          `<div class="sc-settings-row" role="group" aria-labelledby="${id}">`,
+        );
+      }
+      const card = /<span id="([^"]+)" class="sc-name">matrix<\/span>/.exec(form)?.[1];
+      expect(form).toContain(
+        `<div class="sc-sheet sc-messenger" role="group" aria-labelledby="${card}">`,
+      );
+      expect(form).toContain('aria-label="Remove matrix"');
+      // The browser asks for the name where none is written.
+      expect(form).toMatch(/<input class="sc-input" required="" [^>]*value="matrix"\/>/);
+    });
+
+    it("offers to sign in through what people sign in through, and what stands", () => {
+      const options = (html: string) =>
+        [
+          ...(/<select.*?<\/select>/.exec(html)?.[0] ?? "").matchAll(/<option value="([^"]*)"/g),
+        ].map(([, kind]) => kind);
+      const offered = (services: typeof named.services | { identity: { kind: string } } | object) =>
+        options(
+          drawn(
+            <WorkspaceServicesForm
+              workspace={{ ...named, services }}
+              signIn={[{ key: "gh" }]}
+              onSubmit={nothing}
+            />,
+          ),
+        );
+      expect(offered({})).toEqual(["", "github"]);
+      expect(offered(named.services)).toEqual(["", "github", "google-workspace"]);
+      // One the package does not know is named there where it stands, to be taken away.
+      expect(offered({ identity: { kind: "forge" } })).toEqual(["", "github", "*"]);
+      // Whoever draws the form without the ways in has every kind the package knows.
+      expect(options(form)).toEqual(["", "github", "google-workspace"]);
+    });
+
+    it("says what an agent's name there waits for, where it cannot be put together", () => {
+      const without = (names: object) =>
+        drawn(<WorkspaceServicesForm workspace={{ ...named, ...names }} onSubmit={nothing} />);
+      expect(form).not.toContain("An agent has a name there once");
+      const short = without({ handle: null });
+      expect(short).toContain(
+        "An agent has a name there once the short name above is set. A name of your own is written with {workspace}, {agent} and {domain}.",
+      );
+      expect(short).toContain("An agent called mira is mira@acme.example there.");
+      expect(without({ domain: null })).toContain(
+        "An agent has a name there once the domain above is set.",
+      );
+      // One with a mistake in it is none.
+      expect(without({ handle: "Acme Corp" })).toContain("once the short name above is set.");
+    });
+
     it("offers each role the kinds it may have, none, and another", () => {
       expect(form).toContain('value="acme"');
       expect(form).toContain(
@@ -87,7 +151,7 @@ describe("the workspace's settings", () => {
       );
       // Each role offers the kinds it may have, none, and another.
       expect(form.match(/<option value="github"/g)).toHaveLength(2);
-      expect(form.match(/<option value="\*"/g)).toHaveLength(2);
+      expect(form.match(/<option value="\*"/g)).toHaveLength(1);
       expect(form).toContain('placeholder="{workspace}-{agent}"');
       // The kind it does not know is shown as another, by its name.
       const other = drawn(
@@ -111,21 +175,18 @@ describe("the workspace's settings", () => {
       expect(gitlab).toContain(">Group</span>");
       expect(gitlab).toContain('value="acme/platform"');
       expect(gitlab).toContain(">Host, where it is not gitlab.com</span>");
+      expect(gitlab).toContain('<option value="service" selected="">A service account</option>');
       expect(gitlab).toContain(
-        '<option value="service" selected="">A service account, the host&#x27;s own for a machine</option>',
+        "A service account is the host&#x27;s own form for a machine, and signs in at no page.",
       );
       // A form is named by what it is, in every language, and never by who makes an account of
       // it, which is the organization's to say (ADR-0094).
-      expect(gitlab).toContain(
-        '<option value="">A person&#x27;s account, which signs in at a page</option>',
-      );
+      expect(gitlab).toContain('<option value="">A person&#x27;s account</option>');
       const gitlabInKorean = drawnIn(
         KOREAN,
         <WorkspaceServicesForm workspace={atGitLab} onSubmit={nothing} />,
       );
-      expect(gitlabInKorean).toContain(
-        '<option value="">일반 계정 (웹 페이지에서 로그인하는 계정)</option>',
-      );
+      expect(gitlabInKorean).toContain('<option value="">일반 계정</option>');
       expect(gitlab).not.toMatch(/a person makes|person's to make/i);
       expect(gitlabInKorean).not.toMatch(/사람이 만드는|사람이 만든/);
       expect(drawn(<WorkspaceServicesView workspace={atGitLab} />)).toContain(
@@ -139,7 +200,7 @@ describe("the workspace's settings", () => {
         services: { messenger: { kind: "discord", server: "112233445566778899" } },
       };
       const discord = drawn(<WorkspaceServicesForm workspace={atDiscord} onSubmit={nothing} />);
-      expect(discord).toContain('<span class="sc-name">Discord</span>');
+      expect(discord).toContain('class="sc-name">Discord</span>');
       expect(discord).toContain(">Server ID</span>");
       expect(discord).toContain('value="112233445566778899"');
       expect(discord).toContain("right-click the server and copy its ID.");
@@ -195,7 +256,9 @@ describe("the workspace's settings", () => {
     /** The cards the form shows, by what each is called. */
     const cards = (html: string) =>
       [
-        ...html.matchAll(/<div class="sc-messenger-head"><span class="sc-name">([^<]*)<\/span>/g),
+        ...html.matchAll(
+          /<div class="sc-messenger-head"><span id="[^"]+" class="sc-name">([^<]*)<\/span>/g,
+        ),
       ].map(([, name]) => name);
     /** What the button under them offers to add. */
     const offered = (html: string) =>
@@ -225,7 +288,7 @@ describe("the workspace's settings", () => {
     it("asks for each on a card under its name, and offers to add the ones not named yet", () => {
       const form = drawn(<WorkspaceServicesForm workspace={both} onSubmit={nothing} />);
       expect(cards(form)).toEqual(["Slack", "Discord"]);
-      expect(form).toContain("Add each one they work at.");
+      expect(form).toContain("Add each messenger they use.");
       // What a kind takes is asked as its shape names it: a Slack's workspace, a Discord's server.
       expect(form).toContain(">Workspace address</span>");
       expect(form).toContain('value="acme.slack.com"');
@@ -266,8 +329,8 @@ describe("the workspace's settings", () => {
         services: servicesAnswerOf({ messengers }),
       });
       const full = drawn(<WorkspaceServicesForm workspace={holding(many)} onSubmit={nothing} />);
-      // One the form does not know is asked for its name, on a card that says so.
-      expect(cards(full)).toEqual(Array.from({ length: 5 }, () => "Another messenger"));
+      // One the form does not know is asked for its name, on a card under it.
+      expect(cards(full)).toEqual(["chat0", "chat1", "chat2", "chat3", "chat4"]);
       expect(full).toContain('value="chat4"');
       expect(full).not.toContain("Add a messenger");
       const twice = holding([{ kind: "matrix" }, slack, { kind: "matrix" }]);
@@ -296,6 +359,60 @@ describe("the workspace's settings", () => {
         />,
       );
       expect(wrong).toContain("Server ID: not written as this service takes it.");
+      expect(wrong).toMatch(/<input class="sc-input"[^>]* aria-invalid="true" value="acme"\/>/);
+    });
+
+    it("says what is wrong with each, and nothing of a field left empty", () => {
+      const held = workspaceServicesHeld(both);
+      const [first, second] = held.slots as [MessengerSlot, MessengerSlot];
+      const wrongWith = (changed: Partial<WorkspaceServicesHeld>) =>
+        workspaceServicesProblems({ ...held, ...changed });
+      expect(wrongWith({})).toEqual({
+        handle: false,
+        domain: false,
+        services: { identity: undefined, git: undefined },
+        messengers: [undefined, undefined],
+        any: false,
+      });
+      expect(wrongWith({ handle: "Acme Corp" })).toMatchObject({ handle: true, any: true });
+      expect(wrongWith({ domain: "acme" })).toMatchObject({ domain: true, any: true });
+      const server = { ...second, draft: { kind: "discord", server: "acme" } };
+      expect(wrongWith({ slots: [first, server] })).toMatchObject({
+        messengers: [undefined, { what: "spelling", parameter: "server" }],
+        any: true,
+      });
+      const twice = { ...second, draft: { kind: " slack " } };
+      expect(wrongWith({ slots: [first, twice] })).toMatchObject({
+        messengers: [undefined, { what: "twice", kind: "slack" }],
+        any: true,
+      });
+      // A name nobody wrote yet is asked for by the browser; one of blanks passes there, and
+      // would be left out of what is sent without a word.
+      const named = (kind: string) => ({ draft: { kind }, other: true });
+      expect(wrongWith({ slots: [first, { key: 2, ...named("") }] }).any).toBe(false);
+      expect(wrongWith({ slots: [first, { key: 2, ...named("  ") }] })).toMatchObject({
+        messengers: [undefined, { what: "kind" }],
+        any: true,
+      });
+      expect(wrongWith({ services: { ...held.services, git: named("  ") } }).services.git).toEqual({
+        what: "kind",
+      });
+    });
+
+    it("takes nothing of a service along to another name, and has it back with its own", () => {
+      const matrix = { kind: "matrix", room: "lobby" };
+      const [slot] = workspaceServicesHeld({
+        ...both,
+        services: servicesAnswerOf({ messengers: [matrix] }),
+      }).slots as [MessengerSlot];
+      const renamed = serviceNamed(slot, "zulip");
+      expect(renamed).toMatchObject({ draft: { kind: "zulip" }, other: true });
+      expect(renamed.draft).toEqual({ kind: "zulip" });
+      expect(serviceNamed(renamed, "matrix ").draft).toEqual({ kind: "matrix ", room: "lobby" });
+      // One added while the form is open came with nothing.
+      const [added] = messengerAdded([], undefined) as [MessengerSlot];
+      const typed = { ...added, draft: { kind: "matrix", room: "lobby" } };
+      expect(serviceNamed(typed, "matri").draft).toEqual({ kind: "matri" });
     });
 
     it("sends the list anew as the cards stand, and its first beside it", () => {
@@ -309,13 +426,11 @@ describe("the workspace's settings", () => {
         held = { ...held, slots: messengerAdded(held.slots, kind) };
       };
       const set = (at: number, draft: Readonly<Record<string, string>>) => {
-        held = {
-          ...held,
-          slots: held.slots.map((slot, index) => (index === at ? { ...slot, draft } : slot)),
-        };
+        const slot = held.slots[at] as MessengerSlot;
+        held = { ...held, slots: messengerChanged(held.slots, slot.key, { ...slot, draft }) };
       };
       const remove = (at: number) => {
-        held = { ...held, slots: held.slots.filter((_, index) => index !== at) };
+        held = { ...held, slots: messengerRemoved(held.slots, held.slots[at]?.key ?? -1) };
       };
       // As it opens: the two it names, none the form knows left to add, and nothing to send.
       expect(kinds()).toEqual(["slack", "discord"]);
@@ -363,7 +478,7 @@ describe("the workspace's settings", () => {
       held = {
         ...held,
         handle: " Acme-Labs ",
-        drafts: { ...held.drafts, git: { kind: "github" } },
+        services: { ...held.services, git: { draft: { kind: "github" }, other: false } },
       };
       expect(sent()).toEqual({
         handle: "acme-labs",
@@ -394,7 +509,8 @@ describe("the workspace's settings", () => {
     // A value is named by its label on the form, and a kind that may not have a role by the role.
     expect(form).toContain("Organization: not written as this service takes it.");
     expect(form).toContain("This service cannot be named for Messenger.");
-    expect(form.match(/aria-invalid="true"/g)).toHaveLength(2);
+    // Each field with a mistake is marked as one: the two names, the organization, the messenger.
+    expect(form.match(/aria-invalid="true"/g)).toHaveLength(4);
     // What an agent would be called there is not said of a service that will not be kept.
     expect(form).not.toContain("An agent called mira is");
     const korean = drawnIn(KOREAN, <WorkspaceServicesForm workspace={wrong} onSubmit={nothing} />);

@@ -40,7 +40,7 @@ A part is a file under `parts/` and a row here, with the classes that are its ow
 | `divider` | `sc-divider*`, `sc-divided` | | The hairline between things: `sc-divider` over its element, `sc-divider-below` under it, `sc-divided` between each child of a list and the one before. |
 | `page` | `sc-page*`, `sc-section*` | | A page's head (`sc-page-head` with its title, its lead and its actions) and a section's (`sc-section-head`, `sc-section-title`). |
 | `facts` | `sc-facts*` | | Facts as names and values: in a pane's column (`sc-facts`), bare (`sc-facts-plain`), on one line (`sc-facts-row`). |
-| `callout` | `sc-callout*` | `Callout` | A note that must be read: plain, a warning, a danger. |
+| `callout` | `sc-callout*` | `Callout` | A note that must be read: plain, a warning, a danger. `intoView` brings it into view as it appears, for the refusal of a form whose button is far under it. |
 | `empty` | `sc-empty*` | `EmptyState` | Where there is nothing yet: what would be here and the way to make the first. |
 | `spinner` | `sc-spinner*` | `Spinner` | Something is on its way. |
 | `steps` | `sc-steps*`, `sc-step*` | | Steps done in order, each with its mark, the next one pointed out. |

@@ -1316,7 +1316,7 @@ export const ko: Messages = {
           "에이전트 계정이 이 콘솔에 로그인하는 수단입니다. 이 콘솔의 로그인 수단 중 하나여야 합니다.",
         git: "에이전트의 git 계정과 데스크를 만드는 곳입니다.",
         messenger:
-          "에이전트가 사람들과 대화하고, 에이전트를 깨우는 곳입니다. 에이전트가 쓰는 메신저를 모두 추가하세요.",
+          "에이전트가 사람들과 대화하는 곳이고, 여기에 온 메시지가 에이전트를 깨웁니다. 에이전트가 쓰는 메신저를 모두 추가하세요.",
       },
       addMessenger: "메신저 추가",
       otherMessenger: "다른 메신저",
@@ -1334,13 +1334,18 @@ export const ko: Messages = {
         form: "계정 형태",
       },
       forms: {
-        user: "일반 계정 (웹 페이지에서 로그인하는 계정)",
-        service: "서비스 계정 (호스트가 기계용으로 두는 계정)",
+        user: "일반 계정",
+        service: "서비스 계정",
       },
       parameterHints: {
+        form: "서비스 계정은 호스트가 기계용으로 두는 계정으로, 웹 페이지에서 로그인하지 않습니다.",
         server: "Discord 설정에서 개발자 모드를 켜고, 서버를 오른쪽 클릭해 ID를 복사합니다.",
       },
-      accountHint: "다르게 하려면 {workspace}, {agent}, {domain}을 넣어 적어 주세요.",
+      accountHint: "이름을 직접 정하려면 {workspace}, {agent}, {domain}을 넣어 적어 주세요.",
+      accountWaits: {
+        workspace: "위의 짧은 이름을 정하면 에이전트의 이름이 만들어집니다.",
+        domain: "위의 도메인을 정하면 에이전트의 이름이 만들어집니다.",
+      },
       example: (name: string) => `mira라는 에이전트는 그곳에서 ${name}입니다.`,
       shown: {
         organization: "조직",

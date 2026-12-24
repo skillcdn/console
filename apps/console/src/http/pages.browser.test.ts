@@ -7,7 +7,7 @@ import {
   REST_ROUTES,
   restConnectionSchema,
 } from "@skillcdn/console/api";
-import type { Page, Route } from "playwright";
+import type { Locator, Page, Route } from "playwright";
 import { describe, expect, it } from "vitest";
 import { browserOn, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
@@ -1096,6 +1096,136 @@ describe("where an agent account listens (ADR-0209)", () => {
     expect(await member.locator(block).count()).toBe(0);
     expect(asked).toEqual([]);
     await member.context().close();
+  });
+});
+
+describe("the workspace's settings, changed on a form (ADR-0089, ADR-0324)", () => {
+  type Service = Readonly<Record<string, string>>;
+  type Sent = {
+    readonly services?: Readonly<Record<string, Service | readonly Service[] | null>>;
+  };
+  const slack = { kind: "slack", workspace: "acme.slack.com" };
+  const server = "112233445566778899";
+
+  it("adds and takes off messengers by press and key, and sends what was changed there alone", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const change = (body: object) => sent(admin, "PATCH", "/api/v1/workspace", body);
+    await change({ handle: "acme", services: { messengers: [slack], git: { kind: "github" } } });
+    try {
+      const page = await admin.context().newPage();
+      await page.goto(`${console_.origin}/settings?services`);
+      const save = page.getByRole("button", { name: "Save", exact: true });
+      const add = page.getByRole("button", { name: "Add a messenger" });
+      const card = (name: string) => page.getByRole("group", { name, exact: true });
+      const removing = (name: string) =>
+        page.getByRole("button", { name: `Remove ${name}`, exact: true });
+      const focused = async (place: Locator) =>
+        (await place.and(page.locator(":focus")).count()) === 1;
+      await card("Slack").waitFor();
+      expect(await save.isDisabled()).toBe(true);
+
+      // One added by the key: its first field is where the typing goes on, and a value that is
+      // none of its kind's is said there and keeps the form from being saved.
+      await add.press("Enter");
+      await page.getByRole("button", { name: "Discord", exact: true }).press("Enter");
+      await expect.poll(() => focused(card("Discord").getByLabel("Server ID"))).toBe(true);
+      await page.keyboard.type("acme");
+      expect(await card("Discord").getByRole("alert").textContent()).toContain("Server ID");
+      expect(await card("Discord").locator('input[aria-invalid="true"]').count()).toBe(1);
+      expect(await save.isDisabled()).toBe(true);
+      await card("Discord").getByLabel("Server ID").fill(server);
+      expect(await card("Discord").getByRole("alert").count()).toBe(0);
+      expect(await save.isEnabled()).toBe(true);
+
+      // Another, by its name: the card is called by it as soon as it has one.
+      await add.click();
+      await expect.poll(() => focused(card("Another messenger").getByLabel("Its name"))).toBe(true);
+      await page.keyboard.type("matrix");
+      await card("matrix").waitFor();
+
+      // Taken off by the key: the focus goes to the next one's button, else the one's before
+      // it, and with none left to the button that adds one.
+      await removing("Slack").press("Enter");
+      expect(await focused(removing("Discord"))).toBe(true);
+      await removing("matrix").press("Enter");
+      expect(await focused(removing("Discord"))).toBe(true);
+      await removing("Discord").press("Enter");
+      expect(await focused(add)).toBe(true);
+      await add.press("Enter");
+      await page.getByRole("button", { name: "Discord", exact: true }).press("Enter");
+      await page.keyboard.type(server);
+
+      // Meanwhile somebody else names another git host, which this page is told of: what is
+      // sent from here is the messengers, and the git host stays theirs.
+      const told = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/v1/me",
+      );
+      const gitlab = { kind: "gitlab", group: "acme" };
+      await change({ services: { git: gitlab } });
+      await told;
+      const saved = page.waitForRequest((request) => request.method() === "PATCH");
+      await save.click();
+      const discord = { kind: "discord", server };
+      expect((await saved).postDataJSON() as Sent).toEqual({
+        services: { messenger: discord, messengers: [discord] },
+      });
+      await page.waitForURL(`${console_.origin}/settings`);
+      const { workspace } = (await sent(admin, "GET", "/api/v1/me")) as {
+        readonly workspace: Sent;
+      };
+      expect(workspace.services).toMatchObject({ git: gitlab, messengers: [discord] });
+    } finally {
+      await change({ handle: null, services: { git: null, messenger: null } });
+      await admin.context().close();
+    }
+  });
+
+  it("sends of the workspace's own settings what was changed there, and nothing back", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const change = (body: object) => sent(admin, "PATCH", "/api/v1/workspace", body);
+    try {
+      const page = await admin.context().newPage();
+      await page.goto(`${console_.origin}/settings?workspace`);
+      const week = page.getByLabel("The week begins on");
+      await week.waitFor();
+      const told = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/v1/me",
+      );
+      await change({ timeZone: "Asia/Seoul" });
+      await told;
+      await week.selectOption("monday");
+      const saved = page.waitForRequest((request) => request.method() === "PATCH");
+      await page.getByRole("button", { name: "Save the settings" }).click();
+      expect((await saved).postDataJSON()).toEqual({ weekStart: "monday" });
+      await page.waitForURL(`${console_.origin}/settings`);
+    } finally {
+      await change({ timeZone: null, weekStart: "auto" });
+      await admin.context().close();
+    }
+  });
+
+  it("says a refusal where it is seen, however far under it the button is", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await answering(
+      page,
+      (method, url) => method === "PATCH" && url.pathname === "/api/v1/workspace",
+      { ...FAILED, status: 400 },
+    );
+    await page.goto(`${console_.origin}/settings?services`);
+    await page.getByLabel("Short name").fill("acme");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const said = page.locator(".sc-callout-danger");
+    await said.waitFor();
+    await expect
+      .poll(async () => {
+        const box = await said.boundingBox();
+        return box !== null && box.y >= 0 && box.y + box.height <= 700;
+      })
+      .toBe(true);
+    // What was typed is still there, to be mended.
+    expect(await page.getByLabel("Short name").inputValue()).toBe("acme");
+    await page.context().close();
   });
 });
 

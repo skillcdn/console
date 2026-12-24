@@ -3061,7 +3061,11 @@ function WorkspaceSettingsPage(props: {
     return (
       <>
         {head}
-        {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {error !== undefined && (
+          <Callout tone="danger" intoView>
+            {error}
+          </Callout>
+        )}
         <section className="sc-panel sc-panel-form" aria-label={words.settings.skillsKeeper.aria}>
           <h2 className="sc-section-title">{words.settings.skillsKeeper.aria}</h2>
           <WorkspaceSkillsForm
@@ -3130,7 +3134,11 @@ function WorkspaceSettingsPage(props: {
     return (
       <>
         {head}
-        {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {error !== undefined && (
+          <Callout tone="danger" intoView>
+            {error}
+          </Callout>
+        )}
         <PackTokenWays
           title={words.settings.skillsToken}
           intro={words.settings.skillsTokenIntro}
@@ -3169,7 +3177,11 @@ function WorkspaceSettingsPage(props: {
     return (
       <>
         {head}
-        {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {error !== undefined && (
+          <Callout tone="danger" intoView>
+            {error}
+          </Callout>
+        )}
         <section className="sc-panel sc-panel-form" aria-label={words.settings.services.aria}>
           <div className="sc-section-head">
             <h2 className="sc-section-title">{words.settings.services.title}</h2>
@@ -3177,6 +3189,7 @@ function WorkspaceSettingsPage(props: {
           <p className="sc-settings-hint">{words.settings.services.intro}</p>
           <WorkspaceServicesForm
             workspace={workspace}
+            signIn={data.me?.signIn}
             busy={busy}
             onSubmit={(patch) =>
               void act(async () => {
@@ -3197,7 +3210,11 @@ function WorkspaceSettingsPage(props: {
     return (
       <>
         {head}
-        {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {error !== undefined && (
+          <Callout tone="danger" intoView>
+            {error}
+          </Callout>
+        )}
         <section className="sc-panel sc-panel-form" aria-label={words.settings.workspace.aria}>
           <h2 className="sc-section-title">{words.settings.workspace.title}</h2>
           <WorkspaceSettingsForm

@@ -121,6 +121,7 @@ export function WriteRefused(props: {
   return (
     <Callout
       tone="danger"
+      intoView
       action={
         stands && (
           <a

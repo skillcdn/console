@@ -3,6 +3,8 @@ import {
   createContext,
   type ReactNode,
   useContext,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 import {
@@ -84,10 +86,20 @@ export function Callout(props: {
   readonly title?: string;
   readonly children?: ReactNode;
   readonly action?: ReactNode;
+  /** Whether it is brought into view as it appears: for the refusal of a form whose buttons are far under it. */
+  readonly intoView?: boolean;
 }) {
   const tone = props.tone ?? "info";
+  const { intoView = false } = props;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (intoView) {
+      box.current?.scrollIntoView({ block: "center" });
+    }
+  }, [intoView]);
   return (
     <div
+      ref={box}
       className={cx("sc-callout", `sc-callout-${tone}`)}
       role={tone === "danger" ? "alert" : "status"}
     >

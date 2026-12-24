@@ -1436,7 +1436,7 @@ export const en = {
         identity:
           "What an agent account signs in to this console through: one of the ways people sign in here.",
         git: "Where an agent's git account and its desk are made.",
-        messenger: "Where agents talk with people, and what wakes them. Add each one they work at.",
+        messenger: "Where agents talk with people and are woken from. Add each messenger they use.",
       },
       addMessenger: "Add a messenger",
       otherMessenger: "Another messenger",
@@ -1455,15 +1455,21 @@ export const en = {
         form: "Form of account",
       },
       forms: {
-        user: "A person's account, which signs in at a page",
-        service: "A service account, the host's own for a machine",
+        user: "A person's account",
+        service: "A service account",
       },
       /** How a value is found, said under its field where it is not read off a page. */
       parameterHints: {
+        form: "A service account is the host's own form for a machine, and signs in at no page.",
         server:
           "Turn on Developer Mode in Discord's settings, right-click the server and copy its ID.",
       },
-      accountHint: "To have it otherwise, write it with {workspace}, {agent} and {domain}.",
+      accountHint: "A name of your own is written with {workspace}, {agent} and {domain}.",
+      /** Said before it where the name cannot be put together yet, by which of the names above is missing. */
+      accountWaits: {
+        workspace: "An agent has a name there once the short name above is set.",
+        domain: "An agent has a name there once the domain above is set.",
+      },
       example: (name: string) => `An agent called mira is ${name} there.`,
       /** What a service's values are called where they are shown as they stand. */
       shown: {

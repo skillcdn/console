@@ -7,6 +7,7 @@ import {
   type PeopleVisibility,
   type RestMe,
   type RestPerson,
+  type RestProvider,
   type RestWorkspace,
   type RestWorkspacePatch,
   SERVICE_ROLES,
@@ -223,12 +224,15 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
   const words = useWords();
   const settings = words.settings.workspace;
   const ids = { people: useId(), week: useId(), zone: useId(), language: useId() };
-  const current = {
+  // What the person changed is what differs from the workspace the form opened on: the page
+  // reads the workspace again while the form is open, and what somebody else changed meanwhile
+  // is no change of this form's to undo.
+  const [current] = useState(() => ({
     peopleVisibility: peopleVisibilityOf(props.workspace),
     weekStart: weekStartOf(props.workspace),
     timeZone: timeZoneOf(props.workspace) ?? "",
     language: workspaceLanguageOf(props.workspace) ?? "",
-  };
+  }));
   const [peopleVisibility, setPeopleVisibility] = useState<PeopleVisibility>(
     current.peopleVisibility,
   );
@@ -481,13 +485,18 @@ export function WorkspaceServicesView(props: { readonly workspace: RestWorkspace
 
 export interface WorkspaceServicesFormProps {
   readonly workspace: RestWorkspace;
+  /**
+   * The ways people sign in to the console: a service to sign in through is chosen among those,
+   * since the console refuses any other. Every kind the package knows is offered without it.
+   */
+  readonly signIn?: readonly Pick<RestProvider, "key">[] | undefined;
   readonly busy?: boolean | undefined;
   /** Called with what changed; nothing is sent when nothing did. */
   readonly onSubmit: (patch: RestWorkspacePatch) => void;
   readonly onCancel?: (() => void) | undefined;
 }
 
-/** A service as the form holds it: its kind, `""` for none, and its parameters as typed. */
+/** A service as it is typed: its kind, `""` for none, and its parameters. */
 export type ServiceDraft = Readonly<Record<string, string>>;
 
 const draftOf = (service: Readonly<Record<string, string>> | undefined): ServiceDraft =>
@@ -512,21 +521,45 @@ const same = (a: Record<string, string> | null, b: Record<string, string> | null
   JSON.stringify(a === null ? null : Object.entries(a).sort()) ===
   JSON.stringify(b === null ? null : Object.entries(b).sort());
 
-/** A messenger of the form's list: its draft, under a number that stays its own while the form is open. */
-export interface MessengerSlot {
-  readonly key: number;
+/** A service as the form holds it while it is open. */
+export interface ServiceHeld {
   readonly draft: ServiceDraft;
   /** Whether it is one the form does not know, which is asked for its name as long as it stands. */
   readonly other: boolean;
+  /** The service the form opened on, for one that stood already. */
+  readonly came?: ServiceDraft | undefined;
+}
+
+const heldOf = (
+  role: ServiceRole,
+  service: Readonly<Record<string, string>> | undefined,
+): ServiceHeld => ({
+  draft: draftOf(service),
+  other: service !== undefined && !isKnownFor(role, service.kind),
+  came: service,
+});
+
+/**
+ * A service under another name: with none of what was typed for the one before it, which the
+ * form may not even show, and as it came where the name is the one it came with.
+ */
+export function serviceNamed(held: ServiceHeld, kind: string): ServiceHeld {
+  const came = held.came?.kind === kind.trim() ? held.came : undefined;
+  return { ...held, draft: { ...came, kind } };
+}
+
+/** A messenger of the form's list, under a number that stays its own while the form is open. */
+export interface MessengerSlot extends ServiceHeld {
+  readonly key: number;
   /** Whether it was added while the form was open: its first field is where the typing goes on. */
   readonly added?: true | undefined;
 }
 
-/** What the services form holds while it is open: the names as typed, and each service as a draft. */
+/** What the services form holds while it is open: the names as typed, and each service. */
 export interface WorkspaceServicesHeld {
   readonly handle: string;
   readonly domain: string;
-  readonly drafts: Readonly<Record<(typeof ONE_EACH)[number], ServiceDraft>>;
+  readonly services: Readonly<Record<(typeof ONE_EACH)[number], ServiceHeld>>;
   readonly slots: readonly MessengerSlot[];
 }
 
@@ -535,14 +568,13 @@ export function workspaceServicesHeld(workspace: RestWorkspace): WorkspaceServic
   return {
     handle: workspace.handle ?? "",
     domain: workspace.domain ?? "",
-    drafts: {
-      identity: draftOf(workspace.services?.identity),
-      git: draftOf(workspace.services?.git),
+    services: {
+      identity: heldOf("identity", workspace.services?.identity),
+      git: heldOf("git", workspace.services?.git),
     },
     slots: messengersOf(workspace.services).map((service, key) => ({
       key,
-      draft: draftOf(service),
-      other: !isKnownFor("messenger", service.kind),
+      ...heldOf("messenger", service),
     })),
   };
 }
@@ -561,6 +593,70 @@ export function messengerAdded(
 ): readonly MessengerSlot[] {
   const key = Math.max(-1, ...slots.map((slot) => slot.key)) + 1;
   return [...slots, { key, draft: { kind: kind ?? "" }, other: kind === undefined, added: true }];
+}
+
+/** The list with one of its messengers as it is typed now, the others as they were. */
+export function messengerChanged(
+  slots: readonly MessengerSlot[],
+  key: number,
+  held: ServiceHeld,
+): readonly MessengerSlot[] {
+  return slots.map((slot) => (slot.key === key ? { ...slot, ...held } : slot));
+}
+
+/** The list without one of its messengers. */
+export function messengerRemoved(
+  slots: readonly MessengerSlot[],
+  key: number,
+): readonly MessengerSlot[] {
+  return slots.filter((slot) => slot.key !== key);
+}
+
+/** What is wrong with a service as the form holds it: with it alone, or that the list names it above. */
+export type HeldProblem = ServiceProblem | { readonly what: "twice"; readonly kind: string };
+
+/** What keeps the form from saving, each beside what it is about; `any` where there is something. */
+export interface WorkspaceServicesProblems {
+  readonly handle: boolean;
+  readonly domain: boolean;
+  readonly services: Readonly<Record<(typeof ONE_EACH)[number], HeldProblem | undefined>>;
+  /** One for each messenger of the list, in its order. */
+  readonly messengers: readonly (HeldProblem | undefined)[];
+  readonly any: boolean;
+}
+
+/** What is wrong with what the form holds. A field left empty is none of it: the browser asks for one that is needed. */
+export function workspaceServicesProblems(held: WorkspaceServicesHeld): WorkspaceServicesProblems {
+  const short = held.handle.trim().toLowerCase();
+  const web = held.domain.trim().toLowerCase();
+  const problemOf = (role: ServiceRole, one: ServiceHeld): HeldProblem | undefined => {
+    const service = serviceOf(one.draft);
+    if (service === null) {
+      // A name of blanks is no name, and the browser takes it for one.
+      return one.draft.kind === "" ? undefined : { what: "kind" };
+    }
+    return serviceProblemOf(role, service);
+  };
+  const services = {
+    identity: problemOf("identity", held.services.identity),
+    git: problemOf("git", held.services.git),
+  };
+  const kinds = held.slots.map((slot) => serviceOf(slot.draft)?.kind);
+  const messengers = held.slots.map((slot, index): HeldProblem | undefined => {
+    const problem = problemOf("messenger", slot);
+    const kind = kinds[index];
+    // A messenger is named once: the card that names a kind a card above it holds says so.
+    return problem === undefined && kind !== undefined && kinds.indexOf(kind) < index
+      ? { what: "twice", kind }
+      : problem;
+  });
+  const handle = short.length > 0 && !isHandle(short);
+  const domain = web.length > 0 && !isDomain(web);
+  const any =
+    handle ||
+    domain ||
+    [...Object.values(services), ...messengers].some((one) => one !== undefined);
+  return { handle, domain, services, messengers, any };
 }
 
 /**
@@ -584,7 +680,7 @@ export function workspaceServicesPatch(
   }
   const services: NonNullable<RestWorkspacePatch["services"]> = {};
   for (const role of ONE_EACH) {
-    const next = serviceOf(held.drafts[role]);
+    const next = serviceOf(held.services[role].draft);
     if (!same(next, workspace.services?.[role] ?? null)) {
       services[role] = next;
     }
@@ -616,20 +712,72 @@ const LOOKS_LIKE: Readonly<Record<string, string>> = {
   server: "112233445566778899",
 };
 
-/** What a kind takes, as its shape among the schemas names it: a field each, under the kind. */
-function ServiceValues(props: {
-  readonly kind: string;
-  readonly draft: ServiceDraft;
-  /** What an agent would be called there, where a name is put together and will be kept. */
-  readonly account: string | undefined;
-  /** Why the service will not be kept, in the page's words. */
-  readonly problem: string | undefined;
-  readonly onChange: (draft: ServiceDraft) => void;
-}) {
+/**
+ * What an agent would be called at a service: the name, or which of the workspace's names it
+ * waits for; nothing where a mistake keeps the service from being kept.
+ */
+type AccountThere =
+  { readonly called: string } | { readonly waitsFor: "workspace" | "domain" } | undefined;
+
+/** What a service of the form is handed to be drawn from, whichever role it has. */
+interface ServiceFields {
+  readonly held: ServiceHeld;
+  readonly account: AccountThere;
+  readonly problem: HeldProblem | undefined;
+  readonly onChange: (held: ServiceHeld) => void;
+}
+
+/** The name of a service the form does not know, asked for as long as the service stands. */
+function ServiceName(props: Omit<ServiceFields, "account">) {
   const words = useWords().settings.services;
-  const { kind, draft } = props;
-  const template = serviceShapeOf(kind) === undefined ? undefined : serviceProviderOf(kind).account;
-  const set = (name: string, value: string) => props.onChange({ ...draft, [name]: value });
+  const { held, problem } = props;
+  return (
+    <label className="sc-field">
+      <span className="sc-field-label">{words.otherKind}</span>
+      <input
+        className="sc-input"
+        value={held.draft.kind ?? ""}
+        required
+        autoComplete="off"
+        aria-invalid={
+          problem?.what === "kind" || problem?.what === "role" || problem?.what === "twice"
+        }
+        onChange={(event) => props.onChange(serviceNamed(held, event.target.value))}
+      />
+    </label>
+  );
+}
+
+/** What a kind takes, as its shape among the schemas names it: a field each, and under them why it will not be kept. */
+function ServiceValues(props: ServiceFields & { readonly serves: ServiceRole }) {
+  const words = useWords().settings.services;
+  const { serves, held, account, problem } = props;
+  const { draft } = held;
+  const typed = (draft.kind ?? "").trim();
+  // A kind that is not for this role is asked for nothing: its name is what is wrong.
+  const kind = isKnownFor(serves, typed) ? typed : "";
+  const template = kind === "" ? undefined : serviceProviderOf(kind).account;
+  const set = (name: string, value: string) =>
+    props.onChange({ ...held, draft: { ...draft, [name]: value } });
+  const wrong = (name: string): boolean =>
+    problem !== undefined && "parameter" in problem && problem.parameter === name;
+  const problemWords = (): string | undefined => {
+    if (problem === undefined) {
+      return undefined;
+    }
+    switch (problem.what) {
+      case "role":
+        return words.problems.role(words.roles[serves]);
+      case "unknown":
+      case "spelling":
+        return words.problems[problem.what](shownWord(words.parameters, problem.parameter));
+      case "twice":
+        return words.problems.twice(serviceProviderOf(problem.kind).name);
+      default:
+        return words.problems[problem.what];
+    }
+  };
+  const said = problemWords();
   return (
     <>
       {parametersOf(kind).map((name) =>
@@ -649,6 +797,7 @@ function ServiceValues(props: {
                 </option>
               ))}
             </select>
+            <span className="sc-field-hint">{words.parameterHints.form}</span>
           </label>
         ) : (
           <label key={name} className="sc-field">
@@ -658,6 +807,7 @@ function ServiceValues(props: {
               value={draft[name] ?? ""}
               placeholder={LOOKS_LIKE[name]}
               autoComplete="off"
+              aria-invalid={wrong(name)}
               onChange={(event) => set(name, event.target.value)}
             />
             {Object.hasOwn(words.parameterHints, name) && (
@@ -674,17 +824,24 @@ function ServiceValues(props: {
             value={draft.account ?? ""}
             placeholder={template}
             autoComplete="off"
+            aria-invalid={wrong("account")}
             onChange={(event) => set("account", event.target.value)}
           />
           <span className="sc-field-hint">
-            {props.account !== undefined && <>{words.example(props.account)} </>}
+            {account !== undefined && (
+              <>
+                {"called" in account
+                  ? words.example(account.called)
+                  : words.accountWaits[account.waitsFor]}{" "}
+              </>
+            )}
             {words.accountHint}
           </span>
         </label>
       )}
-      {props.problem !== undefined && (
+      {said !== undefined && (
         <span className="sc-form-error" role="alert">
-          {props.problem}
+          {said}
         </span>
       )}
     </>
@@ -692,22 +849,24 @@ function ServiceValues(props: {
 }
 
 /** A service there is one of, as the form asks for it: its kind, another by its name, and what it takes. */
-function ServiceRow(props: {
-  readonly role: (typeof ONE_EACH)[number];
-  readonly draft: ServiceDraft;
-  readonly account: string | undefined;
-  readonly problem: string | undefined;
-  readonly onChange: (draft: ServiceDraft) => void;
-}) {
+function ServiceRow(
+  props: ServiceFields & {
+    readonly role: (typeof ONE_EACH)[number];
+    /** The kinds it is chosen among. */
+    readonly offered: readonly ServiceProvider[];
+    /** Whether one the form does not know may be named by its name. */
+    readonly another: boolean;
+  },
+) {
   const words = useWords().settings.services;
   const id = useId();
-  const { role, draft, onChange } = props;
-  const kind = draft.kind ?? "";
-  const other = kind.length > 0 && !isKnownFor(role, kind);
+  const label = useId();
+  const { role, held, onChange } = props;
   return (
-    <div className="sc-settings-row">
+    // biome-ignore lint/a11y/useSemanticElements: a row of the settings, which a fieldset lays out as none.
+    <div className="sc-settings-row" role="group" aria-labelledby={label}>
       <div>
-        <label className="sc-settings-label" htmlFor={id}>
+        <label id={label} className="sc-settings-label" htmlFor={id}>
           {words.roles[role]}
         </label>
         <p className="sc-settings-hint">{words.roleHints[role]}</p>
@@ -716,33 +875,24 @@ function ServiceRow(props: {
         <select
           id={id}
           className="sc-input"
-          value={other ? "*" : kind}
-          onChange={(event) =>
-            onChange({ kind: event.target.value === "*" ? "other" : event.target.value })
-          }
+          value={held.other ? "*" : (held.draft.kind ?? "")}
+          onChange={(event) => {
+            const other = event.target.value === "*";
+            onChange({ ...serviceNamed(held, other ? "" : event.target.value), other });
+          }}
         >
           <option value="">{words.noService}</option>
-          {kindsFor(role).map((provider) => (
+          {props.offered.map((provider) => (
             <option key={provider.kind} value={provider.kind}>
               {provider.name}
             </option>
           ))}
-          <option value="*">{words.other}</option>
+          {props.another && <option value="*">{words.other}</option>}
         </select>
-        {other && (
-          <label className="sc-field">
-            <span className="sc-field-label">{words.otherKind}</span>
-            <input
-              className="sc-input"
-              value={kind}
-              autoComplete="off"
-              onChange={(event) => onChange({ ...draft, kind: event.target.value })}
-            />
-          </label>
-        )}
+        {held.other && <ServiceName held={held} problem={props.problem} onChange={onChange} />}
         <ServiceValues
-          kind={other ? "" : kind}
-          draft={draft}
+          serves={role}
+          held={held}
           account={props.account}
           problem={props.problem}
           onChange={onChange}
@@ -753,51 +903,54 @@ function ServiceRow(props: {
 }
 
 /** One messenger of the list: a card under what people call it, with what it takes and the way to take it off. */
-function MessengerCard(props: {
-  readonly slot: MessengerSlot;
-  readonly account: string | undefined;
-  readonly problem: string | undefined;
-  readonly onChange: (draft: ServiceDraft) => void;
-  readonly onRemove: () => void;
-}) {
+function MessengerCard(
+  props: ServiceFields & {
+    /** Whether it was added while the form was open: its first field is where the typing goes on. */
+    readonly added: boolean;
+    readonly onRemove: () => void;
+  },
+) {
   const all = useWords();
   const words = all.settings.services;
-  const { slot } = props;
-  const card = useRef<HTMLLIElement>(null);
-  const kind = slot.draft.kind ?? "";
-  const name = slot.other ? words.otherMessenger : serviceProviderOf(kind).name;
+  const id = useId();
+  const { held, added } = props;
+  const card = useRef<HTMLDivElement>(null);
+  const kind = (held.draft.kind ?? "").trim();
+  // One the form does not know is called by the name it was given, and by none until it has one.
+  const name = kind === "" ? words.otherMessenger : serviceProviderOf(kind).name;
   useEffect(() => {
-    if (slot.added === true) {
+    if (added) {
       card.current?.querySelector("input")?.focus();
     }
-  }, [slot.added]);
+  }, [added]);
   return (
-    <li ref={card} className="sc-sheet sc-messenger">
-      <div className="sc-messenger-head">
-        <span className="sc-name">{name}</span>
-        <Button variant="ghost" size="sm" aria-label={words.remove(name)} onClick={props.onRemove}>
-          {all.common.remove}
-        </Button>
+    <li>
+      {/* biome-ignore lint/a11y/useSemanticElements: a card, which a fieldset lays out as none. */}
+      <div ref={card} className="sc-sheet sc-messenger" role="group" aria-labelledby={id}>
+        <div className="sc-messenger-head">
+          <span id={id} className="sc-name">
+            {name}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={words.remove(name)}
+            onClick={props.onRemove}
+          >
+            {all.common.remove}
+          </Button>
+        </div>
+        {held.other && (
+          <ServiceName held={held} problem={props.problem} onChange={props.onChange} />
+        )}
+        <ServiceValues
+          serves="messenger"
+          held={held}
+          account={props.account}
+          problem={props.problem}
+          onChange={props.onChange}
+        />
       </div>
-      {slot.other && (
-        <label className="sc-field">
-          <span className="sc-field-label">{words.otherKind}</span>
-          <input
-            className="sc-input"
-            value={kind}
-            required
-            autoComplete="off"
-            onChange={(event) => props.onChange({ ...slot.draft, kind: event.target.value })}
-          />
-        </label>
-      )}
-      <ServiceValues
-        kind={slot.other ? "" : kind}
-        draft={slot.draft}
-        account={props.account}
-        problem={props.problem}
-        onChange={props.onChange}
-      />
     </li>
   );
 }
@@ -822,7 +975,7 @@ function MessengerAdd(props: {
   if (props.offered.length === 0) {
     return (
       <div>
-        <Button variant="secondary" size="sm" onClick={() => props.onAdd(undefined)}>
+        <Button variant="secondary" size="sm" data-add="" onClick={() => props.onAdd(undefined)}>
           <Icon name="plus" size="sm" />
           {words.addMessenger}
         </Button>
@@ -835,6 +988,7 @@ function MessengerAdd(props: {
         type="button"
         ref={button}
         className="sc-button sc-button-secondary sc-button-sm"
+        data-add=""
         aria-expanded={list.open}
         aria-controls={id}
         popoverTarget={id}
@@ -883,69 +1037,64 @@ function MessengerAdd(props: {
 export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
   const all = useWords();
   const words = all.settings.services;
-  const { workspace } = props;
   const ids = { handle: useId(), domain: useId() };
-  // What the form holds and what it sends for it are functions of their own, which the tests
-  // of the form's use call: here they are held as state and called at every drawing.
-  const [opened] = useState(() => workspaceServicesHeld(workspace));
-  const [handle, setHandle] = useState(opened.handle);
-  const [domain, setDomain] = useState(opened.domain);
-  const [drafts, setDrafts] = useState(opened.drafts);
-  const [slots, setSlots] = useState(opened.slots);
-  const patch = workspaceServicesPatch(workspace, { handle, domain, drafts, slots });
-  const short = handle.trim().toLowerCase();
-  const web = domain.trim().toLowerCase();
+  // The workspace the form opened on, which what it sends is held to: the page reads the
+  // workspace again while the form is open, and against that a service somebody else took away
+  // meanwhile would be sent back with whatever is saved here.
+  const [workspace] = useState(props.workspace);
+  // What the form holds, what is wrong with it and what is sent for it are functions of their
+  // own, which the tests of the form's use call: here they are held as state and called at
+  // every drawing.
+  const [held, setHeld] = useState(() => workspaceServicesHeld(workspace));
+  const { handle, domain, slots } = held;
+  const patch = workspaceServicesPatch(workspace, held);
+  const problems = workspaceServicesProblems(held);
   const unchanged = Object.keys(patch).length === 0;
-  // What keeps the form from saving is said under the field it is about, in the page's words.
-  const handleWrong = short.length > 0 && !isHandle(short);
-  const domainWrong = web.length > 0 && !isDomain(web);
-  const problemWords = (role: ServiceRole, problem: ServiceProblem): string => {
-    if (problem.what === "role") {
-      return words.problems.role(words.roles[role]);
-    }
-    if (problem.what === "unknown" || problem.what === "spelling") {
-      return words.problems[problem.what](shownWord(words.parameters, problem.parameter));
-    }
-    return words.problems[problem.what];
+  const setSlots = (next: (slots: readonly MessengerSlot[]) => readonly MessengerSlot[]) =>
+    setHeld((current) => ({ ...current, slots: next(current.slots) }));
+  const messengers = useRef<HTMLDivElement>(null);
+  /** Takes a messenger off, and the focus from its button to the next one's, else the one's before it, else to adding one. */
+  const remove = (key: number, at: number) => {
+    const buttons = messengers.current?.querySelectorAll<HTMLElement>(".sc-messenger-head button");
+    const add = messengers.current?.querySelector<HTMLElement>("[data-add]");
+    (buttons?.[at + 1] ?? buttons?.[at - 1] ?? add)?.focus();
+    setSlots((current) => messengerRemoved(current, key));
   };
-  /** Why a service will not be kept: its own spelling, or a messenger the list names already. */
-  const problemOf = (role: ServiceRole, draft: ServiceDraft, key?: number): string | undefined => {
-    const service = serviceOf(draft);
-    if (service === null) {
-      return undefined;
-    }
-    const problem = serviceProblemOf(role, service);
-    if (problem !== undefined) {
-      return problemWords(role, problem);
-    }
-    // A messenger is named once: the card that names a kind a card above it holds says so.
-    const at = key === undefined ? -1 : slots.findIndex((slot) => slot.key === key);
-    return slots
-      .slice(0, Math.max(at, 0))
-      .some((slot) => serviceOf(slot.draft)?.kind === service.kind)
-      ? words.problems.twice(serviceProviderOf(service.kind ?? "").name)
-      : undefined;
-  };
-  const invalid =
-    handleWrong ||
-    domainWrong ||
-    ONE_EACH.some((role) => problemOf(role, drafts[role]) !== undefined) ||
-    slots.some((slot) => problemOf("messenger", slot.draft, slot.key) !== undefined);
+  const nameOf = (typed: string, wrong: boolean): string | null =>
+    wrong || typed.trim() === "" ? null : typed.trim().toLowerCase();
   const names = {
-    workspace: short.length === 0 ? null : short,
+    workspace: nameOf(handle, problems.handle),
     agent: "mira",
-    domain: web.length === 0 ? null : web,
+    domain: nameOf(domain, problems.domain),
   };
   /** What an agent would be called at a service, said only of names that will be kept. */
-  const accountOf = (draft: ServiceDraft, problem: string | undefined): string | undefined => {
-    const service = serviceOf(draft);
-    return service === null || problem !== undefined || handleWrong || domainWrong
-      ? undefined
-      : serviceAccountOf(service, names);
+  const accountOf = (one: ServiceHeld, problem: HeldProblem | undefined): AccountThere => {
+    const service = serviceOf(one.draft);
+    if (service === null || problem !== undefined) {
+      return undefined;
+    }
+    const called = serviceAccountOf(service, names);
+    if (called !== undefined) {
+      return { called };
+    }
+    const template = service.account ?? serviceProviderOf(service.kind ?? "").account ?? "";
+    return {
+      waitsFor:
+        names.workspace === null && template.includes("{workspace}") ? "workspace" : "domain",
+    };
   };
+  /** The kinds a role is chosen among: to sign in through, those people sign in through here, and the one that stands. */
+  const offeredFor = (role: (typeof ONE_EACH)[number]): readonly ServiceProvider[] =>
+    kindsFor(role).filter(
+      (provider) =>
+        role !== "identity" ||
+        props.signIn === undefined ||
+        provider.kind === held.services.identity.came?.kind ||
+        props.signIn.some((way) => way.key === provider.signsInThrough),
+    );
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!unchanged && !invalid && props.busy !== true) {
+    if (!unchanged && !problems.any && props.busy !== true) {
       props.onSubmit(patch);
     }
   };
@@ -965,10 +1114,10 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
             value={handle}
             placeholder="acme"
             autoComplete="off"
-            aria-invalid={handleWrong}
-            onChange={(event) => setHandle(event.target.value)}
+            aria-invalid={problems.handle}
+            onChange={({ target }) => setHeld((current) => ({ ...current, handle: target.value }))}
           />
-          {handleWrong && (
+          {problems.handle && (
             <span className="sc-form-error" role="alert">
               {words.problems.handle}
             </span>
@@ -989,10 +1138,10 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
             value={domain}
             placeholder="acme.example"
             autoComplete="off"
-            aria-invalid={domainWrong}
-            onChange={(event) => setDomain(event.target.value)}
+            aria-invalid={problems.domain}
+            onChange={({ target }) => setHeld((current) => ({ ...current, domain: target.value }))}
           />
-          {domainWrong && (
+          {problems.domain && (
             <span className="sc-form-error" role="alert">
               {words.problems.domain}
             </span>
@@ -1000,15 +1149,27 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
         </div>
       </div>
       {ONE_EACH.map((role) => {
-        const problem = problemOf(role, drafts[role]);
+        const one = held.services[role];
+        const problem = problems.services[role];
         return (
           <ServiceRow
             key={role}
             role={role}
-            draft={drafts[role]}
-            account={accountOf(drafts[role], problem)}
+            held={one}
+            offered={offeredFor(role)}
+            // Nobody signs in to a console through a service the package does not know: one is
+            // named here where it stands already, to be taken away, and offered nowhere else.
+            another={
+              role !== "identity" || workspaceServicesHeld(workspace).services.identity.other
+            }
+            account={accountOf(one, problem)}
             problem={problem}
-            onChange={(draft) => setDrafts((current) => ({ ...current, [role]: draft }))}
+            onChange={(next) =>
+              setHeld((current) => ({
+                ...current,
+                services: { ...current.services, [role]: next },
+              }))
+            }
           />
         );
       })}
@@ -1017,28 +1178,22 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
           <span className="sc-settings-label">{words.roles.messenger}</span>
           <p className="sc-settings-hint">{words.roleHints.messenger}</p>
         </div>
-        <div className="sc-settings-control sc-service-values">
+        <div ref={messengers} className="sc-settings-control sc-service-values">
           {slots.length > 0 && (
             <ul className="sc-messengers" aria-label={words.roles.messenger}>
-              {slots.map((slot) => {
-                const problem = problemOf("messenger", slot.draft, slot.key);
-                return (
-                  <MessengerCard
-                    key={slot.key}
-                    slot={slot}
-                    account={accountOf(slot.draft, problem)}
-                    problem={problem}
-                    onChange={(draft) =>
-                      setSlots((current) =>
-                        current.map((one) => (one.key === slot.key ? { ...one, draft } : one)),
-                      )
-                    }
-                    onRemove={() =>
-                      setSlots((current) => current.filter((one) => one.key !== slot.key))
-                    }
-                  />
-                );
-              })}
+              {slots.map((slot, index) => (
+                <MessengerCard
+                  key={slot.key}
+                  held={slot}
+                  added={slot.added === true}
+                  account={accountOf(slot, problems.messengers[index])}
+                  problem={problems.messengers[index]}
+                  onChange={(next) =>
+                    setSlots((current) => messengerChanged(current, slot.key, next))
+                  }
+                  onRemove={() => remove(slot.key, index)}
+                />
+              ))}
             </ul>
           )}
           {slots.length < MAX_MESSENGERS && (
@@ -1053,7 +1208,7 @@ export function WorkspaceServicesForm(props: WorkspaceServicesFormProps) {
         <Button
           type="submit"
           variant="primary"
-          disabled={props.busy === true || unchanged || invalid}
+          disabled={props.busy === true || unchanged || problems.any}
         >
           {all.common.save}
         </Button>
@@ -1090,11 +1245,13 @@ export function WorkspaceSkillsForm(props: WorkspaceSkillsFormProps) {
   const words = useWords();
   const settings = words.settings.skillsKeeper;
   const ids = { keeper: useId(), round: useId() };
+  // Compared with what the form opened on, as the workspace's own settings are.
+  const [opened] = useState({ keeperId: props.keeper?.id, round: props.roundAt ?? "" });
   const [keeper, setKeeper] = useState<RestPerson | undefined>(props.keeper);
-  const [round, setRound] = useState(props.roundAt ?? "");
+  const [round, setRound] = useState(opened.round);
   const patch: RestWorkspacePatch = {
-    ...(keeper?.id === props.keeper?.id ? {} : { packKeeperId: keeper?.id ?? null }),
-    ...(round === (props.roundAt ?? "") ? {} : { packRoundAt: round === "" ? null : round }),
+    ...(keeper?.id === opened.keeperId ? {} : { packKeeperId: keeper?.id ?? null }),
+    ...(round === opened.round ? {} : { packRoundAt: round === "" ? null : round }),
   };
   const changed = Object.keys(patch).length > 0;
   const submit = (event: FormEvent) => {
