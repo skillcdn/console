@@ -4292,6 +4292,108 @@ describe("the slack wake source", () => {
       expect(one.host.kept.get("refused:C0OPS")).toBe("internal_error");
     });
 
+    it("holds what a gather held back across a socket that breaks: the source run again raises it at the next hand-over, not patient a second time", async () => {
+      let now = T0 + 3 * HOUR;
+      const answers = slackOf({
+        conversations: [channel("C0OPS"), channel("C0DEV")],
+        messages: {
+          C0OPS: [
+            wrote(at(-30, 250_000), TOM, "Who reviews the parser?"),
+            wrote(at(-25, 250_000), TOM, `<@${MEMBER}> first question`),
+            wrote(at(-20, 250_000), TOM, `<@${MEMBER}> second question`),
+          ],
+          C0DEV: [wrote(at(-28, 250_000), "U0NOVA", "Deployed.")],
+        },
+      });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        kept: listened(now - 5000, {
+          gathered: moment(T0 - 2 * HOUR),
+          "fresh:C0OPS": at(-30, 0),
+          "fresh:C0DEV": at(-28, 0),
+        }),
+        // A hand-over, and the socket breaks; the runner runs the source again, and an hour on
+        // it hands over again.
+        arrives: [HELLO, () => undefined],
+        next: [
+          [
+            HELLO,
+            () => {
+              now += HOUR;
+            },
+          ],
+        ],
+        // The wake's own read of the channel fails for now, both times.
+        read: (url) =>
+          url.searchParams.get("channel") === "C0OPS" && !url.searchParams.has("oldest")
+            ? { ok: false, error: "ratelimited" }
+            : answers(url),
+      });
+      await run(one.host);
+      expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered"]);
+      expect(one.host.kept.get("fresh:C0OPS")).toBe(at(-30, 0));
+      await run(one.host);
+      expect(one.sockets).toHaveLength(2);
+      // Raised as it stands, the read having failed before: with the line that says so.
+      expect(one.raised.map((wake) => wake.key)).toEqual([
+        "slack:gathered",
+        `slack:C0OPS:${at(-20, 250_000)}`,
+        "slack:gathered",
+      ]);
+      expect(saysOf(partsOf(one.raised[1])).slice(1, 3)).toEqual([
+        lateOnly("4 hours"),
+        "What was said there before it could not be read (ratelimited). Of it, 1 message was said to you as the one that woke you was: console agent messages slack:C0OPS",
+      ]);
+      expect(one.host.kept.has("fresh:C0OPS")).toBe(false);
+    });
+
+    it("counts a conversation's errors of the messenger's own across sockets that break: said once at so many hand-overs in a row, each in a run of its own, and noted no more", async () => {
+      let now = T0 + 3 * HOUR;
+      let asked = 0;
+      const answers = slackOf({
+        conversations: [channel("C0OPS"), channel("C0DEV")],
+        messages: { C0DEV: [wrote(at(-28, 250_000), "U0NOVA", "Deployed.")] },
+      });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => now,
+        kept: listened(now - 5000, {
+          gathered: moment(T0 - 2 * HOUR),
+          "fresh:C0OPS": at(-30, 0),
+          "fresh:C0DEV": at(-28, 0),
+        }),
+        arrives: [HELLO, () => undefined],
+        next: Array.from({ length: SLACK_GATHER_PASSING }, () => [
+          HELLO,
+          () => {
+            now += HOUR;
+          },
+        ]),
+        read: (url) => {
+          if (url.searchParams.get("channel") === "C0OPS") {
+            // A hand-over's read asks up to no moment; the read of the gap a socket that
+            // broke leaves is answered the same, and is none of the hand-overs.
+            asked += url.searchParams.has("latest") ? 0 : 1;
+            return { ok: false, error: "internal_error" };
+          }
+          return answers(url);
+        },
+      });
+      for (let runs = 0; runs <= SLACK_GATHER_PASSING; runs += 1) {
+        await run(one.host);
+      }
+      expect(one.sockets).toHaveLength(SLACK_GATHER_PASSING + 1);
+      expect(one.raised.map((wake) => wake.key)).toEqual(["slack:gathered", "slack:gathered"]);
+      expect(saysOf(partsOf(one.raised[1])).slice(1)).toEqual([
+        `Written in too, and not read, the messenger having answered an error of its own there ${SLACK_GATHER_PASSING} times in a row: C0OPS (internal_error). Read one: console agent messages slack:<conversation>`,
+      ]);
+      // Asked once a hand-over until then, and no more after: its note is let go.
+      expect(asked).toBe(SLACK_GATHER_PASSING);
+      expect(one.host.kept.has("fresh:C0OPS")).toBe(false);
+      expect(one.host.kept.get("refused:C0OPS")).toBe("internal_error");
+    });
+
     it("claims nothing of names in a gathered wake where nothing said whose the token is: what was said to the account could not be told apart", async () => {
       const one = await ran({
         member: TOKEN,

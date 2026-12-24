@@ -25,6 +25,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     A wake held back for its read is not held back a second time: where the read answers then, the wake carries what was said before it, and where it fails again, the line that says what could not be read and how many of those messages were said to the agent.
     A reply is judged by since when the account follows its thread ([The `slack` wake source](slack.md)): one written before that was said to nobody, and is handed over as news.
     The account's own reply in a thread does not stand in a channel's history, which is what a gather reads: the source remembers when the account last wrote in a place as it hears that on the socket, the latest two hundred places, and lets go of what was said to the account there before it, as before a message of its own that a read finds.
+    It is held for as long as the runner goes, whatever becomes of the socket between two hand-overs.
     A runner started again holds none of this: where the conversation's mark moved meanwhile, a message held back is not found again, and reaches the agent as what was said before the next message there.
     Left out of what was read are the member's own messages, told by the member an event of this run named or, where none did, by whose the token is (`auth.test`), and every message a wake carried already.
     Where neither says whose the token is, what was said to the account is not told from the rest and stays in what is handed over, and the wake's first line claims nothing of names:
@@ -61,7 +62,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     One whose read failed for now, no answer in time or a limit on requests, stays noted.
     So does one the messenger answers an error of its own for (`internal_error`, `fatal_error`, `service_unavailable`, `request_timeout`), for three hand-overs: at the fourth in a row it is said once, as a refused one is and under the same name kept,
     in a line of its own (`Written in too, and not read, the messenger having answered an error of its own there 4 times in a row: C0123ABCD (internal_error). Read one: console agent messages slack:<conversation>`), and noted no more until something is written there again.
-    The hand-overs are counted in memory, so a runner started again counts anew.
+    The hand-overs are counted in memory, across a socket that breaks, so only a runner started again counts anew.
     Where no read was answered at all, nothing is raised and every note stays, however many conversations wait and whether or not some would only have been named.
   - **A restart loses nothing that was noted.**
     The notes and the moment of the last hand-over are among what the source keeps from one runner to the next, so a runner started after the interval passed hands over within a minute.

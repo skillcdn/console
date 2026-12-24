@@ -3055,10 +3055,10 @@ interface Among {
 }
 
 /**
- * What a gathering remembers from one hand-over to the next, in memory and for one run of the
- * source: what it judged said to the agent in a place and did not get raised (`HeldBack`); and
- * for how many hand-overs in a row a conversation answered an error of the messenger's own that
- * passes.
+ * What a gathering remembers from one hand-over to the next, in memory and for as long as the
+ * runner goes (`gatherHeldOf`): what it judged said to the agent in a place and did not get
+ * raised (`HeldBack`); and for how many hand-overs in a row a conversation answered an error of
+ * the messenger's own that passes.
  */
 interface GatherHeld {
   readonly unread: Map<string, HeldBack>;
@@ -3069,6 +3069,25 @@ interface GatherHeld {
    * was said to it in that thread before its own word is let go by this.
    */
   readonly own: Map<string, string>;
+}
+
+/** By what the source keeps, which a runner hands every run of the source as the same map. */
+const GATHER_HELD = new WeakMap<object, GatherHeld>();
+
+/**
+ * What a gathering holds for this runner: one for all the runs of the source, so that a
+ * connection which breaks between two hand-overs, and the run that ends with it, costs
+ * neither a wake held back nor the count of a conversation's errors. A runner started again
+ * holds nothing.
+ */
+function gatherHeldOf(kept: object): GatherHeld {
+  const was = GATHER_HELD.get(kept);
+  if (was !== undefined) {
+    return was;
+  }
+  const held: GatherHeld = { unread: new Map(), passing: new Map(), own: new Map() };
+  GATHER_HELD.set(kept, held);
+  return held;
 }
 
 /**
@@ -4846,8 +4865,9 @@ export const slack: WakeSource = {
     // What is noted in a conversation while a hand-over reads it, so that it is not let go
     // with what was read.
     const meanwhile: NotedMeanwhile = new Map();
-    // What a gathering remembers from one hand-over to the next (`GatherHeld`).
-    const gatherHeld: GatherHeld = { unread: new Map(), passing: new Map(), own: new Map() };
+    // What a gathering remembers from one hand-over to the next (`GatherHeld`), whichever run
+    // of the source each is in.
+    const gatherHeld = gatherHeldOf(host.kept);
     // When the account last wrote in a place, as the connection hears it, the latest so many.
     const own = (place: string, moment: string): void => {
       const was = gatherHeld.own.get(place);
