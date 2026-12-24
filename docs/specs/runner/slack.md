@@ -179,4 +179,5 @@ it is tested against invented answers, and was not seen in a workspace.
     Of a conversation with more than two hundred messages since, the earlier ones.
     What four passes could not read, and a wake the console took at none of them: those reach the agent with the next message there, as what was said before it.
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
+    A reply heard in the moment between the messenger's answer of a channel's page and the taking of it, a tenth of a second or so, under a mention that nobody had answered in that page: nothing knew yet that the account follows the thread, and it is not read.
     What was written in the second or two between a connection the messenger asked to end and the next, and what a connection did not hear that never said it ended, on a machine that did not sleep.
