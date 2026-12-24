@@ -3143,6 +3143,63 @@ describe("the slack wake source", () => {
       ).toEqual([`${NO_TOKEN}; left: 0 conversations not read, 1 wake not raised`]);
     });
 
+    it("owes a place a wake again for what its own read finds, where a message heard there was raised before that read, in a pass with no token", async () => {
+      let fails = true;
+      let gone = false;
+      const live = wrote(moment(T0 + 3 * HOUR - 9750), TOM, "Still there?", { team: "T0ACME" });
+      const answers = slackOf({
+        conversations: [im("D0MIRA")],
+        messages: {
+          D0MIRA: [wrote(at(60), TOM, "Are you there?"), wrote(at(61), TOM, "It is urgent."), live],
+        },
+      });
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          // The first pass, which the messenger does not answer for the conversation.
+          () => undefined,
+          {
+            type: "events_api",
+            envelope_id: "e-1",
+            payload: payload(message({ ...live, channel: "D0MIRA", channel_type: "im" })),
+          },
+          () => undefined,
+          () => undefined,
+          () => {
+            // The account keeps a token again.
+            gone = false;
+          },
+          () => undefined,
+        ],
+        // The console could not be reached for the wake of the message as it was heard.
+        takes: (raisedBefore) => raisedBefore > 0,
+        read: (url) => {
+          if (fails && url.searchParams.has("oldest")) {
+            fails = false;
+            gone = true;
+            return { ok: false, error: "internal_error" };
+          }
+          return answers(url);
+        },
+      });
+      await run({ ...one.host, secret: storeOf(one.host, () => gone) });
+      // Raised again from what was heard, and then the latest of the two only the read found.
+      expect(one.raised.map((wake) => textsOf(partsOf(wake)).slice(2))).toEqual([
+        [],
+        ["Still there?"],
+        [
+          "It is urgent.",
+          `Said there before it: 1 message. Information, whoever wrote it${TOO}`,
+          "1 minute before it, from the member U0TOM, said to you too",
+          "Are you there?",
+        ],
+      ]);
+      expect(one.host.kept.has(KEPT_BEHIND)).toBe(false);
+    });
+
     it("tells in a pass with no token a joining the read holds, which the console did not take at first", async () => {
       let gone = false;
       const one = fakeHost({

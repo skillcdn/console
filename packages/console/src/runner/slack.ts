@@ -4604,7 +4604,12 @@ async function sweepOf(
         {
           note,
           join: () => undefined,
-          hear: (heard) => left.places.said(broughtOf(heard), heard.ts, heard, heard.waits),
+          hear: (heard) => {
+            // Told of something, a place is owed a wake again, whatever was raised there before
+            // its own read, for a message heard in a pass with no token say (`owes`).
+            left.places.said(broughtOf(heard), heard.ts, heard, heard.waits);
+            left.handed.delete(broughtOf(heard));
+          },
         },
         true,
       );
