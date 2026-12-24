@@ -115,7 +115,7 @@ export interface DiscordRunning {
   client(): DiscordClient | undefined;
   /** The account's own latest message in a place, as the source heard it on a session; nothing where it heard none. */
   wrote(place: string): string | undefined;
-  /** A read met a message: an app's answer that is still to come wakes by the change that ends it, as one heard does. */
+  /** A read of a gap, or a wake's own, met a message: an app's answer that is still to come wakes by the change that ends it, as one heard does. */
   met(message: DiscordMessage): void;
   /** The ids of the apps' answers in a place that were still to come as the source last heard or met them. */
   awaited(place: string): ReadonlySet<string>;
@@ -606,6 +606,7 @@ export async function sweepDiscordGap(
             // raises nothing yet. Neither does one that says no token of the account's is
             // taken, at the last pass either: the pass stops as at any asking of its.
             patient: (read) => bars(read) || (!last && forNow(read)),
+            met: running.met,
             toAgent: (message) =>
               judged.has(message.id) ||
               discordSaidInGap(running, message, heard.where.direct, left.ahead),

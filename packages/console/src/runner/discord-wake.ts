@@ -9,6 +9,7 @@ import {
   discordPlaceSaid,
   discordPlaceUnsure,
   discordStateAsks,
+  discordStateHeard,
   discordStateJoined,
   discordStateLearns,
   discordStateRefused,
@@ -27,6 +28,7 @@ import {
   NOTHING_BROUGHT,
 } from "./discord-kept.js";
 import {
+  DISCORD_FLAG,
   type DiscordMessage,
   discordAccountsOf,
   discordMessageOf,
@@ -246,6 +248,11 @@ export interface DiscordGapTold {
    * nothing is raised then, and the wake is owed still.
    */
   patient?(read: DiscordRefusal): boolean;
+  /**
+   * The wake's own read met an app's answer that is still to come, which may have been written
+   * while nothing listened: it wakes by the change that ends it, as one heard does.
+   */
+  met?(message: DiscordMessage): void;
 }
 
 /**
@@ -400,6 +407,9 @@ async function beforeOf(
   const before = new Map<string, DiscordMessage>();
   for (const raw of page) {
     const one = discordMessageOf(raw, message.server);
+    if (one !== undefined && (one.flags & DISCORD_FLAG.loading) !== 0) {
+      gap.met?.(one);
+    }
     // The first message of a thread begun from a message says nothing itself: the message the
     // thread was begun from stands for it, where Discord sent it along.
     const said = one?.starter === true ? (one.referenced ?? undefined) : one;
@@ -783,6 +793,13 @@ export async function raiseDiscordWake(
       );
       return meant?.what === "wakes" && !meant.heard.waits && !state.awaited.has(one.id);
     };
+    // Remembered as one that had no words yet, too: what this wake counts tells nothing of it.
+    const met = (one: DiscordMessage): void => {
+      if (state !== undefined) {
+        discordStateHeard(state, one);
+      }
+      gap.met?.(one);
+    };
     const prior = await beforeOf(
       host,
       client,
@@ -790,7 +807,7 @@ export async function raiseDiscordWake(
       servers,
       leading,
       until,
-      gap,
+      { ...gap, met },
       late,
       wakes,
       state?.awaited,

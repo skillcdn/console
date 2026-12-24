@@ -157,6 +157,7 @@ export const discord: WakeSource = {
             // And it counts what the read of the gap judged said to the agent there, further
             // back than its own read reaches.
             said: discordGapSaid(watch.left(), heard.where.id),
+            met: running.met,
           },
         );
         if (has !== true) {
@@ -234,6 +235,7 @@ export const discord: WakeSource = {
                 state,
                 seen,
                 take,
+                met: running.met,
                 owes: (channel) => up && discordGapOwes(watch.left(), channel),
               },
               now(),

@@ -5826,4 +5826,68 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(shown).toBe(1);
     await over(t);
   });
+
+  it.each([
+    ["before the read of the gap is at its place", "live"],
+    ["in a thread that was archived meanwhile, which that read does not find", "archived"],
+  ])(
+    "wakes for an app's answer of the gap whose end is heard, where the first read that met it still to come was that of another message's wake: %s",
+    async (_, how) => {
+      const where = how === "live" ? CHANNEL : THREAD;
+      const member = {
+        id: THREAD,
+        user_id: BOT,
+        join_timestamp: "2026-01-01T00:00:00.000000+00:00",
+      };
+      const app = { author: { id: NOVA, username: "nova", bot: true }, application_id: NOVA };
+      const answer = { ...app, content: "", flags: DISCORD_FLAG.loading };
+      const ended = { ...app, content: `<@${BOT}> done`, mentions: [{ id: BOT }] };
+      const question = (ago: number, words: string) =>
+        wrote(where, ago, { content: `<@${BOT}> ${words}`, mentions: [{ id: BOT }] });
+      // Eleven questions after the answer, so that a wake counts those on either side of it.
+      const after = Array.from({ length: 11 }, (_, n) =>
+        question((14 - n) * 10 * SECOND, `question ${n + 2}`),
+      );
+      const there = [
+        question(4 * MINUTE, "question 1"),
+        wrote(where, 3 * MINUTE, answer),
+        ...after,
+      ];
+      const t = begin({
+        beats: true,
+        kept: listened(10 * MINUTE),
+        rest: (asked) => discordOf({ [where]: there })(asked),
+      });
+      await stand(
+        t,
+        serverOf({
+          channels: [channelOf(CHANNEL, how === "live" ? idAt(4 * SECOND) : undefined)],
+          threads: [],
+        }),
+      );
+      if (how === "archived") {
+        await t.pass(MINUTE);
+        expect(t.raised).toEqual([]);
+        await t.event("THREAD_UPDATE", threadOf());
+        await t.event("THREAD_MEMBER_UPDATE", { ...member, guild_id: SERVER });
+      }
+      const at = how === "live" ? 0 : -MINUTE;
+      const last = question(at, "question 13");
+      there.push(last);
+      await t.event("MESSAGE_CREATE", { ...last, guild_id: SERVER });
+      await t.settle();
+      expect(t.raised).toHaveLength(1);
+      // Heard before the gap was read there, the wake counts what stands on either side of the answer.
+      expect(t.lines().join("\n").includes("Of the rest, 2 were said to you too")).toBe(
+        how === "live",
+      );
+      expect(swept(t)).not.toContain(where);
+      there[1] = wrote(where, 3 * MINUTE, ended);
+      await t.event("MESSAGE_UPDATE", { ...there[1], guild_id: SERVER });
+      await t.pass(10 * MINUTE);
+      expect(t.raised).toHaveLength(2);
+      expect(t.lines(1)).toContain(`> <@${BOT}> done`);
+      await over(t);
+    },
+  );
 });

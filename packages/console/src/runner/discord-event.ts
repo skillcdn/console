@@ -203,7 +203,7 @@ export interface DiscordState {
   /** The servers Discord said since the session began: the first saying of one was asked for as the session began. */
   readonly listed: Set<string>;
   /**
-   * The apps' answers the source heard, or read in a gap, while they were still to come
+   * The apps' answers the source heard, or read in a gap or for a wake, while they were still to come
    * (`discordStateHeard`), by id, the latest `DISCORD_AWAITED_MOST`, for as long as the source
    * runs: each was written, and had no words then, so no wake that counted what was written
    * about it told of it (`discordHas`). One that a wake counted once it had words is none of
@@ -899,7 +899,7 @@ export const discordThreadPlaced = (
 };
 
 /**
- * A message was heard, or read in a gap: written in a place the source knows, its id is the
+ * A message was heard, or read: written in a place the source knows, its id is the
  * last there, which no other event says; and an app's answer that is still to come is
  * remembered as one that had no words yet (`DiscordState.awaited`).
  */

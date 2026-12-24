@@ -133,6 +133,8 @@ export interface DiscordGathers {
     channelType: number | undefined,
     read: (heard: DiscordHeard) => void,
   ): unknown;
+  /** The read of a wake it raises met an app's answer still to come (`DiscordGapTold.met`). */
+  met?(message: DiscordMessage): void;
   /** Whether a read after a gap still owes the channel its wake (ADR-0325): it is not read then, and its note stays. */
   owes?(channel: string): boolean;
 }
@@ -194,7 +196,7 @@ interface GatheredChannel extends GatheredPlace {
 export async function raiseDiscordGathered(
   host: WakeHost,
   client: DiscordClient,
-  { state, seen, take, owes }: DiscordGathers,
+  { state, seen, take, met, owes }: DiscordGathers,
   now: number,
   reading: AbortSignal,
 ): Promise<void> {
@@ -423,6 +425,7 @@ export async function raiseDiscordGathered(
         has = await raiseDiscordWake(host, client, heard, servers, reading, state, {
           late: discordNow(host.now?.() ?? now) - heard.message.at >= LATE_FROM_MS,
           said: [...judged],
+          met,
           // What it read of the channel, and what was written there before that in a gap still
           // being read, which no event of it brings either.
           toAgent: (message) =>
