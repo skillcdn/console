@@ -168,6 +168,8 @@ it is tested against invented answers, and was not seen in a workspace.
     None of it is said to the agent, and nothing is kept of a refusal: a conversation refused to the token is said by [what is gathered](slack-gathering.md) once something is noted there.
   - **What it does not find.**
     A reply in a thread whose first message is older than the gap, where the account does not follow the thread and, in a direct conversation, no wake was raised of it before: no list names such a thread but by a reply that was sent to its conversation too, and it reaches the agent with the next message there.
+    So an answer of the account's own in such a thread, or a mention of it, written in the gap has it follow nothing: a reply there after that, which names nobody, wakes nobody either, heard on the socket too.
+    Where the account says to follow the thread later, a reply between that mention and its word counts as said to nobody, the word's moment standing for the mention's.
     Not so a reply the source heard, whose wake the console did not take: that one is raised again from what was heard.
     But for a call of everyone in such a thread of a channel, where the run of the source that heard it ended first, the runner stopped or its socket broken: nothing names the thread to the next.
     Of a conversation with more than two hundred messages since, the earlier ones.

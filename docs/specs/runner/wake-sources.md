@@ -209,6 +209,7 @@ The connection that stands next finds the gap, and so does the one that slept, w
   A message written within a minute either side of such a gap is taken for written in it, the margin being there for the messenger's clock: so one written in the minute after the connection stood, or heard in the minute before a runner stopped with its wake not taken, can carry the longer line, a runner started again knowing nothing of what the one before it heard.
   Each is raised in its turn behind what was heard, counting for nothing among what a source lets wait.
 - **A read is taken up again** where a pass of it left something: a read the messenger did not answer, or limited, in passing; a wake the console did not take, which is neither counted as raised nor kept as brought; a place past the twenty wakes one pass raises.
+  A wake the console took whose answer was lost on the way is one it did not take, as far as the source knows, and is raised again: the agent told twice is better than never.
   The next pass begins five minutes after the one before ended, at a connection that stands then, and reads only what that one could not: what was read, and who was woken for which place, is held in memory for the run.
   Four passes at the most; a pass that could read nothing because no connection stood is none of them.
   Where the messenger names a wait longer than a pass holds for, the next pass begins no sooner than that, thirty minutes at the most (`GAP_LIMITED_MOST_MS`), and a pass that cannot begin for it counts for none.
