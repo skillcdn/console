@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { drawn, nothing } from "../testing/drawing.js";
 import { ALICE } from "../testing/fixtures.js";
-import { Shell } from "./shell.js";
+import { HeadNotice, Shell } from "./shell.js";
 import { SignIn } from "./sign-in.js";
 
 describe("the shell and signing in", () => {
@@ -69,6 +70,39 @@ describe("the shell and signing in", () => {
     );
     expect(wide).toContain(`title="${korean}"`);
     expect(wide).not.toContain('title="휴가"');
+  });
+
+  it("says what the console has to say of every page first at the end of the head, for whoever hears a page too", () => {
+    const shell = (notice?: ReactNode) =>
+      drawn(
+        <Shell
+          title="Acme"
+          nav={[]}
+          person={ALICE}
+          notice={notice}
+          notifications={<span>the bell</span>}
+          onNavigate={nothing}
+        >
+          <p>content</p>
+        </Shell>,
+      );
+    // The place is there before there is anything to say, so that what comes into it is read out.
+    expect(shell()).toContain('<div class="sc-header-end"><div role="status"></div>');
+    const html = shell(
+      <HeadNotice
+        label="New version"
+        tone="accent"
+        title="There is a new version"
+        body="Copy what you are writing first."
+        action={<button type="button">Open it</button>}
+      />,
+    );
+    expect(html).toContain('<div role="status"><details class="sc-menu sc-head-notice">');
+    expect(html).toContain('<span class="sc-badge sc-badge-accent">New version</span></summary>');
+    // Closed until it is pressed, and then what to do about it stands with the words.
+    expect(html).not.toContain("<details open");
+    expect(html).toMatch(/There is a new version<\/p><p>Copy what[^<]*<\/p><button/);
+    expect(html.indexOf("New version")).toBeLessThan(html.indexOf("the bell"));
   });
 
   it("names the board, the pages and the person", () => {

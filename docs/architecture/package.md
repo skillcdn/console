@@ -78,7 +78,10 @@ A window out of view reads nothing, and reads what it owes when it comes back; a
 Where who is signed in answers nobody where it answered a person, a session ended in another window, from the list of sessions or by running out, everything kept is let be and the window's stream is closed, and the page stays as it is under the word that the person is signed out, with the way to the sign-in:
 a form keeps what was typed into it, to be copied, where the sign-in page in its place would take it along.
 What a page opened after that asks for is refused (`401`) and, like every refusal for good, not tried again a moment later; a claim that waits and the stream of an agent's session, which ask by themselves, stop at the first refusal.
-On a wide screen the word stays in reach as the page is scrolled; on a phone, where it would cover what is written in, it stands at the page's head.
+On a wide screen the word stays in reach as the page is scrolled; on a phone, where it would cover what is written in, it stands where the page begins, and a mark in the head, which is there wherever the page is scrolled to, says it and opens to the same way on.
+The same place in the head says that the console moved to another version than the page was opened on, which who is signed in and the stream's first word both carry:
+a mark the person opens to read it and to load the new version when they are ready, since what they typed and did not send goes with the page, which therefore never loads itself again.
+The head says one thing at a time, the session's end before a new version; a console served on a token says nothing of it, whose pages are of the command that serves them.
 Where who is signed in answers another person than the one before, who signed in over them in another window of the browser, everything kept is let be, the pages go and the console opens anew, so that nothing of the person before stays on the page.
 A window hears of it at once: whichever window learns who is signed in, or that nobody is, says so to the browser's others, and each asks the console itself ([ADR-0334](../adr/sign-in.md)).
 Where no word came, the first request does it: every request names whom the pages are shown to, and one the session would answer as somebody else is refused, done as nobody and followed by asking who is signed in.

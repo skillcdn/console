@@ -112,6 +112,15 @@ export const en = {
       title: "You are signed out",
       body: "Nothing more can be saved from this page. Copy what you were writing, then sign in again.",
       signIn: "Sign in",
+      /** The same in the page's head on a phone, where the words over the page are scrolled past. */
+      mark: "Signed out",
+    },
+    /** In the page's head, once the console moved to another version than the page was opened on. */
+    newVersion: {
+      mark: "New version",
+      title: "The console has a new version",
+      body: "This page is still the version before. Save or copy what you are writing, then open the new one.",
+      open: "Open the new version",
     },
     nothingHere: {
       title: "There is nothing at this address",

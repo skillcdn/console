@@ -384,11 +384,10 @@ export interface ConsoleData {
    * be copied; whatever is sent is refused. `actions.signInAgain` leaves for the sign-in.
    */
   readonly sessionEnded?: boolean | undefined;
-  /**
-   * The console's version as it was said last, each time the window's stream was opened: another
-   * than `me.console.version` where the console was updated under the open page.
-   */
+  /** The console's version as it was said last, with who is signed in or as the window's stream was opened. */
   readonly consoleVersion?: string | undefined;
+  /** That version where it is another than the one the page was opened on: the console moved, and the page is the one before. */
+  readonly newVersion?: string | undefined;
   /** The projects the person may see, by name. */
   readonly projects: readonly RestProject[];
   /** Everyone of the workspace, those in first, the deactivated last (ADR-0022). */
@@ -766,6 +765,11 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
   const [projectFailure, setProjectFailure] = useState<unknown>(undefined);
   const [live, setLive] = useState(false);
   const [consoleVersion, setConsoleVersion] = useState<string | undefined>(undefined);
+  /** The version the page was opened on: the first the console said. */
+  const [openedOn, setOpenedOn] = useState<string | undefined>(undefined);
+  if (openedOn === undefined && consoleVersion !== undefined) {
+    setOpenedOn(consoleVersion);
+  }
   const [tasks, setTasks] = useState<readonly RestTask[]>([]);
   const [decisions, setDecisions] = useState<readonly RestDecision[]>([]);
   const [goals, setGoals] = useState<readonly RestGoal[]>([]);
@@ -794,6 +798,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     () =>
       keepWorkspace(keeper, client, {
         me: (answer) => {
+          setConsoleVersion(answer.console.version);
           answered.current = answer;
           endedAs.current = undefined;
           setEnded(undefined);
@@ -1463,6 +1468,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
     loaded,
     sessionEnded: ended !== undefined,
     consoleVersion,
+    newVersion: consoleVersion === openedOn ? undefined : consoleVersion,
     projects,
     people,
     listed,

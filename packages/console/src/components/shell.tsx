@@ -2,8 +2,8 @@ import { Fragment, type ReactNode, useEffect, useId, useRef } from "react";
 import type { RestPerson } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { Icon } from "./icon.js";
-import { POPOVERS, useListPopover } from "./popover.js";
-import { Avatar, cx, personName } from "./ui.js";
+import { POPOVERS, useListPopover, useMenu } from "./popover.js";
+import { Avatar, Badge, cx, personName } from "./ui.js";
 
 // The frame every page sits in (ADR-0010): a header that names the workspace and the project the
 // page is on, with the person's menu at its end; a row of tabs below it with the pages of the
@@ -55,6 +55,12 @@ export interface ShellProps {
   readonly onSignOut?: (() => void) | undefined;
   /** Whether the feed is connected: a dot in the header says so. */
   readonly live?: boolean | undefined;
+  /**
+   * What the console itself has to say of every page, first at the end of the head: a
+   * `HeadNotice`, and one at a time. The head stays as the page is scrolled, so that it is seen
+   * wherever the person is on it and covers nothing they work with.
+   */
+  readonly notice?: ReactNode;
   /** What stands in the head before the person's menu: the bell their notifications open under. */
   readonly notifications?: ReactNode;
   /** Whether the page takes the whole width of the window, as the board does, rather than the column the rest read in. */
@@ -230,47 +236,11 @@ function PersonMenu(props: {
   readonly onSignOut: (() => void) | undefined;
 }) {
   const words = useWords();
-  const details = useRef<HTMLDetailsElement>(null);
-  const close = () => {
-    if (details.current !== null) {
-      details.current.open = false;
-    }
-  };
+  const { details, close } = useMenu();
   const follow = (href: string) => {
     close();
     props.onNavigate(href);
   };
-  // A click elsewhere, or the escape key, closes it, as a menu is expected to.
-  useEffect(() => {
-    const onClick = (event: MouseEvent) => {
-      const element = details.current;
-      if (
-        element?.open === true &&
-        !(event.target instanceof Node && element.contains(event.target))
-      ) {
-        element.open = false;
-      }
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && details.current !== null) {
-        details.current.open = false;
-      }
-    };
-    // A click in a plugin's frame is a click elsewhere the page never sees: the window loses the focus.
-    const onBlur = () => {
-      if (details.current !== null) {
-        details.current.open = false;
-      }
-    };
-    document.addEventListener("click", onClick);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      document.removeEventListener("click", onClick);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, []);
   const { person } = props;
   return (
     <details className="sc-menu" ref={details}>
@@ -331,6 +301,44 @@ function PersonMenu(props: {
             {words.shell.signOut}
           </button>
         )}
+      </div>
+    </details>
+  );
+}
+
+export interface HeadNoticeProps {
+  /** The mark in the head: a word or two. */
+  readonly label: string;
+  readonly tone: "accent" | "warning";
+  /** What it says once opened, and what the person does about it. */
+  readonly title: string;
+  readonly body: string;
+  readonly action: ReactNode;
+  /** Whether the page says it over itself on a wide screen, where the mark is then not shown. */
+  readonly narrow?: boolean | undefined;
+}
+
+/**
+ * A mark in the page's head for something that holds of every page, which the person opens to
+ * read what it is and to do something about it: it takes no room of the page, no focus and no
+ * words of whoever is typing.
+ */
+export function HeadNotice(props: HeadNoticeProps) {
+  const { details } = useMenu();
+  return (
+    <details
+      className={cx("sc-menu", "sc-head-notice", props.narrow === true && "sc-head-notice-narrow")}
+      ref={details}
+    >
+      <summary className="sc-menu-summary" title={props.title}>
+        <Badge tone={props.tone}>{props.label}</Badge>
+      </summary>
+      <div className="sc-menu-panel sc-menu-panel-list">
+        <div className="sc-menu-note">
+          <p className="sc-menu-title">{props.title}</p>
+          <p>{props.body}</p>
+          {props.action}
+        </div>
       </div>
     </details>
   );
@@ -433,6 +441,7 @@ export function Shell(props: ShellProps) {
                 </span>
               </span>
             )}
+            <div role="status">{props.notice}</div>
             {props.person !== undefined && props.notifications}
             {props.person !== undefined && (
               <PersonMenu

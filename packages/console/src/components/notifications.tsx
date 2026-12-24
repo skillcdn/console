@@ -1,4 +1,4 @@
-import { type MouseEvent as ReactMouseEvent, useEffect, useId, useRef } from "react";
+import { type MouseEvent as ReactMouseEvent, useId } from "react";
 import {
   agentLabel,
   type RestEvent,
@@ -10,6 +10,7 @@ import { useWords } from "../i18n/index.js";
 import { describeEvent } from "./event-feed.js";
 import { Icon } from "./icon.js";
 import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
+import { useMenu } from "./popover.js";
 import { isPlainClick } from "./shell.js";
 import { Avatar, Button, cx, personName, Spinner, Time } from "./ui.js";
 
@@ -113,43 +114,7 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
   const said = words.notifications;
   const moreWords = useMoreWords();
   const kinds: Readonly<Record<string, string>> = said.kinds;
-  const details = useRef<HTMLDetailsElement>(null);
-  const close = () => {
-    if (details.current !== null) {
-      details.current.open = false;
-    }
-  };
-  // A click elsewhere, or the escape key, closes it, as a menu is expected to.
-  useEffect(() => {
-    const onClick = (event: MouseEvent) => {
-      const element = details.current;
-      if (
-        element?.open === true &&
-        !(event.target instanceof Node && element.contains(event.target))
-      ) {
-        element.open = false;
-      }
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && details.current !== null) {
-        details.current.open = false;
-      }
-    };
-    // A click in a plugin's frame is a click elsewhere the page never sees: the window loses the focus.
-    const onBlur = () => {
-      if (details.current !== null) {
-        details.current.open = false;
-      }
-    };
-    document.addEventListener("click", onClick);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      document.removeEventListener("click", onClick);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, []);
+  const { details, close } = useMenu();
   const follow = (href: string) => (event: ReactMouseEvent) => {
     if (isPlainClick(event)) {
       event.preventDefault();

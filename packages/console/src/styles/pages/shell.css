@@ -156,6 +156,12 @@
   z-index: 2;
 }
 
+/* What the page says over itself is said once: where it stays in reach the head's mark is not
+   shown, and on a phone, where it is scrolled past, the mark is what stays. */
+.sc-head-notice-narrow {
+  display: none;
+}
+
 /* On the wide page the head and the lead keep out of the board's way. */
 .sc-main-wide .sc-page-head {
   margin-bottom: var(--sc-space-3);
@@ -207,6 +213,15 @@
 
   .sc-signed-out {
     position: static;
+  }
+
+  .sc-head-notice-narrow {
+    display: block;
+  }
+
+  /* The mark takes the room of the wordmark beside its symbol, not that of the project's name. */
+  .sc-header:has(.sc-head-notice) .sc-brand-symbol + .sc-brand-wordmark {
+    display: none;
   }
 }
 

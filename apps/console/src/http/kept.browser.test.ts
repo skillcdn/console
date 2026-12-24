@@ -445,6 +445,110 @@ describe("a window whose session ended somewhere else", () => {
   });
 });
 
+describe("what the head says wherever a page is scrolled to", () => {
+  /** A task with a discussion longer than a phone, open halfway down with a comment begun. */
+  const halfway = async (page: Page, key: string) => {
+    await sent(page, "POST", "/api/v1/projects", { key, name: key });
+    await sent(page, "POST", `/api/v1/projects/${key}/tasks`, { title: "A long talk" });
+    for (let at = 0; at < 8; at += 1) {
+      await sent(page, "POST", `/api/v1/projects/${key}/tasks/1/comments`, {
+        body: `Thought ${at}: ${"what was said of it, at some length. ".repeat(8)}`,
+      });
+    }
+    await page.goto(`${console_.origin}/projects/${key}/tasks/1`);
+    const comment = page.getByRole("textbox", { name: "Write a comment" });
+    await comment.fill("Half a thought, not sent yet.");
+    await page.evaluate(`window.scrollTo({ top: 900, behavior: "instant" })`);
+    return comment;
+  };
+  const mark = (page: Page) => page.locator('.sc-header [role="status"] summary');
+  /** That the mark is seen where the page stands now, in the head, beside the whole name of the project. */
+  const seen = async (page: Page) => {
+    await mark(page).waitFor();
+    const at = await page.evaluate(`(() => {
+      const mark = document.querySelector('.sc-header [role="status"] summary').getBoundingClientRect();
+      const head = document.querySelector(".sc-header").getBoundingClientRect();
+      const project = document.querySelector(".sc-header .sc-crumb:last-of-type .sc-crumb-link");
+      const root = document.documentElement;
+      return {
+        scrolled: window.scrollY > 0,
+        inTheHead: mark.top >= 0 && mark.left >= 0 && mark.right <= root.clientWidth && mark.bottom <= head.bottom,
+        named: project.scrollWidth <= project.clientWidth,
+        widened: root.scrollWidth > root.clientWidth,
+      };
+    })()`);
+    expect(at).toEqual({ scrolled: true, inTheHead: true, named: true, widened: false });
+  };
+
+  it("is that the console moved to a new version, which a press loads and nothing else does", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const comment = await halfway(page, "moved");
+    expect(await mark(page).count()).toBe(0);
+    // The console is updated under the open page: who is signed in and the stream both say so.
+    const version = "99.0.0";
+    await page.route("**/api/v1/me", async (route) => {
+      const answer = await route.fetch();
+      const me = (await answer.json()) as { readonly console: object };
+      await route.fulfill({
+        response: answer,
+        json: { ...me, console: { ...me.console, version } },
+      });
+    });
+    await page.route("**/api/v1/changes*", (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: `event: hello\ndata: ${JSON.stringify({ names: [], version })}\n\n`,
+      }),
+    );
+    await page.evaluate("window.openedBefore = true");
+    await comment.focus();
+    await page.evaluate(`window.scrollTo({ top: 900, behavior: "instant" })`);
+    await inView(page, "hidden");
+    await inView(page, "visible");
+    await seen(page);
+    expect(await mark(page).textContent()).toBe("New version");
+    // Whoever is typing types on: neither their words nor their place in them is taken.
+    await page.keyboard.type(" Going on.");
+    expect(await comment.inputValue()).toBe("Half a thought, not sent yet. Going on.");
+    // It is there on another page as well, and still this one, until it is asked for.
+    await mark(page).click();
+    const open = page.getByRole("button", { name: "Open the new version" });
+    await open.waitFor();
+    expect(await page.evaluate("window.openedBefore")).toBe(true);
+    await open.click();
+    await expect.poll(() => page.evaluate("window.openedBefore")).toBeUndefined();
+    await page.getByRole("heading", { name: "A long talk" }).waitFor();
+    // Opened on that version, the page has nothing to say of it.
+    expect(await mark(page).count()).toBe(0);
+    await page.context().close();
+  });
+
+  it("is on a phone that the person is signed out, whose words stand at the top of the page", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const comment = await halfway(page, "ended");
+    await inView(page, "hidden");
+    await sent(page, "POST", "/auth/logout");
+    await inView(page, "visible");
+    await seen(page);
+    expect(await mark(page).textContent()).toBe("Signed out");
+    await mark(page).click();
+    await page.locator(".sc-header").getByRole("button", { name: "Sign in" }).waitFor();
+    // On a wide page the words themselves stay in sight, and are said once.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(`window.scrollTo({ top: 400, behavior: "instant" })`);
+    expect(await mark(page).isVisible()).toBe(false);
+    expect(await page.locator(".sc-signed-out").isVisible()).toBe(true);
+    expect(await comment.inputValue()).toBe("Half a thought, not sent yet.");
+    // Back on a phone what was opened there still is, and leads to the sign-in.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".sc-header").getByRole("button", { name: "Sign in" }).click();
+    await page.locator("a.sc-sign-in-button").first().waitFor();
+    await page.context().close();
+  });
+});
+
 describe("a browser at whose other window another person signs in (ADR-0334)", () => {
   /** Whose the page is: the person its head names. */
   const whose = (page: Page) =>

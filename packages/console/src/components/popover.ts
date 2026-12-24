@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 // A list a button opens over the page, as a popover in the top layer: out of whatever around the
 // button clips or stacks over what hangs out of it, a row of tabs that scrolls sideways or a tile
@@ -142,4 +142,43 @@ export function useListPopover(
     }
   }, [open, anchor, panel]);
   return { open, show, hide, toggle };
+}
+
+/**
+ * A menu of the page's head, a `details` that hangs its panel under its button: closed by a
+ * click elsewhere or the escape key, as a menu is expected to be, and by `close` once used.
+ */
+export function useMenu(): {
+  readonly details: RefObject<HTMLDetailsElement | null>;
+  readonly close: () => void;
+} {
+  const details = useRef<HTMLDetailsElement>(null);
+  const close = () => {
+    if (details.current !== null) {
+      details.current.open = false;
+    }
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it closes whatever the reference holds
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Node && details.current?.contains(event.target) === true)) {
+        close();
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        close();
+      }
+    };
+    document.addEventListener("click", onClick);
+    document.addEventListener("keydown", onKey);
+    // A click in a plugin's frame is a click elsewhere the page never sees: the window loses the focus.
+    window.addEventListener("blur", close);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+    };
+  }, []);
+  return { details, close };
 }

@@ -115,6 +115,7 @@ import { RulesForm, RulesView } from "./components/rules.js";
 import { SessionList, type SessionListProps } from "./components/sessions.js";
 import {
   type Brand,
+  HeadNotice,
   isPlainClick,
   type NavItem,
   Shell,
@@ -5445,6 +5446,11 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
           />
         );
       }
+      const signInAgain = (
+        <Button variant="primary" onClick={() => data.actions.signInAgain()}>
+          {words.common.signedOut.signIn}
+        </Button>
+      );
       content = (
         <components.Shell
           title={title}
@@ -5469,6 +5475,34 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
           onLanguage={(tag) => void data.actions.updateMe({ language: tag }).catch(() => undefined)}
           person={data.me.person}
           live={projectKey === undefined ? undefined : data.live}
+          notice={
+            data.sessionEnded === true ? (
+              <HeadNotice
+                key="signed-out"
+                label={words.common.signedOut.mark}
+                tone="warning"
+                title={words.common.signedOut.title}
+                body={words.common.signedOut.body}
+                action={signInAgain}
+                narrow
+              />
+            ) : data.newVersion !== undefined && !viaToken ? (
+              // Never by itself: what a person has typed and not sent goes with the page. The
+              // pages of a console served on a token are the machine's own and stay as they are.
+              <HeadNotice
+                key="new-version"
+                label={words.common.newVersion.mark}
+                tone="accent"
+                title={words.common.newVersion.title}
+                body={words.common.newVersion.body}
+                action={
+                  <Button variant="primary" onClick={() => globalThis.location.reload()}>
+                    {words.common.newVersion.open}
+                  </Button>
+                }
+              />
+            ) : undefined
+          }
           notifications={
             <NotificationsBell data={data} onNavigate={(href) => navigation.go(href)} />
           }
@@ -5496,15 +5530,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
             // The session ended elsewhere: the page stays under these words with what was
             // typed into it, which the sign-in page in its place would take along.
             <div className="sc-signed-out">
-              <Callout
-                tone="warning"
-                title={words.common.signedOut.title}
-                action={
-                  <Button variant="primary" onClick={() => data.actions.signInAgain()}>
-                    {words.common.signedOut.signIn}
-                  </Button>
-                }
-              >
+              <Callout tone="warning" title={words.common.signedOut.title} action={signInAgain}>
                 {words.common.signedOut.body}
               </Callout>
             </div>

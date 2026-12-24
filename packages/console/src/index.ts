@@ -291,6 +291,8 @@ export {
 } from "./components/setup.js";
 export {
   type Brand,
+  HeadNotice,
+  type HeadNoticeProps,
   isPlainClick,
   type LanguageChoice,
   type NavItem,
