@@ -1008,14 +1008,14 @@ describe("a review that waits on a decision (ADR-0255)", () => {
 
 describe("a wake source's gathering, in the line of its source (ADR-0216)", () => {
   const source = { name: "slack", state: "connected", since: "2026-11-20T08:32:00.000Z" };
-  it("says whether it runs, how many conversations wait and were refused, and when it last gathered", () => {
+  it("says whether it runs, how many conversations wait and could not be read, whoever kept them from it, and when it last gathered", () => {
     const said = formatWakeSource({
       ...source,
       gathering: { token: true, waiting: 2, refused: 1, at: "2026-11-20T09:00:00.000Z" },
     });
     expect(said.startsWith(formatWakeSource(source))).toBe(true);
     expect(said).toContain(
-      ", gathers what is said in its conversations: 2 conversations waiting to be read, 1 conversation the messenger refused it, last gathered ",
+      ", gathers what is said in its conversations: 2 conversations waiting to be read, 1 conversation that could not be read, last gathered ",
     );
     expect(
       formatWakeSource({

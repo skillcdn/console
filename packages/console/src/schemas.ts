@@ -1107,8 +1107,8 @@ const gatherCount = z.int().check(z.gte(0), z.lte(MAX_RUNNER_GATHER_COUNT));
 /**
  * How a wake source's gathering stands (ADR-0216): whether the account's store keeps the token
  * the source reads a conversation with, how many conversations hold something that waits to be
- * read, how many the messenger refused it, and when it last gathered or began to. Counts and a
- * moment, never a conversation.
+ * read, how many could not be read, the messenger refusing the read or failing at it
+ * (`refused`), and when it last gathered or began to. Counts and a moment, never a conversation.
  */
 const runnerGathering = z.object({
   token: z.boolean(),

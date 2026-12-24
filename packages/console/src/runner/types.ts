@@ -634,8 +634,8 @@ export interface WakeHost {
    * Says how the source's gathering stands (ADR-0216), which the heartbeat carries while the
    * source listens and `console agent <handle>` shows: whether the account's store keeps what
    * the source reads a conversation with, how many conversations hold something that waits to
-   * be read, how many the messenger refused it, and when it last gathered or began to, in
-   * milliseconds since the epoch. Counts and a moment: never a conversation's name, and never
+   * be read, how many could not be read (`refused`), the messenger refusing the read or failing
+   * at it, and when it last gathered or began to, in milliseconds since the epoch. Counts and a moment: never a conversation's name, and never
    * a word of a message. Left out by a host that shows none.
    */
   gathers?(said: {

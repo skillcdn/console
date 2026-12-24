@@ -114,7 +114,7 @@ What is written in the channels the agent is in, without naming it, its runner h
 It wakes the agent where a person wrote any of it, and waits for whatever wakes the agent next where apps alone posted.
 Whoever wants the agent sooner names it.
 Gathering reads with the member's own token (`slack.user_token`): an account that keeps none is handed nothing gathered.
-Whether gathering runs for an account, `console agent <handle>` says, to the account as `me` and to its supervisors, on the line of its wake sources: that the token is kept, how many conversations wait to be read, how many the messenger refused, and when it last gathered.
+Whether gathering runs for an account, `console agent <handle>` says, to the account as `me` and to its supervisors, on the line of its wake sources: that the token is kept, how many conversations wait to be read, how many could not be read, and when it last gathered.
 
 What the agent says of where it listens is its own ([ADR-0190](/docs/adr/messenger.md)), by the ids the messenger gives (a channel's in its details, or the last part of its link), never by a name, which the command refuses:
 

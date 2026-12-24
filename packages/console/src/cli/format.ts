@@ -543,10 +543,10 @@ export function gathersWhere(source: string): string {
 /**
  * How a wake source's gathering stands (ADR-0216), as its runner last said: whether it runs,
  * which it does where the account's store keeps its member's token; how many conversations
- * hold something that waits to be read, and how many the messenger refused it; and when it
- * last gathered or began to. Where it does not run, the line says what the account keeps for
- * it to, for the source named where the package ships that source: the token is its member's
- * own, and nobody else's to make.
+ * hold something that waits to be read, and how many could not be read, the messenger refusing
+ * the read or failing at it; and when it last gathered or began to. Where it does not run, the
+ * line says what the account keeps for it to, for the source named where the package ships that
+ * source: the token is its member's own, and nobody else's to make.
  */
 export function formatGathering(
   gathering: NonNullable<NonNullable<RestAgentRunner["sources"]>[number]["gathering"]>,
@@ -565,7 +565,7 @@ export function formatGathering(
     `gathers what is said in its conversations: ${conversations(gathering.waiting)} waiting to be read`,
     ...(gathering.refused === 0
       ? []
-      : [`${conversations(gathering.refused)} the messenger refused it`]),
+      : [`${conversations(gathering.refused)} that could not be read`]),
     gathering.at === null ? "nothing gathered yet" : `last gathered ${moment(gathering.at)}`,
   ].join(", ");
 }
