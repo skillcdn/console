@@ -463,6 +463,10 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       { source: "slack", place: "C0123ABCD:1762800000.000100", off: false, at: WHEN },
       { source: "slack", place: "C0456EFGH:1762800111.000200", off: true, at: WHEN },
       { source: "slack", place: "C0789IJKL", off: false, at: WHEN },
+      // At Discord a thread is named by its own id as a channel is: such a row may be either.
+      { source: "discord", place: "1122334455667788990", off: false, at: WHEN },
+      { source: "discord", place: "1122334455667788991", off: true, at: WHEN },
+      { source: "discord", place: "1122334455667788990:1234567890123456789", off: true, at: WHEN },
       // A place is the account's own word: it is shown as words, whatever it spells.
       { source: "<b>chat</b>", place: "<i>room</i>", off: false, at: WHEN },
     ];
@@ -480,6 +484,15 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toMatch(row("slack:C0123ABCD:1762800000\\.000100", "Thread followed"));
     expect(seen).toMatch(row("slack:C0456EFGH:1762800111\\.000200", "Thread let go"));
     expect(seen).toMatch(row("slack:C0789IJKL", "Conversation followed"));
+    // The console keeps a name and cannot tell a channel from a thread named by its own id,
+    // so the words of such a row hold for both; after its channel a thread is a thread.
+    expect(seen).toMatch(row("discord:1122334455667788990", "Conversation or thread followed"));
+    expect(seen).toMatch(row("discord:1122334455667788991", "Left out, or a thread let go"));
+    const korean = drawnIn(KOREAN, <AgentListenList listens={listens} />);
+    expect(korean).toContain(">대화 또는 스레드 팔로우 중 · <time");
+    expect(korean).toContain(">대화 제외 또는 스레드 팔로우 해제 · <time");
+    expect(korean).toContain(">스레드 팔로우 해제 · <time");
+    expect(seen).toMatch(row("discord:1122334455667788990:1234567890123456789", "Thread let go"));
     expect(seen).toContain("&lt;b&gt;chat&lt;/b&gt;:&lt;i&gt;room&lt;/i&gt;");
     expect(seen).not.toContain("<b>chat</b>");
     // Read here, and changed nowhere here; the page hands a person no command (ADR-0184).

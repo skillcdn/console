@@ -45,6 +45,7 @@ import {
   formatGoalChanged,
   formatGoalHead,
   formatKept,
+  formatListenLine,
   formatLoad,
   formatOperationUsage,
   formatPersonLine,
@@ -982,6 +983,40 @@ describe("a wake source's gathering, in the line of its source (ADR-0216)", () =
       `${formatWakeSource(other)}, gathers nothing: its store keeps no token of its member to read a conversation with`,
     );
     expect(formatWakeSource(source)).not.toContain("gather");
+  });
+});
+
+describe("where an agent account listens, a line each (ADR-0323)", () => {
+  const row = (source: string, place: string, off = false) => ({ source, place, off, at: WHEN });
+  const said = (line: string) => line.replace(/, since .*$/, "");
+
+  it("names a thread followed or let go, and a conversation followed or left out", () => {
+    expect(said(formatListenLine(row("slack", "C0OPS:1762800000.000100")))).toBe(
+      "slack:C0OPS:1762800000.000100  the thread followed",
+    );
+    expect(said(formatListenLine(row("slack", "C0OPS:1762800000.000100", true)))).toBe(
+      "slack:C0OPS:1762800000.000100  the thread let go",
+    );
+    expect(said(formatListenLine(row("slack", "C0OPS")))).toBe(
+      "slack:C0OPS  the conversation followed",
+    );
+    expect(said(formatListenLine(row("slack", "C0OPS", true)))).toBe(
+      "slack:C0OPS  left out of what is gathered",
+    );
+  });
+
+  it("names a row of Discord with no colon as what it may be, a channel or a thread named by its own id", () => {
+    // The command takes a thread by its own id as it takes a channel, and the console keeps
+    // the name alone: the line says both, as the command's own answer does.
+    expect(said(formatListenLine(row("discord", "1122334455667788990")))).toBe(
+      "discord:1122334455667788990  the conversation or thread followed",
+    );
+    expect(said(formatListenLine(row("discord", "1122334455667788990", true)))).toBe(
+      "discord:1122334455667788990  left out of what is gathered, or the thread let go",
+    );
+    expect(
+      said(formatListenLine(row("discord", "1122334455667788990:1234567890123456789", true))),
+    ).toBe("discord:1122334455667788990:1234567890123456789  the thread let go");
   });
 });
 

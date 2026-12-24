@@ -2697,6 +2697,8 @@ export const ko: Messages = {
             conversationFollowed: "대화 팔로우 중",
             followed: "스레드 팔로우 중",
             letGo: "스레드 팔로우 해제",
+            eitherFollowed: "대화 또는 스레드 팔로우 중",
+            eitherLeftOut: "대화 제외 또는 스레드 팔로우 해제",
           },
         },
         secrets: {

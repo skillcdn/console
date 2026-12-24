@@ -9,6 +9,7 @@ import {
   usedHundredths,
 } from "../agent-usage.js";
 import { describeEvent } from "../feed-words.js";
+import { type ListenKind, listenKindOf } from "../listen-kind.js";
 import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
 import { argUsage } from "../plugin/args.js";
 import { MAX_LASTING_NAMED, sizeWords } from "../runner/load.js";
@@ -550,23 +551,26 @@ export function formatGathering(
   ].join(", ");
 }
 
+/** What a row of where an account listens is, in the words of its line (`listenKindOf`). */
+const LISTEN_KINDS: Readonly<Record<ListenKind, string>> = {
+  followed: "the thread followed",
+  letGo: "the thread let go",
+  conversationFollowed: "the conversation followed",
+  leftOut: "left out of what is gathered",
+  eitherFollowed: "the conversation or thread followed",
+  eitherLeftOut: "left out of what is gathered, or the thread let go",
+};
+
 /** A wake an agent account keeps for later (ADR-0145): what it is called, when it is raised, and the first words of what it says. */
 /**
  * Where an agent account listens by its own word (ADR-0190, ADR-0216, ADR-0323), a line each
  * as the command names one: a thread followed, a thread let go, a conversation followed, a
- * conversation left out of what is gathered for the account.
+ * conversation left out of what is gathered for the account. Where the source names a thread
+ * by its own id as it names a conversation, as Discord's does, a row with no colon may be
+ * either, and its line says both: the console keeps the name and cannot tell which.
  */
 export function formatListenLine(listen: RestListen): string {
-  const thread = listen.place.includes(":");
-  return `${listen.source}:${listen.place}  ${
-    thread
-      ? listen.off
-        ? "the thread let go"
-        : "the thread followed"
-      : listen.off
-        ? "left out of what is gathered"
-        : "the conversation followed"
-  }, since ${moment(listen.at)}`;
+  return `${listen.source}:${listen.place}  ${LISTEN_KINDS[listenKindOf(listen)]}, since ${moment(listen.at)}`;
 }
 
 export function formatOwnWakeLine(wake: RestOwnWake): string {

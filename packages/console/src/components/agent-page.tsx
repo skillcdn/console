@@ -53,6 +53,7 @@ import {
 } from "../api.js";
 import { today } from "../dates.js";
 import { type Messages, useWords } from "../i18n/index.js";
+import { listenKindOf } from "../listen-kind.js";
 import { FigureTable } from "./charts.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
@@ -3219,17 +3220,7 @@ export function AgentListenList(props: AgentListenListProps) {
                 {listen.source}:{listen.place}
               </code>
               <span className="sc-muted">
-                {
-                  words.kinds[
-                    listen.place.includes(":")
-                      ? listen.off
-                        ? "letGo"
-                        : "followed"
-                      : listen.off
-                        ? "leftOut"
-                        : "conversationFollowed"
-                  ]
-                }
+                {words.kinds[listenKindOf(listen)]}
                 {" · "}
                 <Time iso={listen.at} precision="day" />
               </span>

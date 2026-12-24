@@ -374,6 +374,45 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     expect(placesOf(await kept(bearer(command)))).toContain("chat:hall.more");
   });
 
+  it("keeps a Discord thread named by its own id as a conversation, within a conversation's bounds: no kind is read in a name", async () => {
+    // At Discord a thread is a channel, and the command takes one named by its own id as it
+    // takes a channel. The console keeps the name and cannot tell which it is, so such a row
+    // counts as a conversation's, whatever the account's runner finds it to be.
+    const THREAD = "1234567890123456789";
+    const CHANNEL = "1122334455667788990";
+    const before = await kept(bearer(command));
+    const count = (listens: { items: { place: string; off: boolean }[] }) => ({
+      threads: listens.items.filter((item) => item.place.includes(":")).length,
+      followed: listens.items.filter((item) => !item.place.includes(":") && !item.off).length,
+      left: listens.items.filter((item) => !item.place.includes(":") && item.off).length,
+    });
+    // As the tests before left it: as many of each as an account's word is kept of.
+    expect(count(before)).toEqual({
+      threads: MAX_AGENT_FOLLOWED,
+      followed: MAX_AGENT_CONVERSATIONS_FOLLOWED,
+      left: MAX_AGENT_LISTENED,
+    });
+    // Followed, it takes a place among the conversations followed, the oldest of them let go
+    // of for it, and none among the threads.
+    const followed = await said({ listens: [{ source: "discord", place: THREAD }] });
+    expect(placesOf(followed)).toContain(`discord:${THREAD}`);
+    expect(count(followed)).toEqual(count(before));
+    // With `off` it is one conversation more left out, refused where the account leaves out
+    // as many as it may, and the row stays as it was.
+    const refused = await say(bearer(command), {
+      listens: [{ source: "discord", place: THREAD, off: true }],
+    });
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toBe("agent.too_many_listens");
+    expect(placesOf(await kept(bearer(command)))).toContain(`discord:${THREAD}`);
+    // Named after its channel it is a thread's word, kept among the threads.
+    const named = await said({
+      listens: [{ source: "discord", place: `${CHANNEL}:${THREAD}`, off: true }],
+    });
+    expect(placesOf(named)).toContain(`discord:${CHANNEL}:${THREAD} off`);
+    expect(count(named)).toEqual(count(before));
+  });
+
   it("reads what it is sent as data: a source and a place spelled as one, a few at a time", async () => {
     const before = await kept(bearer(command));
     const long = "C".repeat(65);

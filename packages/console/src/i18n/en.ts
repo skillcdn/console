@@ -2900,6 +2900,11 @@ export const en = {
             conversationFollowed: "Conversation followed",
             followed: "Thread followed",
             letGo: "Thread let go",
+            // Where a source names a thread by its own id as it names a conversation, as
+            // Discord's does: the console keeps the name and cannot tell which the row is.
+            eitherFollowed: "Conversation or thread followed",
+            // Short enough to stand on one line with its day at a phone's width.
+            eitherLeftOut: "Left out, or a thread let go",
           },
         },
         secrets: {

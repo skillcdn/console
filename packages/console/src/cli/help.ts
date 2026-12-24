@@ -758,7 +758,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       listen: {
         usage: "agent listen [<source>:<conversation>[:<thread>]] [--off]",
-        synopsis: "The account's own: a thread it follows, a conversation it leaves out.",
+        synopsis:
+          "The account's own: a thread or a conversation it follows, a conversation it leaves out.",
         about: [
           "The account's own (ADR-0190, ADR-0216), on the command signed in as the account: what it says of where it listens at a messenger, asking nobody. A place is named as a wake's header names it after messenger:, by the ids the messenger gives it, never by a name.",
           "listen slack:C0123ABCD:1762800000.000100: it follows that thread, and a reply there wakes it. A thread it began, answered in or was named in it follows already. With --off the thread is let go, until the agent writes or is named there again. At Discord (discord:<channel>:<id>) to follow a thread is to be its member: its runner joins it, and leaves it with --off; a message's id stands for a thread begun from it later.\nlisten slack:C0123ABCD --off: that conversation is left out of what is gathered. Without --off it is followed, which puts one left out back, and at Discord has a channel gathered.\nAlone, it lists what the account said, a line each, with since when.",
