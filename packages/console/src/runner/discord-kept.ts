@@ -4,7 +4,14 @@ import {
   MAX_AGENT_LISTENED,
 } from "../limits.js";
 import { isSnowflake } from "./discord-rest.js";
-import { gapKept, gapKeptFits, gapWoke } from "./messenger-gap.js";
+import {
+  GAP_MARKS,
+  gapKept,
+  gapKeptFits,
+  gapWoke,
+  KEPT_BEHIND,
+  KEPT_LISTENED,
+} from "./messenger-gap.js";
 import { keep as keepLatest } from "./messenger-kept.js";
 
 // What the `discord` wake source keeps from one run to the next (`WakeHost.kept`, ADR-0166,
@@ -85,12 +92,56 @@ export const DISCORD_DIRECT_MOST = 200;
 /** How many words of threads are kept as brought about, the latest: as many as the console keeps of where an account listens, so that each word has room for its own. */
 export const DISCORD_SAID_MOST =
   MAX_AGENT_LISTENED + MAX_AGENT_FOLLOWED + MAX_AGENT_CONVERSATIONS_FOLLOWED;
+/**
+ * How many channels wait by name to be handed over gathered, the latest noted in: more than an
+ * account's words can say to follow, and many times what one hand-over reads and names. Past
+ * that the channel noted in longest ago waits no more, and is noted again by the next message
+ * written there.
+ */
+export const DISCORD_FRESH_MOST = 500;
+
+/** The marks of what woke while a gap is read (`gapMark`), which that part bounds as it keeps one. */
+const KEPT_MARK = {
+  test: (name: string): boolean => gapKept(name) && name !== KEPT_LISTENED && name !== KEPT_BEHIND,
+};
 
 /**
- * Holds what the source kept to its own shapes (ADR-0166): it is read back from a file of the
- * desk, where anything may stand, and compared as it is. An id that is none under a place would
- * count everything said there as brought, for good; anything that does not fit is nothing kept
- * for that name.
+ * The kinds kept apart from the latest names that hold a name for each place, word or message,
+ * each with how many names it holds, the latest: said here once, for a name as it is kept and
+ * for what is read back from the file. Together they leave the latest names room among the two
+ * thousand a file holds.
+ */
+const APART_MOST: readonly (readonly [{ test(name: string): boolean }, number])[] = [
+  [KEPT_DIRECT, DISCORD_DIRECT_MOST],
+  [KEPT_SAID, DISCORD_SAID_MOST],
+  [KEPT_UNSEEN, DISCORD_SAID_MOST],
+  [KEPT_FRESH, DISCORD_FRESH_MOST],
+  [KEPT_MARK, GAP_MARKS],
+];
+
+/**
+ * Lets go of the oldest names of a kind kept apart past the bound that kind has: of the kind of
+ * `name` alone where one is given, as that name is kept, and of every kind otherwise.
+ */
+function holdApart(kept: Map<string, string>, name?: string): void {
+  for (const [kind, most] of APART_MOST) {
+    if (name !== undefined && !kind.test(name)) {
+      continue;
+    }
+    const names = [...kept.keys()].filter((one) => kind.test(one));
+    for (const oldest of names.slice(0, Math.max(0, names.length - most))) {
+      kept.delete(oldest);
+    }
+  }
+}
+
+/**
+ * Holds what the source kept to its own shapes and bounds (ADR-0166): it is read back from a
+ * file of the desk, where anything may stand, and compared as it is. An id that is none under a
+ * place would count everything said there as brought, for good; anything that does not fit is
+ * nothing kept for that name. And a kind kept apart is held to the bound it has where a name of
+ * it is kept (`APART_MOST`), the oldest let go: a file full of one of them would leave the
+ * latest names no room, and each name kept after it would cost the one kept before.
  */
 export function discordKeptFits(kept: Map<string, string>): void {
   for (const [name, value] of [...kept]) {
@@ -109,6 +160,7 @@ export function discordKeptFits(kept: Map<string, string>): void {
       kept.delete(name);
     }
   }
+  holdApart(kept);
 }
 
 /**
@@ -160,36 +212,26 @@ export function discordNotedOf(kept: ReadonlyMap<string, string>): {
   return { noted, refused };
 }
 
-/** Keeps a name as the latest, and lets go of the oldest past the most (`MAX_KEPT`), but for what is kept apart. */
-export const keepDiscord = (kept: Map<string, string>, name: string, value: string): void =>
+/**
+ * Keeps a name as the latest, and lets go of the oldest past the most (`MAX_KEPT`), but for
+ * what is kept apart: of a kind kept apart, the oldest past that kind's own bound.
+ */
+export function keepDiscord(kept: Map<string, string>, name: string, value: string): void {
   keepLatest(kept, name, value, keptApart);
+  holdApart(kept, name);
+}
 
-/** Keeps a direct conversation as the latest heard in, and lets go of the oldest of them past their own bound. */
-export function keepDirect(kept: Map<string, string>, channel: string, message: string): void {
+/** Keeps a direct conversation as the latest heard in, within the bound they have. */
+export const keepDirect = (kept: Map<string, string>, channel: string, message: string): void =>
   keepDiscord(kept, directAs(channel), message);
-  const direct = [...kept.keys()].filter((name) => KEPT_DIRECT.test(name));
-  for (const oldest of direct.slice(0, Math.max(0, direct.length - DISCORD_DIRECT_MOST))) {
-    kept.delete(oldest);
-  }
-}
 
-/** Keeps the moment of a word of a thread as brought about, and lets go of the oldest such past their own bound. */
-export function keepSaid(kept: Map<string, string>, thread: string, moment: string): void {
+/** Keeps the moment of a word of a thread as brought about, within the bound such words have. */
+export const keepSaid = (kept: Map<string, string>, thread: string, moment: string): void =>
   keepDiscord(kept, saidAs(thread), moment);
-  const said = [...kept.keys()].filter((name) => KEPT_SAID.test(name));
-  for (const oldest of said.slice(0, Math.max(0, said.length - DISCORD_SAID_MOST))) {
-    kept.delete(oldest);
-  }
-}
 
-/** Keeps the moment of a word that waits for the sight of its thread, and lets go of the oldest such past the bound the words brought about have. */
-export function keepUnseen(kept: Map<string, string>, thread: string, moment: string): void {
+/** Keeps the moment of a word that waits for the sight of its thread, within the bound the words brought about have. */
+export const keepUnseen = (kept: Map<string, string>, thread: string, moment: string): void =>
   keepDiscord(kept, unseenAs(thread), moment);
-  const unseen = [...kept.keys()].filter((name) => KEPT_UNSEEN.test(name));
-  for (const oldest of unseen.slice(0, Math.max(0, unseen.length - DISCORD_SAID_MOST))) {
-    kept.delete(oldest);
-  }
-}
 
 /**
  * Lets go of what was kept of the words the account says no more, brought about or waiting for

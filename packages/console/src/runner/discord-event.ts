@@ -133,6 +133,14 @@ export interface DiscordPlace {
    * false then, and says nothing: no word of the account's is done with by it.
    */
   unsure?: true | undefined;
+  /**
+   * For a thread: set where the source knows it by a word of the bot's membership alone, the
+   * bot added to it or taken out of it, and nothing said the thread itself: its kind, the
+   * channel it is under, whether it is archived and what was last written there are not known.
+   * For a wake's place and for a read after a gap it is a thread the source does not know, and
+   * Discord is asked of it (`discordThreadPlaced`); whatever says the thread ends it.
+   */
+  bare?: true | undefined;
 }
 
 /**
@@ -421,7 +429,9 @@ function threadTaken(
 /**
  * Whether the bot is a member of a thread, as an event says of it, either way: a thread the
  * source knew nothing of is known from here, under no channel, as one the bot is a member of
- * or as one it was taken out of, which is then none to leave.
+ * or as one it was taken out of, which is then none to leave. Nothing else is known of such a
+ * thread (`DiscordPlace.bare`): its kind and that it is not archived are taken for granted
+ * until Discord says the thread itself.
  */
 function member(
   state: DiscordState,
@@ -455,6 +465,7 @@ function member(
       joined: is ? joined : undefined,
       made: is ? discordMadeFor(state, thread, joined) : undefined,
       said: saying(state),
+      bare: true,
     });
   }
 }
@@ -725,6 +736,19 @@ export function discordStateLearns(
   return state.channels.get(place.id)?.server === server;
 }
 
+/**
+ * Whether the source knows a thread as Discord said the thread itself, in an event of it, among
+ * the threads of a server or of a channel, or in an answer: not where all it has is a word of
+ * the bot's membership (`DiscordPlace.bare`), which says nothing of where the thread is.
+ */
+export const discordThreadPlaced = (
+  state: Pick<DiscordState, "threads">,
+  thread: string,
+): boolean => {
+  const known = state.threads.get(thread);
+  return known !== undefined && known.bare !== true;
+};
+
 /** A message was written in a place the source knows: its id is the last there, which no other event says. */
 export function discordStateHeard(state: DiscordState, message: DiscordMessage): void {
   const place = state.threads.get(message.channel) ?? state.channels.get(message.channel);
@@ -922,18 +946,21 @@ const keyOf = (where: DiscordWhere, message: string): string =>
 
 /**
  * Whether the source knows too little of the place a message that wakes was written in to name
- * it as it will from then on: a thread it does not know, whose channel it cannot say, or a
- * place nothing says the kind of. Only of a server the source knows, where what Discord answers
- * of the place can be taken (`discordStateLearns`), and by what the source knows now: what it
- * learned of the place since the message was heard is asked no second time.
+ * it as it will from then on: a thread it does not know, or knows by a word of the bot's
+ * membership alone (`DiscordPlace.bare`), whose channel it cannot say, or a place nothing says
+ * the kind of. Only of a server the source knows, where what Discord answers of the place can
+ * be taken (`discordStateLearns`), and by what the source knows now: what it learned of the
+ * place since the message was heard is asked no second time. A thread Discord said itself is
+ * asked of no more, under a channel the source knows or not: the answer would say no other.
  */
 export const discordPlaceUnsure = (heard: DiscordHeard, state: DiscordState): boolean => {
   const { where } = heard;
   if (where.direct || where.server === undefined || !state.servers.has(where.server)) {
     return false;
   }
-  if (state.threads.has(where.id)) {
-    return false;
+  const thread = state.threads.get(where.id);
+  if (thread !== undefined) {
+    return thread.bare === true && thread.server === where.server;
   }
   return where.unknown === true
     ? state.channels.get(where.id)?.server !== where.server

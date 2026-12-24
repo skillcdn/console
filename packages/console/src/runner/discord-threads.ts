@@ -94,7 +94,9 @@ interface Tried {
  * A word that waits for its thread to be heard of: which word, and the thread as the source
  * knew it when the wait began, where it knew it as one that is not archived. Discord saying the
  * thread again, among those of a server or of channels the bot came to see, in an event of the
- * thread or in an answer, puts another in its place: the thread is heard of then.
+ * thread or in an answer, puts another in its place: the thread is heard of then, where it is
+ * said as one that is not archived. A word of the bot's membership alone puts none, and is
+ * heard of by its event (`heardOf`).
  */
 interface Waits {
   readonly at: number;
@@ -147,7 +149,11 @@ export interface DiscordThreads {
    * of waits on, and is asked where the session says the thread among those that are not archived.
    */
   anew(): void;
-  /** A thread was heard of, made or changed: a word that waited for it is looked at again. */
+  /**
+   * An event of Discord's named a thread, made, changed or with a member added or taken out,
+   * and the source took it: a word that waited for the thread is looked at again where the
+   * source then knows the thread as one that is not archived.
+   */
   heardOf(thread: string): void;
   /** Ends the calls under way (`stopped`) and waits for them to be over: a stop of the runner does not wait for Discord to answer. */
   end(): Promise<void>;
@@ -621,6 +627,14 @@ export function discordThreads(options: {
       }
     },
     heardOf(thread) {
+      // Heard of as a thread that is not archived, by what the source knows once it took the
+      // event: one that says the thread archived tells nothing new, since an archived thread
+      // is neither joined nor left and the answer is known, and of a thread the source took
+      // nothing of, one of a server it does not know, nothing says that it is not.
+      const known = state.threads.get(thread);
+      if (known === undefined || known.archived) {
+        return;
+      }
       if (waits.delete(thread)) {
         look();
       }

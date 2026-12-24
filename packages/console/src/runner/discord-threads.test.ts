@@ -396,11 +396,25 @@ describe("a word Discord did not bring about", () => {
       expect(t.log, why).toEqual([
         `the discord wake source could not ${off ? "leave" : "join"} a thread as the account said (${why}); it is asked again once the thread is heard of`,
       ]);
-      // Another thread heard of changes nothing; this one is asked of again, and done.
+      // Another thread heard of changes nothing, and nor does this one said archived: an
+      // archived thread is neither joined nor left, so the answer is known.
       t.threads.heardOf(OTHER);
       await t.settle();
       expect(t.asks(), why).toEqual([call]);
+      const archived = { thread_metadata: { archived: true, locked: false } };
+      discordStateTakes(t.state, "THREAD_UPDATE", threadOf(archived));
+      t.threads.heardOf(THREAD);
+      await t.settle();
+      await t.pass(60 * 60_000);
+      await t.look();
+      expect(t.asks(), why).toEqual([call]);
+      // Said as one that is not archived, it is asked of again, and done.
       refused = false;
+      discordStateTakes(
+        t.state,
+        why === "unknown_channel" ? "THREAD_CREATE" : "THREAD_UPDATE",
+        threadOf(),
+      );
       t.threads.heardOf(THREAD);
       await t.settle();
       expect(t.asks(), why).toEqual([call, call]);
@@ -645,7 +659,7 @@ describe("a thread let go of which nothing says whether the bot is a member", ()
     await t.threads.end();
   });
 
-  it("asks once of a thread in a server the source does not know, until the thread is heard of", async () => {
+  it("asks once of a thread in a server the source does not know, and no more for an event the source takes nothing of", async () => {
     const far = threadOf({
       guild_id: "700000000000000099",
       member: { join_timestamp: stamp(30_000) },
@@ -658,9 +672,17 @@ describe("a thread let go of which nothing says whether the bot is a member", ()
     }
     expect(t.asks()).toEqual([get()]);
     expect(t.state.threads.has(THREAD)).toBe(false);
+    // An event of that thread is none the source takes: nothing says the thread as one that
+    // is not archived, and nothing is asked.
+    discordStateTakes(t.state, "THREAD_UPDATE", far);
     t.threads.heardOf(THREAD);
     await t.settle();
-    expect(t.asks()).toEqual([get(), get()]);
+    expect(t.state.threads.has(THREAD)).toBe(false);
+    expect(t.asks()).toEqual([get()]);
+    // The account says the word again: asked afresh, and the bot leaves what began before it.
+    t.said.push(word(THREAD, true, AT + 1000));
+    await t.look();
+    expect(t.asks()).toEqual([get(), get(), leave()]);
     expect(t.log).toEqual([]);
     await t.threads.end();
   });
@@ -923,9 +945,60 @@ describe("a thread to leave that Discord refuses the bot the sight of", () => {
     expect(again.log).toEqual([]);
     await again.threads.end();
   });
+
+  it("keeps the wait of a leave refused so: a runner started again asks the leave once where its session names the thread, and nothing where it names none", async () => {
+    const said = [word(THREAD, true)];
+    const refused = refuses("DELETE", 403, DENIED);
+    const t = part({ said, threads: [since(90_000)], rest: refused });
+    await t.look();
+    expect(t.asks()).toEqual([leave()]);
+    expect(t.kept.get(unseenAs(THREAD))).toBe(String(AT - 60_000));
+    expect(t.kept.has(saidAs(THREAD))).toBe(false);
+    expect(t.log).toEqual([
+      "the discord wake source could not leave a thread as the account said (missing_access); it is asked again once the thread is heard of",
+    ]);
+    await t.threads.end();
+    // A runner started again whose session says the thread, the bot in it: heard of, the leave
+    // is asked once more, and its line was said by the run before.
+    const named = part({ said, threads: [since(90_000)], kept: new Map(t.kept), rest: refused });
+    for (let looks = 0; looks < 20; looks += 1) {
+      await named.look();
+      await named.pass(15_000);
+    }
+    expect(named.asks()).toEqual([leave()]);
+    expect(named.log).toEqual([]);
+    expect(named.kept.get(unseenAs(THREAD))).toBe(String(AT - 60_000));
+    expect(named.kept.has(saidAs(THREAD))).toBe(false);
+    await named.threads.end();
+    // One whose session names no such thread asks nothing: neither of the thread, nor to leave.
+    const none = part({ said, kept: new Map(t.kept), rest: refused });
+    for (let looks = 0; looks < 20; looks += 1) {
+      await none.look();
+      await none.pass(15_000);
+    }
+    expect(none.asks()).toEqual([]);
+    expect(none.log).toEqual([]);
+    expect(none.kept.get(unseenAs(THREAD))).toBe(String(AT - 60_000));
+    await none.threads.end();
+  });
 });
 
 describe("the question before a leave, where Discord answers it otherwise than asked", () => {
+  /** Has Discord answer the question of a thread only when the test says so. */
+  const held = (t: ReturnType<typeof part>): { answer(): void } => {
+    let answer = (): void => undefined;
+    const fetch = t.host.fetch;
+    t.host.fetch = async (url, init) => {
+      if (init.method === "GET") {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+      }
+      return fetch(url, init);
+    };
+    return { answer: () => answer() };
+  };
+
   it("is asked no sooner than Discord names where it meets a limit on requests", async () => {
     let held = true;
     const t = part({
@@ -984,20 +1057,6 @@ describe("the question before a leave, where Discord answers it otherwise than a
   });
 
   it("goes by what the source heard of the membership while the question was on its way", async () => {
-    /** Has Discord answer the question of a thread only when the test says so. */
-    const held = (t: ReturnType<typeof part>): { answer(): void } => {
-      let answer = (): void => undefined;
-      const fetch = t.host.fetch;
-      t.host.fetch = async (url, init) => {
-        if (init.method === "GET") {
-          await new Promise<void>((resolve) => {
-            answer = resolve;
-          });
-        }
-        return fetch(url, init);
-      };
-      return { answer: () => answer() };
-    };
     // The answer names no member of the bot's, as Discord made it before the bot was one. An
     // event says the bot a member since before the word while the question is on its way:
     // the answer ends nothing of that, and the bot leaves as the account said.
@@ -1041,6 +1100,39 @@ describe("the question before a leave, where Discord answers it otherwise than a
     expect(after.asks()).toEqual([]);
     expect(after.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
     await after.threads.end();
+  });
+
+  it("goes by a join of its own answered while the question was on its way, of a thread in a server the source does not know too", async () => {
+    // The answer names another server than any the source knows, and no member of the bot's.
+    const far = threadOf({ guild_id: "700000000000000099" });
+    // The bot is named in the thread after the word, and the wake's join is answered while the
+    // question is on its way: nothing of the answer is taken, the join stands behind the
+    // membership, and the word is not done with.
+    const t = part({ said: [word(THREAD, true)], rest: answers(() => far) });
+    const question = held(t);
+    await t.look();
+    discordStateJoined(t.state, THREAD, t.now(), AT - 30_000);
+    question.answer();
+    await t.settle();
+    for (let looks = 0; looks < 20; looks += 1) {
+      await t.pass(15_000);
+      await t.look();
+    }
+    expect(t.asks()).toEqual([get()]);
+    expect(t.kept.has(saidAs(THREAD))).toBe(false);
+    expect(t.state.threads.has(THREAD)).toBe(false);
+    expect(t.state.joins.get(THREAD)).toMatchObject({ made: AT - 30_000 });
+    expect(t.log).toEqual([]);
+    await t.threads.end();
+    // A join answered before the question was sent is ended by that answer: the bot is in no
+    // such thread any more, there is nothing to leave, and the word is done with.
+    const before = part({ said: [word(THREAD, true)], rest: answers(() => far) });
+    discordStateJoined(before.state, THREAD, before.now(), AT - 90_000);
+    await before.look();
+    expect(before.asks()).toEqual([get()]);
+    expect(before.kept.get(saidAs(THREAD))).toBe(String(AT - 60_000));
+    expect(before.state.joins.has(THREAD)).toBe(false);
+    await before.threads.end();
   });
 });
 
@@ -1099,6 +1191,65 @@ describe("a word said while the source's own join was on its way", () => {
     expect(t.asks()).toEqual([join(), leave()]);
     expect(t.kept.get(saidAs(THREAD))).toBe(String(AT + 5000));
     await t.threads.end();
+  });
+
+  it("is lost to a list Discord made before the join and sent after its answer, until the account says the word again", async () => {
+    // What Discord sends unasked is weighed by when it arrives: the threads of a channel the
+    // bot came to see, or of a server said again, made before the bot joined and taken after
+    // the join was answered, name no member of the bot's, and end what the join was made for.
+    const lists: readonly (readonly [string, string, Record<string, unknown>])[] = [
+      [
+        "the threads of a channel",
+        "THREAD_LIST_SYNC",
+        { guild_id: SERVER, channel_ids: [CHANNEL], threads: [threadOf()] },
+      ],
+      ["the server said again", "GUILD_CREATE", serverOf({ threads: [threadOf()] })],
+    ];
+    for (const [what, name, list, between] of lists.flatMap((one) => [
+      [...one, true] as const,
+      [...one, false] as const,
+    ])) {
+      const how = `${what}, and ${between ? "a" : "no"} look before the event`;
+      const t = part({ said: [word(THREAD, false)], threads: [threadOf()] });
+      const put = held(t);
+      await t.look();
+      t.said.push(word(THREAD, true, AT - 1000));
+      put.answer();
+      await t.settle();
+      expect(t.state.threads.get(THREAD), how).toMatchObject({ member: true, made: AT - 60_000 });
+      discordStateTakes(t.state, name, list);
+      expect(t.state.threads.get(THREAD), how).toMatchObject({ member: false });
+      expect(t.state.joins.has(THREAD), how).toBe(false);
+      if (between) {
+        // A look between the list and the event finds no member, and the word done with.
+        await t.look();
+        expect(t.asks(), how).toEqual([join()]);
+        expect(t.kept.get(saidAs(THREAD)), how).toBe(String(AT - 1000));
+      }
+      // The event of the join follows, and brings the membership back with nothing behind it:
+      // where no look came between, the word is outweighed by a membership begun after it.
+      discordStateTakes(t.state, "THREAD_MEMBER_UPDATE", memberSince(0));
+      t.threads.heardOf(THREAD);
+      await t.settle();
+      for (let looks = 0; looks < 20; looks += 1) {
+        await t.pass(15_000);
+        await t.look();
+      }
+      expect(t.state.threads.get(THREAD), how).toMatchObject({
+        member: true,
+        joined: AT,
+        made: undefined,
+      });
+      expect(t.asks(), how).toEqual([join()]);
+      expect(t.kept.get(saidAs(THREAD)), how).toBe(String(between ? AT - 1000 : AT - 60_000));
+      // The bot stays until the account says the word again.
+      const again = t.now();
+      t.said.push(word(THREAD, true, again));
+      await t.look();
+      expect(t.asks(), how).toEqual([join(), leave()]);
+      expect(t.kept.get(saidAs(THREAD)), how).toBe(String(again));
+      await t.threads.end();
+    }
   });
 });
 

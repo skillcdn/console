@@ -8,6 +8,7 @@ import {
   discordMeantOf,
   discordStateAsks,
   discordStateLearns,
+  discordThreadPlaced,
   MAX_SERVERS,
 } from "./discord-event.js";
 import { broughtAs, carriedAs, directAs, discordKeptPlaces, discordWoke } from "./discord-kept.js";
@@ -811,7 +812,8 @@ export async function sweepDiscordGap(
         isSnowflake(place) &&
         places.indexOf(place) === at &&
         !state.channels.has(place) &&
-        !state.threads.has(place) &&
+        // A thread known by a word of the bot's membership alone is one nothing named: asked of.
+        !discordThreadPlaced(state, place) &&
         !host.kept.has(directAs(place)) &&
         (!left.asked.has(place) || left.answers.has(place)) &&
         // Not answered for in this pass: asked again by the next, and not twice by this one.

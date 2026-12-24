@@ -18,6 +18,7 @@ import {
   discordStateLearns,
   discordStateLeft,
   discordStateTakes,
+  discordThreadPlaced,
   discordWaitsForThread,
 } from "./discord-event.js";
 import { followedAs } from "./discord-kept.js";
@@ -1193,6 +1194,57 @@ describe("when the bot's membership of a thread began", () => {
     });
     expect(state.threads.has("700000000000000012")).toBe(false);
   });
+
+  it("goes by the first taken of two answers asked for before either came, until an event says the membership", () => {
+    const none = discordChannelOf(threadOf());
+    const mine = discordChannelOf(threadOf({ member: { join_timestamp: stamp(5000) } }));
+    if (none === undefined || mine === undefined) {
+      throw new Error("the thread of the test does not read");
+    }
+    const added = {
+      id: THREAD,
+      guild_id: SERVER,
+      added_members: [{ id: THREAD, user_id: BOT, join_timestamp: stamp(5000) }],
+    };
+    // Two questions on their way, of a thread the source knows and of one it knows nothing of:
+    // the first answer names no member, and the second, which names one, was asked for before
+    // the first said so. Nothing tells which Discord made last: nothing is brought back.
+    for (const threads of [[threadOf()], []]) {
+      const state = known({ threads });
+      const first = discordStateAsks(state);
+      const second = discordStateAsks(state);
+      expect(discordStateLearns(state, none, first), String(threads.length)).toBe(true);
+      expect(discordStateLearns(state, mine, second), String(threads.length)).toBe(true);
+      expect(state.threads.get(THREAD), String(threads.length)).toMatchObject({
+        parent: CHANNEL,
+        member: false,
+        joined: undefined,
+      });
+      // The event of the membership says it, as it does whatever the answers said.
+      discordStateTakes(state, "THREAD_MEMBERS_UPDATE", added);
+      expect(state.threads.get(THREAD), String(threads.length)).toMatchObject({
+        member: true,
+        joined: AT - 5000,
+      });
+      // And an answer asked for after that is gone by.
+      expect(discordStateLearns(state, none, discordStateAsks(state))).toBe(true);
+      expect(state.threads.get(THREAD)?.member, String(threads.length)).toBe(false);
+    }
+    // The other way: the first answer names the member, and the second, asked for before it
+    // was taken, names none. The membership stands until an event says it ended.
+    const state = known({ threads: [threadOf()] });
+    const first = discordStateAsks(state);
+    const second = discordStateAsks(state);
+    discordStateLearns(state, mine, first);
+    discordStateLearns(state, none, second);
+    expect(state.threads.get(THREAD)).toMatchObject({ member: true, joined: AT - 5000 });
+    discordStateTakes(state, "THREAD_MEMBERS_UPDATE", {
+      id: THREAD,
+      guild_id: SERVER,
+      removed_member_ids: [BOT],
+    });
+    expect(state.threads.get(THREAD)).toMatchObject({ member: false, joined: undefined });
+  });
 });
 
 describe("a thread let go by word, and what Discord says of the membership", () => {
@@ -1436,5 +1488,77 @@ describe("a place the source knows too little of", () => {
       );
     }
     expect(discordWaitsForThread(written, undefined, discordState())).toBe(false);
+  });
+
+  it("knows a thread by a word of the bot's membership alone as one whose place is still to ask, until Discord says the thread", () => {
+    const named = { channel_id: THREAD, channel_type: 11, mentions: [{ id: BOT }] };
+    const out = { id: THREAD, guild_id: SERVER, removed_member_ids: [BOT] };
+    const added = {
+      id: THREAD,
+      guild_id: SERVER,
+      added_members: [{ id: THREAD, user_id: BOT, join_timestamp: stamp(5000) }],
+    };
+    const says: readonly (readonly [string, (state: DiscordState) => void])[] = [
+      ["an event of the thread", (state) => discordStateTakes(state, "THREAD_UPDATE", threadOf())],
+      [
+        "the threads of its channel",
+        (state) =>
+          discordStateTakes(state, "THREAD_LIST_SYNC", {
+            guild_id: SERVER,
+            channel_ids: [CHANNEL],
+            threads: [threadOf()],
+          }),
+      ],
+      [
+        "an answer",
+        (state) => {
+          const answer = discordChannelOf(threadOf());
+          if (answer !== undefined) {
+            discordStateLearns(state, answer, discordStateAsks(state));
+          }
+        },
+      ],
+    ];
+    for (const [how, say] of says) {
+      for (const [event, member] of [
+        [out, false],
+        [added, true],
+      ] as const) {
+        const state = known();
+        discordStateTakes(state, "THREAD_MEMBERS_UPDATE", event);
+        expect(state.threads.get(THREAD), how).toMatchObject({
+          member,
+          parent: undefined,
+          bare: true,
+        });
+        expect(discordThreadPlaced(state, THREAD), how).toBe(false);
+        const first = heard(state, named);
+        expect(first?.key, how).toBe(`discord:${THREAD}`);
+        expect(first !== undefined && discordPlaceUnsure(first, state), how).toBe(true);
+        // Another word of the membership says no more of the thread than the first did.
+        discordStateTakes(state, "THREAD_MEMBERS_UPDATE", member ? out : added);
+        expect(discordThreadPlaced(state, THREAD), how).toBe(false);
+        discordStateTakes(state, "THREAD_MEMBERS_UPDATE", event);
+        // Discord says the thread itself: placed, and under its channel from then on.
+        say(state);
+        expect(discordThreadPlaced(state, THREAD), how).toBe(true);
+        expect(state.threads.get(THREAD)?.bare, how).toBeUndefined();
+        expect(state.threads.get(THREAD)?.parent, how).toBe(CHANNEL);
+        expect(first !== undefined && discordPlaceUnsure(first, state), how).toBe(false);
+        expect(heard(state, { ...named, id: idAt(-1000) })?.key, how).toBe(
+          `discord:${CHANNEL}:${THREAD}`,
+        );
+      }
+    }
+    // A thread Discord said itself under a channel the source does not know is asked of no
+    // more: the answer would say no other.
+    const hidden = known();
+    discordStateTakes(hidden, "THREAD_UPDATE", threadOf({ parent_id: OTHER_CHANNEL }));
+    expect(hidden.threads.get(THREAD)).toMatchObject({ parent: undefined });
+    expect(discordThreadPlaced(hidden, THREAD)).toBe(true);
+    const there = heard(hidden, named);
+    expect(there !== undefined && discordPlaceUnsure(there, hidden)).toBe(false);
+    // And one the source knows nothing of is not placed.
+    expect(discordThreadPlaced(known(), THREAD)).toBe(false);
   });
 });

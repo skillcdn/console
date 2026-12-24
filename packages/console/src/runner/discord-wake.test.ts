@@ -875,4 +875,108 @@ describe("a wake from a place the source knows too little of", () => {
     );
     expect(state.threads.get(THREAD)).toMatchObject({ member: true, joined: AT });
   });
+
+  /** The bot added to the thread, or taken out of it, as Discord says either of a thread and nothing else of it. */
+  const JOINED = "2027-01-15T08:00:00.000000+00:00";
+  const added = {
+    id: THREAD,
+    guild_id: SERVER,
+    added_members: [{ id: THREAD, user_id: BOT, join_timestamp: JOINED }],
+  };
+  const out = { id: THREAD, guild_id: SERVER, removed_member_ids: [BOT] };
+  const joins = `PUT /channels/${THREAD}/thread-members/@me`;
+
+  it("goes by what the source heard of the bot's membership while its question of the place was on its way", async () => {
+    let answer = (): void => undefined;
+    const once = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    // The answer names no member of the bot's, as Discord made it before the bot was one.
+    const t = unsure((asked) =>
+      asked.method === "GET" && asked.path === `/channels/${THREAD}`
+        ? { json: threadOf(), once }
+        : undefined,
+    );
+    // A call of a role the bot holds, in a thread the source knows nothing of: nothing joins.
+    const raised = t.raise(t.heard({ channel_type: 11, mentions: [], mention_roles: [ROLE] }));
+    await t.settle();
+    expect(t.asks()).toEqual([place]);
+    // Someone adds the bot to the thread before Discord answers.
+    discordStateTakes(t.state, "THREAD_MEMBERS_UPDATE", added);
+    answer();
+    await raised;
+    expect(t.asks()).not.toContain(joins);
+    expect(t.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+    // The answer says where the thread is, and ends nothing heard of since it was asked.
+    expect(t.state.threads.get(THREAD)).toMatchObject({
+      parent: CHANNEL,
+      member: true,
+      joined: Date.parse("2027-01-15T08:00:00.000Z"),
+    });
+  });
+
+  it("asks of a thread it knows by a word of the bot's membership alone as of one it does not know: taken out of it, or added to it", async () => {
+    // Taken out of a thread nothing named, and then named there: Discord is asked where the
+    // thread is, the wake goes under its channel, and the bot joins.
+    const t = unsure(answers(threadOf()));
+    discordStateTakes(t.state, "THREAD_MEMBERS_UPDATE", out);
+    expect(t.state.threads.get(THREAD)).toMatchObject({ member: false, parent: undefined });
+    await t.raise(t.heard());
+    expect(t.asks().filter((one) => one === place)).toHaveLength(1);
+    expect(t.asks()).toContain(joins);
+    expect(t.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+    expect(t.first()).toBe(
+      `# A mention in the channel ${CHANNEL} at Discord, from the account ${TOM}, in the thread ${THREAD}, which you follow from here on: what is written there wakes you (let it go: console agent listen discord:${CHANNEL}:${THREAD} --off)`,
+    );
+    expect(t.state.threads.get(THREAD)).toMatchObject({ parent: CHANNEL, member: true });
+    // Known as Discord said the thread itself: the next message there asks nothing.
+    await t.raise(t.heard({ id: idAt(-1000) }));
+    expect(t.asks().filter((one) => one === place)).toHaveLength(1);
+    expect(t.raised[1]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+
+    // Added to a thread nothing named: what is written there wakes by the following alone, and
+    // its place is asked of the same, the membership as the answer says it.
+    const member = unsure(answers(threadOf({ member: { join_timestamp: JOINED } })));
+    discordStateTakes(member.state, "THREAD_MEMBERS_UPDATE", added);
+    expect(member.state.threads.get(THREAD)).toMatchObject({ member: true, parent: undefined });
+    await member.raise(member.heard({ mentions: [] }));
+    expect(member.asks().filter((one) => one === place)).toHaveLength(1);
+    expect(member.asks()).not.toContain(joins);
+    expect(member.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+    expect(member.state.threads.get(THREAD)).toMatchObject({ parent: CHANNEL, member: true });
+
+    // Discord does not answer: the wake names the thread by its own id, and the next asks again.
+    const silent = unsure((asked) =>
+      asked.path === `/channels/${THREAD}` ? { fails: true } : undefined,
+    );
+    discordStateTakes(silent.state, "THREAD_MEMBERS_UPDATE", out);
+    await silent.raise(silent.heard());
+    await silent.raise(silent.heard({ id: idAt(-1000) }));
+    expect(silent.asks().filter((one) => one === place)).toHaveLength(2);
+    expect(silent.raised.map((wake) => wake.key)).toEqual([
+      `discord:${THREAD}`,
+      `discord:${THREAD}`,
+    ]);
+
+    // Discord refuses the question: under the thread's own id, and asked of no more. An event
+    // of the thread then says its channel, and nothing is asked for that either.
+    const refused = unsure(answers({ code: 50001, message: "Missing Access" }, 403));
+    discordStateTakes(refused.state, "THREAD_MEMBERS_UPDATE", out);
+    await refused.raise(refused.heard());
+    expect(refused.raised[0]).toMatchObject({ key: `discord:${THREAD}` });
+    await refused.raise(refused.heard({ id: idAt(-1000) }));
+    expect(refused.raised[1]).toMatchObject({ key: `discord:${THREAD}` });
+    discordStateTakes(refused.state, "THREAD_UPDATE", threadOf());
+    await refused.raise(refused.heard({ id: idAt(-2000) }));
+    expect(refused.raised[2]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+    expect(refused.asks().filter((one) => one === place)).toHaveLength(1);
+
+    // And where an event of the thread came first, nothing is asked at all.
+    const said = unsure(answers(threadOf()));
+    discordStateTakes(said.state, "THREAD_MEMBERS_UPDATE", out);
+    discordStateTakes(said.state, "THREAD_UPDATE", threadOf());
+    await said.raise(said.heard());
+    expect(said.asks().filter((one) => one === place)).toEqual([]);
+    expect(said.raised[0]).toMatchObject({ key: `discord:${CHANNEL}:${THREAD}` });
+  });
 });
