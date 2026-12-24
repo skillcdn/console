@@ -11,7 +11,14 @@ import {
   discordThreadPlaced,
   MAX_SERVERS,
 } from "./discord-event.js";
-import { broughtAs, carriedAs, directAs, discordHas, discordKeptPlaces } from "./discord-kept.js";
+import {
+  broughtAs,
+  carriedAs,
+  directAs,
+  discordHas,
+  discordKeptPlaces,
+  followedAs,
+} from "./discord-kept.js";
 import { type DiscordMessage, discordMessageOf } from "./discord-message.js";
 import {
   DISCORD_CHANNEL,
@@ -295,8 +302,9 @@ export const discordGapOwes = (left: DiscordLeft | undefined, place: string): bo
  *   the account follows, then the places the source keeps a name of and the session names not,
  *   a thread archived since say, then every other channel and thread, where a message that
  *   names the account or calls it would have woken it. A channel Discord hides from the bot is
- *   asked nothing. The places are listed again where Discord says a server while the pass
- *   reads, so that a pass reads the places of every server said by its end.
+ *   asked nothing. Discord is asked first of a thread whose membership no event said, where the
+ *   source keeps a name of it. The places are listed again where Discord says a server while
+ *   the pass reads, so that a pass reads the places of every server said by its end.
  * - A session begun anew while a pass reads empties what the source knows and has every server
  *   said again: the pass hands the messages of a place to the rules only once those servers
  *   were said, or were waited for as long as they are, lists the places once more by what that
@@ -640,19 +648,58 @@ export async function sweepDiscordGap(
         state.threads.get(place.id)?.server === place.server ||
         (place.answered !== undefined &&
           discordStateLearns(state, place.answered, place.asked ?? 0))));
+  /**
+   * A thread whose membership no event said, one archived in the gap and changed since say, by
+   * what Discord answers of it, where the source keeps a name of it: the bot may be a member of
+   * it, and what is written in a thread is judged by that. Asked in its turn among the places,
+   * and left to the next pass where Discord does not answer for now, which answers nothing here.
+   * As it is for any other place, and where Discord refuses the question.
+   */
+  const membered = async (place: Swept): Promise<Swept | undefined> => {
+    const unsaid =
+      place.kind === "thread" &&
+      state.threads.get(place.id)?.unsure === true &&
+      (host.kept.has(followedAs(place.id)) ||
+        host.kept.has(broughtAs(place.id)) ||
+        host
+          .listens()
+          .some((word) => !word.off && (word.thread ?? word.conversation) === place.id));
+    if (!unsaid) {
+      return place;
+    }
+    const asked = discordStateAsks(state);
+    const answer = await ask((signal) => client.channel(place.id, { until: signal }));
+    if (!answer.ok) {
+      if (forNow(answer)) {
+        later(place, answer.why);
+        return undefined;
+      }
+      return place;
+    }
+    if (answer.channel.id !== place.id) {
+      later(place, "unreadable");
+      return undefined;
+    }
+    discordStateLearns(state, answer.channel, asked);
+    return { ...place, answered: answer.channel, asked };
+  };
   /** The places whose last answer lasted (`DiscordLeft.lasting`), in the order the pass came to them, and whether it is at them. */
   const lasted: Swept[] = [];
   let lastly = false;
   /** Reads a place, the latest of the gap first and a page at a time back to its beginning, and hands what it read over. */
-  const read = async (place: Swept): Promise<void> => {
-    if (left.done.has(place.id) || pending.has(place.id)) {
+  const read = async (swept: Swept): Promise<void> => {
+    if (left.done.has(swept.id) || pending.has(swept.id)) {
       return;
     }
-    if (!lastly && left.lasting.has(place.id)) {
+    if (!lastly && left.lasting.has(swept.id)) {
       // What lasted is asked of after whatever else the pass reads, which may answer.
-      if (!lasted.some((one) => one.id === place.id)) {
-        lasted.push(place);
+      if (!lasted.some((one) => one.id === swept.id)) {
+        lasted.push(swept);
       }
+      return;
+    }
+    const place = await membered(swept);
+    if (place === undefined) {
       return;
     }
     const found = new Map<string, DiscordMessage>();

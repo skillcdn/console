@@ -21,6 +21,8 @@ Written from Discord's documentation and tested against invented frames and answ
     the threads the account follows that the bot is a member of, or whose membership nothing said yet, and the channels it follows;
     then the places the source keeps a name of and the session names not, twenty a sweep:
     what the account said to follow, the latest said first, then what it follows by itself (`followed:<place>`), then where a wake brought the agent from (`brought:<place>`, of a thread whether or not that wake could read it), each the latest kept first, so that a thread archived long ago takes no place before one the account said to follow.
+    A thread it keeps such a name of, and knows from an event that says nothing of the bot's membership, one archived in the gap and locked since say, is asked of too, in its turn among those followed: by the answer, the bot is a member of it or not, and what was written there is judged by that.
+    Where Discord does not answer for now, the thread is the next pass's.
     A thread the source knows by a word of the bot's membership alone, the bot added to it or taken out of it and nothing said of the thread itself, counts as one the session names not, but where the pass read it already among the threads the account follows.
     Discord is asked what each is (`GET /channels/<id>`), and one that is a thread of a server the bot is in, written in since the gap began, is read, which is how a thread archived in the gap is found.
     What it answers of a thread known by such a word alone is taken into what the source knows, where it is a place the source takes, whatever was written there, so that a later gap asks nothing of it.
@@ -91,7 +93,8 @@ Written from Discord's documentation and tested against invented frames and answ
     What says nothing of the place and may last, a refusal that carries no code of Discord's (`http_<status>`), an answer that does not read (`unreadable`) or a number of Discord's that refuses whatever is asked for now (`request_blocked`, `overloaded`, `disabled_for_now`), is asked again in the next pass, and three such in a row end the pass as three unanswered do.
     In a pass after the first, a place whose last answer was such is asked of after the other places, so that what may answer is not kept behind what lasted, and the last line names why (`3 Discord did not answer for (http_403)`).
     A refusal whose code is 0 is taken as carrying none.
-  - **One pass asks 420 times at the most** where each request is answered: two pages for each of two hundred places, and twenty questions of what a place is; a read asked again after a limit, three times at the most, is beside them.
+  - **One pass asks 420 times at the most** where each request is answered: two pages for each of two hundred places, and twenty questions of what a place is.
+    One question more is asked of each thread whose membership nothing said and that the source keeps a name of; a read asked again after a limit, three times at the most, is beside them.
     Half a second apart that is three and a half minutes of requests, beside the five seconds the servers are waited for and the five minutes a pass is held for limits at the most.
     Beside them each wake it raises reads its place as any wake does, twenty wakes a pass.
   - **The runner's line** says a pass in counts, which add up over a sweep: `the discord wake source read what was written in the last 3 hours, after nothing listened for a while: 2 direct conversations, 5 channels and 1 thread, 2 wakes raised`.

@@ -3601,7 +3601,11 @@ describe("the discord wake source reads what was written while nothing listened 
     const t = begin({
       beats: true,
       kept: listened(3 * HOUR, { [followedAs(THREAD)]: idAt(5 * HOUR) }),
-      rest: discordOf({}),
+      rest: discordOf({}, (asked) =>
+        asked.path === `/channels/${THREAD}`
+          ? { json: threadOf({ last_message_id: idAt(HOUR), member: { user_id: BOT } }) }
+          : undefined,
+      ),
     });
     await t.settle();
     t.socket().say(hello());
@@ -4991,4 +4995,78 @@ describe("the discord wake source reads what was written while nothing listened 
       await over(t);
     },
   );
+
+  describe("in a followed thread archived in the gap, of which Discord says a change before the read comes to it", () => {
+    /** The runner back, and the thread locked, say: an event of it that says nothing of the bot's membership. */
+    const changed = async (
+      kept: Record<string, string>,
+      answer: () => DiscordAnswer = () => ({
+        json: archivedOf({ id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00Z" }),
+      }),
+    ): Promise<Running> => {
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, { ...busy, ...kept }),
+        rest: discordOf({ [THREAD]: [wrote(THREAD, HOUR)] }, (asked) =>
+          asked.method === "GET" && asked.path === `/channels/${THREAD}` ? answer() : undefined,
+        ),
+      });
+      await stand(t);
+      await t.pass(SECOND);
+      await t.event("THREAD_UPDATE", archivedOf());
+      await t.pass(MINUTE);
+      return t;
+    };
+    const archivedOf = (member?: Record<string, unknown>) =>
+      threadOf({
+        last_message_id: idAt(HOUR),
+        thread_metadata: { archived: true, locked: true },
+        ...(member === undefined ? {} : { member }),
+      });
+    const askedOf = (t: Running): number =>
+      t.asked.filter((one) => one.path === `/channels/${THREAD}`).length;
+
+    it.each([
+      ["a wake brought the agent from it", { [broughtAs(THREAD)]: idAt(5 * HOUR) }],
+      ["the account follows it by itself", { [followedAs(THREAD)]: idAt(5 * HOUR) }],
+    ])(
+      "asks Discord what the thread is where %s, and raises what was said there",
+      async (_, kept) => {
+        const t = await changed(kept);
+        expect(askedOf(t)).toBe(1);
+        expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+        expect(t.lines()).toContain("> Are you there?");
+        await over(t);
+      },
+    );
+
+    it("asks nothing of a thread it keeps no name of", async () => {
+      const t = await changed({});
+      expect(askedOf(t)).toBe(0);
+      expect(swept(t)).toContain(THREAD);
+      expect(t.raised).toHaveLength(0);
+      await over(t);
+    });
+
+    it("leaves the thread to the next pass where Discord does not answer, and reads it as one the bot is no member of where it is refused", async () => {
+      let asked = 0;
+      const t = await changed({ [broughtAs(THREAD)]: idAt(5 * HOUR) }, () => {
+        asked += 1;
+        return asked === 1
+          ? { status: 503, json: {} }
+          : { status: 403, json: { code: 50001, message: "Missing Access" } };
+      });
+      expect(asked).toBe(1);
+      expect(swept(t)).not.toContain(THREAD);
+      expect(said(t).at(-1)).toContain(
+        "it reads again in 5 minutes: 1 place it was not answered for",
+      );
+      await t.pass(GAP_AGAIN_MS);
+      expect(asked).toBe(2);
+      expect(swept(t)).toContain(THREAD);
+      expect(t.raised).toHaveLength(0);
+      expect(t.kept.has(KEPT_BEHIND)).toBe(false);
+      await over(t);
+    });
+  });
 });
