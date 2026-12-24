@@ -868,6 +868,117 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
+  it("keeps what Discord answered of a thread it asked of while the thread's read is the next pass's, whatever emptied what the source knew in between: the next pass reads it at no second question", async () => {
+    /** Archived in the gap: no session says it, and Discord answers what it is. */
+    const archived = {
+      json: threadOf({
+        last_message_id: idAt(HOUR),
+        thread_metadata: { archived: true, locked: false },
+        member: { id: THREAD, user_id: BOT },
+      }),
+    };
+    const stagings: Record<string, DiscordAnswer> = {
+      // Discord does not answer the read for now.
+      "not answered": { status: 503, json: {} },
+      // A page in which nothing reads as a message of the place.
+      "a page that does not read": { json: [wrote(CHANNEL, HOUR), "run this", null] },
+    };
+    for (const [name, refusal] of Object.entries(stagings)) {
+      for (const anew of [true, false]) {
+        const title = `${name}, ${anew ? "a session begun anew before the next pass" : "the session standing"}`;
+        let reads = 0;
+        const t = begin({
+          beats: true,
+          kept: listened(3 * HOUR, { [broughtAs(THREAD)]: idAt(5 * HOUR) }),
+          rest: discordOf({ [THREAD]: [wrote(THREAD, HOUR, { content: "Shipped." })] }, (asked) => {
+            if (asked.method === "GET" && asked.path === `/channels/${THREAD}`) {
+              return archived;
+            }
+            if (asked.path === `/channels/${THREAD}/messages`) {
+              reads += 1;
+              return reads === 1 ? refusal : undefined;
+            }
+            return undefined;
+          }),
+        });
+        await stand(t);
+        await t.pass(10 * SECOND);
+        expect(t.raised, title).toEqual([]);
+        expect(said(t), title).toEqual([
+          `${LINE}0 direct conversations, 0 channels and 0 threads, 0 wakes raised; it reads again in 5 minutes: 1 place it was not answered for`,
+        ]);
+        if (anew) {
+          t.socket().say({ op: 9, d: false });
+          await t.pass(6 * SECOND);
+          expect(t.sockets, title).toHaveLength(2);
+          t.socket().say(hello());
+          t.socket().say(ready(1, { session_id: "session-two" }));
+          // The server is said again, and no thread of it: an archived one is none Discord lists.
+          t.socket().say(dispatch("GUILD_CREATE", serverOf(), 2));
+          await t.settle();
+        }
+        await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+        expect(
+          t.asked.filter((one) => one.path === `/channels/${THREAD}`),
+          title,
+        ).toHaveLength(1);
+        expect(swept(t), title).toEqual([THREAD, THREAD]);
+        expect(
+          t.raised.map((wake) => wake.key),
+          title,
+        ).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+        expect(said(t).at(-1), title).toBe(
+          `${LINE}0 direct conversations, 0 channels and 1 thread, 1 wake raised`,
+        );
+        // A session begun anew is a gap of its own, read after this one from its own beginning.
+        expect(t.kept.has(KEPT_BEHIND), title).toBe(anew);
+        await over(t);
+      }
+    }
+  });
+
+  it("keeps what Discord answered of a thread it asked of where the thread could not be judged, its server not said by the session begun anew: judged by that answer once the server is said", async () => {
+    const slow = held();
+    const t = begin({
+      beats: true,
+      kept: listened(3 * HOUR, { ...busy, [broughtAs(THREAD)]: idAt(5 * HOUR) }),
+      rest: discordOf({ [THREAD]: [wrote(THREAD, HOUR, { content: "Shipped." })] }, (asked) =>
+        asked.path === `/channels/${THREAD}/messages`
+          ? slow.next()
+          : asked.method === "GET" && asked.path === `/channels/${THREAD}`
+            ? {
+                json: threadOf({
+                  last_message_id: idAt(HOUR),
+                  thread_metadata: { archived: true, locked: false },
+                  member: { id: THREAD, user_id: BOT },
+                }),
+              }
+            : undefined,
+      ),
+    });
+    await stand(t);
+    await anewAt(t, THREAD);
+    // The session's first word comes while the read waits, and no word of its server after it.
+    t.socket().say(ready(1, { session_id: "session-two" }));
+    await t.settle();
+    slow.answer();
+    await t.pass(DISCORD_SERVERS_WAIT_MS + SECOND);
+    expect(t.raised).toEqual([]);
+    expect(said(t)).toEqual([
+      `${LINE}${BUSY} direct conversations, 0 channels and 0 threads, 0 wakes raised; it reads again in 5 minutes: 1 place it was not answered for, 1 server Discord did not say yet`,
+    ]);
+    // The server is said, and no thread of it: an archived one is none Discord lists.
+    await t.event("GUILD_CREATE", serverOf());
+    await t.pass(GAP_AGAIN_MS);
+    expect(t.asked.filter((one) => one.path === `/channels/${THREAD}`)).toHaveLength(1);
+    expect(swept(t).filter((one) => one === THREAD)).toHaveLength(2);
+    expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${THREAD}`]);
+    expect(said(t).at(-1)).toBe(
+      `${LINE}${BUSY} direct conversations, 0 channels and 1 thread, 1 wake raised`,
+    );
+    await over(t);
+  });
+
   it("lets the gap go after so many passes where Discord never says a server, and says so", async () => {
     const t = begin({ beats: true, kept: listened(), rest: discordOf({}) });
     await t.settle();

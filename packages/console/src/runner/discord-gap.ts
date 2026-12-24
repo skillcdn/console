@@ -210,10 +210,11 @@ export interface DiscordLeft {
   /** The places Discord was asked of, which the session did not name, and answered or refused. */
   readonly asked: Set<string>;
   /**
-   * What Discord answered of such a place where the pass could not judge it yet: of a server
-   * the session named and Discord did not say, or emptied by a session begun anew. The next
-   * pass judges it by this, with no second question and no second place among those asked of,
-   * weighed by the source's count as the question was sent (`discordStateAsks`).
+   * What Discord answered of such a place where the pass left it to the next: of a server the
+   * session named and Discord did not say, not judged against a session begun anew, or its
+   * read not answered for. The next pass judges it by this, with no second question and no
+   * second place among those asked of, weighed by the source's count as the question was sent
+   * (`discordStateAsks`).
    */
   readonly answers: Map<string, { readonly channel: DiscordChannel; readonly asked: number }>;
   /**
@@ -433,15 +434,27 @@ export async function sweepDiscordGap(
   };
   /** The places this pass was not answered for: the next pass's. */
   const pending = new Set<string>();
-  const unread = (place: string, read: DiscordRefusal): void => {
+  /**
+   * Leaves a place to the next pass. One the pass asked Discord of itself (`Swept.answered`)
+   * is a place nothing else names: the answer is kept, with the count it was asked at, and the
+   * next pass judges the place by it at no question, whatever emptied what the source knew of
+   * the place in between.
+   */
+  const later = (place: Swept): void => {
+    pending.add(place.id);
+    if (place.answered !== undefined) {
+      left.answers.set(place.id, { channel: place.answered, asked: place.asked ?? 0 });
+    }
+  };
+  const unread = (place: Swept, read: DiscordRefusal): void => {
     if (forNow(read)) {
-      pending.add(place);
+      later(place);
       if (LASTING.includes(read.why)) {
-        left.lasting.set(place, read.why);
+        left.lasting.set(place.id, read.why);
       }
     } else {
-      left.done.add(place);
-      left.lasting.delete(place);
+      left.done.add(place.id);
+      left.lasting.delete(place.id);
       counts.refused.set(read.why, (counts.refused.get(read.why) ?? 0) + 1);
     }
   };
@@ -613,7 +626,7 @@ export async function sweepDiscordGap(
       if (!answer.ok) {
         // Refused past the first page, the place is what was read of it by then.
         if (page === 0 || forNow(answer)) {
-          unread(place.id, answer);
+          unread(place, answer);
           return;
         }
         break;
@@ -638,7 +651,7 @@ export async function sweepDiscordGap(
       }
       if (page === 0 && answer.messages.length > 0 && oldest === undefined) {
         // A page in which nothing reads as a message of the place is no answer to go by.
-        unread(place.id, { ok: false, why: "unreadable", refused: false });
+        unread(place, { ok: false, why: "unreadable", refused: false });
         return;
       }
       // As many as a page holds, the oldest of them of the gap still and before the one asked
@@ -665,21 +678,17 @@ export async function sweepDiscordGap(
       // Discord says something was written there since the gap began, before the moment the
       // read is asked from where it is asked from one, and answers no message at all: a
       // channel the bot may view and not read the history of. Not read.
-      unread(place.id, { ok: false, why: NO_MESSAGES, refused: true });
+      unread(place, { ok: false, why: NO_MESSAGES, refused: true });
       return;
     }
     if (place.server !== undefined) {
       // A session begun anew while the place was read emptied what the source knows, and
       // Discord says each server again in an event of its own: nothing is judged against
       // that. The pass waits as at its beginning, and a place the source does not hold then
-      // is the next pass's, one Discord was asked of to be asked of again.
+      // is the next pass's (`later`).
       await said();
       if (until.aborted || !known(place)) {
-        pending.add(place.id);
-        if (place.answered !== undefined) {
-          // Asked of Discord by the pass itself: judged by that answer again, at no question.
-          left.answers.set(place.id, { channel: place.answered, asked: place.asked ?? 0 });
-        }
+        later(place);
         return;
       }
     }
