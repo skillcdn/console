@@ -112,31 +112,33 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await stands(page, "At work");
     const main = page.locator(".sc-main");
     await expect.poll(() => main.textContent()).toContain("under way");
-    // Nothing more is said of it, and the page has the time itself.
+    // Nothing more is said of it, and the page has the time itself: it reads its turns no more.
+    await page.route("**/api/v1/agents/mira/turns**", (route) => route.abort());
     await page.clock.fastForward(40 * 60_000);
     await expect
       .poll(() => page.locator(".sc-agent-state").textContent(), { timeout: 15_000 })
-      .toContain("40 min");
+      .toMatch(/for 4[01] min/);
     const figure = page.locator(".sc-stat", { hasText: "At work" }).locator("dd").first();
     await expect.poll(() => figure.textContent(), { timeout: 15_000 }).toMatch(/^4[01] min$/);
     const row = page.locator("tr", { hasText: "under way" }).first();
     expect(await row.textContent()).toMatch(/4[01]:\d\d/);
-    // Over, it stays counted as far as it was seen to go on, and falls back to no less.
+    // Over, it stays counted as far as it was seen to go on, and falls back to no less. By the
+    // page's clock, forty minutes ahead of the console's, it ended long enough ago to be free.
     await events(DONE);
-    await expect
-      .poll(() => page.locator(".sc-agent-state").textContent(), { timeout: 15_000 })
-      .not.toContain("40 min");
+    await stands(page, "Free");
     expect(await figure.textContent()).toMatch(/^4[01] min$/);
     await page.context().close();
   });
 
   it("stands first on the list once it needs a look, and moves from under no pointer", async () => {
     const page = await signedIn(BROWSER_ADMIN);
+    await page.clock.install();
     await page.goto(`${console_.origin}/agents`);
     const names = () => page.locator(".sc-agent-card-link").allTextContents();
     await expect.poll(names).toEqual(["Mira", "Nell"]);
     await page.locator(".sc-person-card").first().hover();
-    // Nell's runner is refused meanwhile, which the page reads with whatever it is told next.
+    // Nell's runner is refused meanwhile, which the page reads with whatever it is told next of an
+    // account, half a minute after its last read at the soonest.
     await page.route("**/api/v1/agents", async (route) => {
       const response = await route.fetch();
       const read = (await response.json()) as { items: { person: { handle: string } }[] };
@@ -150,6 +152,7 @@ describe("an agent account at work and free (ADR-0332)", () => {
       await route.fulfill({ response, json: { ...read, items } });
     });
     await events(WOKEN, DONE);
+    await page.clock.fastForward(31_000);
     const main = page.locator(".sc-main");
     await expect.poll(() => main.textContent(), { timeout: 15_000 }).toContain("Needs a look 1");
     expect(await names()).toEqual(["Mira", "Nell"]);
