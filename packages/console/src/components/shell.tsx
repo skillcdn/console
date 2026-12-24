@@ -337,7 +337,7 @@ export function HeadNotice(props: HeadNoticeProps) {
         <div className="sc-menu-note">
           <p className="sc-menu-title">{props.title}</p>
           <p>{props.body}</p>
-          {props.action}
+          <div className="sc-empty-action">{props.action}</div>
         </div>
       </div>
     </details>

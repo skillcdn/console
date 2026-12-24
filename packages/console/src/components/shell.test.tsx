@@ -101,7 +101,9 @@ describe("the shell and signing in", () => {
     expect(html).toContain('<span class="sc-badge sc-badge-accent">New version</span></summary>');
     // Closed until it is pressed, and then what to do about it stands with the words.
     expect(html).not.toContain("<details open");
-    expect(html).toMatch(/There is a new version<\/p><p>Copy what[^<]*<\/p><button/);
+    expect(html).toMatch(
+      /There is a new version<\/p><p>Copy what[^<]*<\/p><div class="sc-empty-action"><button/,
+    );
     expect(html.indexOf("New version")).toBeLessThan(html.indexOf("the bell"));
   });
 
