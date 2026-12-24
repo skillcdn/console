@@ -77,6 +77,8 @@ const MOMENT = /^[0-9]{1,15}$/;
 /** The name a message is marked under that woke while a gap is read: an id of the source's own after it, held to this. */
 const MARK = /^late:[A-Za-z0-9.:_-]{1,80}$/;
 const MARKED = "late:";
+/** Whether a name is a mark of what woke while a gap is read (`gapMark`), by the one test of it: the two moments a gap is told by are none. */
+export const gapMarked = (name: string): boolean => name.startsWith(MARKED);
 
 /** A moment as this part keeps one, or nothing where what stands there is none. */
 const momentOf = (value: string | undefined): number | undefined =>
@@ -89,7 +91,7 @@ const momentOf = (value: string | undefined): number | undefined =>
 export const gapKeptFits = (name: string, value: string): boolean | undefined =>
   name === KEPT_LISTENED || name === KEPT_BEHIND
     ? MOMENT.test(value)
-    : name.startsWith(MARKED)
+    : gapMarked(name)
       ? MARK.test(name) && value === "woke"
       : undefined;
 
@@ -99,7 +101,7 @@ export const gapKeptFits = (name: string, value: string): boolean | undefined =>
  * so must the marks of what woke in it (`gapMark`), which this part bounds itself.
  */
 export const gapKept = (name: string): boolean =>
-  name === KEPT_LISTENED || name === KEPT_BEHIND || name.startsWith(MARKED);
+  name === KEPT_LISTENED || name === KEPT_BEHIND || gapMarked(name);
 
 /**
  * From where a gap whose read is not through is read, in milliseconds since the epoch: so long
@@ -125,7 +127,7 @@ export function gapMark(kept: Map<string, string>, message: string): void {
   }
   kept.delete(name);
   kept.set(name, "woke");
-  const marks = [...kept.keys()].filter((one) => one.startsWith(MARKED));
+  const marks = [...kept.keys()].filter(gapMarked);
   for (const oldest of marks.slice(0, Math.max(0, marks.length - GAP_MARKS))) {
     kept.delete(oldest);
   }
@@ -377,7 +379,7 @@ export function gapWatch<Left>(
   let idle: AbortController | undefined;
   const unmark = (): void => {
     for (const name of [...host.kept.keys()]) {
-      if (name.startsWith(MARKED)) {
+      if (gapMarked(name)) {
         host.kept.delete(name);
       }
     }

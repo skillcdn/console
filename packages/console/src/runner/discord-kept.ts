@@ -4,14 +4,7 @@ import {
   MAX_AGENT_LISTENED,
 } from "../limits.js";
 import { isSnowflake } from "./discord-rest.js";
-import {
-  GAP_MARKS,
-  gapKept,
-  gapKeptFits,
-  gapWoke,
-  KEPT_BEHIND,
-  KEPT_LISTENED,
-} from "./messenger-gap.js";
+import { GAP_MARKS, gapKept, gapKeptFits, gapMarked, gapWoke } from "./messenger-gap.js";
 import { keep as keepLatest } from "./messenger-kept.js";
 
 // What the `discord` wake source keeps from one run to the next (`WakeHost.kept`, ADR-0166,
@@ -100,10 +93,12 @@ export const DISCORD_SAID_MOST =
  */
 export const DISCORD_FRESH_MOST = 500;
 
-/** The marks of what woke while a gap is read (`gapMark`), which that part bounds as it keeps one. */
-const KEPT_MARK = {
-  test: (name: string): boolean => gapKept(name) && name !== KEPT_LISTENED && name !== KEPT_BEHIND,
-};
+/**
+ * The marks of what woke while a gap is read (`gapMark`), which that part bounds as it keeps
+ * one, by its own test of what a mark is: the two moments a gap is told by are none, and are
+ * held to no bound.
+ */
+const KEPT_MARK = { test: gapMarked };
 
 /**
  * The kinds kept apart from the latest names that hold a name for each place, word or message,

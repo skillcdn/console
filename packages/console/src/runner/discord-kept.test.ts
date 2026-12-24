@@ -13,7 +13,7 @@ import {
   saidAs,
   unseenAs,
 } from "./discord-kept.js";
-import { GAP_MARKS, KEPT_BEHIND, KEPT_LISTENED } from "./messenger-gap.js";
+import { GAP_MARKS, gapMark, KEPT_BEHIND, KEPT_LISTENED } from "./messenger-gap.js";
 import { MAX_KEPT } from "./messenger-kept.js";
 import { AT, idAt } from "./testing/discord-frames.js";
 
@@ -102,5 +102,34 @@ describe("what the discord wake source keeps, read back from a file of the desk"
     // A name of another kind lets go of none of them.
     keepDiscord(kept, broughtAs(placeAt(1)), idAt());
     expect(kept.size).toBe(DISCORD_FRESH_MOST + 1);
+  });
+
+  it("counts the two moments a gap is told by among no marks: both stay, with the latest marks, wherever they stand in the file", () => {
+    const marks = Array.from({ length: GAP_MARKS + 3 }, (_, n) => `late:${placeAt(n)}`);
+    const moments: readonly (readonly [string, string])[] = [
+      [KEPT_LISTENED, String(AT)],
+      [KEPT_BEHIND, String(AT - 60_000)],
+    ];
+    const latest = marks.slice(3).map((name) => [name, "woke"]);
+    // The oldest names of the file, which a bound that counted them would let go of first.
+    const first = new Map<string, string>([
+      ...moments,
+      ...marks.map((name) => [name, "woke"] as const),
+    ]);
+    discordKeptFits(first);
+    expect([...first]).toEqual([...moments, ...latest]);
+    // And the latest, where counting them would cost two marks more.
+    const last = new Map<string, string>([
+      ...marks.map((name) => [name, "woke"] as const),
+      ...moments,
+    ]);
+    discordKeptFits(last);
+    expect([...last]).toEqual([...latest, ...moments]);
+    // A mark kept while the gap is read is held to the same bound, by the same test of a mark.
+    const kept = new Map<string, string>(moments);
+    for (let n = 0; n < GAP_MARKS + 3; n += 1) {
+      gapMark(kept, placeAt(n));
+    }
+    expect([...kept]).toEqual([...moments, ...latest]);
   });
 });
