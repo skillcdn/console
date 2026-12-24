@@ -45,6 +45,12 @@ const kept = async (headers: Record<string, string>, handle = "me") =>
   await readAs(restListensSchema, headers, agentPath(handle, "listens"));
 const placesOf = (listens: { items: { source: string; place: string; off: boolean }[] }) =>
   listens.items.map((item) => `${item.source}:${item.place}${item.off ? " off" : ""}`);
+/** Has a place said a minute earlier than it was: whether a later word counts anew shows then on a clock of any fineness. */
+const aMinuteEarlier = async (place: string) => {
+  await drizzleOf(h.database).execute(
+    sql`update agent_listens set set_at = set_at - interval '1 minute' where place = ${place}`,
+  );
+};
 const heartbeat = async () =>
   await sendAs(restRunnerHeartbeatSchema, bearer(command), "PUT", RUNNER, {
     state: "running",
@@ -114,6 +120,7 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     expect((await heartbeat()).listens).toBe(4);
     // Said again the same, it is the same row and counts from this word, as a thread's does:
     // an account keeps a conversation among those it follows by saying so again.
+    await aMinuteEarlier("room.9");
     const again = await said({ listens: [{ source: "chat", place: "room.9" }] });
     expect(placesOf(again)).toEqual(placesOf(followed));
     expect(again.revision).toBe(5);
@@ -126,10 +133,11 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     expect(out.revision).toBe(6);
     // One left out that is said so again is the same row, and counts from this word as the
     // others do: whoever goes by its moment, a thread let go by its own id say, hears it anew.
+    await aMinuteEarlier("room.9");
     const still = await said({ listens: [{ source: "chat", place: "room.9", off: true }] });
     expect(placesOf(still)).toEqual(placesOf(out));
     expect(still.revision).toBe(7);
-    expect(Date.parse(still.items[1]?.at ?? "")).toBeGreaterThan(
+    expect(Date.parse(still.items[1]?.at ?? "")).toBeGreaterThanOrEqual(
       Date.parse(out.items[1]?.at ?? ""),
     );
     expect((await heartbeat()).listens).toBe(7);
