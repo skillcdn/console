@@ -443,6 +443,28 @@ describe("a window whose session ended somewhere else", () => {
     expect(await page.locator(".sc-signed-out").count()).toBe(0);
     await page.context().close();
   });
+
+  it("lets them in at the press, where they signed in again in another window by then", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "back", name: "Back again" });
+    await page.goto(`${console_.origin}/projects/back/settings`);
+    await page.getByRole("heading", { name: "Settings" }).first().waitFor();
+    await inView(page, "hidden");
+    await sent(page, "POST", "/auth/logout");
+    await inView(page, "visible");
+    const told = page.locator(".sc-signed-out");
+    await told.waitFor();
+    const second = await page.context().newPage();
+    await signIn(second, BROWSER_ADMIN);
+    // The page stays as it is until the person says so, with whatever they were writing.
+    expect(await told.count()).toBe(1);
+    await told.getByRole("button", { name: "Sign in" }).click();
+    await told.waitFor({ state: "detached" });
+    await page.locator(".sc-header", { hasText: "Back again" }).waitFor();
+    await page.getByRole("heading", { name: "Settings" }).first().waitFor();
+    expect(await page.locator("a.sc-sign-in-button").count()).toBe(0);
+    await page.context().close();
+  });
 });
 
 describe("what the head says wherever a page is scrolled to", () => {

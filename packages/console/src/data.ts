@@ -508,8 +508,9 @@ export interface WorkspaceTaken {
   ended(answer: RestMe): void;
   /**
    * Another person answers than the one before, signed in over them in another window of the
-   * browser: everything kept was let be, the pages' own pieces among it, and whoever is told
-   * shows nothing of the person before and opens the console anew.
+   * browser: everything kept was let be, the pages' own pieces among it, and every list was
+   * taken as empty. Whoever is told shows nothing of the person before and opens the console
+   * anew.
    */
   another(answer: RestMe): void;
   projects(items: readonly RestProject[]): void;
@@ -684,6 +685,13 @@ export function keepWorkspace(
         keeper.rest();
         rest();
         show(answer.person.id);
+        taken.projects([]);
+        taken.people({ items: [], listed: [], organization: null });
+        taken.teams([]);
+        taken.categories([]);
+        taken.plugins([]);
+        taken.agents([]);
+        taken.tokens([]);
         taken.another(answer);
         return;
       }
@@ -830,23 +838,14 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         },
         another: (answer) => {
           // Nothing of the person before stays on the page: the pages go, as they do while
-          // the workspace loads, what they showed is emptied, and everything is asked for
-          // anew, the project the page is on with it.
+          // the workspace loads, and everything is asked for anew, the project the page is on
+          // with it.
           answered.current = answer;
           stands.current = false;
           endedAs.current = undefined;
           setEnded(undefined);
           setMe(answer);
           setLoaded(false);
-          setProjects([]);
-          setPeople([]);
-          setListed([]);
-          setOrganization(null);
-          setTeams([]);
-          setAgents([]);
-          setCategories([]);
-          setPlugins([]);
-          setTokens([]);
           reload();
         },
         loaded: () => {

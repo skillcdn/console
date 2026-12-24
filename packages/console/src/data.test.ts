@@ -297,14 +297,15 @@ function windowOn(client: ConsoleClient) {
       shown.ended = answer;
     },
     another: (answer) => {
-      // As the hook does: the pages of the person before go, and the console opens anew.
+      // As the hook does: the pages of the person before go, and the console opens anew. Not
+      // without end: an answer taken for another's each time would hold the test here for good.
       shown.anew += 1;
       shown.me = answer;
       shown.loaded = false;
-      shown.projects = [];
-      shown.people = [];
       shown.decisions = [];
-      opening();
+      if (shown.anew < 5) {
+        opening();
+      }
     },
     projects: (items) => {
       shown.projects = items.map((project) => project.key);
@@ -726,6 +727,22 @@ describe("the workspace's lists as the pages keep them (ADR-0304)", () => {
         expect(page.shown.me?.person?.login, said).toBe("ben");
       }
     }
+  });
+
+  it("show nothing of the person before while what the next one sees is on its way", async () => {
+    const console_ = fakeConsole();
+    console_.so.agents = ["mira"];
+    const page = windowOn(console_.client);
+    await page.open();
+    expect(page.shown).toMatchObject({ projects: ["web"], people: ["ana"], agents: ["mira"] });
+    console_.so.who = BEN;
+    for (const list of ["projects", "people", "agents"]) {
+      console_.fail(`GET /api/v1/${list}`);
+    }
+    page.workspace.heard(BEN.id);
+    await settled();
+    expect(page.shown).toMatchObject({ anew: 1, loaded: false });
+    expect(page.shown).toMatchObject({ projects: [], people: [], agents: [] });
   });
 
   it("begin anew where another person answers as the console is read again, and as whoever signs in once the person left", async () => {
