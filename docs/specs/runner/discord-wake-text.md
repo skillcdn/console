@@ -58,6 +58,8 @@ Written line for line after [what a wake from Slack says](slack-wake-text.md), w
   One the wake counts and does not carry is kept as told, and nothing raises or counts it again: the agent was told of it, with the command that reads it.
   That is kept in one name of the place (`told:<place>`) and not in a name a message: between which messages what was said to the agent there was told so, from the earliest counted to the latest.
   Within such a stretch every message said to the agent so as to wake it woke it, stands on a line that says so, was counted, or stands before the account's own later word; what would only have waited is never taken for told, and keeps its wake, and what was said to nobody is carried by the next wake as any is.
+  An app's answer that was still to come as a wake counted what was written before and after it had no words to be told of: the source remembers the latest two hundred such answers it met, for as long as it runs, and one that ends as said to the agent wakes it, or is counted, as any message.
+  After a restart of the runner in between, such an answer is taken for told.
   A place holds four stretches apart at the most, the two oldest becoming one past them, and each is of a wake of that very place.
   The message a thread was begun from is of the channel it was written in, of which the thread's wake tells nothing else: it is kept by its own name, as one that woke.
   So a wake keeps no more names than it carries lines and a few, however many messages it counts.

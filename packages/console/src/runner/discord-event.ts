@@ -51,6 +51,8 @@ const MAX_JOINS = 1000;
  * membership: so long before the answer, and so long after it.
  */
 const JOIN_APART_MS = 60_000;
+/** How many of the apps' answers it met while they were still to come the source remembers, the latest: as many as it waits for at once. */
+const DISCORD_AWAITED_MOST = 200;
 /** How many servers the source remembers Discord to have said since a session began: one past them counts as said for the first time. */
 const MAX_SERVERS_SAID = 1000;
 /** Discord's number for the kind of message that answers another. */
@@ -179,6 +181,14 @@ export interface DiscordState {
   /** The servers Discord said since the session began: the first saying of one was asked for as the session began. */
   readonly listed: Set<string>;
   /**
+   * The apps' answers the source heard, or read in a gap, while they were still to come
+   * (`discordStateHeard`), by id, the latest `DISCORD_AWAITED_MOST`, for as long as the source
+   * runs: each was written, and had no words then, so no wake that counted what was written
+   * about it told of it (`discordHas`). One that a wake counted once it had words is none of
+   * them any more.
+   */
+  readonly awaited: Set<string>;
+  /**
    * Discord's clock as its answers say it, or the runner's where none said it, where whoever
    * made this gave one: what a moment Discord says the bot joined a thread at is held against
    * as it is taken (`joinedBy`).
@@ -195,6 +205,7 @@ export const discordState = (now?: () => number): DiscordState => ({
   joins: new Map(),
   sayings: 0,
   listed: new Set(),
+  awaited: new Set(),
 });
 
 /** Counts one more saying of a membership, and answers the count. */
@@ -801,8 +812,20 @@ export const discordThreadPlaced = (
   return known !== undefined && known.bare !== true;
 };
 
-/** A message was written in a place the source knows: its id is the last there, which no other event says. */
+/**
+ * A message was heard, or read in a gap: written in a place the source knows, its id is the
+ * last there, which no other event says; and an app's answer that is still to come is
+ * remembered as one that had no words yet (`DiscordState.awaited`).
+ */
 export function discordStateHeard(state: DiscordState, message: DiscordMessage): void {
+  if ((message.flags & DISCORD_FLAG.loading) !== 0) {
+    state.awaited.delete(message.id);
+    state.awaited.add(message.id);
+    const [oldest] = state.awaited;
+    if (oldest !== undefined && state.awaited.size > DISCORD_AWAITED_MOST) {
+      state.awaited.delete(oldest);
+    }
+  }
   const place = state.threads.get(message.channel) ?? state.channels.get(message.channel);
   if (
     place !== undefined &&

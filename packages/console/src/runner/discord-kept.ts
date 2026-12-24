@@ -44,7 +44,8 @@ export const { toldOf: discordToldOf, toldIn: discordToldIn, toldTo: discordTold
  * Whether the agent has a message already: it woke the agent, or was carried to it as said to
  * it (`discordWoke`), or a wake counted it as said to the agent (`discordToldTo`), which is
  * said of what would have woken it alone: what would only have waited (ADR-0214) is never
- * counted so.
+ * counted so. Nor was an app's answer that had no words until it ended (`awaited`,
+ * `DiscordState`), whatever a wake counted of what was written before and after it meanwhile.
  */
 export const discordHas = (
   kept: ReadonlyMap<string, string>,
@@ -53,9 +54,12 @@ export const discordHas = (
     readonly where: { readonly id: string };
     readonly waits: boolean;
   },
+  awaited: ReadonlySet<string> | undefined,
 ): boolean =>
   discordWoke(kept, heard.message.id) ||
-  (!heard.waits && discordToldIn(discordToldOf(kept, heard.where.id), heard.message.id));
+  (!heard.waits &&
+    awaited?.has(heard.message.id) !== true &&
+    discordToldIn(discordToldOf(kept, heard.where.id), heard.message.id));
 /** The id of the message whose wake last said in full, of a place, what the agent judges by whether to answer. */
 export const judgedAs = (place: string): string => `judged:${place}`;
 /** The id of the message whose wake last said in full, of a place, how an answer is sent there (ADR-0248): said once for a place in a conversation of the agent's. */

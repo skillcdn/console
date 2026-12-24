@@ -638,6 +638,46 @@ describe("a wake from Discord, raised", () => {
     expect(t.kept.get(toldAs(CHANNEL))).toBe(told);
   });
 
+  it("carries an app's answer that had no words until it ended though a wake counted what was written before and after it, and counts it as said to the agent once", async () => {
+    const [before, answer, after] = [idAt(90_000), idAt(75_000), idAt(60_000)];
+    const told = `${before}-${after}`;
+    const state = discordState();
+    discordStateBegins(state, BOT);
+    state.awaited.add(answer);
+    const one = (id: string, content: string) =>
+      typed({ id, channel_id: DIRECT, guild_id: undefined, content });
+    const page = [one(after, "Third"), one(answer, "Second"), one(before, "First")];
+    const kept = new Map([[toldAs(DIRECT), told]]);
+    const t = machine(page, { kept });
+    const raising = (heard: DiscordHeard, client = discordClient(t.host, TOKEN)) =>
+      raiseDiscordWake(t.host, client, heard, [SERVER], new AbortController().signal, state, {
+        said: [before, answer, after],
+        toAgent: () => true,
+        patient: () => false,
+      });
+    await raising(direct());
+    // What the count told of is not carried again: the answer is none of it.
+    expect(t.lines().filter((line) => /First|Second|Third/.test(line))).toEqual(["> Second"]);
+
+    // Where the wake cannot read the place, it is counted as said to the agent, and from then
+    // on it was told of as any message is.
+    t.kept.delete(carriedAs(answer));
+    const failing = {
+      ...discordClient(t.host, TOKEN),
+      messages: () => Promise.reject(new Error("the read of the test fails")),
+    };
+    const counts: (string | undefined)[] = [];
+    for (const [at, id] of [idAt(30_000), idAt(20_000)].entries()) {
+      await raising(direct({ id }), failing);
+      counts.push(t.lines(at + 1).find((line) => line.includes("could not be read")));
+    }
+    expect(counts).toEqual([
+      `# What was said there before it could not be read (failed). Of it, 1 message was said to you as the one that woke you was: console agent messages discord:${DIRECT}`,
+      "# What was said there before it could not be read (failed)",
+    ]);
+    expect(t.kept.get(toldAs(DIRECT))).toBe(told);
+  });
+
   it("goes as it stands where its read of what was said before fails in a way of its own, with how many of those messages were said to the agent, kept as told in the one name of their place", async () => {
     const line = "# What was said there before it could not be read (failed)";
     const read = `console agent messages discord:${CHANNEL}`;

@@ -252,6 +252,7 @@ const saidBefore = (
   host: Pick<WakeHost, "kept">,
   heard: DiscordHeard,
   gap: DiscordGapTold,
+  awaited: ReadonlySet<string> | undefined,
 ): string[] => {
   if (heard.waits) {
     return [];
@@ -261,7 +262,8 @@ const saidBefore = (
     (id) =>
       snowflakeBefore(id, heard.message.id) &&
       !discordWoke(host.kept, id) &&
-      !discordToldIn(told, id),
+      // An app's answer that had no words until it ended was told by no count.
+      (awaited?.has(id) === true || !discordToldIn(told, id)),
   );
 };
 
@@ -296,7 +298,8 @@ const unreadOf = (why: string, said: number, command: string): string =>
  *   last, and once for a place where the line is the same at every wake;
  * - what a wake counted as said to the agent and did not carry (`discordToldTo`) is not
  *   carried after it: `wakes` answers whether a message read would itself wake the agent at
- *   once, which is what a count is of;
+ *   once, which is what a count is of, and `awaited` holds the apps' answers that had no words
+ *   as they were written, of which no such count told;
  * - while a gap is read (ADR-0325), a message of it among what was said before that would
  *   itself have woken the agent at once is no information of anyone's: it was said to the
  *   agent, and no event of it comes. Its line says so, with its id in a channel outside any
@@ -319,6 +322,7 @@ async function beforeOf(
   gap: DiscordGapTold = {},
   late?: number,
   wakes: (message: DiscordMessage) => boolean = () => false,
+  awaited?: ReadonlySet<string> | undefined,
 ): Promise<Prior> {
   const { message, where, me } = heard;
   // What was written or brought before the agent's conversation began, that conversation holds
@@ -367,7 +371,7 @@ async function beforeOf(
     { limit: READ_MESSAGES, before: message.id },
     { until },
   );
-  const saidToo = saidBefore(host, heard, gap);
+  const saidToo = saidBefore(host, heard, gap, awaited);
   if (!read.ok) {
     if (gap.patient?.(read) === true) {
       return { parts: [], read: false, carried: [], unread: true };
@@ -705,7 +709,7 @@ export async function raiseDiscordWake(
 ): Promise<boolean | "unread"> {
   const { message } = first;
   const name = carriedAs(message.id);
-  if (discordHas(host.kept, first)) {
+  if (discordHas(host.kept, first, state?.awaited)) {
     return true;
   }
   const late =
@@ -736,7 +740,8 @@ export async function raiseDiscordWake(
     // says how many of the messages it could not read were said to the agent, as one Discord
     // refused does.
     // Whether a message read there would itself wake the agent at once, by the rules an event
-    // of it meets: what a wake counted before is told of by that (`discordToldTo`).
+    // of it meets, and had words to from the first: what a wake counted before is told of by
+    // that (`discordToldTo`).
     let hears: ReturnType<typeof discordHearsOf> | undefined;
     const wakes = (one: DiscordMessage): boolean => {
       if (state === undefined) {
@@ -749,7 +754,7 @@ export async function raiseDiscordWake(
         state,
         hears,
       );
-      return meant?.what === "wakes" && !meant.heard.waits;
+      return meant?.what === "wakes" && !meant.heard.waits && !state.awaited.has(one.id);
     };
     const prior = await beforeOf(
       host,
@@ -761,11 +766,12 @@ export async function raiseDiscordWake(
       gap,
       late,
       wakes,
+      state?.awaited,
     ).catch((): Prior => {
       if (gap.patient?.({ ok: false, why: "failed", refused: false }) === true) {
         return { parts: [], read: false, carried: [], unread: true };
       }
-      const said = saidBefore(host, heard, gap);
+      const said = saidBefore(host, heard, gap, state?.awaited);
       const command = `console agent messages ${discordPlaceNamed(heard.where)}`;
       return {
         parts: [{ says: unreadOf("failed", said.length, command) }],
@@ -818,6 +824,10 @@ export async function raiseDiscordWake(
   // in one name whatever the count, and the one of another place by its own: nobody told the
   // agent of what else was written there about that time.
   discordToldTo(host.kept, where.id, prior.counted ?? []);
+  for (const one of prior.counted ?? []) {
+    // An app's answer that ended before this wake was counted with its words.
+    state?.awaited.delete(one);
+  }
   for (const one of prior.elsewhere ?? []) {
     keepDiscord(host.kept, carriedAs(one), "woke");
     gapMark(host.kept, one);

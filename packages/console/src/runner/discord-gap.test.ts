@@ -26,9 +26,11 @@ import {
   KEPT_GATHERED,
   toldAs,
 } from "./discord-kept.js";
+import { DISCORD_FLAG } from "./discord-message.js";
 import { DISCORD_READ_MOST, type DiscordClient, snowflakeAt } from "./discord-rest.js";
 import {
   GAP_AGAIN_MS,
+  GAP_COOL_MS,
   GAP_PASSES,
   GAP_WAKES,
   KEPT_BEHIND,
@@ -2726,6 +2728,124 @@ describe("the discord wake source reads what was written while nothing listened 
       expect(headings(t)[1]).toBe(heading(51));
       await over(t);
     });
+  });
+
+  it.each([
+    ["at once", "heard"],
+    ["by the read of what the console did not take, where that wake was one of it", "not taken"],
+    ["by the read of the gap it ended in, where the source heard nothing of the end", "not heard"],
+  ])(
+    "wakes for an app's answer that ends as a mention though a wake counted what was written before and after it meanwhile, %s: it had no words for a count to tell of",
+    async (_how, end) => {
+      const member = {
+        id: THREAD,
+        user_id: BOT,
+        join_timestamp: "2026-01-01T00:00:00.000000+00:00",
+      };
+      const written: Record<string, unknown>[] = [];
+      let takes = false;
+      const t = begin({
+        beats: true,
+        kept: listened(5 * SECOND),
+        rest: (asked) => discordOf({ [THREAD]: written })(asked),
+        takes: () => takes,
+      });
+      await stand(t, serverOf({ threads: [threadOf({ member })] }));
+      let n = 0;
+      const writes = async (over: Record<string, unknown>): Promise<Record<string, unknown>> => {
+        n += 1;
+        const one = { id: idAt(-n * SECOND), channel_id: THREAD, ...over };
+        written.push(typed({ ...one, guild_id: undefined }));
+        await t.event("MESSAGE_CREATE", typed(one));
+        await t.pass(SECOND);
+        return one;
+      };
+      await writes({ content: "Question 1" });
+      // An app's answer that is still to come, and more questions than a wake carries, none of
+      // whose wakes the console takes.
+      const app = { author: { id: NOVA, username: "nova", bot: true }, application_id: NOVA };
+      const answer = await writes({ ...app, content: "", flags: DISCORD_FLAG.loading });
+      for (let question = 2; question <= 13; question += 1) {
+        await writes({ content: `Question ${question}` });
+      }
+      takes = true;
+      const before = t.raised.length;
+      await writes({ content: "Question 14" });
+      expect(t.raised).toHaveLength(before + 1);
+      expect(t.lines(before).find((line) => line.startsWith("# Said there before it"))).toContain(
+        "were said to you too",
+      );
+      // What it counted lies on either side of the answer.
+      const [from, to] = (t.kept.get(toldAs(THREAD)) ?? "").split("-");
+      expect(BigInt(String(from))).toBeLessThan(BigInt(String(answer.id)));
+      expect(BigInt(String(to))).toBeGreaterThan(BigInt(String(answer.id)));
+      const ended = { ...answer, flags: 0, content: `<@${BOT}> done`, mentions: [{ id: BOT }] };
+      written[1] = typed({ ...ended, guild_id: undefined });
+      let wakes = before + 2;
+      if (end === "not heard") {
+        t.socket().say({ op: 9, d: false });
+        const last = { member, last_message_id: written.at(-1)?.id };
+        await standsAgain(t, serverOf({ threads: [threadOf(last)] }));
+      } else {
+        takes = end === "heard";
+        await t.event("MESSAGE_UPDATE", typed(ended));
+        await t.pass(SECOND);
+        expect(t.raised).toHaveLength(wakes);
+      }
+      if (end !== "heard") {
+        expect(t.kept.has(carriedAs(String(answer.id)))).toBe(false);
+        takes = true;
+        wakes += end === "not taken" ? 1 : 0;
+        await t.pass(GAP_AGAIN_MS + GAP_COOL_MS + 10 * SECOND);
+      }
+      expect(t.raised).toHaveLength(wakes);
+      expect(t.lines(wakes - 1)).toContain(`> <@${BOT}> done`);
+      expect(t.kept.get(carriedAs(String(answer.id)))).toBe("woke");
+      await over(t);
+    },
+  );
+
+  it("raises nothing more for such an answer once a wake counted it with its words, the console having taken no wake of its own before", async () => {
+    const written: Record<string, unknown>[] = [];
+    let takes = true;
+    let away = false;
+    const t = begin({
+      beats: true,
+      rest: (asked) =>
+        away && asked.path === `/channels/${DIRECT}/messages`
+          ? { status: 503, json: {} }
+          : discordOf({ [DIRECT]: written })(asked),
+      takes: () => takes,
+    });
+    await stand(t);
+    const direct = { channel_id: DIRECT, guild_id: undefined };
+    const answer = {
+      ...direct,
+      id: idAt(-SECOND),
+      author: { id: NOVA, username: "nova", bot: true },
+      application_id: NOVA,
+      content: "",
+      flags: DISCORD_FLAG.loading,
+    };
+    await t.event("MESSAGE_CREATE", typed(answer));
+    const ended = typed({ ...answer, flags: 0, content: "Done." });
+    written.push(ended);
+    takes = false;
+    await t.event("MESSAGE_UPDATE", ended);
+    await t.pass(2 * SECOND);
+    expect(t.kept.has(carriedAs(answer.id))).toBe(false);
+    // The wake of the next message can read nothing for now, and says that one was said to the agent.
+    takes = true;
+    away = true;
+    const before = t.raised.length;
+    await t.event("MESSAGE_CREATE", typed({ ...direct, id: idAt(-3 * SECOND) }));
+    await t.pass(SECOND);
+    expect(t.raised).toHaveLength(before + 1);
+    expect(t.lines(before).join("\n")).toContain("Of it, 1 message was said to you as the one");
+    away = false;
+    await t.pass(GAP_PASSES * GAP_AGAIN_MS);
+    expect(t.raised).toHaveLength(before + 1);
+    await over(t);
   });
 
   it("raises no late wake whose own read of what was said before failed for now while a pass is to come, and at the last pass raises it with how many were said to the agent", async () => {

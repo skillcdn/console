@@ -373,7 +373,7 @@ export async function raiseDiscordGathered(
       // The latest there that is owed a wake, as the read after a gap chooses it: one that
       // woke already, or that a wake counted as said to the agent, leaves the wake to the
       // latest before it that the agent has nothing of.
-      const heard = saidTo.of(place, (one) => !discordHas(host.kept, one));
+      const heard = saidTo.of(place, (one) => !discordHas(host.kept, one, state.awaited));
       if (heard === undefined) {
         continue;
       }

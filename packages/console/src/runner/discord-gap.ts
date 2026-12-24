@@ -349,7 +349,9 @@ export async function sweepDiscordGap(
       asked: new Set(),
       answers: new Map(),
       lasting: new Map(),
-      places: saidLatest<DiscordHeard>(snowflakeBefore, (one) => discordHas(host.kept, one)),
+      places: saidLatest<DiscordHeard>(snowflakeBefore, (one) =>
+        discordHas(host.kept, one, state.awaited),
+      ),
       handed: new Set(),
       begun: new Map(),
       counts: {
@@ -523,7 +525,7 @@ export async function sweepDiscordGap(
    * which is read already.
    */
   const owes = (one: DiscordHeard): boolean =>
-    !discordHas(host.kept, one) &&
+    !discordHas(host.kept, one, state.awaited) &&
     !(one.waits && host.kept.get(carriedAs(one.message.id)) === "said");
   /** Raises the one wake of a place, where one is owed it and this pass still raises. */
   const handOver = async (place: string): Promise<void> => {

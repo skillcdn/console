@@ -1393,6 +1393,26 @@ describe("what a message's flags say", () => {
   });
 });
 
+describe("an app's answer the source met while it was still to come", () => {
+  it("is remembered over the sessions that follow, the latest two hundred", () => {
+    const state = known();
+    const id = idAt(1000);
+    const heardOf = (n: string, flags: number) =>
+      discordStateHeard(state, must(typed({ id: n, type: 20, flags })));
+    heardOf(idAt(2000), 0);
+    heardOf(id, DISCORD_FLAG.loading);
+    // Of that message alone, and whatever a session begun anew empties.
+    discordStateBegins(state, BOT);
+    expect([...state.awaited]).toEqual([id]);
+    for (let n = 1; n < 200; n += 1) {
+      heardOf(idAt(1000, n), DISCORD_FLAG.loading);
+    }
+    expect(state.awaited.has(id)).toBe(true);
+    heardOf(idAt(1000, 200), DISCORD_FLAG.loading);
+    expect([state.awaited.size, state.awaited.has(id)]).toEqual([200, false]);
+  });
+});
+
 describe("a call of everyone inside a thread", () => {
   it("wakes a member of the thread, and nobody else", () => {
     const everyone = { channel_id: THREAD, mention_everyone: true };

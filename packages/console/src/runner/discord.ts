@@ -123,7 +123,7 @@ export const discord: WakeSource = {
     // A wake of a read after a gap may come back with nothing raised: whoever raises it says
     // that the bot types once it went up (`typed` false, then `types`).
     const shows = (heard: DiscordHeard, typed = true): boolean => {
-      const shown = !(heard.waits || discordHas(host.kept, heard));
+      const shown = !(heard.waits || discordHas(host.kept, heard, state.awaited));
       if (shown && typed) {
         types(heard);
       }
