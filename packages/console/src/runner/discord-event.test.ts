@@ -534,6 +534,29 @@ describe("which message wakes the agent", () => {
     expect(meant(state, { channel_id: THREAD })).toBeUndefined();
   });
 
+  it("wakes by no plain message of a thread written before the bot last joined it, where Discord says when that was, and by what was written since", () => {
+    const joined = new Date(AT - 30_000).toISOString();
+    const state = known({ threads: [threadOf({ member: { join_timestamp: joined } })] });
+    // Written a millisecond before the bot joined: it was no member of the thread then.
+    expect(meant(state, { channel_id: THREAD, id: idAt(30_001) })).toBeUndefined();
+    // As it joined, and since.
+    expect(heard(state, { channel_id: THREAD, id: idAt(30_000) })?.kind).toBe("thread");
+    expect(heard(state, { channel_id: THREAD })?.kind).toBe("thread");
+    // What names the account is said to it whenever it was written, a member then or not.
+    expect(
+      heard(state, { channel_id: THREAD, id: idAt(30_001), mentions: [{ id: BOT }] })?.kind,
+    ).toBe("mention");
+    // Where Discord says no moment, the membership as it stands is all there is to go by.
+    const unsaid = known({ threads: [threadOf({ member: {} })] });
+    expect(heard(unsaid, { channel_id: THREAD, id: idAt(30_001) })?.kind).toBe("thread");
+    // A join of the source's own counts from what it was made for: what was written between
+    // that and Discord's answer wakes, and what was written before it does not.
+    const own = known({ threads: [threadOf()] });
+    discordStateJoined(own, THREAD, AT - 30_000, AT - 60_000);
+    expect(heard(own, { channel_id: THREAD, id: idAt(45_000) })?.kind).toBe("thread");
+    expect(meant(own, { channel_id: THREAD, id: idAt(60_001) })).toBeUndefined();
+  });
+
   it("has a wake wait where a message of a followed thread names others and not the agent", () => {
     const state = known({ threads: [threadOf({ member: {} })] });
     expect(
@@ -731,6 +754,37 @@ describe("when the bot's membership of a thread began", () => {
       members: [{ id: THREAD, user_id: BOT, join_timestamp: stamp(10_000) }],
     });
     expect(state.threads.get(THREAD)).toMatchObject({ member: true, joined: AT - 10_000 });
+  });
+
+  it("is none said where the moment Discord says lies more than a minute ahead of the runner's clock", () => {
+    const other = "700000000000000012";
+    const state = discordState(() => AT);
+    discordStateBegins(state, BOT);
+    discordStateTakes(
+      state,
+      "GUILD_CREATE",
+      serverOf({
+        threads: [
+          threadOf({ member: { join_timestamp: stamp(-60_001) } }),
+          threadOf({ id: other, member: { join_timestamp: stamp(-60_000) } }),
+        ],
+      }),
+    );
+    // A minute ahead is what the two clocks may be apart; past it, Discord said no moment.
+    expect(state.threads.get(THREAD)).toMatchObject({ member: true, joined: undefined });
+    expect(state.threads.get(other)).toMatchObject({ member: true, joined: AT + 60_000 });
+    // By an event of the membership alone too: the moment known stands.
+    discordStateTakes(state, "THREAD_MEMBER_UPDATE", {
+      id: other,
+      guild_id: SERVER,
+      join_timestamp: stamp(-24 * 60 * 60_000),
+    });
+    expect(state.threads.get(other)).toMatchObject({ member: true, joined: AT + 60_000 });
+    // So no such moment leaves what is written in the thread to nobody, nor stands against a
+    // word of the account's that let the thread go.
+    expect(heard(state, { channel_id: THREAD })?.kind).toBe("thread");
+    const off = [word(CHANNEL, THREAD, true)];
+    expect(discordHearsOf(off, new Map(), state).followsThread(THREAD)).toBe(false);
   });
 
   it("stands through an event that says nothing of it, and ends with the membership", () => {
@@ -1354,6 +1408,16 @@ describe("a call of everyone inside a thread", () => {
     // A call of a role the bot holds wakes there as anywhere.
     expect(heard(outside, { channel_id: THREAD, mention_roles: [ROLE] })?.kind).toBe("role");
     expect(meant(outside, { channel_id: THREAD, mention_roles: [OTHER_ROLE] })).toBeUndefined();
+  });
+
+  it("wakes no member by a call written before the bot last joined the thread, where Discord says when that was", () => {
+    const everyone = { channel_id: THREAD, mention_everyone: true };
+    const state = known({ threads: [threadOf({ member: { join_timestamp: stamp(30_000) } })] });
+    // A call of the members the thread had then, and the bot was none of them.
+    expect(meant(state, { ...everyone, id: idAt(30_001) })).toBeUndefined();
+    expect(heard(state, { ...everyone, id: idAt(30_000) })?.kind).toBe("everyone");
+    // Outside a thread a call of everyone asks of no membership, whenever it was written.
+    expect(heard(state, { mention_everyone: true, id: idAt(30_001) })?.kind).toBe("everyone");
   });
 });
 

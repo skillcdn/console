@@ -100,7 +100,7 @@ export const discord: WakeSource = {
     // before anything is compared with it.
     discordKeptFits(host.kept);
     const now = (): number => host.now?.() ?? Date.now();
-    const state = discordState();
+    const state = discordState(now);
     const typing = discordTypingOf(host.kept);
     let client: DiscordClient | undefined;
     // What is raised, one wake after another in the order the events arrived: the place is

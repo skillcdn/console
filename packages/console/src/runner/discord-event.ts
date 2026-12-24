@@ -178,9 +178,15 @@ export interface DiscordState {
   sayings: number;
   /** The servers Discord said since the session began: the first saying of one was asked for as the session began. */
   readonly listed: Set<string>;
+  /**
+   * The runner's clock, where whoever made this gave one: what a moment Discord says the bot
+   * joined a thread at is held against as it is taken (`joinedBy`).
+   */
+  readonly now?: (() => number) | undefined;
 }
 
-export const discordState = (): DiscordState => ({
+export const discordState = (now?: () => number): DiscordState => ({
+  now,
   me: undefined,
   servers: new Map(),
   channels: new Map(),
@@ -202,6 +208,21 @@ const saying = (state: DiscordState): number => {
  * on its way (`discordStateLearns`).
  */
 export const discordStateAsks = (state: Pick<DiscordState, "sayings">): number => state.sayings;
+
+/**
+ * The moment Discord says the bot last joined a thread, as the source takes it: none said where
+ * it lies ahead of the runner's clock by more than the two clocks may be apart. A membership
+ * the source hears of has begun; a moment still to come would leave everything written in the
+ * thread until then to nobody (`discordMeantOf`), and stand against every word the account
+ * says of the thread, for as long as the membership is known.
+ */
+const joinedBy = (
+  state: Pick<DiscordState, "now">,
+  joined: number | undefined,
+): number | undefined =>
+  joined !== undefined && state.now !== undefined && joined > state.now() + JOIN_APART_MS
+    ? undefined
+    : joined;
 
 /** Whether Discord says a membership began well before it answered the source's own join of the thread: that join found the bot a member and began nothing. */
 const beganBefore = (at: number, joined: number | undefined): boolean =>
@@ -425,7 +446,7 @@ function threadTaken(
   const joined = !member
     ? undefined
     : since === undefined
-      ? (thread.joined ?? was?.joined)
+      ? (joinedBy(state, thread.joined) ?? was?.joined)
       : since.joined;
   if (says && !member) {
     // No member of the bot's: a membership the source began itself is over.
@@ -462,8 +483,9 @@ function member(
   thread: string,
   server: unknown,
   is: boolean,
-  joined?: number,
+  said?: number,
 ): void {
+  const joined = joinedBy(state, said);
   if (!is) {
     // Heard of a thread the source knows nothing of too: what it joined that thread for is over.
     state.joins.delete(thread);

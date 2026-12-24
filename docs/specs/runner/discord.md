@@ -131,7 +131,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   Wherever the bot reads, a reply to a message of its own (kind `19` whose `referenced_message` the bot wrote), with or without the call Discord adds to a reply; a message that names it (`mentions` holds its id);
   a call of everyone, `@everyone` or `@here`, which a message says in one word (`mention_everyone`); and a call of a role the bot holds in that server (`mention_roles`).
   Inside a thread a call of everyone is taken as a call of the thread's members: it wakes where the bot is one of them, whatever the account said of the thread, and a call of a role wakes there as anywhere.
-  And every message of a thread the account follows.
+  And every message of a thread the account follows that was written since the bot last joined it, where Discord says when that was (`join_timestamp`): what was written there before is nobody's, a call of everyone among it, at an event as at a read after a gap, a join of the source's own counted from what it was made for.
   The first of these that holds is the kind the wake's first line names ([What a wake from Discord says](discord-wake-text.md)): a reply that carries the call too is said as a reply, which says more.
   No channel is heard whole: what is written in one without naming the account wakes nobody.
 - **Someone's words** alone wake: a message, a reply, and an app's answer to a command (Discord's kinds `0`, `19`, `20` and `23`), with a file or without.
@@ -184,6 +184,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
 
 - **A thread is followed by the bot being a member of it** ([ADR-0322](../../adr/messenger-discord.md)), which Discord keeps and shows everyone, and tells the source, with the moment the bot last joined (`join_timestamp`):
   with the threads of a server (`member`), where the bot is added to one (`THREAD_CREATE`, `THREAD_MEMBERS_UPDATE`, `THREAD_MEMBER_UPDATE`) or taken out of one, and with the threads of channels it came to see.
+  A moment of joining that lies more than a minute ahead of the runner's clock is taken for none said, since a membership the source hears of has begun: it leaves nothing written in the thread to nobody, and stands against no word of the account's.
   A thread made or changed that carries no member of the bot's (`THREAD_CREATE`, `THREAD_UPDATE`) says nothing of the membership: what the source knew stands, and where it knew nothing the membership is unsaid, which is neither a member nor none.
   The threads of a server, those of channels the bot came to see and the answer to a question of a thread do say it: a thread they name without the bot's member is none of the bot's.
   What was asked for before the source last heard of a membership says nothing of it, since Discord may have made it before: an answer is weighed by when its question was sent, and the first saying of a server in a session, which was asked for as the session began, by that beginning.
