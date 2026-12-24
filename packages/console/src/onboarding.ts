@@ -127,7 +127,7 @@ export function onboardingOf(input: OnboardingInput): {
   const whole = kept.lastIndexOf("\n");
   let cut = whole < 0 ? kept.length : whole;
   // How help is asked is one line, and the one an account whose list was cut needs most: where
-  // the cut falls in it, it is cut at a sentence's end, the rule first, and not taken whole.
+  // the cut falls in it, it is cut at a sentence's end, the rule first, as far as it fits.
   const from = lists.indexOf(asking);
   if (from >= 0 && from < room && room <= from + asking.length) {
     let fits = 0;
@@ -140,5 +140,13 @@ export function onboardingOf(input: OnboardingInput): {
     }
     cut = fits === 0 ? cut : from + fits;
   }
-  return { title, body: `${lists.slice(0, cut).trimEnd()}${CUT}${done}` };
+  // No heading stands over nothing: where not even the first sentence of how help is asked
+  // fits, or the cut falls between a heading and what it is over, the cut falls before the
+  // heading. Only a heading's line begins as one does, every other being an item or a sentence.
+  let said = lists.slice(0, cut).trimEnd();
+  const last = said.lastIndexOf("\n") + 1;
+  if (said.startsWith("## ", last)) {
+    said = said.slice(0, last).trimEnd();
+  }
+  return { title, body: `${said}${CUT}${done}` };
 }

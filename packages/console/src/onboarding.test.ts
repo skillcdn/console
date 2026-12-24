@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_SERVICE_VALUE_LENGTH, MAX_SIGNAL_LENGTH } from "./limits.js";
 import { ONBOARDING_KEY, onboardingOf, onboardingTitle } from "./onboarding.js";
+import { servicesAnswerOf } from "./services.js";
 import { BROWSER_OF_AN_AGENT } from "./setup-guide.js";
 
 // The onboarding of an agent account (ADR-0181): the words of the console's first message to
@@ -369,16 +370,17 @@ describe("the onboarding of an agent account", () => {
     expect(far.endsWith(`${CUT_LINE}${DONE}`)).toBe(true);
   });
 
-  it("says how help is asked whatever is cut: whole at five messengers, and from its rule on as far as it fits at the far end of every name", () => {
+  it("says how help is asked as far as it fits, its rule first, and leaves no heading over nothing", () => {
     // How help is asked is one line of several sentences, the one rule first (ADR-0152). An
     // account whose list of what to ask for was cut needs it more than any other.
     const RULE =
       "Do everything you can yourself, and ask for help only with what you cannot do. Ask for that as a decision, of whoever can do it, and of your manager where you do not know who.";
     const LAST = "Go on with the rest meanwhile.";
-    const asking = (body: string) =>
-      (body.split("## What you ask for\n\n")[1] ?? "").split("\n")[0] ?? "";
+    const HEADING = "## What you ask for";
+    const asking = (body: string) => (body.split(`${HEADING}\n\n`)[1] ?? "").split("\n")[0] ?? "";
     const slack = { kind: "slack", workspace: "acme.slack.com" };
     const discord = { kind: "discord", server: "112233445566778899" };
+    const far = [1, 2, 3].map((n) => ({ kind: `${"m".repeat(39)}${n}` }));
     const git = {
       kind: "gitlab",
       group: "acme/agents",
@@ -388,19 +390,16 @@ describe("the onboarding of an agent account", () => {
     // Five messengers under names of ordinary length, and three of them of kinds at the far
     // end of what a kind may be: the cut takes the last of what is asked for, and the line of
     // how to ask stands whole above it.
-    for (const others of [
-      ["matrix", "mattermost", "zulip"],
-      [1, 2, 3].map((n) => `${"m".repeat(39)}${n}`),
-    ]) {
+    for (const others of [["matrix", "mattermost", "zulip"].map((kind) => ({ kind })), far]) {
       const { body } = onboardingOf({
         handle: "mira",
         workspace: {
           ...WORKSPACE,
-          services: {
+          services: servicesAnswerOf({
             identity: { kind: "google-workspace" },
             git,
-            messengers: [slack, discord, ...others.map((kind) => ({ kind }))],
-          },
+            messengers: [slack, discord, ...others],
+          }),
         },
       });
       expect(body).toContain("Cut here");
@@ -408,47 +407,77 @@ describe("the onboarding of an agent account", () => {
       expect(asking(body).endsWith(LAST)).toBe(true);
       expect(body).toContain("- **An invitation for mira to Slack.**");
     }
-    // Every name at the far end of what it may hold, and five messengers: nothing asked for
-    // fits, and the line of how to ask does not fit whole. It is cut at a sentence's end and
-    // not taken away whole: the rule stands, and as much of how to ask as the message carries.
+    // Every place the cut can fall in that line. The names of the services are at the far end
+    // of what one may hold, so that nothing asked for fits, and the login the account is made
+    // with, said once above the line, is a character longer each time: the cut moves back
+    // through the line a character at a time, from past its end to before its heading.
     const long = "x".repeat(MAX_SERVICE_VALUE_LENGTH);
     const handle = "a".repeat(39);
     const whole = asking(onboardingOf({ handle, workspace: {} }).body);
     expect(whole.startsWith(RULE)).toBe(true);
     expect(whole.endsWith(LAST)).toBe(true);
-    const { body } = onboardingOf({
-      handle,
-      login: `${"l".repeat(180)}@${long}.example`,
-      workspace: {
-        handle: long,
-        domain: `${long}.example`,
-        services: {
-          identity: { kind: "google-workspace" },
-          git: { kind: "gitlab", group: long, host: `${long}.example`, form: "service" },
-          messengers: [
-            { kind: "slack", workspace: `${long}.slack.com` },
-            discord,
-            ...[1, 2, 3].map((n) => ({ kind: `${"m".repeat(39)}${n}` })),
-          ],
+    const cutAt = (login: number) =>
+      onboardingOf({
+        handle,
+        login: `${"l".repeat(login)}@acme.example`,
+        workspace: {
+          handle: "acme",
+          domain: "acme.example",
+          services: servicesAnswerOf({
+            identity: { kind: "google-workspace" },
+            git: { kind: "gitlab", group: long, host: `${long}.example`, form: "service" },
+            messengers: [{ kind: "slack", workspace: `${long}.slack.com` }, discord, ...far],
+          }),
         },
-      },
-    });
-    expect(body.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
-    expect(body.endsWith(`${CUT_LINE}${DONE}`)).toBe(true);
-    expect(body.split(CUT_LINE)).toHaveLength(2);
-    const said = asking(body);
-    expect(said.startsWith(RULE)).toBe(true);
-    expect(said.length).toBeLessThan(whole.length);
-    // At a sentence's end: what follows it in the whole line begins the next sentence.
-    expect(whole.startsWith(`${said} `)).toBe(true);
-    expect(said.endsWith(".")).toBe(true);
-    // And no further: the sentence after it would have passed what the message carries.
-    const next = whole.slice(said.length + 1).split(/(?<=\.) (?=[A-Z'])/)[0] ?? "";
-    expect(next.length).toBeGreaterThan(0);
-    expect(body.length + 1 + next.length).toBeGreaterThan(MAX_SIGNAL_LENGTH);
-    // Nothing of what the account does itself was taken for it.
-    expect(body).toContain("- **Introduce yourself to your manager.**");
-    expect(body).not.toContain("- **An invitation");
+      }).body;
+    const lengths: number[] = [];
+    let before = { said: whole, full: false };
+    let gone = 0;
+    for (let login = 0; login <= 4000 && gone < 300; login += 1) {
+      const body = cutAt(login);
+      const at = `a login of ${login}`;
+      expect(body.length, at).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
+      expect(body.endsWith(`${CUT_LINE}${DONE}`), at).toBe(true);
+      const listed = body.slice(0, body.length - CUT_LINE.length - DONE.length);
+      // No heading stands over nothing: what the cut line follows is a sentence or an item.
+      const last = listed.slice(listed.lastIndexOf("\n") + 1);
+      expect(last.length, at).toBeGreaterThan(0);
+      expect(last.startsWith("#"), at).toBe(false);
+      const headed = listed.includes(HEADING);
+      const said = headed ? asking(body) : "";
+      if (headed) {
+        // Under its heading the line begins with its rule, and ends where a sentence does:
+        // what follows it in the whole line is a space and the next sentence.
+        expect(said === whole ? listed.includes(whole) : last === said, at).toBe(true);
+        expect(said.startsWith(RULE), at).toBe(true);
+        expect(said === whole || whole.startsWith(`${said} `), at).toBe(true);
+        expect(said.endsWith("."), at).toBe(true);
+        // Nothing of what the account does itself was taken for it.
+        expect(listed, at).toContain("- **Introduce yourself to your manager.**");
+      } else {
+        // Where not even the rule fits, the cut falls before the heading: under what the
+        // account does itself, whose last item that fits is what the cut line follows.
+        expect(last.startsWith("- **"), at).toBe(true);
+        gone += 1;
+      }
+      // And it is cut no sooner than it has to be: the line is a sentence shorter, or gone
+      // with its heading, only once a character more would not have fitted with what stood.
+      if (said.length < before.said.length) {
+        expect(before.full, at).toBe(true);
+      }
+      expect(said.length, at).toBeLessThanOrEqual(before.said.length);
+      before = { said, full: body.length === MAX_SIGNAL_LENGTH };
+      if (lengths.at(-1) !== said.length) {
+        lengths.push(said.length);
+      }
+    }
+    // The line was met whole, with nothing left over where it fits to the character; cut after
+    // each of its sentences but the last; with its rule alone; and gone with its heading.
+    expect(lengths[0]).toBe(whole.length);
+    expect(lengths.at(-2)).toBe(RULE.length);
+    expect(lengths.at(-1)).toBe(0);
+    expect(lengths.length).toBeGreaterThan(4);
+    expect(gone).toBe(300);
   });
 
   it("names the account's own address where it signs in with one, and has it ask for one where it does not", () => {
