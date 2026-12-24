@@ -37,6 +37,12 @@ export function saysGone(failure: unknown): boolean {
 
 /** The address the pages are at, the path with its query: what a page says of a change belongs to it. */
 export const AddressContext = createContext("");
+/**
+ * Which visit the pages are on: another number each time the person goes to another address, so
+ * that a page gone back to is told from the same page never left. Left out by a composition of
+ * its own, a page is known by its address alone.
+ */
+export const VisitContext = createContext(0);
 
 /** What a change was refused with, or failed with: the words for the page, the console's code, and the address it was done at. */
 interface Failed {
@@ -48,7 +54,8 @@ interface Failed {
 /**
  * Runs a change, and answers whether it went through. `then` is what the page does with the
  * answer, going on to what was made among it: left out where the person went on by themselves
- * before the answer came, whom it would take back to a page they left.
+ * before the answer came, whom it would take back to a page they left, or whose form, opened
+ * again since, it would close over what they typed.
  */
 export type Act = <T>(work: () => Promise<T>, then?: (answer: T) => void) => Promise<boolean>;
 
@@ -72,20 +79,22 @@ export function useAction() {
     setFailed((last) => (last?.at === address ? last : undefined));
   }
   const said = failed?.at === address ? failed : undefined;
-  /** Where the page is now; nowhere once it is gone. */
-  const here = useRef<string | undefined>(address);
+  const visit = useContext(VisitContext);
+  /** The page as it is visited now: its address, and which visit; nothing once it is gone. */
+  const now = `${visit} ${address}`;
+  const here = useRef<string | undefined>(now);
   useEffect(() => {
-    here.current = address;
+    here.current = now;
     return () => {
       here.current = undefined;
     };
-  }, [address]);
+  }, [now]);
   const act: Act = async (work, then) => {
     setBusy(true);
     setFailed(undefined);
     try {
       const answer = await work();
-      if (here.current === address) {
+      if (here.current === now) {
         then?.(answer);
       }
       return true;

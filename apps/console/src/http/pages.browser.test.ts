@@ -1900,6 +1900,37 @@ describe("what is answered once the person went on", () => {
     }
   });
 
+  it("closes no form opened again since, and leaves what is typed in it", async () => {
+    const page = await signedIn(BROWSER_ADMIN);
+    await sent(page, "POST", "/api/v1/projects", { key: "again", name: "Again" });
+    await sent(page, "POST", "/api/v1/projects/again/tasks", { title: "Once" });
+    const task = `${console_.origin}/projects/again/tasks/1`;
+    await page.goto(task);
+    const open = page.locator('a[href="/projects/again/tasks/1?edit"]').first();
+    await open.click();
+    await page.waitForURL(`${task}?edit`);
+    const title = page.locator(".sc-main form input").first();
+    await title.fill("Twice");
+    const save = await holding(page, (method) => method === "PATCH");
+    await page.locator('.sc-main form button[type="submit"]').click();
+    await save.went;
+    // Left by the browser's own way back, and gone to again, before the console answered.
+    await page.goBack();
+    await page.waitForURL(task);
+    await open.click();
+    await page.waitForURL(`${task}?edit`);
+    await title.fill("Three times, and more to come");
+    await save.letGo();
+    await page.waitForTimeout(500);
+    expect(page.url()).toBe(`${task}?edit`);
+    expect(await title.inputValue()).toBe("Three times, and more to come");
+    // Saved where it stands, it leads on as ever.
+    await page.locator('.sc-main form button[type="submit"]').click();
+    await page.waitForURL(task);
+    await page.locator("h1", { hasText: "Three times, and more to come" }).waitFor();
+    await page.context().close();
+  });
+
   it("lays no task taken back out of the archive over another the person went on to", async () => {
     const page = await signedIn(BROWSER_ADMIN);
     await sent(page, "POST", "/api/v1/projects", { key: "away", name: "Away" });

@@ -218,7 +218,14 @@ import {
 import { projectPath } from "./routes.js";
 import { SetupPage } from "./setup-page.js";
 import { currentTab, tabTitle } from "./tab-title.js";
-import { type Act, AddressContext, errorWords, saysGone, useAction } from "./use-action.js";
+import {
+  type Act,
+  AddressContext,
+  errorWords,
+  saysGone,
+  useAction,
+  VisitContext,
+} from "./use-action.js";
 import { useGlances } from "./use-glances.js";
 import { goneFor } from "./use-read.js";
 
@@ -373,7 +380,8 @@ function depthOf(state: unknown): number {
 /**
  * The browser's location as the app reads it, and the ways to move: one history entry per step
  * the person takes, none for the same address again, a replacement for a redirect or for what a
- * form made, and back to where a form was opened from when that is within the app.
+ * form made, and back to where a form was opened from when that is within the app. `visit`
+ * counts the addresses gone to, one come back to among them.
  */
 function useNavigation(initialPath: string | undefined) {
   const read = useCallback(
@@ -383,12 +391,19 @@ function useNavigation(initialPath: string | undefined) {
         : { pathname: window.location.pathname, search: window.location.search },
     [initialPath],
   );
-  const [location, setLocation] = useState(read);
-  useEffect(() => {
-    const update = () => setLocation(read());
-    window.addEventListener("popstate", update);
-    return () => window.removeEventListener("popstate", update);
+  const [{ location, visit }, setPlace] = useState(() => ({ location: read(), visit: 0 }));
+  const moved = useCallback(() => {
+    const now = read();
+    setPlace((last) => {
+      // A step along one page, to a part of it, is no other visit of it.
+      const same = now.pathname === last.location.pathname && now.search === last.location.search;
+      return { location: now, visit: same ? last.visit : last.visit + 1 };
+    });
   }, [read]);
+  useEffect(() => {
+    window.addEventListener("popstate", moved);
+    return () => window.removeEventListener("popstate", moved);
+  }, [moved]);
   const navigation = useMemo<Navigation>(() => {
     const show = (href: string, replace: boolean) => {
       if (typeof window === "undefined") {
@@ -405,7 +420,7 @@ function useNavigation(initialPath: string | undefined) {
         window.history.pushState({ scDepth: depth + 1 }, "", href);
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       }
-      setLocation(read());
+      moved();
     };
     return {
       go: (href) => show(href, false),
@@ -418,8 +433,8 @@ function useNavigation(initialPath: string | undefined) {
         }
       },
     };
-  }, [read]);
-  return { location, navigation };
+  }, [moved]);
+  return { location, visit, navigation };
 }
 
 /**
@@ -5109,7 +5124,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
 
   // biome-ignore lint/correctness/noComponentHookFactories: createConsole runs once, when a console is built, never during a render; App is that console's one root component, closing over its config.
   function App(props: { readonly initialPath?: string | undefined }) {
-    const { location, navigation } = useNavigation(props.initialPath);
+    const { location, visit, navigation } = useNavigation(props.initialPath);
     useFollowLinks(navigation);
     const route = useMemo(
       () => matchRoute(location.pathname, location.search),
@@ -5564,9 +5579,11 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
     return (
       <LanguageContext.Provider value={pack}>
         <AddressContext.Provider value={address}>
-          <RemotePicturesContext.Provider value={pictureSrc}>
-            <AvatarSetsContext.Provider value={avatarSets}>{content}</AvatarSetsContext.Provider>
-          </RemotePicturesContext.Provider>
+          <VisitContext.Provider value={visit}>
+            <RemotePicturesContext.Provider value={pictureSrc}>
+              <AvatarSetsContext.Provider value={avatarSets}>{content}</AvatarSetsContext.Provider>
+            </RemotePicturesContext.Provider>
+          </VisitContext.Provider>
         </AddressContext.Provider>
       </LanguageContext.Provider>
     );
