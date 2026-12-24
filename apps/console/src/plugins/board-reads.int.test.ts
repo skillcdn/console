@@ -344,6 +344,30 @@ describe("the pages a plugin writes", () => {
     expect(read).toMatchObject({ body: "Ten to six.", plugin: "hr" });
   });
 
+  it("are written only where none stands yet from version 0, what stands there kept", async () => {
+    const first = { title: "Rooms", body: "Two on the third floor.", baseVersion: 0 };
+    expect(await write("plugins/hr/rooms", first)).toMatchObject({ version: 1, plugin: "hr" });
+    // The same words again are no page of its own either: whoever says none is there is told.
+    for (const page of [first, { ...first, body: "None." }]) {
+      await expect(write("plugins/hr/rooms", page)).rejects.toMatchObject({
+        code: "plugin.invalid_args",
+        message: expect.stringMatching(/^document\.conflict: /),
+      });
+    }
+    expect(
+      await call(
+        CONSOLE,
+        "console.documents",
+        "read",
+        ["alpha", "plugins/hr/rooms"],
+        ["board:read"],
+      ),
+    ).toMatchObject({ version: 1, body: "Two on the third floor." });
+    await expect(write("plugins/hr/more", { ...first, baseVersion: -1 })).rejects.toMatchObject({
+      code: "plugin.invalid_args",
+    });
+  });
+
   it.each([
     ["guide"],
     ["rules"],

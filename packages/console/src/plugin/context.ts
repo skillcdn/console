@@ -548,7 +548,11 @@ export interface PluginConsole {
   documents: {
     list(project: string, folder?: string): Promise<readonly RestDocumentSummary[]>;
     read(project: string, path: string): Promise<RestDocument | null>;
-    /** Under `plugins/<key>/`; anywhere else is `plugin.forbidden`. */
+    /**
+     * Under `plugins/<key>/`; anywhere else is `plugin.forbidden`. With `baseVersion`, the version
+     * the page was read at, or `0` where no page may stand there yet, a write over a page that
+     * moved on is refused as `plugin.invalid_args`, `document.conflict` first in its message.
+     */
     write(
       project: string,
       path: string,

@@ -158,7 +158,7 @@ const decisionAskSchema = z.object({
 const documentWriteSchema = z.object({
   title: z.string().trim().min(1).max(200),
   body: z.string().max(64_000),
-  baseVersion: z.number().int().positive().optional(),
+  baseVersion: z.number().int().nonnegative().optional(),
 });
 
 // As the REST API takes a filter: what the database would refuse to compare is the plugin's
