@@ -4,16 +4,10 @@ import {
   MAX_AGENT_LISTENED,
 } from "../limits.js";
 import { isSnowflake, snowflakeBefore } from "./discord-rest.js";
-import {
-  GAP_MARKS,
-  gapKept,
-  gapKeptFits,
-  gapMarked,
-  gapMarkTold,
-  gapTold,
-  gapWoke,
-} from "./messenger-gap.js";
-import { keep as keepLatest } from "./messenger-kept.js";
+import { GAP_MARKS, gapKept, gapKeptFits, gapMarked, gapWoke } from "./messenger-gap.js";
+import { keep as keepLatest, toldBy } from "./messenger-kept.js";
+
+export { toldAs } from "./messenger-kept.js";
 
 // What the `discord` wake source keeps from one run to the next (`WakeHost.kept`, ADR-0166,
 // ADR-0322): the names, the shape each holds, and their bounds, in the one place every part of
@@ -34,98 +28,17 @@ export const carriedAs = (message: string): string => `carried:${message}`;
 export const discordWoke = (kept: ReadonlyMap<string, string>, message: string): boolean =>
   kept.get(carriedAs(message)) === "woke" || gapWoke(kept, message);
 /**
- * The name the source keeps under, for a place, between which messages what was said to the
- * agent there so as to wake it was told to it in a count (`discordToldTo`): `from-to` by the
- * ids of the two, a few such stretches, the oldest first.
+ * Between which messages what was said to the agent in a place so as to wake it was told to it
+ * in a count (ADR-0325), as every messenger's source keeps it (`toldBy`): by the ids of the
+ * messages, and by the place's own.
  */
-export const toldAs = (place: string): string => `told:${place}`;
-/** How many stretches a place is kept as told of: past them, the two oldest become one. */
-export const DISCORD_TOLD_SPANS = 4;
-
-/** Two ids of messages, the first written no later than the second. */
-type Span = readonly [from: string, to: string];
-
-/**
- * The stretches a value kept says, or nothing where it is none: so many at the most, each
- * between two ids of Discord's, the first written no later than the second.
- */
-function spansOf(value: string | undefined): Span[] | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  const spans: Span[] = [];
-  for (const one of value.split(",", DISCORD_TOLD_SPANS + 1)) {
-    const [from, to, more] = one.split("-", 3);
-    if (!isSnowflake(from) || !isSnowflake(to) || more !== undefined || snowflakeBefore(to, from)) {
-      return undefined;
-    }
-    spans.push([from, to]);
-  }
-  return spans.length > DISCORD_TOLD_SPANS ? undefined : spans;
-}
-
-/**
- * Between which messages what was said to the agent in a place was told to it in a count
- * (`discordToldTo`): by the name kept among the latest, and while a gap is read by the place's
- * mark, which outlasts them (ADR-0325). Nothing where what stands there is none.
- */
-export const discordToldOf = (kept: ReadonlyMap<string, string>, place: string): Span[] =>
-  spansOf(kept.get(toldAs(place)) ?? gapTold(kept, place)) ?? [];
-
-/** Whether a message lies in one of such stretches, by its id. */
-export const discordToldIn = (spans: readonly Span[], message: string): boolean =>
-  spans.some(([from, to]) => !snowflakeBefore(message, from) && !snowflakeBefore(to, message));
-
-/**
- * Keeps that these messages of a place were told to the agent in a count (ADR-0325): a wake
- * counted them as said to it without carrying them, with the command that reads them. One name
- * for the place, whatever the count, so that a wake keeps no more names than it carries lines
- * and a few: the stretch from the earliest of them to the latest, in which every message said
- * to the agent there so as to wake it woke it already, is marked on a line of the wake, is
- * counted in it, or stands before the account's own later word. A stretch kept before that
- * lies within it becomes one with it, and it is kept beside the others, so many of them
- * (`DISCORD_TOLD_SPANS`): past those the two oldest become one, with what lies between them.
- * While a gap is read the same is marked, one mark a place (`gapMarkTold`).
- */
-export function discordToldTo(
-  kept: Map<string, string>,
-  place: string,
-  messages: readonly string[],
-): void {
-  const ids = messages.filter(isSnowflake);
-  const [first] = ids;
-  if (first === undefined || !isSnowflake(place)) {
-    return;
-  }
-  let from = first;
-  let to = first;
-  for (const one of ids) {
-    from = snowflakeBefore(one, from) ? one : from;
-    to = snowflakeBefore(to, one) ? one : to;
-  }
-  const spans = [...discordToldOf(kept, place), [from, to] as const].sort(([one], [other]) =>
-    snowflakeBefore(one, other) ? -1 : snowflakeBefore(other, one) ? 1 : 0,
-  );
-  const joined: Span[] = [];
-  for (const span of spans) {
-    const last = joined.at(-1);
-    if (last !== undefined && !snowflakeBefore(last[1], span[0])) {
-      joined[joined.length - 1] = [last[0], snowflakeBefore(last[1], span[1]) ? span[1] : last[1]];
-    } else {
-      joined.push(span);
-    }
-  }
-  while (joined.length > DISCORD_TOLD_SPANS) {
-    const [oldest, next] = joined;
-    if (oldest === undefined || next === undefined) {
-      break;
-    }
-    joined.splice(0, 2, [oldest[0], next[1]]);
-  }
-  const value = joined.map(([one, other]) => `${one}-${other}`).join(",");
-  keepDiscord(kept, toldAs(place), value);
-  gapMarkTold(kept, place, value);
-}
+const told = toldBy({
+  place: (place) => (isSnowflake(place) ? place : undefined),
+  end: isSnowflake,
+  before: snowflakeBefore,
+  keep: (kept, name, value) => keepDiscord(kept, name, value),
+});
+export const { toldOf: discordToldOf, toldIn: discordToldIn, toldTo: discordToldTo } = told;
 
 /**
  * Whether the agent has a message already: it woke the agent, or was carried to it as said to
@@ -267,7 +180,7 @@ export function discordKeptFits(kept: Map<string, string>): void {
         : KEPT_MESSAGE.test(name)
           ? value === "woke" || value === "said"
           : KEPT_TOLD.test(name)
-            ? spansOf(value) !== undefined
+            ? told.toldFits(value)
             : KEPT_REFUSED.test(name)
               ? KEPT_WHY.test(value)
               : (name === KEPT_GATHERED || KEPT_SAID.test(name) || KEPT_UNSEEN.test(name)) &&

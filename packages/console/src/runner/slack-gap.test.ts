@@ -1492,45 +1492,6 @@ describe("the slack wake source", () => {
       expect(textsOf(partsOf(one.raised[0]))).not.toContain(`<@${MEMBER}> first question`);
     });
 
-    it("keeps what a place is told of as stretches apart, four at the most: one that lies within another becomes one with it, and past four the two oldest do", async () => {
-      // Thirteen direct messages in a gap: the last wakes, ten are carried, two are counted.
-      const thirteen = Array.from({ length: 13 }, (_, index) =>
-        wrote(at(index + 1, 250_000), TOM, `Question ${index + 1}`),
-      );
-      const told = async (before: string): Promise<string | undefined> => {
-        const one = await ran({
-          member: TOKEN,
-          now: () => T0 + 3 * HOUR,
-          kept: listened(T0, { "told:D0MIRA:": before }),
-          arrives: [HELLO],
-          read: slackOf({ conversations: [im("D0MIRA")], messages: { D0MIRA: thirteen } }),
-        });
-        expect(one.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${at(13, 250_000)}`]);
-        return one.host.kept.get("told:D0MIRA:");
-      };
-      const counted = `${at(1, 250_000)}-${at(2, 250_000)}`;
-      // One that lies between the two counted, and holds neither: one stretch with them.
-      expect(await told(`${at(1, 500_000)}-${at(1, 750_000)}`)).toBe(counted);
-      // One that holds the first of the two: that one the agent has, and the other is told of
-      // apart from it. So with one that holds the second.
-      expect(await told(`${at(-9, 250_000)}-${at(1, 250_000)}`)).toBe(
-        `${at(-9, 250_000)}-${at(1, 250_000)},${at(2, 250_000)}-${at(2, 250_000)}`,
-      );
-      expect(await told(`${at(2, 250_000)}-${at(2, 500_000)}`)).toBe(
-        `${at(1, 250_000)}-${at(1, 250_000)},${at(2, 250_000)}-${at(2, 500_000)}`,
-      );
-      // Apart from three kept before, it is the fourth, in the order of their moments.
-      const far = (minutes: number): string =>
-        `${at(minutes, 250_000)}-${at(minutes + 1, 250_000)}`;
-      expect(await told([far(-90), far(-60), far(100)].join(","))).toBe(
-        [far(-90), far(-60), counted, far(100)].join(","),
-      );
-      // Apart from four, the two oldest become one, with what lies between them.
-      expect(await told([far(-90), far(-60), far(-30), far(100)].join(","))).toBe(
-        [`${at(-90, 250_000)}-${at(-59, 250_000)}`, far(-30), counted, far(100)].join(","),
-      );
-    });
-
     it("counts no wake the console did not take, keeps nothing of it, and raises it again in the next pass, the gap kept until then", async () => {
       const one = await ran({
         member: TOKEN,

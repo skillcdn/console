@@ -16,11 +16,9 @@ import {
   gapKept,
   gapKeptFits,
   gapMark,
-  gapMarkTold,
   gapPaced,
   gapSince,
   gapSpan,
-  gapTold,
   gapWatch,
   gapWoke,
   lateLine,
@@ -41,7 +39,7 @@ import {
   type NotedMeanwhile,
   noteMeanwhile,
 } from "./messenger-gather.js";
-import { keep as keepLatest } from "./messenger-kept.js";
+import { keep as keepLatest, type ToldSpan, toldBy } from "./messenger-kept.js";
 import {
   GATHER_EVERY_MS,
   GATHER_LEAST_MS,
@@ -1324,82 +1322,16 @@ const wokeAlready = (kept: ReadonlyMap<string, string>, channel: string, ts: str
 const placeAfter = (place: string): string => place.slice("brought:".length);
 
 /**
- * The name the source keeps under, for a place (`broughtOf`), between which moments what was
- * said to the agent there so as to wake it was told to it in a count (`toldTo`): `from-to`, a
- * few such stretches, the oldest first.
+ * Between which moments what was said to the agent in a place (`broughtOf`) so as to wake it
+ * was told to it in a count (ADR-0325), as every messenger's source keeps it (`toldBy`): by
+ * the messenger's moments, and by the place as `brought` names it.
  */
-const toldAs = (place: string): string => `told:${placeAfter(place)}`;
-
-/** How many stretches a place is kept as told of: past them, the two oldest become one. */
-const TOLD_SPANS = 4;
-
-/** Two moments of the messenger's, the first no later than the second. */
-type Span = readonly [from: string, to: string];
-
-/**
- * Between which moments what was said to the agent in a place was told to it in a count
- * (`toldTo`): by the name kept among the latest, and while a gap is read by the place's mark,
- * which outlasts them (ADR-0325). Nothing where what stands there is none.
- */
-const toldOf = (kept: ReadonlyMap<string, string>, place: string): Span[] => {
-  const value = kept.get(toldAs(place)) ?? gapTold(kept, placeAfter(place));
-  return value === undefined || !KEPT_SPANS.test(value)
-    ? []
-    : value.split(",").map((one): Span => {
-        const [from = "", to = ""] = one.split("-");
-        return [from, to];
-      });
-};
-
-/** Whether a moment lies in one of such stretches. */
-const toldIn = (spans: readonly Span[], ts: string): boolean =>
-  spans.some(([from, to]) => !before(ts, from) && !before(to, ts));
-
-/**
- * Keeps that the messages of a place at these moments were told to the agent in a count
- * (ADR-0325): a wake counted them as said to it without carrying them, with the command that
- * reads them. One name for the place, whatever the count, so that a wake keeps no more names
- * than it carries lines and a few: the stretch from the earliest of them to the latest, in
- * which every message said to the agent there so as to wake it woke it already, is marked on
- * a line of the wake, is counted in it, or stands before the account's own later word. A
- * stretch kept before that lies within it becomes one with it, and it is kept beside the
- * others, so many of them (`TOLD_SPANS`): past those the two oldest become one, with what
- * lies between them. While a gap is read the same is marked, one mark a place (`gapMarkTold`).
- */
-function toldTo(kept: Map<string, string>, place: string, moments: readonly string[]): void {
-  const [first] = moments;
-  if (first === undefined) {
-    return;
-  }
-  let from = first;
-  let to = first;
-  for (const one of moments) {
-    from = before(one, from) ? one : from;
-    to = before(to, one) ? one : to;
-  }
-  const spans = [...toldOf(kept, place), [from, to] as const].sort(([one], [other]) =>
-    before(one, other) ? -1 : before(other, one) ? 1 : 0,
-  );
-  const joined: Span[] = [];
-  for (const span of spans) {
-    const last = joined.at(-1);
-    if (last !== undefined && !before(last[1], span[0])) {
-      joined[joined.length - 1] = [last[0], before(last[1], span[1]) ? span[1] : last[1]];
-    } else {
-      joined.push(span);
-    }
-  }
-  while (joined.length > TOLD_SPANS) {
-    const [oldest, next] = joined;
-    if (oldest === undefined || next === undefined) {
-      break;
-    }
-    joined.splice(0, 2, [oldest[0], next[1]]);
-  }
-  const value = joined.map(([one, other]) => `${one}-${other}`).join(",");
-  keep(kept, toldAs(place), value);
-  gapMarkTold(kept, placeAfter(place), value);
-}
+const { toldFits, toldOf, toldIn, toldTo } = toldBy({
+  place: placeAfter,
+  end: (text) => KEPT_MOMENT.test(text),
+  before,
+  keep: (kept, name, value) => keep(kept, name, value),
+});
 
 /**
  * Whether the agent has a message already: it woke the agent, or was carried to it as said to
@@ -1462,8 +1394,6 @@ const KEPT_REFUSED = /^refused:[A-Z0-9]{1,24}$/;
 const KEPT_WHY = /^[a-z_]{1,60}$/;
 const KEPT_PLACE = /^(?:brought|judged|answered):[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
 const KEPT_TOLD = /^told:[A-Z0-9]{1,24}:(?:[0-9]{1,12}\.[0-9]{1,9})?$/;
-const KEPT_SPANS =
-  /^[0-9]{1,12}\.[0-9]{1,9}-[0-9]{1,12}\.[0-9]{1,9}(?:,[0-9]{1,12}\.[0-9]{1,9}-[0-9]{1,12}\.[0-9]{1,9}){0,3}$/;
 const KEPT_FOLLOWED = /^followed:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
 const KEPT_JOINED = /^joined:[A-Z0-9]{1,24}$/;
 const KEPT_MESSAGE = /^carried:[A-Z0-9]{1,24}:[0-9]{1,12}\.[0-9]{1,9}$/;
@@ -1490,7 +1420,7 @@ function ownShapes(kept: Map<string, string>): void {
         : KEPT_REFUSED.test(name)
           ? KEPT_WHY.test(value)
           : KEPT_TOLD.test(name)
-            ? KEPT_SPANS.test(value)
+            ? toldFits(value)
             : KEPT_PLACE.test(name) ||
                 KEPT_FOLLOWED.test(name) ||
                 KEPT_JOINED.test(name) ||
@@ -2013,7 +1943,7 @@ async function beforeOf(
   };
   // Nor is what a wake counted as said to the agent, without carrying it (`toldTo`): the agent
   // was told of it, with the command that reads it.
-  const stretches = new Map<string, readonly Span[]>();
+  const stretches = new Map<string, readonly ToldSpan[]>();
   const countedBefore = (message: HeardMessage): boolean => {
     const place = broughtOf({
       channel: heard.channel,

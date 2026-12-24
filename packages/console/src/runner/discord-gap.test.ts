@@ -18,7 +18,6 @@ import { DISCORD_SERVERS_WAIT_MS } from "./discord-hold.js";
 import {
   broughtAs,
   carriedAs,
-  DISCORD_TOLD_SPANS,
   directAs,
   discordKeptFits,
   discordKeptPlaces,
@@ -2464,46 +2463,6 @@ describe("the discord wake source reads what was written while nothing listened 
     await over(t);
   });
 
-  it("keeps what a place is told of as stretches apart, four at the most: one that lies within another becomes one with it, and past four the two oldest do", async () => {
-    // Thirteen direct messages in a gap: the last wakes, ten are carried, two are counted.
-    const thirteen = Array.from({ length: 13 }, (_, index) =>
-      wrote(DIRECT, (160 - index) * MINUTE, { content: `Question ${index + 1}` }),
-    );
-    const told = async (before: string): Promise<string | undefined> => {
-      const t = begin({
-        beats: true,
-        kept: listened(3 * HOUR, {
-          [directAs(DIRECT)]: idAt(5 * HOUR),
-          [toldAs(DIRECT)]: before,
-        }),
-        rest: discordOf({ [DIRECT]: thirteen }),
-      });
-      await stand(t);
-      await t.pass(5 * SECOND);
-      expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
-      await over(t);
-      return t.kept.get(toldAs(DIRECT));
-    };
-    /** From one moment to another, each in minutes before the tests' moment. */
-    const span = (from: number, to: number): string =>
-      `${idAt(from * MINUTE)}-${idAt(to * MINUTE)}`;
-    const counted = span(160, 159);
-    // One that lies between the two counted, and holds neither: one stretch with them.
-    expect(await told(span(159.75, 159.25))).toBe(counted);
-    // One that holds the first of the two: that one the agent was told of, and the other is told
-    // of apart from it. So with one that holds the second.
-    expect(await told(span(170, 160))).toBe(`${span(170, 160)},${span(159, 159)}`);
-    expect(await told(span(159, 158.5))).toBe(`${span(160, 160)},${span(159, 158.5)}`);
-    // Apart from three kept before, it is the fourth, in the order of their moments.
-    expect(await told([span(250, 249), span(220, 219), span(60, 59)].join(","))).toBe(
-      [span(250, 249), span(220, 219), counted, span(60, 59)].join(","),
-    );
-    // Apart from four, the two oldest become one, with what lies between them.
-    expect(
-      await told([span(250, 249), span(220, 219), span(190, 189), span(60, 59)].join(",")),
-    ).toBe([span(250, 219), span(190, 189), counted, span(60, 59)].join(","));
-  });
-
   it("keeps the message a thread was begun from, where the thread's wake counted it, as told in the channel it was written in: the channel's read raises nothing for it", async () => {
     const member = { id: THREAD, user_id: BOT, join_timestamp: "2026-01-01T00:00:00.000000+00:00" };
     const root = wrote(CHANNEL, 170 * MINUTE, { ...naming, content: `<@${BOT}> can you look?` });
@@ -3876,25 +3835,13 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(discordKeptPlaces(kept, "brought")).toEqual([last]);
   });
 
-  it("holds what a runner before it kept of what a place was told of to stretches between two ids of Discord's: four at the most, each from the earlier to the later", () => {
+  it("holds what a runner before it kept of what a place was told of to stretches between two ids of Discord's", () => {
     const span = `${idAt(2 * HOUR)}-${idAt(HOUR)}`;
-    const spans = (count: number): string => Array(count).fill(span).join(",");
-    const good = [span, `${idAt(HOUR)}-${idAt(HOUR)}`, spans(DISCORD_TOLD_SPANS)];
-    const none = [
-      "",
-      "woke",
-      idAt(HOUR),
-      `${idAt(HOUR)}-${idAt(2 * HOUR)}`,
-      `${span}-${idAt()}`,
-      `${span},`,
-      spans(DISCORD_TOLD_SPANS + 1),
-      `0-${idAt(HOUR)}`,
-      "10000000000000000000-10000000000000000000",
-    ];
-    for (const value of [...good, ...none]) {
+    const none = ["woke", `0-${idAt(HOUR)}`, "10000000000000000000-10000000000000000000"];
+    for (const value of [span, ...none]) {
       const kept = new Map([[toldAs(CHANNEL), value]]);
       discordKeptFits(kept);
-      expect(kept.get(toldAs(CHANNEL)), value).toBe(good.includes(value) ? value : undefined);
+      expect(kept.get(toldAs(CHANNEL)), value).toBe(value === span ? value : undefined);
     }
     // Under a name that is no place's, nothing is kept.
     const other = new Map([[toldAs("10000000000000000000"), span]]);
