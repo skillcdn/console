@@ -7940,17 +7940,29 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     const stood =
       stands.parts === 0
         ? `The thread ${there} was opened${said.unknown === true ? "" : ", and none of your words stand in it"}`
-        : `Sent in part: ${stands.parts} of the ${stands.of} messages your words go as ${stands.parts === 1 ? "stands" : "stand"} at ${there}, the last the message ${stands.seen}`;
+        : `Sent in part: ${stands.parts} of the ${stands.of} messages ${kept === undefined ? "your words" : "the words kept"} go as ${stands.parts === 1 ? "stands" : "stand"} at ${there}, the last the message ${stands.seen}`;
+    // Where the rest is not kept, or is to be written otherwise, the agent cuts its own words,
+    // which are never printed back (ADR-0218): by how many characters of them stand, where it
+    // gave them with this command. The words --again sent are the ones kept, the rest of what
+    // it gave before, and a count of those read as one of its own has it send words that stand
+    // a second time: there the line that reads the place says it, from the moment the sending
+    // was checked by, which is before the first of its messages.
+    const cuts = stands.parts > 0 && (!keeps || stands.otherwise === true);
+    const reads = cuts && kept !== undefined;
+    const readFrom = (after: string | undefined): string =>
+      lineToRun(`console agent messages ${there} --after ${after}`, values);
     const why =
       said.unknown === true
-        ? `It is not known whether the ${which} was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and it may stand there. Read what stands there before you send again:\n${lineToRun(`console agent messages ${there} --after ${stands.seen}`, values)}`
+        ? `It is not known whether the ${which} was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and it may stand there. Read what stands there before you send again:\n${readFrom(reads ? seen : stands.seen)}`
         : `The ${which} was not sent (${said.why})${said.says === undefined ? "." : `: ${said.says}`}`;
-    // Where the rest is not kept, or is to be written otherwise, the agent cuts its own words:
-    // by how many characters of them stand, never by the words printed back (ADR-0218).
     // Beside a message nothing is known of, the count is of what is known to stand: the next
-    // may stand too, and words cut after the count would then be sent twice.
-    const cut =
-      (keeps && stands.otherwise !== true) || stands.parts === 0 || stands.chars === undefined
+    // may stand too, and words cut after the count would then be sent twice. The line that
+    // reads the place is printed there already.
+    const cut = reads
+      ? said.unknown === true
+        ? ""
+        : `What stands there says how far your words went:\n${readFrom(seen)}\n`
+      : !cuts || stands.chars === undefined
         ? ""
         : said.unknown === true
           ? `At least the first ${stands.chars.toLocaleString("en-US")} characters of the words sent stand: whether the message after them stands too is known only once the place is read, and what is left begins after whatever stands. `
@@ -7988,7 +8000,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
           of: stands.of,
           seen: stands.seen,
           place: there,
-          ...(stands.chars === undefined ? {} : { chars: stands.chars }),
+          // Of the words given with this command alone: a program never gave those kept.
+          ...(stands.chars === undefined || kept !== undefined ? {} : { chars: stands.chars }),
           // Whether what is left is kept on this machine for --again there, under which place
           // where that is not the one it stands in, and where else the words are kept still.
           kept: keeps,
@@ -8013,7 +8026,14 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
       }`,
     );
   }
-  throw failed(
+  // Whose words a refusal speaks of, and that they are not gone: --again took none on standard
+  // input, and what is left of a reply, taken for the whole of it and said otherwise as a filter
+  // asks, would have the beginning stand twice.
+  const whose =
+    kept === undefined
+      ? ""
+      : ` The words are ${kept.to === undefined ? "those" : `what is left of your reply, for ${sentTo} itself,`} kept under ${key}, and are kept there still.`;
+  const nothing =
     said.why === "no_token" && said.says === undefined
       ? `Nothing was sent: this account keeps no secret the ${named[1]} wake source sends with (no_token). The skill running-an-agent says which to keep.`
       : said.why === "not_a_conversation"
@@ -8027,8 +8047,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
                 `Nothing was sent (${said.why}): ${said.says}`
               : said.why === "too_long"
                 ? `Nothing was sent: the words are more than one message of the ${named[1]} wake source carries (too_long). Send them in parts, or as a file.`
-                : `Nothing was sent: the messenger answered the ${named[1]} wake source with ${said.why}.`,
-  );
+                : `Nothing was sent: the messenger answered the ${named[1]} wake source with ${said.why}.`;
+  throw failed(`${nothing}${whose}`);
 };
 
 const AGENT_LISTEN_USAGE =
