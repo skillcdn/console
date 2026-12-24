@@ -240,7 +240,10 @@ export function discordThreads(options: {
   /**
    * A word waits for its thread to be heard of, said in a line once while the source runs. One
    * that waits for the sight of its thread (`unseen`) is kept from one run to the next: a
-   * runner started again asks nothing of it, and its line is said once a word.
+   * runner started again asks nothing of it, and its line is said once a word. The line names
+   * both ways a word that waits is asked again, since the source cannot tell which is open: a
+   * thread of a server it does not read is never heard of, and its word is asked again only
+   * where the account says it again, or a runner is started again for a wait that is not kept.
    */
   const wait = (thread: string, word: WakeListen, line?: string, unseen = false): void => {
     const known = state.threads.get(thread);
@@ -251,7 +254,7 @@ export function discordThreads(options: {
     if (line === undefined) {
       return;
     }
-    const said = `${line}; it is asked again once the thread is heard of`;
+    const said = `${line}; it is asked again once the thread is heard of in a server the source reads, or once the account says so again`;
     if (unseen) {
       if (host.kept.get(unseenAs(thread)) !== momentOf(word)) {
         keepUnseen(host.kept, thread, momentOf(word));

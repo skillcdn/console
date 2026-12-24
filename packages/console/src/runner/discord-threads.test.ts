@@ -394,7 +394,7 @@ describe("a word Discord did not bring about", () => {
       expect(t.asks(), why).toEqual([call]);
       expect(t.kept.has(saidAs(THREAD)), why).toBe(false);
       expect(t.log, why).toEqual([
-        `the discord wake source could not ${off ? "leave" : "join"} a thread as the account said (${why}); it is asked again once the thread is heard of`,
+        `the discord wake source could not ${off ? "leave" : "join"} a thread as the account said (${why}); it is asked again once the thread is heard of in a server the source reads, or once the account says so again`,
       ]);
       // Another thread heard of changes nothing, and nor does this one said archived: an
       // archived thread is neither joined nor left, so the answer is known.
@@ -781,7 +781,7 @@ describe("a thread to leave that Discord refuses the bot the sight of", () => {
     // Discord takes nobody out of a thread for that: the word is not done with.
     expect(t.kept.has(saidAs(THREAD))).toBe(false);
     const line =
-      "the discord wake source could not ask Discord of a thread the account let go (missing_access); it is asked again once the thread is heard of";
+      "the discord wake source could not ask Discord of a thread the account let go (missing_access); it is asked again once the thread is heard of in a server the source reads, or once the account says so again";
     expect(t.log).toEqual([line]);
     // The bot sees the channel again: Discord says its threads with the bot's member, in no
     // event of the thread, and the next look finds the thread known.
@@ -817,7 +817,7 @@ describe("a thread to leave that Discord refuses the bot the sight of", () => {
       expect(t.asks(), why).toEqual([leave()]);
       expect(t.kept.has(saidAs(THREAD)), why).toBe(false);
       expect(t.log, why).toEqual([
-        `the discord wake source could not leave a thread as the account said (${why}); it is asked again once the thread is heard of`,
+        `the discord wake source could not leave a thread as the account said (${why}); it is asked again once the thread is heard of in a server the source reads, or once the account says so again`,
       ]);
       // Said again while Discord still refuses: asked once more, and no line twice.
       discordStateTakes(t.state, "THREAD_LIST_SYNC", {
@@ -857,7 +857,7 @@ describe("a thread to leave that Discord refuses the bot the sight of", () => {
       expect(t.kept.has(saidAs(THREAD)), why).toBe(false);
       expect(t.kept.get(unseenAs(THREAD)), why).toBe(String(AT - 60_000));
       expect(t.log, why).toEqual([
-        `the discord wake source could not ask Discord of a thread the account let go (${why}); it is asked again once the thread is heard of`,
+        `the discord wake source could not ask Discord of a thread the account let go (${why}); it is asked again once the thread is heard of in a server the source reads, or once the account says so again`,
       ]);
       await t.threads.end();
     }
@@ -867,7 +867,7 @@ describe("a thread to leave that Discord refuses the bot the sight of", () => {
     // Discord refuses the sight of a private thread the bot is no member of the same, and
     // nothing says that thread again.
     const line =
-      "the discord wake source could not ask Discord of a thread the account let go (missing_access); it is asked again once the thread is heard of";
+      "the discord wake source could not ask Discord of a thread the account let go (missing_access); it is asked again once the thread is heard of in a server the source reads, or once the account says so again";
     const said = [word(THREAD, true)];
     const t = part({ said, rest: refuses("GET", 403, DENIED) });
     await t.look();
@@ -1014,7 +1014,7 @@ describe("a thread to leave that Discord refuses the bot the sight of", () => {
     expect(t.kept.get(unseenAs(THREAD))).toBe(String(AT - 60_000));
     expect(t.kept.has(saidAs(THREAD))).toBe(false);
     expect(t.log).toEqual([
-      "the discord wake source could not leave a thread as the account said (missing_access); it is asked again once the thread is heard of",
+      "the discord wake source could not leave a thread as the account said (missing_access); it is asked again once the thread is heard of in a server the source reads, or once the account says so again",
     ]);
     await t.threads.end();
     // A runner started again whose session says the thread, the bot in it: heard of, the leave
@@ -1320,7 +1320,7 @@ describe("a word that waits for its thread", () => {
     });
     await t.look();
     const line =
-      "the discord wake source could not join a thread as the account said (unknown_channel); it is asked again once the thread is heard of";
+      "the discord wake source could not join a thread as the account said (unknown_channel); it is asked again once the thread is heard of in a server the source reads, or once the account says so again";
     expect(t.log).toEqual([line]);
     // Sessions begin anew, and none of them names the thread: nothing is asked, nothing said.
     for (let session = 0; session < 5; session += 1) {
@@ -1402,7 +1402,7 @@ describe("a word that waits for its thread", () => {
     await t.look();
     expect(t.asks()).toEqual([get(), leave()]);
     const line =
-      "the discord wake source could not leave a thread as the account said (thread_archived); it is asked again once the thread is heard of";
+      "the discord wake source could not leave a thread as the account said (thread_archived); it is asked again once the thread is heard of in a server the source reads, or once the account says so again";
     expect(t.log).toEqual([line]);
     // A session begun anew names no archived thread: the word waits on, with no call.
     discordStateBegins(t.state, BOT);
@@ -1469,6 +1469,74 @@ describe("a word that waits for its thread", () => {
     expect(seen.asks()).toEqual([leave(), leave()]);
     expect(seen.log).toHaveLength(1);
     await seen.threads.end();
+  });
+
+  it("asks again of a word that waits for a thread of a server it does not read only where the account says the word again, or a runner is started again for a wait it did not keep: its line names both", async () => {
+    const far = "700000000000000099";
+    const added = {
+      id: THREAD,
+      guild_id: far,
+      added_members: [{ id: THREAD, user_id: BOT, join_timestamp: stamp(0), flags: 0 }],
+    };
+    const unknown = refuses("PUT", 404, { code: 10003, message: "Unknown Channel" });
+    const joins =
+      "the discord wake source could not join a thread as the account said (unknown_channel); it is asked again once the thread is heard of in a server the source reads, or once the account says so again";
+    // To follow, a thread Discord does not know yet: a wait of the run's own.
+    const said = [word(THREAD, false)];
+    const t = part({ said, rest: unknown });
+    await t.look();
+    expect(t.asks()).toEqual([join()]);
+    expect(t.log).toEqual([joins]);
+    // Discord says the thread, and the bot added to it, of a server the source does not read:
+    // nothing is taken of either, and nothing asked however long the runner runs.
+    discordStateTakes(t.state, "THREAD_CREATE", threadOf({ guild_id: far }));
+    t.threads.heardOf(THREAD);
+    discordStateTakes(t.state, "THREAD_MEMBERS_UPDATE", added);
+    t.threads.heardOf(THREAD);
+    await t.settle();
+    await t.pass(60 * 60_000);
+    await t.look();
+    expect(t.state.threads.has(THREAD)).toBe(false);
+    expect(t.asks()).toEqual([join()]);
+    // The account says the word again: asked again, as the line says.
+    said.push(word(THREAD, false, AT + 5000));
+    await t.look();
+    expect(t.asks()).toEqual([join(), join()]);
+    expect(t.log).toEqual([joins, joins]);
+    await t.threads.end();
+    // And a runner started again asks again, of a wait that is none it kept.
+    const again = part({ said, kept: t.kept, rest: unknown });
+    await again.look();
+    expect(again.asks()).toEqual([join()]);
+    await again.threads.end();
+    // To leave, a thread Discord refuses the sight of: that wait is kept, so a runner started
+    // again asks nothing either, and the word said again is the one way left.
+    const off = [word(THREAD, true)];
+    const refused = refuses("GET", 403, { code: 50001, message: "Missing Access" });
+    const unseen = part({ said: off, rest: refused });
+    await unseen.look();
+    discordStateTakes(unseen.state, "THREAD_MEMBERS_UPDATE", {
+      id: THREAD,
+      guild_id: far,
+      removed_member_ids: [BOT],
+    });
+    unseen.threads.heardOf(THREAD);
+    await unseen.settle();
+    await unseen.pass(60 * 60_000);
+    await unseen.look();
+    expect(unseen.asks()).toEqual([get()]);
+    expect(unseen.kept.get(unseenAs(THREAD))).toBe(String(AT - 60_000));
+    await unseen.threads.end();
+    const next = part({ said: off, kept: unseen.kept, rest: refused });
+    await next.look();
+    expect(next.asks()).toEqual([]);
+    off.push(word(THREAD, true, AT + 5000));
+    await next.look();
+    expect(next.asks()).toEqual([get()]);
+    expect(next.log).toEqual([
+      "the discord wake source could not ask Discord of a thread the account let go (missing_access); it is asked again once the thread is heard of in a server the source reads, or once the account says so again",
+    ]);
+    await next.threads.end();
   });
 });
 
