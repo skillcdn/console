@@ -4,10 +4,11 @@ import { wakeTextOf } from "./message.js";
 import type { WakePart } from "./types.js";
 
 // What a gathered wake holds (ADR-0216), whichever messenger a source listens to: how many
-// conversations one wake reads and names, how many messages it carries of each and which, and
-// how the conversations share the text of one signal, and what is remembered of what is noted
-// while a hand-over reads. What is noted, how it is read and what each line says is each
-// source's own; the interval and its clock are in `messenger-queue.ts`.
+// conversations one wake reads and names, how many messages it carries of each and which,
+// how the conversations share the text of one signal, what is remembered of what is noted while
+// a hand-over reads, and from when on a message it raises a wake for comes late. What is noted,
+// how it is read and what each line says is each source's own; the interval and its clock are
+// in `messenger-queue.ts`.
 
 /** How many conversations one gathered wake reads, the ones noted first; the rest it names. */
 export const MAX_GATHER_READ = 12;
@@ -16,6 +17,12 @@ export const MAX_GATHER_NAMED = 20;
 /** How many messages it carries of a conversation, the latest, and how much of each. */
 export const MAX_GATHER_EACH = 3;
 const MAX_GATHER_TEXT = 400;
+/**
+ * From how long after a message was written the wake a gathering raises for it says that it
+ * comes late: one younger reaches the agent as soon as a wake of its event might, which a
+ * gathering that reads while the event is on its way raises in its place.
+ */
+export const LATE_FROM_MS = 60_000;
 /** What a gathered wake leaves unused of the text a signal carries. */
 export const GATHER_MARGIN = 200;
 /** How many messages noted in a conversation while a hand-over reads it are remembered: past them, the latest stands in the last one's place. */

@@ -34,6 +34,7 @@ import {
   type GatheredPlace as Gathered,
   gatheredWithin,
   gatheredWords,
+  LATE_FROM_MS,
   MAX_GATHER_NAMED,
   MAX_GATHER_READ,
   type NotedMeanwhile,
@@ -3087,27 +3088,27 @@ function heldLatest<Value>(
  * carried again. Nor is what a read answers that would have woken the agent at once
  * (ADR-0325), which was said to it and whose event never came, or came to a wake the console
  * did not take: it is left out, and raised first as a message of a gap is, one wake a place,
- * with the line that says it comes late (`raiseOf`). The wake is for the latest such message
- * there that is owed one: not one that woke already, nor one whose wake is on its way from the
- * connection. Where the console does not take one, nothing is handed over this time and every
- * note stays; where its own read of what was said before failed for now, it is not raised this
- * time and its conversation alone is not handed over. Either way what was judged said to the
- * agent there is held (`HeldBack`), and the next hand-over raises it from that, whether or not a
- * read finds it then and whatever was brought from its conversation meanwhile: one wake for the
- * latest that is owed still, a later message a read found there among them, not patient a
- * second time. A
- * conversation in which a read after a gap still owes a place its wake is not read at all
- * until that read is through (`Among`). Once the console took the wake, the moment of the latest message read is kept
- * for each conversation, and each message carried, as a wake of a message keeps them, and the
+ * with the line that says it comes late where it was written a minute ago or longer (`raiseOf`,
+ * `LATE_FROM_MS`). The wake is for the latest such message there that is owed one: not one that
+ * woke already, nor one whose wake is on its way from the connection. Where the console does
+ * not take one, nothing is handed over this time and every note stays; where its own read of
+ * what was said before failed for now, it is not raised this time and its conversation alone is
+ * not handed over. Either way what was judged said to the agent there is held (`HeldBack`), and
+ * the next hand-over raises it from that, whether or not a read finds it then and whatever was
+ * brought from its conversation meanwhile: one wake for the latest that is owed still, a later
+ * message a read found there among them, not patient a second time. A conversation in which a
+ * read after a gap still owes a place its wake is not read at all until that read is through
+ * (`Among`). Once the console took the wake, the moment of the latest message read is kept for
+ * each conversation, and each message carried, as a wake of a message keeps them, and the
  * conversation is noted no more, unless something was noted there while it was read and after
- * what was read (`meanwhile`): it then waits on from the first such message. A read that
- * failed for now leaves its conversation noted for the next time, and where none was answered
- * nothing is raised at all; one the messenger refused is said in the wake, once for the
- * messenger's word, and noted no more, once a wake that says so was taken, until something is
- * written there again. So is one that answered an error of the messenger's own that passes at
- * `SLACK_GATHER_PASSING` hand-overs in a row, as a conversation that could not be read. A conversation
- * neither read nor named waits for the next interval. Where the account keeps no token to read
- * with, nothing is gathered at all, and the agent is told so once.
+ * what was read (`meanwhile`): it then waits on from the first such message. A read that failed
+ * for now leaves its conversation noted for the next time, and where none was answered nothing
+ * is raised at all; one the messenger refused is said in the wake, once for the messenger's
+ * word, and noted no more, once a wake that says so was taken, until something is written there
+ * again. So is one that answered an error of the messenger's own that passes at
+ * `SLACK_GATHER_PASSING` hand-overs in a row, as a conversation that could not be read. A
+ * conversation neither read nor named waits for the next interval. Where the account keeps no
+ * token to read with, nothing is gathered at all, and the agent is told so once.
  */
 async function raiseGathered(
   host: WakeHost,
@@ -3194,11 +3195,12 @@ async function raiseGathered(
         again.unread.delete(place);
         continue;
       }
+      const late = (host.now?.() ?? now) - Math.round(Number(heard.ts) * 1000) >= LATE_FROM_MS;
       // Whoever wrote sees that the agent has the message now, as with an event's (ADR-0170).
       const over = host.heard?.();
       let has: boolean | "unread";
       try {
-        has = await raiseOf(host, lateOf(host, heard, false), reading, {
+        has = await raiseOf(host, late ? lateOf(host, heard, false) : heard, reading, {
           said: saidIn(place),
           // Patient once: a read of what was said before that failed the last time too does
           // not hold the wake back again.

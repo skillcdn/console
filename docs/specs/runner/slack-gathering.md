@@ -16,6 +16,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     A conversation in which a read after a gap still owes a place its wake ([ADR-0325](../../adr/messenger.md)) is not read while a connection stands, and its note stays.
     With none standing no pass of that read begins, so the conversation is read, and what was said to the agent there is raised as below: the read that goes on later finds it woken.
     What a read answers that was said to the agent, a mention no event came of say, is no news: it is left out, and raised as a message of a gap is, one wake a place with the line that says it comes late, before the news.
+    A message written less than a minute before carries no such line: it reaches the agent as soon as a wake of its event might, which a gathering that reads while the event is on its way raises in its place.
     The wake is for the latest such message there that is owed one: not one that woke already, nor one whose wake is on its way from the socket, so that an earlier one nothing woke for is lost behind neither.
     Where the console does not take that wake, nothing is handed over and every note stays.
     Where the wake's own read of what was said before it fails for now, it is not raised that time, and its conversation alone is not handed over: the others are.

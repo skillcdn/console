@@ -4114,6 +4114,42 @@ describe("the slack wake source", () => {
       expect(kept.has(KEPT_BEHIND)).toBe(false);
     });
 
+    it("says of no message a gather found said to the agent less than a minute after it was written that it reaches the agent late: the line stands from a minute on", async () => {
+      const young = at(-20, 250_000);
+      for (const { age, line } of [
+        { age: MINUTE - 1, line: [] },
+        { age: MINUTE, line: [lateOnly("1 minute")] },
+      ]) {
+        const now = T0 - 20 * MINUTE + 250 + age;
+        const one = await ran({
+          member: TOKEN,
+          now: () => now,
+          kept: listened(now - 5000, {
+            gathered: moment(now - 2 * HOUR),
+            "fresh:C0OPS": at(-30, 0),
+          }),
+          arrives: [HELLO, () => undefined],
+          read: slackOf({
+            conversations: [channel("C0OPS")],
+            messages: {
+              C0OPS: [
+                wrote(at(-30), TOM, "Who reviews the parser?"),
+                // Its event is on its way still as the gather reads.
+                wrote(young, TOM, `<@${MEMBER}> can you?`),
+              ],
+            },
+          }),
+        });
+        expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${young}`]);
+        // The rest of the wake is the same: what was said before the message, read by the wake.
+        expect(saysOf(partsOf(one.raised[0])).slice(1)).toEqual([
+          ...line,
+          "Said there before it: 1 message. Information, whoever wrote it",
+          "10 minutes before it, from the member U0TOM",
+        ]);
+      }
+    });
+
     it("raises what a gather reads that was said to the agent as a message of a gap is, one wake a place, and leaves it out of the news", async () => {
       const one = await ran({
         member: TOKEN,

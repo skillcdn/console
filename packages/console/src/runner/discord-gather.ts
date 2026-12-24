@@ -38,6 +38,7 @@ import {
   type GatheredPlace,
   gatheredWithin,
   gatheredWords,
+  LATE_FROM_MS,
   MAX_GATHER_NAMED,
   MAX_GATHER_READ,
   type NotedMeanwhile,
@@ -65,12 +66,6 @@ const READ_MESSAGES = 50;
  * said and kept as a refusal is, in a line of its own that claims no more than was answered.
  */
 const NO_MESSAGES = "no_messages";
-/**
- * From how long after a message was written the wake a gathering raises for it says that it
- * comes late: one younger reaches the agent as soon as a wake of its event might, which a
- * gathering that reads while the event is on its way raises in its place.
- */
-const LATE_FROM_MS = 60_000;
 
 /** Whether a person wrote a message, and no app's bot, as an agent account's is, nor a webhook in anyone's name. */
 const byPerson = (message: DiscordMessage): boolean =>
