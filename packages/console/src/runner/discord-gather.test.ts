@@ -2239,4 +2239,135 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     t.stop.abort();
     await t.ended;
   });
+
+  it.each(["a hand-over", "a wake"])(
+    "hands over the words of an app's answer that %s met while they were still to come",
+    async (by) => {
+      const page: Record<string, unknown>[] = [];
+      const t = await standing({
+        beats: true,
+        listens: follows,
+        rest: (asked) =>
+          answering({
+            [CHANNEL]: page.toReversed().map((one) => ({ ...one, guild_id: undefined })),
+          })(asked),
+      });
+      await t.pass(MINUTE);
+      const writes = async (one: Record<string, unknown>): Promise<void> => {
+        page.push(one);
+        await t.event("MESSAGE_CREATE", one);
+      };
+      await writes(talk(MINUTE + 1000, "Who builds?"));
+      const app = { author: NOVAS, application_id: NOVA };
+      const answer = { ...talk(MINUTE + 2000, ""), ...app, flags: DISCORD_FLAG.loading };
+      if (by === "a hand-over") {
+        await t.pass(58 * MINUTE);
+        Object.assign(answer, { id: idAt(-59 * MINUTE) });
+        await writes(answer);
+        await t.pass(2 * MINUTE);
+      } else {
+        await writes(answer);
+        const naming = { content: `<@${BOT}> can you look?`, mentions: [{ id: BOT }] };
+        await writes({ ...talk(MINUTE + 3000, ""), ...naming });
+      }
+      expect(t.raised).toHaveLength(1);
+      expect(t.lines()).toContain("> Who builds?");
+      // Nothing of it is said yet, and the channel is brought no further than the message before it.
+      expect(t.lines().join("\n")).not.toContain(NOVA);
+      expect(t.kept.get(broughtAs(CHANNEL))).toBe(idAt(-MINUTE - 1000));
+      const ended = { ...answer, flags: 0, content: "The build failed at step 3." };
+      page.splice(page.indexOf(answer), 1, ended);
+      await t.event("MESSAGE_UPDATE", ended);
+      await t.pass(61 * MINUTE);
+      expect(t.raised).toHaveLength(2);
+      expect(t.raised[1]).toMatchObject({ key: KEY });
+      expect(t.lines(1).filter((line) => line.startsWith("> "))).toEqual([
+        "> The build failed at step 3.",
+      ]);
+      t.stop.abort();
+      await t.ended;
+    },
+  );
+
+  it("notes the oldest of what waits in a channel, whichever was noted first", () => {
+    const kept = new Map<string, string>();
+    const seen: DiscordSeen = new Map();
+    for (const [message, oldest] of [
+      [idAt(2000), idAt(2000)],
+      // One a read after a gap finds, written before the first one heard.
+      [idAt(3000), idAt(3000)],
+      [idAt(1000), idAt(3000)],
+    ] as const) {
+      noteDiscord(kept, seen, { channel: CHANNEL, server: SERVER, message });
+      expect(kept.get(freshAs(CHANNEL))).toBe(oldest);
+    }
+  });
+
+  it.each([
+    { read: "goes well at once", fails: 0 },
+    {
+      read: "is answered only once the hand-over read the channel",
+      fails: Number.POSITIVE_INFINITY,
+    },
+  ])(
+    "hands over what was written while nothing listened, where the read after the gap $read",
+    async ({ fails }) => {
+      // Written three minutes ago, with nothing listening for five; and one heard since.
+      const page = [talk(-3 * MINUTE, "Written while nothing listened.")];
+      let asked = 0;
+      let handing = false;
+      const t = await standing(
+        {
+          beats: true,
+          kept: new Map([
+            [KEPT_LISTENED, String(AT - 5 * MINUTE)],
+            [KEPT_GATHERED, String(AT - 50 * MINUTE)],
+          ]),
+          listens: follows,
+          rest: (one) => {
+            if (one.path !== `/channels/${CHANNEL}/messages`) {
+              return undefined;
+            }
+            asked += 1;
+            return asked <= fails && !handing
+              ? DOWN
+              : { json: page.toReversed().map((each) => ({ ...each, guild_id: undefined })) };
+          },
+        },
+        serverOf({ channels: [{ id: CHANNEL, type: 0, last_message_id: idAt(3 * MINUTE) }] }),
+      );
+      await t.pass(20_000);
+      page.push(talk(20_000, "Heard since."));
+      await t.event("MESSAGE_CREATE", page[1]);
+      await t.pass(9 * MINUTE);
+      expect(t.raised).toHaveLength(0);
+      handing = true;
+      await t.pass(2 * MINUTE);
+      expect(t.raised.map((wake) => wake.key)).toEqual([KEY]);
+      expect(t.lines().filter((line) => line.startsWith("> "))).toEqual([
+        "> Written while nothing listened.",
+        "> Heard since.",
+      ]);
+      t.stop.abort();
+      await t.ended;
+    },
+  );
+
+  it("counts a channel the account left out neither among those that wait nor among those it could not read", async () => {
+    let said = follows();
+    const t = await standing({
+      beats: true,
+      listens: () => said,
+      rest: answering({ [CHANNEL]: DENIED, [OTHER_CHANNEL]: DOWN }),
+    });
+    await t.pass(MINUTE);
+    await t.event("MESSAGE_CREATE", talk(MINUTE + 1000, "Standup moved to ten."));
+    await t.pass(60 * MINUTE);
+    expect(t.gatherings.at(-1)).toMatchObject({ refused: 1 });
+    said = [place(CHANNEL, undefined, true, t.now())];
+    await t.pass(60 * MINUTE);
+    expect(t.gatherings.at(-1)).toMatchObject({ waiting: 0, refused: 0 });
+    t.stop.abort();
+    await t.ended;
+  });
 });

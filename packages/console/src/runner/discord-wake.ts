@@ -14,6 +14,7 @@ import {
   discordStateLearns,
   discordStateRefused,
 } from "./discord-event.js";
+import { discordBroughtTo } from "./discord-hold.js";
 import {
   answeredAs,
   broughtAs,
@@ -24,15 +25,16 @@ import {
   discordToldTo,
   discordWoke,
   judgedAs,
+  keepBrought,
   keepDiscord,
   NOTHING_BROUGHT,
 } from "./discord-kept.js";
 import {
-  DISCORD_FLAG,
   type DiscordMessage,
   discordAccountsOf,
   discordMessageOf,
   discordSaidOf,
+  discordToCome,
   discordWriterOf,
 } from "./discord-message.js";
 import {
@@ -202,10 +204,11 @@ function earlierOf(
   ];
 }
 
-/** What a wake carries after the message itself, whether what was said there was read, and the ids of the messages it carries of it. */
+/** What a wake carries after the message itself, how far it brings the agent the place, and the ids of the messages it carries of it. */
 interface Prior {
   readonly parts: readonly WakePart[];
-  readonly read: boolean;
+  /** How far it brings the agent the place, the message that woke among it (`discordBroughtTo`): nowhere where nothing was read. */
+  readonly upTo?: string | undefined;
   readonly carried: readonly string[];
   /** Whether it says in full what the agent judges by whether to answer: kept, so that the next there says it short. */
   readonly judged?: boolean | undefined;
@@ -303,7 +306,9 @@ const unreadOf = (why: string, said: number, command: string): string =>
  *   carried: the oldest first, each behind a line that says who wrote it and how long before,
  *   the last few, so much of each as their number leaves room for, and where there was more,
  *   how many and the command that reads them. In a thread it is the thread that is read, the
- *   message it was begun from standing where the thread's first message names it;
+ *   message it was begun from standing where the thread's first message names it. An app's
+ *   answer that is still to come is none of it: its words wake the agent, or are news, once
+ *   they arrive, and the wake brings the agent the place no further than the first such;
  * - each of the two counts only where the agent's conversation still holds it
  *   (`WakeHost.began`): the first wake of a place in a conversation begun since carries the
  *   last few messages before it, whoever wrote them, the agent's own said as its own;
@@ -390,7 +395,7 @@ async function beforeOf(
   const saidToo = saidBefore(host, heard, gap, awaited);
   if (!read.ok) {
     if (gap.patient?.(read) === true) {
-      return { parts: [], read: false, carried: [], unread: true };
+      return { parts: [], carried: [], unread: true };
     }
     const { who } = await leading;
     return {
@@ -401,34 +406,37 @@ async function beforeOf(
         { says: unreadOf(read.why, saidToo.length, command) },
         ...sending,
       ],
-      read: false,
       carried: answer === undefined ? [] : [answer.id],
       answered: fuller,
       counted: [saidToo],
     };
   }
   const page = read.messages.slice(0, READ_MESSAGES);
-  const before = new Map<string, DiscordMessage>();
+  const inTime = (one: DiscordMessage, other: DiscordMessage): number =>
+    snowflakeBefore(one.id, other.id) ? -1 : snowflakeBefore(other.id, one.id) ? 1 : 0;
+  const written = page
+    .flatMap((raw) => {
+      const one = discordMessageOf(raw, message.server);
+      return one === undefined ? [] : [one];
+    })
+    .sort(inTime);
   /** The first written of the page, whatever it says. */
-  let oldest: string | undefined;
-  for (const raw of page) {
-    const one = discordMessageOf(raw, message.server);
-    if (one !== undefined && (one.flags & DISCORD_FLAG.loading) !== 0) {
+  const oldest = written[0]?.id;
+  const upTo = discordBroughtTo([...written, message], message.at);
+  const before = new Map<string, DiscordMessage>();
+  for (const one of written) {
+    if (discordToCome(one)) {
       gap.met?.(one);
-    }
-    if (one !== undefined && (oldest === undefined || snowflakeBefore(one.id, oldest))) {
-      oldest = one.id;
+      continue;
     }
     // The first message of a thread begun from a message says nothing itself: the message the
     // thread was begun from stands for it, where Discord sent it along.
-    const said = one?.starter === true ? (one.referenced ?? undefined) : one;
+    const said = one.starter === true ? (one.referenced ?? undefined) : one;
     if (said?.words === true && snowflakeBefore(said.id, message.id)) {
       before.set(said.id, said);
     }
   }
-  const earlier = [...before.values()].sort((one, other) =>
-    snowflakeBefore(one.id, other.id) ? -1 : snowflakeBefore(other.id, one.id) ? 1 : 0,
-  );
+  const earlier = [...before.values()].sort(inTime);
   const more = page.length >= READ_MESSAGES;
   // What was judged said to the agent there and what this page holds stand apart where more was
   // written before the page and nothing judged reaches into it: what was heard between the two,
@@ -567,7 +575,7 @@ async function beforeOf(
         ...(beyond === 0 ? [] : [{ says: `${saidTooAlone(beyond)}: ${command}` }]),
         ...answering,
       ],
-      read: true,
+      upTo,
       carried: apart,
       judged: saidInFull,
       answered: fuller,
@@ -627,7 +635,7 @@ async function beforeOf(
       ...carried.flatMap((one) => [...one.parts]),
       ...answering,
     ],
-    read: true,
+    upTo,
     carried: [...apart, ...carried.map((one) => one.id)],
     judged: saidInFull,
     answered: fuller,
@@ -831,13 +839,12 @@ export async function raiseDiscordWake(
       state?.awaited,
     ).catch((): Prior => {
       if (gap.patient?.({ ok: false, why: "failed", refused: false }) === true) {
-        return { parts: [], read: false, carried: [], unread: true };
+        return { parts: [], carried: [], unread: true };
       }
       const said = saidBefore(host, heard, gap, state?.awaited);
       const command = `console agent messages ${discordPlaceNamed(heard.where)}`;
       return {
         parts: [{ says: unreadOf("failed", said.length, command) }],
-        read: false,
         carried: [],
         counted: [said],
       };
@@ -904,20 +911,12 @@ export async function raiseDiscordWake(
   if (prior.answered === true) {
     keepDiscord(host.kept, answeredAs(where.id), message.id);
   }
-  const place = broughtAs(where.id);
-  if (!prior.read) {
+  if (prior.upTo !== undefined) {
+    keepBrought(host.kept, where.id, prior.upTo);
+  } else if (where.thread && !host.kept.has(broughtAs(where.id))) {
     // Nothing of the place was brought: a thread is kept by name all the same, which is how a
     // read after a gap finds it where no session names it any more (ADR-0325).
-    if (where.thread && !host.kept.has(place)) {
-      keepDiscord(host.kept, place, NOTHING_BROUGHT);
-    }
-  } else {
-    const was = host.kept.get(place);
-    keepDiscord(
-      host.kept,
-      place,
-      isSnowflake(was) && snowflakeBefore(message.id, was) ? was : message.id,
-    );
+    keepDiscord(host.kept, broughtAs(where.id), NOTHING_BROUGHT);
   }
   return true;
 }

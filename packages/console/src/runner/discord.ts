@@ -241,7 +241,10 @@ export const discord: WakeSource = {
           }
         },
         tell: async () => {
-          const { noted, refused } = discordNotedOf(host.kept);
+          const { noted, refused } = discordNotedOf(
+            host.kept,
+            discordHearsOf(host.listens(), host.kept).leftOut,
+          );
           host.gathers?.({
             reads: client !== undefined,
             waiting: noted.length,

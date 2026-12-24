@@ -1,5 +1,5 @@
 import { type DiscordState, discordWaitsForThread } from "./discord-event.js";
-import { DISCORD_FLAG, type DiscordMessage } from "./discord-message.js";
+import { type DiscordMessage, discordToCome } from "./discord-message.js";
 import type { WakeHost } from "./types.js";
 
 // What the `discord` wake source holds for a moment before it takes it (ADR-0322). Discord says
@@ -30,6 +30,21 @@ export const DISCORD_THREAD_SAID_EVERY_MS = 10 * 60_000;
 /** How long the change that ends an answer still to come is taken, which is how long Discord gives an app to end one, and how many such answers are remembered: the latest. */
 export const DISCORD_LOADING_MS = 15 * 60_000;
 export const DISCORD_LOADING_MOST = 200;
+
+/**
+ * How far a read of a place brings the agent there, of what it read in its order: to the last
+ * message, or, where an app's answer among them is still to come, to the last before the first
+ * such, whose words are the agent's to read as any others once they arrive. Nothing where that
+ * is the first of them. One from so long before `at` that its app can end it no more holds
+ * nothing back.
+ */
+export const discordBroughtTo = (
+  read: readonly Pick<DiscordMessage, "id" | "at" | "flags">[],
+  at: number,
+): string | undefined => {
+  const first = read.findIndex((one) => discordToCome(one) && one.at > at - DISCORD_LOADING_MS);
+  return (first === -1 ? read : read.slice(0, first)).at(-1)?.id;
+};
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -138,7 +153,7 @@ export function discordHold(options: {
 
   const met = (message: DiscordMessage): void => {
     loading.delete(message.id);
-    if ((message.flags & DISCORD_FLAG.loading) === 0) {
+    if (!discordToCome(message)) {
       return;
     }
     loading.set(message.id, { place: message.channel, until: now() + DISCORD_LOADING_MS });
@@ -191,7 +206,7 @@ export function discordHold(options: {
     written,
     changed(message, channelType) {
       const was = loading.get(message.id);
-      if (was === undefined || (message.flags & DISCORD_FLAG.loading) !== 0) {
+      if (was === undefined || discordToCome(message)) {
         return;
       }
       loading.delete(message.id);

@@ -260,7 +260,7 @@ and that Discord lets such a session go after a few minutes (its page on the gat
 - **A channel is followed** where the account says so (`console agent listen discord:<channel>`), and where it wrote there, was named there or was answered there, which the source keeps by itself (`followed:<channel>`, with the id of that message) ([ADR-0323](../../adr/messenger.md)).
   A channel the account let go by its word (`--off`) stays let go until it says otherwise: a mention there wakes it still, and has nothing followed again.
   A wake that begins a following says so once in its first line, with the line that lets the channel go.
-  What is written in a followed channel outside its threads and wakes nobody is noted: the source keeps the id of the first such message since it last handed any over (`fresh:<channel>`).
+  What is written in a followed channel outside its threads and wakes nobody is noted: the source keeps the id of the oldest such message since it last handed any over (`fresh:<channel>`).
   It is handed over gathered, at an interval ([What the `discord` wake source gathers](discord-gathering.md)).
   A reply in a thread the bot is no member of is not noted.
   Nor is a message of a place whose kind neither the source nor the event says, whatever name the source keeps of it: an id the account follows may be a thread's, so such a message is held for the news of a membership as a thread's is.
@@ -305,9 +305,9 @@ What is read back is held to these shapes before anything is compared with it, a
 | `said:<thread>` | the moment of the account's word of the thread that was done with last: the latest two hundred and fifty, let go with the word |
 | `unseen:<thread>` | the moment of the account's word that lets the thread go, where Discord refused the bot the sight of the thread: the latest two hundred and fifty, let go with the word or once it is done with |
 | `direct:<channel>` | the last message heard in a direct conversation: Discord lists a bot none of them, so each is kept as it is heard in |
-| `fresh:<channel>` | the first message noted in a followed channel since any was handed over: the latest five hundred channels noted in |
+| `fresh:<channel>` | the oldest message noted in a followed channel since any was handed over, whichever was noted first: the latest five hundred channels noted in |
 | `gathered` | the moment the source last handed over what it gathered, or first listened, in milliseconds |
-| `refused:<channel>` | the source's short name of why Discord refused the bot the read of a channel it gathers, or `no_messages` for one that answered no message at all |
+| `refused:<channel>` | the source's short name of why the read of a channel it gathers is not answered: why Discord refused it, `no_messages` for one that answered no message at all, or a failure that passes, by which the channel is read on once a wake told of it |
 | `listened`, `behind` | the moment the source last knew itself to listen, and where a gap began whose read is not through, each in milliseconds ([Wake sources](wake-sources.md)) |
 | `late:<message>`, `late:told:<place>` | `woke` for a message that woke while a gap is read, and what the place was told of in a count meanwhile: the latest two hundred together, let go with the gap |
 

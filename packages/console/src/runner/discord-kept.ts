@@ -89,7 +89,7 @@ export const unseenAs = (thread: string): string => `unseen:${thread}`;
 const UNSEEN = "unseen:";
 /** A direct conversation the source heard in, with the id of the last message heard there: Discord lists a bot none of them. */
 export const directAs = (channel: string): string => `direct:${channel}`;
-/** A channel in which something was written that woke nobody and was not handed over yet (ADR-0216), with the id of the first such message. */
+/** A channel in which something was written that woke nobody and was not handed over yet (ADR-0216), with the id of the oldest such message noted. */
 export const freshAs = (channel: string): string => `fresh:${channel}`;
 /** When the source last handed over what it gathered, or first listened, in milliseconds since the epoch. */
 export const KEPT_GATHERED = "gathered";
@@ -238,7 +238,7 @@ export const discordKeptPlaces = (
     .map((name) => name.slice(kind.length + 1))
     .toReversed();
 
-/** A channel in which something waits to be handed over gathered, with the first message noted there. */
+/** A channel in which something waits to be handed over gathered, with the oldest message noted there. */
 export interface DiscordWaiting {
   readonly channel: string;
   readonly since: string;
@@ -249,8 +249,12 @@ export interface DiscordWaiting {
  * (`noted`), and those the agent was told of as failing (`failing`), the one read longest ago
  * first, since each is kept by its reason again as it is read. And how many could not be read,
  * refused or failing: a failing one is counted there, and not among those that wait their turn.
+ * None of a channel the account left out (`leftOut`): nothing there is read, nor was to be.
  */
-export function discordNotedOf(kept: ReadonlyMap<string, string>): {
+export function discordNotedOf(
+  kept: ReadonlyMap<string, string>,
+  leftOut: (channel: string) => boolean = () => false,
+): {
   readonly noted: DiscordWaiting[];
   readonly failing: DiscordWaiting[];
   readonly refused: number;
@@ -259,14 +263,20 @@ export function discordNotedOf(kept: ReadonlyMap<string, string>): {
   const failing: DiscordWaiting[] = [];
   let refused = 0;
   for (const [name, value] of kept) {
-    if (KEPT_FRESH.test(name)) {
-      const channel = name.slice("fresh:".length);
+    const fresh = KEPT_FRESH.test(name);
+    if (!fresh && !KEPT_REFUSED.test(name)) {
+      continue;
+    }
+    const channel = name.slice(name.indexOf(":") + 1);
+    if (leftOut(channel)) {
+      continue;
+    }
+    if (fresh) {
       if (!discordFails(kept.get(refusedAs(channel)) ?? "")) {
         noted.push({ channel, since: value });
       }
-    } else if (KEPT_REFUSED.test(name)) {
+    } else {
       refused += 1;
-      const channel = name.slice("refused:".length);
       const since = kept.get(freshAs(channel));
       if (discordFails(value) && since !== undefined) {
         failing.push({ channel, since });
@@ -284,6 +294,12 @@ export function keepDiscord(kept: Map<string, string>, name: string, value: stri
   keepLatest(kept, name, value, keptApart);
   holdApart(kept, name);
 }
+
+/** Keeps how far a place was brought to the agent: never back to a message before that. */
+export const keepBrought = (kept: Map<string, string>, place: string, upTo: string): void => {
+  const was = kept.get(broughtAs(place));
+  keepDiscord(kept, broughtAs(place), isSnowflake(was) && snowflakeBefore(upTo, was) ? was : upTo);
+};
 
 /** Keeps a direct conversation as the latest heard in, within the bound they have. */
 export const keepDirect = (kept: Map<string, string>, channel: string, message: string): void =>

@@ -6,6 +6,7 @@ import {
   discordMeantOf,
 } from "./discord-event.js";
 import { discordSaidInGap } from "./discord-gap.js";
+import { discordBroughtTo } from "./discord-hold.js";
 import {
   broughtAs,
   carriedAs,
@@ -13,6 +14,7 @@ import {
   discordHas,
   discordNotedOf,
   freshAs,
+  keepBrought,
   keepDiscord,
   refusedAs,
 } from "./discord-kept.js";
@@ -20,6 +22,7 @@ import {
   type DiscordMessage,
   discordAccountsOf,
   discordMessageOf,
+  discordToCome,
   discordWriterOf,
 } from "./discord-message.js";
 import {
@@ -30,10 +33,11 @@ import {
   discordForNow,
   isSnowflake,
   momentOfSnowflake,
+  snowflakeAt,
   snowflakeBefore,
 } from "./discord-rest.js";
 import { mine, raiseDiscordWake, wordsAmong } from "./discord-wake.js";
-import { saidLatest } from "./messenger-gap.js";
+import { gapSince, gapSpan, saidLatest } from "./messenger-gap.js";
 import {
   fewOf,
   firstNotedAfter,
@@ -105,8 +109,9 @@ export type DiscordSeen = NotedMeanwhile;
 
 /**
  * Notes a message that woke nobody in a channel the account follows: the channel waits to be
- * handed over, from the first such message since the last hand-over (`fresh:<channel>`), and
- * where a hand-over reads the channel at this moment the message is remembered beside that.
+ * handed over, from the oldest such message since the last hand-over (`fresh:<channel>`), which
+ * a read after a gap may note after a later one, and where a hand-over reads the channel at
+ * this moment the message is remembered beside that.
  */
 export function noteDiscord(
   kept: Map<string, string>,
@@ -115,7 +120,12 @@ export function noteDiscord(
 ): void {
   noteMeanwhile(seen, noted.channel, noted.message);
   const name = freshAs(noted.channel);
-  keepDiscord(kept, name, kept.get(name) ?? noted.message);
+  const was = kept.get(name);
+  keepDiscord(
+    kept,
+    name,
+    was !== undefined && !snowflakeBefore(noted.message, was) ? was : noted.message,
+  );
 }
 
 /** What the source hands a gathering, of its own. */
@@ -142,8 +152,8 @@ export interface DiscordGathers {
 /** A channel as a gathered wake says it, with how far it brings the agent there. */
 interface GatheredChannel extends GatheredPlace {
   readonly channel: string;
-  /** The id of the latest message read there: as far as this wake brings the agent the channel. */
-  readonly upTo: string;
+  /** As far as this wake brings the agent the channel (`discordBroughtTo`). */
+  readonly upTo: string | undefined;
   /** The ids of the messages it carries where it is said whole. */
   readonly carried: readonly string[];
 }
@@ -152,7 +162,9 @@ interface GatheredChannel extends GatheredPlace {
  * Hands over what was gathered (ADR-0216): one wake for every channel in which something was
  * written that woke nobody, each read with the bot's own token, the latest messages of it, and
  * of them what was written after the last message a wake brought the agent from there, or from
- * the first message noted where its conversation holds none.
+ * the oldest message noted where its conversation holds none: from the beginning of a gap while
+ * one is being read, so that nothing that read would note there is passed by. An app's answer that is still to come is none of it, and the channel is brought no
+ * further than the first such: its words are news once they arrive.
  *
  * - Of each channel, a line that says how many messages were written there and the command
  *   that reads it, then a few of them, a person's rather than an app's where not all fit, the
@@ -210,6 +222,12 @@ export async function raiseDiscordGathered(
   const discordNow = (at: number): number => at + (client.ahead() ?? 0);
   const hears = discordHearsOf(host.listens(), host.kept, state);
   const count = gatherCount(host.kept);
+  /** The first id of a gap whose read is not through, as that read reckons it. */
+  const since = gapSince(host.kept, now);
+  const behind =
+    since === undefined
+      ? undefined
+      : snowflakeAt(gapSpan({ since, stood: since }, client.ahead()).from);
   const forget = (channel: string): void => {
     host.kept.delete(freshAs(channel));
     seen.delete(channel);
@@ -332,14 +350,15 @@ export async function raiseDiscordGathered(
         }
         const read = one.read.messages;
         const oldest = read[0];
-        const latest = read.at(-1);
-        if (oldest === undefined || latest === undefined) {
+        if (oldest === undefined) {
           // A message was heard there, and none is answered: not a note of a message deleted
           // since, which the messages before it would be answered for.
           refused.push({ channel: one.channel, why: NO_MESSAGES });
           return [];
         }
-        const from = one.mark ?? one.since;
+        const from =
+          one.mark ??
+          (behind !== undefined && snowflakeBefore(behind, one.since) ? behind : one.since);
         // What was noted is a channel of a server, whatever a session says of it by now: a
         // message of one no session said the server of is nobody's by the rule, and never the
         // direct message a message of no server would be taken for.
@@ -357,6 +376,7 @@ export async function raiseDiscordGathered(
               ? !snowflakeBefore(message.id, from)
               : snowflakeBefore(from, message.id)) ||
             !message.words ||
+            discordToCome(message) ||
             (held(message.id) && host.kept.has(carriedAs(message.id)))
           ) {
             continue;
@@ -375,7 +395,7 @@ export async function raiseDiscordGathered(
             fresh,
             // A few of them: a person's rather than an app's, and of either the latest.
             picked: fewOf(fresh, byPerson, (message, other) => inTime(message.id, other.id)),
-            upTo: latest.id,
+            upTo: discordBroughtTo(read, discordNow(now)),
             // As many as were asked for, none of them from before: there were more.
             more: one.read.many >= READ_MESSAGES && snowflakeBefore(from, oldest.id),
           },
@@ -503,17 +523,11 @@ export async function raiseDiscordGathered(
      * Brought as far as it was read, and noted no more, unless something was noted there
      * meanwhile that was not read: the channel then waits on from the first such message.
      */
-    const settle = (
-      those: readonly { readonly channel: string; readonly upTo: string }[],
-    ): void => {
+    const settle = (those: readonly Pick<GatheredChannel, "channel" | "upTo">[]): void => {
       for (const one of those) {
-        const place = broughtAs(one.channel);
-        const was = host.kept.get(place);
-        keepDiscord(
-          host.kept,
-          place,
-          isSnowflake(was) && snowflakeBefore(one.upTo, was) ? was : one.upTo,
-        );
+        if (one.upTo !== undefined) {
+          keepBrought(host.kept, one.channel, one.upTo);
+        }
         const next = firstNotedAfter(seen, one.channel, one.upTo, inTime);
         forget(one.channel);
         if (next !== undefined) {

@@ -64,6 +64,10 @@ export const DISCORD_FLAG = {
   components: 1 << 15,
 } as const;
 
+/** Whether a message is an app's answer that is still to come: it holds no words yet, and says them in a change of it. */
+export const discordToCome = (message: Pick<DiscordMessage, "flags">): boolean =>
+  (message.flags & DISCORD_FLAG.loading) !== 0;
+
 const id = z.string().check(z.refine(isSnowflake));
 
 const messageSchema = z.object({

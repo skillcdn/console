@@ -9,6 +9,7 @@ import {
   discordKeptFits,
   freshAs,
   KEPT_GATHERED,
+  keepBrought,
   keepDiscord,
   saidAs,
   unseenAs,
@@ -67,6 +68,18 @@ describe("what the discord wake source keeps, read back from a file of the desk"
       expect(kept.size).toBe(most + 4);
     },
   );
+
+  it("brings a place never back to a message before the last it was brought to", () => {
+    const kept = new Map([[broughtAs(placeAt(1)), "no id"]]);
+    for (const [message, stands] of [
+      [idAt(3000), idAt(3000)],
+      [idAt(1000), idAt(1000)],
+      [idAt(2000), idAt(1000)],
+    ] as const) {
+      keepBrought(kept, placeAt(1), message);
+      expect(kept.get(broughtAs(placeAt(1)))).toBe(stands);
+    }
+  });
 
   it("lets go of the oldest of one kind and of nothing else, what stands alone and the latest names kept as they were", () => {
     const kept = new Map<string, string>([
