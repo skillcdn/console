@@ -1700,7 +1700,7 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
   // A line of the runner's own is said in the reader's language, with the product's words of
   // why, where it gave any, under it as they came.
   const full = props.whole ?? event.text;
-  const own = runnerLine({ data: event.data, text: full }, pack);
+  const own = runnerLine({ kind: event.kind, data: event.data, text: full }, pack);
   const facts = Object.entries(event.data).filter(
     ([name, fact]) =>
       fact !== null &&

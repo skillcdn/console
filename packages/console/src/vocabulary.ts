@@ -335,6 +335,7 @@ export const RUNNER_LINES = [
   "leave_allowed",
   "leave_denied",
   "leave_unanswered",
+  "plan",
   // The session, and what ends it.
   "session_ended",
   "waits_for_subagents",
@@ -347,6 +348,7 @@ export const RUNNER_LINES = [
   "woken",
   "update_told",
   "usage_near",
+  "limit_met",
   "limit_reached",
   "limit_back",
   "cut",

@@ -417,6 +417,7 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     expect(console.record()).toContain(
       "status: The runner woke the agent to say that a newer command exists: the console runs 0.5.2, and the runner runs from 0.5.0.",
     );
+    expect(console.lines("woken")).toEqual([{ woken: "newer", console: "0.5.2", runs: "0.5.0" }]);
     // Once: at rest again it is not woken for that version, and the next message says nothing of it.
     await sleep(150);
     expect(session.sent).toHaveLength(1);

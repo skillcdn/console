@@ -14,7 +14,10 @@ import {
   errorLine,
   leaveAsked,
   lineEvent,
+  NO_ANSWER_IN_TIME,
+  NO_SESSION_NAMED,
   noSession,
+  noSessionSince,
   notSignedIn,
   notStarted,
   processEnded,
@@ -1080,8 +1083,10 @@ function sessionOf(
     version = build?.text ?? null;
     if (build !== undefined && tooOld(build.numbers)) {
       cannotStart(
-        noSession(
-          `This Codex is ${build.text}, and the driver speaks to ${OLDEST.join(".")} or later, whose app server says a message back when it reads it. Update it, as it was installed.`,
+        noSessionSince(
+          "old",
+          `it is version ${build.text}, and the driver speaks to ${OLDEST.join(".")} or later, whose app server says a message back when it reads it. Update it, as it was installed.`,
+          { version: build.text, oldest: OLDEST.join(".") },
         ),
         "start",
       );
@@ -1152,7 +1157,7 @@ function sessionOf(
     const named = isObject(said.thread) ? said.thread : {};
     thread = word(textOf(named.id));
     if (thread === undefined) {
-      cannotStart(noSession("It answered without saying which."), "start");
+      cannotStart(NO_SESSION_NAMED, "start");
       return;
     }
     // The sandbox the product says the conversation runs in. More than was asked is never
@@ -1169,8 +1174,10 @@ function sessionOf(
     const unknown = sandbox === undefined ? word(answered) : undefined;
     if (sandbox !== undefined && width(sandbox, 1) > width(asked, 1)) {
       cannotStart(
-        noSession(
-          `Its sandbox was to be ${sandbox}, which allows more than ${asked}, the one it was asked for.`,
+        noSessionSince(
+          "sandbox",
+          `its sandbox was to be ${sandbox}, which allows more than ${asked}, the one it was asked for.`,
+          { sandbox, asked },
         ),
         "start",
       );
@@ -1199,7 +1206,7 @@ function sessionOf(
           version,
           mode,
           ...(unknown !== undefined
-            ? { sandbox: unknown, asked }
+            ? { sandbox: unknown, known: false, asked }
             : sandbox === undefined || sandbox === asked
               ? {}
               : { sandbox, asked }),
@@ -1208,11 +1215,12 @@ function sessionOf(
     );
     if (others.length > 0) {
       const named = others.slice(0, MAX_NAMED_SERVERS);
+      const remove = named.map((name) => `codex mcp remove ${name}`).join("; ");
       emit(
         lineEvent(
           "other_browser_off",
-          `The product's own configuration starts a browser too, as ${named.join(", ")}${others.length > named.length ? " and more" : ""}: off for this session, which has the browser runner.json names. Take it out (${named.map((name) => `codex mcp remove ${name}`).join("; ")}), or name "browser": "none" in runner.json to keep your own.`,
-          { servers: `${named.join(", ")}${others.length > named.length ? ", …" : ""}` },
+          `The product's own configuration starts a browser too, as ${named.join(", ")}${others.length > named.length ? " and more" : ""}: off for this session, which has the browser runner.json names. Take it out (${remove}), or name "browser": "none" in runner.json to keep your own.`,
+          { servers: `${named.join(", ")}${others.length > named.length ? ", …" : ""}`, remove },
         ),
       );
     }
@@ -1240,7 +1248,7 @@ function sessionOf(
     });
     void wait(START_TIMEOUT_MS).then(() => {
       if (!ready && !gaveUp && !stopping) {
-        cannotStart(noSession("It did not answer in time."), "start");
+        cannotStart(NO_ANSWER_IN_TIME, "start");
       }
     });
     await reading;
@@ -1255,13 +1263,7 @@ function sessionOf(
       emit(
         exit.error !== undefined
           ? notStarted(exit.error, host.command)
-          : processEnded(
-              exit,
-              shown,
-              began
-                ? ""
-                : " before it answered as its app server, which this driver speaks to (codex app-server)",
-            ),
+          : processEnded(exit, shown, began ? undefined : "codex app-server"),
         {
           type: "cannot_go_on",
           state: "failed",

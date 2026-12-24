@@ -738,8 +738,8 @@ interface OpenSession {
   /** Whether the session's end waited for its pictures as long as it does: none is begun after. */
   cut?: boolean | undefined;
   running: { model: string | null; effort: string | null };
-  /** The kinds of output the driver said it has no reading for, in this session (ADR-0182). */
-  readonly unknown: string[];
+  /** The kinds of output the driver said it has no reading for, in this session (ADR-0182), each with the product's own name for it where that is a plain word. */
+  readonly unknown: Map<string, string | undefined>;
   /** Whether its record says that the product's version may be why something went wrong. */
   versionSaid: boolean;
   /** Whether its product said that it runs: one that did started (ADR-0206). */
@@ -2469,7 +2469,7 @@ export function createRunner(options: RunnerOptions): Runner {
       waiting: 0,
       refused: false,
       running: { model: settings.model, effort: settings.effort },
-      unknown: [],
+      unknown: new Map(),
       versionSaid: false,
       ran: false,
       changeSaid: false,
@@ -3096,7 +3096,7 @@ export function createRunner(options: RunnerOptions): Runner {
           target,
           "woken",
           `The runner woke the agent to say that a newer command exists: the console runs ${newer.version}, and the runner runs from ${options.version}.`,
-          { woken: "newer", console: newer.version },
+          { woken: "newer", console: newer.version, runs: options.version },
         );
       }
     }
@@ -3626,7 +3626,7 @@ export function createRunner(options: RunnerOptions): Runner {
               session,
               "own_reset_replaced",
               `The account's own reset #${earlier.number} was let go: #${signal.number} stands for it.`,
-              { let_go: `#${earlier.number}` },
+              { let_go: `#${earlier.number}`, stands: `#${signal.number}` },
             );
           }
           await account(signal);
@@ -3932,13 +3932,21 @@ export function createRunner(options: RunnerOptions): Runner {
    * product updates itself every few days and works on, and a line that always stands is read
    * by nobody.
    */
-  const untried = (): string | undefined => {
+  const untried = ():
+    | {
+        readonly words: string;
+        readonly facts: { readonly version: string; readonly newest: string };
+      }
+    | undefined => {
     const version = lineOf(productVersion ?? probe.version ?? null);
     const { name, tried } = driver.product;
     const newest = tried.at(-1);
     return version === null || newest === undefined || tried.includes(version)
       ? undefined
-      : `${name} ${version} is a version the driver was not tried with (the newest it was tried with is ${newest})`;
+      : {
+          words: `${name} ${version} is a version the driver was not tried with (the newest it was tried with is ${newest})`,
+          facts: { version, newest },
+        };
   };
 
   /**
@@ -3948,14 +3956,18 @@ export function createRunner(options: RunnerOptions): Runner {
    * there it may be why the agent is not heard as it should be, and whoever reads the record
    * for that finds it where it happened.
    */
-  const meetsUnknown = async (target: OpenSession, what: string): Promise<void> => {
-    if (target.unknown.includes(what)) {
+  const meetsUnknown = async (
+    target: OpenSession,
+    what: string,
+    kind: string | undefined,
+  ): Promise<void> => {
+    if (target.unknown.has(what)) {
       return;
     }
-    target.unknown.push(what);
+    target.unknown.set(what, kind);
     const version = untried();
     log(
-      `the product wrote ${what}, which the driver does not read${version === undefined ? "" : `; ${version}`}`,
+      `the product wrote ${what}, which the driver does not read${version === undefined ? "" : `; ${version.words}`}`,
     );
     if (version === undefined || unknownSaid.has(what) || unknownSaid.size >= MAX_UNKNOWN_SAID) {
       return;
@@ -3964,8 +3976,8 @@ export function createRunner(options: RunnerOptions): Runner {
     recordLine(
       target,
       "unknown_output",
-      `The product wrote ${what}, which the driver does not read: something it says may be missed. ${version}. A newer console command may know it.`,
-      { unknown: what },
+      `The product wrote ${what}, which the driver does not read: something it says may be missed. ${version.words}. A newer console command may know it.`,
+      { unknown: what, ...(kind === undefined ? {} : { type: kind }), ...version.facts },
     );
     await persist();
   };
@@ -3981,17 +3993,24 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     target.versionSaid = true;
+    const unread = [...target.unknown.keys()];
     const met =
-      target.unknown.length === 0
+      unread.length === 0
         ? ""
-        : ` In this session it wrote what the driver does not read: ${target.unknown.slice(0, MAX_UNKNOWN_NAMED).join("; ")}${target.unknown.length > MAX_UNKNOWN_NAMED ? ", and more" : ""}.`;
+        : ` In this session it wrote what the driver does not read: ${unread.slice(0, MAX_UNKNOWN_NAMED).join("; ")}${unread.length > MAX_UNKNOWN_NAMED ? ", and more" : ""}.`;
+    const types = [...target.unknown.values()].filter((kind) => kind !== undefined);
     recordLine(
       target,
       "version_untried",
-      `The product's version may be why: ${version}.${met} A newer console command may know it.`,
-      { untried: true, version: lineOf(productVersion ?? probe.version ?? null) },
+      `The product's version may be why: ${version.words}.${met} A newer console command may know it.`,
+      {
+        untried: true,
+        ...version.facts,
+        ...(unread.length === 0 ? {} : { unread: unread.length }),
+        ...(types.length === 0 ? {} : { types: types.slice(0, MAX_UNKNOWN_NAMED).join(", ") }),
+      },
     );
-    log(`the product's version may be why the agent could not go on: ${version}`);
+    log(`the product's version may be why the agent could not go on: ${version.words}`);
   };
 
   /**
@@ -4169,7 +4188,7 @@ export function createRunner(options: RunnerOptions): Runner {
         return;
       }
       case "unknown": {
-        await meetsUnknown(target, event.what);
+        await meetsUnknown(target, event.what, event.kind);
         return;
       }
       case "cannot_go_on": {

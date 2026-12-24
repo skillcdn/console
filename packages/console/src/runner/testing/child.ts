@@ -1,13 +1,18 @@
+import { runnerLine } from "../../components/runner-line.js";
+import { KOREAN } from "../../i18n/index.js";
 import type { Child, DriverEvent } from "../types.js";
 
 type Told = Extract<DriverEvent, { type: "event" }>;
-/** An event of the transcript as a driver says one: its kind, its text and its facts, where it has any. */
-export const eventOf = (kind: Told["kind"], text: string, data?: Told["data"]): Told => ({
-  type: "event",
-  kind,
-  text,
-  ...(data === undefined ? {} : { data }),
-});
+/**
+ * An event of the transcript as a driver says one: its kind, its text and its facts, where it has
+ * any. A line of the driver's own carries what a page says it with, whatever the test is of.
+ */
+export const eventOf = (kind: Told["kind"], text: string, data?: Told["data"]): Told => {
+  if (data?.line !== undefined && runnerLine({ kind, text, data }, KOREAN) === undefined) {
+    throw new Error(`no page says the line ${String(data.line)}: ${JSON.stringify(data)}`);
+  }
+  return { type: "event", kind, text, ...(data === undefined ? {} : { data }) };
+};
 
 /** What a test has its child do beside keeping what it was asked. */
 export interface Hears {

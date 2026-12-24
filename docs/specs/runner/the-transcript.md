@@ -27,8 +27,9 @@ The runner reports every event of the driver, in order, as whole blocks ([ADR-00
   Never nested, shown as text and never run.
   A line of the runner's own, a `status`, an `error` or a `permission` whose words are the runner's or its driver's and not the product's, names itself there ([ADR-0012](../../adr/pages.md)): `line` is one of a fixed list (`RUNNER_LINES`), `session_ended` or `limit_reached` say, beside the values its sentence needs, a moment as an ISO instant.
   The pages say it in their reader's language from those facts, by the pack's `agents.page.live.lines`, and the text says it in English for whoever reads the record another way.
+  A page's sentence tells what the first line of the text tells: a reason of the runner's own (`why` of `no_session`), a command to type (`remove` of `other_browser_off`) and what was not done (`unread` of `update_told`) are facts of it.
   What the product itself said of why, or what leave was asked for, stands under the first line of the text, and is shown as it came.
-  A line without the fact, an older runner's or a product's own word, and one a page has no sentence for or finds a value missing in, is shown by its text.
+  A line without the fact, an older runner's or a product's own word, one of another kind of event, and one a page has no sentence for or finds a value missing in, is shown by its text.
   An event a sub-agent made says so there ([ADR-0131](../../adr/agent-sessions.md)): `parent` is the id of the tool call that started the sub-agent, as that call's `tool_call` event carries it in `id`, and `subagent` what the call called the sub-agent, up to 80 characters, where the driver read the call:
   under the `claude` driver the kind of sub-agent the call names and what it says the sub-agent is for, the kind first (`Explore: Read src/ of acme/web`), so that two of one kind at once are told apart, or the one of the two the call names, or the tool where it names neither.
   An event of the session's own carries neither, and so does every event of a driver whose product does not say whose a line is.

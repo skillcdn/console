@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type RestTranscriptEvent, RUNNER_LINES, type RunnerLine } from "../api.js";
+import {
+  type RestTranscriptEvent,
+  RUNNER_LINES,
+  type RunnerLine,
+  TRANSCRIPT_KINDS,
+} from "../api.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { runnerLine } from "./runner-line.js";
 import { formatInstant } from "./ui.js";
@@ -8,24 +13,43 @@ type Data = RestTranscriptEvent["data"];
 
 const AT = "2026-12-24T03:00:00.000Z";
 const said = (iso: string, tag: string) => formatInstant(iso, tag);
-const line = (data: Data, text = "What the record says in English.") => ({ data, text });
+const line = (data: Data, text = "What the record says in English.") => ({
+  kind: "status" as const,
+  data,
+  text,
+});
 
 /** Every line a runner writes, with the facts it writes beside it and a part of what a Korean page says of it. */
 const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string])[]>> = {
   not_started: [
     [{ missing: true, command: "claude" }, "명령(claude)을 찾을 수 없습니다"],
     [{ missing: true }, "명령을 찾을 수 없습니다"],
+    [{ unnamed: true }, "product.command에 적어 주세요"],
     [{}, "제품을 시작하지 못했습니다."],
   ],
-  no_session: [[{}, "세션을 열지 못했습니다"]],
+  no_session: [
+    [{}, "세션을 열지 못했습니다"],
+    [{ why: "time" }, "제때 답하지 않아"],
+    [{ why: "unnamed" }, "어느 세션인지"],
+    [{ why: "protocol", theirs: "2", ours: "1" }, "(제품 2, 러너 1)"],
+    [{ why: "old", version: "0.138.2", oldest: "0.139.0" }, "0.139.0 이상이 필요합니다"],
+    [{ why: "sandbox", sandbox: "danger-full-access", asked: "read-only" }, "샌드박스(read-only)"],
+  ],
   not_signed_in: [[{}, "로그인되어 있지 않습니다"]],
   started: [
     [{ model: "opus", version: "2.1.0", mode: "auto" }, "제품이 시작되었습니다."],
-    [{ mode: "default", asked: "auto" }, "지정된 auto 대신 default로 시작되었습니다"],
-    [{ mode: "never", sandbox: "read-only", asked: "none" }, "none 대신 read-only로"],
+    [{ mode: "default", asked: "auto" }, "지정된 권한 모드 auto 대신 default로 시작되었습니다"],
+    [{ mode: "never", sandbox: "read-only", asked: "none" }, "샌드박스 none 대신 read-only로"],
+    [
+      { mode: "never", sandbox: "jail", known: false, asked: "none" },
+      "샌드박스 none 대신 러너가 모르는 샌드박스 jail로",
+    ],
   ],
   goes_on: [[{ model: "sonnet" }, "이어 갑니다"]],
-  conversation_anew: [[{}, "새 대화를 시작합니다"]],
+  conversation_anew: [
+    [{}, "이전 대화를 이어 갈 수 없어"],
+    [{ keeps: false }, "세션마다 대화를 새로 시작합니다"],
+  ],
   compacted: [
     [{ compacted: true }, "대화를 압축했습니다."],
     [{ compacted: true, before: 182000 }, "182,000토큰"],
@@ -35,7 +59,10 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string])[]>
   model_refused: [[{}, "거부했습니다"]],
   turn_refused: [[{}, "턴을 거절했습니다"]],
   turn_failed: [[{ subtype: "error_during_execution" }, "오류로 턴이"]],
-  process_ended: [[{ exit: "code 1" }, "끝났습니다(code 1)"]],
+  process_ended: [
+    [{ exit: "code 1" }, "끝났습니다(code 1)"],
+    [{ exit: "code 2", server: "codex app-server" }, "앱 서버(codex app-server)로 답하기 전에"],
+  ],
   turn_stopped: [[{}, "턴이 멈췄습니다."]],
   turn_stopped_for_message: [[{}, "새로 온 말을"]],
   turn_without_leave: [[{}, "거절되어"]],
@@ -48,11 +75,20 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string])[]>
   ],
   subagent_again: [[{ parent: "t1" }, "다시 시작되었습니다"]],
   no_browser: [
-    [{ install: "npm install -g some-browser" }, "실행: npm install -g some-browser"],
-    [{}, "브라우저를 쓸 수 없습니다."],
+    [
+      { install: "npm install -g some-browser", node: "20.19, 22.12" },
+      "실행: npm install -g some-browser (Node.js 20.19, 22.12 이상 필요)",
+    ],
+    [{ refused: true }, "브라우저 서버를 받지 않아"],
   ],
-  other_browser_off: [[{ servers: "browser, other" }, "껐습니다: browser, other."]],
-  own_mode: [[{ asked: "auto" }, "지정된 모드(auto)"]],
+  other_browser_off: [
+    [{ servers: "browser", remove: "codex mcp remove browser" }, "실행: codex mcp remove browser."],
+  ],
+  own_mode: [
+    [{ asked: "auto" }, "지정된 모드(auto)를 받아들이지"],
+    [{ asked: "yolo", offered: false }, "모드(yolo)를 에이전트가 지원하지 않습니다."],
+    [{ asked: "yolo", offered: false, offers: "read-only, full" }, "모드: read-only, full"],
+  ],
   leave_allowed: [[{ tool: "Bash", answer: "allowed" }, "허용했습니다"]],
   leave_denied: [[{ tool: "Bash", answer: "denied" }, "거절되었습니다"]],
   leave_unanswered: [[{ tool: "edit", answer: "cancelled" }, "답하지 못했습니다"]],
@@ -64,14 +100,21 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string])[]>
   runner_updated: [[{ from: "0.8.0", to: "0.8.1" }, "0.8.0에서 0.8.1로"]],
   runner_changed: [[{}, "runner.json이 바뀌어"]],
   woken: [
-    [{ woken: "newer", console: "0.8.1" }, "새 버전의 명령(0.8.1)"],
+    [{ woken: "newer", console: "0.8.1", runs: "0.8.0" }, "콘솔은 0.8.1, 러너는 0.8.0입니다"],
     [{ woken: "product", started: "2.1.0" }, "버전은 2.1.0입니다"],
     [{ woken: "product", started: null }, "최신으로 유지"],
     [{ woken: "sign_in", until: AT }, `로그인은 ${said(AT, "ko")}에 끝납니다`],
   ],
   update_told: [
     [{ update: "told", from: "0.8.0", to: "0.8.1", notes: 2 }, "0.8.0에서 0.8.1로"],
-    [{ update: "told", from: null, to: "0.8.1", notes: 0, unread: true }, "명령이 0.8.1로"],
+    [
+      { update: "told", from: "0.8.0", to: "0.8.1", notes: 9, file: "/home/mira/desk/notes.md" },
+      "(/home/mira/desk/notes.md)",
+    ],
+    [
+      { update: "told", from: null, to: "0.8.1", notes: 0, unread: true },
+      "명령이 0.8.1로 업데이트되었다고 러너가 에이전트에게 알렸습니다. 러너가 패키지의 변경 기록을 읽지 못해",
+    ],
   ],
   usage_near: [
     [{ usage: "5-hour", used: 83, resets: AT }, `83%입니다 (5시간, ${said(AT, "ko")} 초기화)`],
@@ -79,9 +122,10 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string])[]>
   ],
   limit_reached: [
     [{ limit: "reached", until: AT, kept: 1 }, `${said(AT, "ko")}까지`],
-    [{ limit: "reached", until: null, kept: 0 }, "잠시 뒤 다시"],
+    [{ limit: "reached", until: null, kept: 0 }, "언제 풀리는지 알려 주지 않았습니다"],
   ],
-  limit_back: [[{ limit: "back", since: AT, kept: 3 }, "한도가 풀렸습니다"]],
+  limit_met: [[{ limit: "reached" }, "한도에 닿았습니다."]],
+  limit_back: [[{ limit: "back", since: AT, kept: 3 }, `${said(AT, "ko")}부터 사용량 한도로`]],
   cut: [
     [
       { cut: "product", at: AT, exit: "SIGKILL" },
@@ -99,10 +143,21 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string])[]>
   never_taken: [[{ numbers: "#3" }, "아직 필요하면"]],
   let_go_after_reset: [[{ let_go: "#3" }, "전달하지 못했습니다"]],
   own_reset_stopped: [[{ let_go: "#7" }, "새 대화(#7)"]],
-  own_reset_replaced: [[{ let_go: "#7" }, "요청(#7)"]],
+  own_reset_replaced: [[{ let_go: "#7", stands: "#9" }, "다시 요청해(#9), 앞서 한 요청(#7)"]],
   unsent: [[{ let_go: 40 }, "이벤트 40개"]],
-  unknown_output: [[{ unknown: "a line of the type news" }, "(a line of the type news)"]],
-  version_untried: [[{ untried: true, version: "2.1.9" }, "버전(2.1.9)"]],
+  plan: [[{}, "에이전트의 계획"]],
+  unknown_output: [
+    [{ unknown: "a line", type: "news", version: "2.1.9", newest: "2.1.0" }, "종류(news)의 줄을"],
+    [{ unknown: "a line", version: "2.1.9", newest: "2.1.0" }, "(확인한 최신 버전: 2.1.0)"],
+  ],
+  version_untried: [
+    [{ untried: true, version: "2.1.9", newest: "2.1.0" }, "버전(2.1.9)"],
+    [{ untried: true, version: "2.1.9", newest: "2.1.0", unread: 1 }, "읽지 못하는 내용도"],
+    [
+      { untried: true, version: "2.1.9", newest: "2.1.0", unread: 2, types: "news, poll" },
+      "읽지 못하는 내용(news, poll)도",
+    ],
+  ],
   product_changed: [[{ product: "changed", from: "2.1.0", to: "2.1.3" }, "2.1.0으로 되돌리면"]],
 };
 
@@ -132,6 +187,87 @@ describe("a line of the runner's own on a session's record (ADR-0012)", () => {
     );
     expect(failed?.rest).toBe("No such model.\nAgain.");
     expect(failed?.shows("over")).toBe(false);
+    // Which attempt it is, and what kind of failure the product calls it, no sentence says.
+    const shown = (data: Data, fact: string) => runnerLine(line(data), KOREAN)?.shows(fact);
+    expect(shown({ line: "asking_again", attempt: 2 }, "attempt")).toBe(true);
+    expect(shown({ line: "turn_failed", subtype: "error_max_turns" }, "subtype")).toBe(true);
+    expect(shown({ line: "limit_met", limit: "reached" }, "limit")).toBe(false);
+  });
+
+  it("tells whoever reads the page what the text of the record tells: what to do, and what it could not do", () => {
+    /** What stands in the text as it is written, a command, a key or a name, stands on the page too, in both languages. */
+    const told: readonly (readonly [string, Data, readonly string[]])[] = [
+      [
+        `The agent's browser did not start: the product could not start tool, so this session has no browser. On this machine: npm install -g tool, which runs on Node.js 20.19, 22.12 or later; or name "browser": "none" in runner.json.`,
+        { line: "no_browser", install: "npm install -g tool", node: "20.19, 22.12" },
+        ["npm install -g tool", "Node.js 20.19, 22.12", '"browser": "none"', "runner.json"],
+      ],
+      [
+        `The agent refused a session with the browser's server: one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.\nno such server`,
+        { line: "no_browser", refused: true },
+        ['"browser": "none"', "runner.json"],
+      ],
+      [
+        `The product's own configuration starts a browser too, as a, b: off for this session, which has the browser runner.json names. Take it out (codex mcp remove a; codex mcp remove b), or name "browser": "none" in runner.json to keep your own.`,
+        {
+          line: "other_browser_off",
+          servers: "a, b",
+          remove: "codex mcp remove a; codex mcp remove b",
+        },
+        ["(a, b)", "codex mcp remove a; codex mcp remove b", '"browser": "none"', "runner.json"],
+      ],
+      [
+        "runner.json names the mode yolo, which this agent does not offer (it offers read-only, full): it runs in its own, and what it asks leave for is refused.",
+        { line: "own_mode", asked: "yolo", offered: false, offers: "read-only, full" },
+        ["runner.json", "yolo", "read-only, full"],
+      ],
+      [
+        "The product's process ended with code 2 before it answered as its app server, which this driver speaks to (codex app-server).\nunrecognized",
+        { line: "process_ended", exit: "code 2", server: "codex app-server" },
+        ["code 2", "codex app-server"],
+      ],
+      [
+        "The product could not be started: runner.json names the driver acp and no command for it. Say which program speaks the protocol, as product.command.",
+        { line: "not_started", unnamed: true },
+        ["runner.json", "acp", "product.command"],
+      ],
+    ];
+    for (const [text, data, written] of told) {
+      for (const pack of [KOREAN, ENGLISH]) {
+        const page = runnerLine(line(data, text), pack);
+        for (const word of written) {
+          expect(text).toContain(word.replace(/^\((.*)\)$/, "$1"));
+          expect(page?.text, `${pack.tag}: ${text}`).toContain(word);
+        }
+        expect(page?.rest).toBe(text.split("\n")[1] ?? "");
+      }
+    }
+  });
+
+  it("is a status, an error or a leave asked for: no other event says one", () => {
+    const event = line({ line: "turn_stopped" });
+    for (const kind of TRANSCRIPT_KINDS) {
+      expect(runnerLine({ ...event, kind }, KOREAN) === undefined, kind).toBe(
+        !["status", "error", "permission"].includes(kind),
+      );
+    }
+  });
+
+  it("dates a cut nobody saw about when, and one the runner saw at it", () => {
+    for (const [by, about] of [
+      ["machine", true],
+      ["lost", true],
+      ["stopped", false],
+      ["product", false],
+    ] as const) {
+      const at = said(AT, "ko");
+      expect(runnerLine(line({ line: "cut", cut: by, at: AT }), KOREAN)?.text, by).toContain(
+        `${at}${about ? "쯤" : "에"} 에이전트가`,
+      );
+      expect(runnerLine(line({ line: "cut_back", by, at: AT }), ENGLISH)?.text, by).toContain(
+        `cut ${about ? "about" : "at"} ${said(AT, "en")}`,
+      );
+    }
   });
 
   it("is left to the record's text where it is none, or lacks what its sentence needs", () => {
@@ -151,6 +287,9 @@ describe("a line of the runner's own on a session's record (ADR-0012)", () => {
       { line: "cut", cut: "else", at: AT },
       { line: "unsent", let_go: "#4" },
       { line: "runner_updated", from: "0.8.0" },
+      { line: "no_session", why: "some_reason_of_a_newer_runner" },
+      { line: "no_session", why: "old", version: "0.138.2" },
+      { line: "woken", woken: "newer", console: "0.8.1" },
     ];
     for (const data of told) {
       expect(runnerLine(line(data), KOREAN), JSON.stringify(data)).toBeUndefined();

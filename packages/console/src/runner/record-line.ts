@@ -36,7 +36,10 @@ export const turnStopped = (forMessage: boolean): EventOf =>
 
 /** The browser's server did not start, with the product's own reason where it gave one. */
 export const browserNotStarted = (why = ""): EventOf =>
-  lineEvent("no_browser", withWhy(BROWSER_NOT_STARTED, why), { install: HEADLESS_TOOL.install });
+  lineEvent("no_browser", withWhy(BROWSER_NOT_STARTED, why), {
+    install: HEADLESS_TOOL.install,
+    node: HEADLESS_TOOL.node,
+  });
 
 /** The conversation the session was to go on with is not there: said by whom, and why. */
 export const conversationAnew = (who: "product" | "agent", why: string): EventOf =>
@@ -58,24 +61,45 @@ export const notStarted = (error: string, command?: string): EventOf =>
       )
     : errorLine("not_started", withWhy("The product could not be started.", error));
 
-/** How a product's process ended that nobody ended, with the end of what it wrote of it. */
+/**
+ * How a product's process ended that nobody ended, with the end of what it wrote of it. `server`
+ * is the command it was started as to answer the driver, for one that ended before it did.
+ */
 export const processEnded = (
   exit: { readonly code: number | null; readonly signal: string | null },
   errors: string,
-  before = "",
+  server?: string,
 ): EventOf =>
   errorLine(
     "process_ended",
     withWhy(
-      `The product's process ended ${exit.signal === null ? `with code ${exit.code}` : `on ${exit.signal}`}${before}.`,
+      `The product's process ended ${exit.signal === null ? `with code ${exit.code}` : `on ${exit.signal}`}${server === undefined ? "" : ` before it answered as its app server, which this driver speaks to (${server})`}.`,
       errors,
     ),
-    { exit: exit.signal ?? `code ${exit.code}` },
+    {
+      exit: exit.signal ?? `code ${exit.code}`,
+      ...(server === undefined ? {} : { server }),
+    },
   );
 
-/** The product opened no session to work in, or says that nobody is signed in to it. */
+/** The product opened no session to work in, or says that nobody is signed in to it: in its words. */
 export const noSession = (why: string): EventOf =>
   errorLine("no_session", withWhy("The product did not open a session.", why));
+
+/**
+ * What a driver itself found that no session opens by, which is a sentence of ours: the product
+ * did not answer in `time`; it answered with a session it left `unnamed`; it speaks another
+ * version of the `protocol`; it is too `old`; or its `sandbox` would allow more than was asked.
+ */
+export type NoSessionWhy = "time" | "unnamed" | "protocol" | "old" | "sandbox";
+export const noSessionSince = (
+  why: NoSessionWhy,
+  words: string,
+  data: Readonly<Record<string, Fact>> = {},
+): EventOf =>
+  errorLine("no_session", `The product did not open a session: ${words}`, { why, ...data });
+export const NO_ANSWER_IN_TIME = noSessionSince("time", "it did not answer in time.");
+export const NO_SESSION_NAMED = noSessionSince("unnamed", "it answered without saying which.");
 export const notSignedIn = (why: string): EventOf =>
   errorLine("not_signed_in", withWhy("The product is not signed in.", why));
 
@@ -107,6 +131,15 @@ export const leaveAsked = (
 
 export const modelRefused = (): EventOf =>
   errorLine("model_refused", "The model refused to answer.");
+
+/**
+ * The product's usage limit, as the product says it where it does: what the runner does of it is
+ * a line of the runner's own (`limit_reached`).
+ */
+export const limitMet = (said: string): EventOf =>
+  said.length === 0
+    ? errorLine("limit_met", "The product's usage limit is reached.", { limit: "reached" })
+    : { type: "event", kind: "error", text: said, data: { limit: "reached" } };
 
 /** A turn that ended with an error: in the product's words, where it said any. */
 export const turnFailed = (said: string, data?: Readonly<Record<string, Fact>>): EventOf =>

@@ -2,7 +2,7 @@ import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
 import { ApiError } from "../client.js";
 import type { RestAgentSessionEndInput, RestAgentSessionInput, RestSignal } from "../schemas.js";
-import { cutLine } from "./cut.js";
+import { cutFacts, cutLine } from "./cut.js";
 import { WITHHELD } from "./redact.js";
 import type { RunnerState } from "./runner.js";
 import {
@@ -307,6 +307,24 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     expect(cutLine({ at: SEEN, by: "lost", times, until: SEEN }, (iso) => iso)).toContain(
       `It is the ${words} cut in a row`,
     );
+  });
+
+  it("carries how often it was cut only with what the runner does of it: waits until a moment, or goes on no more", () => {
+    const at = new Date(SEEN).toISOString();
+    const until = SEEN + 900_000;
+    const waits = new Date(until).toISOString();
+    expect(cutFacts({ at: SEEN, times: 1 })).toEqual({ at });
+    expect(cutFacts({ at: SEEN, times: 2, until })).toEqual({ at, times: 2, until: waits });
+    expect(cutFacts({ at: SEEN, times: 3, until })).toEqual({ at, times: 3, until: waits });
+    // Past the last time the runner goes on by itself it waits for no moment, whatever is kept.
+    expect(cutFacts({ at: SEEN, times: 4, until })).toEqual({ at, times: 4 });
+    // With no moment kept, a page would say that the runner goes on no more, which it does.
+    expect(cutFacts({ at: SEEN, times: 2 })).toEqual({ at });
+    expect(cutFacts({ at: SEEN, booted: SEEN, detail: "with code 137" })).toEqual({
+      at,
+      booted: at,
+      exit: "code 137",
+    });
   });
 
   it("is not brought back where its product ends at rest, or says itself why the agent cannot go on", async ({

@@ -11,6 +11,7 @@ import {
   type RestTranscriptEventInput,
   restRunnerHeartbeatInputSchema,
 } from "../../schemas.js";
+import type { RunnerLine } from "../../vocabulary.js";
 import { DEFAULT_RUNNER_CONFIG, type RunnerConfig } from "../config.js";
 import {
   createRunner,
@@ -464,17 +465,26 @@ export function fakeConsole() {
       event.kind,
       event.text,
     ]);
+  /** What the runner's own lines of a name carry beside it, on the record of the session begun `index`th. */
+  const lines = (name: RunnerLine, index = 1) =>
+    (kept.get(`0199c4d8-0000-7000-8000-00000000000${index}`) ?? []).flatMap(({ data = {} }) => {
+      const { line, ...facts } = data;
+      return line === name ? [facts] : [];
+    });
   /** The runner's own lines the console has that a page could not say in its reader's words (ADR-0012). */
   const unsaid = () =>
     [...kept.values()]
       .flat()
       .filter((event) => event.data?.line !== undefined)
       .filter(
-        (event) => runnerLine({ text: event.text, data: event.data ?? {} }, KOREAN) === undefined,
+        (event) =>
+          runnerLine({ kind: event.kind, text: event.text, data: event.data ?? {} }, KOREAN) ===
+          undefined,
       );
   return {
     client,
     unsaid,
+    lines,
     beats,
     begun,
     ended,

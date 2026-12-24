@@ -2,6 +2,7 @@ import {
   type RestTranscriptEvent,
   RUNNER_LINES,
   type RunnerLine,
+  type TranscriptKind,
   usageWindowName,
 } from "../api.js";
 import type { LanguagePack, Messages } from "../i18n/index.js";
@@ -19,8 +20,9 @@ interface Facts {
   readonly count: (name: string) => number | undefined;
   /** A number as the page's language writes one. */
   readonly amount: (name: string) => string | undefined;
-  /** Whether a fact says yes. */
+  /** Whether a fact says yes, and whether one says no: one that is not there says neither. */
   readonly has: (name: string) => boolean;
+  readonly not: (name: string) => boolean;
   /** A moment, as the page's language writes one. */
   readonly moment: (name: string) => string | undefined;
 }
@@ -39,6 +41,7 @@ function factsOf(data: RestTranscriptEvent["data"], tag: string): Facts {
     count,
     amount: (name) => count(name)?.toLocaleString(tag),
     has: (name) => data[name] === true,
+    not: (name) => data[name] === false,
     moment: (name) => {
       const fact = word(name);
       return fact === undefined || Number.isNaN(Date.parse(fact))
@@ -89,25 +92,54 @@ const SENTENCES: Readonly<
   Record<RunnerLine, (facts: Facts, words: Lines, agents: Messages["agents"]) => string | undefined>
 > = {
   not_started: (facts, words) =>
-    facts.has("missing") ? words.not_found(facts.word("command")) : words.not_started,
-  no_session: (_, words) => words.no_session,
+    facts.has("missing")
+      ? words.not_found(facts.word("command"))
+      : facts.has("unnamed")
+        ? words.not_named
+        : words.not_started,
+  no_session: (facts, { no_session: words }) => {
+    // Without a reason of the driver's it is the product's own, which stands under the line.
+    switch (facts.word("why")) {
+      case undefined:
+        return words.plain;
+      case "time":
+        return words.time;
+      case "unnamed":
+        return words.unnamed;
+      case "protocol":
+        return withAll([facts.word("theirs"), facts.word("ours")], words.protocol);
+      case "old":
+        return withAll([facts.word("version"), facts.word("oldest")], words.old);
+      case "sandbox":
+        return withAll([facts.word("sandbox"), facts.word("asked")], words.sandbox);
+      default:
+        return undefined;
+    }
+  },
   not_signed_in: (_, words) => words.not_signed_in,
   started: (facts, words) => {
     const asked = facts.word("asked");
-    const as = facts.word("sandbox") ?? facts.word("mode");
-    return asked === undefined || as === undefined
-      ? words.started
-      : words.started_otherwise(as, asked);
+    const sandbox = facts.word("sandbox");
+    const mode = facts.word("mode");
+    if (asked === undefined || (sandbox ?? mode) === undefined) {
+      return words.started;
+    }
+    return sandbox === undefined
+      ? withAll([mode, asked], words.started_in_mode)
+      : words.started_in_sandbox(sandbox, asked, !facts.not("known"));
   },
   goes_on: (_, words) => words.goes_on,
-  conversation_anew: (_, words) => words.conversation_anew,
+  conversation_anew: (facts, words) =>
+    facts.not("keeps") ? words.conversation_each : words.conversation_anew,
   compacted: (facts, words) => words.compacted(facts.amount("before")),
   not_compacted: (_, words) => words.not_compacted,
   asking_again: (_, words) => words.asking_again,
   model_refused: (_, words) => words.model_refused,
   turn_refused: (_, words) => words.turn_refused,
   turn_failed: (_, words) => words.turn_failed,
-  process_ended: processOf,
+  process_ended: (facts, words) =>
+    withAll([facts.word("exit"), facts.word("server")], words.process_ended_before) ??
+    processOf(facts, words),
   turn_stopped: (_, words) => words.turn_stopped,
   turn_stopped_for_message: (_, words) => words.turn_stopped_for_message,
   turn_without_leave: (_, words) => words.turn_without_leave,
@@ -115,12 +147,22 @@ const SENTENCES: Readonly<
   turn_at_requests: (_, words) => words.turn_at_requests,
   subagent_over: (facts, words) => named(words.subagent_over, facts.word("over")),
   subagent_again: (_, words) => words.subagent_again,
-  no_browser: (facts, words) => words.no_browser(facts.word("install")),
-  other_browser_off: (facts, words) => withAll([facts.word("servers")], words.other_browser_off),
-  own_mode: (facts, words) => withAll([facts.word("asked")], words.own_mode),
+  no_browser: (facts, words) =>
+    facts.has("refused")
+      ? words.browser_refused
+      : withAll([facts.word("install"), facts.word("node")], words.no_browser),
+  other_browser_off: (facts, words) =>
+    withAll([facts.word("servers"), facts.word("remove")], words.other_browser_off),
+  own_mode: (facts, words) =>
+    withAll([facts.word("asked")], (asked) =>
+      facts.not("offered")
+        ? words.mode_not_offered(asked, facts.word("offers"))
+        : words.own_mode(asked),
+    ),
   leave_allowed: (_, words) => words.leave_allowed,
   leave_denied: (_, words) => words.leave_denied,
   leave_unanswered: (_, words) => words.leave_unanswered,
+  plan: (_, words) => words.plan,
   session_ended: (facts, words, agents) =>
     withAll([named(agents.page.sessions.ends, facts.word("ended"))], words.session_ended),
   waits_for_subagents: (facts, words) =>
@@ -142,7 +184,7 @@ const SENTENCES: Readonly<
   woken: (facts, { woken: words }) => {
     switch (facts.word("woken")) {
       case "newer":
-        return withAll([facts.word("console")], words.newer);
+        return withAll([facts.word("console"), facts.word("runs")], words.newer);
       case "product":
         return words.product(facts.word("started"));
       case "sign_in":
@@ -152,7 +194,11 @@ const SENTENCES: Readonly<
     }
   },
   update_told: (facts, words) =>
-    withAll([facts.word("to")], (to) => words.update_told(facts.word("from"), to)),
+    withAll([facts.word("to")], (to) =>
+      facts.has("unread")
+        ? words.update_unread(facts.word("from"), to)
+        : words.update_told(facts.word("from"), to, facts.word("file")),
+    ),
   usage_near: (facts, words, agents) =>
     withAll([facts.word("usage")], (window) =>
       words.usage_near(
@@ -161,6 +207,7 @@ const SENTENCES: Readonly<
         facts.moment("resets"),
       ),
     ),
+  limit_met: (_, words) => words.limit_met,
   limit_reached: (facts, words) => words.limit_reached(facts.moment("until")),
   limit_back: (facts, words) => withAll([facts.moment("since")], words.limit_back),
   cut: (facts, words) => {
@@ -189,10 +236,21 @@ const SENTENCES: Readonly<
   never_taken: (facts, words) => withAll([facts.word("numbers")], words.never_taken),
   let_go_after_reset: (facts, words) => withAll([facts.word("let_go")], words.let_go_after_reset),
   own_reset_stopped: (facts, words) => withAll([facts.word("let_go")], words.own_reset_stopped),
-  own_reset_replaced: (facts, words) => withAll([facts.word("let_go")], words.own_reset_replaced),
+  own_reset_replaced: (facts, words) =>
+    withAll([facts.word("let_go"), facts.word("stands")], words.own_reset_replaced),
   unsent: (facts, words) => withAll([facts.count("let_go")], words.unsent),
-  unknown_output: (facts, words) => withAll([facts.word("unknown")], words.unknown_output),
-  version_untried: (facts, words) => withAll([facts.word("version")], words.version_untried),
+  unknown_output: (facts, words) =>
+    withAll([facts.word("version"), facts.word("newest")], (version, newest) =>
+      words.unknown_output(facts.word("type"), version, newest),
+    ),
+  version_untried: (facts, words) =>
+    withAll([facts.word("version"), facts.word("newest")], (version, newest) =>
+      words.version_untried(
+        version,
+        newest,
+        facts.count("unread") === undefined ? undefined : (facts.word("types") ?? ""),
+      ),
+    ),
   product_changed: (facts, words) =>
     withAll([facts.word("from"), facts.word("to")], words.product_changed),
 };
@@ -203,9 +261,13 @@ const BESIDE: Readonly<Partial<Record<RunnerLine, readonly string[]>>> = {
   started: RUNS_WITH,
   goes_on: RUNS_WITH,
   asking_again: ["attempt"],
+  turn_failed: ["subtype"],
 };
 
 const LINES: ReadonlySet<unknown> = new Set(RUNNER_LINES);
+
+/** The kinds of event a runner writes its lines as: another that names one is not the runner's word. */
+const KINDS: ReadonlySet<TranscriptKind> = new Set(["status", "error", "permission"]);
 
 export interface ReadLine {
   /** The sentence, in the reader's language. */
@@ -218,11 +280,11 @@ export interface ReadLine {
 
 /** A line of the runner's own as the page says it, or nothing for an event that is none, or that the page has no sentence for. */
 export function runnerLine(
-  event: Pick<RestTranscriptEvent, "data" | "text">,
+  event: Pick<RestTranscriptEvent, "kind" | "data" | "text">,
   pack: LanguagePack,
 ): ReadLine | undefined {
   const name = event.data.line;
-  if (!LINES.has(name)) {
+  if (!KINDS.has(event.kind) || !LINES.has(name)) {
     return undefined;
   }
   const line = name as RunnerLine;

@@ -406,7 +406,9 @@ describe("the acp driver", () => {
     expect(seen.slice(2)).toEqual([
       eventOf("thinking", "Let me look."),
       eventOf("assistant", "I will list the desk."),
-      eventOf("status", "Plan:\n- [in_progress] List the desk\n- [pending] Report"),
+      eventOf("status", "The agent's plan:\n- [in_progress] List the desk\n- [pending] Report", {
+        line: "plan",
+      }),
       eventOf("tool_call", "List files\nls -la", { tool: "execute", id: "call-1" }),
       {
         type: "event",
@@ -605,7 +607,7 @@ describe("the acp driver", () => {
       eventOf(
         "status",
         "runner.json names the mode yolo, which this agent does not offer (it offers read-only, agent, full): it runs in its own, and what it asks leave for is refused.",
-        { line: "own_mode", asked: "yolo", offers: "read-only, agent, full" },
+        { line: "own_mode", asked: "yolo", offered: false, offers: "read-only, agent, full" },
       ),
     );
 
@@ -1177,7 +1179,7 @@ describe("the acp driver", () => {
       eventOf(
         "status",
         'The agent refused a session with the browser\'s server: one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.\nmcpServers: not taken',
-        { line: "no_browser" },
+        { line: "no_browser", refused: true },
       ),
       { type: "conversation", id: "sess-1" },
       { type: "running", model: "lathe-small", effort: "low", version: "2.3.1" },
@@ -1254,7 +1256,7 @@ describe("the acp driver", () => {
       eventOf(
         "status",
         "This agent goes on with no conversation from one session to the next: a new one begins.",
-        { line: "conversation_anew" },
+        { line: "conversation_anew", keeps: false },
       ),
       // Said as one begun anew: the runner counts nothing from before it as held (ADR-0166).
       { type: "conversation", id: "sess-1", anew: true },
@@ -1752,8 +1754,8 @@ describe("the acp driver", () => {
     expect(await until(driverFor(newer).start(OPTIONS), [], isType("ended"))).toEqual([
       eventOf(
         "error",
-        "The product did not open a session.\nIt speaks version 2 of the Agent Client Protocol, and this runner version 1.",
-        { line: "no_session" },
+        "The product did not open a session: it speaks version 2 of the Agent Client Protocol, and this runner version 1.",
+        { line: "no_session", why: "protocol", theirs: "2", ours: "1" },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
       { type: "ended", how: "exited" },
@@ -1776,8 +1778,9 @@ describe("the acp driver", () => {
     async (result) => {
       const odd = agentThat({ answers: { "session/new": { result } } });
       expect(await until(driverFor(odd).start(OPTIONS), [], isType("ended"))).toEqual([
-        eventOf("error", "The product did not open a session.\nIt answered without saying which.", {
+        eventOf("error", "The product did not open a session: it answered without saying which.", {
           line: "no_session",
+          why: "unnamed",
         }),
         { type: "cannot_go_on", state: "failed", reason: "start" },
         { type: "ended", how: "exited" },
@@ -2008,8 +2011,8 @@ describe("the acp driver", () => {
     expect(await until(driver.start(OPTIONS), [], isType("ended"))).toEqual([
       eventOf(
         "error",
-        "The product could not be started.\nrunner.json names the driver acp and no command for it: say which program speaks the protocol, as product.command.",
-        { line: "not_started" },
+        "The product could not be started: runner.json names the driver acp and no command for it. Say which program speaks the protocol, as product.command.",
+        { line: "not_started", unnamed: true },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
       { type: "ended", how: "crashed" },

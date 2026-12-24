@@ -113,21 +113,39 @@ describe.concurrent("the runner, of a version of its product the driver was not 
     const what = 'a line of the kind "tool_stream"';
     const { console, log, saved, begun } = setup({ driver: { version: "2.1.9" } });
     const session = await begun();
-    session.emit(NEWER, { type: "unknown", what }, { type: "unknown", what });
+    const kind = "tool_stream";
+    session.emit(NEWER, { type: "unknown", what, kind }, { type: "unknown", what, kind });
+    // One the product has no plain name for.
+    const nameless = "a line that is no message of its stream";
+    session.emit({ type: "unknown", what: nameless });
     await until("the kind to be kept", () => saved.some((state) => state.unknown !== undefined));
-    expect(saved.at(-1)?.unknown).toEqual([what]);
     session.emit(
       { type: "cannot_go_on", state: "failed", reason: "crashed" },
       { type: "ended", how: "crashed" },
     );
     await until("the end of the session", () => console.ended.length === 1);
+    expect(saved.at(-1)?.unknown).toEqual([what, nameless]);
     expect(said(console)).toEqual([
-      `The product wrote ${what}, which the driver does not read: something it says may be missed. ${UNTRIED}. A newer console command may know it.`,
-      `The product's version may be why: ${UNTRIED}. In this session it wrote what the driver does not read: ${what}. A newer console command may know it.`,
+      ...[what, nameless].map(
+        (one) =>
+          `The product wrote ${one}, which the driver does not read: something it says may be missed. ${UNTRIED}. A newer console command may know it.`,
+      ),
+      `The product's version may be why: ${UNTRIED}. In this session it wrote what the driver does not read: ${what}; ${nameless}. A newer console command may know it.`,
     ]);
-    expect(log.filter((line) => line.includes("does not read"))).toEqual([
-      `the product wrote ${what}, which the driver does not read; ${UNTRIED}`,
+    // A page says the version, the newest one tried and the kind in its reader's language.
+    const versions = { version: "2.1.9", newest: "2.1.0" };
+    expect(console.lines("unknown_output")).toEqual([
+      { unknown: what, type: kind, ...versions },
+      { unknown: nameless, ...versions },
     ]);
+    expect(console.lines("version_untried")).toEqual([
+      { untried: true, ...versions, unread: 2, types: kind },
+    ]);
+    expect(log.filter((line) => line.includes("does not read"))).toEqual(
+      [what, nameless].map(
+        (one) => `the product wrote ${one}, which the driver does not read; ${UNTRIED}`,
+      ),
+    );
   });
 
   it("says a kind on no record twice, and on none under a version the driver was tried with", async ({

@@ -8,7 +8,10 @@ import {
   leaveAsked,
   lineEvent,
   modelRefused,
+  NO_ANSWER_IN_TIME,
+  NO_SESSION_NAMED,
   noSession,
+  noSessionSince,
   notSignedIn,
   notStarted,
   processEnded,
@@ -629,7 +632,7 @@ function sessionOf(
             (entry) => `- [${textOf(entry.status) ?? "pending"}] ${textOf(entry.content) ?? ""}`,
           );
         if (lines.length > 0) {
-          emit({ type: "event", kind: "status", text: `Plan:\n${lines.join("\n")}` });
+          emit(lineEvent("plan", `The agent's plan:\n${lines.join("\n")}`));
         }
         return;
       }
@@ -795,7 +798,11 @@ function sessionOf(
           lineEvent(
             "own_mode",
             `runner.json names the mode ${named}, which this agent does not offer${offered.length === 0 ? "" : ` (it offers ${offered.join(", ")})`}: it runs in its own, and what it asks leave for is refused.`,
-            { asked: named, ...(offered.length === 0 ? {} : { offers: offered.join(", ") }) },
+            {
+              asked: named,
+              offered: false,
+              ...(offered.length === 0 ? {} : { offers: offered.join(", ") }),
+            },
           ),
         );
       }
@@ -959,8 +966,10 @@ function sessionOf(
     const version = isObject(initialized) ? initialized.protocolVersion : undefined;
     if (version !== PROTOCOL_VERSION) {
       cannotStart(
-        noSession(
-          `It speaks version ${String(version)} of the Agent Client Protocol, and this runner version ${PROTOCOL_VERSION}.`,
+        noSessionSince(
+          "protocol",
+          `it speaks version ${String(version)} of the Agent Client Protocol, and this runner version ${PROTOCOL_VERSION}.`,
+          { theirs: String(version), ours: String(PROTOCOL_VERSION) },
         ),
         "start",
       );
@@ -1011,6 +1020,7 @@ function sessionOf(
         lineEvent(
           "conversation_anew",
           "This agent goes on with no conversation from one session to the next: a new one begins.",
+          { keeps: false },
         ),
       );
     }
@@ -1037,13 +1047,14 @@ function sessionOf(
               `The agent refused a session with the browser's server: one is opened without it, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.`,
               error.message,
             ),
+            { refused: true },
           ),
         );
         return connection.request("session/new", { ...place, mcpServers: [] });
       });
       session = isObject(opened) ? textOf(opened.sessionId) : undefined;
       if (session === undefined) {
-        cannotStart(noSession("It answered without saying which."), "start");
+        cannotStart(NO_SESSION_NAMED, "start");
         return;
       }
     }
@@ -1089,7 +1100,7 @@ function sessionOf(
     });
     const late = wait(START_TIMEOUT_MS).then(() => {
       if (!ready && !gaveUp && !stopping) {
-        cannotStart(noSession("It did not answer in time."), "start");
+        cannotStart(NO_ANSWER_IN_TIME, "start");
       }
     });
     void late;
@@ -1150,10 +1161,14 @@ function sessionOf(
   };
 }
 
-/** A session that never began, with why: said once, as an agent that cannot go on. */
-function unstarted(text: string): DriverSession {
+/** A session that never began, its `runner.json` naming no command: said once, as an agent that cannot go on. */
+function unstarted(): DriverSession {
   async function* events(): AsyncGenerator<DriverEvent> {
-    yield errorLine("not_started", withWhy("The product could not be started.", text));
+    yield errorLine(
+      "not_started",
+      "The product could not be started: runner.json names the driver acp and no command for it. Say which program speaks the protocol, as product.command.",
+      { unnamed: true },
+    );
     yield { type: "cannot_go_on", state: "failed", reason: "start" };
     yield { type: "ended", how: "crashed" };
   }
@@ -1249,9 +1264,7 @@ export function createAcpDriver(host: DriverHost): Driver {
     },
     start(options) {
       if (command === undefined) {
-        return unstarted(
-          "runner.json names the driver acp and no command for it: say which program speaks the protocol, as product.command.",
-        );
+        return unstarted();
       }
       return sessionOf(
         start(options.cwd, options.env),

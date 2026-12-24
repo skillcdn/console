@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createClaudeDriver } from "./claude.js";
-import { fakeChild } from "./testing/child.js";
+import { eventOf, fakeChild } from "./testing/child.js";
 import type { DriverEvent } from "./types.js";
 
 // The `claude` driver and the product's allowance, against a product that is not there. The
@@ -357,6 +357,24 @@ describe("the claude driver and the product's allowance", () => {
       until: undefined,
     });
     expect(worded.some((event) => event.type === "turn_completed")).toBe(false);
+  });
+
+  it("says the limit itself where the product writes no word of it, once, as a line a page has words for", async () => {
+    const met = eventOf("error", "The product's usage limit is reached.", {
+      line: "limit_met",
+      limit: "reached",
+    });
+    const errors = (events: readonly DriverEvent[]) =>
+      events.filter((event) => event.type === "event" && event.kind === "error");
+    const wordless = { ...LIMIT_SAID, message: { ...LIMIT_SAID.message, content: [] } };
+    const silent = { ...LIMIT_RESULT, result: "", api_error: "usage_limit_reached" };
+    for (const lines of [[wordless, silent], [silent]]) {
+      expect(errors(await product([INIT, replay("m1"), ...lines]).events())).toEqual([met]);
+    }
+    // In the product's own words it is the product's, and no page says it otherwise.
+    expect(errors(await product([INIT, replay("m1"), LIMIT_RESULT]).events())).toEqual([
+      eventOf("error", LIMIT_WORDS, { limit: "reached" }),
+    ]);
   });
 
   it("takes the moment a refused request named where the limit's own line names none", async () => {

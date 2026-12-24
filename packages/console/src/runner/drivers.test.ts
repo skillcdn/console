@@ -263,8 +263,9 @@ describe.each(DRIVERS.filter((driver) => driver.opens !== undefined))(
       await vi.advanceTimersByTimeAsync(1);
       await read;
       expect(events).toEqual([
-        eventOf("error", "The product did not open a session.\nIt did not answer in time.", {
+        eventOf("error", "The product did not open a session: it did not answer in time.", {
           line: "no_session",
+          why: "time",
         }),
         { type: "cannot_go_on", state: "failed", reason: "start" },
         { type: "ended", how: "exited" },

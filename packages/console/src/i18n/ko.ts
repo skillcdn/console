@@ -2429,13 +2429,29 @@ export const ko: Messages = {
           not_started: "제품을 시작하지 못했습니다.",
           not_found: (command) =>
             `제품을 시작하지 못했습니다. 명령${command === undefined ? "" : `(${command})`}을 찾을 수 없습니다. 설치하거나, 명령이 있는 폴더를 러너의 PATH에 넣어 주세요.`,
-          no_session: "제품이 세션을 열지 못했습니다.",
+          not_named:
+            "제품을 시작하지 못했습니다. runner.json의 드라이버가 acp인데 명령이 없습니다. 이 프로토콜을 쓰는 프로그램을 product.command에 적어 주세요.",
+          no_session: {
+            plain: "제품이 세션을 열지 못했습니다.",
+            time: "제품이 제때 답하지 않아 세션을 열지 못했습니다.",
+            unnamed: "제품이 어느 세션인지 알려 주지 않아 세션을 열지 못했습니다.",
+            protocol: (theirs, ours) =>
+              `제품이 세션을 열지 못했습니다. Agent Client Protocol의 버전이 서로 다릅니다(제품 ${theirs}, 러너 ${ours}).`,
+            old: (version, oldest) =>
+              `제품이 세션을 열지 못했습니다. 제품의 버전은 ${version}이고, 러너에는 ${oldest} 이상이 필요합니다. 설치한 방법으로 업데이트해 주세요.`,
+            sandbox: (sandbox, asked) =>
+              `제품이 지정된 샌드박스(${asked})보다 더 많이 허용하는 샌드박스(${sandbox})로 시작하려 해, 세션을 열지 않았습니다.`,
+          },
           not_signed_in: "제품이 로그인되어 있지 않습니다.",
           started: "제품이 시작되었습니다.",
-          started_otherwise: (as, asked) =>
-            `제품이 지정된 ${asked} 대신 ${asWay(as)} 시작되었습니다.`,
+          started_in_mode: (mode, asked) =>
+            `제품이 지정된 권한 모드 ${asked} 대신 ${asWay(mode)} 시작되었습니다.`,
+          started_in_sandbox: (sandbox, asked, known) =>
+            `제품이 지정된 샌드박스 ${asked} 대신 ${known ? "" : "러너가 모르는 샌드박스 "}${asWay(sandbox)} 시작되었습니다.`,
           goes_on: "제품이 다른 모델이나 다른 권한 모드로 이어 갑니다.",
           conversation_anew: "이전 대화를 이어 갈 수 없어 새 대화를 시작합니다.",
+          conversation_each:
+            "이 에이전트는 이전 대화를 이어 가지 않고, 세션마다 대화를 새로 시작합니다.",
           compacted: (before) =>
             before === undefined
               ? "제품이 대화를 압축했습니다."
@@ -2446,6 +2462,8 @@ export const ko: Messages = {
           turn_refused: "제품이 턴을 거절했습니다.",
           turn_failed: "오류로 턴이 끝났습니다.",
           process_ended: (exit) => `제품의 프로세스가 끝났습니다(${exit}).`,
+          process_ended_before: (exit, server) =>
+            `제품의 프로세스가 앱 서버(${server})로 답하기 전에 끝났습니다(${exit}).`,
           turn_stopped: "턴이 멈췄습니다.",
           turn_stopped_for_message: "새로 온 말을 읽으려고 턴을 멈췄습니다.",
           turn_without_leave: "필요한 권한이 거절되어 에이전트가 턴을 끝냈습니다.",
@@ -2457,15 +2475,20 @@ export const ko: Messages = {
             stopped: "서브 에이전트가 중단되었습니다.",
           },
           subagent_again: "서브 에이전트가 다시 시작되었습니다.",
-          no_browser: (install) =>
-            `에이전트의 브라우저가 시작되지 않아 이 세션에서는 브라우저를 쓸 수 없습니다.${install === undefined ? "" : ` 에이전트의 머신에서 실행: ${install}`}`,
-          other_browser_off: (servers) =>
-            `제품 설정에 있는 다른 브라우저를 이 세션에서는 껐습니다: ${servers}.`,
+          no_browser: (install, node) =>
+            `에이전트의 브라우저가 시작되지 않아 이 세션에서는 브라우저를 쓸 수 없습니다. 에이전트의 머신에서 실행: ${install} (Node.js ${node} 이상 필요). 브라우저 없이 쓰려면 runner.json에 "browser": "none"을 적어 주세요.`,
+          browser_refused:
+            '에이전트가 브라우저 서버를 받지 않아 이 세션에서는 브라우저를 쓸 수 없습니다. 이 서버를 받지 않는 에이전트라면 runner.json에 "browser": "none"을 적어 주세요.',
+          other_browser_off: (servers, remove) =>
+            `제품 설정에도 브라우저가 있어(${servers}) 이 세션에서는 껐습니다. 세션은 runner.json의 브라우저를 씁니다. 제품 설정에서 빼려면 실행: ${remove}. 그대로 쓰려면 runner.json에 "browser": "none"을 적어 주세요.`,
           own_mode: (asked) =>
-            `에이전트가 지정된 모드(${asked})로 실행되지 않습니다. 자기 모드로 실행되고, 허락을 구하는 일은 거절됩니다.`,
+            `에이전트가 지정된 모드(${asked})를 받아들이지 않았습니다. 자기 모드로 실행되고, 허락을 구하는 일은 거절됩니다.`,
+          mode_not_offered: (asked, offers) =>
+            `runner.json에 적힌 모드(${asked})를 에이전트가 지원하지 않습니다.${offers === undefined ? "" : ` 지원하는 모드: ${offers}.`} 자기 모드로 실행되고, 허락을 구하는 일은 거절됩니다.`,
           leave_allowed: "터미널에서 허락할 사람이 없어 자동으로 허용했습니다.",
           leave_denied: "터미널에서 허락할 사람이 없어 거절되었습니다.",
           leave_unanswered: "에이전트가 답할 방법을 주지 않아 답하지 못했습니다.",
+          plan: "에이전트의 계획:",
           session_ended: (how) => `세션이 끝났습니다: ${how}.`,
           ends_for: {
             update: "러너의 명령 업데이트",
@@ -2485,23 +2508,26 @@ export const ko: Messages = {
             `러너의 명령이 ${from}에서 ${asWay(to)} 업데이트되어 러너가 다시 시작됩니다.`,
           runner_changed: "데스크의 runner.json이 바뀌어 러너가 다시 시작됩니다.",
           woken: {
-            newer: (version) =>
-              `새 버전의 명령(${version})이 있다고 알리려고 러너가 에이전트를 깨웠습니다.`,
+            newer: (version, runs) =>
+              `새 버전의 명령이 있다고 알리려고 러너가 에이전트를 깨웠습니다. 콘솔은 ${version}, 러너는 ${runs}입니다.`,
             product: (started) =>
               `제품을 최신으로 유지하게 하려고 러너가 에이전트를 깨웠습니다.${started === undefined ? "" : ` 마지막으로 시작된 버전은 ${started}입니다.`}`,
             sign_in: (until) =>
               `제품의 로그인을 갱신하게 하려고 러너가 에이전트를 깨웠습니다. 로그인은 ${until}에 끝납니다.`,
           },
-          update_told: (from, to) =>
-            `러너의 명령이 ${from === undefined ? "" : `${from}에서 `}${asWay(to)} 업데이트되면서 할 일을 러너가 에이전트에게 알렸습니다.`,
+          update_told: (from, to, file) =>
+            `러너의 명령이 ${from === undefined ? "" : `${from}에서 `}${asWay(to)} 업데이트되면서 할 일을, 패키지의 변경 기록에 적힌 대로${file === undefined ? "" : `(${file})`} 러너가 에이전트에게 알렸습니다.`,
+          update_unread: (from, to) =>
+            `러너의 명령이 ${from === undefined ? "" : `${from}에서 `}${asWay(to)} 업데이트되었다고 러너가 에이전트에게 알렸습니다. 러너가 패키지의 변경 기록을 읽지 못해, 할 일을 어디에서 읽는지 알려 주었습니다.`,
           usage_near: (window, used, resets) =>
             `제품의 사용량이 ${used === undefined ? "한도에 가깝습니다" : `${used}%입니다`} (${window}${resets === undefined ? "" : `, ${resets} 초기화`}). 에이전트에게 알렸습니다.`,
+          limit_met: "제품의 사용량 한도에 닿았습니다.",
           limit_reached: (until) =>
             until === undefined
-              ? "제품의 사용량 한도에 닿았습니다. 그동안 온 것은 보관하고, 러너가 잠시 뒤 다시 시도합니다."
+              ? "제품의 사용량 한도에 닿았고, 제품이 언제 풀리는지 알려 주지 않았습니다. 그동안 온 것은 보관하고, 러너가 잠시 뒤 다시 시도합니다."
               : `제품의 사용량 한도에 닿았습니다. ${until}까지 온 것은 보관했다가 그때 전달합니다.`,
           limit_back: (since) =>
-            `${since}에 닿은 사용량 한도가 풀렸습니다. 그동안 온 것을 에이전트에게 전달했습니다.`,
+            `${since}부터 사용량 한도로 멈춰 있던 에이전트를 러너가 다시 깨우고, 그동안 온 것을 전달했습니다.`,
           cut: (at, about) => `${at}${about ? "쯤" : "에"} 에이전트가 하던 일이 끊겼습니다.`,
           cut_back: (at, about) =>
             `${at}${about ? "쯤" : "에"} 끊긴 일을 러너가 에이전트에게 다시 맡겼습니다.`,
@@ -2525,15 +2551,15 @@ export const ko: Messages = {
           let_go_after_reset: (numbers) =>
             `제품이 시작되지 않아 새 대화 전에 보낸 ${asObject(numbers)} 전달하지 못했습니다. 아직 필요하면 다시 보내 주세요.`,
           own_reset_stopped: (number) =>
-            `에이전트가 요청한 새 대화(${number})를 시작하기 전에 멈췄습니다.`,
-          own_reset_replaced: (number) =>
-            `에이전트가 새 대화를 다시 요청해, 앞서 한 요청(${number})을 대신합니다.`,
+            `에이전트가 요청한 새 대화(${number})를 시작하기 전에 멈춰, 그 요청은 취소되었습니다.`,
+          own_reset_replaced: (number, stands) =>
+            `에이전트가 새 대화를 다시 요청해(${stands}), 앞서 한 요청(${number})을 대신합니다.`,
           unsent: (count) =>
-            `이 세션의 이벤트 ${count}개를 콘솔에 보내지 못해 여기에 보이지 않습니다.`,
-          unknown_output: (what) =>
-            `러너가 읽지 못하는 내용(${what})을 제품이 보냈습니다. 여기에 빠진 것이 있을 수 있습니다. 새 버전의 명령은 읽을 수도 있습니다.`,
-          version_untried: (version) =>
-            `제품의 버전 때문일 수 있습니다. 러너가 아직 확인하지 않은 버전(${version})입니다. 새 버전의 명령은 지원할 수도 있습니다.`,
+            `이 세션의 이벤트 ${count}개를 콘솔에 보내지 못해 여기에 보이지 않습니다. 러너가 보관할 수 있는 것보다 많이 쌓였습니다.`,
+          unknown_output: (type, version, newest) =>
+            `러너가 읽지 못하는 ${type === undefined ? "" : `종류(${type})의 `}줄을 제품이 보내, 여기에 빠진 것이 있을 수 있습니다. 러너가 아직 확인하지 않은 버전(${version})입니다(확인한 최신 버전: ${newest}). 새 버전의 명령은 지원할 수도 있습니다.`,
+          version_untried: (version, newest, unread) =>
+            `제품의 버전 때문일 수 있습니다. 러너가 아직 확인하지 않은 버전(${version})입니다(확인한 최신 버전: ${newest}).${unread === undefined ? "" : ` 이 세션에서 제품은 러너가 읽지 못하는 내용${unread.length === 0 ? "" : `(${unread})`}도 보냈습니다.`} 새 버전의 명령은 지원할 수도 있습니다.`,
           product_changed: (from, to) =>
             `제품이 시작되지 않았습니다. 마지막으로 시작된 뒤 버전이 ${from}에서 ${asWay(to)} 바뀌었습니다. ${asWay(from)} 되돌리면 나을 수 있습니다.`,
         },

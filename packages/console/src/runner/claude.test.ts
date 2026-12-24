@@ -622,7 +622,7 @@ describe("the claude driver", () => {
     // What it has no reading for it says of, by its kind and once each (ADR-0182), and goes on.
     expect(all.filter((event) => event.type === "unknown")).toEqual([
       { type: "unknown", what: "a line that is no message of its stream" },
-      { type: "unknown", what: 'a line of the kind "something_else"' },
+      { type: "unknown", what: 'a line of the kind "something_else"', kind: "something_else" },
     ]);
     const events = all.filter((event) => event.type !== "unknown");
     expect(events.map((event) => (event.type === "event" ? event.kind : event.type))).toEqual([
@@ -658,7 +658,7 @@ describe("the claude driver", () => {
     exits(0);
     const events = await collect(session.events);
     expect(events).toEqual([
-      { type: "unknown", what: 'a line of the kind "tool_stream"' },
+      { type: "unknown", what: 'a line of the kind "tool_stream"', kind: "tool_stream" },
       { type: "unknown", what: "a line of a kind with no plain name" },
       { type: "unknown", what: "a line that is no message of its stream" },
       { type: "ended", how: "exited" },
@@ -1672,7 +1672,11 @@ describe("the claude driver", () => {
       eventOf(
         "status",
         'The agent\'s browser did not start: the product could not start chrome-devtools-mcp, so this session has no browser. On this machine: npm install -g chrome-devtools-mcp@latest, which runs on Node.js 20.19, 22.12 or later; or name "browser": "none" in runner.json.',
-        { line: "no_browser", install: "npm install -g chrome-devtools-mcp@latest" },
+        {
+          line: "no_browser",
+          install: "npm install -g chrome-devtools-mcp@latest",
+          node: "20.19, 22.12",
+        },
       ),
     );
     // Said of the browser the driver asked for alone: a server of the desk's own that failed

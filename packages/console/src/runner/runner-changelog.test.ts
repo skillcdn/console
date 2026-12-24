@@ -344,6 +344,9 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
       expect(toldOf()).toEqual([
         "The runner told the agent that its command was updated from 0.4.9 to 0.5.0, and where what that asks of an agent account is read: it could not read the package's changelog.",
       ]);
+      expect(console.lines("update_told")).toMatchObject([
+        { from: "0.4.9", to: "0.5.0", unread: true },
+      ]);
       expect(log.filter((line) => line.startsWith("the package's changelog"))).toEqual([
         "the package's changelog could not be read: the agent is told with the next message that the command was updated from 0.4.9 to 0.5.0, and where what that asks of an agent account is read",
       ]);
@@ -426,6 +429,9 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     await until("the record", () => toldOf().length > 0);
     expect(toldOf()).toEqual([
       "The runner told the agent what the update of its command from 0.4.8 to 0.5.0 asks of an agent account, as the package's changelog says it, in work/update-0.4.8-to-0.5.0.md, which it wrote for it.",
+    ]);
+    expect(console.lines("update_told")).toMatchObject([
+      { from: "0.4.8", to: "0.5.0", notes: 11, file: "work/update-0.4.8-to-0.5.0.md" },
     ]);
     expect(log).toContain(
       "the command the runner runs from was updated from 0.4.8 to 0.5.0: the agent is told with the next message to read what that asks of an agent account, 11 from the changelog, in work/update-0.4.8-to-0.5.0.md",

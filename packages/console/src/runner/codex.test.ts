@@ -651,7 +651,11 @@ describe("the codex driver", () => {
       eventOf(
         "status",
         `The product's own configuration starts a browser too, as browser, relay: off for this session, which has the browser runner.json names. Take it out (codex mcp remove browser; codex mcp remove relay), or name "browser": "none" in runner.json to keep your own.`,
-        { line: "other_browser_off", servers: "browser, relay" },
+        {
+          line: "other_browser_off",
+          servers: "browser, relay",
+          remove: "codex mcp remove browser; codex mcp remove relay",
+        },
       ),
     );
 
@@ -715,6 +719,7 @@ describe("the codex driver", () => {
       eventOf("status", `${BROWSER_NOT_STARTED}\n${reason}`, {
         line: "no_browser",
         install: HEADLESS_TOOL.install,
+        node: HEADLESS_TOOL.node,
       }),
     );
     // Said once, whatever the product says of it after.
@@ -759,6 +764,7 @@ describe("the codex driver", () => {
       eventOf("status", BROWSER_NOT_STARTED, {
         line: "no_browser",
         install: HEADLESS_TOOL.install,
+        node: HEADLESS_TOOL.node,
       }),
     );
 
@@ -1416,7 +1422,7 @@ describe("the codex driver", () => {
       eventOf(
         "error",
         "The product's process ended with code 2 before it answered as its app server, which this driver speaks to (codex app-server).\nerror: unrecognized subcommand 'app-server'",
-        { line: "process_ended", exit: "code 2" },
+        { line: "process_ended", exit: "code 2", server: "codex app-server" },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
       { type: "ended", how: "crashed" },
@@ -1618,8 +1624,9 @@ describe("the codex driver", () => {
     await nameless.answers("initialize", INITIALIZED);
     await nameless.answers("thread/start", { thread: { id: "../not an id" }, model: "gpt-6-sol" });
     expect((await nameless.said(2)).at(0)).toEqual(
-      eventOf("error", "The product did not open a session.\nIt answered without saying which.", {
+      eventOf("error", "The product did not open a session: it answered without saying which.", {
         line: "no_session",
+        why: "unnamed",
       }),
     );
   });
@@ -2028,8 +2035,8 @@ describe("the codex driver", () => {
     expect(await old.said(2)).toEqual([
       eventOf(
         "error",
-        "The product did not open a session.\nThis Codex is 0.138.2, and the driver speaks to 0.139.0 or later, whose app server says a message back when it reads it. Update it, as it was installed.",
-        { line: "no_session" },
+        "The product did not open a session: it is version 0.138.2, and the driver speaks to 0.139.0 or later, whose app server says a message back when it reads it. Update it, as it was installed.",
+        { line: "no_session", why: "old", version: "0.138.2", oldest: "0.139.0" },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
@@ -2095,8 +2102,8 @@ describe("the codex driver", () => {
     expect(await wider.said(2)).toEqual([
       eventOf(
         "error",
-        "The product did not open a session.\nIts sandbox was to be danger-full-access, which allows more than read-only, the one it was asked for.",
-        { line: "no_session" },
+        "The product did not open a session: its sandbox was to be danger-full-access, which allows more than read-only, the one it was asked for.",
+        { line: "no_session", why: "sandbox", sandbox: "danger-full-access", asked: "read-only" },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },
     ]);
@@ -2127,7 +2134,7 @@ describe("the codex driver", () => {
     await unnamed.answers("thread/start", opened({ sandbox: { type: "externalSandbox" } }));
     expect((await unnamed.said(3))[2]).toMatchObject({
       text: "The product started, in a sandbox the driver does not know, externalSandbox, and not in workspace-write, which it was asked for.",
-      data: { sandbox: "externalSandbox" },
+      data: { sandbox: "externalSandbox", known: false, asked: "workspace-write" },
     });
     // What is no word at all, a name with what ends a line in it say, is not said.
     const hostile = started();

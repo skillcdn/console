@@ -2609,14 +2609,33 @@ export const en = {
           /** Its command is not where the runner looks for programs. */
           not_found: (command: string | undefined) =>
             `The product could not be started: its command${command === undefined ? "" : ` ${command}`} was not found. Install it, or put its folder on the runner's PATH.`,
-          no_session: "The product did not open a session.",
+          /** The desk's file names none. */
+          not_named:
+            "The product could not be started: runner.json names the driver acp and no command for it. Say which program speaks the protocol, as product.command.",
+          /** Why, where the runner found it: the product's own reason stands under the `plain` one. */
+          no_session: {
+            plain: "The product did not open a session.",
+            time: "The product did not open a session: it did not answer in time.",
+            unnamed: "The product did not open a session: it answered without saying which.",
+            protocol: (theirs: string, ours: string) =>
+              `The product did not open a session: it speaks version ${theirs} of the Agent Client Protocol, and the runner version ${ours}.`,
+            old: (version: string, oldest: string) =>
+              `The product did not open a session: it is version ${version}, and the runner needs ${oldest} or later. Update it, as it was installed.`,
+            sandbox: (sandbox: string, asked: string) =>
+              `The product did not open a session: its sandbox was to be ${sandbox}, which allows more than ${asked}, the one it was asked for.`,
+          },
           not_signed_in: "The product is not signed in.",
           started: "The product started.",
           /** In another mode, or another sandbox, than it was asked for. */
-          started_otherwise: (as: string, asked: string) =>
-            `The product started in ${as}, and not in ${asked} as it was asked.`,
+          started_in_mode: (mode: string, asked: string) =>
+            `The product started in the permission mode ${mode}, and not in ${asked} as it was asked.`,
+          started_in_sandbox: (sandbox: string, asked: string, known: boolean) =>
+            `The product started in ${known ? "the" : "a"} sandbox ${known ? sandbox : `the runner does not know, ${sandbox}`}, and not in ${asked} as it was asked.`,
           goes_on: "The product goes on with another model, or in another permission mode.",
           conversation_anew: "The conversation before could not be gone on with: a new one begins.",
+          /** By an agent that goes on with none, whatever the runner asks. */
+          conversation_each:
+            "The agent keeps no conversation from one session to the next: a new one begins.",
           compacted: (before: string | undefined) =>
             before === undefined
               ? "The product compacted the conversation."
@@ -2628,6 +2647,9 @@ export const en = {
           turn_failed: "The turn ended with an error.",
           /** With how it ended as its system says it: `code 1`, `SIGKILL`. */
           process_ended: (exit: string) => `The product's process ended (${exit}).`,
+          /** Before it answered as what it was started as, a command as it is typed. */
+          process_ended_before: (exit: string, server: string) =>
+            `The product's process ended (${exit}) before it answered as its app server (${server}).`,
           turn_stopped: "The turn was stopped.",
           turn_stopped_for_message: "The turn was stopped for a message.",
           turn_without_leave: "The agent ended the turn where it was refused leave.",
@@ -2639,16 +2661,23 @@ export const en = {
             stopped: "The sub-agent was stopped.",
           },
           subagent_again: "The sub-agent was started again.",
-          no_browser: (install: string | undefined) =>
-            `The agent's browser did not start, so this session has none.${install === undefined ? "" : ` On its machine: ${install}`}`,
-          other_browser_off: (servers: string) =>
-            `Another browser of the product's own settings is off for this session: ${servers}.`,
+          no_browser: (install: string, node: string) =>
+            `The agent's browser did not start, so this session has none. On its machine: ${install}, which runs on Node.js ${node} or later. Or name "browser": "none" in runner.json.`,
+          browser_refused:
+            'The agent refused a session with the browser\'s server, so this session has no browser. Where the agent takes no such server, name "browser": "none" in runner.json.',
+          /** With the line that takes it out, as it is typed. */
+          other_browser_off: (servers: string, remove: string) =>
+            `The product's own settings start a browser too (${servers}). It is off for this session, which has the one runner.json names. Take it out (${remove}), or name "browser": "none" in runner.json to keep it.`,
           own_mode: (asked: string) =>
-            `The agent does not run in the mode ${asked}. It runs in its own, and what it asks leave for is refused.`,
+            `The agent did not take the mode ${asked}. It runs in its own, and what it asks leave for is refused.`,
+          mode_not_offered: (asked: string, offers: string | undefined) =>
+            `The agent does not offer the mode ${asked}, which runner.json names.${offers === undefined ? "" : ` The modes it offers: ${offers}.`} It runs in its own, and what it asks leave for is refused.`,
           leave_allowed:
             "Nobody is at the terminal to give leave, so it was allowed without being asked.",
           leave_denied: "Nobody is at the terminal to give leave, so it was denied.",
           leave_unanswered: "The agent offered no way to answer it.",
+          /** What the agent means to do stands under it. */
+          plan: "The agent's plan:",
           session_ended: (how: string) => `The session ended: ${how}.`,
           /** What a session is to end for, in the two sentences below. */
           ends_for: {
@@ -2670,23 +2699,26 @@ export const en = {
           runner_changed: "The desk's runner.json changed. The runner starts again with it.",
           /** What the runner woke the agent for. */
           woken: {
-            newer: (version: string) =>
-              `The runner woke the agent to say that a newer command exists: ${version}.`,
+            newer: (version: string, runs: string) =>
+              `The runner woke the agent to say that a newer command exists: the console runs ${version}, and the runner runs from ${runs}.`,
             product: (started: string | undefined) =>
               `The runner woke the agent to keep its product current${started === undefined ? "" : `, which last started as ${started}`}.`,
             sign_in: (until: string) =>
               `The runner woke the agent to renew its product's sign-in, which ends ${until}.`,
           },
-          update_told: (from: string | undefined, to: string) =>
-            `The runner told the agent what the update of its command${from === undefined ? "" : ` from ${from}`} to ${to} asks of it.`,
+          update_told: (from: string | undefined, to: string, file: string | undefined) =>
+            `The runner told the agent what the update of its command${from === undefined ? "" : ` from ${from}`} to ${to} asks of it, as the package's changelog says${file === undefined ? "" : ` (${file})`}.`,
+          update_unread: (from: string | undefined, to: string) =>
+            `The runner told the agent that its command was updated${from === undefined ? "" : ` from ${from}`} to ${to}, and where to read what that asks of it: it could not read the package's changelog.`,
           usage_near: (window: string, used: number | undefined, resets: string | undefined) =>
             `The product's usage is ${used === undefined ? "near its limit" : `at ${used}%`} (${window}${resets === undefined ? "" : `, resets ${resets}`}). The agent was told.`,
+          limit_met: "The product's usage limit is reached.",
           limit_reached: (until: string | undefined) =>
             until === undefined
-              ? "The product's usage limit is reached. What arrives is kept, and the runner tries again after a while."
+              ? "The product's usage limit is reached, and the product did not say when it resets. What arrives is kept, and the runner tries again after a while."
               : `The product's usage limit is reached until ${until}. What arrives is kept, and handed over then.`,
           limit_back: (since: string) =>
-            `The usage limit that stopped the agent on ${since} is over. What arrived meanwhile was handed over.`,
+            `The runner brought the agent back, which a usage limit had stopped since ${since}, with what arrived meanwhile.`,
           /** What cut the agent follows in a sentence of `cut_by`, or `process_ended`, and `cut_booted`. */
           cut: (at: string, about: boolean) =>
             `The agent was cut at work ${about ? "about" : "at"} ${at}.`,
@@ -2713,15 +2745,17 @@ export const en = {
           let_go_after_reset: (numbers: string) =>
             `The product did not start, so ${numbers} from before the new conversation was let go. Say it again where it still matters.`,
           own_reset_stopped: (number: string) =>
-            `The agent was stopped before the new conversation it asked for (${number}).`,
-          own_reset_replaced: (number: string) =>
-            `The agent asked for a new conversation again, which stands for the one before (${number}).`,
+            `The agent was stopped before the new conversation it asked for (${number}), which was let go.`,
+          own_reset_replaced: (number: string, stands: string) =>
+            `The agent asked for a new conversation again (${stands}), which stands for the one before (${number}).`,
           unsent: (count: number) =>
-            `${count === 1 ? "1 event" : `${count} events`} of this session could not be sent to the console and ${count === 1 ? "is" : "are"} missing here.`,
-          unknown_output: (what: string) =>
-            `The product wrote what the runner does not read (${what}). Something may be missing here. A newer command may read it.`,
-          version_untried: (version: string) =>
-            `The product's version may be why: the runner was not tried with ${version}. A newer command may know it.`,
+            `${count === 1 ? "1 event" : `${count} events`} of this session could not be sent to the console and ${count === 1 ? "is" : "are"} missing here: more waited than the runner keeps.`,
+          /** `type` is the product's own name for the kind of line, where it has a plain one. */
+          unknown_output: (type: string | undefined, version: string, newest: string) =>
+            `The product wrote a line${type === undefined ? "" : ` of the kind ${type}`} that the runner does not read, so something may be missing here. The runner was not tried with the product's version ${version} (the newest it was tried with is ${newest}). A newer command may know it.`,
+          /** `unread` names the kinds of lines the runner did not read either, and is empty for ones with no name. */
+          version_untried: (version: string, newest: string, unread: string | undefined) =>
+            `The product's version may be why: the runner was not tried with ${version} (the newest it was tried with is ${newest}).${unread === undefined ? "" : ` In this session the product also wrote what the runner does not read${unread.length === 0 ? "" : ` (${unread})`}.`} A newer command may know it.`,
           product_changed: (from: string, to: string) =>
             `The product did not start, and its version changed from ${from} to ${to} since it last did. Going back to ${from} may help.`,
         },

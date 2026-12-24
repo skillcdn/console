@@ -118,6 +118,7 @@ describe.concurrent("the runner", () => {
     });
     // Kept between the runner's own restarts, so that one started meanwhile brings it back too.
     expect(saved.at(-1)?.limited).toMatchObject({ until: resets });
+    const since = saved.at(-1)?.limited?.since ?? 0;
     // What arrives by itself meanwhile is kept, and nothing is handed over.
     console.signal({
       kind: "wake",
@@ -162,6 +163,11 @@ describe.concurrent("the runner", () => {
         ),
       ]),
     );
+    // Since when it was stopped, by the clock of then and not of when it is back.
+    expect(since).toBeLessThan(resets);
+    expect(console.lines("limit_back")).toEqual([
+      { limit: "back", since: new Date(since).toISOString(), kept: 2 },
+    ]);
     expect(
       log.some((line) => line.startsWith("the product's usage limit stopped the agent until")),
     ).toBe(true);

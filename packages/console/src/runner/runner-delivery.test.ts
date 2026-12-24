@@ -292,6 +292,7 @@ describe.concurrent("the runner", () => {
     await until("the line", () =>
       console.events().some(([, , text]) => String(text).includes("own reset #2 was let go")),
     );
+    expect(console.lines("own_reset_replaced")).toEqual([{ let_go: "#2", stands: "#3" }]);
     // A stop stands over it: the session ends as stopped, and the account's own is let go.
     console.signal({ kind: "stop" });
     await until("the stop", () => console.ended.length === 1);

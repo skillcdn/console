@@ -11,6 +11,7 @@ import {
   browserNotStarted,
   errorLine,
   leaveAsked,
+  limitMet,
   lineEvent,
   modelRefused,
   notStarted,
@@ -439,17 +440,18 @@ function unknownOf(text: string, line: Json | undefined, state: Read): DriverEve
   if (typeof type === "string" && (READ_TYPES.has(type) || PASSED_OVER.has(type))) {
     return undefined;
   }
+  const plain = typeof type === "string" && PLAIN_TYPE.test(type) ? type : undefined;
   const what =
     typeof type !== "string"
       ? "a line that is no message of its stream"
-      : PLAIN_TYPE.test(type)
-        ? `a line of the kind "${type}"`
+      : plain !== undefined
+        ? `a line of the kind "${plain}"`
         : "a line of a kind with no plain name";
   if (state.unknown.has(what) || state.unknown.size >= MAX_UNKNOWN) {
     return undefined;
   }
   state.unknown.add(what);
-  return { type: "unknown", what };
+  return { type: "unknown", what, ...(plain === undefined ? {} : { kind: plain }) };
 }
 
 /**
@@ -757,12 +759,7 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
         const limit = limitOf(line, words);
         if (limit !== undefined) {
           state.limit = { until: limit.until, said: words };
-          events.push({
-            type: "event",
-            kind: "error",
-            text: words.length === 0 ? "The product's usage limit is reached." : words,
-            data: { limit: "reached" },
-          });
+          events.push(limitMet(words));
           return events;
         }
       }
@@ -889,12 +886,7 @@ function eventsOf(line: Json, state: Read): DriverEvent[] {
         }
         state.tokens = undefined;
         if (met?.said === undefined || (said.length > 0 && said !== met.said)) {
-          events.push({
-            type: "event",
-            kind: "error",
-            text: said.length === 0 ? "The product's usage limit is reached." : said,
-            data: { limit: "reached" },
-          });
+          events.push(limitMet(said));
         }
         events.push({
           type: "cannot_go_on",

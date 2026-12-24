@@ -8,6 +8,9 @@
 // relay before that program (`browser-relay.ts`, ADR-0207), which starts the program with the
 // words below and adds the tools that carry a secret between the account's store and a page.
 
+/** The versions of Node.js the program below runs on from, each of a line of its own. */
+const NODE_FROM = "20.19, 22.12";
+
 /** The program that drives the browser: Chrome DevTools for agents, as npm installs it. */
 export const HEADLESS_TOOL = {
   /** What a product calls the server, and so its tools: `mcp__chrome-devtools__<tool>` in Claude Code. */
@@ -22,7 +25,8 @@ export const HEADLESS_TOOL = {
    */
   install: "npm install -g chrome-devtools-mcp@latest",
   /** What the program runs on: under an older Node.js it ends before it reads a word. */
-  needs: "Node.js 20.19, 22.12 or later",
+  needs: `Node.js ${NODE_FROM} or later`,
+  node: NODE_FROM,
   /** The first version that knows every word it is started with. */
   least: "0.23.0",
 } as const;

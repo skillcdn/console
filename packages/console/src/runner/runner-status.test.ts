@@ -51,6 +51,9 @@ describe.concurrent("the runner, with sub-agents at work in the background", () 
     expect(recordOf(console)).toContain(
       "status: The session is to end for the model or the effort chosen, with 2 sub-agents at work in the background: the runner waits until none is at work, 60 minutes at most.",
     );
+    expect(console.lines("waits_for_subagents")).toEqual([
+      { for: "choice", agents: 2, minutes: 60 },
+    ]);
     // One ended, one at work still.
     session.emit(background(1));
     await sleep(120);
@@ -153,6 +156,10 @@ describe.concurrent("the runner, with sub-agents at work in the background", () 
     expect(recordOf(console)).toContain(
       "status: The runner waited 0 minutes for the sub-agents in the background, and waits no longer: the session ends for the account's own reset, with 1 sub-agent at work in the background.",
     );
+    expect(console.lines("waits_for_subagents")).toEqual([{ for: "reset", agents: 1, minutes: 0 }]);
+    expect(console.lines("waited_for_subagents")).toEqual([
+      { for: "reset", agents: 1, minutes: 0 },
+    ]);
     expect(log.some((line) => line.includes("waited for long enough"))).toBe(true);
   });
 
