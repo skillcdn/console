@@ -187,6 +187,7 @@ const CODES: Readonly<Record<number, string>> = {
   40067: "tag_required",
   40333: "request_blocked",
   50001: "missing_access",
+  50003: "wrong_channel_kind",
   50006: "empty_message",
   50007: "cannot_message_user",
   50008: "not_a_text_channel",

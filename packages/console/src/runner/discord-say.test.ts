@@ -361,6 +361,7 @@ describe("how the account's own command sends at Discord (ADR-0192, ADR-0326)", 
       [400, 20016, "slowmode", "slow mode"],
       [400, 40058, "forum_channel", 'it takes a post, opened with --thread "<title>"'],
       [400, 50008, "not_a_text_channel", "that kind of channel takes no message"],
+      [400, 50003, "wrong_channel_kind", "that kind of channel takes no message"],
       [400, 50024, "wrong_channel_kind", "that kind of channel takes no message"],
       [400, 50006, "empty_message", "Discord took your words for an empty message"],
       [403, 50278, "no_server_in_common", "shares no server with your bot"],
@@ -1086,13 +1087,20 @@ describe("a thread opened by a name at Discord (ADR-0326)", () => {
         says: "the server holds as many open threads as Discord lets it. Send without --thread, or once one was archived.",
       },
     );
-    const direct = opening(refuses(400, 50024));
-    const asked = direct.wrote(DIRECT, TOM, "Who?", 60);
-    expect(await say(direct, `${DIRECT}:${asked}`, "Hello.", { thread: "Plan" })).toMatchObject({
-      sent: false,
-      why: "wrong_channel_kind",
-      says: "no thread opens in that kind of conversation. Send without --thread.",
-    });
+    // From a message of a direct conversation, by either number Discord has for it.
+    for (const code of [50003, 50024]) {
+      const direct = opening(refuses(400, code));
+      const asked = direct.wrote(DIRECT, TOM, "Who?", 60);
+      expect(
+        await say(direct, `${DIRECT}:${asked}`, "Hello.", { thread: "Plan" }),
+        `${code}`,
+      ).toEqual({
+        sent: false,
+        why: "wrong_channel_kind",
+        says: "no thread opens in that kind of conversation. Send without --thread.",
+      });
+      expect(direct.posted()).toEqual([]);
+    }
     // No answer to read: a thread may stand there, and no words do.
     const mute = opening({ fails: true });
     expect(await say(mute, CHANNEL, "Hello.", { thread: "Plan" })).toEqual({
