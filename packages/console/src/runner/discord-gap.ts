@@ -819,8 +819,10 @@ export async function sweepDiscordGap(
         isSnowflake(place) &&
         places.indexOf(place) === at &&
         !state.channels.has(place) &&
-        // A thread known by a word of the bot's membership alone is one nothing named: asked of.
+        // A thread known by a word of the bot's membership alone is one nothing named: asked
+        // of, but where the pass read it already as a thread the account follows.
         !discordThreadPlaced(state, place) &&
+        !left.done.has(place) &&
         !host.kept.has(directAs(place)) &&
         (!left.asked.has(place) || left.answers.has(place)) &&
         // Not answered for in this pass: asked again by the next, and not twice by this one.
@@ -875,11 +877,18 @@ export async function sweepDiscordGap(
       }
       left.asked.add(place);
       left.answers.delete(place);
+      // What Discord answers of a thread the source knows by a word of the bot's membership
+      // alone is kept whatever was written there: the thread is known as Discord said it from
+      // then on, and costs a later gap no question. Of any other place only what is read is.
+      const kept =
+        state.threads.get(place)?.bare === true
+          ? discordStateLearns(state, channel, sent)
+          : undefined;
       if (
         isDiscordThread(channel.type) &&
         channel.last !== undefined &&
         snowflakeBefore(from, channel.last) &&
-        discordStateLearns(state, channel, sent) &&
+        (kept ?? discordStateLearns(state, channel, sent)) &&
         within(place)
       ) {
         await read({

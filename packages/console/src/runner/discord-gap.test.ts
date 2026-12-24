@@ -2941,43 +2941,143 @@ describe("the discord wake source reads what was written while nothing listened 
       ).toEqual([`discord:${CHANNEL}:${THREAD}`]);
       await over(t);
     }
-    // Nothing written there in the gap: the thread is known no better for the answer, and the
-    // next pass of the sweep, which another place brings about, asks of it no second time.
+    // Nothing to read there: nothing written in the gap, where the thread is known from the
+    // answer as Discord said it, or the question refused, where it is known no better. Either
+    // way the next pass of the sweep, which another place brings about, asks no second time.
+    for (const [how, answer] of [
+      ["nothing written", { json: threadOf({ last_message_id: idAt(5 * HOUR) }) }],
+      ["refused", { status: 404, json: { code: 10003, message: "Unknown Channel" } }],
+    ] as const) {
+      const slow = held();
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, {
+          [directAs(DM)]: idAt(5 * HOUR),
+          [broughtAs(THREAD)]: idAt(5 * HOUR),
+        }),
+        rest: discordOf({ [DM]: [] }, (asked) =>
+          asked.path === `/channels/${DM}/messages`
+            ? slow.next()
+            : asked.method !== "GET"
+              ? undefined
+              : asked.path === `/channels/${THREAD}`
+                ? answer
+                : asked.path === `/channels/${placeAt(1)}/messages`
+                  ? // A door before Discord, with no code of Discord's: asked again by the next pass.
+                    { status: 403, json: { message: "Forbidden" } }
+                  : undefined,
+        ),
+      });
+      await stand(
+        t,
+        serverOf({ channels: [channelOf(CHANNEL, null), channelOf(placeAt(1), idAt(HOUR))] }),
+      );
+      await askedFor(t, `/channels/${DM}/messages`);
+      await t.event("THREAD_MEMBERS_UPDATE", out);
+      slow.answer();
+      await t.pass(MINUTE);
+      expect(said(t), how).toEqual([
+        `${LINE}1 direct conversation, 0 channels and 0 threads, 0 wakes raised; it reads again in 5 minutes: 1 place it was not answered for`,
+      ]);
+      await t.pass(GAP_AGAIN_MS + 10 * SECOND);
+      expect(said(t), how).toHaveLength(2);
+      expect(swept(t), how).toEqual([DM, placeAt(1), placeAt(1)]);
+      expect(
+        t.asked.filter((one) => one.path === `/channels/${THREAD}`),
+        how,
+      ).toHaveLength(1);
+      await over(t);
+    }
+  });
+
+  it("keeps what Discord answers of such a thread whatever was written there: the gap after that one asks nothing of it, and asks again of a thread no such word said", async () => {
+    const DM = placeAt(900);
+    for (const [how, word, questions] of [
+      ["known by a word of the bot's membership", true, 1],
+      // Of any other place only what is read is kept: one nothing was written in stays a
+      // place the session names not, which each gap asks of.
+      ["known by nothing", false, 2],
+    ] as const) {
+      const slow = held();
+      const t = begin({
+        beats: true,
+        kept: listened(3 * HOUR, {
+          [directAs(DM)]: idAt(5 * HOUR),
+          [broughtAs(THREAD)]: idAt(5 * HOUR),
+        }),
+        rest: discordOf({ [DM]: [] }, (asked) =>
+          asked.path === `/channels/${DM}/messages`
+            ? slow.next()
+            : asked.method === "GET" && asked.path === `/channels/${THREAD}`
+              ? // Nothing was written there since before the gap.
+                { json: threadOf({ last_message_id: idAt(5 * HOUR) }) }
+              : undefined,
+        ),
+      });
+      await stand(t);
+      await askedFor(t, `/channels/${DM}/messages`);
+      if (word) {
+        await t.event("THREAD_MEMBERS_UPDATE", out);
+      }
+      slow.answer();
+      await t.pass(MINUTE);
+      expect(said(t), how).toEqual([
+        `${LINE}1 direct conversation, 0 channels and 0 threads, 0 wakes raised`,
+      ]);
+      expect(
+        t.asked.filter((one) => one.path === `/channels/${THREAD}`),
+        how,
+      ).toHaveLength(1);
+      // The machine sleeps, and a word of Discord's on the session that stands still finds a
+      // second gap: a thread the source knows as Discord answered it costs the read of that
+      // gap none of its questions, and one it knows no better is asked of again.
+      t.sleeps(3 * HOUR);
+      await t.pass(0);
+      await t.event("TYPING_START", { channel_id: CHANNEL, user_id: TOM, timestamp: 0 });
+      await t.pass(MINUTE);
+      expect(said(t), how).toHaveLength(2);
+      expect(swept(t), how).toEqual([DM, DM]);
+      expect(
+        t.asked.filter((one) => one.path === `/channels/${THREAD}`),
+        how,
+      ).toHaveLength(questions);
+      await over(t);
+    }
+  });
+
+  it("asks nothing of such a thread that the pass read already, as one the account follows", async () => {
+    const DM = placeAt(900);
     const slow = held();
+    const own = { author: { id: BOT, bot: true, username: "bot" } };
     const t = begin({
       beats: true,
       kept: listened(3 * HOUR, {
         [directAs(DM)]: idAt(5 * HOUR),
         [broughtAs(THREAD)]: idAt(5 * HOUR),
       }),
-      rest: discordOf({ [DM]: [] }, (asked) =>
+      rest: discordOf({ [DM]: [], [THREAD]: [wrote(THREAD, HOUR, own)] }, (asked) =>
         asked.path === `/channels/${DM}/messages`
           ? slow.next()
-          : asked.method !== "GET"
-            ? undefined
-            : asked.path === `/channels/${THREAD}`
-              ? { json: threadOf({ last_message_id: idAt(5 * HOUR) }) }
-              : asked.path === `/channels/${placeAt(1)}/messages`
-                ? // A door before Discord, with no code of Discord's: asked again by the next pass.
-                  { status: 403, json: { message: "Forbidden" } }
-                : undefined,
+          : asked.method === "GET" && asked.path === `/channels/${THREAD}`
+            ? { json: threadOf({ last_message_id: idAt(HOUR), member: {} }) }
+            : undefined,
       ),
     });
-    await stand(
-      t,
-      serverOf({ channels: [channelOf(CHANNEL, null), channelOf(placeAt(1), idAt(HOUR))] }),
-    );
+    await stand(t);
     await askedFor(t, `/channels/${DM}/messages`);
-    await t.event("THREAD_MEMBERS_UPDATE", out);
+    // The bot is added to a thread the session did not name, and the account writes there:
+    // the source knows the thread by that word alone, and the last message written in it.
+    await t.event("THREAD_MEMBERS_UPDATE", added);
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(-200), channel_id: THREAD, ...own }));
     slow.answer();
     await t.pass(MINUTE);
+    // Read among the threads the account follows, by what the source knows: none of the
+    // sweep's questions goes to a place it read.
+    expect(swept(t)).toEqual([DM, THREAD]);
+    expect(t.asked.filter((one) => one.path === `/channels/${THREAD}`)).toEqual([]);
     expect(said(t)).toEqual([
-      `${LINE}1 direct conversation, 0 channels and 0 threads, 0 wakes raised; it reads again in 5 minutes: 1 place it was not answered for`,
+      `${LINE}1 direct conversation, 0 channels and 1 thread, 0 wakes raised`,
     ]);
-    await t.pass(GAP_AGAIN_MS + 10 * SECOND);
-    expect(said(t)).toHaveLength(2);
-    expect(swept(t)).toEqual([DM, placeAt(1), placeAt(1)]);
-    expect(t.asked.filter((one) => one.path === `/channels/${THREAD}`)).toHaveLength(1);
     await over(t);
   });
 
