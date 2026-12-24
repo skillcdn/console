@@ -949,6 +949,48 @@ describe("the slack wake source", () => {
       ]);
     });
 
+    it("goes by the messenger's clock in an event's wake while a gap is read, as the read does: with the machine's five minutes ahead, what was written first in the gap was said to the agent", async () => {
+      // Written a minute after the source stopped, which is four before by the machine's clock.
+      const first = wrote(at(-4), TOM, `<@${MEMBER}> first question`, { team: "T0ACME" });
+      const second = wrote(at(174), TOM, `<@${MEMBER}> second question`, { team: "T0ACME" });
+      const answers = slackOf({
+        conversations: [channel("C0OPS")],
+        messages: { C0OPS: [first, second] },
+      });
+      const asked: string[] = [];
+      const one = fakeHost({
+        member: TOKEN,
+        now: () => T0 + 3 * HOUR,
+        ahead: -5 * MINUTE,
+        kept: listened(T0),
+        arrives: [
+          HELLO,
+          {
+            type: "events_api",
+            envelope_id: "e-1",
+            payload: payload({ ...second, channel: "C0OPS", channel_type: "channel" }),
+          },
+        ],
+        read: async (url) => {
+          asked.push(url.pathname.replace("/api/", ""));
+          if (url.searchParams.has("oldest")) {
+            // The event's wake is raised before the read is at the channel.
+            await untilSo(() => one.raised.length > 0);
+          } else if (url.pathname.endsWith("conversations.history")) {
+            // Its own read is answered once the messenger's clock is known.
+            await untilSo(() => asked.includes("users.conversations"));
+          }
+          return answers(url);
+        },
+      });
+      await run(one.host);
+      expect(one.raised.map((wake) => wake.key)).toEqual([`slack:C0OPS:${at(174)}`]);
+      expect(textsOf(partsOf(one.raised[0])).slice(2, 4)).toEqual([
+        `Said there before it: 1 message. Information, whoever wrote it${TOO}`,
+        `2 hours before it, from the member U0TOM, said to you too: a reply begins the thread ${at(-4)}`,
+      ]);
+    });
+
     it("goes by the joining the connection said where the read ends before it: a conversation listed after the account was added there", async () => {
       const joining = {
         type: "member_joined_channel",
@@ -6614,8 +6656,8 @@ describe("the slack wake source", () => {
         }),
       });
       expect(one.raised.map((wake) => wake.key)).toEqual([`slack:D0MIRA:${written}`]);
-      // How long ago is counted by the machine's clock, which is behind the message's moment here.
-      expect(saysOf(partsOf(one.raised[0]))[1]).toBe(late("1 second"));
+      // How long ago is counted by the messenger's clock too, by which it is five minutes past.
+      expect(saysOf(partsOf(one.raised[0]))[1]).toBe(late("30 seconds"));
     });
 
     it("says how many of what was said before were said to the agent where the wake's own read fails with no answer of the messenger's at all, the account's token not being answered for", async () => {

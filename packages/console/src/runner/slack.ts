@@ -2060,8 +2060,7 @@ async function beforeOf(
   // member it was delivered for, without which those rules cannot tell what is said to it.
   // And never by a wake that waits: it wakes nobody (ADR-0214), so what it carries is
   // information, all of it, and a message said to the agent keeps the wake of its own.
-  const gap =
-    heard.member === undefined || heard.waits ? undefined : gapSince(host.kept, host.now?.() ?? 0);
+  const gap = heard.member === undefined || heard.waits ? undefined : gapFrom(host);
   const toAgent = new Set(since.map((message) => message.ts).filter((ts) => saidToo.has(ts)));
   /** Of them, the ones of another place than the wake's: a reply sent to the channel too is of its thread, and the message a thread was begun with of its channel. */
   const elsewhere = new Set<string>();
@@ -3055,9 +3054,30 @@ interface Installed {
   readonly enterprise: string | undefined;
 }
 
-/** Whose a token is, as the messenger answers, with how far its clock is ahead of the machine's where the answer says, and whether the two are further apart than a read corrects for (`callOf`); or why it does not say. */
+/**
+ * How far the messenger's clock is ahead of the machine's, in milliseconds, by the last answer
+ * that said whose a token is (`installedOf`): asked by every read of a gap before it reads, so
+ * that a wake says of a gap, and of how long ago its message was written, what the read goes by.
+ * By what the source keeps, which is the same map for every run of the source, and nothing
+ * where that answer named no moment, or one further off than a read corrects for.
+ */
+const AHEAD = new WeakMap<object, number>();
+
+/**
+ * From when a message that would have woken the agent is one of the gap being read, in
+ * milliseconds since the epoch by the messenger's clock, as the read of the gap goes
+ * (`gapSpan`); nothing where no gap is being read.
+ */
+function gapFrom(host: Pick<WakeHost, "kept" | "now">): number | undefined {
+  const since = gapSince(host.kept, host.now?.() ?? 0);
+  return since === undefined
+    ? undefined
+    : gapSpan({ since, stood: since }, AHEAD.get(host.kept)).from;
+}
+
+/** Whose a token is, as the messenger answers, with how far its clock is ahead of the machine's where the answer says (`AHEAD`), and whether the two are further apart than a read corrects for (`callOf`); or why it does not say. */
 async function installedOf(
-  host: Pick<WakeHost, "fetch" | "now">,
+  host: Pick<WakeHost, "fetch" | "now" | "kept">,
   token: string,
   until: AbortSignal,
 ): Promise<
@@ -3077,6 +3097,11 @@ async function installedOf(
   }
   if (!me.data.ok || me.data.user_id === undefined) {
     return { ok: false, why: me.data.ok ? "unreadable" : whyOf(me.data.error) };
+  }
+  if (asked.ahead === undefined) {
+    AHEAD.delete(host.kept);
+  } else {
+    AHEAD.set(host.kept, asked.ahead);
   }
   return {
     ok: true,
@@ -3911,14 +3936,16 @@ const TOKENLESS = new WeakMap<object, string>();
 
 /**
  * A message that reaches the agent late as its wake says it (ADR-0325): the line after its first
- * says how long ago it was written, and why it comes late where `unheard` says that nothing
- * listened as it was written (`GapTold.unheard`).
+ * says how long ago it was written, by the messenger's clock where it is known (`AHEAD`), and
+ * why it comes late where `unheard` says that nothing listened as it was written
+ * (`GapTold.unheard`).
  */
-const lateOf = (host: Pick<WakeHost, "now">, heard: Heard, unheard: boolean): Heard => ({
+const lateOf = (host: Pick<WakeHost, "now" | "kept">, heard: Heard, unheard: boolean): Heard => ({
   ...heard,
   saying: (who) => {
     const [first, ...rest] = heard.saying(who);
-    const ago = Math.floor((host.now?.() ?? 0) / 1000) - secondsOf(heard.ts);
+    const now = (host.now?.() ?? 0) + (AHEAD.get(host.kept) ?? 0);
+    const ago = Math.floor(now / 1000) - secondsOf(heard.ts);
     return first === undefined
       ? rest
       : [first, { says: lateLine(ago, unheard ? "Slack" : undefined) }, ...rest];

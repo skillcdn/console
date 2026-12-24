@@ -20,7 +20,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   A runner started again knows nothing of what the one before it heard, so a message heard in the minute before that one stopped can carry the longer line ([wake sources](wake-sources.md)).
   One a gathering found less than a minute after it was written carries no such line at all.
   A joining told late, read in a gap or told again after a wake the console did not take, carries neither line: its wake says where the account was added and by whom, which holds whenever it is told.
-  How long ago is counted from the message's own moment to the moment the wake is written, in the words every line says a stretch of time with.
+  How long ago is counted from the message's own moment to the moment the wake is written, by the messenger's clock where an answer of its said it, in the words every line says a stretch of time with.
   It says no more than is known: the long line is said only of a message whose moment lies in a while the source knows that nothing listened in, by the messenger's clock, and never of one it heard itself.
   The minute either side is for the two clocks, so a message written within it, just before the listening ended or just after it began again, may carry the long line.
   The line is about a hundred characters, in a wake of such a message alone.
@@ -106,7 +106,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   That costs a wake 135 characters once and 17 a line, 50 to 62 in a channel outside any thread, 88 before its command for the line of its own, and nothing where no earlier message was said to the agent.
   Which were is told by the rules an event of each would have met, twice over.
   The read that found the message, a read of a gap or a gather's, says it of all it read in the place: so a wake a gather raises marks and counts them though no gap is read.
-  The wake's own read says it while a gap is read, of what was written in the gap, and only where the event says which member it was delivered for.
+  The wake's own read says it while a gap is read, of what was written in the gap, which begins earlier by what the messenger's clock is behind the machine's as the read of the gap does, and only where the event says which member it was delivered for.
   A message carried so is kept as one that woke, and nothing raises it again; so it is where a wake of the socket's carries it while the gap is read.
   One a wake counts and does not carry is kept as told, and nothing raises it or counts it again in the same conversation: the agent was told of it, with the command that reads it.
   In a conversation begun anew since, which holds nothing of that, a wake may mark or count it once more: nothing raises it.
