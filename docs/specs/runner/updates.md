@@ -26,6 +26,7 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   The command names the console's version where the console said one that is a version, and `latest` otherwise.
   Where the agent cannot, it tells whom it reports to.
   The runner keeps trying meanwhile.
+  What the open session does is on its record all the while, its end for the update too: the console takes that of a runner it refuses ([ADR-0025](../../adr/cli.md)), and nothing is kept on the machine for it.
 
 ## The agent is told of a newer command
 

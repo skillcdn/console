@@ -74,7 +74,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 | 409 | `listing.exists` | The login is let in already, or is one an active person signs in as. |
 | 409 | `run.over`, `run.task_closed` | The run has ended already; the task is done or dropped. A run open on a task is no refusal: a new run takes it over ([ADR-0020](../../adr/runs-and-reviews.md)). |
 | 413 | `request.too_large` | The body is over the limit; for a file handed in or attached, the file is over `MAX_FILE_BYTES`. |
-| 426 | `client.outdated`, `client.too_new` | The command named a version outside the range the console takes ([ADR-0025](../../adr/cli.md), [ADR-0038](../../adr/cli.md)): below the floor the console names, of an older line, or of a line it does not take yet. The message names both versions and the range; `console-version` and `console-client-range` say them too. `console.outdated` is the command's own refusal of a console older than it works with, in this form. |
+| 426 | `client.outdated`, `client.too_new` | The command named a version outside the range the console takes ([ADR-0025](../../adr/cli.md), [ADR-0038](../../adr/cli.md)): below the floor the console names, of an older line, or of a line it does not take yet. An older runner's open session is still written. The message names both versions and the range, as `console-version` and `console-client-range` do. `console.outdated` is the command's own refusal of an older console, in this form. |
 | 503 | `file.store_unavailable` | The bytes of files are kept in a bucket, and it did not answer or refused the console; `retry-after` says when to try again. Nothing was written on the run or the page. |
 
 One of these needs more than its row:

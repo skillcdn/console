@@ -22,6 +22,7 @@ From 1.0 a console takes the commands of its major and a minor within one, eithe
 
 The command names its version on every request, and every answer under `/api` says the console's version (`console-version`) and the range of commands it takes (`console-client-range`).
 A command outside the range is refused with `426`, `client.outdated` or `client.too_new`, and the command refuses a console below its own floor itself, as `console.outdated` ([rest.md](rest.md#conventions)).
+What a runner older than the range writes of the session it has open is taken still, so that a session's record is whole across the move.
 A runner reads the console's version off the answers it gets anyway, and asks nothing more.
 
 ## The contract, held to a snapshot
@@ -88,7 +89,9 @@ So a move from one line to the next, from 0.7 to 0.8 say, is made in one sitting
 What the console or the command keeps only for a version of before, a column, a route or a field read where an older side sends it, is taken out once that version is no longer taken: by a migration, for what the database holds, in the release that raises the floor past it.
 What the move itself passes through is kept for one line more, with a comment where it stands that says which path needs it and when it goes:
 
-- **A runner or a command of the line before** is refused with `426` before what it sent is read, so nothing of a request or an answer is kept for it.
+- **A runner or a command of the line before** is refused with `426` before what it sent is read, so nothing of a request or an answer is kept for it but the record of a session.
+  A session its runner has open is written to its end by that runner: `restTranscriptBatchInputSchema`, `restAgentSessionEndInputSchema`, the form of a picture and the session's answer are read and spoken as the line before does, for one line more.
+  Where a line cannot, that runner's part of the record is refused and missing, and nothing else breaks.
   A runner reads the version to install off the refusal, installs it and starts again on what the line before wrote to its machine: the credentials, its state, the desk's `runner.json`, and what it had not sent.
   Each of those files is read as that line wrote it; the credentials file, which nothing rewrites until something new is kept, in its first shape too ([cli/signing-in.md](cli/signing-in.md)).
 - **A page left open in a browser** names no version and is not refused: it goes on with the script it was loaded with until someone loads it again.

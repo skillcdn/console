@@ -30,6 +30,9 @@ and `older`, what of its events the asker does not read ([ADR-0230](../../adr/tr
   A picture a transcript already keeps is never written again: one kept by a console of before with what was written beside its image keeps its bytes and its hash.
 - `POST .../<id>/end` takes `{ "how" }` and answers the session; ended already, it stays as it ended.
 
+A runner whose command is older than the console takes still writes the session it has open ([ADR-0025](../../adr/cli.md)): its events, its pictures, its end, and `GET .../<id>`, which says where it stands.
+It begins none, and everything else it asks is `client.outdated` (`426`).
+
 **Reading**, under `/api/v1/agents/<handle>/sessions`, for the account's supervisors, with a session or a token, and for the account itself, as `me` or by its handle, on a session of its own (`auth.forbidden` for whoever sees the account and does not supervise it; `agent.own_command` for a token the account made).
 An event is read for as long as its age allows, by the console's clock from when it arrived ([ADR-0230](../../adr/transcript-and-usage.md)):
 seven days by whoever does not administer the workspace, the account itself among them, thirty by an administrator, and past thirty days by nobody, whose reads answer it as one of a month put away; the session's `older` says how far.

@@ -35,7 +35,7 @@ import { type BlobStore, BlobStoreError } from "./ports/blob-store.js";
 import { runVerify } from "./roles/verify.js";
 import { apiOf, bearer, boardOf, errorOf, JSON_HEADERS, tail } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
-import { createHarness } from "./testing/harness.js";
+import { createHarness, HARNESS_VERSION } from "./testing/harness.js";
 import { jpegFromACamera, PLANTED, readAsText, tinyPng } from "./testing/picture-bytes.js";
 
 // The sessions of an agent account's runner and their transcript (ADR-0086,
@@ -1085,6 +1085,52 @@ describe("the sessions of an agent account and their transcript (ADR-0086)", () 
     } finally {
       await narrow.close();
     }
+  });
+
+  it("takes the rest of a session of a runner it refuses as too old, and begins none for it (ADR-0025)", async () => {
+    const under = (await begin()).id;
+    expect(await lastOf(await append(under, [event(1)]))).toBe(1);
+    // The console moved to a line the runner's command is not of, with the session under way.
+    const old = {
+      ...bearer(command),
+      "user-agent": "skillcdn-console/0.0.9 (runner; node 24.11.0; darwin)",
+    };
+    const tooOld = async (response: Response) => {
+      expect(response.status).toBe(426);
+      expect(await errorOf(response)).toBe("client.outdated");
+    };
+    const beat = await send(old, "POST", agentPath("me", "heartbeat"), {});
+    // It learns of the console's version from the heartbeat, as before, which it then installs.
+    expect(beat.headers.get("console-version")).toBe(HARNESS_VERSION);
+    await tooOld(beat);
+    await tooOld(await send(old, "POST", OWN, beginning()));
+    const form = new FormData();
+    form.set("file", new File([Uint8Array.from(PNG)], "a.png", { type: "image/png" }));
+    const picture = await h.request(own(under, "files"), {
+      method: "POST",
+      headers: old,
+      body: form,
+    });
+    expect(picture.status).toBe(201);
+    const { id } = restTranscriptFileSchema.parse(await picture.json());
+    const taken = await send(old, "POST", own(under, "events"), {
+      events: [event(2, { text: "Said while refused.", files: [id] })],
+    });
+    expect(await lastOf(taken)).toBe(2);
+    expect((await readAs(restAgentSessionSchema, old, own(under))).events).toBe(2);
+    expect((await send(old, "POST", own(under, "end"), { how: "restarted" })).status).toBe(200);
+    // The page has all of it, and how it ended.
+    expect((await sessionOf({ cookie: alice }, under)).ended).toBe("restarted");
+    const read = await eventsOf({ cookie: alice }, under);
+    expect(read.items.map((item) => [item.text, item.files.length])).toEqual([
+      ["Event 1.", 0],
+      ["Said while refused.", 1],
+    ]);
+    // Of its own sessions, as ever: another account's it neither writes to nor learns of.
+    const other = await send({ ...old, ...bearer(noorCommand) }, "POST", own(under, "events"), {
+      events: [event(3)],
+    });
+    expect(other.status).toBe(404);
   });
 
   it("has its months made ahead of time by the worker", async () => {

@@ -79,7 +79,7 @@ A page of [the runner's specification](../runner.md).
   A supervisor's `stop`, `restart` and `reset` end the session at once whatever is at work, as the runner's own stop does.
   A day's or a week's briefing that would begin a new conversation is handed to the open session where sub-agents are at work, as where a turn is under way, and the conversation goes on.
   A runner that waits so with an update seen goes on handing over what arrives, and stops once nothing but a turn is waited for.
-  A console that refuses that runner as too old hears nothing of the session meanwhile; the sub-agents' own commands are the updated command's, and go on.
+  A console that refuses that runner as too old takes the record of the session meanwhile, and nothing else of the runner ([updates.md](updates.md)); the sub-agents' own commands are the updated command's, and go on.
   A driver that does not say how many sub-agents are in the background has its sessions end as before.
   A command a sub-agent left running, a server say, counts as that sub-agent at work until it ends: it holds each of these endings for the hour, and a day's new conversation for as long as it runs.
 

@@ -4505,7 +4505,7 @@ export function createRunner(options: RunnerOptions): Runner {
       // its output.
       await sayToAgent(
         target,
-        `The console no longer takes this version of the command the runner runs from, and hears nothing of this session until it is updated.${itself}${update}\n${UPDATE_OTHERWISE}`,
+        `The console no longer takes this version of the command the runner runs from, and hands you nothing until it is updated.${itself}${update}\n${UPDATE_OTHERWISE}`,
       );
     }
   };

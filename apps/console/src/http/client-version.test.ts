@@ -9,9 +9,13 @@ function gated(version: string, policy?: ClientPolicy) {
   const app = new Hono<AppEnv>();
   app.use("/api/*", clientVersionGate(versionFactsOf(version, policy)));
   app.get("/api/v1/me", (c) => c.json({ ok: true }));
+  app.all("/api/v1/agents/*", (c) => c.json({ ok: true }));
   app.get("/healthz", (c) => c.json({ status: "ok" }));
-  return (path: string, userAgent?: string) =>
-    app.request(path, userAgent === undefined ? {} : { headers: { "user-agent": userAgent } });
+  return (path: string, userAgent?: string, method = "GET") =>
+    app.request(path, {
+      method,
+      ...(userAgent === undefined ? {} : { headers: { "user-agent": userAgent } }),
+    });
 }
 
 describe("the gate on the command's version", () => {
@@ -74,5 +78,37 @@ describe("the gate on the command's version", () => {
     expect((await later("/api/v1/me", "skillcdn-console/1.2.9")).status).toBe(426);
     expect((await later("/api/v1/me", "skillcdn-console/1.6.0")).status).toBe(426);
     expect((await later("/api/v1/me", "skillcdn-console/2.0.0")).status).toBe(426);
+  });
+
+  it("takes of an older command the record of a session under way, and nothing else", async () => {
+    const request = gated("0.9.0");
+    const session = "/api/v1/agents/me/sessions/0199c4d8-0000-7000-8000-00000000dead";
+    const old = "skillcdn-console/0.8.4 (runner; node 24.11.0; darwin)";
+    for (const [method, path] of [
+      ["POST", `${session}/events`],
+      ["POST", `${session}/files`],
+      ["POST", `${session}/end`],
+      ["GET", session],
+    ] as const) {
+      const taken = await request(path, old, method);
+      expect(taken.status, path).toBe(200);
+      // It still says which version the console is, which the runner installs.
+      expect(taken.headers.get("console-version"), path).toBe("0.9.0");
+      // A command newer than the console sends what the console may not know.
+      expect((await request(path, "skillcdn-console/0.10.0", method)).status, path).toBe(426);
+    }
+    for (const [method, path] of [
+      ["POST", "/api/v1/agents/me/sessions"],
+      ["POST", "/api/v1/agents/me/sessions/"],
+      ["POST", "/api/v1/agents/me/heartbeat"],
+      ["GET", "/api/v1/agents/me/signals/stream"],
+      ["GET", `${session}/events/stream`],
+      ["GET", `${session}/events/1/text`],
+      ["POST", `${session}/events/1/seal`],
+      ["GET", session.replace("/me/", "/mira/")],
+      ["POST", `${session.replace("/me/", "/mira/")}/events`],
+    ] as const) {
+      expect((await request(path, old, method)).status, path).toBe(426);
+    }
   });
 });

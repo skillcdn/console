@@ -17,12 +17,15 @@ Spec: [agents.md](../architecture/agents.md), "How agents take part"; [cli/runs-
 
 ## ADR-0025: The command names its version on every request, and the console holds it to the range it takes
 
-The command names its version on every request of its own, in the product token of its `user-agent`, and every answer of the API says the console's version, the package's, and the range of commands it takes.
+The command names its version in the product token of its `user-agent`, and every answer of the API says the console's version and the range of commands it takes.
 A command outside the range is refused and told the line that updates it where it is installed; a request that names no command is held to nothing.
-The rule, the floors and the parsing are one module of the package, `compat`, which the console and the command read alike, and a policy may narrow the rule, never widen it; ADR-0038 says the rule.
-The API stays at `/api/v1`: the package's version says what goes together, not a number in the path, which waits for a major.
-Why: nothing else tells a command that it no longer goes with its console, which then meets a route that is not there or an answer it cannot parse; the product token is where HTTP has a client's name and version, and no request is added.
-Rejected: a floor the console declares with no common rule, which drifts from the contract; the command asking the registry for the latest version, a request more and a version the console may not take; a version per route, since nothing says which routes a command of a version uses; a policy that widens the rule, which would then mean nothing.
+An older runner still writes the record of the session it has open, and nothing else.
+The rule, the floors and the parsing are one module, `compat`, which both sides read; ADR-0038 says the rule, and a policy may narrow it, never widen it.
+The API stays at `/api/v1`: the package's version says what goes together, not a number in the path.
+Why: nothing else tells a command that it no longer goes with its console, and no request is added.
+What an agent did while its runner waited for its update belongs on the record; who may write it is decided as ever, the range guarding nothing.
+Rejected: a floor with no common rule, which drifts from the contract; asking the registry for the latest version, which the console may not take; a version per route, since nothing says which a command uses; a policy that widens the rule.
+Rejected for the record: a file on the runner's machine, sent by the runner started next, which leaves an agent's transcript on a disk and is lost with it.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [versions.md](../specs/versions.md), "What every answer says".
 
 ## ADR-0038: Within a line the command and the console go together, and a release that breaks raises a floor

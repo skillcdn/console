@@ -8,6 +8,7 @@ import {
   formatVersion,
   judgeClient,
   parseVersion,
+  REST_ROUTES,
   VERSION_HEADER,
   type Version,
 } from "@skillcdn/console/api";
@@ -20,6 +21,8 @@ import type { AppEnv } from "./request-context.js";
 // refused with 426 and the words to update, before anything else is asked of its request. A
 // request that names no command, a browser's or a script's, passes as it always did. The
 // judgement is a few comparisons on a header already read: no request is added anywhere.
+// One thing is taken of a command older than the range: the record of a session its runner has
+// open, which that runner goes on writing until its update is in.
 
 export interface VersionFacts {
   /** The console's version, as the package spells it. */
@@ -44,12 +47,22 @@ export function versionFactsOf(text: string, policy: ClientPolicy = CLIENT_POLIC
   };
 }
 
+/**
+ * One session of the asker's own: its events, its pictures, where it stands and its end. Not
+ * the beginning of one, which a runner of the console's own versions does.
+ */
+const SESSION_UNDER_WAY = new RegExp(
+  `^${REST_ROUTES.agents}/me/sessions/[^/]+(?:/(?:events|files|end))?$`,
+);
+
 export function clientVersionGate(facts: VersionFacts) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const client = clientVersionOf(c.req.header("user-agent"));
     if (client !== undefined) {
       const { verdict } = judgeClient(client, facts.parsed, facts.policy);
-      if (verdict === "outdated" || verdict === "too_new") {
+      const refused =
+        verdict === "too_new" || (verdict === "outdated" && !SESSION_UNDER_WAY.test(c.req.path));
+      if (refused) {
         c.header(VERSION_HEADER, facts.version);
         c.header(CLIENT_RANGE_HEADER, facts.clientRange);
         c.header("cache-control", "no-store");

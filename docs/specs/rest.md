@@ -64,6 +64,7 @@ Read the conventions below, then the page of the resource at hand.
   Before 1.0 the range is the console's line, every patch of its major.minor, from the floor the console names where a release raised one:
   the oldest command whose requests and answers still fit it, raised only by a release that changed what passes between them ([ADR-0038](../adr/cli.md)); from 1.0, the console's major and a minor within one, either way.
   A command outside the range is refused with `426` before anything else is asked of its request, `client.outdated` or `client.too_new`, the message naming both versions and the range.
+  Of a command older than the range one thing is taken: the record of a session its runner has open, the four requests to `/api/v1/agents/me/sessions/<id>` its runner makes ([rest/agent-transcript.md](rest/agent-transcript.md)).
   The command holds the console to a floor of its own the same way, and refuses a console below it itself, as `console.outdated`, in this same form.
   A request that names no command, a browser's, a script's, is held to nothing.
 - Request bodies are JSON, at most 256 KiB, and parsed once with the package's input schema.

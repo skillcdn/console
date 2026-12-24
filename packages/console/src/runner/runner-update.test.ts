@@ -110,7 +110,7 @@ describe.concurrent("the runner", () => {
     const told = session.sent[1]?.text ?? "";
     expect(told).toMatch(/^\[console [a-z0-9]{6} \u00b7 runner\]\n/);
     expect(told).toContain(
-      "The console no longer takes this version of the command the runner runs from, and hears nothing of this session until it is updated. Update it: npm install -g @skillcdn/console@0.5.3\nThe runner sees the update and is started again with it by itself, once no turn is under way.\nWhere you cannot update it, say so to whom you report to.",
+      "The console no longer takes this version of the command the runner runs from, and hands you nothing until it is updated. Update it: npm install -g @skillcdn/console@0.5.3\nThe runner sees the update and is started again with it by itself, once no turn is under way.\nWhere you cannot update it, say so to whom you report to.",
     );
     expect(log.filter((line) => line.includes("What installs it:"))).toEqual([
       "the console no longer takes this version of the command: This command, 0.5.0, is older than this console takes (>=0.5.3 <0.6.0; the console is 0.5.3). Update it to 0.5.3. What installs it: npm install -g @skillcdn/console@0.5.3",
@@ -793,7 +793,7 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
     console.says.tooOld = true;
     await until("the agent to be told", () => session.sent.length === 2);
     expect(session.sent[1]?.text).toContain(
-      `The console no longer takes this version of the command the runner runs from, and hears nothing of this session until it is updated. The runner could not install it itself: npm ended in 243. Update it: npm install -g @skillcdn/console@0.6.0\n${FOLLOWS}`,
+      `The console no longer takes this version of the command the runner runs from, and hands you nothing until it is updated. The runner could not install it itself: npm ended in 243. Update it: npm install -g @skillcdn/console@0.6.0\n${FOLLOWS}`,
     );
     expect(log).toContain("the runner could not install 0.6.0 of its command: npm ended in 243");
     // The heartbeats the console goes on refusing try the same version no more, and say nothing more.
