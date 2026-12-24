@@ -204,6 +204,8 @@ export async function raiseDiscordGathered(
   if (me === undefined) {
     return;
   }
+  // How long ago a message was written is told by Discord's clock, where an answer of its said it.
+  const discordNow = (at: number): number => at + (client.ahead() ?? 0);
   const hears = discordHearsOf(host.listens(), host.kept, state);
   const count = gatherCount(host.kept);
   const forget = (channel: string): void => {
@@ -419,7 +421,7 @@ export async function raiseDiscordGathered(
       let has: boolean | "unread";
       try {
         has = await raiseDiscordWake(host, client, heard, servers, reading, state, {
-          late: (host.now?.() ?? now) - heard.message.at >= LATE_FROM_MS,
+          late: discordNow(host.now?.() ?? now) - heard.message.at >= LATE_FROM_MS,
           said: [...judged],
           // What it read of the channel, and what was written there before that in a gap still
           // being read, which no event of it brings either.
@@ -483,7 +485,9 @@ export async function raiseDiscordGathered(
           {
             says: `In the channel ${one.channel}, ${counted}${since}${here}. Read there: ${command}`,
           },
-          ...one.picked.flatMap((message) => [...gatheredMessage(message, now, who, servers)]),
+          ...one.picked.flatMap((message) => [
+            ...gatheredMessage(message, discordNow(now), who, servers),
+          ]),
         ],
         brief: {
           says: `In the channel ${one.channel}, ${counted}${since}, none of them here. Read there: ${command}`,

@@ -35,7 +35,7 @@ Written from Discord's documentation and tested against invented events and answ
     ```
 
     A channel begins with a line of the source's own: how many messages were written there, and the command that reads it.
-    Then a few of them, the oldest first, each behind a line that says how long ago it was written, by which account as [a wake from Discord](discord-wake-text.md) says who wrote, under which id, that a thread was begun from it where Discord says one (`with a thread under it`), and where its words were cut.
+    Then a few of them, the oldest first, each behind a line that says how long ago it was written, by Discord's clock, by which account as [a wake from Discord](discord-wake-text.md) says who wrote, under which id, that a thread was begun from it where Discord says one (`with a thread under it`), and where its words were cut.
     A thread begun from a message has the message's id at Discord, so the line names no second one: the thread is read as `discord:<channel>:<message>`.
     What hangs under a message is marked in its words and not carried.
     Who wrote is asked of the console once for the whole wake, each as an account of the server its channel is of, as a session said it; where none did, as an account of the first few servers the bot is in.

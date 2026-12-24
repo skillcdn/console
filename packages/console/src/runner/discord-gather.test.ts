@@ -181,6 +181,24 @@ const noted = (...channels: readonly (readonly [string, number])[]): Map<string,
   new Map(channels.map(([channel, ago]) => [freshAs(channel), idAt(ago)]));
 
 describe("what the discord wake source hands over gathered (ADR-0216)", () => {
+  it.each([
+    ["behind Discord's", 5 * MINUTE],
+    ["ahead of Discord's", -5 * MINUTE],
+  ])(
+    "says how long ago each message was written by Discord's clock, with the machine's %s",
+    async (_, ahead) => {
+      // Ten minutes ago as Discord has it, whose moments its ids are of.
+      const t = machine(
+        { [CHANNEL]: [written(10 * MINUTE - ahead, "Shipping on Friday.")] },
+        { ahead, kept: noted([CHANNEL, 10 * MINUTE - ahead]) },
+      );
+      await t.gather();
+      expect(t.lines()).toContain(
+        `# 10 minutes ago, from the account ${TOM}, the message ${idAt(10 * MINUTE - ahead)}`,
+      );
+    },
+  );
+
   it("hands over what was written channel by channel, in one wake that wakes, each message behind who wrote it and how long ago", async () => {
     const t = machine(
       {
@@ -1634,6 +1652,36 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
       await t.ended;
     }
   });
+
+  it.each([
+    [-5 * MINUTE, MINUTE / 2, `> <@${BOT}> can you look?`],
+    [5 * MINUTE, 2 * MINUTE, "# Written 2 minutes ago: it reaches you late"],
+  ])(
+    "tells whether such a message comes late by Discord's clock, %i ms ahead of the machine's",
+    async (ahead, ago, second) => {
+      const by: Answers = {};
+      const answers = answering(by);
+      const t = await standing({
+        beats: true,
+        ahead,
+        listens: follows,
+        rest: (asked) => answers(asked),
+      });
+      await t.pass(MINUTE);
+      const first = talk(MINUTE + 1000 + ahead, "Standup moved to ten.");
+      await t.event("MESSAGE_CREATE", first);
+      const unheard = {
+        ...talk(61 * MINUTE - ago + ahead, `<@${BOT}> can you look?`),
+        mentions: [{ id: BOT }],
+      };
+      by[CHANNEL] = [unheard, first].map((one) => ({ ...one, guild_id: undefined }));
+      await t.pass(60 * MINUTE);
+      expect(t.raised).toHaveLength(1);
+      expect(t.lines(0)[1]).toBe(second);
+      t.stop.abort();
+      await t.ended;
+    },
+  );
 
   it("raises nothing for what named the account before its own later message in the channel, as the read after a gap does", async () => {
     const by: Answers = {};

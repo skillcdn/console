@@ -580,7 +580,8 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(ahead.raised.map((wake) => wake.key)).toEqual([`discord:${DIRECT}`]);
     expect(ahead.lines()).toEqual([
       `# A direct message at Discord, from the account ${TOM}, in the conversation ${DIRECT}`,
-      `# ${late("3 hours")}`,
+      // Two minutes less than the machine's clock says: 2 hours and 59 minutes ago at Discord.
+      `# ${late("2 hours")}`,
       "> As it began",
       "# Said there before it: 1 message. Information, whoever wrote it",
       `# 1 minute before it, from the account ${TOM}`,
@@ -4970,4 +4971,24 @@ describe("the discord wake source reads what was written while nothing listened 
     expect(t.raised.map((wake) => wake.key)).toEqual([`discord:${CHANNEL}:${idAt(-50 * SECOND)}`]);
     await over(t);
   });
+
+  it.each([
+    ["behind Discord's", 5 * MINUTE],
+    ["ahead of Discord's", -5 * MINUTE],
+  ])(
+    "says how long ago a late message was written by Discord's clock, with the machine's %s",
+    async (_, ahead) => {
+      const t = begin({
+        beats: true,
+        ahead,
+        kept: listened(15 * MINUTE, { [directAs(DIRECT)]: idAt(5 * HOUR) }),
+        // Ten minutes ago as Discord has it, whose moments its ids are of.
+        rest: discordOf({ [DIRECT]: [wrote(DIRECT, 10 * MINUTE - ahead)] }),
+      });
+      await stand(t);
+      await t.pass(5 * SECOND);
+      expect(t.lines()[1]).toBe(`# ${late("10 minutes")}`);
+      await over(t);
+    },
+  );
 });

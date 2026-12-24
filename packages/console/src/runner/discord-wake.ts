@@ -718,8 +718,11 @@ export async function raiseDiscordWake(
   if (discordHas(host.kept, first, state?.awaited)) {
     return true;
   }
+  // By Discord's clock, which its message's moment is of, where an answer of its said it.
   const late =
-    gap.late === true ? Math.max(0, ((host.now?.() ?? 0) - message.at) / 1000) : undefined;
+    gap.late === true
+      ? Math.max(0, ((host.now?.() ?? 0) + (client.ahead() ?? 0) - message.at) / 1000)
+      : undefined;
   const { parts, prior, heard } = await within(host, reading, async (until) => {
     // Who wrote, as the console says it (ADR-0164), is asked beside the read of the place and
     // not after it: a messenger that does not answer costs the wake's first line nothing.
