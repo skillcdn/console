@@ -6,6 +6,7 @@ import { type DiscordSeen, noteDiscord, raiseDiscordGathered } from "./discord-g
 import {
   broughtAs,
   carriedAs,
+  directAs,
   discordKeptFits,
   discordNotedOf,
   freshAs,
@@ -15,10 +16,11 @@ import {
 } from "./discord-kept.js";
 import type { DiscordMessage } from "./discord-message.js";
 import { discordClient } from "./discord-rest.js";
-import { KEPT_LISTENED } from "./messenger-gap.js";
+import { KEPT_BEHIND, KEPT_LISTENED } from "./messenger-gap.js";
 import {
   BOT,
   CHANNEL,
+  DIRECT,
   type DiscordAnswer,
   fakeDiscord,
   NOVA,
@@ -1369,6 +1371,64 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     ]);
     t.stop.abort();
     await t.ended;
+  });
+
+  it("raises the latest message a hand-over finds said to the agent that is owed a wake still: where the latest there woke before the agent's present conversation began, or a mark of a gap alone says that it woke, the one before it", async () => {
+    const named = (ago: number, content: string): Record<string, unknown> =>
+      written(ago, `<@${BOT}> ${content}`, { mentions: [{ id: BOT }] });
+    for (const staged of [
+      {
+        // The later one woke, by the name kept of its wake, and the agent's conversation began
+        // since: the hand-over reads it as one the conversation does not hold.
+        earlier: 90 * MINUTE,
+        began: AT - 10 * MINUTE,
+        kept: [[carriedAs(idAt(30 * MINUTE)), "woke"]],
+      },
+      {
+        // A runner before this one raised the later one's wake while it read a gap, and so many
+        // names were kept since that the mark alone says so. The earlier one is of before the gap.
+        earlier: 4 * HOUR,
+        began: undefined,
+        kept: [
+          [KEPT_LISTENED, String(AT - 3 * HOUR)],
+          [KEPT_BEHIND, String(AT - 3 * HOUR)],
+          [directAs(DIRECT), idAt(5 * HOUR)],
+          [`late:${idAt(30 * MINUTE)}`, "woke"],
+        ],
+      },
+    ] as const) {
+      const answers = answering({
+        [CHANNEL]: [named(30 * MINUTE, "and at this?"), named(staged.earlier, "can you look?")],
+      });
+      const t = begin({
+        beats: true,
+        listens: follows,
+        ...(staged.began === undefined ? {} : { began: staged.began }),
+        kept: new Map([
+          ...staged.kept,
+          [KEPT_GATHERED, String(AT - 2 * HOUR)],
+          [freshAs(CHANNEL), idAt(staged.earlier)],
+        ]),
+        // The direct conversation is not answered for: where a gap is read, it is not let go.
+        rest: (asked) =>
+          asked.path === `/channels/${DIRECT}/messages`
+            ? { status: 503, json: {} }
+            : answers(asked),
+      });
+      await stand(t);
+      await t.pass(2 * MINUTE);
+      expect(
+        t.raised.map((wake) => wake.key),
+        String(staged.earlier),
+      ).toEqual([`discord:${CHANNEL}:${idAt(staged.earlier)}`]);
+      expect(t.lines(0)[1]).toMatch(/^# Written .* ago: it reaches you late$/);
+      // Nothing of the later one, which the agent has: not as said before it, and not as counted.
+      expect(t.lines(0).join("\n")).not.toContain("and at this?");
+      expect(t.lines(0).filter((line) => line.includes("said to you"))).toEqual([]);
+      expect(discordNotedOf(t.kept).noted).toEqual([]);
+      t.stop.abort();
+      await t.ended;
+    }
   });
 
   it("keeps every note where the console does not take the wake of what a hand-over found said to the agent, and raises it an interval on", async () => {
