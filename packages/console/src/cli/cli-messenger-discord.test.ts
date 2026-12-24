@@ -134,6 +134,9 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
         ? refuses(403, 50013)
         : undefined;
   };
+  /** The line an answer printed last, as whoever reads nothing else runs it. */
+  const toRun = (printed: string): readonly string[] =>
+    /\nconsole (.+)\n$/.exec(printed)?.[1]?.split(" ") ?? [];
   /** What the source says of a message Discord was never asked for: that nothing was done, and why. */
   const NEVER_ASKED =
     "that is certain, since the sending timed out or was stopped, with no request to Discord under way.";
@@ -445,6 +448,67 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(unkept.out()).toContain(
       `\nAs they are, the words not sent would be refused again. ${HOLDS} ${ON}\nconsole agent say `,
     );
+  });
+
+  it("asks for nothing more once the refused rest of a reply was written otherwise and sent, played by what is printed alone", async () => {
+    const channel = `discord:${CHANNEL}`;
+    const parts = discordCut(LONG) ?? [];
+    const first = parts[0]?.content ?? "";
+    const taken = (place: string, nothing: string) =>
+      `The words kept under ${place} before this sending are taken away. If this sending was the rest of that reply, written otherwise or not, ${nothing} of it is left to send; if it was about something else, send that rest to ${channel} on standard input.`;
+    /** A reply in three messages of which a filter refuses the second, and what else is refused, by the count of the messages. */
+    const answered = async (...refused: readonly number[]) => {
+      let posts = 0;
+      const at = await asked({
+        rest: (one) => {
+          if (one.method !== "POST" || !one.path.endsWith("/messages")) {
+            return undefined;
+          }
+          posts += 1;
+          return posts === 2
+            ? refuses(400, 200_000)
+            : refused.includes(posts)
+              ? refuses(403, 50013)
+              : undefined;
+        },
+      });
+      const question = at.wrote(CHANNEL, TOM, "What was done?", 600);
+      const place = `${channel}:${question}`;
+      const stopped = await at.run(["agent", "say", place], LONG, { exit: EXIT.failed });
+      return { ...at, place, next: toRun(stopped.out()), own: () => at.stands(CHANNEL).slice(1) };
+    };
+    // The words the filter refused, written otherwise, sent by the line that asked for them:
+    // they are the rest of the reply, and the answer says that nothing of it is left.
+    const whole = await answered();
+    const sent = await whole.run(whole.next, "The rest, in other words.");
+    expect(sent.out()).toBe(
+      [
+        `Sent to ${channel}, as the message ${whole.messages.get(CHANNEL)?.at(-1)?.id}.`,
+        taken(whole.place, "nothing"),
+        "",
+      ].join("\n"),
+    );
+    expect(whole.own()).toEqual([first, "The rest, in other words."]);
+    // Written otherwise at such length that they stop among their messages too: what the
+    // answer names below is all there is left, and the line below sends it.
+    const long = await answered(4);
+    const otherwise = LONG.replaceAll("write-up", "account");
+    const again = await long.run(long.next, otherwise, { exit: EXIT.failed });
+    expect(again.out().split("\n")[1]).toBe(taken(long.place, "nothing else"));
+    const last = await long.run(toRun(again.out()));
+    expect(last.out()).toMatch(
+      new RegExp(
+        `^Sent to ${channel} the words kept at \\S+, as 2 messages, the last the message [0-9]+\\.\\n$`,
+      ),
+    );
+    expect(long.own().join("\n")).toBe(`${first}\n${otherwise}`);
+    // Words about something else, sent there meanwhile: the rest goes as the answer says.
+    const other = await answered();
+    const matter = await other.run(["agent", "say", channel], "Another matter.");
+    expect(matter.out()).toContain(taken(other.place, "nothing"));
+    await other.run(["agent", "say", channel], "The rest, in other words.");
+    expect(other.own()).toEqual([first, "Another matter.", "The rest, in other words."]);
+    expect(other.unsent.kept.size).toBe(0);
   });
 
   it("says that it is not known whether the next message was sent where Discord answered it neither time", async () => {
@@ -1188,7 +1252,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     // both answers in this channel, and of none elsewhere.
     expect(rest.out()).toMatch(
       new RegExp(
-        `^Sent to ${channel}, as the message [0-9]+\\.\\nThe words kept under ${other} and ${place} before this sending are taken away: if this sending was other words, send the rest of those replies to ${channel} on standard input\\.\\n$`,
+        `^Sent to ${channel}, as the message [0-9]+\\.\\nThe words kept under ${other} and ${place} before this sending are taken away\\. If this sending was the rest of one of those replies, written otherwise or not, nothing of that one is left to send; send the rest of any other to ${channel} on standard input\\.\\n$`,
       ),
     );
     expect(rest.out()).not.toContain("Left of another answer.");
@@ -1256,7 +1320,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(stopped.out()).toBe(
       [
         `Sent in part: 1 of the 3 messages your words go as stands at ${channel}, the last the message ${stands}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
-        `The words kept under ${place} before this sending are taken away: if this sending was other words, send the rest of that reply to ${channel} on standard input.`,
+        `The words kept under ${place} before this sending are taken away. If this sending was the rest of that reply, written otherwise or not, nothing else of it is left to send; if it was about something else, send that rest to ${channel} on standard input.`,
         "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${channel} --seen ${stands} --again`,
         "",
@@ -1317,7 +1381,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(other.out()).toBe(
       [
         `Sent to ${channel}, as the message ${sent}.`,
-        `The words kept under ${place} before this sending are taken away: if this sending was other words, send the rest of that reply to ${channel} on standard input.`,
+        `The words kept under ${place} before this sending are taken away. If this sending was the rest of that reply, written otherwise or not, nothing of it is left to send; if it was about something else, send that rest to ${channel} on standard input.`,
         "",
       ].join("\n"),
     );
@@ -1358,7 +1422,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(second.out()).toBe(
       [
         `Sent to ${place}, as the message ${sent}.`,
-        `The words kept under ${place} before this sending are taken away: if this sending was other words, send the rest of that reply to ${channel} on standard input.`,
+        `The words kept under ${place} before this sending are taken away. If this sending was the rest of that reply, written otherwise or not, nothing of it is left to send; if it was about something else, send that rest to ${channel} on standard input.`,
         "",
       ].join("\n"),
     );
@@ -1409,7 +1473,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(opened.out()).toBe(
       [
         `Opened the thread ${place} and sent there, as the message ${inside}.`,
-        `The words kept under ${place} before this sending are taken away: if this sending was other words, send the rest of that reply to ${channel} on standard input.`,
+        `The words kept under ${place} before this sending are taken away. If this sending was the rest of that reply, written otherwise or not, nothing of it is left to send; if it was about something else, send that rest to ${channel} on standard input.`,
         "",
       ].join("\n"),
     );
@@ -1455,7 +1519,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(stopped.out()).toBe(
       [
         `Sent in part: 1 of the 3 messages your words go as stands at ${place}, the last the message ${first}. The next was not sent (missing_permissions): ${NO_PERMISSION}`,
-        `The words kept under ${place} before this sending are taken away: if this sending was other words, send the rest of that reply to ${channel} on standard input.`,
+        `The words kept under ${place} before this sending are taken away. If this sending was the rest of that reply, written otherwise or not, nothing else of it is left to send; if it was about something else, send that rest to ${channel} on standard input.`,
         "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${place} --seen ${first} --again`,
         "",
@@ -1495,7 +1559,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(none.out()).toBe(
       [
         `The thread ${third} was opened, and none of your words stand in it. The first was not sent (missing_permissions): ${NO_PERMISSION}`,
-        `The words kept under ${third} before this sending are taken away: if this sending was other words, send the rest of that reply to ${channel} on standard input.`,
+        `The words kept under ${third} before this sending are taken away. If this sending was the rest of that reply, written otherwise or not, nothing else of it is left to send; if it was about something else, send that rest to ${channel} on standard input.`,
         "The words not sent are kept on this machine until words of yours are sent there, or another sending there is refused. To send them after what stands, as they are:",
         `console agent say ${third} --seen ${last} --again`,
         "",
@@ -1839,7 +1903,8 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const { run, wrote, posted, messages, unsent, under } = await asked({ rest: refusedAt(4) });
     const seen = wrote(CHANNEL, TOM, "Who writes it up?", 600);
     const channel = `discord:${CHANNEL}`;
-    const gone = `The words kept under ${channel} before this sending are taken away: if this sending was other words, send those kept words to ${channel} on standard input.`;
+    const gone = (nothing: string) =>
+      `The words kept under ${channel} before this sending are taken away. If this sending was those words, written otherwise or not, ${nothing} of them is left to send; if it was about something else, send them to ${channel} on standard input.`;
     const keep = () =>
       unsent.kept.set(under(channel), { words: KEPT_FOR_THE_CHANNEL, keptAt: WHEN });
     // No word went to the channel itself, which the line that kept them names.
@@ -1848,7 +1913,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const thread = `${channel}:${posted().at(-1)?.channel}`;
     const last = (at: string) => messages.get(at)?.at(-1)?.id;
     expect(whole.out()).toBe(
-      `Opened the thread ${thread} and sent there, as the message ${last(thread.slice(channel.length + 1))}.\n${gone}\n`,
+      `Opened the thread ${thread} and sent there, as the message ${last(thread.slice(channel.length + 1))}.\n${gone("nothing")}\n`,
     );
     expect(unsent.kept.size).toBe(0);
     // A program is told the place, as `taken`.
@@ -1860,7 +1925,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     const part = await run(["agent", "say", channel, "--thread", "All"], LONG, {
       exit: EXIT.failed,
     });
-    expect(part.out().split("\n")[1]).toBe(gone);
+    expect(part.out().split("\n")[1]).toBe(gone("nothing else"));
     // The words --again sent into a thread are those kept there: nothing else went.
     unsent.kept.clear();
     keep();

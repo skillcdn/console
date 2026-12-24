@@ -7786,14 +7786,34 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     (elsewhere ? gone.took : gone.marked).filter((one) => kept === undefined || one !== key);
   /**
    * That such words went with this sending, by the place and never by the words: the command
-   * cannot tell what a reply left, sent by hand, from other words, so it says what is gone and
-   * where that goes where the two were not the same. What is kept under the conversation
-   * itself is never what a reply left.
+   * cannot tell what a reply left, sent by hand, from other words, so it says what each comes
+   * to. First what holds as a rule, that this sending was those words, as they were or, where
+   * a filter refused them, written otherwise as the command asked: nothing of them is left to
+   * send, or nothing `else` where this sending stopped among its messages, which the answer
+   * says itself. An agent that read of other words alone took its own for such, and sent the
+   * rest a second time. What is kept under the conversation itself is never what a reply left.
    */
-  const takenSaid = (taken: readonly string[]): string =>
-    taken.length === 0
-      ? ""
-      : `The words kept under ${taken.join(" and ")} before this sending are taken away: if this sending was other words, send ${taken.includes(conversation) ? "those kept words" : `the rest of ${taken.length === 1 ? "that reply" : "those replies"}`} to ${conversation} on standard input.`;
+  const takenSaid = (taken: readonly string[], stopped = false): string => {
+    if (taken.length === 0) {
+      return "";
+    }
+    const nothing = stopped ? "nothing else" : "nothing";
+    const [were, what] = taken.includes(conversation)
+      ? [
+          "those words",
+          `${nothing} of them is left to send; if it was about something else, send them`,
+        ]
+      : taken.length === 1
+        ? [
+            "the rest of that reply",
+            `${nothing} of it is left to send; if it was about something else, send that rest`,
+          ]
+        : [
+            "the rest of one of those replies",
+            `${nothing} of that one is left to send; send the rest of any other`,
+          ];
+    return `The words kept under ${taken.join(" and ")} before this sending are taken away. If this sending was ${were}, written otherwise or not, ${what} to ${conversation} on standard input.`;
+  };
   /**
    * That words which should be gone are kept still, where the machine would not take them away,
    * or may be, where it could not read what it keeps: that is known of the place named alone.
@@ -7906,7 +7926,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     const keeps = gone.saved || (asWas && !still);
     const taken = takenOf(gone, under !== key);
     const stale = stays ? [] : gone.kept;
-    const beside = [takenSaid(taken), staleSaid(stale, gone.unread === true)]
+    const beside = [takenSaid(taken, true), staleSaid(stale, gone.unread === true)]
       .filter((line) => line !== "")
       .map((line) => `${line}\n`)
       .join("");
