@@ -360,10 +360,27 @@ export const restPluginSettingsPatchSchema = z.object({
 });
 export type RestPluginSettingsPatch = z.infer<typeof restPluginSettingsPatchSchema>;
 
-/** What `PATCH /api/v1/plugins/<key>/consent` is sent: what the plugin holds from now on, those it requires named again. */
-export const restPluginConsentPatchSchema = z.object({
-  consent: z.array(z.string().check(z.maxLength(300))).check(z.maxLength(50)),
-});
+/**
+ * What `PATCH /api/v1/plugins/<key>/consent` is sent: `consent`, all the plugin holds from now
+ * on, those it requires named again; or `optional`, those of the optional ones that change, each
+ * `true` to be held and `false` to be held no more, laid on what the plugin holds as it is
+ * written, so that of two administrators at it neither takes back what the other did.
+ */
+export const restPluginConsentPatchSchema = z
+  .object({
+    consent: z.optional(z.array(z.string().check(z.maxLength(300))).check(z.maxLength(50))),
+    optional: z.optional(
+      z
+        .record(z.string().check(z.maxLength(300)), z.boolean())
+        .check(z.refine((named) => Object.keys(named).length <= 50, "names too many capabilities")),
+    ),
+  })
+  .check(
+    z.refine(
+      (patch) => (patch.consent === undefined) !== (patch.optional === undefined),
+      "must name either all the plugin holds or the optional ones that change",
+    ),
+  );
 export type RestPluginConsentPatch = z.infer<typeof restPluginConsentPatchSchema>;
 
 /** What `PUT /api/v1/plugins/<key>/secrets/<name>` is sent. */

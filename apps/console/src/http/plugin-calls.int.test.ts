@@ -333,6 +333,61 @@ describe("what a plugin asks of a host outside", () => {
     expect((await invoked(member, "leave", ["holds"])).data).toContain("outbound:api.example.test");
     expect((await invoke(member, "leave", ["probe"])).status).toBe(200);
   });
+
+  it("turns the optional ones named, and keeps what somebody else turned at the same moment", async () => {
+    const before = (await detailOf(admin, "leave")).consent ?? [];
+    const turn = (optional: object, cookie = admin) =>
+      send(cookie, "PATCH", pluginPath("leave", "consent"), { optional });
+    const held = async () => [...((await detailOf(admin, "leave")).consent ?? [])].sort();
+    const refused = async (answer: Response) => [
+      answer.status,
+      restErrorSchema.parse(await answer.json()).error.code,
+    ];
+    const [one, other] = ["people:accounts", "people:read:email"];
+    expect(before).not.toContain(one);
+    expect(before).not.toContain(other);
+    for (let round = 0; round < 5; round += 1) {
+      const answers = await Promise.all([turn({ [one]: true }), turn({ [other]: true })]);
+      expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+      expect(await held()).toEqual([...before, one, other].sort());
+      const taken = await Promise.all([turn({ [one]: false }), turn({ [other]: false })]);
+      expect(taken.map(({ status }) => status)).toEqual([200, 200]);
+      expect(await held()).toEqual([...before].sort());
+    }
+    // The rules are those of the whole list: what it requires stays, it asks nothing else, and
+    // it is an administrator's.
+    expect(await refused(await turn({ "board:read": false }))).toEqual([
+      409,
+      "plugin.needs_consent",
+    ]);
+    expect(await refused(await turn({ files: true }))).toEqual([400, "plugin.invalid_args"]);
+    expect(await refused(await turn({ files: false }))).toEqual([400, "plugin.invalid_args"]);
+    expect((await turn({ [one]: true }, member)).status).toBe(403);
+    // One way or the other is named, and not both.
+    for (const body of [{}, { consent: before, optional: { [one]: true } }]) {
+      const answer = await send(admin, "PATCH", pluginPath("leave", "consent"), body);
+      expect(answer.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(await held()).toEqual([...before].sort());
+    // The board is told all the plugin holds, and nothing where it held just that.
+    const told = async () =>
+      (
+        (await (
+          await get(admin, `${pluginPath("leave", "events")}?kind=plugin.configured`)
+        ).json()) as {
+          readonly items: readonly { readonly data: { readonly capabilities?: string[] } }[];
+        }
+      ).items;
+    const count = (await told()).length;
+    expect((await turn({ [before.find((name) => name === "jobs") ?? "jobs"]: true })).status).toBe(
+      200,
+    );
+    const since = (await told()).slice(count);
+    expect(since.map(({ data }) => data.capabilities)).toEqual(
+      before.includes("jobs") ? [] : [[...before, "jobs"]],
+    );
+    await send(admin, "PATCH", pluginPath("leave", "consent"), { consent: before });
+  });
 });
 
 describe("what a plugin asks of another", () => {

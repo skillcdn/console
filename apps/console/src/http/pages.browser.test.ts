@@ -1790,6 +1790,35 @@ describe("a form two people have open at once", () => {
   // shows is read again only every half a minute.
   const deaf = (page: Page) => page.route("**/api/v1/changes*", (route) => route.abort());
 
+  it("turns one thing a plugin may do and takes back nothing somebody else turned, though the page heard nothing of it", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const path = "/api/v1/plugins/leave";
+    await enableLeave(admin, {
+      create: { key: "consent-board", name: "Consent", description: "" },
+    });
+    const held = async () =>
+      ((await sent(admin, "GET", path)) as { readonly consent: readonly string[] }).consent;
+    try {
+      const page = await admin.context().newPage();
+      await deaf(page);
+      await page.goto(`${console_.origin}/settings/plugins/leave`);
+      const ticks = page.locator(".sc-plugin-optional");
+      const projects = ticks.getByRole("checkbox", { name: /^Projects\b.*may see/ }).first();
+      await projects.waitFor();
+      await sent(admin, "PATCH", `${path}/consent`, { consent: [...(await held()), "jobs"] });
+      await patched(page, projects);
+      await expect.poll(held).toEqual(expect.arrayContaining(["jobs", "projects:read"]));
+      // Taken back again, it goes alone.
+      await expect.poll(() => projects.isEnabled()).toBe(true);
+      await patched(page, projects);
+      await expect.poll(held).not.toContain("projects:read");
+      expect(await held()).toContain("jobs");
+    } finally {
+      await sent(admin, "POST", `${path}/disable`);
+      await admin.context().close();
+    }
+  });
+
   it("lays a save on the workspace as it stands though the page heard nothing, and sends nothing where that cannot be read", async () => {
     const slack = { kind: "slack", workspace: "acme.slack.com" };
     const admin = await signedIn(BROWSER_ADMIN);

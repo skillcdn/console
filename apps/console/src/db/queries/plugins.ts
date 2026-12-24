@@ -375,25 +375,41 @@ export async function updateInstallSettings(
   });
 }
 
-/** Writes what the install holds now, an optional capability turned on or off, and tells the board. */
+/**
+ * Writes what the install holds now, an optional capability turned on or off, and tells the
+ * board; nothing where it holds just that. What it is to hold is said of what it holds in the
+ * transaction, so that of two changes at once neither takes back the other's.
+ */
 export async function updateInstallConsent(
   database: Database,
   input: {
     readonly workspaceId: string;
     readonly key: string;
-    readonly consent: readonly string[];
+    /** What it is to hold, by what it holds; a refusal it throws leaves all as it is. */
+    readonly consentOn: (held: readonly string[]) => readonly string[];
     readonly actor: Actor;
     readonly now: Date;
   },
-): Promise<PluginInstallRecord> {
-  return drizzleOf(database).transaction(async (tx) => {
+): Promise<void> {
+  await drizzleOf(database).transaction(async (tx) => {
     await lockWorkspace(tx, input.workspaceId);
+    const at = and(
+      eq(pluginInstalls.workspaceId, input.workspaceId),
+      eq(pluginInstalls.key, input.key),
+    );
+    const [current] = await tx.select(installColumns).from(pluginInstalls).where(at).for("update");
+    if (current === undefined) {
+      throw new PluginStoreError("plugin.not_found", "the plugin has no install");
+    }
+    const held = toInstall(current).consent;
+    const consent = input.consentOn(held);
+    if (consent.length === held.length && consent.every((one) => held.includes(one))) {
+      return;
+    }
     const [row] = await tx
       .update(pluginInstalls)
-      .set({ consent: [...input.consent], updatedAt: input.now })
-      .where(
-        and(eq(pluginInstalls.workspaceId, input.workspaceId), eq(pluginInstalls.key, input.key)),
-      )
+      .set({ consent: [...consent], updatedAt: input.now })
+      .where(at)
       .returning(installColumns);
     if (row === undefined) {
       throw new PluginStoreError("plugin.not_found", "the plugin has no install");
@@ -404,10 +420,9 @@ export async function updateInstallConsent(
       kind: "plugin.configured",
       actor: input.actor,
       plugin: input.key,
-      data: { key: input.key, capabilities: [...input.consent] },
+      data: { key: input.key, capabilities: [...consent] },
       now: input.now,
     });
-    return toInstall(row);
   });
 }
 

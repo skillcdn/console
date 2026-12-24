@@ -277,8 +277,8 @@ function Overview(props: {
   readonly projects: readonly RestProject[];
   readonly language: string;
   readonly busy: boolean;
-  /** Called with what the plugin holds from now on, an optional capability turned on or off. */
-  readonly onConsent: (consent: readonly string[]) => void;
+  /** Called with an optional capability turned on or off, and with it alone: another administrator may be at the others. */
+  readonly onConsent: (capability: string, held: boolean) => void;
 }) {
   const words = useWords();
   const settings = words.plugins.settings;
@@ -361,13 +361,7 @@ function Overview(props: {
                             type="checkbox"
                             checked={consent.includes(capability)}
                             disabled={props.busy}
-                            onChange={(event) =>
-                              props.onConsent(
-                                event.target.checked
-                                  ? [...consent, capability]
-                                  : consent.filter((held) => held !== capability),
-                              )
-                            }
+                            onChange={(event) => props.onConsent(capability, event.target.checked)}
                           />
                           <span>
                             <span className="sc-plugin-tick-name sc-name">{text.name}</span>
@@ -1887,7 +1881,7 @@ export function PluginSettingsView(props: PluginSettingsViewProps) {
         projects={props.projects}
         language={language}
         busy={busy}
-        onConsent={(consent) => change(() => plugin.updateConsent(consent))}
+        onConsent={(capability, held) => change(() => plugin.updateConsent({ [capability]: held }))}
       />
       {canEnable && (
         <section className="sc-panel sc-panel-form" aria-label={settings.enable}>

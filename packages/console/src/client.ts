@@ -835,8 +835,14 @@ export interface PluginClient {
   disable(): Promise<RestPluginDetail>;
   /** Changes the settings' values, without secrets; `null` clears one. */
   updateSettings(patch: RestPluginSettingsPatch): Promise<RestPluginDetail>;
-  /** Says what an enabled plugin holds: those it requires, named again, and the optional ones to turn on. */
-  updateConsent(consent: readonly string[]): Promise<RestPluginDetail>;
+  /**
+   * Says what an enabled plugin holds: as a list all of it, those it requires named again and the
+   * optional ones to turn on; by name the optional ones that change alone, `true` for on, which
+   * takes back nothing another administrator turned meanwhile.
+   */
+  updateConsent(
+    consent: readonly string[] | Readonly<Record<string, boolean>>,
+  ): Promise<RestPluginDetail>;
   /**
    * Seals a secret for the plugin; it is answered by nothing from then on. A keyed secret
    * (ADR-0111) is set and removed under a key, one value at a time.
@@ -2018,7 +2024,12 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       updateSettings: (patch) =>
         request("PATCH", `${base}${at("settings")}`, patch, restPluginDetailSchema),
       updateConsent: (consent) =>
-        request("PATCH", `${base}${at("consent")}`, { consent }, restPluginDetailSchema),
+        request(
+          "PATCH",
+          `${base}${at("consent")}`,
+          Array.isArray(consent) ? { consent } : { optional: consent },
+          restPluginDetailSchema,
+        ),
       setSecret: (name, value, under) =>
         request(
           "PUT",

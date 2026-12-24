@@ -15,6 +15,7 @@ import {
   pluginPath,
   type RestAvatarParts,
   type RestPlugin,
+  type RestPluginConsentPatch,
   type RestPluginDetail,
   type RestPluginEnableInput,
   type RestPluginGrant,
@@ -1461,7 +1462,11 @@ export class Plugins {
   }
 
   /** Consent holds every capability the plugin requires, and nothing it does not ask (ADR-0060). */
-  private checkConsent(manifest: PluginManifest, consent: readonly string[]): void {
+  private checkConsent(
+    manifest: PluginManifest,
+    consent: readonly string[],
+    named: readonly string[] = consent,
+  ): void {
     const missing = manifest.capabilities.filter((capability) => !consent.includes(capability));
     if (missing.length > 0) {
       throw new PluginRefusal(
@@ -1470,7 +1475,7 @@ export class Plugins {
       );
     }
     const asked = capabilitiesAsked(manifest);
-    const unknown = consent.filter((capability) => !asked.includes(capability));
+    const unknown = named.filter((capability) => !asked.includes(capability));
     if (unknown.length > 0) {
       throw new PluginRefusal(
         "plugin.invalid_args",
@@ -1718,15 +1723,28 @@ export class Plugins {
 
   /**
    * Changes which of the optional capabilities an enabled plugin holds (ADR-0060); those it
-   * requires stay. What it no longer holds is refused from its next call on. An administrator's.
+   * requires stay. The ones named to change are laid on what it holds as that is written. What it
+   * no longer holds is refused from its next call on. An administrator's.
    */
   async updateConsent(
     key: string,
-    consent: readonly string[],
+    change: RestPluginConsentPatch,
     by: Administrator,
   ): Promise<RestPluginDetail> {
     const { manifest } = this.runnable(key);
-    this.checkConsent(manifest, consent);
+    const turned = new Map(Object.entries(change.optional ?? {}));
+    const consentOn = (held: readonly string[]): readonly string[] => {
+      const consent = change.consent ?? [
+        // One no version asks any more goes with the first change, as it does where all are named.
+        ...held.filter((one) => turned.get(one) ?? capabilitiesAsked(manifest).includes(one)),
+        ...[...turned].flatMap(([one, on]) => (on && !held.includes(one) ? [one] : [])),
+      ];
+      this.checkConsent(manifest, consent, [...consent, ...turned.keys()]);
+      return consent;
+    };
+    if (change.consent !== undefined) {
+      consentOn([]);
+    }
     const workspace = await this.options.workspace();
     const install = await this.installOf(workspace.id, key);
     if (install?.state !== "enabled") {
@@ -1735,18 +1753,13 @@ export class Plugins {
         "the plugin is not enabled; what it holds is said when enabling it",
       );
     }
-    const same =
-      consent.length === install.consent.length &&
-      consent.every((capability) => install.consent.includes(capability));
-    if (!same) {
-      await updateInstallConsent(this.options.database, {
-        workspaceId: workspace.id,
-        key,
-        consent,
-        actor: by.actor,
-        now: this.options.clock.now(),
-      });
-    }
+    await updateInstallConsent(this.options.database, {
+      workspaceId: workspace.id,
+      key,
+      consentOn,
+      actor: by.actor,
+      now: this.options.clock.now(),
+    });
     const detail = await this.get(key, by.person);
     if (detail === undefined) {
       throw new Error("the plugin vanished while its capabilities changed");

@@ -481,7 +481,7 @@ export function registerPluginsRest(
       return patch;
     }
     try {
-      return c.json(await plugins.updateConsent(key, patch.consent, by));
+      return c.json(await plugins.updateConsent(key, patch, by));
     } catch (error) {
       return failure(c, error);
     }
