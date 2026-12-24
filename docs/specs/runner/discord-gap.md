@@ -129,6 +129,7 @@ Written from Discord's documentation and tested against invented frames and answ
     What was written in the ten seconds before a runner was started again at once, whose moment kept says no gap.
     The plain messages of a thread the account was to follow from a message on and the bot had yet to join as the runner stopped, Discord not having taken the join until then or the thread being archived: that is remembered in memory alone, and the next message there that names the account begins it again.
     An app's answer posted more than a minute before the gap began, still to come as the runner stopped, that ended before the read that follows met it: the answers still to come are remembered in memory alone, and nothing says of such a message when its words were written.
+    An app's answer in a thread that does not name the account, still to come as a session began anew and ended on that session, where that session names the thread no more, archived since, or says that the bot joined it after the answer was posted: what the session says of the thread is all there is to go by then.
   - **What is assumed of Discord**, where its documentation says nothing.
     That a read `before` an id answers the latest messages before it, as a wake's read of what was said before a message assumes already.
     That `GET /channels/<id>` answers, for an archived thread the bot may view, its last message, and that its messages can be read while it is archived.
