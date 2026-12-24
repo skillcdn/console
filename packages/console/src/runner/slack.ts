@@ -3264,8 +3264,8 @@ function heldLatest<Value>(
 /**
  * Hands over what was gathered (ADR-0216): one wake for every conversation in which something
  * was written that woke nobody, each read with the member's own token from the last message a
- * wake brought the agent from there, or from the first message noted where its conversation
- * holds none.
+ * wake brought the agent from there, or where its conversation holds none from the oldest
+ * message noted, or from the beginning of a gap that is still to be read, if that is earlier.
  *
  * - Of each conversation, a line that says how many messages were written there and the
  *   command that reads it, then a few of them, a person's rather than an app's where not all
@@ -3515,6 +3515,11 @@ async function raiseGathered(
     meanwhile.set(one.channel, []);
   }
   const held = (moment: string): boolean => inConversation(host, moment);
+  // What a gap holds that is still to be read stands before what was noted since: this read
+  // brings the agent past it, and the read of the gap then notes none of it.
+  const gap = gapFrom(host);
+  const readsFrom = (noted: string): string =>
+    gap !== undefined && before(momentAt(gap), noted) ? momentAt(gap) : noted;
   const [whose, reads] = await within(host, reading, async (until) => {
     // Whose the token is, where no event of this run said it: the account's own messages are
     // told by it, in a conversation a runner before this one noted.
@@ -3530,7 +3535,7 @@ async function raiseGathered(
             token,
             one.channel,
             upTo === undefined
-              ? { limit: READ_MESSAGES, from: one.since }
+              ? { limit: READ_MESSAGES, from: readsFrom(one.since) }
               : { limit: READ_MESSAGES, after: upTo },
             until,
           ).catch((): Read => ({ ok: false, why: "failed" }));
@@ -5218,10 +5223,11 @@ export const slack: WakeSource = {
         }
       });
     };
-    // What wakes nobody is noted by its conversation, with the moment of the first such message
-    // there, and handed over gathered at an interval (ADR-0216), in the one order of wakes. What
-    // the latest event said of a conversation is remembered for the wake's own lines. A host
-    // that says no moment gathers nothing.
+    // What wakes nobody is noted by its conversation, with the moment of the oldest such message
+    // there, which a read after a gap may note after a newer one the connection brought, and
+    // handed over gathered at an interval (ADR-0216), in the one order of wakes. What the latest
+    // event said of a conversation is remembered for the wake's own lines. A host that says no
+    // moment gathers nothing.
     const gathers = host.now !== undefined;
     const now = (): number => host.now?.() ?? 0;
     const seen = new Map<string, Noted>();
@@ -5246,7 +5252,8 @@ export const slack: WakeSource = {
       seen.set(noted.channel, noted);
       noteMeanwhile(meanwhile, noted.channel, noted.ts);
       const name = freshAs(noted.channel);
-      keep(host.kept, name, host.kept.get(name) ?? noted.ts);
+      const was = host.kept.get(name);
+      keep(host.kept, name, was !== undefined && before(was, noted.ts) ? was : noted.ts);
     };
     // When the source last handed over what it gathered, or first listened, by the runner's clock.
     const gatheredAt = (): number | undefined => {

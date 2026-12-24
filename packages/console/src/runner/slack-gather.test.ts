@@ -672,7 +672,8 @@ describe("the slack wake source", () => {
 
       // A conversation the messenger refuses the token is said once, with why, and noted no
       // more until something is written there again; one it could not answer for now stays
-      // noted, and is said nowhere.
+      // noted, and is said nowhere. The clock passes by the hour, which the source takes for a
+      // gap: what it holds of a conversation nothing was brought from is read with the rest.
       const third = clockAt(T0);
       const busy = [talk("1762800020.000100", "Later.", { channel: "C0BUSY" })];
       const again = talk("1762803700.000100", "Still there?");
@@ -712,7 +713,9 @@ describe("the slack wake source", () => {
         "Written in too, and refused to this account's token by the messenger: C0OPS (missing_scope)",
       ]);
       expect(linesOf(partly.raised[1]).slice(1)).toEqual([
-        "In the channel C0OPS, 1 message. Read there: console agent messages slack:C0OPS",
+        "In the channel C0OPS, 2 messages, the oldest first. Read there: console agent messages slack:C0OPS",
+        "1 hour ago, from the member U0TOM, the message 1762803700.000100",
+        "> Still there?",
         "58 minutes ago, from the member U0TOM, the message 1762807300.000100",
         "> Now?",
       ]);

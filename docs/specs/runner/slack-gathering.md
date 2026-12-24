@@ -4,7 +4,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
 
 - **What wakes nobody is gathered, and handed over at an interval** ([ADR-0216](../../adr/messenger.md)).
   A message written in a conversation the member is in, in the conversation itself, outside any thread or sent to it too, that wakes nobody by the rules of [the source](slack.md#which-slack-messages-wake-the-agent) is noted by its conversation:
-  the source keeps the moment of the first such message since it last handed the conversation over (`fresh:<conversation>`, among what it keeps, and with `gathered` never let go for the latest two thousand names, which a busy hour's wakes would otherwise do before the interval), and reads nothing for it.
+  the source keeps the moment of the oldest such message since it last handed the conversation over, whichever was noted first (`fresh:<conversation>`, among what it keeps, and with `gathered` never let go for the latest two thousand names, which a busy hour's wakes would otherwise do before the interval), and reads nothing for it.
   Not a message of a direct conversation, which wakes; not the member's own; not a reply in a thread the account does not follow, whose thread's first message says how many replies stand under it; and not in a conversation the account left out by its word (`console agent listen slack:C0123ABCD --off`).
   A conversation the account says it follows ([ADR-0323](../../adr/messenger.md)) is gathered as every other the member is in: at Slack that word only puts back one that was left out, and the source reads nothing else in it.
   - **The interval.**
@@ -12,7 +12,8 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     It counts on from that moment whether or not anything is handed over, so that what is written next waits for the time after, and no message is a wake of its own.
     A source that listens for the first time hands nothing over until an interval has passed, and a moment kept that is still to come, of a clock set back say, is counted from now.
   - **The read.**
-    The source then reads each noted conversation with the member's own token (`conversations.history`, fifty messages), the twelve noted first, all of them within the five seconds a wake has for what it reads: from the last message a wake brought the agent from there where its present conversation holds one, and from the first message noted otherwise.
+    The source then reads each noted conversation with the member's own token (`conversations.history`, fifty messages), the twelve noted first, all of them within the five seconds a wake has for what it reads: from the last message a wake brought the agent from there where its present conversation holds one, and from the oldest message noted otherwise.
+    Where nothing was brought from there and a read after a gap is not over, it is read from the beginning of that gap, if that is earlier: the hand-over brings the agent past what the gap holds, and that read then notes none of it.
     A conversation in which a read after a gap still owes a place its wake ([ADR-0325](../../adr/messenger.md)) is not read while a connection stands, and its note stays.
     With none standing no pass of that read begins, so the conversation is read, and what was said to the agent there is raised as below: the read that goes on later finds it woken.
     What a read answers that was said to the agent, a mention no event came of say, is no news: it is left out, and raised as a message of a gap is, one wake a place with the line that says it comes late, before the news.

@@ -127,9 +127,10 @@ describe("the slack wake source", () => {
         const latest = url.searchParams.get("latest");
         const thread = url.searchParams.get("ts");
         const all = by.messages?.[place] ?? [];
+        const ends = url.searchParams.get("inclusive") === "true";
         const within = (one: Record<string, unknown>): boolean =>
-          (oldest === null || String(one.ts) > oldest) &&
-          (latest === null || String(one.ts) < latest);
+          (oldest === null || String(one.ts) > oldest || (ends && one.ts === oldest)) &&
+          (latest === null || String(one.ts) < latest || (ends && one.ts === latest));
         if (method === "conversations.replies") {
           asked.push(
             `replies ${place}:${thread}${oldest === null ? "" : ` after ${oldest}`}${latest === null ? "" : ` before ${latest}`}`,
@@ -5111,6 +5112,61 @@ describe("the slack wake source", () => {
       ]);
       expect(one.host.kept.get("fresh:C0OPS")).toBe(at(-30, 0));
     });
+
+    it.each([
+      ["once both were noted", false],
+      ["between the read that failed and the next, which then finds the first", true],
+    ])(
+      "hands over from the oldest message noted in a conversation nothing was brought from yet, where a read of the gap finds one older than what the connection brought: handed over %s",
+      async (_, early) => {
+        let now = T0 + 3 * HOUR;
+        const hour = (): void => {
+          now += HOUR;
+        };
+        let open = (): void => undefined;
+        const gate = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        const missed = wrote(at(60), TOM, "Who reviews the parser?");
+        const live = wrote(at(180), "U0NOVA", "I can, tomorrow.");
+        const answers = slackOf({
+          conversations: [channel("C0OPS")],
+          messages: { C0OPS: [missed, live] },
+        });
+        let failed = false;
+        const one = fakeHost({
+          member: TOKEN,
+          now: () => now,
+          kept: listened(T0, { gathered: moment(T0 + 3 * HOUR) }),
+          // The first pass is not answered for the channel, and the next begins at the gate.
+          arrives: [
+            HELLO,
+            () => undefined,
+            chat(live, "e-1"),
+            ...(early ? [hour] : []),
+            () => open(),
+            hour,
+            hour,
+          ],
+          read: (url) => {
+            if (url.searchParams.get("channel") === "C0OPS" && !failed) {
+              failed = true;
+              return { ok: false, error: "internal_error" };
+            }
+            return answers(url);
+          },
+        });
+        await run({
+          ...one.host,
+          wait: (ms, signal) => (ms === GAP_AGAIN_MS ? gate : one.host.wait(ms, signal)),
+        });
+        const told = one.raised.flatMap((wake) => textsOf(partsOf(wake)));
+        for (const { text } of [missed, live]) {
+          expect(told.filter((line) => line === text)).toHaveLength(1);
+        }
+        expect(one.host.kept.has("fresh:C0OPS")).toBe(false);
+      },
+    );
 
     it("owes a read nothing while no connection stands: the gather reads the conversation and raises what was said to the agent there itself, and the read that goes on raises nothing twice", async () => {
       let now = T0 + 3 * HOUR;
