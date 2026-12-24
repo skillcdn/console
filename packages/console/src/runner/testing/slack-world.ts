@@ -90,6 +90,8 @@ export class SlackWorld {
   private readonly counted: { readonly count: number; readonly ones: readonly Written[] }[] = [];
   private readonly later = new Set<{ readonly at: number; readonly go: () => void }>();
   private connections: Connection[] = [];
+  /** How long the messenger takes to say where a new connection is opened, in milliseconds. */
+  opening = 60;
   private heardLast = START;
   private kept = new Map<string, string>();
   private running: { readonly stop: AbortController; readonly done: Promise<void> } | undefined;
@@ -334,7 +336,7 @@ export class SlackWorld {
         const error = url.pathname.endsWith("connections.open")
           ? undefined
           : this.fails?.(url.searchParams.get("channel") ?? "");
-        await this.sleep(60, until);
+        await this.sleep(url.pathname.endsWith("connections.open") ? this.opening : 60, until);
         until.throwIfAborted();
         const answer = error === undefined ? this.answer(url) : { ok: false, error };
         return {
@@ -382,6 +384,11 @@ export class SlackWorld {
     await running.done;
     this.kept = new Map(this.kept);
     this.running = undefined;
+  }
+
+  /** The messenger asks for a new connection in place of the one there is, as it does every few hours. */
+  asksAnew(): void {
+    this.connections.at(-1)?.push({ type: "disconnect", reason: "refresh_requested" });
   }
 
   /** The connection ends, as the source sees it. */

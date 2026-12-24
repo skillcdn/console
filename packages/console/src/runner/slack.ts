@@ -1849,7 +1849,19 @@ interface Told {
    * words, which an agent whose token reads nothing has from nowhere else.
    */
   readonly held?: readonly string[] | undefined;
+  /** The latest message each connection of this run heard before it ended: what was written after it, and before the next stood, nobody saw. */
+  readonly ends?: readonly string[] | undefined;
   readonly patient: boolean;
+}
+
+/** Moments, apart where a connection ended between two of them. */
+function apartAt(moments: readonly string[], ends: readonly string[] = []): string[][] {
+  const runs = new Map<number, string[]>();
+  for (const one of moments) {
+    const run = ends.filter((end) => before(end, one)).length;
+    runs.set(run, [...(runs.get(run) ?? []), one]);
+  }
+  return [...runs.values()];
 }
 
 /**
@@ -1914,7 +1926,7 @@ async function beforeOf(
           ],
           read: false,
           carried: [],
-          counted: [[...said]],
+          counted: apartAt([...said], told?.ends),
         };
   }
   // What was written or brought before the agent's conversation began, that conversation holds
@@ -1977,7 +1989,7 @@ async function beforeOf(
       read: false,
       carried: [],
       answered: naming,
-      counted: [[...foundToo]],
+      counted: apartAt([...foundToo], told?.ends),
     };
   }
   // And, the place being read, what is held of it that the console did not take: what the read
@@ -1994,13 +2006,16 @@ async function beforeOf(
   );
   const saidToo = new Set([...foundToo, ...heldToo]);
   /**
-   * What the wake counts, by who saw it: the read that found the message, or the connection
-   * since it stood and this read, which goes back from now as the connection does. What was
-   * written between the two, as the connection before broke say, neither may have seen.
+   * What the wake counts, by who saw it: the read that found the message, or each connection
+   * while it stood, and with the latest this read, which goes back from now as it does. What was
+   * written between two of them, as a connection ended say, neither may have seen.
    */
   const bySeen = (counted: readonly string[]): string[][] =>
-    [foundToo, new Set([...heldToo, ...standing])].map((seen) =>
-      counted.filter((ts) => seen.has(ts)),
+    [foundToo, new Set([...heldToo, ...standing])].flatMap((seen) =>
+      apartAt(
+        counted.filter((ts) => seen.has(ts)),
+        told?.ends,
+      ),
     );
   if (heard.thread !== undefined && read.more) {
     // Its latest messages are past what was read. The line says so, with how many of what it
@@ -2377,7 +2392,7 @@ async function raiseOf(
         ],
         read: false,
         carried: [],
-        counted: [[...said]],
+        counted: apartAt([...said], told?.ends),
       };
     });
     return { parts: heard.saying(await writer), prior };
@@ -3191,6 +3206,7 @@ interface Among {
   readonly awaited: (channel: string, ts: string) => boolean;
   /** What the console did not take of what the connection heard in a place (`heldThere`). */
   readonly held: (place: string) => readonly string[];
+  readonly ends: readonly string[];
 }
 
 /**
@@ -3311,7 +3327,7 @@ async function raiseGathered(
   meanwhile: NotedMeanwhile,
   now: number,
   reading: AbortSignal,
-  among: Among = { owed: () => false, awaited: () => false, held: () => [] },
+  among: Among = { owed: () => false, awaited: () => false, held: () => [], ends: [] },
   again: GatherHeld = { unread: new Map(), own: new Map() },
 ): Promise<void> {
   const hears = hearsOf(host.listens(), host.kept);
@@ -3399,6 +3415,7 @@ async function raiseGathered(
         has = await raiseOf(host, late ? lateOf(host, heard, false) : heard, reading, {
           said: saidIn(place),
           held: among.held(place),
+          ends: among.ends,
           // Patient once: a read of what was said before that failed the last time too does
           // not hold the wake back again.
           patient: again.unread.get(place)?.unread !== true,
@@ -5171,7 +5188,10 @@ export const slack: WakeSource = {
     // What the console did not take of what this run heard, for the read that raises it again.
     const unraised: Unraised = { heard: new Map(), joined: new Map() };
     const held = (place: string): string[] => heldThere(unraised, place, gatherHeld.own.get(place));
+    const ends: string[] = [];
+    let latest = NOTHING_BROUGHT;
     const hear = (heard: Heard): void => {
+      latest = before(latest, heard.ts) ? heard.ts : latest;
       // Whoever wrote sees that the agent has the message from this moment (ADR-0170), and not
       // once the wake went up: before that the conversation is read and the console asked who
       // wrote, for as long as five seconds, behind the wakes heard before this one. Not for a
@@ -5189,7 +5209,7 @@ export const slack: WakeSource = {
             // than its own read reaches, and what the console did not take of what was heard.
             const place = broughtOf(heard);
             const said = watch.left()?.places.woke(place) ?? [];
-            const told = { said, held: held(place), patient: false };
+            const told = { said, held: held(place), ends: [...ends], patient: false };
             if (!(await raiseOf(host, heard, reading, told))) {
               watch.missed(Math.floor(Number(heard.ts) * 1000), unraisedOf(unraised, heard));
             }
@@ -5304,6 +5324,11 @@ export const slack: WakeSource = {
       },
       ended: (heard) => {
         up = false;
+        // Fifty connections back is days: what the console did not take then is long raised again.
+        if (ends.at(-1) !== latest) {
+          ends.push(latest);
+          ends.splice(0, ends.length - 50);
+        }
         watch.ended(heard);
       },
     };
@@ -5324,6 +5349,7 @@ export const slack: WakeSource = {
       },
       awaited: (channel, ts) => onTheWay.has(markedAs(channel, ts)),
       held,
+      ends,
     };
     // Once a minute the source looks whether the interval has passed since it last handed over,
     // and hands over in the one order of wakes (`gatherClock`): not while a pass of a sweep

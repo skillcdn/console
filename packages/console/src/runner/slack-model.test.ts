@@ -212,6 +212,24 @@ describe("the slack wake source, over hours in which anything may happen", () =>
     expect(world.wrongs()).toEqual([]);
   });
 
+  it("takes nothing for told that was written as the messenger asked for a new connection, which took its time", async () => {
+    const { world, writes } = await started();
+    await world.pass(MINUTE);
+    world.takes = false;
+    await writes("D0TOM", 20, 200);
+    await world.pass(20 * SECOND);
+    world.opening = 13 * SECOND;
+    world.asksAnew();
+    await world.pass(2 * SECOND);
+    await writes("D0TOM", 3, 100);
+    await world.pass(13 * SECOND);
+    // More of them than the wake's own read reaches, which would else have seen the three.
+    await writes("D0TOM", 70, 60);
+    world.takes = true;
+    await writes("D0TOM", 1, 100 * MINUTE);
+    expect(world.wrongs()).toEqual([]);
+  });
+
   it.each(
     (Object.keys(SEEDS) as (keyof typeof SEEDS)[]).flatMap((kind) =>
       SEEDS[kind].map((seed) => [kind, seed] as const),
