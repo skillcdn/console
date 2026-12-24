@@ -54,6 +54,7 @@ import {
 } from "./messenger-queue.js";
 import { ENDED, endedBy, unlessEnded, within } from "./messenger-reads.js";
 import {
+  asItIs,
   carriedOf,
   earlierWithin,
   everyWords,
@@ -2970,7 +2971,7 @@ async function sayOf(
           host,
           since.others,
           (shown) =>
-            `Not sent: since the message ${seen}, ${count === 1 ? "another wrote 1 message" : `others wrote ${count} messages`} ${placeSaid(place)} at Slack${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}${shown < count ? `, and the rest with ${readWith(channel, place.thread, seen)}` : ""}. A line that begins with > is what someone wrote`,
+            `Not sent: since the message ${seen}, ${count === 1 ? "another wrote 1 message" : `others wrote ${count} messages`} ${placeSaid(place)} at Slack${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}${shown < count ? `, and the rest with ${(options.line ?? asItIs)(readWith(channel, place.thread, seen))}` : ""}. A line that begins with > is what someone wrote`,
           options.now,
           until,
         ),

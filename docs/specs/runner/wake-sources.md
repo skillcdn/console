@@ -266,6 +266,8 @@ It answers that the words were sent, under which moment, and what others wrote b
 or why nothing was sent, in a short name, `no_token`, `not_a_conversation`, `not_a_moment`, `no_words`, `too_long`, and otherwise the messenger's own word or a short name of the source's, with `unknown` where the messenger was asked to send and gave no answer that can be read: the words may stand there all the same, and the command says so in place of `Nothing was sent`.
 Here too a source may give its own sentence for a refusal (`says`).
 
+A read and a sending are handed what makes a command the account runs next (`line`): it adds `--project`, `--url` and `--account` as the command that asks was given them, and a source writes every command of the console it names in its answer through it.
+
 A source whose messenger holds less in a message than one sending takes sends the words as several ([ADR-0326](../../adr/messenger-discord.md)), and answers in how many (`parts`).
 Where it stopped among them, it answers how many stand, the last of them and the words not sent (`stands`), which the command keeps as it keeps words a check refused and sends with `--again` after what stands.
 It may say how many characters of the words it was given stand (`chars`), which the command prints where it could keep nothing, and the place what is left goes to (`place`): a thread it opened, or the conversation itself where the first message alone was a reply.

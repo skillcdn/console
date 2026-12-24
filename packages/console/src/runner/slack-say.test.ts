@@ -65,12 +65,18 @@ describe("the slack wake source", () => {
           return fetch(url, init);
         },
       };
-      const say = (where: string, words: string, seen?: string) =>
+      const say = (
+        where: string,
+        words: string,
+        seen?: string,
+        line?: (command: string) => string,
+      ) =>
         slack.say?.(host, where, {
           words,
           now: NOW,
           signal: new AbortController().signal,
           ...(seen === undefined ? {} : { seen }),
+          line,
         });
       const methods = () =>
         at.asked.map(
@@ -355,6 +361,13 @@ describe("the slack wake source", () => {
       const since = held !== undefined && "since" in held ? held.since : [];
       expect(since[0]).toEqual({
         says: `Not sent: since the message ${SEEN}, others wrote 7 messages in the conversation G0TEAM at Slack, of which the last 5 follow, the oldest first, and the rest with console agent messages slack:G0TEAM --after ${SEEN}. A line that begins with > is what someone wrote`,
+      });
+      // The command is made by whoever asks, where the asking says how.
+      const as = await at.say("G0TEAM", "I do.", SEEN, (line) => `${line} --account acme-mira`);
+      expect(as !== undefined && "since" in as ? as.since[0] : undefined).toEqual({
+        says: expect.stringContaining(
+          `and the rest with console agent messages slack:G0TEAM --after ${SEEN} --account acme-mira. A line`,
+        ),
       });
       expect(since).toHaveLength(11);
       expect(since[1]).toEqual({

@@ -3,7 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { discord } from "../runner/discord.js";
-import { CHANNEL, DIRECT, NOVA, SERVER, THREAD, TOKEN, TOM } from "../runner/testing/discord.js";
+import {
+  CHANNEL,
+  DIRECT,
+  type DiscordAnswer,
+  NOVA,
+  SERVER,
+  THREAD,
+  TOKEN,
+  TOM,
+} from "../runner/testing/discord.js";
 import {
   discordCut,
   discordPlaces,
@@ -2565,6 +2574,127 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     await run(again);
     expect(stands(CHANNEL).at(-1)).toBe(KEPT_FOR_THE_CHANNEL);
     expect(unsent.kept.size).toBe(0);
+  });
+
+  it("prints every line with the console and the account it was given, so that each runs as it is with two logins kept", async () => {
+    const two = memoryStore({
+      default: ORIGIN,
+      logins: ["acme-nova", "acme-mira"].map((account) => ({
+        url: ORIGIN,
+        account,
+        token: "cns_t_secret",
+        agent: undefined,
+        since: undefined,
+      })),
+    }).store;
+    const given = ["--url", ORIGIN, "--account", "acme-nova"];
+    /** Each command of the console a text holds, within a sentence or on a line of its own, as its words. */
+    const printed = (text: string): string[][] =>
+      [
+        ...text.matchAll(
+          /console (agent (?:say|messages) discord:\S+(?: (?:--again|--(?:seen|after|url|account) \S+))*)/g,
+        ),
+      ].map(([, line = ""]) => line.replace(/[.,;]$/, "").split(" "));
+    const posts = (one: { readonly method: string; readonly path: string }, to: string) =>
+      one.method === "POST" && one.path.endsWith(to) ? { fails: true as const } : undefined;
+    let sent = 0;
+    /** What Discord fails at in each, what is asked, and how many lines are printed. */
+    const scenes: readonly {
+      readonly rest?: (
+        one: { readonly method: string; readonly path: string },
+        at: { readonly channels: Map<string, Record<string, unknown>> },
+      ) => DiscordAnswer | undefined;
+      readonly args: (seen: string) => readonly string[];
+      readonly words?: string;
+      readonly exit: number;
+      readonly lines: number;
+    }[] = [
+      // Nothing says whether it was sent: how the place is read.
+      {
+        rest: (one) => posts(one, "/messages"),
+        args: (seen) => ["say", `discord:${CHANNEL}`, "--seen", seen],
+        exit: EXIT.failed,
+        lines: 1,
+      },
+      // --again with no moment: the line that says one, and how the moments are read.
+      {
+        args: () => ["say", `discord:${CHANNEL}`, "--again"],
+        words: "",
+        exit: EXIT.usage,
+        lines: 2,
+      },
+      // Some stand, and nothing says whether the next was sent: how it is read, and sent.
+      {
+        rest: (one) => {
+          const post = posts(one, "/messages");
+          return post !== undefined && ++sent > 1 ? post : undefined;
+        },
+        args: (seen) => ["say", `discord:${CHANNEL}`, "--seen", seen],
+        words: LONG,
+        exit: EXIT.failed,
+        lines: 2,
+      },
+      // More wrote than are shown: how the rest is read, and what sends after them.
+      {
+        args: () => ["say", `discord:${CHANNEL}`, "--seen", "100000000000000000"],
+        exit: EXIT.failed,
+        lines: 2,
+      },
+      // A read that goes on.
+      {
+        args: () => [
+          "messages",
+          `discord:${CHANNEL}`,
+          "--limit",
+          "2",
+          "--after",
+          "100000000000000000",
+        ],
+        exit: EXIT.ok,
+        lines: 1,
+      },
+      // A thread nothing says was opened from a message, and one found hanging from it.
+      {
+        rest: (one) => posts(one, "/threads"),
+        args: (seen) => ["say", `discord:${CHANNEL}:${seen}`, "--thread", "Plan"],
+        exit: EXIT.failed,
+        lines: 1,
+      },
+      {
+        rest: (one, at) => hangingAt(at, one) ?? posts(one, "/messages"),
+        args: (seen) => ["say", `discord:${CHANNEL}:${seen}`, "--thread", "Plan"],
+        exit: EXIT.failed,
+        lines: 1,
+      },
+    ];
+    for (const [index, scene] of scenes.entries()) {
+      let failing = true;
+      const at = await asked({ rest: (one) => (failing ? scene.rest?.(one, at) : undefined) });
+      for (let count = 9; count > 0; count -= 1) {
+        at.wrote(CHANNEL, TOM, `Word ${count}.`, count * 60);
+      }
+      const seen = at.wrote(CHANNEL, TOM, "What was done?", 30);
+      at.unsent.kept.set(at.under(`discord:${CHANNEL}`), {
+        words: KEPT_FOR_THE_CHANNEL,
+        keptAt: WHEN,
+      });
+      const said = await at.run(["agent", ...scene.args(seen), ...given], scene.words ?? "I do.", {
+        store: two,
+        exit: scene.exit,
+      });
+      const lines = printed(said.out() + said.err());
+      expect(lines, `${index}`).toHaveLength(scene.lines);
+      failing = false;
+      for (const line of lines) {
+        expect(line.slice(-given.length), `${index}: ${line.join(" ")}`).toEqual(given);
+        // As it is printed, but for the moment it leaves to the reader.
+        await at.run(
+          line.map((word) => (word === "<moment>" ? seen : word)),
+          "",
+          { store: two },
+        );
+      }
+    }
   });
 
   it("says that a thread hangs from the message, and claims no opening, where the first message is not sent into it", async () => {

@@ -25,6 +25,7 @@ import {
 import { discordTypingOf } from "./discord-status.js";
 import { wakeTextOf } from "./message.js";
 import {
+  asItIs,
   carriedOf,
   MAX_BEFORE_MOST,
   MAX_WAKE_TEXT,
@@ -640,10 +641,11 @@ const openUnanswered = (
   place: Place,
   opens: "from" | "under" | "post",
   server: string | undefined,
+  line: (command: string) => string,
   none = false,
 ): string =>
   opens === "from"
-    ? `Discord gave no answer to read when it was asked to open the thread, and ${none ? "none hangs from the message yet: one may come to" : "whether one hangs from the message now is not known: one may,"} with none of your words in it. Look before you open another: console agent messages discord:${place.channel}:${place.reply ?? ""} reads the thread once it is there, and its first line says a thread.`
+    ? `Discord gave no answer to read when it was asked to open the thread, and ${none ? "none hangs from the message yet: one may come to" : "whether one hangs from the message now is not known: one may,"} with none of your words in it. Look before you open another: ${line(readWith(`${place.channel}:${place.reply ?? ""}`))} reads the thread once it is there, and its first line says a thread.`
     : `Discord gave no answer to read when it was asked to open the thread: one may stand under the channel with none of your words in it. Look before you open another: ${lookSaid(server)}. One that stands is written in as discord:${place.channel}:<its id>, without --thread.`;
 
 /**
@@ -655,6 +657,10 @@ const FOUND =
 /** And where the first of the words did not come to stand in it: the key the account named is the thread's own now. */
 const foundSaid = (place: Place): string =>
   `A thread hangs from the message now, opened by the asking Discord gave no answer to read for or by someone else meanwhile: it is written in as discord:${place.channel}:${place.reply ?? ""}, without --thread.`;
+
+/** The command that reads a place at Discord, and what was written there after a message of it. */
+const readWith = (where: string, after?: string): string =>
+  `console agent messages discord:${where}${after === undefined ? "" : ` --after ${after}`}`;
 
 /** What is said beside "not known whether it was sent" for a post of a forum, which no command reads. */
 const postUnanswered = (forum: string, server: string | undefined): string =>
@@ -1030,6 +1036,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     return { sent: false, why: "no_token" };
   }
   const ask: DiscordAsk = { until: options.signal, patience: PATIENCE_MS };
+  const line = options.line ?? asItIs;
   const found = await placeOf(client, named, ask);
   if (!found.ok) {
     return found.why === "not_a_conversation"
@@ -1113,7 +1120,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
           place,
           since.others,
           (shown) =>
-            `Not sent: since the message ${seen}, ${countSaid(count, since.whole)} ${placeSaid(place)} at Discord${countedSaid(place)}${since.whole ? "" : ` (${NOT_WHOLE})`}${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}${shown < count ? `, and the rest with console agent messages discord:${where} --after ${seen}` : ""}. A line that begins with > is what someone wrote`,
+            `Not sent: since the message ${seen}, ${countSaid(count, since.whole)} ${placeSaid(place)} at Discord${countedSaid(place)}${since.whole ? "" : ` (${NOT_WHOLE})`}${shown < count ? `, of which the last ${shown} follow` : ""}${shown > 1 ? ", the oldest first" : ""}${shown < count ? `, and the rest with ${line(readWith(where, seen))}` : ""}. A line that begins with > is what someone wrote`,
           options.now,
           ask,
         ),
@@ -1206,7 +1213,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
     if (!made.ok) {
       return made.refused || made.unasked === true
         ? unsent(made, secret ? "open-private" : "open")
-        : { sent: false, why: made.why, says: openUnanswered(place, opens, server, none) };
+        : { sent: false, why: made.why, says: openUnanswered(place, opens, server, line, none) };
     }
     const thread = threadOf(
       made.channel,
@@ -1214,7 +1221,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       opens === "from" ? place.reply : undefined,
     );
     if (thread === undefined) {
-      return { sent: false, why: "unreadable", says: openUnanswered(place, opens, server) };
+      return { sent: false, why: "unreadable", says: openUnanswered(place, opens, server, line) };
     }
     target = thread;
     opened = `${place.channel}:${thread}`;
@@ -1340,7 +1347,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
           ...why,
           says:
             why.unknown === true
-              ? `${foundSaid(place)} Read what stands in it before you send again: console agent messages discord:${place.channel}:${place.reply ?? ""}`
+              ? `${foundSaid(place)} Read what stands in it before you send again: ${line(readWith(`${place.channel}:${place.reply ?? ""}`))}`
               : `${why.says === undefined ? "" : `${why.says} `}${foundSaid(place)}`,
         };
       }
@@ -1514,6 +1521,7 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
       shown.unshift(parts);
     }
   }
+  const line = options.line ?? asItIs;
   const left = said.length - shown.length;
   const count = shown.length;
   const messages = count === 1 ? "message" : `${count} messages`;
@@ -1525,7 +1533,7 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
         after === undefined ? `from the message ${from} on` : `after ${after}`
       } ${placeSaid(place)} at Discord${count < 2 ? "" : ", the oldest first"}${
         (full || left > 0) && next !== undefined
-          ? `; read on with console agent messages discord:${where} --after ${next}`
+          ? `; read on with ${line(readWith(where, next))}`
           : ""
       }`
     : `${count === 0 ? "Nothing is said" : `The last ${messages}`} ${placeSaid(place)} at Discord${

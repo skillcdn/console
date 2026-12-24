@@ -23,6 +23,9 @@ export function stretchOf(seconds: number): string {
     : counted(Math.floor(seconds / 86_400), "day");
 }
 
+/** A command a source names, as it is: what stands for `line` where whoever asks the source to read or to send gives none. */
+export const asItIs = (command: string): string => command;
+
 /** An interval, in milliseconds, as a line says how often something comes. */
 export function everyWords(ms: number): string {
   const minutes = Math.round(ms / 60_000);

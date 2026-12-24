@@ -740,6 +740,12 @@ export interface WakeSource {
       readonly limit?: number | undefined;
       /** The moment of a message, as the messenger spells one: what was written after it alone is read. */
       readonly after?: string | undefined;
+      /**
+       * A command of the console's as the account runs it next: with where the console is and
+       * who acts there, as the command that asks was given them. A source writes each command
+       * it names in its answer through it; left out, the command stands as it is.
+       */
+      readonly line?: ((command: string) => string) | undefined;
       /** The moment the read is asked at, in milliseconds since the epoch: how long ago a message was written is said by it. */
       readonly now: number;
       readonly signal: AbortSignal;
@@ -768,6 +774,8 @@ export interface WakeSource {
       readonly thread?: string | undefined;
       /** With `thread`: a thread only its members read, the accounts the words name among them. */
       readonly private?: boolean | undefined;
+      /** As a read takes it. */
+      readonly line?: ((command: string) => string) | undefined;
       /** The moment it is asked at, in milliseconds since the epoch: how long ago a message was written is said by it. */
       readonly now: number;
       readonly signal: AbortSignal;

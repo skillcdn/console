@@ -7548,6 +7548,7 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
   const read = await source.read(messengerHost(session, io, named[1] ?? ""), named[2], {
     ...(limit === undefined ? {} : { limit: Number(limit) }),
     ...(after === undefined ? {} : { after }),
+    line: (command) => lineToRun(command, values),
     now: io.now(),
     signal: AbortSignal.timeout(30_000),
   });
@@ -7689,7 +7690,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   // there since.
   if (again && seen === undefined) {
     throw misuse(
-      `--again sends the words kept under the same check, by the moment of the last message you read there, as the line the refusal printed names it: ${sayLine(`console agent say ${key} --seen <moment> --again`, values)}\nconsole agent messages ${key} shows what stands there, with each message's moment.`,
+      `--again sends the words kept under the same check, by the moment of the last message you read there, as the line the refusal printed names it: ${sayLine(`console agent say ${key} --seen <moment> --again`, values)}\nWhat stands there, with each message's moment: ${lineToRun(`console agent messages ${key}`, values)}`,
     );
   }
   const sending = `console agent say ${key}${seen === undefined ? "" : ` --seen ${seen}`}`;
@@ -7761,6 +7762,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     ...(seen === undefined ? {} : { seen }),
     ...(thread === undefined ? {} : { thread }),
     ...(secret ? { private: true } : {}),
+    line: (command) => lineToRun(command, values),
     now: io.now(),
     signal: AbortSignal.timeout(60_000),
   });
@@ -7915,7 +7917,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         : `Sent in part: ${stands.parts} of the ${stands.of} messages your words go as ${stands.parts === 1 ? "stands" : "stand"} at ${there}, the last the message ${stands.seen}`;
     const why =
       said.unknown === true
-        ? `It is not known whether the ${which} was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and it may stand there. Read what stands there before you send again:\nconsole agent messages ${there} --after ${stands.seen}`
+        ? `It is not known whether the ${which} was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and it may stand there. Read what stands there before you send again:\n${lineToRun(`console agent messages ${there} --after ${stands.seen}`, values)}`
         : `The ${which} was not sent (${said.why})${said.says === undefined ? "." : `: ${said.says}`}`;
     // Where the rest is not kept, the agent cuts its own words: by how many characters of
     // them stand, never by the words printed back (ADR-0218).
@@ -7978,7 +7980,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     throw failed(
       `It is not known whether it was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and your words may stand there. ${
         said.says ??
-        `Read what stands there before you send again:\nconsole agent messages ${sentTo}${seen === undefined ? "" : ` --after ${seen}`}`
+        `Read what stands there before you send again:\n${lineToRun(`console agent messages ${sentTo}${seen === undefined ? "" : ` --after ${seen}`}`, values)}`
       }`,
     );
   }
