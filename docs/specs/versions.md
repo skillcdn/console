@@ -61,6 +61,9 @@ It keeps the version once the product took the message, so an update made before
 2. **Then the agent accounts' commands,** which move by themselves: a runner that installs its own updates does so within a heartbeat of the console's first answer that names the new version, and one that does not tells its agent, which moves within a day of work.
 3. **Then a person's command,** which says once a day that a newer one exists, with the line that installs it.
 
+Nothing moves a command back by itself: a runner installs a newer version and never an older one ([ADR-0220](../adr/runner.md)).
+So where a console goes back past a release whose command works with no console before it, each machine's command is put back by hand with the image, as the [rollout contract](../../deploy/README.md#rollout-contract) says.
+
 ### To the next line
 
 A console of the next line refuses every command of the line before with `426`, and leaves off every plugin whose `console` range does not admit it.

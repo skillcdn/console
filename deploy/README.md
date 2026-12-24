@@ -708,7 +708,9 @@ A move to a console of the next line begins before this contract, with the plugi
 Where one machine's command serves several consoles, they move in one sitting and the command after them; a console still on the line before is reached meanwhile with that line's command (`npm exec --package=@skillcdn/console@<its version> -- console ...`).
 
 Going back to the image before is safe while the new one has written nothing the old one cannot read; from then on, roll forward.
-Across a line of versions what goes back is more than the image: a console of the 0.7 line refuses a command of 0.8 as too new and leaves off a plugin published for the 0.8 line, so the commands on the agents' machines and the plugins in the image go back with it, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
+Where a command of the release gone back from works with no console before it, as one of 0.8.1 does, the commands go back with the image: such a command refuses the console of before as too old, and an agent account's runner installs a newer command by itself and never an older one.
+So no agent account's runner works with that console until the command on its machine is put back by hand, `npm install -g @skillcdn/console@<the version gone back to>` or as it was installed; a runner its service keeps then starts again on it by itself.
+Across a line of versions the plugins go back as well: a console of the 0.7 line refuses a command of 0.8 as too new and leaves off a plugin published for the 0.8 line, so the commands on the agents' machines and the plugins in the image go back with it, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
 
 The definitions of a particular deployment (accounts, networks, hostnames, sizes) are not in this repository and must not be added to it.
 
