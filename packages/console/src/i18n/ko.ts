@@ -881,6 +881,7 @@ export const ko: Messages = {
       assigned: "나에게 맡겨짐",
       ready: "시작할 수 있음",
       review: "검토",
+      mentioned: "나를 부른 댓글",
       commented: "댓글",
       moved: "상태 변경",
       changed: "내용 변경",
@@ -904,7 +905,8 @@ export const ko: Messages = {
         workspace: "워크스페이스",
       },
       hints: {
-        tasks: "내가 소유하거나 맡거나 검토하는 작업에서 일어난 일입니다.",
+        tasks:
+          "내가 소유하거나 맡거나 검토하는 작업에서 일어난 일입니다. 댓글에서 @로 나를 부르면 어느 작업에서든 알립니다.",
         decisions: "나에게 온 결정과 내가 올린 결정입니다.",
         agents:
           "나에게 보고하는 에이전트 계정이 멈추거나 실패하거나 응답이 없을 때, 다시 실행될 때, 그리고 나에게 결정을 올렸을 때입니다.",
@@ -924,7 +926,7 @@ export const ko: Messages = {
     },
     task: {
       on: "이 작업의 알림이 활성화되어 있습니다",
-      off: "이 작업의 알림이 비활성화되어 있습니다",
+      off: "이 작업의 알림이 비활성화되어 있습니다. 댓글에서 나를 부르면 알립니다",
       turnOn: "이 작업의 알림 활성화",
       turnOff: "이 작업의 알림 비활성화",
     },
@@ -1681,6 +1683,8 @@ export const ko: Messages = {
     placeholder: "논의에 보탤 말을 마크다운으로.",
     files: "파일",
     chooseFiles: "파일 추가",
+    people: "부를 사람",
+    nameHint: "@ 뒤에 이름을 쓰면 그 사람에게 알립니다.",
     hint: "여기에 붙여 넣거나 고른 그림은 댓글과 함께 올라갑니다. ![설명](파일 이름)으로 본문에 넣을 수 있습니다.",
     removeFile: (name) => `${name} 빼기`,
     picture: (name) => `그림 ${name}`,

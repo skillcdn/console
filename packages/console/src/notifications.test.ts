@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   NOTIFICATION_KINDS,
   type NotificationKind,
+  notificationKindFor,
   notificationSettingsOf,
   notificationWaits,
   TASK_KINDS_OF,
@@ -48,9 +49,11 @@ describe("whether a task tells a member anything where they chose nothing of it"
         TASK_KINDS_OF.owner.includes(kind) || TASK_KINDS_OF.worker.includes(kind),
       );
     }
-    // Being given a task is said once, and is none of what it still tells.
-    expect(TASK_KINDS_OF.owner).not.toContain("assigned");
-    expect(TASK_KINDS_OF.worker).not.toContain("assigned");
+    // Being given a task, or being named on one, is said once, and is none of what it still tells.
+    for (const kind of ["assigned", "mentioned"]) {
+      expect(TASK_KINDS_OF.owner).not.toContain(kind);
+      expect(TASK_KINDS_OF.worker).not.toContain(kind);
+    }
   });
 
   it("is on for the member a task names its reviewer by its review alone (ADR-0215)", () => {
@@ -80,6 +83,8 @@ describe("whether a task tells a member anything where they chose nothing of it"
     // of nothing else that happens on it.
     expect(Object.entries(person.kinds).filter(([, on]) => on)).toEqual([
       ["review", true],
+      // Someone who calls them by name (ADR-0338).
+      ["mentioned", true],
       ["decision", true],
       ["agent", true],
       // What a plugin has to say to them (ADR-0337).
@@ -100,6 +105,33 @@ describe("whether a task tells a member anything where they chose nothing of it"
   });
 });
 
+describe("the kind an event is told to a member under", () => {
+  const told = (
+    settings: ReturnType<typeof only>,
+    follow: "following" | "muted" | undefined,
+    ...candidates: NotificationKind[]
+  ) => notificationKindFor({ candidates, settings, follow, projectId: PROJECT });
+
+  it("is the first they have on, of whatever comes first on a task they turned on themselves", () => {
+    expect(told(only("commented"), undefined, "mentioned", "commented")).toBe("commented");
+    expect(told(only("mentioned", "commented"), undefined, "mentioned", "commented")).toBe(
+      "mentioned",
+    );
+    expect(told(only(), undefined, "mentioned")).toBeUndefined();
+    expect(told(only(), "following", "mentioned", "commented")).toBe("mentioned");
+  });
+
+  it("is, of a task they turned off, only that a comment names them (ADR-0338)", () => {
+    const all = only(...NOTIFICATION_KINDS);
+    expect(told(all, "muted", "commented")).toBeUndefined();
+    expect(told(all, "muted", "review", "mentioned", "moved")).toBe("mentioned");
+    // Their settings hold still: the kind off, or the project, tells nothing.
+    expect(told(only("commented"), "muted", "mentioned", "commented")).toBeUndefined();
+    expect(told({ ...all, projectsOff: [PROJECT] }, "muted", "mentioned")).toBeUndefined();
+    expect(told({ ...all, projectsOff: [PROJECT] }, undefined, "mentioned")).toBeUndefined();
+  });
+});
+
 describe("whether what an agent account is told waits for what wakes it next (ADR-0214)", () => {
   it("wakes for what asks something of the account, and waits for news of a task", () => {
     const waits = NOTIFICATION_KINDS.filter((kind) => notificationWaits(kind));
@@ -112,6 +144,13 @@ describe("whether what an agent account is told waits for what wakes it next (AD
     // What makes a task work to begin says nothing of the other kinds.
     expect(notificationWaits("changed", { toBegin: true })).toBe(true);
     expect(notificationWaits("ready", { toBegin: false })).toBe(false);
+  });
+
+  it("wakes for whatever is told with words that name the account (ADR-0338)", () => {
+    for (const kind of NOTIFICATION_KINDS) {
+      expect(notificationWaits(kind, { named: true, asksNothing: true }), kind).toBe(false);
+    }
+    expect(notificationWaits("review", { named: false, asksNothing: true })).toBe(true);
   });
 
   it("waits for news of an account under one that it gets over by itself, and for no other", () => {

@@ -69,10 +69,10 @@ The moments follow the moves: the first move past `ready` sets `startedAt`, a mo
 Whether one task tells the asker anything ([ADR-0157](../../adr/decisions-and-notifications.md)): `{ "on": boolean, "usual": boolean, "all": boolean }`.
 `on` is how it stands, `all` whether they turned it on themselves and are told of everything on it, which holds whatever their settings come to say until they turn it again, and `usual` what their settings alone have:
 on where they own the task, are at work on it or are named its reviewer, have on one of the kinds a task goes on telling such a member under (its owner `review`, `moved`, `changed`, `commented` and `archived`;
-whoever is at work on it `review`, `ready`, `changed`, `commented` and `archived`; its reviewer `review` alone; `assigned` is said once and is none of them), and did not turn its project off; off for every other task.
+whoever is at work on it `review`, `ready`, `changed`, `commented` and `archived`; its reviewer `review` alone; `assigned` and `mentioned` are said once and are none of them), and did not turn its project off; off for every other task.
 `PUT` takes `{ "on": boolean }` and answers the same three.
 Turned on where `usual` is off, the task tells them of everything that happens on it, its changes, its moves, its comments and its being put away, whatever their kinds and whatever its project;
-turned off where `usual` is on, of nothing of it, its owner and those at work on it among them; turned to what `usual` says, nothing is kept of the choice, so that a task turned off and on again tells them by their kinds as before.
+turned off where `usual` is on, of nothing that happens on it, its owner and those at work on it among them, but of a comment that names them ([ADR-0338](../../adr/decisions-and-notifications.md)); turned to what `usual` says, nothing is kept of the choice, so that a task turned off and on again tells them by their kinds as before.
 A decision about the task is told to whom it is for whatever they made of the task's notifications, and to nobody for following the task.
 What a run does on the task, a report or what it hands in, tells nobody, a member who turned the task's notifications on among them.
 For anyone who may see the task, a person or an agent account, and their agent with their token.
@@ -89,14 +89,28 @@ The console puts away by itself what was done or dropped and not touched for `TA
 ## `GET .../tasks/<id or number>/comments` and `POST .../tasks/<id or number>/comments`
 
 The discussion on a task ([ADR-0024](../../adr/documents-and-files.md)): `{ "items": [comment, ...] }`, oldest first and whole, for whoever may see the project.
-A comment is `id`, `taskId`, `author` (a person), `agent` (what the agent the author wrote through calls itself, or `null` for a person writing themselves), `body` (Markdown), `files` (each an `id` and the `file` as a run hands one in: `name`, `size`, `contentType`, `sha256`) and `createdAt`.
+A comment is `id`, `taskId`, `author` (a person), `agent` (what the agent the author wrote through calls itself, or `null` for a person writing themselves), `body` (Markdown), `files` (each an `id` and the `file` as a run hands one in: `name`, `size`, `contentType`, `sha256`), `mentions` (whom the body names, below) and `createdAt`.
 A comment is never rewritten or deleted: a mistake is corrected in the next one.
 
 Writing one, for whoever may work in the project, with a session or a token, is one request, one comment, one event: as JSON, `{ "body" }` (Markdown, `MAX_BODY_LENGTH`, not blank);
 or as a form (`multipart/form-data`), the part `body`, which may be blank when a file comes, and a part `file` for each file put in, each checked as a file handed in is (a name without a path, not empty, `MAX_FILE_BYTES`), at most `MAX_FILES_PER_COMMENT` of them and together at most `MAX_FILE_BYTES` (`request.too_large`); the whole form is read and found good before any byte is kept.
 A picture among the files is placed in the text as `![words](its name)`, a name with a space in angle brackets (`![words](<its name>)`), and the pages show it there; a link to it, `[words](its name)`, leads to it; the rest of the files follow the text, pictures in place, the others of one name among them.
-Answers `201` with the comment and writes `task.commented` with the task's `number` and `title`, the comment's id as `commentId`, the first words as `excerpt` and how many `files` came.
+Answers `201` with the comment and writes `task.commented` with the task's `number` and `title`, the comment's id as `commentId`, the first words as `excerpt`, how many `files` came and, where it names anyone, whom, by their ids, as `mentioned`.
 At most `MAX_COMMENTS_PER_TASK` on one task (`comment.too_many`).
+
+**Whom a comment names** ([ADR-0338](../../adr/decisions-and-notifications.md)): `@` and what a member is called by, in any case: an agent account's handle, a login, the part of a login before its `@` where the login is an address, or a name;
+a handle before another member's login that is the same word, and either before the last two, which count only where one member alone is called so: where several are, nobody is named.
+Who can be named is every active member who may work in the project, a person or an agent account, but the writer.
+The longest name that fits is the one meant, its words parted by any white space but a blank line; an `@` counts only where a word begins, and the name ends where its word does.
+No name goes on from a heading into the line under it, nor over the end of a line with a `|` in it, which may be a table's row.
+One that ends in, or is followed by, a script that puts no space between words may be followed at once, as a Korean particle follows a name.
+A `_` counts as a mark of emphasis, and not as a letter, before an `@` where no letter stands before it, and after a name where no letter follows it.
+What stands in code (a span, a fenced block or an indented one), in a quotation, in a web address or behind a backslash (`\@`) names nobody.
+A quotation is the lines that begin with `>`: one under them without it is the writer's own and names whom it names, though it is drawn in the quotation.
+It is read once, when the comment is written, and kept: `mentions` is each member as they are now, `id`, `login`, `handle` and `name` (`null` for none), with `as`, the words that named them, each spelling once in the order of the text, and `at`, where in `body` each call by it begins, at its `@`, in UTF-16 code units from 0; it is `[]` where the comment names nobody.
+The pages mark the calls at `at` where they draw them as words of the text, which a link's and a picture's are not, and nothing else that looks like one.
+`MAX_COMMENT_MENTIONS` spellings are kept at the most, and whoever is named past them alone is told nothing, which `console comment` says.
+Each is told under the kind `mentioned` ([events-and-notifications.md](events-and-notifications.md#get-and-put-apiv1notificationssettings)), once, whatever they are to the task and also where they turned it off.
 
 ## `POST .../tasks/<id or number>/verdict`
 
@@ -104,8 +118,8 @@ The verdict on a task that is up for review, in one act ([ADR-0215](../../adr/ru
 Takes `{ "verdict": "pass" | "back", "words"? }`: `pass` moves the task to `done` and `back` to `ready`; `words` is Markdown (`MAX_BODY_LENGTH`), and a task sent back says what is wanted, so `back` without words, or with blank ones, is `request.invalid`.
 In one transaction the words, where there are any, are written as a comment of the asker's and the task is moved; a request that is refused writes neither.
 Answers `200` with `{ "task", "comment" }`: the task as it stands, and the comment written, `null` where the verdict came without words.
-Writes `task.commented`, where there are words, and `task.moved`, each with `verdict` in its `data` and the move with the words' `excerpt` too and the id of the comment they were written as (`commentId`).
-The board tells of the move alone, once, with the words in what it tells ([runner.md](../runner/the-boards-wakes.md)).
+Writes `task.commented`, where there are words, and `task.moved`, each with `verdict` in its `data` and the move with the words' `excerpt` too, the id of the comment they were written as (`commentId`) and whom they name (`mentioned`).
+The board tells of the move alone, once, with the words in what it tells ([runner.md](../runner/the-boards-wakes.md)), and whom the words name among those it tells.
 For whoever may change the task, with a session or a token: who is asked for a verdict is the task's `reviewer`, or its owner, and the console holds it to nobody, so that an owner or an administrator stands in for a judge who is away, as with a change of state.
 It is held to no answer either: a verdict is given while a decision about the task waits, and the task answered says so in its `openDecisions` ([ADR-0255](../../adr/runs-and-reviews.md)).
 A task that is not up for review is `task.not_in_review` (`409`), and one that carries as many comments as it may is `comment.too_many` where the verdict has words.

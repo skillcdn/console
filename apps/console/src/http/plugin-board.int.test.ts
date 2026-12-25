@@ -369,6 +369,22 @@ describe("a plugin on the board", () => {
     expect(events.items.find((event) => event.kind === "task.created")?.actor?.login).toBe("bob");
   });
 
+  it("names members in a comment as a person's does, and never whom it comments as (ADR-0338)", async () => {
+    const made = await invoked(member, "leave", [
+      "task",
+      "Say who looks",
+      "--say",
+      `@${aliceLogin} looks, and @bob waits.`,
+    ]);
+    const { comment } = made.data as { comment: unknown };
+    expect(restCommentSchema.parse(comment).mentions?.map((one) => one.login)).toEqual([
+      aliceLogin,
+    ]);
+    const events = await readAs(restEventsSchema, admin, pluginPath("leave", "events"));
+    const said = events.items.find((event) => event.kind === "task.commented");
+    expect(said?.data.mentioned).toHaveLength(1);
+  });
+
   it("writes pages under its folder alone, and reads the people, the workspace and not the projects", async () => {
     const paged = await invoked(member, "leave", ["page"]);
     const { own, elsewhere } = paged.data as {

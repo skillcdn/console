@@ -1,6 +1,7 @@
-import type { TaskVerdict } from "@skillcdn/console/api";
-import { and, asc, count, eq, inArray } from "drizzle-orm";
+import { type CommentMention, mentionsKept, type TaskVerdict } from "@skillcdn/console/api";
+import { and, asc, count, eq, inArray, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { mayWorkIn } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { commentFiles, comments, people, tasks } from "../schema.js";
@@ -20,6 +21,11 @@ export interface CommentFileRecord {
   readonly file: FileRecord;
 }
 
+/** A member a comment names (ADR-0338), as they are now, the words that name them, and where they stand. */
+export interface CommentMentionRecord extends Omit<CommentMention, "id"> {
+  readonly member: Pick<PersonRecord, "id" | "login" | "handle" | "name">;
+}
+
 export interface CommentRecord {
   readonly id: string;
   readonly projectId: string;
@@ -29,6 +35,8 @@ export interface CommentRecord {
   readonly agent: string | undefined;
   readonly body: string;
   readonly files: readonly CommentFileRecord[];
+  /** Whom the body names, as it was read when it was written: each spelling once, in order. */
+  readonly mentions: readonly CommentMentionRecord[];
   readonly createdAt: Date;
 }
 
@@ -48,6 +56,8 @@ const COMMENT_ERROR_WORDS = {
 type Handle = Transaction | ReturnType<typeof drizzleOf>;
 
 const authors = alias(people, "authors");
+/** The members a comment may name: the policy's condition reads `people` itself. */
+const named = alias(people, "named");
 
 /** What a comment is written from. */
 export interface CommentWrite {
@@ -64,6 +74,33 @@ export interface CommentWrite {
 }
 
 /**
+ * Whom a comment names (ADR-0338) among those who may be told of it: every member who may work in
+ * the project, a person and an agent account alike, but its writer. Read as it is written and
+ * kept with it, so that whoever takes a name later is not whom it was for.
+ */
+async function mentionsOf(
+  tx: Transaction,
+  scope: Scope,
+  body: string,
+  writerId: string,
+): Promise<readonly CommentMention[]> {
+  if (!body.includes("@")) {
+    return [];
+  }
+  const members = await tx
+    .select({ id: named.id, login: named.login, handle: named.handle, name: named.name })
+    .from(named)
+    .where(
+      and(
+        eq(named.workspaceId, scope.workspaceId),
+        ne(named.id, writerId),
+        mayWorkIn(scope.projectId, named.id),
+      ),
+    );
+  return mentionsKept(body, members);
+}
+
+/**
  * Writes a comment on a task, with its files, whose bytes the blob store keeps already; tells
  * the board. The task is locked while the comments are counted, so that two written at once
  * do not take it past the limit together.
@@ -74,6 +111,10 @@ export async function writeComment(
 ): Promise<CommentRecord> {
   return drizzleOf(database).transaction((tx) => writeCommentIn(tx, input));
 }
+
+/** The members some words name, each once, as the event that tells of the words says them; nothing where they name nobody. */
+export const mentionedIn = (ids: readonly string[]): { readonly mentioned?: string[] } =>
+  ids.length === 0 ? {} : { mentioned: [...new Set(ids)] };
 
 /** {@link writeComment} inside a transaction of the caller's: a comment that is part of a larger act. */
 export async function writeCommentIn(tx: Transaction, input: CommentWrite): Promise<CommentRecord> {
@@ -99,6 +140,7 @@ export async function writeCommentIn(tx: Transaction, input: CommentWrite): Prom
   if ((held?.count ?? 0) >= limit) {
     throw new CommentError("comment.too_many");
   }
+  const mentions = await mentionsOf(tx, scope, body, actor.id);
   const [written] = await tx
     .insert(comments)
     .values({
@@ -108,6 +150,7 @@ export async function writeCommentIn(tx: Transaction, input: CommentWrite): Prom
       authorId: actor.id,
       agent: actor.agent ?? null,
       body,
+      mentions,
       createdAt: now,
     })
     .returning({ id: comments.id });
@@ -139,6 +182,7 @@ export async function writeCommentIn(tx: Transaction, input: CommentWrite): Prom
       excerpt: excerptOf(body),
       files: files.length,
       ...(input.verdict === undefined ? {} : { verdict: input.verdict }),
+      ...mentionedIn(mentions.map((mention) => mention.id)),
     },
     now,
   });
@@ -217,6 +261,7 @@ async function readComments(
       taskId: comments.taskId,
       agent: comments.agent,
       body: comments.body,
+      mentions: comments.mentions,
       createdAt: comments.createdAt,
       author: personColumns(authors),
     })
@@ -255,6 +300,20 @@ async function readComments(
     held.push(toCommentFile(file));
     filesOf.set(file.commentId, held);
   }
+  const mentionedIds = [...new Set(rows.flatMap((row) => row.mentions.map(({ id }) => id)))];
+  const members = new Map(
+    mentionedIds.length === 0
+      ? []
+      : (
+          await handle
+            .select({ id: named.id, login: named.login, handle: named.handle, name: named.name })
+            .from(named)
+            .where(and(eq(named.workspaceId, scope.workspaceId), inArray(named.id, mentionedIds)))
+        ).map((member) => [
+          member.id,
+          { ...member, handle: member.handle ?? undefined, name: member.name ?? undefined },
+        ]),
+  );
   return rows.map((row) => ({
     id: row.id,
     projectId: row.projectId,
@@ -263,6 +322,10 @@ async function readComments(
     agent: row.agent ?? undefined,
     body: row.body,
     files: filesOf.get(row.id) ?? [],
+    mentions: row.mentions.flatMap(({ id, as, at }) => {
+      const member = members.get(id);
+      return member === undefined ? [] : [{ member, as, at }];
+    }),
     createdAt: row.createdAt,
   }));
 }

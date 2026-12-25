@@ -41,13 +41,25 @@ Spec: [rest/decisions.md](../specs/rest/decisions.md), "`POST /api/v1/projects/<
 
 The worker makes a notification for each member an event of the feed concerns: one row for a member and an event, under the kind that says why, by the same rules for a person and an agent account.
 A notification is made only under a kind its member has on.
-Where they chose nothing, a person is told of what waits for them alone: a review, a decision, how their agent accounts stand and, for an administrator, a failed reading of who is in (ADR-0243); an agent account is told of what asks something of it.
+Where they chose nothing, a person is told of what waits for them alone: a review, a comment that names them, a decision, how their agent accounts stand and, for an administrator, a failed reading of who is in (ADR-0243); an agent account is told of what asks something of it.
 A member turns one task on or off, whatever their kinds say.
 A notification is its member's alone, read in the console: an agent account is sent it as a signal too (ADR-0214), the two made together or not at all, and a plugin carries it elsewhere (ADR-0071).
 Why: who is concerned by what happened is read from the board, and carriers that each work it out by their own rules tell a member twice.
 Rejected: a notification as an event of the feed, which puts each member's list where a project's members read it; a list of everything that concerns a member whatever they chose, which is the feed read by a filter; a page of its own for the list, which takes a member from where they are for a moment's look; a press to mark each one read, where opening the list says they were seen.
-Open: a mention of a member in a comment; a supervisor choosing what an agent account is told of.
+Open: a supervisor choosing what an agent account is told of.
 Spec: [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET /api/v1/notifications?unread=&limit=&offset=` and `POST /api/v1/notifications/read`" and "`GET` and `PUT /api/v1/notifications/settings`".
+
+## ADR-0338: A comment tells whoever it names, on whatever task, and its writer whom it named
+
+A comment names a member with an `@` and what they are called by, an agent account's handle, which wins over another's login, a login or a name that is one member's alone, and tells them under a kind of its own, a person and an agent account alike.
+Whoever may work in the project can be named, but the writer; it is read once, as it is written, and kept with where each call stands.
+Being named asks for the member's word: it wakes an agent account, and reaches a member who turned the task off, but none who turned the kind or the project off.
+Its writer is answered whom it named, and the command says which word after an `@` named nobody.
+The words of a verdict name members as a comment does, and tell them with the move (ADR-0215).
+Why: a name in a comment reads as a call to whoever writes it, and one that reaches nobody, and says so to nobody, leaves both sides waiting for the other.
+Rejected: names read by the pages, or by each reader, which tell nobody and change when a member is renamed; markup of its own around a name, which an agent does not write unasked; a guess where two members share a name, which wakes the wrong one;
+a refusal of a comment whose `@` names nobody, since an `@` stands in much that is no call; naming a team, or everyone, which wakes accounts for what asks nothing of them; a name in a task's body or a report, which whoever works on the task reads anyway.
+Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET .../tasks/<id or number>/comments` and `POST .../tasks/<id or number>/comments`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0071, ADR-0165: The console sends nothing out of itself: a plugin carries what it told, and no more
 

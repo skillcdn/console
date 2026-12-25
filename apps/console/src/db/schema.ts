@@ -5,6 +5,7 @@ import {
   type ChosenNotifications,
   COLOR_NAMES,
   CONNECT_AS,
+  type CommentMention,
   DEFAULT_PACK_ROUND,
   GOAL_STATES,
   LINK_SOURCES,
@@ -1343,8 +1344,8 @@ export const taskWorkers = pgTable(
 
 /**
  * What a member made of one task for themselves (ADR-0157): `following`, told of everything
- * that happens on it whatever their settings say, or `muted`, told of nothing of it. No row
- * for a task they are told of as their settings say.
+ * that happens on it whatever their settings say, or `muted`, told of nothing of it but a
+ * comment that names them (ADR-0338). No row for a task they are told of as their settings say.
  */
 export const taskFollows = pgTable(
   "task_follows",
@@ -1585,6 +1586,8 @@ export const comments = pgTable(
     /** The agent the author wrote through, when they did; null when a person wrote it themselves. */
     agent: text(),
     body: text().notNull(),
+    /** Whom the body names (ADR-0338), as it was read when it was written: each spelling once, in order, and where it stands. */
+    mentions: jsonb().$type<readonly CommentMention[]>().notNull().default([]),
     createdAt: createdAt(),
   },
   (table) => [index("comments_task_idx").on(table.taskId, table.createdAt)],

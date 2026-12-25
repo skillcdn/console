@@ -140,7 +140,7 @@ describe("the help of the command (ADR-0167)", () => {
       "notify",
       "console notify",
       [
-        "kind: one of assigned, ready, review, moved, changed, commented, archived, decision, answered, agent",
+        "kind: one of assigned, ready, review, moved, changed, mentioned, commented, archived, decision, answered, agent",
         "--own-agents on|off",
         // What a plugin sends on is set at the plugin: the command has no flag for it.
         "is chosen at that plugin",
@@ -254,9 +254,11 @@ describe("the help of the command (ADR-0167)", () => {
     // The kinds a member who chose nothing is told of are the vocabulary's own.
     const notify = pageOf("notify");
     expect(notify).toContain(
-      "an agent account of ready, review, commented, decision, answered and agent",
+      "an agent account of ready, review, mentioned, commented, decision, answered and agent",
     );
-    expect(notify).toContain("A person who chose nothing is told of review, decision and agent");
+    expect(notify).toContain(
+      "A person who chose nothing is told of review, mentioned, decision and agent",
+    );
   });
 
   it("says a picture's refusal on every page whose command puts a file among the board's files (ADR-0263)", () => {

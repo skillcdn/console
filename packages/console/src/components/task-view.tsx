@@ -122,6 +122,14 @@ export interface TaskViewProps {
    */
   readonly onComment?: ((draft: CommentDraft) => unknown) | undefined;
   /**
+   * Who the words of a comment or a verdict may name (ADR-0338): whoever may work in the project,
+   * but the reader, whom their own words tell nothing. Offered as an `@` is typed; left out, the
+   * forms offer nobody.
+   */
+  readonly nameable?: readonly RestPerson[] | undefined;
+  /** Where an agent account's page is, by its handle, for one a comment names. */
+  readonly agentHref?: ((handle: string) => string) | undefined;
+  /**
    * Called with the verdict on the task (ADR-0215), where it is up for review: it answers once
    * the console took it and fails with what the console refused, which is said at the verdict
    * with its words kept, and kept still where the task leaves review meanwhile, to be posted
@@ -299,6 +307,8 @@ export function TaskView(props: TaskViewProps) {
                 addressing={props.addressing}
                 onAbandonRun={props.onAbandonRun}
                 onComment={props.onComment}
+                nameable={props.nameable}
+                agentHref={props.agentHref}
                 busy={props.busy}
                 empty={<p className="sc-muted">{words.comments.empty}</p>}
               />
@@ -315,6 +325,7 @@ export function TaskView(props: TaskViewProps) {
               onComment={
                 onComment === undefined ? undefined : (body) => onComment({ body, files: [] })
               }
+              people={props.nameable}
               busy={props.busy}
             />
           )}

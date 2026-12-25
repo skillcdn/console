@@ -38,6 +38,7 @@ import {
   calledOf,
   formatAgentLine,
   formatAgentState,
+  formatCalls,
   formatCommented,
   formatConversation,
   formatDecision,
@@ -754,6 +755,42 @@ describe("what a command that wrote on a task answers", () => {
     );
     expect(formatCommented(planned, { ...said, files: [] })).toBe(
       "Commented on #7 Fix the parser.",
+    );
+  });
+
+  it("says once whom a comment names, by what each goes by, and a few of the words that name nobody (ADR-0338)", () => {
+    const { id, login, name } = alice;
+    const mention = { id, login, name, handle: null, at: [0] };
+    expect(formatCalls([], [])).toBe("");
+    expect(
+      formatCalls(
+        [
+          { ...mention, as: "alice" },
+          { ...mention, as: "Alice Example" },
+          { ...mention, login: "acme-mira", handle: "mira", as: "mira" },
+        ],
+        [],
+      ),
+    ).toBe("\nIt names alice, @mira, who are told, unless they turned that off.");
+    const lines = formatCalls(
+      [],
+      Array.from({ length: 7 }, (_, at) => ({ word: `w${at}`, near: [] })),
+    ).split("\n");
+    // A line each for five, and the rest counted: hostile words fill no screen.
+    expect(lines).toHaveLength(7);
+    expect(lines[6]).toBe("2 more words after an @ tell nobody either.");
+    // Whom a comment names past what it keeps is said as well, on one line, and none of it more.
+    const left = (length: number) =>
+      formatCalls(
+        [],
+        [],
+        Array.from({ length }, (_, at) => ({ ...mention, login: `m${at}` })),
+      );
+    expect(left(1)).toBe(
+      "\nIt names 1 more after the 50 a comment keeps, who is told nothing: m0.",
+    );
+    expect(left(7)).toBe(
+      "\nIt names 7 more after the 50 a comment keeps, who are told nothing: m0, m1, m2, m3, m4 and 2 more.",
     );
   });
 });

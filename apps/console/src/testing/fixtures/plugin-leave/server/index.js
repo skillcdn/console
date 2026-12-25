@@ -93,13 +93,16 @@ export default {
     ),
     task: command(
       "Leaves a task on the board and comments on it.",
-      { title: argument("text", { positional: true }) },
+      {
+        title: argument("text", { positional: true }),
+        say: argument("text", { optional: true }),
+      },
       async (ctx, args) => {
         const task = await ctx.console.tasks.create(ctx.plugin.board.key, { title: args.title });
         const comment = await ctx.console.tasks.comment(
           ctx.plugin.board.key,
           task.number,
-          "Left by leave.",
+          args.say ?? "Left by leave.",
         );
         const changed = await ctx.console.tasks.update(ctx.plugin.board.key, task.number, {
           priority: "high",

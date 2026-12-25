@@ -239,6 +239,33 @@ describe("the discussion on a task", () => {
     expect(silent).not.toContain("<form");
   });
 
+  it("marks whom a comment names, an agent account with its page where the page knows it (ADR-0338)", () => {
+    const mention = {
+      ...{ id: idOf(9), login: "acme-mira", handle: "mira", name: "Mira" },
+      ...{ as: "mira", at: [0] },
+    };
+    const said = { ...comment, files: [], body: "@mira look", mentions: [mention] };
+    const thread = (agentHref?: (handle: string) => string) =>
+      drawn(
+        <TaskThread task={task} comments={[said]} runs={[]} decisions={[]} agentHref={agentHref} />,
+      );
+    expect(thread((handle) => `/agents/${handle}`)).toContain(
+      '<a href="/agents/mira">@mira</a> look',
+    );
+    expect(thread()).toContain("<strong>@mira</strong> look");
+  });
+
+  it("offers whom a comment may name where it is handed them, and is a field like any other where not", () => {
+    const offering = drawn(<CommentForm people={[ALICE]} onSubmit={nothing} />);
+    expect(offering).toContain('aria-autocomplete="list"');
+    expect(offering).toContain("@ and a name tells that member.");
+    // Closed until something is typed.
+    expect(offering).not.toContain('role="listbox"');
+    const plain = drawn(<CommentForm onSubmit={nothing} />);
+    expect(plain).not.toContain("aria-autocomplete");
+    expect(plain).not.toContain("@ and a name");
+  });
+
   it("has a form that cannot send nothing, in the person's language", () => {
     const html = drawnIn(KOREAN, <CommentForm onSubmit={nothing} />);
     expect(html).toContain('aria-label="댓글 쓰기"');

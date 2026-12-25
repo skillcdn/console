@@ -15,6 +15,7 @@ import {
   type RestComment,
   type RestCommentFile,
   type RestDecision,
+  type RestPerson,
   type RestRun,
   type RestTask,
 } from "../api.js";
@@ -23,6 +24,7 @@ import { errorWords } from "../use-action.js";
 import { DecisionCard, type DecisionCardProps } from "./decision-list.js";
 import { isPicture, namedPicture, placing, unusedName } from "./files.js";
 import { useMarkdown } from "./markdown.js";
+import { MentionField } from "./mention-field.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
 import { afterSent, afterTold, outcomeOf, takenBy, useRefocus } from "./taken.js";
@@ -39,6 +41,8 @@ export interface CommentCardProps {
   readonly fileHref?: ((file: RestCommentFile) => string) | undefined;
   /** Where a document of the project is read, by its path, for the links in what was written. */
   readonly docHref?: ((path: string) => string) | undefined;
+  /** Where an agent account's page is, by its handle, for one the comment names (ADR-0338). */
+  readonly agentHref?: ((handle: string) => string) | undefined;
 }
 
 export function CommentCard(props: CommentCardProps) {
@@ -57,6 +61,8 @@ export function CommentCard(props: CommentCardProps) {
     docHref: props.docHref,
     fileSrc: named,
     onOpenPicture: pictures.open,
+    mentions: comment.mentions,
+    agentHref: props.agentHref,
   });
   const following = comment.files.filter((file) => !shown.has(hrefOf(file) ?? ""));
   return (
@@ -138,6 +144,11 @@ export interface CommentFormProps {
   readonly draft?: CommentDraft | undefined;
   /** Told of what stands in the form whenever that changes, for whoever keeps it. */
   readonly onDraft?: ((draft: CommentDraft) => void) | undefined;
+  /**
+   * Who the comment may name (ADR-0338), whoever may work in the project but the reader: offered
+   * as an `@` is typed. Left out, the form offers nobody.
+   */
+  readonly people?: readonly RestPerson[] | undefined;
   readonly busy?: boolean | undefined;
 }
 
@@ -252,8 +263,9 @@ function CommentFormDrawn(props: CommentFormProps & { readonly underWay?: UnderW
 
   return (
     <form className="sc-comment-form" aria-label={words.write} onSubmit={submit}>
-      <textarea
-        ref={box.ref}
+      <MentionField
+        field={box.ref}
+        people={props.people}
         className="sc-input sc-textarea"
         aria-label={words.write}
         aria-invalid={refused === undefined ? undefined : true}
@@ -263,7 +275,7 @@ function CommentFormDrawn(props: CommentFormProps & { readonly underWay?: UnderW
         rows={4}
         value={body}
         disabled={props.busy === true}
-        onChange={(event) => setBody(event.target.value)}
+        onValue={setBody}
         onPaste={paste}
       />
       {refused !== undefined && (
@@ -305,7 +317,9 @@ function CommentFormDrawn(props: CommentFormProps & { readonly underWay?: UnderW
           {words.one}
         </Button>
       </div>
-      <p className="sc-field-hint">{words.hint}</p>
+      <p className="sc-field-hint">
+        {props.people === undefined ? words.hint : `${words.nameHint} ${words.hint}`}
+      </p>
     </form>
   );
 }
@@ -351,6 +365,10 @@ export interface TaskThreadProps {
   readonly onAbandonRun?: ((run: RestRun) => void) | undefined;
   /** Called with what was written, and answers whether it was taken; left out, nothing can be said here. */
   readonly onComment?: ((draft: CommentDraft) => unknown) | undefined;
+  /** Who a comment written here may name (ADR-0338); left out, the form offers nobody. */
+  readonly nameable?: readonly RestPerson[] | undefined;
+  /** Where an agent account's page is, by its handle, for one a comment names. */
+  readonly agentHref?: ((handle: string) => string) | undefined;
   readonly busy?: boolean | undefined;
   readonly empty?: ReactNode;
 }
@@ -395,6 +413,7 @@ export function TaskThread(props: TaskThreadProps) {
           comment={item.comment}
           fileHref={fileHref === undefined ? undefined : (file) => fileHref(file.id)}
           docHref={props.docHref}
+          agentHref={props.agentHref}
         />
       );
     }
@@ -436,6 +455,7 @@ export function TaskThread(props: TaskThreadProps) {
           draft={drafts.current.get(taskId)}
           underWay={underWay.current.get(taskId)}
           onDraft={keepDraft}
+          people={props.nameable}
           busy={props.busy}
         />
       )}

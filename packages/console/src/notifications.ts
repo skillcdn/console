@@ -18,6 +18,7 @@
  *   own and do not judge, came out of review (ADR-0215);
  * - `moved`: a task they own went from one state to another;
  * - `changed`: the title, the body or the days of a task of theirs changed;
+ * - `mentioned`: someone named them in a comment, on whatever task they may work on (ADR-0338);
  * - `commented`: someone wrote on a task of theirs;
  * - `archived`: a task of theirs was put away;
  * - `decision`: a decision waits for them;
@@ -39,6 +40,7 @@ export const NOTIFICATION_KINDS = [
   "review",
   "moved",
   "changed",
+  "mentioned",
   "commented",
   "archived",
   "decision",
@@ -52,8 +54,9 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 /**
  * What a member made of one task for themselves, as it is kept: its notifications turned on
  * where their settings would tell them nothing of it (`following`, told of everything on it),
- * or turned off where their settings would tell them (`muted`, told of nothing). A member who
- * left a task as their settings have it keeps nothing: see `taskFollowToKeep`.
+ * or turned off where their settings would tell them (`muted`, told of none of its news, and
+ * still told where a comment names them: `notificationKindFor`). A member who left a task as
+ * their settings have it keeps nothing: see `taskFollowToKeep`.
  */
 export const TASK_FOLLOW_STATES = ["following", "muted"] as const;
 export type TaskFollowState = (typeof TASK_FOLLOW_STATES)[number];
@@ -70,21 +73,31 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
 /**
  * What a member is told of where they chose nothing. A person is told of what waits for them
  * and for nobody else: the agent accounts that report to them, a decision addressed to them,
- * and a task up for their verdict (ADR-0215), since work stands still until they answer; the
- * same kind tells them of the verdict on a task of theirs, a pass or a drop among it; what a
- * plugin has to say to them (ADR-0337), told once; and, to an administrator, who is in that can
- * no longer be checked (ADR-0243), which waits for one of them to act. Of nothing else until they
- * turn it on: what else happens to their own work is on the board when they look, and a
- * notification they did not ask for is noise. An agent account is told of what asks something of
- * it, a task to begin, a task up for its verdict or back from one, a comment, a decision that
- * waits for it, an answer to one it raised, what a plugin has to say to it: nobody attends an
- * agent account, so that what it is not told of it does not learn of. An account that administers
- * is not told of who is in by default: what that asks, a grant given at Google's own page, is a
+ * a task up for their verdict (ADR-0215), and a comment that names them (ADR-0338), since work
+ * stands still until they answer; the kind of a review tells them of the verdict on a task of
+ * theirs too, a pass or a drop among it; what a plugin has to say to them (ADR-0337), told once;
+ * and, to an administrator, who is in that can no longer be checked (ADR-0243), which waits for
+ * one of them to act. Of nothing else until they turn it on: what else happens to their own work
+ * is on the board when they look, and a notification they did not ask for is noise. An agent
+ * account is told of what asks something of it, a task to begin, a task up for its verdict or
+ * back from one, a comment, one that names it on whatever task (ADR-0338), a decision that waits
+ * for it, an answer to one it raised, what a plugin has to say to it: nobody attends an agent
+ * account, so that what it is not told of it does not learn of. An account that administers is
+ * not told of who is in by default: what that asks, a grant given at Google's own page, is a
  * person's to give, and an account turns it on where it is to watch it.
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
-  person: kinds(["review", "decision", "agent", "plugin", "workspace"]),
-  agent: kinds(["ready", "review", "commented", "decision", "answered", "agent", "plugin"]),
+  person: kinds(["review", "mentioned", "decision", "agent", "plugin", "workspace"]),
+  agent: kinds([
+    "ready",
+    "review",
+    "mentioned",
+    "commented",
+    "decision",
+    "answered",
+    "agent",
+    "plugin",
+  ]),
 };
 
 /** What a member chose, as it is kept: only what they chose, so that what they did not follows the defaults. */
@@ -125,8 +138,9 @@ export function notificationSettingsOf(
  * The kinds a task goes on telling a member under by what they are to it: its owner of where
  * it goes and of what is said and changed on it, whoever is at work on it of its being ready
  * and of the same, either of its review, and its reviewer (ADR-0215) of its review alone.
- * Being given a task (`assigned`) is said once, when it is given, and is none of what a task
- * still tells. Held equal to the worker's rules by its test (`apps/console`,
+ * Being given a task (`assigned`) is said once, when it is given, and being named in a comment
+ * (`mentioned`) is said to whoever is named, whatever they are to the task: neither is what a
+ * task still tells. Held equal to the worker's rules by its test (`apps/console`,
  * `notifications.int.test.ts`).
  */
 export const TASK_KINDS_OF: Readonly<
@@ -184,8 +198,9 @@ export const taskFollowToKeep = (on: boolean, usual: boolean): TaskFollowState |
  * that says most first: a task made ready that they are at work on is `ready` before it is
  * `assigned`.
  *
- * - A task whose notifications they turned off (`muted`) tells them nothing, whatever they
- *   are to it.
+ * - A task whose notifications they turned off (`muted`) tells them none of its news, whatever
+ *   they are to it. A comment that names them still does (ADR-0338), as their settings have it:
+ *   what they turned off is the task, and not being called.
  * - A task whose notifications they turned on themselves (`following`) tells them everything,
  *   under the first kind, whatever their settings: it is the member saying so of that one task.
  * - Otherwise they are told under the first kind they have on, and of nothing in a project
@@ -200,10 +215,9 @@ export function notificationKindFor(input: {
   /** The project the event is of, by its id; nothing for an event of the workspace itself. */
   readonly projectId: string | undefined;
 }): NotificationKind | undefined {
-  const { candidates, settings, follow } = input;
-  if (candidates.length === 0 || follow === "muted") {
-    return undefined;
-  }
+  const { settings, follow } = input;
+  const candidates =
+    follow === "muted" ? input.candidates.filter((kind) => kind === "mentioned") : input.candidates;
   if (follow === "following") {
     return candidates[0];
   }
@@ -219,14 +233,15 @@ export function notificationKindFor(input: {
  * next. A turn reads the account's whole conversation again, so one is begun only by what asks
  * something of the account; the rest is news, true when it is read and as true an hour later.
  *
- * - `ready`, `commented`, `decision` and `answered` ask: work to begin, words to read and
- *   maybe answer, a question that waits, the answer to one the account waits on. But where
- *   `ready` says that the console ended the member's own run on the task, not heard from
+ * - `ready`, `mentioned`, `commented`, `decision` and `answered` ask: work to begin, words to
+ *   read and maybe answer, a question that waits, the answer to one the account waits on. But
+ *   where `ready` says that the console ended the member's own run on the task, not heard from
  *   (`asksNothing`), it is news (ADR-0299): the member knows the work, and a turn begun for it
  *   would take the task, fall silent and be begun again, every twelve hours.
  * - `review` asks: a verdict to give, or work that came back. But where the task came out of
  *   review with nothing left for the member to do (`asksNothing`), passed or dropped, or back
  *   to work that is another's, it is news.
+ * - Whatever the kind, what is told with words that name the member (`named`) asks (ADR-0338).
  * - `moved`, `changed` and `archived` are news of a task the account goes on with or is done with.
  *   But a move that ends the work on a task the account follows on purpose and is nothing else
  *   to (`ends`: up for review, done or dropped) asks: the end is what it followed the task for
@@ -247,8 +262,12 @@ export function notificationWaits(
     readonly toBegin?: boolean | undefined;
     readonly asksNothing?: boolean | undefined;
     readonly ends?: boolean | undefined;
+    readonly named?: boolean | undefined;
   } = {},
 ): boolean {
+  if (of.named === true) {
+    return false;
+  }
   switch (kind) {
     case "moved":
       return of.ends !== true;

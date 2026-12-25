@@ -975,6 +975,7 @@ export const en = {
       assigned: "Given to you",
       ready: "Ready to begin",
       review: "Review",
+      mentioned: "Named in a comment",
       commented: "Comment",
       moved: "Moved",
       changed: "Changed",
@@ -999,7 +1000,8 @@ export const en = {
         workspace: "The workspace",
       },
       hints: {
-        tasks: "What happens on the tasks you own, work on or review.",
+        tasks:
+          "What happens on the tasks you own, work on or review; and a comment that names you with @, on any task.",
         decisions: "The decisions addressed to you, and the ones you raised.",
         agents:
           "An agent account that reports to you stopped, failed or is not heard from, or runs again; or it raised a decision for you.",
@@ -1019,7 +1021,7 @@ export const en = {
     },
     task: {
       on: "Notifications of this task are on",
-      off: "Notifications of this task are off",
+      off: "Notifications of this task are off, but for a comment that names you",
       turnOn: "Turn this task's notifications on",
       turnOff: "Turn this task's notifications off",
     },
@@ -1818,6 +1820,9 @@ export const en = {
     placeholder: "A word in the discussion, in Markdown.",
     files: "Files",
     chooseFiles: "Add files",
+    /** What the list offered as an `@` is typed is called, and what the form says of it. */
+    people: "Who to name",
+    nameHint: "@ and a name tells that member.",
     hint: "A picture pasted or chosen here goes with the comment; ![words](its name) places it in the text.",
     removeFile: (name: string) => `Take ${name} out`,
     picture: (name: string) => `The picture ${name}`,

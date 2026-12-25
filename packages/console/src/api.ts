@@ -151,6 +151,7 @@ export {
   MAX_CATEGORIES,
   MAX_CATEGORY_KEY_LENGTH,
   MAX_CATEGORY_NAME_LENGTH,
+  MAX_COMMENT_MENTIONS,
   MAX_COMMENTS_PER_TASK,
   MAX_DECIDERS,
   MAX_DECISIONS_PER_PROJECT,
@@ -264,6 +265,7 @@ export {
   TURNS_PAGE_LIMIT,
 } from "./limits.js";
 export { projectColorOf, projectGlyphOf, projectSymbolOf } from "./marks.js";
+export { type CommentMention, mentionsKept, type NameableMember } from "./mentions.js";
 export {
   type ChosenNotifications,
   MAX_NOTIFICATION_PROJECTS_OFF,
@@ -514,6 +516,7 @@ export {
   type RestMemberInput,
   type RestMemberPatch,
   type RestMembers,
+  type RestMention,
   type RestMePatch,
   type RestMyDecisions,
   type RestNotification,
@@ -724,6 +727,7 @@ export {
   restMemberPatchSchema,
   restMemberSchema,
   restMembersSchema,
+  restMentionSchema,
   restMePatchSchema,
   restMeSchema,
   restMyDecisionsSchema,

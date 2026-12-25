@@ -147,6 +147,7 @@ function NotificationSettingsSpecimen() {
     ready: false,
     moved: false,
     changed: false,
+    mentioned: true,
     commented: false,
     archived: false,
     decision: false,
@@ -1371,13 +1372,18 @@ const sections: ReactElement<{ readonly children: ReactNode }> = (
           <MenuPanel className="dev-static" />
         </div>
       </Specimen>
-      <Specimen label="Opened from a glyph alone, with a dot while something is new: press the bell, and what the member is told of opens under it, two new and two seen before">
+      <Specimen label="Opened from a glyph alone, with a dot while something is new: press the bell, and what the member is told of opens under it, three new and two seen before">
         <HeaderBar>
           <div className="sc-header-inner">
             <div className="sc-header-end">
               <NotificationsMenu
-                unread={2}
+                unread={3}
                 notifications={[
+                  notice("mentioned", "task.commented", null, {
+                    number: 11,
+                    title: "Send the February statements",
+                    excerpt: "@alice, are the statements of the second account in?",
+                  }),
                   notice("commented", "task.commented", null, {
                     number: 14,
                     title: "Reconcile the three differences of the February close",

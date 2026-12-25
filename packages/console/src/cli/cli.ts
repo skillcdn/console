@@ -34,6 +34,7 @@ import {
   EVENTS_PAGE_LIMIT,
   isPreviewEdge,
   LIST_LIMIT,
+  MAX_COMMENT_MENTIONS,
   MAX_DECIDERS,
   MAX_OPTION_LABEL_LENGTH,
   MAX_OPTIONS,
@@ -51,6 +52,7 @@ import {
   PACK_NOTES_PAGE_LIMIT,
   PREVIEW_EDGES,
 } from "../limits.js";
+import { mentionNames, mentionsIn, namesOfMembers } from "../mentions.js";
 import {
   MAX_NOTIFICATIONS_PAGE,
   NOTIFICATION_KINDS,
@@ -119,6 +121,7 @@ import {
   type RestAgentSetup,
   type RestAnswerInput,
   type RestClaim,
+  type RestComment,
   type RestDecision,
   type RestMember,
   type RestNotificationSettings,
@@ -200,6 +203,7 @@ import {
   formatAgent,
   formatAgentLine,
   formatAnswer,
+  formatCalls,
   formatCategoryLine,
   formatCommented,
   formatDecision,
@@ -4259,10 +4263,15 @@ const taskVerdict =
     const project = await session.project();
     const found = await project.task(ref);
     const given = await project.giveVerdict(found.id, { verdict, ...(said ? { words } : {}) });
+    const calls = await callsOf(session, project, given.comment);
     // A verdict is held to no answer (ADR-0255): where a decision about the task still waits,
     // the answer says so, with the line that names it.
-    answer(io, session, given, () =>
-      formatVerdict(given, verdict, lineToRun(`console task ${given.task.number} --brief`, values)),
+    answer(
+      io,
+      session,
+      given,
+      () =>
+        `${formatVerdict(given, verdict, lineToRun(`console task ${given.task.number} --brief`, values))}${calls}`,
     );
     return EXIT.ok;
   };
@@ -4525,6 +4534,55 @@ const following =
   };
 
 /**
+ * What the calls of a comment just written came to (ADR-0338), as lines under the answer of the
+ * command that wrote it: whom it names, whom it names past as many as are kept, and each word
+ * after an `@` that names nobody. The members of the project are read only where an `@` was not
+ * kept. Nothing for `--json`, which is the console's answer, nor of a console that reads no calls.
+ */
+async function callsOf(
+  session: Session,
+  project: ProjectClient,
+  written: RestComment | null,
+): Promise<string> {
+  if (session.json || written?.mentions === undefined) {
+    return "";
+  }
+  const { mentions, author, body } = written;
+  // Whoever wrote it is told nothing of it, and a call of theirs is no mistake.
+  const known = mentionNames([
+    ...mentions.map((mention) => [mention.as, true] as const),
+    ...[author.login, author.login.split("@")[0], author.handle, author.name].map(
+      (name) => [name ?? "", true] as const,
+    ),
+  ]);
+  const strange = mentionsIn(body, known).unknown;
+  if (strange.length === 0) {
+    return formatCalls(mentions, []);
+  }
+  // A help and no more: where the listing cannot be read, the word is said without it.
+  const listed = await project.members().catch(() => undefined);
+  const members = (listed?.items ?? [])
+    .map((member) => member.person)
+    .filter((person) => person.status === "active" && person.id !== author.id);
+  // Read again among everyone, so that a name two members have is said whole.
+  const read = mentionsIn(body, namesOfMembers(members));
+  const words =
+    listed === undefined
+      ? strange
+      : read.unknown.filter((word) => mentionsIn(`@${word}`, known).named.length === 0);
+  const left =
+    mentions.length < MAX_COMMENT_MENTIONS
+      ? []
+      : read.named.map(({ of }) => of).filter(({ id }) => !mentions.some((one) => one.id === id));
+  const near = members.map((person) => ({ ...person, alsoCalled: person.name }));
+  return formatCalls(
+    mentions,
+    words.map((word) => ({ word, near: nearNames(word, near) })),
+    [...new Set(left)],
+  );
+}
+
+/**
  * A word in the discussion on a task (ADR-0024): what is said, as given, from a file or from
  * standard input, with the files named by --attach put in it; one request, one comment.
  */
@@ -4549,8 +4607,9 @@ const comment: Command = async (args, io) => {
   const project = await session.project();
   const task = await project.task(ref);
   const written = await project.comment(task.id, { body, files });
-  // One line: the words are the caller's own, and are not printed back (ADR-0218).
-  answer(io, session, written, () => formatCommented(task, written));
+  // The words are the caller's own, and are not printed back (ADR-0218): whom they name is.
+  const calls = await callsOf(session, project, written);
+  answer(io, session, written, () => `${formatCommented(task, written)}${calls}`);
   return EXIT.ok;
 };
 

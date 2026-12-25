@@ -236,8 +236,8 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         // A kind a newer console has is read, and said by its name alone.
         body: {
           ...SETTINGS,
-          kinds: { ...SETTINGS.kinds, mentioned: true },
-          defaults: { ...SETTINGS.defaults, mentioned: true },
+          kinds: { ...SETTINGS.kinds, praised: true },
+          defaults: { ...SETTINGS.defaults, praised: true },
         },
       },
     });
@@ -254,7 +254,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
         "decision  off  a decision waits for you",
         "answered  off  a decision you raised was answered",
         "agent  on  an agent account that reports to you stopped, was refused, failed or is not heard from, or runs again, or raised a decision for you",
-        "mentioned  on",
+        "praised  on",
         "projects off: ops (Operations)",
         "own agents: off  (what an agent of your own did as you is not told to you)",
         "",
@@ -329,7 +329,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
   it("refuses a kind that is none, before any request, and what says two things at once", async () => {
     const { calls, cli } = fakeConsole({});
     const KINDS =
-      "One of assigned, ready, review, moved, changed, commented, archived, decision, answered, agent";
+      "One of assigned, ready, review, moved, changed, mentioned, commented, archived, decision, answered, agent";
     for (const [args, says] of [
       [["notify", "--on", "mentions"], `Not a kind of notification: mentions. ${KINDS}`],
       [
@@ -382,7 +382,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
     );
     const muted = await cli("task mute 7");
     expect(muted.out()).toBe(
-      "Notifications of #7 Fix the parser are off: you are told of nothing of it. Turn them on: console task follow 7\n",
+      "Notifications of #7 Fix the parser are off: you are told of it only where a comment names you. Turn them on: console task follow 7\n",
     );
     const again = await cli("task follow 7");
     expect(again.out()).toBe(
@@ -446,7 +446,7 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       ],
       [
         { on: false, usual: true, all: false },
-        "notifications: off, turned off by you: you are told of nothing of it",
+        "notifications: off, turned off by you: you are told of it only where a comment names you",
       ],
       [{ on: true, usual: true, all: false }, "notifications: on, as your settings have it"],
       [{ on: false, usual: false, all: false }, "notifications: off, as your settings have it"],

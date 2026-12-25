@@ -147,10 +147,10 @@ const RUN_ENDED: Readonly<Record<string, string>> = {
   abandoned: "was given up",
 };
 
-/** A wake for a comment, with the comment in it (ADR-0166). */
-const commentWake = (named: string, read: string, body: string): string =>
+/** A wake for a comment, with the comment in it (ADR-0166); it says so where the comment names whom it wakes (ADR-0338). */
+const commentWake = (named: string, read: string, body: string, called = false): string =>
   wordsWake(
-    `A comment on ${named}`,
+    `A comment on ${named}${called ? " names you" : ""}`,
     body,
     (cut) =>
       `The task, with ${cut ? "the comment whole" : "the rest of what was said on it"}: ${read}`,
@@ -306,8 +306,8 @@ function tellsItsActor(event: EventRecord, member: MemberToTell): boolean {
 
 /**
  * The tellings of an event for the members it concerns: each told under the first kind they
- * have on, under the first of all where they follow the task, and not at all where they muted
- * it, turned its project off, or did the thing themselves.
+ * have on, under the first of all where they follow the task, and not at all where they turned
+ * its project off, did the thing themselves, or muted the task and are not named (ADR-0338).
  */
 function tellingsOf(
   event: EventRecord,
@@ -387,11 +387,14 @@ async function taskTellings(
   if (event.taskId === undefined) {
     return [];
   }
+  /** Whom the words of a comment name, or those a verdict was given with (ADR-0338). */
+  const mentioned = event.data.mentioned ?? [];
   const [task] = await drizzleOf(database)
     .select({
       id: tasks.id,
       number: tasks.number,
       state: tasks.state,
+      archivedAt: tasks.archivedAt,
       dueOn: tasks.dueOn,
       ownerId: tasks.ownerId,
       judgeId: judgeOfTask,
@@ -404,8 +407,12 @@ async function taskTellings(
       and(
         eq(tasks.id, event.taskId),
         eq(tasks.workspaceId, event.workspaceId),
-        // A task put away says so, and nothing after that.
-        event.kind === "task.archived" ? isNotNull(tasks.archivedAt) : isNull(tasks.archivedAt),
+        // A task put away says so, and nothing after that but to whom a comment on it names.
+        event.kind === "task.archived"
+          ? isNotNull(tasks.archivedAt)
+          : event.kind === "task.commented" && mentioned.length > 0
+            ? undefined
+            : isNull(tasks.archivedAt),
       ),
     )
     .limit(1);
@@ -518,6 +525,9 @@ async function taskTellings(
       if (up) {
         concerned.add([judge], "review");
       }
+      // Whom the words of a verdict name (ADR-0338): after a review, which says those words too,
+      // and before what tells of the move without them.
+      concerned.add(mentioned, "mentioned");
       if (begins && to === "ready") {
         concerned.add(untold(workers), "ready");
       }
@@ -525,8 +535,11 @@ async function taskTellings(
       followed = "moved";
       break;
     case "task.commented":
-      concerned.add([task.ownerId, ...workers], "commented");
-      followed = "commented";
+      concerned.add(mentioned, "mentioned");
+      if (task.archivedAt === null) {
+        concerned.add([task.ownerId, ...workers], "commented");
+        followed = "commented";
+      }
       break;
     case "task.archived":
       concerned.add([task.ownerId, ...workers], "archived");
@@ -562,6 +575,20 @@ async function taskTellings(
       ? await commentOf(database, event, task.id)
       : undefined;
   const members = await membersToTell(database, event.workspaceId, concerned.ids(), task.projectId);
+  // A task sent back is said as it stands, which is what its workers will find.
+  const stands =
+    task.state === "ready"
+      ? "ready again"
+      : task.state === "in_progress"
+        ? "at work again"
+        : `${task.state} now`;
+  /** What came of a task that is out of review. */
+  const outcome =
+    to === "done"
+      ? "passed review, and is done"
+      : back
+        ? `came back from review, and is ${stands}`
+        : `came out of review, and is ${to ?? "elsewhere"} now`;
   const review = (): string => {
     if (!out) {
       const asked = `${named} is up for review, and its verdict is yours`;
@@ -573,26 +600,13 @@ async function taskTellings(
           )
         : `${asked}. Read it: ${read}`;
     }
-    // A task sent back is said as it stands, which is what its workers will find.
-    const stands =
-      task.state === "ready"
-        ? "ready again"
-        : task.state === "in_progress"
-          ? "at work again"
-          : `${task.state} now`;
-    const came =
-      to === "done"
-        ? "passed review, and is done"
-        : back
-          ? `came back from review, and is ${stands}`
-          : `came out of review, and is ${to ?? "elsewhere"} now`;
     return verdict !== undefined
       ? wordsWake(
-          `${named} ${came}. ${back ? "What is wanted" : "What was said"}`,
+          `${named} ${outcome}. ${back ? "What is wanted" : "What was said"}`,
           verdict,
           (cut) => `The task${cut ? ", with those words whole" : ""}: ${read}`,
         )
-      : `${named} ${came}. Read it: ${read}`;
+      : `${named} ${outcome}. Read it: ${read}`;
   };
   /**
    * What whoever follows the task on purpose is told of its end (ADR-0234): what came of it,
@@ -633,6 +647,18 @@ async function taskTellings(
         return review();
       case "assigned":
         return `${named} was given to you. Read it: ${read}`;
+      case "mentioned":
+        // Named in the words of a verdict: what came of the task with them, to whom the review
+        // is not told.
+        return verdict !== undefined
+          ? wordsWake(
+              `${named} ${outcome}. What was said names you`,
+              verdict,
+              (cut) => `The task${cut ? ", with those words whole" : ""}: ${read}`,
+            )
+          : comment !== undefined
+            ? commentWake(named, read, comment, true)
+            : `A comment on ${named} names you. Read it: ${read}`;
       case "commented":
         return comment !== undefined
           ? commentWake(named, read, comment)
@@ -653,12 +679,14 @@ async function taskTellings(
     // A task given is news, but where it is also the member's to begin now; and one that came
     // out of review is news but to whoever is at work on it where work came back with it: an
     // owner who neither judges it nor works on it reads a return with what wakes them next.
-    // The end of the work wakes whoever follows the task on purpose (ADR-0234).
+    // The end of the work wakes whoever follows the task on purpose (ADR-0234), and words that
+    // name the member wake it whatever it is told of them (ADR-0338).
     waits: (kind, member, followed) =>
       notificationWaits(kind, {
         toBegin: begins && workers.includes(member.person.id),
         asksNothing: out && !(atWork && workers.includes(member.person.id)),
         ends: ends && followed,
+        named: mentioned.includes(member.person.id),
       }),
     projectId: task.projectId,
     taskId: task.id,

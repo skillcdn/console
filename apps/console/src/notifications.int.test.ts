@@ -109,12 +109,14 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(person.kinds).toEqual({
       assigned: false,
       ready: false,
-      // What waits for a person and for nobody else is on (ADR-0215): a review, a decision,
-      // their agent accounts, what a plugin has to say to them (ADR-0337), and for an
+      // What waits for a person and for nobody else is on (ADR-0215): a review, a comment that
+      // names them (ADR-0338), a decision, their agent accounts, what a plugin has to say to
+      // them (ADR-0337), and for an
       // administrator who is in that is not read (ADR-0243).
       review: true,
       moved: false,
       changed: false,
+      mentioned: true,
       commented: false,
       archived: false,
       decision: true,
@@ -131,6 +133,7 @@ describe("what a member is told of (ADR-0157)", () => {
     expect(Object.keys(account.kinds).filter((kind) => account.kinds[kind])).toEqual([
       "ready",
       "review",
+      "mentioned",
       "commented",
       "decision",
       "answered",

@@ -48,7 +48,7 @@ Some commands need more than their row:
   `ownAgents`; and, where a project is named, `projectsOff` whole, which is those that were, read first with `GET` of the same, less the ones turned on again, and the ones turned off now; or `reset: true`, alone.
   A kind that is none of `NOTIFICATION_KINDS` is refused with the kinds there are before anything is asked of the console (`2`), as are a kind or a project said both on and off, a word for `--own-agents` that is neither, and `--reset` beside another flag;
   a key turned off of a project the console has not, or does not show the member (`project.not_found`), is the console's to refuse, with nothing changed; a key turned on that was not off changes nothing.
-- `task follow <number|id>`, `task mute <number|id>`: turned on where their settings would tell them nothing of it, `Notifications of #7 <title> are on: you are told of everything that happens on it. Turn them off: console task mute 7`; turned off where their settings would tell them, `... are off: you are told of nothing of it. Turn them on: console task follow 7`;
+- `task follow <number|id>`, `task mute <number|id>`: turned on where their settings would tell them nothing of it, `Notifications of #7 <title> are on: you are told of everything that happens on it. Turn them off: console task mute 7`; turned off where their settings would tell them, `... are off: you are told of it only where a comment names you. Turn them on: console task follow 7`;
   and turned to what their settings say already, `... are on, as your settings have it: you are told of it by the kinds you have on (console notify). Turn them off: console task mute 7` or `... are off, as your settings have it. Turn them on: console task follow 7`, so that a task muted and followed again tells them by their kinds as before.
   Their own choice of that one task; `--json` is the console's answer, `{ "on", "usual", "all" }`.
 - `tasks [--state <state>] [--open] [--mine] [--category <key>] [--goal <id>] [--due <day|today|week|overdue>] [--unassigned] [--search "<words>"] [--archived] [--limit <n>] [--offset <n>]`:
@@ -58,7 +58,7 @@ Some commands need more than their row:
   how a task is found as a parent, [ADR-0037](../../adr/board.md).
 - `task <number|id>`: the address of its page is made from the console's origin and the pages' route and asked of no console, so that an agent that tells a person of the task links the task and not the console's front page.
   A line says whether the task's notifications are on for the member ([ADR-0157](../../adr/decisions-and-notifications.md)), and how:
-  `notifications: on, as your settings have it`, `notifications: on, turned on by you: you are told of everything that happens on it`, `notifications: off, turned off by you: you are told of nothing of it` or `notifications: off, as your settings have it`; `--json` carries it as `follow`, `{ "on", "usual", "all" }`.
+  `notifications: on, as your settings have it`, `notifications: on, turned on by you: you are told of everything that happens on it`, `notifications: off, turned off by you: you are told of it only where a comment names you` or `notifications: off, as your settings have it`; `--json` carries it as `follow`, `{ "on", "usual", "all" }`.
 - `task <number|id> --brief`: its head, as `task` begins, without the line of who it was written through and that of its notifications; `decisions waiting: <n>` with the first three, a line each, the id, the question cut to a line, who asked and when, and `... <n> more` where there are more, or `decisions waiting: none`;
   `latest run: ` and the run's line as `runs` prints it, with `ended: <moment>  summary: <the summary, cut to a line>` under it where it is over, or `runs: none`; `comments: <n>, the last by <member> at <moment>`, or `comments: none`; and a last line with the command that reads the task whole, `--project`, `--url` and `--account` as they were given.
   Never the body, a comment's words or a report.
@@ -80,6 +80,7 @@ Some commands need more than their row:
   `--json` is the task whole, as the console answered it.
 - `task pass <number|id> ["<markdown>"|--file <path>]`, `task back <number|id> "<markdown>"|--file <path>`: One line, `Passed #7 <title>: it is done now.` or `Sent back #7 <title>: it is ready now, and your words are a comment on it.`, and never the words, which the caller typed;
   a second line where a decision about the task still waits, `1 decision about it still waits for an answer: console task 7 --brief`, since a verdict is held to no answer ([ADR-0255](../../adr/runs-and-reviews.md));
+  whom the words name, and which word after an `@` names nobody, on lines of their own as `comment` says them ([Runs and decisions](runs-and-decisions.md));
   `--json` is the console's answer, `{ "task", "comment" }`.
   The words are an argument, `--file`, or `-` on standard input: `pass` takes them or goes without, and `back` without them is not understood (`2`), with nothing asked of the console.
   Whoever may change the task's state may give it; who is asked for it is the task's reviewer, or its owner.

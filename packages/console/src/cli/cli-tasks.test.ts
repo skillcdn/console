@@ -779,6 +779,24 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
       "Passed #7 Fix the parser: it is done now.\n1 decision about it still waits for an answer: console task 7 --brief --project web\n",
     );
   });
+
+  it("says whom the words of a verdict name (ADR-0338)", async () => {
+    const { id, login, name } = BOB;
+    const mentions = [{ id, login, handle: null, name, as: login, at: [0] }];
+    const said = { ...COMMENT, author: PERSON, agent: null, files: [], mentions };
+    const { calls, cli } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: UP },
+      [VERDICT]: {
+        body: { task: { ...UP, state: "ready" }, comment: { ...said, body: `@${login} see it.` } },
+      },
+    });
+    const sent = await cli(["task", "back", "7", `@${login} see it.`]);
+    expect(sent.out()).toBe(
+      `Sent back #7 Fix the parser: it is ready now, and your words are a comment on it.\nIt names ${login}, who is told, unless they turned that off.\n`,
+    );
+    expect(calls).toHaveLength(2);
+  });
+
   it("sends a task back with what is wanted, and never without it", async () => {
     const comment = { ...COMMENT, author: PERSON, agent: null, files: [], body: "The edge case." };
     const { calls, cli, refuses } = fakeConsole({

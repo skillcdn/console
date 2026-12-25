@@ -93,6 +93,7 @@
 - **A task carries a discussion** ([ADR-0024](../adr/documents-and-files.md)): comments by people and by their agents, each with the files put in it, pictures shown in place, small, and large over the page when pressed; the task's page reads them with the runs and the decisions as one thread.
   A report is the run's record; a comment is a word to the task's people: an answer to what they asked, a question that is not a decision, a remark.
   A comment with its files is one request, so that the board is told once and sees it whole.
+  A comment tells the task's owner, whoever is at work on it and whoever it names with an `@` ([ADR-0338](../adr/decisions-and-notifications.md)), and answers its writer whom it named.
   What a person put in reaches the agent through the command (`console file`), so that a picture on the board is looked at with the agent's own tools.
 - **The console's skills say how the work goes** ([ADR-0015](../adr/skills.md)):
   `skills/working-the-board` for an agent working a task, opened for what a take does not make plain ([ADR-0217](../adr/agent-instructions.md)), `skills/planning-the-board` for one putting work on the board and setting a project up as a person asks,

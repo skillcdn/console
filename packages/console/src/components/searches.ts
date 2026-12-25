@@ -23,14 +23,15 @@ export function listSearch<T>(
   };
 }
 
-/** The people given, found by name or login. */
-export function peopleSearch(people: readonly RestPerson[]): PickerSearch<RestPerson> {
-  return listSearch(
-    people,
-    (person, words) =>
-      personName(person).toLowerCase().includes(words) ||
-      person.login.toLowerCase().includes(words),
+/** Whether some words, in small letters, are of a member's name, their login or an agent account's handle. */
+export const personFound = (person: RestPerson, words: string): boolean =>
+  [personName(person), person.login, person.handle ?? ""].some((name) =>
+    name.toLowerCase().includes(words),
   );
+
+/** The people given, found by name, login or handle. */
+export function peopleSearch(people: readonly RestPerson[]): PickerSearch<RestPerson> {
+  return listSearch(people, personFound);
 }
 
 /** The projects given, found by name or key. */

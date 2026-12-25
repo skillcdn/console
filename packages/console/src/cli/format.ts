@@ -15,6 +15,7 @@ import {
   usedHundredths,
 } from "../agent-usage.js";
 import { describeEvent } from "../feed-words.js";
+import { MAX_COMMENT_MENTIONS } from "../limits.js";
 import { type ListenKind, listenKindOf } from "../listen-kind.js";
 import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
 import { argUsage } from "../plugin/args.js";
@@ -42,6 +43,7 @@ import type {
   RestListen,
   RestListing,
   RestMember,
+  RestMention,
   RestNotification,
   RestNotificationSettings,
   RestNotifications,
@@ -1237,6 +1239,48 @@ export function formatCommented(
   return `Commented on #${task.number} ${task.title}${names.length === 0 ? "" : `, with ${names.join(", ")}`}.`;
 }
 
+/** How many of a comment's calls that tell nobody are said by name. */
+const UNCALLED_AT_MOST = 5;
+
+/**
+ * What the calls of a comment came to (ADR-0338), as lines under what a command answers of it:
+ * whom it names, who are told, on one line, whom it names past as many as a comment keeps, who
+ * are not, on another, and a line for each word that looks like a call and names nobody, with the
+ * names near it. Nothing where it calls nobody.
+ */
+export function formatCalls(
+  mentions: readonly RestMention[],
+  unknown: readonly { readonly word: string; readonly near: readonly string[] }[],
+  left: readonly Pick<RestMention, "login" | "handle">[] = [],
+): string {
+  const named = [...new Set(mentions.map(calledOf))];
+  const past = left.slice(0, UNCALLED_AT_MOST).map(calledOf).join(", ");
+  const more = left.length - UNCALLED_AT_MOST;
+  return [
+    ...(named.length === 0
+      ? []
+      : [
+          `It names ${named.join(", ")}, who ${named.length === 1 ? "is" : "are"} told, unless they turned that off.`,
+        ]),
+    ...(left.length === 0
+      ? []
+      : [
+          `It names ${left.length} more after the ${MAX_COMMENT_MENTIONS} a comment keeps, who ${left.length === 1 ? "is" : "are"} told nothing: ${past}${more > 0 ? ` and ${more} more` : ""}.`,
+        ]),
+    ...unknown
+      .slice(0, UNCALLED_AT_MOST)
+      .map(
+        ({ word, near }) =>
+          `@${word} tells nobody: nobody who may work in the project is called so, or several are.${near.length === 0 ? "" : ` Near it: ${near.join(", ")}`}`,
+      ),
+    ...(unknown.length > UNCALLED_AT_MOST
+      ? [`${unknown.length - UNCALLED_AT_MOST} more words after an @ tell nobody either.`]
+      : []),
+  ]
+    .map((line) => `\n${line}`)
+    .join("");
+}
+
 /**
  * What `console task pass` and `console task back` answer (ADR-0215): the verdict and where it
  * left the task, on one line, and that the words are on the task as a comment where there were
@@ -2299,6 +2343,7 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   review: "a task went up for your verdict, or one you work on or own came out of review",
   moved: "a task you own went from one state to another",
   changed: "the title, the body or the days of a task of yours changed",
+  mentioned: "a comment names you, on whatever task: @ and what you are called by",
   commented: "someone wrote on a task of yours",
   archived: "a task of yours was put away",
   decision: "a decision waits for you",
@@ -2345,7 +2390,7 @@ const toldOfTask = (follow: RestTaskFollow): string =>
       ? "turned on by you: you are told of everything that happens on it"
       : "as your settings have it"
     : follow.usual
-      ? "turned off by you: you are told of nothing of it"
+      ? "turned off by you: you are told of it only where a comment names you"
       : "as your settings have it";
 
 /**
@@ -2363,7 +2408,7 @@ export function formatTaskFollow(
   if (follow.on ? !follow.all : !follow.usual) {
     return `${named}, as your settings have it${follow.on ? ": you are told of it by the kinds you have on (console notify)" : ""}. ${other}`;
   }
-  return `${named}: ${follow.on ? "you are told of everything that happens on it" : "you are told of nothing of it"}. ${other}`;
+  return `${named}: ${follow.on ? "you are told of everything that happens on it" : "you are told of it only where a comment names you"}. ${other}`;
 }
 
 /** One plugin in full: what it is, how it stands, what one may run, its skills and its settings; to an agent account, how it closes a notice too. */

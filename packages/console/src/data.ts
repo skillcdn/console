@@ -166,7 +166,7 @@ export interface ConsoleActions {
   giveVerdict(id: string, input: RestVerdictInput): Promise<RestVerdict>;
   /** One task by its id or its number, asked for by itself: a task put away is not among the board's. */
   fetchTask(ref: string, signal?: AbortSignal): Promise<RestTask>;
-  /** What the person made of a task of the project the page is on (ADR-0157): told of everything on it, of nothing, or as their settings say. */
+  /** What the person made of a task of the project the page is on (ADR-0157): told of everything on it, of nothing but a comment that names them, or as their settings say. */
   taskFollow(ref: string, signal?: AbortSignal): Promise<RestTaskFollow>;
   followTask(ref: string, on: boolean): Promise<RestTaskFollow>;
   /** A page of what the person is told of (ADR-0157), the newest first, read when the page asks. */

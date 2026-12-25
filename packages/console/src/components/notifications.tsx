@@ -24,7 +24,16 @@ import { Avatar, Button, cx, personName, Spinner, Time } from "./ui.js";
 const KIND_GROUPS = [
   {
     group: "tasks",
-    kinds: ["assigned", "ready", "review", "commented", "moved", "changed", "archived"],
+    kinds: [
+      "assigned",
+      "ready",
+      "review",
+      "mentioned",
+      "commented",
+      "moved",
+      "changed",
+      "archived",
+    ],
   },
   { group: "decisions", kinds: ["decision", "answered"] },
   { group: "agents", kinds: ["agent"] },

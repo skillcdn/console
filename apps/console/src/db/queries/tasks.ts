@@ -610,14 +610,15 @@ export interface TaskUpdate {
   readonly patch: TaskPatch;
   /**
    * The verdict the change is the move of (ADR-0215), which the move's event then names, with
-   * the first words it was given with where it came with any, and the comment they were
-   * written as.
+   * the first words it was given with where it came with any, the comment they were written
+   * as, and whom they name (ADR-0338).
    */
   readonly verdict?:
     | {
         readonly verdict: TaskVerdict;
         readonly excerpt?: string | undefined;
         readonly commentId?: string | undefined;
+        readonly mentioned?: string[] | undefined;
       }
     | undefined;
   /**
@@ -760,6 +761,9 @@ export async function updateTaskIn(tx: Transaction, input: TaskUpdate): Promise<
               ...(input.verdict.commentId === undefined
                 ? {}
                 : { commentId: input.verdict.commentId }),
+              ...(input.verdict.mentioned === undefined
+                ? {}
+                : { mentioned: input.verdict.mentioned }),
             }),
         ...(input.closing?.excerpt === undefined ? {} : { excerpt: input.closing.excerpt }),
       },

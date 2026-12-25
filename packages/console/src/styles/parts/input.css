@@ -92,6 +92,11 @@ select.sc-input {
   line-height: var(--sc-leading-normal);
 }
 
+/* With a list under it, as a picker's field has one, it leaves no line's room below itself. */
+.sc-picker > .sc-textarea {
+  display: block;
+}
+
 /* A picker that reads as what it holds, until the pointer or the focus is on it: a fact changed
    in place, as low as a line of the facts, as a quiet field is. Its way out stands while the
    pointer or the focus is on it, where there is a pointer to hover. */

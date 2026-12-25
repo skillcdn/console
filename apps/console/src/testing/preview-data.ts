@@ -937,7 +937,7 @@ export const COMMENTS: readonly CommentData[] = [
     body: "The form as one step, wide. The four fields, the button, and nothing above the fold that is not one of them.\n\n![The form as one step](sign-up-one-step.png)",
     files: [{ name: "sign-up-one-step.png", picture: "form", colour: "blue" }],
   },
-  { by: "bob", body: "Does the password still have to be twelve characters?" },
+  { by: "bob", body: "@dana does the password still have to be twelve characters?" },
   {
     by: "dana",
     body: "It does, and the form says so before anyone types:\n\n- twelve characters or more\n- no other rule\n\n```ts\nconst MIN_PASSWORD_LENGTH = 12;\n```\n\nThe old rules about symbols and capitals go.",
@@ -954,7 +954,7 @@ export const COMMENTS: readonly CommentData[] = [
   },
   {
     by: "gus",
-    body: "The button's blue is the new one. The old blue is still in the focus ring, I will take it out with the wordmark.",
+    body: "@mira the button's blue is the new one. The old blue is still in the focus ring, I will take it out with the wordmark.",
   },
   {
     by: "eli",

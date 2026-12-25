@@ -2,7 +2,7 @@ import type { TaskVerdict } from "@skillcdn/console/api";
 import { and, eq } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { tasks } from "../schema.js";
-import { type CommentRecord, writeCommentIn } from "./comments.js";
+import { type CommentRecord, mentionedIn, writeCommentIn } from "./comments.js";
 import type { Actor, Scope } from "./events.js";
 import { excerptOf } from "./runs.js";
 import { TaskError, type TaskRecord, updateTaskIn } from "./tasks.js";
@@ -71,6 +71,7 @@ export async function giveVerdict(
         verdict,
         excerpt: comment === undefined ? undefined : excerptOf(words),
         commentId: comment?.id,
+        ...mentionedIn((comment?.mentions ?? []).map(({ member }) => member.id)),
       },
       now,
     });

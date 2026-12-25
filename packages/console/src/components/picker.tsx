@@ -110,6 +110,35 @@ export interface PickerProps<T> {
   readonly className?: string | undefined;
 }
 
+/**
+ * One of a list to choose from that is read and chosen through a field, which keeps the focus:
+ * chosen on the press, before the field loses its focus and the list closes.
+ */
+export function PickerOption(props: {
+  readonly id: string;
+  readonly active: boolean;
+  readonly onChoose: () => void;
+  readonly onActive: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      id={props.id}
+      role="option"
+      tabIndex={-1}
+      aria-selected={props.active}
+      className={cx("sc-picker-option", props.active && "sc-picker-option-active")}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        props.onChoose();
+      }}
+      onMouseEnter={props.onActive}
+    >
+      {props.children}
+    </div>
+  );
+}
+
 export function Picker<T>(props: PickerProps<T>) {
   const words = useWords().common;
   const listId = useId();
@@ -346,31 +375,25 @@ export function Picker<T>(props: PickerProps<T>) {
         onKeyDown={onKeyDown}
       />
       {open && (
-        // The list of a combobox: read and chosen through the input, which keeps the focus; an
-        // option is chosen on the press, before the input loses its focus and the list closes.
+        // The list of a combobox: read and chosen through the input, which keeps the focus.
         <div
           ref={list}
           className={cx("sc-picker-list", above && "sc-picker-list-above")}
           id={listId}
           role="listbox"
           aria-label={props.label}
+          onMouseDown={(event) => event.preventDefault()}
         >
           {items.map((item, index) => (
-            <div
+            <PickerOption
               key={props.keyOf(item)}
               id={`${listId}-${index}`}
-              role="option"
-              tabIndex={-1}
-              aria-selected={index === active}
-              className={cx("sc-picker-option", index === active && "sc-picker-option-active")}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                choose(item);
-              }}
-              onMouseEnter={() => setActive(index)}
+              active={index === active}
+              onChoose={() => choose(item)}
+              onActive={() => setActive(index)}
             >
               {(props.renderOption ?? props.render)(item)}
-            </div>
+            </PickerOption>
           ))}
           {!loading && items.length === 0 && (
             <div className="sc-picker-note sc-muted">{words.picker.nothingFound}</div>

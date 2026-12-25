@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_COMMENT_MENTIONS } from "../limits.js";
 import { idOf } from "../testing/fixtures.js";
 import { type CliIo, EXIT, savedName } from "./cli.js";
 import { formatRulesChanged, formatRulesLeftOut } from "./format.js";
@@ -728,6 +729,99 @@ describe("the console command", () => {
       "No file could be read at elsewhere/x.png",
       { exit: EXIT.failed, ...io },
     );
+  });
+
+  it("says whom a comment names, and near what a word that names nobody is, reading the members only then (ADR-0338)", async () => {
+    const mira = { ...BOB, id: idOf(81), login: "acme-mira", name: "Mira Fern", handle: "mira" };
+    const members = [PERSON, BOB, mira].map((person) => ({
+      person,
+      role: "member",
+      addedAt: WHEN,
+      listed: true,
+    }));
+    const calledIn = (body: string, mentions: readonly unknown[]) =>
+      fakeConsole({
+        [`GET ${IN}/tasks/7`]: { body: TASK },
+        [`POST ${IN}/tasks/${TASK.id}/comments`]: {
+          status: 201,
+          body: { ...COMMENT, author: PERSON, agent: null, files: [], body, mentions },
+        },
+        [`GET ${IN}/members`]: { body: { items: members } },
+      });
+    const { id, login, handle, name } = mira;
+    const named = { id, login, handle, name, as: "mira", at: [0] };
+    const one = calledIn("@mira can you look?", [named]);
+    const said = await one.cli('comment 7 "@mira can you look?"');
+    expect(said.out()).toBe(
+      "Commented on #7 Fix the parser.\nIt names @mira, who is told, unless they turned that off.\n",
+    );
+    expect(one.calls.map((call) => call.key)).not.toContain(`GET ${IN}/members`);
+    // One of the two is nobody: the other is told, and the near names are the members' own.
+    const two = calledIn("@mira and @mirra", [named]);
+    const half = await two.cli('comment 7 "@mira and @mirra"');
+    expect(half.out()).toBe(
+      [
+        "Commented on #7 Fix the parser.",
+        "It names @mira, who is told, unless they turned that off.",
+        "@mirra tells nobody: nobody who may work in the project is called so, or several are. Near it: @mira",
+        "",
+      ].join("\n"),
+    );
+    // The writer's own name is no mistake, and --json is the console's answer and no other read.
+    const own = calledIn(`@${PERSON.login} here`, []);
+    expect((await own.cli(`comment 7 "@${PERSON.login} here"`)).out()).toBe(
+      "Commented on #7 Fix the parser.\n",
+    );
+    await two.cli('comment 7 "@mira and @mirra" --json');
+    for (const { calls } of [own, { calls: two.calls.slice(3) }]) {
+      expect(calls.map((call) => call.key)).not.toContain(`GET ${IN}/members`);
+    }
+  });
+
+  it("says whom a comment names past as many as it keeps, who are told nothing (ADR-0338)", async () => {
+    const people = Array.from({ length: MAX_COMMENT_MENTIONS + 2 }, (_, at) => ({
+      ...BOB,
+      id: idOf(200 + at),
+      login: `member-${at}`,
+    }));
+    const body = people.map(({ login }) => `@${login}`).join(" ");
+    const mentions = people
+      .slice(0, MAX_COMMENT_MENTIONS)
+      .map(({ id, login, name }, at) => ({ id, login, handle: null, name, as: login, at: [at] }));
+    const { cli } = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`POST ${IN}/tasks/${TASK.id}/comments`]: {
+        status: 201,
+        body: { ...COMMENT, author: PERSON, agent: null, files: [], body, mentions },
+      },
+      [`GET ${IN}/members`]: {
+        body: {
+          items: people.map((person) => ({ person, role: "member", addedAt: WHEN, listed: true })),
+        },
+      },
+    });
+    const lines = (await cli(`comment 7 "${body}"`)).out().split("\n");
+    expect(lines[2]).toBe(
+      "It names 2 more after the 50 a comment keeps, who are told nothing: member-50, member-51.",
+    );
+    expect(lines).toHaveLength(4);
+  });
+
+  it("says of a word that names nobody that it does where the members cannot be read, and nothing for a console that reads no calls", async () => {
+    const answered = { ...COMMENT, author: PERSON, agent: null, files: [], body: "@oi look" };
+    const routes = (body: unknown) => ({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`POST ${IN}/tasks/${TASK.id}/comments`]: { status: 201, body },
+      [`GET ${IN}/members`]: refusalOf(403, "auth.forbidden", "Not yours to read."),
+    });
+    const closed = await fakeConsole(routes({ ...answered, mentions: [] })).cli(
+      'comment 7 "@oi look"',
+    );
+    expect(closed.out()).toBe(
+      "Commented on #7 Fix the parser.\n@oi tells nobody: nobody who may work in the project is called so, or several are.\n",
+    );
+    const older = await fakeConsole(routes(answered)).cli('comment 7 "@oi look"');
+    expect(older.out()).toBe("Commented on #7 Fix the parser.\n");
   });
 
   it("reads a file of the project by its id and writes it on this machine, where it says", async () => {

@@ -1366,6 +1366,7 @@ function TaskPage(props: {
     );
   }
   const here = taskHref(key, task.number);
+  const reviewers = reviewersOf(data.members, data.people);
   const said = thread?.task === task.id ? thread : undefined;
   return (
     <>
@@ -1380,7 +1381,10 @@ function TaskPage(props: {
       <components.TaskView
         task={task}
         people={data.people.filter(inWorkspace)}
-        reviewers={reviewersOf(data.members, data.people)}
+        reviewers={reviewers}
+        // Whoever may judge a task of the project may work in it, which is whom words may name.
+        nameable={reviewers.filter((person) => person.id !== data.me?.person?.id)}
+        agentHref={(handle) => agentHref(handle)}
         tasks={data.tasks}
         parent={parent}
         findTasks={data.actions.findTasks}

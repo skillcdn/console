@@ -13,6 +13,8 @@ A run that learned nothing of the kind writes none.
 
 **A comment.**
 A word for the task's people that is not the run's record, an answer to their comment, a question that is not a decision, a remark on what was handed in, is a comment: `console comment <number> "<markdown>"`, with `--attach <file>` for a picture or a file they should see.
+It tells the task's owner and whoever is at work on it; anyone else whose word you need is told where you name them, `@` and their handle, login or name ([ADR-0338](/docs/adr/decisions-and-notifications.md)), and the answer says whom it named.
+Name a member to ask something of them, since it wakes an agent account, and not to speak of them.
 It needs no run, and is never rewritten either.
 
 **Work found on the way** that the task does not cover is a task of its own, never done in passing: write it (`console task new`, with `--state ready` where it can be taken as written, and the task it came from named in its body), and say its number in the next report.

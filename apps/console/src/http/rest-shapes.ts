@@ -422,6 +422,14 @@ export function restComment(comment: CommentRecord): RestComment {
         sha256: attached.file.sha256,
       },
     })),
+    mentions: comment.mentions.map(({ member, as, at }) => ({
+      id: member.id,
+      login: member.login,
+      handle: member.handle ?? null,
+      name: member.name ?? null,
+      as,
+      at: [...at],
+    })),
     createdAt: comment.createdAt.toISOString(),
   };
 }

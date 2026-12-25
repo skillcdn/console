@@ -3318,6 +3318,11 @@ export const restEventDataSchema = z.object({
   archived: z.optional(z.boolean()),
   /** For a `task.updated` that put anyone to work on the task: their ids. */
   workersAdded: z.optional(z.array(uuid)),
+  /**
+   * For `task.commented`, and for the `task.moved` of a verdict that came with words: the ids of
+   * whom the words name (ADR-0338), where they name anyone.
+   */
+  mentioned: z.optional(z.array(uuid)),
   /** For `decision.addressed` (ADR-0096): the logins of everyone the decision is for now, and the ids of those named anew. */
   deciders: z.optional(z.array(z.string())),
   decidersAdded: z.optional(z.array(uuid)),
@@ -3568,8 +3573,9 @@ export type RestNotificationSettingsInput = z.infer<typeof restNotificationSetti
  * their settings have it where they chose nothing of the task, on for a task that is theirs
  * and that a kind they have on would tell them of. A task turned on where `usual` is off
  * tells them of everything on it, which `all` says, and goes on doing so whatever their
- * settings come to say; one turned off tells them nothing; one left as usual tells them by
- * their kinds. The answer of `GET` and `PUT .../tasks/<id>/follow`.
+ * settings come to say; one turned off tells them nothing but a comment that names them
+ * (ADR-0338); one left as usual tells them by their kinds. The answer of `GET` and `PUT
+ * .../tasks/<id>/follow`.
  */
 export const restTaskFollowSchema = z.object({
   on: z.boolean(),
@@ -3664,6 +3670,17 @@ export const restCommentFileSchema = z.object({
 export type RestCommentFile = z.infer<typeof restCommentFileSchema>;
 
 /**
+ * A member a comment names (ADR-0338): who they are, how the comment's body calls them, the words
+ * after the `@` as they were written, and where in the body each such call begins, at its `@`.
+ */
+export const restMentionSchema = z.object({
+  ...z.pick(restPersonSchema, { id: true, login: true, handle: true, name: true }).shape,
+  as: z.string(),
+  at: z.array(count),
+});
+export type RestMention = z.infer<typeof restMentionSchema>;
+
+/**
  * A word in the discussion on a task (ADR-0024): by a person, or by their agent, with the
  * files put in it. Never rewritten: a mistake is corrected in the next one.
  */
@@ -3676,6 +3693,12 @@ export const restCommentSchema = z.object({
   /** Markdown. A picture among the files is placed in it as `![words](its name)`. */
   body: z.string(),
   files: z.array(restCommentFileSchema),
+  /**
+   * Whom the body names (ADR-0338), as it was read when it was written: each spelling once, in
+   * the order they come, so that a member named in two ways is there twice. Left out by a
+   * console that read none.
+   */
+  mentions: z.optional(z.array(restMentionSchema)),
   createdAt: instant,
 });
 export type RestComment = z.infer<typeof restCommentSchema>;

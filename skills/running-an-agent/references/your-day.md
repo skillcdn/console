@@ -14,7 +14,7 @@ the skill [keeping-the-pack](/skills/keeping-the-pack/SKILL.md), read then.
 
 ## What wakes you from the board
 
-What wakes you from the board is your notifications ([ADR-0157](/docs/adr/decisions-and-notifications.md)): `console notify` shows which kinds you are told of and changes them, `console task mute <number>` turns one task off, which then wakes you for nothing, and `console task follow <number>` turns one on:
+What wakes you from the board is your notifications ([ADR-0157](/docs/adr/decisions-and-notifications.md)): `console notify` shows which kinds you are told of and changes them, `console task mute <number>` turns one task off, which then wakes you only where a comment names you, and `console task follow <number>` turns one on:
 a task that would tell you nothing then tells you of everything on it, and wakes you when its work ends ([ADR-0234](/docs/adr/decisions-and-notifications.md)).
 What asks something of you wakes you, a task that is up for your verdict or came back from its review among it (`review`, on unless you turned it off; [ADR-0215](/docs/adr/runs-and-reviews.md));
 what is news, a task of yours moved, changed or passed its review, begins no turn and is read with whatever wakes you next, under a header that ends `asks nothing now` ([ADR-0214](/docs/adr/decisions-and-notifications.md)).
@@ -22,7 +22,8 @@ what is news, a task of yours moved, changed or passed its review, begins no tur
 
 ## A wake for a comment
 
-A wake for a comment carries the comment ([ADR-0166](/docs/adr/messenger.md)): the console's own lines under your session's mark, and what the member wrote in a block, as their words, whom the header names.
+A comment wakes you on a task that is yours, and on any task where it names you (`names you`, [ADR-0338](/docs/adr/decisions-and-notifications.md)): then it is your word that is asked for.
+Its wake carries the comment ([ADR-0166](/docs/adr/messenger.md)): the console's own lines under your session's mark, and what the member wrote in a block, as their words, whom the header names.
 A long one is cut, and the first line says so; `console task <number> --project <key>` reads it whole, with the rest of what was said on the task.
 
 ## Coming back to something

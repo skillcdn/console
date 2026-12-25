@@ -1,7 +1,13 @@
 import { type FormEvent, useId, useState } from "react";
-import { MAX_BODY_LENGTH, type RestVerdictInput, type TaskVerdict } from "../api.js";
+import {
+  MAX_BODY_LENGTH,
+  type RestPerson,
+  type RestVerdictInput,
+  type TaskVerdict,
+} from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { errorWords } from "../use-action.js";
+import { MentionField } from "./mention-field.js";
 import { outcomeOf, useRefocus } from "./taken.js";
 import { Button, Callout } from "./ui.js";
 
@@ -42,6 +48,8 @@ export interface VerdictFormProps {
    * copied, and let go at a press.
    */
   readonly onComment?: ((words: string) => unknown) | undefined;
+  /** Who the words may name (ADR-0338), offered as an `@` is typed; left out, the form offers nobody. */
+  readonly people?: readonly RestPerson[] | undefined;
   readonly busy?: boolean | undefined;
 }
 
@@ -121,8 +129,9 @@ export function VerdictForm(props: VerdictFormProps) {
           <label className="sc-field-label" htmlFor={boxId}>
             {words.words}
           </label>
-          <textarea
-            ref={box.ref}
+          <MentionField
+            field={box.ref}
+            people={props.people}
             id={boxId}
             className="sc-input sc-textarea"
             aria-invalid={refused === undefined ? undefined : true}
@@ -132,7 +141,7 @@ export function VerdictForm(props: VerdictFormProps) {
             rows={3}
             value={text}
             disabled={busy}
-            onChange={(event) => setText(event.target.value)}
+            onValue={setText}
           />
           {refused !== undefined && (
             <p id={errorId} className="sc-form-error" role="alert">

@@ -147,8 +147,12 @@ describe("the bell a member's notifications open under", () => {
     expect(listed([notification({ followed: true })])).toContain(
       "A task you turned on · Operations",
     );
+    expect(listed([notification({ kind: "praised", project: null })])).toContain(
+      '<span class="sc-menu-row-why">praised</span>',
+    );
+    // One that names the member says so (ADR-0338).
     expect(listed([notification({ kind: "mentioned", project: null })])).toContain(
-      '<span class="sc-menu-row-why">mentioned</span>',
+      '<span class="sc-menu-row-why">Named in a comment</span>',
     );
     // What every object has is no word of the pack.
     expect(listed([notification({ kind: "constructor", project: null })])).toContain(
@@ -285,6 +289,12 @@ describe("what a member chose to be told of", () => {
     expect(chosen(settings())).not.toContain("Review<");
   });
 
+  it("offers a comment that names the member before the comments on their tasks (ADR-0338)", () => {
+    const seen = chosen(settings({ kinds: { ...settings().kinds, mentioned: true } }));
+    expect(seen).toContain(chip("Named in a comment", true));
+    expect(seen.indexOf("Named in a comment")).toBeLessThan(seen.indexOf("Comment<"));
+  });
+
   it("has a row for each group of kinds, the projects and one's own agents, and none for a plugin", () => {
     const seen = chosen(settings({ kinds: { ...settings().kinds, commented: true } }));
     expect(seen.match(/class="sc-settings-row"/g)).toHaveLength(5);
@@ -310,8 +320,8 @@ describe("what a member chose to be told of", () => {
   });
 
   it("offers a kind a newer console adds under its own name, and an agent account no choice of its own agents", () => {
-    const newer = chosen(settings({ kinds: { ...settings().kinds, mentioned: true } }));
-    expect(newer).toContain(chip("mentioned", true));
+    const newer = chosen(settings({ kinds: { ...settings().kinds, praised: true } }));
+    expect(newer).toContain(chip("praised", true));
     expect(chosen(settings())).toContain("Tell me of what my agents do as me");
     const account = chosen(settings(), true);
     expect(account).not.toContain("Tell me of what my agents do as me");

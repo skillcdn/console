@@ -28,7 +28,10 @@ export function nameGiven(word: string): NameGiven {
 }
 
 /** What a refusal needs of a member to offer their name. */
-export type NamedMember = Pick<RestPerson, "login" | "handle">;
+export type NamedMember = Pick<RestPerson, "login" | "handle"> & {
+  /** The name people know them by, where the word may have been meant for it, as in a comment (ADR-0338). */
+  readonly alsoCalled?: string | null | undefined;
+};
 
 /** What a member is offered as where a word was near their name: an agent account by `@handle`, a person by login. */
 const calledBy = (member: NamedMember): string =>
@@ -39,8 +42,8 @@ export const NEAR_NAMES_AT_MOST = 5;
 
 /**
  * The members a word that names nobody may have been meant for, the nearest first, a handful at
- * the most: one whose login, the part of an address before its `@`, or handle begins with the
- * word or begins it, then one a single letter away. `members` is whom the console shows the
+ * the most: one whose login, the part of an address before its `@`, handle, or name where it is
+ * given, begins with the word or begins it, then one a single letter away. `members` is whom the console shows the
  * asker and nobody else, so that a name offered says nothing their listing does not (ADR-0035).
  */
 export function nearNames(word: string, members: readonly NamedMember[]): string[] {
@@ -60,7 +63,12 @@ export function nearNames(word: string, members: readonly NamedMember[]): string
     .map((member) => ({
       called: calledBy(member),
       far: Math.min(
-        ...[member.login, member.login.split("@")[0] ?? "", member.handle ?? ""]
+        ...[
+          member.login,
+          member.login.split("@")[0] ?? "",
+          member.handle ?? "",
+          member.alsoCalled ?? "",
+        ]
           .filter((name) => name.length > 0)
           .map(farFrom),
       ),
