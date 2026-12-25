@@ -61,6 +61,23 @@ describe("the language packs", () => {
     expect(ko.board.decisions(2)).toBe("결정 2건");
   });
 
+  it("writes what a reader pastes to their agent in Korean as one says it to an agent", () => {
+    const { agents, connect, desk } = ko;
+    const at = { origin: "https://console.test", install: "npm i", login: "console login" };
+    const pasted = [
+      agents.page.start.handOver.text("mira"),
+      agents.page.start.handOver.text("mira", at),
+      agents.page.settings.machine.made.line("console agent setup", "npm i"),
+      connect.words.quote(at.origin),
+      desk.command.quote(at.origin),
+    ];
+    for (const text of pasted) {
+      expect(text).toContain("해줘");
+      // The page speaks to its reader politely; these words are the reader's own.
+      expect(text).not.toMatch(/세요|니다|저에게|해 줘/);
+    }
+  });
+
   it("writes the Korean word for a task with the particle its last syllable takes", () => {
     // The word for a task changed from one that ends in a vowel to one that ends in a
     // consonant (ADR-0137), and a sentence written out, not built from its parts, kept the

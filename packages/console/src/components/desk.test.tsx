@@ -417,7 +417,7 @@ describe("a desk of one's own, on the Agents page", () => {
       "<p>내 깃 계정에 두는, 에이전트와 일하는 나만의 공간입니다. 에이전트의 대화창에서 이렇게 말하세요:</p>",
     );
     expect(quoteOf(html)?.split("\n")).toEqual([
-      "이 명령들을 차례로 실행해 줘. 각 명령이 말하는 대로 한 다음 넘어가 줘:",
+      "이 명령들을 차례로 실행해줘. 각 명령이 말하는 대로 한 다음 넘어가줘:",
       ...COMMANDS,
     ]);
     expect(html.match(/<p>/g)).toHaveLength(1);

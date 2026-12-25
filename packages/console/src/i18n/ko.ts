@@ -3,6 +3,8 @@ import { asObject, asSubject, asTopic, asWay } from "./particles.js";
 
 // The Korean pack (ADR-0012): every word of the English one, in Korean. With the English pack,
 // the one place in this repository where text is not English (AGENTS.md, rule 10).
+// It speaks to its reader politely; the words a reader pastes to their agent are the reader's own,
+// and end the way one asks an agent for something.
 
 export const ko: Messages = {
   tag: "ko",
@@ -1202,7 +1204,7 @@ export const ko: Messages = {
       title: "내 데스크",
       line: "내 깃 계정에 두는, 에이전트와 일하는 나만의 공간입니다. 에이전트의 대화창에서 이렇게 말하세요:",
       quote: (origin) =>
-        `이 명령들을 차례로 실행해 줘. 각 명령이 말하는 대로 한 다음 넘어가 줘:\nnpm install -g @skillcdn/console\nconsole login --url ${origin}\nconsole desk`,
+        `이 명령들을 차례로 실행해줘. 각 명령이 말하는 대로 한 다음 넘어가줘:\nnpm install -g @skillcdn/console\nconsole login --url ${origin}\nconsole desk`,
     },
   },
 
@@ -2311,15 +2313,15 @@ export const ko: Messages = {
           text: (handle, own) => {
             const there = own === undefined ? "" : ` --url ${own.origin}`;
             return [
-              `${own === undefined ? "" : `${own.origin} 콘솔에서 `}에이전트 계정 @${handle}의 설정을 끝까지 맡아 주세요. 이 계정의 러너가 콘솔에 연결되면 끝입니다.`,
+              `${own === undefined ? "" : `${own.origin} 콘솔에서 `}에이전트 계정 @${handle}의 설정을 끝까지 맡아서 해줘. 이 계정의 러너가 콘솔에 연결되면 끝이야.`,
               ...(own === undefined
                 ? []
                 : [
-                    `console 명령이 없으면: ${own.install}. 그 콘솔에 로그인되어 있지 않으면: ${own.login}`,
+                    `console 명령이 없으면 설치해줘: ${own.install}. 그 콘솔에 로그인되어 있지 않으면 로그인해줘: ${own.login}`,
                   ]),
-              `running-an-agent 스킬을 따르세요. console whoami${there} 명령이 알려 주는 스킬 폴더 옆에 있습니다. 초대는 직접 만드세요: console agent invite ${handle} --out <파일>${there}`,
-              `할 수 있는 일은 모두 직접 하고, @${handle} 계정이 콘솔의 첫 메시지를 받아 스스로 할 일은 그 계정에 남겨 두세요.`,
-              "사람이 필요한 일만 저에게 물어보세요: 승인이 필요한 로그인, 사람이 직접 해야 하는 가입, 비용이 드는 일.",
+              `running-an-agent 스킬대로 진행해줘. console whoami${there} 명령이 알려 주는 스킬 폴더 옆에 있어. 초대는 직접 만들어줘: console agent invite ${handle} --out <파일>${there}`,
+              `할 수 있는 일은 모두 직접 하고, @${handle} 계정이 콘솔의 첫 메시지를 받아 스스로 할 일은 그 계정에 남겨둬.`,
+              "사람이 필요한 일만 나한테 물어봐줘: 승인이 필요한 로그인, 사람이 직접 해야 하는 가입, 비용이 드는 일.",
             ].join("\n");
           },
         },
@@ -2907,7 +2909,7 @@ export const ko: Messages = {
             title: "초대를 만들었습니다",
             say: "에이전트의 머신에서, 에이전트의 OS 계정으로, 에이전트의 제품에 이렇게 말하세요:",
             line: (command, install) =>
-              `이 머신을 에이전트 계정용으로 설정하세요. 없는 것은 묻지 말고 직접 설치하세요: 먼저 Node.js 24 이상과 명령(${install}). 그다음 ${command} 를 실행하고 출력되는 대로 진행하세요. 로그인이나 관리자 비밀번호가 필요할 때만 저에게 물어보세요.`,
+              `이 머신을 에이전트 계정용으로 설정해줘. Node.js 24 이상과 콘솔 명령(${install})이 없으면 먼저 설치하고, ${command} 를 실행해서 출력되는 대로 진행해줘. 없는 것은 묻지 말고 직접 설치하고, 로그인이나 관리자 비밀번호가 필요할 때만 나한테 물어봐줘.`,
             orRun: "또는 그 머신에서 명령을 직접 실행하세요:",
             guide: "사람이 읽는 가이드",
             once: "코드는 지금 한 번만 보입니다. 유효 기한:",
@@ -3240,7 +3242,7 @@ export const ko: Messages = {
       title: "에이전트 연결하기",
       tellYourAgent: "에이전트의 대화창에서 이렇게 말하세요:",
       quote: (origin) =>
-        `이 두 명령을 실행하고, 두 번째 명령이 말하는 대로 해 줘:\nnpm install -g @skillcdn/console\nconsole login --url ${origin}`,
+        `이 두 명령을 실행하고, 두 번째 명령이 말하는 대로 해줘:\nnpm install -g @skillcdn/console\nconsole login --url ${origin}`,
       doesTheRest:
         "명령을 실행할 수 있는 에이전트는 나머지를 알아서 합니다. 명령을 설치하고, 연결하고, 코드가 있는 주소를 보여 줍니다.",
       byHand: "에이전트가 명령을 대신 실행하지 않는다면, 직접:",
