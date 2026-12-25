@@ -56,9 +56,10 @@ Its text is written in parts, as the runner writes what a wake source raised ([W
 # The task, with the rest of what was said on it: console task 412 --project ops
 ```
 
-To an account the comment names, the first line says so: `A comment on #412 in ops names you`.
+To an account the comment names, the first line says so, `A comment on #412 in ops names you`, and one more after the last how it answers: `To answer there, naming them with @: console comment 412 --project ops "<words>"`, since the account and the one who named it may both be nothing to the task, and a comment tells such a one only where it names them.
+So does the wake of an account that the words of a verdict name and that is told of the verdict for that alone, as `mentioned`.
 The agent reads the console's lines under its session's mark and the comment in a block, as its writer's words, whom the header names, and never the console's.
-The first 2,000 characters of the comment are carried; of a longer one the console's line above it says so (`, cut here after 2000 of its 5321 characters`) and the last names the command for `the comment whole`.
+The first 2,000 characters of the comment are carried; of a longer one the console's line above it says so (`, cut here after 2000 of its 5321 characters`) and the one after it names the command for `the comment whole`.
 A comment of files alone has no words, and its wake says that there is one (`A comment on #412 in ops. Read it: ...`).
 The event names no comment, so the worker reads the one its author wrote on that task at that moment, and of several at one moment the one whose first words the event keeps.
 

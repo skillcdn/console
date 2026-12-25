@@ -151,7 +151,7 @@ describe("whom a comment names (ADR-0338)", () => {
     expect(await told(mira)).toEqual(["mentioned of task.commented"]);
     // Woken, with the comment in the wake and why it is told.
     expect(await lastSignal()).toBe(
-      `# A comment on #${work.number} in ops names you\n> @bob can you look? @mira too.\n# The task, with the rest of what was said on it: console task ${work.number} --project ops`,
+      `# A comment on #${work.number} in ops names you\n> @bob can you look? @mira too.\n# The task, with the rest of what was said on it: console task ${work.number} --project ops\n# To answer there, naming them with @: console comment ${work.number} --project ops "<words>"`,
     );
     // Whoever is not named, whoever may not work in the project, and the writer hear nothing.
     await comment(alice, work.id, "@gus and @alice");
@@ -227,7 +227,7 @@ describe("whom a comment names (ADR-0338)", () => {
     });
     expect(await told(mira)).toEqual(["mentioned of task.moved"]);
     expect(await lastSignal()).toBe(
-      `# #${other.number} in ops passed review, and is done. What was said names you\n> Good. @mira reads this next.\n# The task: console task ${other.number} --project ops`,
+      `# #${other.number} in ops passed review, and is done. What was said names you\n> Good. @mira reads this next.\n# The task: console task ${other.number} --project ops\n# To answer there, naming them with @: console comment ${other.number} --project ops "<words>"`,
     );
   });
 

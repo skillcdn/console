@@ -123,9 +123,15 @@ async function commentOf(
  * someone said at a messenger, so that the agent reads the console's lines under its session's
  * mark and the words in a block, as their writer's and never the console's. So much of them,
  * and where they are longer the first line says so, since a line after the words would read
- * as theirs. `last` is the console's closing line, by whether the words were cut.
+ * as theirs. `last` is the console's closing line, by whether the words were cut, and
+ * `answer` one more after it, for whom the words name: how they answer there.
  */
-function wordsWake(first: string, body: string, last: (cut: boolean) => string): string {
+function wordsWake(
+  first: string,
+  body: string,
+  last: (cut: boolean) => string,
+  answer?: string,
+): string {
   const cut =
     body.length > MAX_WAKE_COMMENT
       ? `, cut here after ${MAX_WAKE_COMMENT} of its ${body.length} characters`
@@ -137,6 +143,7 @@ function wordsWake(first: string, body: string, last: (cut: boolean) => string):
     { says: `${first}${cut}` },
     { words: cut === "" ? body : `${body.slice(0, most)}…` },
     { says: last(cut !== "") },
+    ...(answer === undefined ? [] : [{ says: answer }]),
   ]);
 }
 
@@ -147,13 +154,17 @@ const RUN_ENDED: Readonly<Record<string, string>> = {
   abandoned: "was given up",
 };
 
-/** A wake for a comment, with the comment in it (ADR-0166); it says so where the comment names whom it wakes (ADR-0338). */
-const commentWake = (named: string, read: string, body: string, called = false): string =>
+/**
+ * A wake for a comment, with the comment in it (ADR-0166); where the comment names whom it wakes
+ * (ADR-0338), it says so, and `answer` how they answer.
+ */
+const commentWake = (named: string, read: string, body: string, answer?: string): string =>
   wordsWake(
-    `A comment on ${named}${called ? " names you" : ""}`,
+    `A comment on ${named}${answer === undefined ? "" : " names you"}`,
     body,
     (cut) =>
       `The task, with ${cut ? "the comment whole" : "the rest of what was said on it"}: ${read}`,
+    answer,
   );
 
 /** On an `events` row: a move of the task up for review. */
@@ -556,6 +567,9 @@ async function taskTellings(
     );
   }
   const read = `console task ${task.number} --project ${task.project}`;
+  // Whoever is named may be nothing to the task, and the one who named them too, who is then told
+  // of an answer only where it names them in turn.
+  const answer = `To answer there, naming them with @: console comment ${task.number} --project ${task.project} "<words>"`;
   // The task as the console's sentence names it, and as the command reads it: by its number and
   // its project, and never by its title (ADR-0272). A title names the thing and is not what
   // happened, and an agent read the tasks a wake named as often with their titles as without.
@@ -655,9 +669,10 @@ async function taskTellings(
               `${named} ${outcome}. What was said names you`,
               verdict,
               (cut) => `The task${cut ? ", with those words whole" : ""}: ${read}`,
+              answer,
             )
           : comment !== undefined
-            ? commentWake(named, read, comment, true)
+            ? commentWake(named, read, comment, answer)
             : `A comment on ${named} names you. Read it: ${read}`;
       case "commented":
         return comment !== undefined
