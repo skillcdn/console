@@ -51,6 +51,7 @@ A tile the person may no longer see, for a role gone or a plugin disabled, is ou
 ## The look
 
 The console's page reads its computed `--sc-*` tokens (the list is `CONSOLE_TOKENS` in the package) and sends them in `init.theme` and in `theme`; the frame's SDK sets them on `:root`, so that a custom console's look reaches its plugins' pages.
+A token's value is sent whole, up to `MAX_THEME_VALUE_LENGTH` characters; a longer one is left out, and the frame keeps what its own `console.css` says there, since half a value is none.
 `GET /api/v1/plugin-runtime/console.css` is the package's `console.css`, so that the `sc-*` classes work in a frame.
 Tokens added to the console's set for plugins: `--sc-color-info` and `--sc-color-info-subtle`; `--sc-color-neutral` and `--sc-color-neutral-subtle`, a state neither good nor bad; `--sc-series-1` to `--sc-series-6`, the colours a series of a chart is drawn in; `--sc-numeric`, the font features for tabular numerals.
 A plugin's pages write a moment as the console's do, the day and the time of day, the year only where it is another than this one's, the hour as the language writes one ([ADR-0135](../../adr/pages.md)); a plugin formats its own, and the console does not do it for a frame.

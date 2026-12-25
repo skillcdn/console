@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AVATAR_SETS, type AvatarSet, avatarDataUrl, rollAvatar } from "../avatar.js";
 import { ApiError, type ConsoleClient, type PluginClient } from "../client.js";
 import { en } from "../i18n/en.js";
 import { KOREAN } from "../i18n/index.js";
-import type { BridgeCall, BridgeEventKind } from "../plugin/bridge.js";
+import { type BridgeCall, type BridgeEventKind, MAX_THEME_VALUE_LENGTH } from "../plugin/bridge.js";
 import { FEED_KEEP } from "../project-data.js";
 import type { Navigation } from "../router.js";
 import type { RestEvent, RestMe, RestPlugin } from "../schemas.js";
@@ -17,6 +17,7 @@ import {
   messageOf,
   PluginFrame,
   performBridgeCall,
+  readTheme,
 } from "./plugin-frame.js";
 
 const plugin = { key: "hello", version: "1.0.0", roles: [] } as unknown as RestPlugin;
@@ -46,6 +47,31 @@ describe("PluginFrame", () => {
 
   it("leaves a widget's frame as its document has it", () => {
     expect(frameOf({ widget: "latest" })).not.toContain("scrolling=");
+  });
+});
+
+describe("the look a frame is told", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("is each token whole, and one longer than the bridge carries is left to the frame's own", () => {
+    // The value of a token cut in the middle was a broken one, and stood over the whole one that
+    // the stylesheet of the frame has.
+    const long = `url("data:image/svg+xml,${"a".repeat(MAX_THEME_VALUE_LENGTH)}")`;
+    const tokens: Readonly<Record<string, string>> = {
+      "--sc-color-text": " #111 ",
+      "--sc-select-chevron": long,
+      "--sc-radius-lg": "a".repeat(MAX_THEME_VALUE_LENGTH),
+    };
+    vi.stubGlobal("document", { documentElement: {} });
+    vi.stubGlobal("getComputedStyle", () => ({
+      getPropertyValue: (token: string) => tokens[token] ?? "",
+    }));
+    expect(readTheme()).toEqual({
+      "--sc-color-text": "#111",
+      "--sc-radius-lg": "a".repeat(MAX_THEME_VALUE_LENGTH),
+    });
   });
 });
 

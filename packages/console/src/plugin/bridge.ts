@@ -187,6 +187,12 @@ export const MAX_BRIDGE_PATH_LENGTH = 2048;
 export const MAX_BRIDGE_TITLE_LENGTH = 200;
 const MAX_ID_LENGTH = 128;
 const MAX_THEME_TOKENS = 500;
+/**
+ * The most characters one token's value has in `init` and `theme`. A frame refuses the message a
+ * longer one is in, the ones built before this was named among them, so the page leaves such a
+ * token out: the frame's own stylesheet has it, derived there from the tokens that came.
+ */
+export const MAX_THEME_VALUE_LENGTH = 200;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -245,7 +251,9 @@ function isTheme(value: unknown): value is Record<string, string> {
     entries.length <= MAX_THEME_TOKENS &&
     entries.every(
       ([token, text]) =>
-        /^--sc-[a-z0-9-]+$/.test(token) && typeof text === "string" && text.length <= 200,
+        /^--sc-[a-z0-9-]+$/.test(token) &&
+        typeof text === "string" &&
+        text.length <= MAX_THEME_VALUE_LENGTH,
     )
   );
 }

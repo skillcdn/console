@@ -15,6 +15,7 @@ import {
   isBridgePath,
   isBridgeToPage,
   isPathStep,
+  MAX_THEME_VALUE_LENGTH,
   PLUGIN_BRIDGE_VERSION,
 } from "../plugin/bridge.js";
 import type { Navigation } from "../router.js";
@@ -200,7 +201,11 @@ export async function performBridgeCall(
   }
 }
 
-/** The console's computed design tokens, as the page's root has them: what a frame is told to look like. */
+/**
+ * The console's computed design tokens, as the page's root has them: what a frame is told to look
+ * like. Each whole or not at all: half a value is a broken one, and it would stand over the whole
+ * one the frame's own stylesheet has.
+ */
 export function readTheme(): Record<string, string> {
   if (typeof document === "undefined" || typeof getComputedStyle === "undefined") {
     return {};
@@ -209,8 +214,8 @@ export function readTheme(): Record<string, string> {
   const theme: Record<string, string> = {};
   for (const token of CONSOLE_TOKENS) {
     const value = style.getPropertyValue(token).trim();
-    if (value.length > 0) {
-      theme[token] = value.slice(0, 200);
+    if (value.length > 0 && value.length <= MAX_THEME_VALUE_LENGTH) {
+      theme[token] = value;
     }
   }
   return theme;
