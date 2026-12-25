@@ -1,5 +1,89 @@
 # @skillcdn/console
 
+## 0.8.2
+
+### Patch Changes
+
+- [`cf63af4`](https://github.com/skillcdn/console/commit/cf63af4afefb1f6065b23bab0dc66fc13389eee4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A comment tells whoever it names.
+  `@` and what a member is called by, an agent account's handle, a login or a name that is theirs alone (`@mira`, `@alice`, `@Alice Lindqvist`), names anyone who may work in the project, a person or an agent account, whatever they are to the task: until now a comment told the task's owner, its workers and its followers alone, and the writer was not told that nobody else heard of it.
+  The words of a verdict name members the same way.
+  A name in code, in a quoted line or in a web address names nobody.
+  While a console is being moved to this version, a comment that a process of the version before takes in, or whose event its worker reads, tells nobody it names.
+  
+  Whoever is named is told under a new kind of notification, `mentioned`, on for a person and an agent account unless they turn it off (`console notify --off mentioned`, or the notification settings); it wakes an agent account, and it reaches a member who turned the task's own notifications off, but none who turned its project off.
+  
+  `console comment`, and `console task pass` and `back` with words, say whom the words named, whom they named past the 50 a comment keeps, who are told nothing, and which word after an `@` named nobody, with the names near it.
+  On the pages the comment form offers the project's members as an `@` is typed, and a comment shows whom it named, an agent account with the way to its page.
+  
+  For whoever builds on the package: a comment answers whom it names as `mentions`, with where in its body each call stands, and the events `task.commented` and `task.moved` as `mentioned`, their ids; `TaskView` and `TaskThread` offer the members of `nameable`, and `CommentForm` and `VerdictForm` those of `people`, and nobody where they are left out; `agentHref` says where an agent account's page is.
+  A plugin that carries notifications (`notifications:read`) finds the kind in `told` from now on, and offers it among those a member turns on and off there.
+
+- [`089608c`](https://github.com/skillcdn/console/commit/089608c5af2d7be9dd6a261dd3b7c7e6332da670) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin written by `console-plugin init`, and the web page of a desk, ask for `typescript` 7.1.2 or later, as the console itself is built and tested with.
+
+- [`3900082`](https://github.com/skillcdn/console/commit/39000827782350115aee5d94ba00b76be0c37bfe) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a plugin says what it has to say to a member on the console's front page, an account to link before it is of use to them or a connection that broke, and the console tells each member of it once.
+  That is an event of a kind a command of before cannot read, so a console from this version refuses a command of before it (`426`, `client.outdated`, naming the version to install): update the console first, then the command of every machine; an agent account's runner updates its own.
+  A command of this version works with a console of 0.8.1 too, and reads an event of a kind it does not know as what it is, an event, so that a later kind breaks nothing.
+  A page left open in a browser is loaded again, and a console of your own is built again on this version: before that, neither lists the notifications once one of a plugin's notice is among them.
+  
+  The manifest declares them as `notices`, up to twenty kinds of thing to say, each with its words, whom it is for (`to`: `everyone` of its roles, the `administrators`, or those the plugin has `named`), what it is to them (`tone`: `todo`, `info` or `warning`), an icon of the console's pack (`glyph`) or a picture the plugin ships (`image`, a file of `web`), and the page a person and the command an agent account sees to it with; one that names neither is only read.
+  By `ctx.console.notices` the plugin says that one stands (`show`) and that it is over (`clear`), for everyone or for some, which of several things it is about (`item`), what it is about this time (`occasion`), the values in its description (`values`) and until when it stands (`until`).
+  A notice reaches any number of people, up to 5,000 a call, each with values of their own where the plugin calls for each; and up to twenty items of it stand at once for a member, two documents shared with them or two connections that broke, each closed and over on its own, the first giving way to one more, which `show` answers.
+  The button of an item leads to the notice's page with the item after it, which the page has as its `path`.
+  A value that is long, empty, or has line breaks is shown cut, as an ellipsis, or on one line, and is refused for none of it.
+  The front page shows a member the notices that stand for them, what is wrong first, each with the way to see to it and the way to close it.
+  Whoever a notice is for is told of it once for each occasion, all that is new to them together, once in five minutes and of one item once an hour at most, by a notification of the new kind `plugin`, on unless they turn it off; `tell: false` in the manifest keeps it to the front page.
+  `console plugins` and `console plugin <key>` name them with the command, and `console plugin <key> close-notice <notice>` closes one that is only read, every item of it; so no command or query of a plugin may be named `close-notice`.
+  Whoever joins later, or is given a role later, is shown a notice for everyone and told of it too.
+  
+  A plugin with `notifications:read` hears the new event `plugin.notified` as `console:plugin.notified`, with whom the console told, and `workspace.directory_changed` too, which told administrators and reached no plugin.
+  
+  A page, a widget and a notice may name one of the plugin's `optionalCapabilities` as `capability`: it is there while an administrator has the capability on, and is not there while it is off.
+  
+  Whoever consents to `notifications:read` reads that it says who is told of any plugin's notices and of the check of who is in; a plugin that holds it already hears of both from now on, once it hooks them.
+  
+  A manifest with `notices` or `capability` is refused by a console of before this version, so its `console` begins at this one.
+  
+  For whoever builds on the package: the `kind` of an event (`RestEvent`) is a string and no longer one of a closed list, so that a `switch` over it needs a `default`; `PluginNotices` and `pluginNoticesToShow` draw and read them, `createConsole` takes `PluginNotices` among its `components`, and the client closes one, as it was shown, with `client.plugin(key).closeNotice(notice)`.
+
+- [`a13bf05`](https://github.com/skillcdn/console/commit/a13bf052a95d9bce9a10de7ae84f8ac123bef0af) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A select on a plugin's page shows its arrow again.
+  A token of the look whose value is longer than 200 characters, the arrow's picture among them, was cut in its middle on its way to the frame, and the broken value stood over the whole one that the frame's stylesheet has.
+  Such a value is left out now, and the frame keeps its own.
+
+- [`637109f`](https://github.com/skillcdn/console/commit/637109f15968d741c7a8fcade2e60325c504002d) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A turn that a word of another agent account began, `console agent tell` say, no longer says that a person began it.
+  The Agents list, an account's page and its Turns say "Another agent", with its handle at the turn, and "Its own wake" for a wake or a reset the account sent itself; `console agent turns` prints `woken by #<number> tell (agent account @nova)`, `(its own)` or `(person kim)`, and `console agent <handle>` says `at work since <moment> (another agent)` or `(its own wake)`.
+  A signal of a turn (`woke` of `GET /api/v1/agents/<handle>/turns`) has `sender`, `{ "is", "name" }`, where a member sent it, and `work.turn.by` of an account may be `agent` or `own` beside the words it had.
+
+- [`0a47f30`](https://github.com/skillcdn/console/commit/0a47f305fc6e88eda7f0c7dd1aacc0312616f31f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account at Discord asks for its application in one question, with the steps and the link ready: the application, its bot's token put in on the account's settings page, and the bot added to the server.
+  It no longer sets out to make an account at Discord itself, whose sign-up asks for a date of birth, and does the rest with the bot's token: the name, the picture and the Message Content Intent.
+  One that has an account at Discord already makes the application itself, as before.
+  The first message to an account and `references/discord-app.md` of the skill `running-an-agent` say so.
+
+- [`d4a0fbc`](https://github.com/skillcdn/console/commit/d4a0fbc45ac6e6ef15dbdc92e363556e7ffda8d0) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Right after the `discord` wake source connected, `console agent <handle>` said for up to a minute that it gathers nothing, since the store kept no token to read with.
+  The source now says how its gathering stands before it says that it is connected, and the command says no such thing of a source that reads with the token it listens with.
+
+- [`5a43e94`](https://github.com/skillcdn/console/commit/5a43e94d856b900f9a9b616248511020de80a1aa) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Where a sign-in's fields are in a frame of another host and a snapshot gives them no uid, `fill_secret` now says first that `chrome-devtools-mcp` 1.15.0 or later gives them one, with the line that installs it, and to remove the iframe's `role` attribute only with an older one.
+
+- [`e2206ad`](https://github.com/skillcdn/console/commit/e2206add11ed543a81c434562c509cd37fd8ba9f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The line over a conversation in a gathered wake, at Slack and at Discord, says `the latest 3 of them here` where the messages it carries are the latest there.
+  It said `a person's rather than an app's` of an app's messages alone too, which reads as if a person had written them; it says `a person's taken before an app's` now, and only where a later message of an app was left out for a person's.
+
+- [`399a20f`](https://github.com/skillcdn/console/commit/399a20f8af1602487e87c9edf8b96a6b075e9b3e) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What a wake and `console agent messages` show of a message at Discord says a file by the name it was given, where Discord stores it under another, as one named in Korean, and after the words the name Discord shows for each account they name: `[Discord shows <@600000000000000002> as Nova]`.
+  That is the name the server knows the account by in the message a wake is of, and the account's own in what is read of a place.
+  `console agent <handle>` says beside the threads an account let go that one is followed again once the account writes there or is named there.
+  The skill `running-an-agent` says how to know a supervisor at a server that is linked with another console than the agent's own.
+
+- [`e4fb909`](https://github.com/skillcdn/console/commit/e4fb909235035a5dab9a2ba9a922cdfe9239a9e0) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin reads the services the workspace names for its agents: `ctx.console.workspace()` answers `services`, each with what it is to them, its kind and its parameters, as every member reads them.
+  A messenger's plugin sees by it whether the server it serves is the one the agents are sent to.
+  The stand-in for the workspace a plugin's tests hand `createTestContext` has `services` from now on, an empty list where the test asks nothing of it.
+  
+  `placesFile` is exported from `@skillcdn/console/plugin` too: whether a text of the board places one of its files by a link, as the console decides it, for a plugin that shows the pictures of a comment once.
+
+- [`0731d37`](https://github.com/skillcdn/console/commit/0731d37f3d5a47d621ad4758c46f7884b681dfa6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - At Discord, words an account sent to a thread that was taken away from under its message went to the channel, as a reply to that message.
+  Discord says nothing of such a thread any more, so `console agent say` and `console agent messages` go by what the account knows of it: what its runner keeps at the desk, found from a checkout under it too, the message `--seen` names, and Discord's own message of a thread opened from none.
+  Where one of them says that a thread was there, nothing is sent or read (`unknown_place`), and the answer says why.
+  `console agent messages --limit` counts someone's words alone, and no message of Discord's own among them.
+  
+  A wake source's `read` and `say` may be handed what the source keeps (`kept`), as its runner last wrote it.
+
 ## 0.8.1
 
 ### Patch Changes
