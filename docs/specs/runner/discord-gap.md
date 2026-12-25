@@ -1,7 +1,7 @@
 # What was written at Discord while nothing listened
 
 A page of [the runner's specification](../runner.md); the moments a gap is told by, the passes of a read and the one wake a place are every source's, and are in [Wake sources](wake-sources.md).
-Written from Discord's documentation and tested against invented frames and answers, as [the source](discord.md) is: none of it was seen at Discord.
+Written from Discord's documentation and tested against invented frames and answers, as [the source](discord.md) is: nothing of this page was seen at Discord yet.
 
 - **What was written while nothing listened is read once the source listens again** ([ADR-0325](../../adr/messenger.md)), with the bot's own token, and each message is handed to the rules an event of it meets.
   - **When it reads.**

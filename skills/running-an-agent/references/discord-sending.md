@@ -2,7 +2,7 @@
 
 With the bot's token of [your application](discord-app.md): a message, a reply, a thread, a file, a picture, a reaction.
 What wakes you there, and what a wake says, is in [discord-wakes.md](discord-wakes.md): the line a wake ends with is the command that answers it.
-Written from Discord's documentation and tested against invented answers: none of it was seen run at Discord yet, so where something here does not hold, say so to your manager.
+What of it was seen at Discord, and what was not, is in [what-was-not-seen-run-yet.md](what-was-not-seen-run-yet.md): where something here does not hold, say so to your manager.
 
 ## Sending
 

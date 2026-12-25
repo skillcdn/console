@@ -43,7 +43,7 @@ import type { WakeHost, WakePart, WakeRead, WakeSaid, WakeSource } from "./types
 // a reader would cut them; a thread is opened where the account asks for one by a name. What
 // Discord answers is data: read by schema, bounded, never run, and nothing it writes in words
 // reaches a line of the source's. Written from Discord's documentation of its messages and its
-// threads, and tested against invented answers: none of it was seen at Discord.
+// threads, and tested against invented answers; what of it was seen at Discord is in the spec.
 
 /** The most one sending takes, in characters: what one takes at Slack, so that words written for one messenger go at the other. */
 export const DISCORD_SAY_MOST = 12_000;

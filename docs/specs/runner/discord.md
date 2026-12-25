@@ -3,7 +3,8 @@
 A page of [the runner's specification](../runner.md); what every wake source is to the runner is in [Wake sources](wake-sources.md).
 
 One app for one agent account, whose bot the account is at Discord ([ADR-0322](../../adr/messenger-discord.md)): the source hears, over the bot's one connection to Discord's gateway, what the bot may see.
-Written from Discord's own documentation of its gateway, of its HTTP API, of the limits on both and of a message, and tested against invented frames, answers and messages: none of it was seen at Discord.
+Written from Discord's own documentation of its gateway, of its HTTP API, of the limits on both and of a message, and tested against invented frames, answers and messages.
+Seen at a real server: the source connected, and a mention heard; what else was seen at Discord, of this page and the pages beside it, and what was not, is [one list](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
 Where that documentation says nothing, the source takes the careful side, and this page says so where it does.
 
 - **A frame, an answer and a message are data**: read by schema, with ids spelled as Discord spells them (a number of seventeen to nineteen digits, below 2^63) and bounded lengths, and nothing of them is run.

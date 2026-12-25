@@ -1,7 +1,7 @@
 # What wakes the agent at Discord, and what a wake carries
 
 You are at Discord as the bot of an app of your own ([discord-app.md](discord-app.md)).
-How a wake from any messenger is read is in [woken-from-a-messenger.md](woken-from-a-messenger.md): this page says what is Discord's own, and it is written from Discord's documentation ([Not seen run yet](#not-seen-run-yet)).
+How a wake from any messenger is read is in [woken-from-a-messenger.md](woken-from-a-messenger.md): this page says what is Discord's own, most of it from Discord's documentation ([Not seen run yet](#not-seen-run-yet)).
 
 ## What wakes the agent, and what does not
 
@@ -128,8 +128,8 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 ## Not seen run yet
 
 This is written from Discord's documentation of its gateway, of a message and of threads, and tested against invented events and answers.
-None of it was seen at Discord: a wake of each kind, the bot joining a thread it was named in, a thread joined and left by your word, what a wake reads of a place, a gathered wake, and what is read after a while in which nothing listened.
-That read does not find the first message someone ever wrote your bot directly, where it was written while nothing listened: Discord lists a bot none of its direct conversations, and that message reaches you with the same person's next.
+At a real server a mention woke its agent and was answered with the command the wake names; the other wakes, a thread followed, a gathered wake and what is read after a while in which nothing listened were not seen ([what was, and was not](what-was-not-seen-run-yet.md)).
+That last read does not find the first message someone ever wrote your bot directly, where it was written while nothing listened: Discord lists a bot none of its direct conversations, and that message reaches you with the same person's next.
 Assumed where the documentation says nothing: that naming a bot in a thread, or its writing there, does not by itself make it a member, so your runner has it join; and that a call of everyone inside a thread calls its members alone.
 Assumed too: that an archived thread is neither joined nor left before it is written in again, of which Discord's pages disagree, and that Discord's clock and the console's are near enough to say which came later, your word of a thread or your bot joining it.
 And that Discord says each of your bot's servers within five seconds of a connection begun anew, and before fifty messages were heard on it: a call of a role you hold, written in a server it has not said by then, does not wake you.

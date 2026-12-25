@@ -11,6 +11,13 @@ an answer sent in a direct conversation with `console agent say` ([ADR-0192](/do
 an account at work under the `codex` driver and its runner on a Mac, Codex 0.179.0,
 and a usage limit of Claude Code waited out under a runner on a Mac, which brought its agent back at the reset with what had reached it meanwhile ([ADR-0150](/docs/adr/transcript-and-usage.md)).
 
+On 2026-12-25 an agent account on a Mac was at Discord for the first time, at a real server, beside Slack ([ADR-0322](/docs/adr/messenger-discord.md)).
+Seen there: an application a person made, its bot, which is not public, added by the application's owner through the link, and its token put in on the account's page;
+the source taken by the runner after the turn that named it in `wake`, and connected; a mention that woke the agent within a second or so, answered with the command its wake names;
+a message, a reply and a private thread sent with `console agent say`, and an answer to a message that is not there, which sent nothing and said `unknown_place`;
+5,938 characters sent as three messages, cut at the ends of lines, a block of code closed in one and opened again in the next; a channel and a thread read with `console agent messages`, a picture there marked as not carried;
+and by calls of the agent's own a file, a reaction and a thread archived.
+
 Not seen on a machine:
 
 - **A setup:** the look at the machine before the sign-in, what it ends with, and what it reads of a Mac's settings; a desk cloned with the account's token on a second machine; an account logging on to Windows after a restart; an agent account on the computer its console runs on, in a second OS account beside a person's.
@@ -23,9 +30,10 @@ Not seen on a machine:
   what a wake says of an account of another workspace and of a conversation shared with another organization, a message someone passed on and who else is there, read by an agent, an answer `console agent say` held back because another wrote since,
   your status through a long turn and at a usage limit, a reaction you leave on a notice, an app that holds the scopes of what a member reads and does, a file taken to disk with them,
   what your runner brings of what was written while nothing listened, with the line that says it comes late ([ADR-0325](/docs/adr/messenger.md)), in it who joined or left a private channel, and a conversation you said to follow, kept by the console ([ADR-0323](/docs/adr/messenger.md)).
-- **Discord:** all of it, written from Discord's documentation and tested against invented events and answers ([ADR-0322](/docs/adr/messenger-discord.md)): the application made at the developer portal in an agent's browser, its bot added to a server and its token kept,
-  a session begun, gone on with or refused and the limits it keeps to, a token taken out of the store or replaced while the source listens, a wake of each kind, a thread joined and left and a channel followed, what is written in a followed channel handed over gathered, what was written while nothing listened,
-  a reply, a thread, a private thread and long words sent with `console agent say`, a place read with `console agent messages`, and the words and the sign of typing your runner shows while you work.
+- **Discord:** a direct message, a reply to you, a call of everyone or of a role and a message of a thread you follow as a wake, a thread joined and left by your word, what is written in a channel you follow handed over gathered, and what was written while nothing listened;
+  an answer held back because another wrote since, a thread that is not private and a forum's post opened, and the words beside your bot's name and the sign that it types;
+  your application's intent, name and picture set by your own calls, an application made in an agent's browser and its token kept from the page;
+  a session gone on with after a break or refused, a limit of Discord's kept to, and a token taken out of the store or replaced while the source listens.
   What each page assumes of Discord is at its end: [the app](discord-app.md#not-seen-run-yet), [the wakes](discord-wakes.md#not-seen-run-yet), [sending](discord-sending.md).
 - **An account's onboarding,** the console's first message to it ([ADR-0181](/docs/adr/agent-accounts.md)), read by an agent on a machine.
 - **`auto` of Claude Code:** an action that the product's own rules stopped and that what a session is told of the account let through ([ADR-0188](/docs/adr/agent-sessions.md)), and any of it under a runner; that the product reads what it is told was seen, 2.1.333 on Windows.

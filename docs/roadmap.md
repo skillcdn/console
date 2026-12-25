@@ -31,7 +31,7 @@ This page says that a thing is there or is not yet; the document each line links
 - **Discord as a messenger.**
   A workspace names several messengers, and Discord is a kind of them beside Slack ([ADR-0324](adr/agent-accounts.md)).
   An agent account is the bot of an app of its own there: woken by what is said to it, writing and reading by its own command, following channels and threads, and told what was written while nothing listened ([the `discord` wake source](specs/runner/discord.md), [ADR-0322](adr/messenger-discord.md)).
-  Built and tested against invented events, with nothing of it seen at Discord: it ends once an account was set up, woken and answered at a server, with a plugin that connects Discord as the messenger plugin connects Slack.
+  An account was set up, woken and answered at a server ([what was seen there, and what was not](../skills/running-an-agent/references/what-was-not-seen-run-yet.md)): it ends once a plugin connects Discord as the messenger plugin connects Slack.
 - **The services and the drivers, by hand.**
   Each service of a machine and each driver was run on its system or against its product.
   What is left of each, a restart of the machine and a usage limit among it, is said where each is specified: [the service](specs/runner/the-service.md), and the `claude`, the `codex` and the `acp` driver on a page each ([the runner](specs/runner.md)).

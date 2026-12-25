@@ -1,7 +1,7 @@
 # What the `discord` wake source gathers
 
 A page of [the runner's specification](../runner.md); what every wake source is to the runner is in [Wake sources](wake-sources.md).
-Written from Discord's documentation and tested against invented events and answers, as [the source](discord.md) is: none of it was seen at Discord.
+Written from Discord's documentation and tested against invented events and answers, as [the source](discord.md) is: nothing of this page was seen at Discord yet.
 
 - **What wakes nobody in a channel the account follows is gathered, and handed over at an interval** ([ADR-0216](../../adr/messenger.md), [ADR-0323](../../adr/messenger.md)).
   What is noted is in [Where the account listens at Discord](discord.md#where-the-account-listens-at-discord): a message written in a followed channel, outside its threads, that wakes nobody, by its channel (`fresh:<channel>`).
