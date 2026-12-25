@@ -436,9 +436,11 @@ describe("the connections of a plugin's role across processes", () => {
     const worker = processOf();
     await api.provision(key);
     // The role may hold four sessions in the whole deployment, and one process may open as
-    // many: four statements at once in the api take every one of them.
-    await Promise.all(Array.from({ length: 4 }, () => api.query(key, "select pg_sleep(0.3)", [])));
+    // many: four transactions at once in the api take every one of them. Counted while they are
+    // open, since one that is done is given back whenever the others are.
+    const open = await Promise.all(Array.from({ length: 4 }, () => api.begin(key)));
     expect(await sessionsOf(key)).toBe(4);
+    await Promise.all(open.map((transaction) => api.rollback(key, transaction)));
     // The api is done with them. A statement of the worker's that comes now, a job's say, is
     // run: the sessions are not kept from another process by one that only holds them idle.
     const began = performance.now();
