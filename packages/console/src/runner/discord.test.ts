@@ -1896,7 +1896,11 @@ describe("the discord wake source, through sessions and refusals", () => {
     expect(t.log).toContain(
       "the discord wake source finds no discord.bot_token in the account's store",
     );
-    expect(t.gatherings.at(-1)).toMatchObject({ reads: false });
+    // Nothing is said of a gathering while the source waits for a token: what it was is over.
+    const said = t.gatherings.length;
+    await t.pass(DISCORD_REFUSED_WAIT_MS);
+    expect(t.gatherings).toHaveLength(said);
+    expect(t.gatherings.every((one) => one.reads)).toBe(true);
     expect(t.kept.has(saidAs(THREAD))).toBe(false);
     t.stop.abort();
     await t.ended;

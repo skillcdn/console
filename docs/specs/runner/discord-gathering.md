@@ -9,6 +9,7 @@ Written from Discord's documentation and tested against invented events and answ
   - **When.**
     The interval is counted from `gathered`, among what the source keeps, and nothing is due before a session stood in this run: until then the source does not know the bot's own account, to tell its own messages by, and holds no calls to read with.
     A runner started after the interval passed hands over within a minute of its session standing.
+    The source says how its gathering stands before it says that it is connected, and with every look from then on, so that the first word `console agent <handle>` prints of the source has it.
   - **The read.**
     The source reads each noted channel with the bot's own token, through the calls it listens with and under their limits ([The Discord app's token, and the connection](discord.md#the-discord-apps-token-and-the-connection)): the latest fifty messages (`GET /channels/<channel>/messages?limit=50`).
     Of them it takes what was written after the last message a wake brought the agent from there where its present conversation holds one, and from the oldest message noted otherwise.

@@ -1049,6 +1049,18 @@ describe("a wake source's gathering, in the line of its source (ADR-0216)", () =
     );
     expect(formatWakeSource(source)).not.toContain("gather");
   });
+
+  it("asks no token of an account whose source reads with the one it listens with", () => {
+    const bot = { ...source, name: "discord" };
+    expect(
+      formatWakeSource({
+        ...bot,
+        gathering: { token: false, waiting: 0, refused: 0, at: null },
+      }),
+    ).toBe(
+      `${formatWakeSource(bot)}, gathers nothing yet: its runner says how it gathers within two minutes of connecting`,
+    );
+  });
 });
 
 describe("where an agent account listens, a line each (ADR-0323)", () => {

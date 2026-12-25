@@ -1498,6 +1498,28 @@ describe("the discord wake source gathers at an interval (ADR-0216)", () => {
     typed({ id: idAt(-after), content });
   const follows = () => [place(CHANNEL, undefined, false, AT - HOUR)];
 
+  it("says how its gathering stands before it says that it is connected, and never that it keeps no token to read with", async () => {
+    // What the runner says of a source goes up as the source says that it listens, and its
+    // next word is a minute on: what is said of the gathering by then is what is read until.
+    const kept = new Map([[freshAs(CHANNEL), idAt(1000)]]);
+    const t = begin({ kept, listens: follows });
+    const saidByThen: unknown[] = [];
+    const { stands } = t.host;
+    Object.assign(t.host, {
+      stands: (state: "connected" | "waiting", why?: string) => {
+        if (state === "connected") {
+          saidByThen.push(t.gatherings.at(-1));
+        }
+        stands(state, why);
+      },
+    });
+    await stand(t);
+    expect(t.gatherings.every((one) => one.reads)).toBe(true);
+    expect(saidByThen).toEqual([{ reads: true, waiting: 1, refused: 0, at: undefined }]);
+    t.stop.abort();
+    await t.ended;
+  });
+
   it("notes what wakes nobody in a channel the account follows, hands it over an interval on, and says how its gathering stands", async () => {
     const by: Answers = {};
     const t = await standing({ beats: true, listens: follows, rest: answering(by) });

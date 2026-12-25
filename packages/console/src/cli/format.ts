@@ -524,7 +524,9 @@ const GATHERS_WITH: ReadonlyMap<string, string> = new Map([["slack", "slack.user
 
 /**
  * The sources of the package's own that read a conversation with the token they listen with:
- * a bot at Discord reads every channel it sees, and nothing else is kept for its gathering.
+ * a bot at Discord reads every channel it sees, and nothing else is kept for its gathering. A
+ * runner that says of one that it keeps no such token, as 0.8.1 did until the source had
+ * listened for a minute, says only that the source had not looked yet.
  */
 const READS_AS_IT_LISTENS: ReadonlySet<string> = new Set(["discord"]);
 
@@ -545,16 +547,20 @@ export function gathersWhere(source: string): string {
 
 /**
  * How a wake source's gathering stands (ADR-0216), as its runner last said: whether it runs,
- * which it does where the account's store keeps its member's token; how many conversations
- * hold something that waits to be read, and how many could not be read, the messenger refusing
- * the read or failing at it; and when it last gathered or began to. Where it does not run, the
- * line says what the account keeps for it to, for the source named where the package ships that
- * source: the token is its member's own, and nobody else's to make.
+ * which it does where the account's store keeps what the source reads a conversation with; how
+ * many conversations hold something that waits to be read, and how many could not be read, the
+ * messenger refusing the read or failing at it; and when it last gathered or began to. Where it
+ * does not run, the line says what the account keeps for it to, for the source named where the
+ * package ships that source: the token is its member's own, and nobody else's to make. A source
+ * that reads with the token it listens with asks for none.
  */
 export function formatGathering(
   gathering: NonNullable<NonNullable<RestAgentRunner["sources"]>[number]["gathering"]>,
   source?: string,
 ): string {
+  if (!gathering.token && source !== undefined && READS_AS_IT_LISTENS.has(source)) {
+    return "gathers nothing yet: its runner says how it gathers within two minutes of connecting";
+  }
   if (!gathering.token) {
     const kept = source === undefined ? undefined : GATHERS_WITH.get(source);
     return `gathers nothing: its store keeps no token of its member to read a conversation with${

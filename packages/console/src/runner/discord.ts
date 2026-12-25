@@ -211,10 +211,21 @@ export const discord: WakeSource = {
       const last = host.kept.get(KEPT_GATHERED);
       return last === undefined ? undefined : Number(last);
     };
+    // How its gathering stands, for whoever asks the console of the account: counts and a
+    // moment. It reads with the token it listens with, so nothing is said while it holds none.
+    const tell = (): void => {
+      if (client === undefined) {
+        return;
+      }
+      const { noted, refused } = discordNotedOf(
+        host.kept,
+        discordHearsOf(host.listens(), host.kept).leftOut,
+      );
+      host.gathers?.({ reads: true, waiting: noted.length, refused, at: gatheredAt() });
+    };
     // Once a minute the source looks whether the interval has passed since it last handed over
-    // (`gatherClock`), and says how its gathering stands, for whoever asks the console of the
-    // account: counts and a moment. It reads with the token it listens with, and not while a
-    // pass of a read after a gap does, which the two would share Discord's limits with.
+    // (`gatherClock`), and says how its gathering stands. It hands nothing over while a pass of
+    // a read after a gap reads, which it would share Discord's limits with.
     const clock = gatherClock(
       host,
       queue,
@@ -247,18 +258,7 @@ export const discord: WakeSource = {
             );
           }
         },
-        tell: async () => {
-          const { noted, refused } = discordNotedOf(
-            host.kept,
-            discordHearsOf(host.listens(), host.kept).leftOut,
-          );
-          host.gathers?.({
-            reads: client !== undefined,
-            waiting: noted.length,
-            refused,
-            at: gatheredAt(),
-          });
-        },
+        tell: async () => tell(),
         holds: () => watch.reads(),
       },
       signal,
@@ -537,6 +537,13 @@ export const discord: WakeSource = {
           continue;
         }
         client = calls;
+        // Said before the connection stands: the runner says both on in one word, and has no
+        // other for a minute.
+        try {
+          tell();
+        } catch {
+          // Said by the clock's next look.
+        }
         // Listens until the stretch ends, or until Discord refuses the bot for good, which the
         // connection says on the account's page and waits out: the token is then read again.
         await discordGateway(host, token, {
