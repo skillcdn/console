@@ -11,6 +11,8 @@ export * as z from "zod";
 export { asObject, asSubject, asTopic, asWay } from "./i18n/particles.js";
 /** The sizes a picture's preview is drawn at, and the bytes each may take (ADR-0287). */
 export { isPreviewEdge, PREVIEW_EDGES, type PreviewEdge, previewBytesAtMost } from "./limits.js";
+/** Whether words name a file, as the console reads them where it answers a comment's or a run's (ADR-0259). */
+export { placesFile } from "./placed-files.js";
 export {
   ARG_TYPES,
   type ArgDefinition,

@@ -19,6 +19,7 @@ import type {
   RestTaskPatch,
   RestTeam,
 } from "../schemas.js";
+import type { NamedService } from "../services.js";
 import type { PeopleVisibility, WeekStart } from "../vocabulary.js";
 import type { PluginFileHandle } from "./args.js";
 
@@ -322,6 +323,13 @@ export interface PluginWorkspace {
    * writes elsewhere; `null` where the deployment names none.
    */
   readonly url: string | null;
+  /**
+   * The services the workspace names for its agents, as every member reads them (ADR-0089): each
+   * with what it is to them (`identity`, `git`, `messenger`), its `kind` (`discord`) and its
+   * parameters (`server`), which are identifiers and never a secret. A messenger's plugin sees by
+   * it whether the workspace there it serves is the one the agents are sent to.
+   */
+  readonly services: readonly NamedService[];
   readonly categories: readonly {
     readonly key: string;
     readonly name: string;

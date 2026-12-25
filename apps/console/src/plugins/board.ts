@@ -13,6 +13,7 @@ import {
   MAX_QUESTION_LENGTH,
   MAX_VERSIONS_PER_DOCUMENT,
   MIN_OPTIONS,
+  namedServicesOf,
   OPTION_KEY_PATTERN,
   PREVIEW_EDGES,
   type PreviewEdge,
@@ -371,6 +372,9 @@ export class PluginBoard {
           // "everyone" reaches where the people are kept apart (ADR-0168).
           peopleVisibility: settings.peopleVisibility,
           url: this.options.publicUrl ?? null,
+          // What every member reads of the workspace too: a plugin that speaks through a
+          // messenger learns by it which of them the agent accounts use.
+          services: namedServicesOf(settings.services),
           categories: categories.map(restCategory).map((category) => ({
             key: category.key,
             name: category.name,

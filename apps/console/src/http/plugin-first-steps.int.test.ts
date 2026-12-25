@@ -482,6 +482,23 @@ describe("what a manifest says needs an optional capability", () => {
   });
 });
 
+describe("what a plugin reads of the workspace", () => {
+  it("has the services an administrator named, as every member reads them", async () => {
+    expect((await invoked(bob, "club", ["services"])).data).toEqual([]);
+    await sendAs(
+      restWorkspaceSchema,
+      alice,
+      "PATCH",
+      REST_ROUTES.workspace,
+      { services: { messenger: { kind: "discord", server: "1300000000000000001" } } },
+      200,
+    );
+    expect((await invoked(bob, "club", ["services"])).data).toEqual([
+      { role: "messenger", service: { kind: "discord", server: "1300000000000000001" } },
+    ]);
+  });
+});
+
 describe("a plugin that is off", () => {
   it("shows no first step and no notification of one, asks nobody, and forgets when it is purged", async () => {
     expect((await told(bob)).length).toBe(1);

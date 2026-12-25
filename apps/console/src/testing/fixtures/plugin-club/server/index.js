@@ -26,6 +26,13 @@ export default {
       roles: null,
       run: async (ctx) => await ctx.console.firstSteps.list(),
     },
+    services: {
+      kind: "query",
+      about: "Reads the services the workspace names.",
+      args: {},
+      roles: null,
+      run: async (ctx) => (await ctx.console.workspace()).services,
+    },
   },
   commands: {
     link: command("Links the caller's own account.", {}, async (ctx) => {
