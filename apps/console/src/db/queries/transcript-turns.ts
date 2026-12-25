@@ -18,7 +18,8 @@ import {
 } from "../../transcript-turns.js";
 import { isSignalNumber, momentOf } from "../../transcript-work.js";
 import { type Database, drizzleOf } from "../client.js";
-import { agentSignals, transcriptEvents, transcriptSessions } from "../schema.js";
+import { transcriptEvents, transcriptSessions } from "../schema.js";
+import { type SignalRecorded, signalsRecorded } from "./agent-runners.js";
 import { attachedMonths } from "./transcript.js";
 
 // What an agent account's turns cost, read off its transcript (ADR-0233, ADR-0265): the
@@ -64,7 +65,10 @@ export interface AccountTurns {
    * them, and with them those the console received in the same moment as the last.
    */
   readonly turns: (Omit<ReadTurn, "woke"> & {
-    readonly woke: (TurnSignal & { readonly waited: boolean })[];
+    readonly woke: (TurnSignal & {
+      readonly waited: boolean;
+      readonly sender: SignalRecorded["sender"];
+    })[];
   })[];
   readonly more: boolean;
   readonly conversation: ReadConversation | undefined;
@@ -730,20 +734,9 @@ export async function readAccountTurns(
       ),
     ),
   ];
-  // Whether each signal waited is the signal's record (ADR-0214), not the transcript's.
-  const waits =
-    numbers.length === 0
-      ? new Map<number, boolean>()
-      : new Map(
-          (
-            await db
-              .select({ number: agentSignals.number, waits: agentSignals.waits })
-              .from(agentSignals)
-              .where(
-                and(eq(agentSignals.personId, personId), inArray(agentSignals.number, numbers)),
-              )
-          ).map((row) => [row.number, row.waits]),
-        );
+  // Whether each signal waited (ADR-0214) and whose word it was is the signal's record, not the
+  // transcript's.
+  const recorded = await signalsRecorded(db, personId, numbers);
   // The conversation at the end: as the turns read leave it, or summed past them.
   const end = until === undefined ? undefined : await conversationAt(undefined);
   const conversation: ReadConversation | undefined =
@@ -786,10 +779,10 @@ export async function readAccountTurns(
   return {
     turns: shown.map((turn) => ({
       ...turn,
-      woke: turn.woke.map((signal) => ({
-        ...signal,
-        waited: signal.number === undefined ? false : (waits.get(signal.number) ?? false),
-      })),
+      woke: turn.woke.map((signal) => {
+        const of = signal.number === undefined ? undefined : recorded.get(signal.number);
+        return { ...signal, waited: of?.waits ?? false, sender: of?.sender };
+      }),
     })),
     more: asked.length > shown.length,
     conversation,

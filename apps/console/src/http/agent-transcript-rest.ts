@@ -572,6 +572,7 @@ export function registerAgentTranscriptRest(
           kind: signal.kind ?? null,
           key: signal.key ?? null,
           waited: signal.waited,
+          ...(signal.sender === undefined ? {} : { sender: signal.sender }),
         })),
         tools: turn.tools,
         subagentTools: turn.subagentTools,

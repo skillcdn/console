@@ -516,6 +516,16 @@ describe("how an agent account stands, in a line", () => {
     const clock = (time: string) => `2026-11-25T${time}:00.000Z`;
     const turn = { since: clock("13:57"), by: "board" };
     expect(standing(at({ turn }))).toBe(`at work since ${clock("13:57")} (board)${runs}`);
+    // Whose word began it, where that was no person's: another agent account's, or its own.
+    for (const [by, words] of [
+      ["person", "person"],
+      ["agent", "another agent"],
+      ["own", "its own wake"],
+    ] as const) {
+      expect(standing(at({ turn: { ...turn, by } }))).toBe(
+        `at work since ${clock("13:57")} (${words})${runs}`,
+      );
+    }
     const both = at({
       turn,
       subagents: { count: 2, since: clock("14:02") },

@@ -226,10 +226,18 @@ export const SERVICE_ROLES = ["identity", "git", "messenger"] as const;
 
 export type ServiceRole = (typeof SERVICE_ROLES)[number];
 
-/** Where a signal came from: a supervisor's own, the board, the schedule, a messenger, or the console's own housekeeping. */
+/** Where a signal came from: a member's own word (`SIGNAL_SENDERS`), the board, the schedule, a messenger, or the console's own housekeeping. */
 export const SIGNAL_SOURCES = ["person", "board", "schedule", "messenger", "console"] as const;
 
 export type SignalSource = (typeof SIGNAL_SOURCES)[number];
+
+/**
+ * Whose word a signal from a `person` is, to the account it was sent to: a `person`'s, that of
+ * another `agent` account, or the account's `own`, a wake or a reset it sent itself.
+ */
+export const SIGNAL_SENDERS = ["person", "agent", "own"] as const;
+
+export type SignalSender = (typeof SIGNAL_SENDERS)[number];
 
 /**
  * How a wake source a runner keeps beside the console's own stands (ADR-0144): `connected`,

@@ -79,6 +79,16 @@ describe("a turn under way", () => {
     });
   });
 
+  it("is begun by whose word it was, a person's, another agent account's or the account's own", () => {
+    const word = event("person", { signal: 2, source: "person" });
+    const by = (sender: "person" | "agent" | "own") =>
+      workAfter(undefined, [word], at(0), { senders: new Map([[2, sender]]) }).turn?.by;
+    expect([by("person"), by("agent"), by("own")]).toEqual(["person", "agent", "own"]);
+    // Who sent what is no member's word is not what began the turn.
+    const senders = new Map([[1, "agent" as const]]);
+    expect(workAfter(undefined, [board(1)], at(0), { senders }).turn?.by).toBe("board");
+  });
+
   it("is none of a signal the session ended on before the product took it", () => {
     expect(after([event("wake", { source: "board", unread: true })])).toEqual(NO_WORK);
     expect(

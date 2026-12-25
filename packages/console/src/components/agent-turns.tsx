@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ShownWork } from "../agent-state.js";
 import {
+  agentsBehind,
   contextOf,
   newestGoesOn,
   partlySaid,
@@ -10,6 +11,7 @@ import {
   turnDays,
   turnFigures,
   turnUntil,
+  wakerShares,
   wakersOf,
   workedTime,
 } from "../agent-turns.js";
@@ -84,7 +86,9 @@ function TurnName(props: { readonly turn: RestAgentTurn }) {
       <Time iso={turn.begun} precision="clock" against={turn.begun} />{" "}
       <span className="sc-fine">
         {wakersOf(turn)
-          .map((waker) => words.wakers[waker])
+          .map((waker) =>
+            [words.wakers[waker], ...(waker === "agent" ? agentsBehind(turn) : [])].join(" "),
+          )
           .join(", ")}
       </span>
       {turn.how !== "completed" && (
@@ -308,7 +312,7 @@ export function AgentTurnsView(props: AgentTurnsViewProps) {
           <ShareBar
             label={words.began}
             language={tag}
-            parts={figures.wakers.map((one) => ({
+            parts={wakerShares(figures.wakers).map((one) => ({
               name: words.wakers[one.waker],
               value: one.turns,
             }))}

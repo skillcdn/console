@@ -3047,6 +3047,8 @@ export const en = {
         wakers: {
           board: "Board",
           person: "A person",
+          agent: "Another agent",
+          own: "Its own wake",
           messenger: "Messenger",
           schedule: "Schedule",
           console: "Console",

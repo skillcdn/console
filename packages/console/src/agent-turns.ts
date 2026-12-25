@@ -1,4 +1,5 @@
 import type { ShownWork } from "./agent-state.js";
+import { CHART_SERIES } from "./charts.js";
 import { addDays, dayOf } from "./dates.js";
 import type {
   RestAgentConversation,
@@ -6,7 +7,12 @@ import type {
   RestAgentTurns,
   RestTurnSignal,
 } from "./schemas.js";
-import { RUNNER_SOURCE, SIGNAL_SOURCES, type SignalSource } from "./vocabulary.js";
+import {
+  RUNNER_SOURCE,
+  SIGNAL_SOURCES,
+  type SignalSender,
+  type SignalSource,
+} from "./vocabulary.js";
 
 // An agent account's turns as its page counts them (ADR-0236): the turns of a stretch, read a
 // page at a time from what the console answers of its transcript (ADR-0233), and summed here
@@ -69,27 +75,41 @@ export function periodStart(period: TurnPeriod, now: Date): Date {
   return turnSteps(period, now)[0]?.start ?? now;
 }
 
-/** What began a turn, as its page tells them apart: where it was handed something from, its runner's own word (ADR-0237), the product by itself, or a source this page does not know. */
-export type TurnWaker = SignalSource | "runner" | "itself" | "other";
+/**
+ * What began a turn, as its page tells them apart: where it was handed something from, and of a
+ * member's word whose it was, a person's, another agent account's or its own (`SIGNAL_SENDERS`);
+ * its runner's own word (ADR-0237), the product by itself, or a source this page does not know.
+ */
+export type TurnWaker = SignalSource | SignalSender | "runner" | "itself" | "other";
 
 const isSignalSource = (value: string | null): value is SignalSource =>
   value !== null && (SIGNAL_SOURCES as readonly string[]).includes(value);
 
-/** What the source of something a turn was handed is as the pages name it: `other` for one they do not know. */
-export const wakerOfSource = (source: string | null): TurnWaker => {
+/** Of those a member's word is, the ones its source, `person`, does not say. */
+const isOtherSender = (sender: string | undefined): sender is SignalSender =>
+  sender === "agent" || sender === "own";
+
+/**
+ * What the source of something a turn was handed is as the pages name it, with whose word it was
+ * where the signal's record says it: `other` for a source they do not know.
+ */
+export const wakerOfSource = (source: string | null, sender?: string | undefined): TurnWaker => {
   if (source === RUNNER_SOURCE) {
     return "runner";
+  }
+  if (source === "person" && isOtherSender(sender)) {
+    return sender;
   }
   return isSignalSource(source) ? source : "other";
 };
 
 /** What began a turn by the word an answer says it in (`RestAgentWork`), read as a word: `other` for one a later console says. */
 export const wakerNamed = (word: string): TurnWaker =>
-  word === "itself" ? word : wakerOfSource(word);
+  word === "itself" || isOtherSender(word) ? word : wakerOfSource(word);
 
 /** Where one thing a turn was handed came from, as the page names it. */
-const wakerFrom = (signal: Pick<RestTurnSignal, "source">): TurnWaker =>
-  wakerOfSource(signal.source);
+const wakerFrom = (signal: Pick<RestTurnSignal, "source" | "sender">): TurnWaker =>
+  wakerOfSource(signal.source, signal.sender?.is);
 
 /**
  * What began a turn: where the first signal it was handed that did not wait came from, the
@@ -108,6 +128,15 @@ export function wakersOf(turn: Pick<RestAgentTurn, "woke">): readonly TurnWaker[
   }
   return [...new Set(turn.woke.map(wakerFrom))];
 }
+
+/** The other agent accounts whose words a turn was handed, each once, as `@mira`. */
+export const agentsBehind = (turn: Pick<RestAgentTurn, "woke">): readonly string[] => [
+  ...new Set(
+    turn.woke.flatMap((signal) =>
+      wakerFrom(signal) === "agent" && signal.sender !== undefined ? [signal.sender.name] : [],
+    ),
+  ),
+];
 
 /**
  * How large a conversation is now, in tokens (ADR-0265): the conversation as the last request
@@ -222,6 +251,21 @@ export interface TurnWakerSums extends TurnSums {
 export interface TurnFigures extends TurnSums {
   readonly steps: readonly TurnStep[];
   readonly wakers: readonly TurnWakerSums[];
+}
+
+/**
+ * What began a stretch's turns as one bar in its parts, the most first: a bar tells so many
+ * parts apart (`CHART_SERIES`), so the rest past them are `other`, with those that are.
+ */
+export function wakerShares(
+  wakers: TurnFigures["wakers"],
+): readonly { readonly waker: TurnWaker; readonly turns: number }[] {
+  if (wakers.length <= CHART_SERIES) {
+    return wakers;
+  }
+  const shown = wakers.filter((one) => one.waker !== "other").slice(0, CHART_SERIES - 1);
+  const rest = wakers.filter((one) => !shown.includes(one));
+  return [...shown, { waker: "other", turns: rest.reduce((sum, one) => sum + one.turns, 0) }];
 }
 
 export function turnFigures(

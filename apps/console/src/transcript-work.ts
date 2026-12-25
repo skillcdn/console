@@ -2,6 +2,7 @@ import {
   type RestAgentWork,
   RUNNER_SOURCE,
   RUNNER_WAKES,
+  type SignalSender,
   saysTurnOver,
   type TranscriptKind,
   type TurnWaker,
@@ -95,11 +96,15 @@ const isRunners = (event: WorkEvent): boolean =>
     event.data.cut === "back" ||
     RUNNER_WAKES.some((wake) => wake === event.data.woken));
 
-/** What an event that begins a turn, or joins one, says began it. */
-const wakerOfEvent = (event: WorkEvent): TurnWaker => {
-  const { source } = event.data;
+/** What an event that begins a turn, or joins one, says began it; whose word a signal was is its own record. */
+const wakerOfEvent = (event: WorkEvent, senders: ReadonlyMap<number, SignalSender>): TurnWaker => {
+  const { source, signal } = event.data;
+  if (!isHanded(event)) {
+    return wakerOfSource(RUNNER_SOURCE);
+  }
   return wakerOfSource(
-    isHanded(event) ? (typeof source === "string" ? source : null) : RUNNER_SOURCE,
+    typeof source === "string" ? source : null,
+    typeof signal === "number" ? senders.get(signal) : undefined,
   );
 };
 
@@ -121,7 +126,7 @@ export const momentOf = (value: unknown): Date | undefined => {
 export const cutEnd = (said: Date | undefined, heard: Date, line: Date): Date =>
   new Date(Math.max(heard.getTime(), Math.min((said ?? heard).getTime(), line.getTime())));
 
-/** The numbers of the signals among events: whether each waited is the signal's own record. */
+/** The numbers of the signals among events: whether each waited, and who sent it, is the signal's own record. */
 export const signalsIn = (events: readonly WorkEvent[]): number[] =>
   events.flatMap((event) => {
     const { signal } = event.data;
@@ -190,6 +195,34 @@ export function subagentsAfter(
   return so;
 }
 
+/** What the signals' own record says of those among some events. */
+interface SignalsRecorded {
+  /** Those that waited for another to be handed over with (ADR-0214). */
+  readonly waited: ReadonlySet<number>;
+  /** Whose word each was that a member sent. */
+  readonly senders: ReadonlyMap<number, SignalSender>;
+}
+
+/** The record of some signals, by their numbers, as `workAfter` takes it. */
+export function signalsForWork(
+  recorded: ReadonlyMap<
+    number,
+    { readonly waits: boolean; readonly sender: { readonly is: SignalSender } | undefined }
+  >,
+): SignalsRecorded {
+  const waited = new Set<number>();
+  const senders = new Map<number, SignalSender>();
+  for (const [number, { waits, sender }] of recorded) {
+    if (waits) {
+      waited.add(number);
+    }
+    if (sender !== undefined) {
+      senders.set(number, sender.is);
+    }
+  }
+  return { waited, senders };
+}
+
 /**
  * One event taken into what the session's agent is at: received at `at`, and the one before it
  * at `before`.
@@ -198,7 +231,7 @@ function taken(
   work: SessionWork,
   event: WorkEvent,
   { at, before }: { readonly at: string; readonly before: string },
-  waited: ReadonlySet<number>,
+  { waited, senders }: SignalsRecorded,
 ): SessionWork {
   let { turn, agents, turnEnded } = work;
   const { kind, data } = event;
@@ -236,7 +269,7 @@ function taken(
       const waits = typeof data.signal === "number" && waited.has(data.signal);
       if (turn.by === "itself" || (turn.waited === true && !waits)) {
         const { waited: _, ...rest } = turn;
-        turn = { ...rest, by: wakerOfEvent(event), ...(waits ? { waited: true } : {}) };
+        turn = { ...rest, by: wakerOfEvent(event, senders), ...(waits ? { waited: true } : {}) };
       }
     }
     if (kind === "status" && data.turn === "completed") {
@@ -290,20 +323,29 @@ export const NO_WORK: SessionWork = { agents: [] };
 
 /**
  * What a session's agent is at after some more of its events, received at `now`: `before` is when
- * the last before them was, and `waited` are the numbers of the signals among them that waited
- * for another to be handed over with (ADR-0214).
+ * the last before them was, and `waited` and `senders` are what the record says of the signals
+ * among them (`SignalsRecorded`).
  */
 export function workAfter(
   work: SessionWork | undefined,
   events: readonly WorkEvent[],
   now: Date,
-  more: { readonly before?: Date | undefined; readonly waited?: ReadonlySet<number> } = {},
+  more: { readonly before?: Date | undefined } & Partial<SignalsRecorded> = {},
 ): SessionWork {
-  const { before = now, waited = new Set<number>() } = more;
+  const {
+    before = now,
+    waited = new Set<number>(),
+    senders = new Map<number, SignalSender>(),
+  } = more;
   const at = now.toISOString();
   return events.reduce(
     (so, event, index) =>
-      taken(so, event, { at, before: index === 0 ? before.toISOString() : at }, waited),
+      taken(
+        so,
+        event,
+        { at, before: index === 0 ? before.toISOString() : at },
+        { waited, senders },
+      ),
     work ?? NO_WORK,
   );
 }

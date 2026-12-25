@@ -54,9 +54,11 @@ seven days by whoever does not administer the workspace, the account itself amon
   the runner's moments of its first and last events, and when the console received the first;
   one that was cut ended when its runner says it was, which it writes once it is back ([ADR-0321](../../adr/agent-sessions.md)), or with the last event before where it says no moment, and one an error ended, a usage limit say, with the last that was heard of it, not with what began the next or ended its session;
   `how` it ended, `completed`, `failed` (an error of the product's with no completion after it, that of a request it makes again aside), `ended` (its session ended first) or `under_way`;
-  `woke`, the signals it was handed, each `{ "number", "source", "kind", "key", "waited" }` as the transcript names it and whether it waited ([ADR-0214](../../adr/decisions-and-notifications.md)), first among them the runner's own word where a `status` of the runner's began the turn,
+  `woke`, the signals it was handed, each `{ "number", "source", "kind", "key", "waited", "sender"? }` as the transcript names it and whether it waited ([ADR-0214](../../adr/decisions-and-notifications.md)), first among them the runner's own word where a `status` of the runner's began the turn,
   `{ "number": null, "source": "runner", "kind", "key": null, "waited": false }`, `kind` being `newer`, `product`, `back`, after a usage limit or to what was cut, or, ahead of the end of its product's sign-in ([ADR-0261](../../adr/runner.md)),
-  `sign_in` ([ADR-0237](../../adr/transcript-and-usage.md)), none where the product began it; the tools the account called and those its sub-agents called, a sub-agent's counted to the turn its call was made in;
+  `sign_in` ([ADR-0237](../../adr/transcript-and-usage.md)), none where the product began it;
+  `sender`, of a member's word (`source` `person`) alone, whose it was by the signal's own record, `{ "is", "name" }`: `person` with their login, `agent` for another agent account with its handle, or `own` for a wake or a reset the account sent itself, and left out where that record is gone;
+  the tools the account called and those its sub-agents called, a sub-agent's counted to the turn its call was made in;
   and its tokens, each the product's own count, read from the facts its `status` carries and `null` where it carries none ([ADR-0265](../../adr/transcript-and-usage.md)):
   `read`, what its requests read over the turn, each reading the conversation whole; `cached`, how many of those were read from the product's cache, never answered above `read`; `written`, what its requests wrote; and `context`, the conversation as the last of them read it.
   A turn written by a runner before 0.7.0 says `read` and `context` alone.

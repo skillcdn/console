@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentsBehind,
   calledNoTool,
   contextOf,
   newestGoesOn,
   partlySaid,
   periodStart,
   readTurnsSince,
+  type TurnWaker,
   turnDays,
   turnFigures,
   turnSteps,
   turnUntil,
+  wakerNamed,
   wakerOf,
+  wakerShares,
   wakersOf,
   workedTime,
 } from "./agent-turns.js";
@@ -98,6 +102,34 @@ describe("what began a turn", () => {
     expect(wakerOf(turn({ woke: [signal(null)] }))).toBe("other");
     expect(wakerOf(turn({ woke: [signal("pager")] }))).toBe("other");
     expect(wakersOf(turn({ woke: [signal("pager"), signal(null)] }))).toEqual(["other"]);
+  });
+
+  it("tells a person's word from another agent account's and from the account's own", () => {
+    const from = (is: string) => ({ ...signal("person"), sender: { is, name: "@nova" } });
+    expect(wakerOf(turn({ woke: [from("person")] }))).toBe("person");
+    expect(wakerOf(turn({ woke: [from("agent")] }))).toBe("agent");
+    expect(wakerOf(turn({ woke: [from("own")] }))).toBe("own");
+    expect(wakersOf(turn({ woke: [from("agent"), from("own"), from("agent")] }))).toEqual([
+      "agent",
+      "own",
+    ]);
+    // A word for a sender this page does not know, and who sent what is no member's word.
+    expect(wakerOf(turn({ woke: [from("a team")] }))).toBe("person");
+    expect(wakerOf(turn({ woke: [{ ...from("agent"), source: "board" }] }))).toBe("board");
+    expect(["agent", "own", "person", "itself", "pager"].map(wakerNamed)).toEqual([
+      "agent",
+      "own",
+      "person",
+      "itself",
+      "other",
+    ]);
+  });
+
+  it("names the other agent accounts whose words it was handed, each once", () => {
+    const from = (is: string, name: string) => ({ ...signal("person"), sender: { is, name } });
+    const woke = [from("agent", "@nova"), from("own", "@mira"), from("person", "kim")];
+    expect(agentsBehind(turn({ woke: [...woke, from("agent", "@nova")] }))).toEqual(["@nova"]);
+    expect(agentsBehind(turn({ woke: [signal("person"), signal("board")] }))).toEqual([]);
   });
 
   it("is its runner where a word of the runner's own came first (ADR-0237)", () => {
@@ -219,6 +251,52 @@ describe("how long an account was at work over a stretch (ADR-0332)", () => {
     // A turn of one event has no length, and one whose moments are out of order none either.
     const none = read([turn(), ran(at(7, 9), at(7, 8))]);
     expect(workedTime(none, "week", now).worked).toBe(0);
+  });
+});
+
+describe("what began a stretch's turns, as one bar", () => {
+  const wakers = (...names: readonly TurnWaker[]) =>
+    turnFigures(
+      names.flatMap((waker, index) =>
+        Array.from({ length: names.length - index }, () => {
+          const is = waker === "agent" || waker === "own" ? waker : undefined;
+          const one = signal(is === undefined ? waker : "person");
+          return turn({
+            woke:
+              waker === "itself"
+                ? []
+                : [is === undefined ? one : { ...one, sender: { is, name: "@nova" } }],
+          });
+        }),
+      ),
+      "week",
+      new Date(2026, 11, 7, 18),
+    ).wakers;
+  const parts = (...names: readonly TurnWaker[]) =>
+    wakerShares(wakers(...names)).map((one) => [one.waker, one.turns]);
+
+  it("has a part for each, the most first, as long as a bar tells them apart", () => {
+    expect(parts("board", "agent", "own", "person", "itself", "other")).toEqual([
+      ["board", 6],
+      ["agent", 5],
+      ["own", 4],
+      ["person", 3],
+      ["itself", 2],
+      ["other", 1],
+    ]);
+  });
+
+  it("folds the rest into one past that, with what is of no source the page knows", () => {
+    expect(
+      parts("board", "other", "agent", "own", "person", "itself", "messenger", "runner"),
+    ).toEqual([
+      ["board", 8],
+      ["agent", 6],
+      ["own", 5],
+      ["person", 4],
+      ["itself", 3],
+      ["other", 10],
+    ]);
   });
 });
 

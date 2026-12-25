@@ -6,7 +6,7 @@ import {
   shownState,
   shownWork,
 } from "../agent-state.js";
-import { contextOf } from "../agent-turns.js";
+import { contextOf, type TurnWaker } from "../agent-turns.js";
 import {
   usageLimitWindow,
   usageNear,
@@ -76,6 +76,7 @@ import type {
   RestTaskBrief,
   RestTaskFollow,
   RestTeam,
+  RestTurnSignal,
   RestVerdict,
   RestVersion,
   RestVersionSummary,
@@ -654,6 +655,12 @@ const STATE_WORDS: Readonly<Record<ShownState["state"], string>> = {
   unheard: "unheard",
 };
 
+/** What began a turn, where its word alone (`TurnWaker`) says too little beside a line of an agent account. */
+const BEGAN_BY: Readonly<Partial<Record<TurnWaker, string>>> = {
+  agent: "another agent",
+  own: "its own wake",
+};
+
 /**
  * What an account its runner runs is at (ADR-0332), in the words of its card on the pages: a
  * turn under way, since when, what began it and with how many sub-agents; the sub-agents that
@@ -676,7 +683,7 @@ function formatAgentWork(agent: RestAgent, now: number): string | undefined {
     const ended = work.turnEnded === undefined ? "" : `, its turn ended ${moment(work.turnEnded)}`;
     return `at work: ${subagents} since ${moment(work.since)}${ended}${quiet}`;
   }
-  return `at work since ${moment(work.since)} (${work.by})${count === 0 ? "" : `, ${subagents}`}${quiet}`;
+  return `at work since ${moment(work.since)} (${BEGAN_BY[work.by] ?? work.by})${count === 0 ? "" : `, ${subagents}`}${quiet}`;
 }
 
 /**
@@ -766,6 +773,15 @@ const RUNNER_SAYS: Readonly<Record<string, string>> = {
   sign_in: "ahead of the end of its sign-in",
 } satisfies Readonly<Record<RunnerWake, string>>;
 
+/** Where a signal a turn was handed came from; of a member's word whose it was, where the console says it. */
+function saidBy(signal: RestTurnSignal): string | null {
+  if (signal.source !== "person" || signal.sender === undefined) {
+    return signal.source;
+  }
+  const { is, name } = signal.sender;
+  return is === "own" ? "its own" : is === "agent" ? `agent account ${name}` : `person ${name}`;
+}
+
 /**
  * One turn of an agent account (ADR-0233), a line: when it began, how long it ran and how it
  * ended, what woke it, the tools called in it, and what it cost in tokens where the product
@@ -782,8 +798,9 @@ export function formatTurnLine(turn: RestAgentTurn): string {
               const said = RUNNER_SAYS[signal.kind ?? ""];
               return `the runner${said === undefined ? "" : ` (${said})`}`;
             }
+            const from = saidBy(signal);
             const facts = [
-              ...(signal.source === null ? [] : [signal.source]),
+              ...(from === null ? [] : [from]),
               ...(signal.key === null ? [] : [signal.key]),
             ].join(": ");
             const said = [facts, ...(signal.waited ? ["waited"] : [])].filter(

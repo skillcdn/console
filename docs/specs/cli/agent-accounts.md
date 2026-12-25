@@ -45,7 +45,7 @@ Some commands need more than their row:
   The console rolls the avatar, from `--seed` where one is given.
   The pages make one from proposals instead.
 - `agent <handle|me> [--avatar <file>] [--account <service>=<name|none>]... [--day-start <HH:MM|none>] [--day-end <HH:MM|none>]`:
-  how it stands ([ADR-0085](../../adr/agent-sessions.md)): of one its runner runs, what it is at ([ADR-0332](../../adr/transcript-and-usage.md)), as `state: at work since <moment> (board), 2 sub-agents; its runner runs since <moment>, last heard from <moment>`, what began the turn between the brackets;
+  how it stands ([ADR-0085](../../adr/agent-sessions.md)): of one its runner runs, what it is at ([ADR-0332](../../adr/transcript-and-usage.md)), as `state: at work since <moment> (board), 2 sub-agents; its runner runs since <moment>, last heard from <moment>`, what began the turn between the brackets, `another agent` and `its own wake` among it;
   `at work: 4 sub-agents since <moment>, its turn ended <moment>` where sub-agents go on past it, `at work, just finished` for a minute after the last of its work, and `free since <moment>` from then on, with `last active <moment>` where nothing was heard of its work for ten minutes;
   of any other, its state, since when it stands, until when where its runner said, as when a usage limit resets ([ADR-0150](../../adr/transcript-and-usage.md)), or `interrupted` until its runner goes on with work that was cut ([ADR-0321](../../adr/agent-sessions.md)), why,
   of a usage limit with the window it stands in where its product said which (`why: usage limit, in its 5-hour window`, [ADR-0232](../../adr/transcript-and-usage.md)), and when its runner was last heard from,

@@ -5,6 +5,7 @@ import {
   type RestRunnerHeartbeatInput,
   SIGN_IN_TOLD_DAYS,
   type SignalKind,
+  type SignalSender,
   type SignalSource,
   usageLimitWindow,
 } from "@skillcdn/console/api";
@@ -25,7 +26,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
-import { type Database, drizzleOf, type Transaction } from "../client.js";
+import { type Database, type Drizzle, drizzleOf, type Transaction } from "../client.js";
 import type { RunnerLoadKept } from "../schema.js";
 import { agentRunners, agentSignalFiles, agentSignals, events, people } from "../schema.js";
 import { tellAgent } from "./changes.js";
@@ -836,6 +837,53 @@ export async function writeSignal(tx: Transaction, input: SignalInput): Promise<
   await tx.execute(sql`select pg_notify(${AGENTS_CHANNEL}, ${account.id})`);
   await tellAgent(tx, account.id);
   return next;
+}
+
+/** What the record says of a signal beside what a transcript names of it. */
+export interface SignalRecorded {
+  /** Whether it waited for another to be handed over with (ADR-0214). */
+  readonly waits: boolean;
+  /** Whose word it was to the account, and what that member is called, where a member sent it. */
+  readonly sender: { readonly is: SignalSender; readonly name: string } | undefined;
+}
+
+/** What the record says of an account's signals of some numbers, by the number: none of one it does not hold. */
+export async function signalsRecorded(
+  db: Drizzle | Transaction,
+  personId: string,
+  numbers: readonly number[],
+): Promise<ReadonlyMap<number, SignalRecorded>> {
+  if (numbers.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({
+      number: agentSignals.number,
+      waits: agentSignals.waits,
+      source: agentSignals.source,
+      byId: people.id,
+      kind: people.kind,
+      login: people.login,
+      handle: people.handle,
+    })
+    .from(agentSignals)
+    .leftJoin(people, eq(people.id, agentSignals.byId))
+    .where(and(eq(agentSignals.personId, personId), inArray(agentSignals.number, [...numbers])));
+  return new Map(
+    rows.map(({ number, waits, source, byId, kind, login, handle }) => [
+      number,
+      {
+        waits,
+        sender:
+          source !== "person" || login === null
+            ? undefined
+            : {
+                is: byId === personId ? "own" : kind === "agent" ? "agent" : "person",
+                name: handle === null ? login : `@${handle}`,
+              },
+      },
+    ]),
+  );
 }
 
 /** The signals of an account after a number, in order: what its runner's stream sends next. */

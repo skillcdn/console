@@ -1478,7 +1478,7 @@ export type RestAgentState = z.infer<typeof restAgentStateSchema>;
  * command say a minute.
  */
 export const restAgentWorkSchema = z.object({
-  /** The turn under way: since when, and what began it, a signal's source, `runner`, `itself` or `other`; `null` for none. */
+  /** The turn under way: since when, and what began it, a signal's source, `agent` or `own` where that is `person` and another agent account or the account itself sent it, `runner`, `itself` or `other`; `null` for none. */
   turn: z.nullable(z.object({ since: instant, by: z.string() })),
   /** The sub-agents at work, in the turn or past the end of the one that started them: how many, and since when the first of them is; `null` for none. */
   subagents: z.nullable(z.object({ count, since: instant })),
@@ -1848,6 +1848,12 @@ export const restTurnSignalSchema = z.object({
   kind: z.nullable(z.string()),
   key: z.nullable(z.string()),
   waited: z.boolean(),
+  /**
+   * Of a member's word (`source` `person`), whose it was as the signal's record says: `person`,
+   * `agent` for another agent account, or `own` for a wake or a reset the account sent itself,
+   * and what that member is called, a login, or a handle as `@mira`. Left out of any other.
+   */
+  sender: z.optional(z.object({ is: z.string(), name: z.string() })),
 });
 export type RestTurnSignal = z.infer<typeof restTurnSignalSchema>;
 

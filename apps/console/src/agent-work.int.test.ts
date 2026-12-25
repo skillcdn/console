@@ -4,16 +4,18 @@ import {
   restAgentSchema,
   restAgentSessionSchema,
   restAgentsSchema,
+  restOwnWakeRaisedSchema,
   restRunnerHeartbeatSchema,
   restSignalSchema,
   restTranscriptBatchSchema,
 } from "@skillcdn/console/api";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { noteUnheardRunners } from "./db/queries/agent-runners.js";
 import { EVENTS_CHANNEL } from "./db/queries/events.js";
+import { people } from "./db/schema.js";
 import { apiOf, bearer, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
@@ -342,5 +344,43 @@ describe("what an agent account is at (ADR-0332)", () => {
     await says(DONE);
     const { status } = await send(alice, "GET", REST_ROUTES.agents);
     expect(status).toBe(200);
+  });
+
+  it("says that another agent account's word woke it, and that a wake was its own", async () => {
+    // Another agent account, which mira reports to.
+    const made = await sendAs(restAgentSchema, alice, "POST", REST_ROUTES.agents, {
+      host: "gh",
+      login: "acme-ivo",
+      handle: "nova",
+      name: "Nova",
+    });
+    const nova = await h.signIn("acme-ivo");
+    await drizzleOf(h.database)
+      .update(people)
+      .set({ managerId: made.person.id })
+      .where(eq(people.id, miraId));
+    await begin();
+    await heartbeat();
+    const told = await sendAs(restSignalSchema, nova, "POST", agentPath("mira", "signals"), {
+      kind: "tell",
+      text: "The copy is ready.",
+    });
+    const own = await sendAs(
+      restOwnWakeRaisedSchema,
+      bearer(command),
+      "POST",
+      agentPath("me", "wakes"),
+      { text: "Look at the build again." },
+    );
+    for (const [at, signal, by] of [
+      [1, told.number, "agent"],
+      [2, own.signal?.number, "own"],
+    ] as const) {
+      now = minute(at);
+      // As its runner writes both, by the source the signal has.
+      await says(["person", { signal: signal ?? null, kind: "tell", source: "person", key: null }]);
+      expect((await workOf())?.turn).toEqual({ since: iso(at), by });
+      await says(DONE);
+    }
   });
 });

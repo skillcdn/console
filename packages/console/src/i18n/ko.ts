@@ -2804,6 +2804,8 @@ export const ko: Messages = {
         wakers: {
           board: "보드",
           person: "사람",
+          agent: "다른 에이전트",
+          own: "스스로 건 깨움",
           messenger: "메신저",
           schedule: "일정",
           console: "콘솔",

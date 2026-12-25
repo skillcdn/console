@@ -13,6 +13,7 @@ import { type BlobStore, isMonth } from "../../ports/blob-store.js";
 import { chainNext, chainStart, eventDigest } from "../../transcript-chain.js";
 import {
   NO_WORK,
+  signalsForWork,
   signalsIn,
   type WorkedSession,
   workAfter,
@@ -21,14 +22,8 @@ import {
   workShownAnew,
 } from "../../transcript-work.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import {
-  agentSignals,
-  people,
-  transcriptEvents,
-  transcriptFiles,
-  transcriptSessions,
-} from "../schema.js";
-import { AGENTS_CHANNEL } from "./agent-runners.js";
+import { people, transcriptEvents, transcriptFiles, transcriptSessions } from "../schema.js";
+import { AGENTS_CHANNEL, signalsRecorded } from "./agent-runners.js";
 import { tellAgent } from "./changes.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -940,27 +935,14 @@ export async function appendEvents(
         return { ...held, month: session.month, personId: account.id, receivedAt: now, digest };
       });
       await tx.insert(transcriptEvents).values(rows).onConflictDoNothing();
-      // What its agent is at from here on (ADR-0332). Whether a signal waited is the signal's
-      // record: read for a batch that hands one over, which few do.
-      const signals = signalsIn(rows);
-      const waited =
-        signals.length === 0
-          ? []
-          : await tx
-              .select({ number: agentSignals.number })
-              .from(agentSignals)
-              .where(
-                and(
-                  eq(agentSignals.personId, account.id),
-                  inArray(agentSignals.number, signals),
-                  eq(agentSignals.waits, true),
-                ),
-              );
+      // What its agent is at from here on (ADR-0332). Whether a signal waited and whose word it
+      // was is the signal's record: read for a batch that hands one over, which few do.
+      const signals = await signalsRecorded(tx, account.id, signalsIn(rows));
       const before = workKept(locked.work, locked.events);
       const work = {
         ...workAfter(before, rows, now, {
           before: locked.lastEventAt ?? undefined,
-          waited: new Set(waited.map((signal) => signal.number)),
+          ...signalsForWork(signals),
         }),
         upTo: last,
       };

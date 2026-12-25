@@ -12,7 +12,15 @@ import {
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
 import { drizzleOf } from "../db/client.js";
-import { type SessionWork, type WorkEvent, workAfter, workEnded } from "../transcript-work.js";
+import { signalsRecorded } from "../db/queries/agent-runners.js";
+import {
+  isSignalNumber,
+  type SessionWork,
+  signalsForWork,
+  type WorkEvent,
+  workAfter,
+  workEnded,
+} from "../transcript-work.js";
 import { APP_VERSION } from "../version.js";
 import type { Harness } from "./harness.js";
 import {
@@ -60,13 +68,20 @@ import {
   type Who,
 } from "./preview-data.js";
 import { chartPicture, markPicture, pagePicture } from "./preview-pictures.js";
-import { weekOfTurns } from "./preview-turns.js";
+import { type WordOfTheWeek, weekOfTurns } from "./preview-turns.js";
 
 // The invented work of `preview-data.ts`, made on the console a person looks at the pages on
 // (`pnpm dev:plugins`), so that every page has something to show: through the REST API, as the
 // people and the agent accounts themselves, each signed in as the fixture's provider knows them.
-// One thing is written into the database, since nothing else makes it: how long ago each agent
-// account came to stand as it does, and the one its runner was not heard from. Not compiled.
+// What nothing else makes is written into the database: how long ago each agent account came to
+// stand as it does, the one its runner was not heard from, and an agent account's word to one it
+// does not supervise. Not compiled.
+
+/** What Nell told Mira in the week before: an agent account's word at another's turns. */
+const NELLS_WORDS = [
+  "The figures of the sign-up page are on the task: half of those who leave do at the second field.",
+  "The week's figures are ready. Say on the task whether you want them by day.",
+] as const;
 
 /** The account an agent account signs in with at the fixture's git host. */
 const loginOf = (handle: Agent): string => `acme-${handle}`;
@@ -832,7 +847,18 @@ async function seedAgents(
     });
 
     // A week of her turns before the session that was restarted (ADR-0236): the page of
-    // where her turns went has days to show.
+    // where her turns went has days to show, two of them begun by another agent account's
+    // word, which `agePreviewAgents` makes Nell's, and one by a wake of her own.
+    const words: WordOfTheWeek[] = [];
+    for (const text of NELLS_WORDS) {
+      const { number } = await admin.sendSignal("mira", { kind: "tell", text });
+      words.push({ signal: number, kind: "tell", text, by: "Nell" });
+    }
+    const later = "Look whether the build of the sign-up page went through.";
+    const { signal: woke } = await own.raiseOwnWake({ text: later });
+    if (woke !== null) {
+      words.splice(1, 0, { signal: woke.number, kind: "wake", text: later, by: "Mira" });
+    }
     const week = await runner.beginAgentSession({
       product,
       model: "opus",
@@ -840,7 +866,7 @@ async function seedAgents(
       resumed: false,
       machine,
     });
-    const weekEvents = weekOfTurns(now, new Date(now.getTime() - 27 * 3_600_000));
+    const weekEvents = weekOfTurns(now, new Date(now.getTime() - 27 * 3_600_000), words);
     for (let from = 0; from < weekEvents.length; from += MAX_TRANSCRIPT_BATCH) {
       await runner.sendTranscript(week.id, {
         events: weekEvents.slice(from, from + MAX_TRANSCRIPT_BATCH),
@@ -984,7 +1010,8 @@ async function seedAgents(
  * How long each agent account has stood as it does, when its reason was said, with the state
  * unless the account says later, and when its runner was last heard from, written back in
  * time; and the one that is unheard, which the console itself notes of a runner
- * that went quiet, after a while nobody here waits for. The one thing the REST API cannot make.
+ * that went quiet, after a while nobody here waits for; and whose word some of Mira's turns
+ * began with. What the REST API cannot make.
  */
 async function agePreviewAgents(harness: Harness, now: Date): Promise<void> {
   const handle = drizzleOf(harness.database);
@@ -1004,6 +1031,16 @@ async function agePreviewAgents(harness: Harness, now: Date): Promise<void> {
       where person_id = (select id from people where handle = ${agent.handle})
     `);
   }
+  // Nell supervises nobody here, so what she told Mira was sent for her.
+  await handle.execute(sql`
+    update agent_signals
+    set by_id = (select id from people where handle = 'nell')
+    where person_id = (select id from people where handle = 'mira')
+      and text in (${sql.join(
+        NELLS_WORDS.map((text) => sql`${text}`),
+        sql`, `,
+      )})
+  `);
   // The transcripts as if each event was received when it happened: an account's turns are read
   // by when the console received them (ADR-0233), and the preview sent a week of them at once.
   // Moved by how far the preview's clock is from the console's, so that what is made for a day
@@ -1042,15 +1079,17 @@ async function agePreviewAgents(harness: Harness, now: Date): Promise<void> {
       select kind, data, received_at as at
       from transcript.events where session_id = ${session.id} order by n
     `);
-    const { rows: waits } = await handle.execute<{ number: number }>(sql`
-      select number from agent_signals where person_id = ${session.person} and waits
-    `);
-    const waited = new Set(waits.map((row) => Number(row.number)));
+    const recorded = await signalsRecorded(
+      handle,
+      session.person,
+      events.flatMap(({ data }) => (isSignalNumber(data.signal) ? [data.signal] : [])),
+    );
+    const signals = signalsForWork(recorded);
     let work: SessionWork = { agents: [], ...last.get(session.person) };
     for (const [index, event] of events.entries()) {
       const before = events[index - 1]?.at;
       work = workAfter(work, [event], new Date(event.at), {
-        waited,
+        ...signals,
         before: before === undefined ? undefined : new Date(before),
       });
     }

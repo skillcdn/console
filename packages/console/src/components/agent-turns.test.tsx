@@ -98,6 +98,28 @@ const html = (props: {
 };
 
 describe("an account's turns on its page", () => {
+  it("names the other agent account whose word began a turn, and says that a wake was its own", () => {
+    const from = (is: string, name: string) => ({
+      number: 12,
+      source: "person",
+      kind: "tell",
+      key: null,
+      waited: false,
+      sender: { is, name },
+    });
+    const items = [
+      turn({ begun: at(7, 16), woke: [from("agent", "@nova")] }),
+      turn({ begun: at(7, 15), woke: [from("own", "@mira")] }),
+      turn({ begun: at(7, 14), woke: [from("person", "kim")] }),
+    ];
+    const page = html({ read: read({ items }) });
+    expect(page).toContain('<span class="sc-fine">Another agent @nova</span>');
+    expect(page).toContain('<span class="sc-fine">Its own wake</span>');
+    // A person is told of by kind alone, as before.
+    expect(page).toContain('<span class="sc-fine">A person</span>');
+    expect(html({ read: read({ items }), korean: true })).toContain("@nova");
+  });
+
   it("leads with the figures: the turns, those calling no tool, the tokens they read and wrote and the context now (ADR-0265)", () => {
     const page = html({ read: read() });
     expect(page).toContain('<dl class="sc-stats"');

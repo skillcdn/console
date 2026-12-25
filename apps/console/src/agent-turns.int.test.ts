@@ -4,11 +4,15 @@ import {
   restAgentSchema,
   restAgentSessionSchema,
   restAgentTurnsSchema,
+  restOwnWakeRaisedSchema,
   restSignalSchema,
   restTranscriptBatchSchema,
   TRANSCRIPT_COMPACTED_WORDS,
 } from "@skillcdn/console/api";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "./db/client.js";
+import { people } from "./db/schema.js";
 import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
@@ -154,6 +158,15 @@ describe("an agent account's turns (ADR-0233)", () => {
     ]);
 
     const read = await turnsOf({ cookie: alice });
+    // Whether a word waited and whose it was is the signal's own record.
+    const word = (number: number | undefined, waited: boolean) => ({
+      number,
+      source: "person",
+      kind: "tell",
+      key: null,
+      waited,
+      sender: { is: "person", name: "Alice" },
+    });
     expect(read.items).toEqual([
       {
         session: second,
@@ -162,7 +175,7 @@ describe("an agent account's turns (ADR-0233)", () => {
         last: moment(10, 3),
         received: read.items[0]?.received,
         how: "completed",
-        woke: [{ number: numbers[1], source: "person", kind: "tell", key: null, waited: true }],
+        woke: [word(numbers[1], true)],
         tools: 0,
         subagentTools: 0,
         read: null,
@@ -177,7 +190,7 @@ describe("an agent account's turns (ADR-0233)", () => {
         last: moment(0, 10),
         received: read.items[1]?.received,
         how: "completed",
-        woke: [{ number: numbers[0], source: "person", kind: "tell", key: null, waited: false }],
+        woke: [word(numbers[0], false)],
         tools: 2,
         subagentTools: 1,
         read: 86_098,
@@ -683,5 +696,57 @@ describe("an agent account's turns (ADR-0233)", () => {
     });
     await report(three, -10, [counted(11_000, 1_500)]);
     expect((await conversationOf())?.last).toMatchObject({ read: 11_000, context: 1_500 });
+  });
+
+  it("says whose a member's word was that began a turn: a person's, another agent account's or its own", async () => {
+    // An account mira reports to may send it a word, as a person who supervises it may.
+    const nova = await sendAs(restAgentSchema, alice, "POST", REST_ROUTES.agents, {
+      host: "gh",
+      login: "acme-ivo",
+      handle: "nova",
+      name: "Nova",
+    });
+    await drizzleOf(h.database)
+      .update(people)
+      .set({ managerId: nova.person.id })
+      .where(eq(people.handle, "mira"));
+    const told = await sendAs(
+      restSignalSchema,
+      await h.signIn("acme-ivo"),
+      "POST",
+      agentPath("mira", "signals"),
+      { kind: "tell", text: "The copy is ready." },
+    );
+    const own = await sendAs(
+      restOwnWakeRaisedSchema,
+      bearer(command),
+      "POST",
+      agentPath("me", "wakes"),
+      { text: "Look at the build again." },
+    );
+    const session = await begin(true);
+    const handed = (signal: number | undefined) => ({
+      signal: signal ?? null,
+      kind: "tell",
+      source: "person",
+      key: null,
+    });
+    await append(session, 30, [
+      ["wake", "The copy is ready.", handed(told.number)],
+      ["status", "The turn completed.", { turn: "completed" }],
+      ["wake", "Look at the build again.", handed(own.signal?.number)],
+      ["status", "The turn completed.", { turn: "completed" }],
+      // From the board, whose word is no member's.
+      ["wake", "A task is ready.", { signal: null, kind: "wake", source: "board", key: "web#1" }],
+      ["status", "The turn completed.", { turn: "completed" }],
+    ]);
+    const read = await turnsOf({ cookie: alice }, "?limit=3");
+    expect(
+      read.items.map((turn) => turn.woke.map(({ source, sender }) => [source, sender])),
+    ).toEqual([
+      [["board", undefined]],
+      [["person", { is: "own", name: "@mira" }]],
+      [["person", { is: "agent", name: "@nova" }]],
+    ]);
   });
 });

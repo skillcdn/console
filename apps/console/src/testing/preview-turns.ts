@@ -1,8 +1,8 @@
 import { type RestTranscriptEventInput, TRANSCRIPT_COMPACTED_WORDS } from "@skillcdn/console/api";
 
 // A week of Mira's turns before the session she is in, for the page that shows where an
-// account's turns went (ADR-0233, ADR-0236): woken by the board, a person, the messenger and
-// her schedule, or going on by herself; some calling no tool; a sub-agent now and then; the
+// account's turns went (ADR-0233, ADR-0236): woken by the board, a person, another agent
+// account, the messenger, her schedule and a wake of her own, or going on by herself; some calling no tool; a sub-agent now and then; the
 // tokens each turn read and wrote and how many it read from the cache, as a runner says them
 // (ADR-0265), a turn after a quiet hour reading its first request from no cache; and the product
 // compacting the conversation once in the middle of the week. Invented, and the same every
@@ -56,6 +56,15 @@ const FILES = [
   "docs/sign-up.md",
 ] as const;
 
+/** A member's word a turn of the week was handed, whose signal is on the account's record. */
+export interface WordOfTheWeek {
+  readonly signal: number;
+  readonly kind: "tell" | "wake";
+  readonly text: string;
+  /** What whoever sent it is called. */
+  readonly by: string;
+}
+
 /** What a tool answered, as long as it is: lines of an invented file. */
 function answer(file: string, bytes: number): string {
   const lines: string[] = [];
@@ -74,9 +83,14 @@ const tokensOf = (bytes: number): number => 18_000 + Math.round(bytes / 3.6);
 /**
  * The events of a session that ran through the six days before today, its turns between nine
  * and seven of each day on the clock of the machine that makes them, and none later than
- * `until`: the session after it begins there.
+ * `until`: the session after it begins there. Of the turns a member's word began, every second
+ * is one of `words` while there are any.
  */
-export function weekOfTurns(now: Date, until: Date): readonly RestTranscriptEventInput[] {
+export function weekOfTurns(
+  now: Date,
+  until: Date,
+  words: readonly WordOfTheWeek[],
+): readonly RestTranscriptEventInput[] {
   const random = seeded(20261207);
   const events: RestTranscriptEventInput[] = [];
   let n = 0;
@@ -84,6 +98,7 @@ export function weekOfTurns(now: Date, until: Date): readonly RestTranscriptEven
   // When the turn before ended: a cache is kept an hour or so, and a turn later than that reads
   // the conversation anew at its first request.
   let quietSince = 0;
+  let said = 0;
   const push = (event: Omit<RestTranscriptEventInput, "n">, said: boolean): void => {
     n += 1;
     events.push({ n, ...event });
@@ -156,12 +171,21 @@ export function weekOfTurns(now: Date, until: Date): readonly RestTranscriptEven
           true,
         );
       } else if (waker === "person") {
+        const word = said % 2 === 0 ? words[said / 2] : undefined;
+        said += 1;
         push(
           {
             kind: "person",
             at: moment(0),
-            text: "Can you check the sign-up form on a phone before the review?",
-            data: { kind: "tell", source: "person", key: null, by: "Alice", agent: null },
+            text: word?.text ?? "Can you check the sign-up form on a phone before the review?",
+            data: {
+              kind: word?.kind ?? "tell",
+              source: "person",
+              key: null,
+              by: word?.by ?? "Alice",
+              agent: null,
+              ...(word === undefined ? {} : { signal: word.signal }),
+            },
           },
           true,
         );
