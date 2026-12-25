@@ -45,10 +45,11 @@ Not seen: any of it on Linux, and a sign-in that a service stops without a windo
 On Windows 11, in sessions of Claude Code 2.1.337 and by a script: a sign-in with `fill_secret`, a one-time code typed, a token kept with `keep_secret`, each read back as its mark, a field at another host or in another host's frame refused, and a picture refused while a code showed; and the clipboard's two forms, `--copy` and `--set --from-clipboard`.
 On a Mac on 2026-12-22, at the sign-in pages of real services and with secrets made for the trial: a field a snapshot gives no uid, named by `frame` and `selector` as a fresh agent read them off the tool's own words, and values of 22 and of 120 characters by uid, none of them readable in what the browser answered next.
 There on 2026-12-23, in a session of Claude Code 2.1.357 with no window: the code of a git host's second step typed with `code: true` into its one field, and the sign-in finished.
+There on 2026-12-25, a password typed into a sign-in's frame within a page beside its host ([ADR-0331](/docs/adr/agent-browser.md)), and the sign-in finished: at one service by its own word, at another after one approval by the line a supervisor runs, which was not asked for again at the next sign-in.
 Not seen:
 
 - a sign-in finished so with an account of a service that names its field by `selector`, its password's step among it;
-- a password typed into a sign-in's frame within a page beside its host ([ADR-0331](/docs/adr/agent-browser.md)), by the service's word or by an approval, and that sign-in finished: where the `role` attribute comes back between its steps, or the tool asks for an approval at a service you know shows its sign-in so, say so to your manager with the page's address;
+- such an approval given by the button of your settings page, and one taken back there;
 - a value of a hundred characters or more, typed in two parts ([ADR-0254](/docs/adr/agent-browser.md)), taken by a field a page's framework manages: where such a field is empty once its form is sent, or `fill_secret` answers that it typed and the field is empty, say so to your manager with the page's address;
 - a one-time code filled into boxes of a digit each or put on the clipboard by `--copy --code`, and recovery codes kept from a service's own page, a line each;
 - the clipboard on a Mac or on Linux.

@@ -98,7 +98,7 @@ export const SECRET_TOOLS = [
         frame: {
           type: "string",
           description:
-            "With selector: the iframe the field is in, of the page's own host, by a CSS selector in the page's own document. An iframe of another host: remove its role attribute by evaluate_script, take a snapshot, and give the field's uid",
+            "With selector: the iframe the field is in, of the page's own host, by a CSS selector in the page's own document. In an iframe of another host, give the field's uid",
         },
         name: { type: "string", description: "The secret's name in your store" },
         code: {
@@ -453,11 +453,16 @@ export function createScrubber(): {
 }
 
 /**
+ * What a refusal says of a field in a frame of another host: the version of the program whose
+ * snapshot gives it a uid as it is, and what opens the frame for an older one.
+ */
+const OTHERS_FRAME = `has a uid with ${HEADLESS_TOOL.command} ${HEADLESS_TOOL.opensFrames} or later: ${HEADLESS_TOOL.install}, for your next session. With an older one, remove the iframe's role attribute by evaluate_script and take a snapshot.`;
+
+/**
  * What a refusal of `fill_secret` adds where the field may be one a snapshot gives no uid, in a
  * frame it does not open: how such a field is named (ADR-0306).
  */
-const UNOPENED =
-  " A field in a frame of the page's own host that the snapshot does not open has no uid: name it by frame and selector, the CSS selectors of its iframe and of the field. One in a frame of another host has a uid once the iframe's role attribute is removed, by evaluate_script, and a snapshot taken after it.";
+const UNOPENED = ` A field in a frame of the page's own host that the snapshot does not open has no uid: name it by frame and selector, the CSS selectors of its iframe and of the field. One in a frame of another host ${OTHERS_FRAME}`;
 
 /** The refusals, each a sentence that says what to do next. */
 export const RELAY_WORDS = {
@@ -507,7 +512,7 @@ export const RELAY_WORDS = {
     `${several ? "More than one element" : "No iframe"} of the page's own document matches frame: nothing was typed. Name the one iframe the field is in by a CSS selector that matches it alone, as iframe#<id> or iframe[src*="<a part of its address>"]; evaluate_script reads which the page has.`,
   /** What `frame` names is a frame the page's scripts do not read, or one at another address than the page's host. */
   frameOther: (host: string): string =>
-    `Nothing was typed: what frame names is no page of ${host} that this page's scripts read. It is another site's, or has no address of its own. A snapshot opens a frame of another site whose iframe has no role attribute: remove it by evaluate_script, take a snapshot, and name the field by its uid there. Where no snapshot gives it one, no way of typing it there is safe: ask your manager to do that step themselves, at the page's address.`,
+    `Nothing was typed: what frame names is no page of ${host} that this page's scripts read. It is another site's, or has no address of its own. In another site's frame, name the field by its uid there: it ${OTHERS_FRAME} Where no snapshot gives it one, no way of typing it there is safe: ask your manager to do that step themselves, at the page's address.`,
   /** `selector` found no element, or more than one; `framed` where it was looked for in a frame. */
   fieldNotOne: (several: boolean, framed: boolean): string =>
     `${several ? "More than one element" : "No element"} of ${framed ? "the frame's document" : "the page's own document"} matches selector: nothing was typed. Name the one field by a CSS selector that matches it alone, as #<id> or input[name="<name>"]; evaluate_script reads which fields are there.${framed ? "" : " A field in a frame the snapshot does not open is named with frame too, the selector of its iframe."}`,

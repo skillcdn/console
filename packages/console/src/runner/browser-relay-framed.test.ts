@@ -1,5 +1,6 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { HEADLESS_TOOL } from "./browser.js";
 import { type FramedAt, RELAY_DONE, RELAY_WORDS, RelayRefusal } from "./browser-relay.js";
 import type { AskFraming } from "./framing.js";
 import { asksOf, handed, leaked, type Page, PLAIN, type Stage, stage } from "./testing/relay.js";
@@ -756,8 +757,13 @@ describe("a field in a frame within a page beside its host", () => {
       RELAY_WORDS.notFound("the field 1_2", "", false),
       RELAY_WORDS.notTyped(""),
     ]) {
-      expect(words).toContain("role attribute");
-      expect(words).toContain("evaluate_script");
+      // First the version whose snapshot opens it as it is, then what opens it for an older one.
+      const newer = words.indexOf(`${HEADLESS_TOOL.opensFrames} or later`);
+      expect(newer).toBeGreaterThan(-1);
+      expect(words.indexOf(HEADLESS_TOOL.install)).toBeGreaterThan(newer);
+      expect(words.indexOf("role attribute by evaluate_script")).toBeGreaterThan(
+        words.indexOf(HEADLESS_TOOL.install),
+      );
     }
   });
 });

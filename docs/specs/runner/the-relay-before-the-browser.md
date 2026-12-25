@@ -132,7 +132,7 @@ Of several pages around, the refusal asks for one at a time, and first for one t
 Once approved the console wakes the account ([the board's wakes](the-boards-wakes.md)), which opens the page again, takes a snapshot and fills.
 A secret that belongs to another host is refused for that alone, before anything is asked, with no link.
 
-Two services that hold their sign-in so were asked in this form, signed out: one named its page the first time and let neither page in after, and the other names its page whoever asks, by the frame's address, and takes an approval; a sign-in carried to its end this way has not been seen run yet.
+Two services that hold their sign-in so were asked in this form, signed out: one named its page the first time and let neither page in after, and the other names its page whoever asks, by the frame's address, and takes an approval.
 
 Which host a field is at is asked of the page, and a page's word is a page's: one made to be taken for another would say the other's host.
 So the page is asked twice, by scripts the program runs in the element's own frame.
@@ -175,10 +175,12 @@ A secret of several lines is not typed so, the end of a line being the key that 
 A program with no `type_text` is asked nothing, and answered with the line that installs its latest.
 
 A refusal of a field named so says what to do next: for a selector that finds no element or several, to name the one by a selector that matches it alone, which `evaluate_script` reads off the page;
-for a frame the page's scripts do not read, to name the field by its uid, which a snapshot gives in a frame of another site whose iframe has no `role` attribute, removed by `evaluate_script` where it has one, and where none does, to ask the manager to do that step themselves;
+for a frame the page's scripts do not read, to name the field by its uid, which a snapshot gives in a frame of another site as below, and where none does, to ask the manager to do that step themselves;
 for what is no field, to name the field itself; for a field that does not show or took no focus, to go on until the page shows it with nothing over it and fill again.
 And where the program finds no element for a uid, or takes no text for one, the refusal says how a field in a frame the snapshot does not open is named.
-A snapshot opens a frame by the role the browser gives its iframe, so that a page's own `role="none"` on it hides the frame: with the attribute removed the next snapshot opens the frame, of whichever host, and gives its fields uids.
+In a frame of another host a snapshot of `chrome-devtools-mcp` 1.15.0 or later gives the fields uids as the page is.
+An older one opens a frame by the role the browser gives its iframe, so that a page's own `role="none"` on it hides the frame until the attribute is removed by `evaluate_script`.
+The refusals say both, the newer version first with the line that installs it: the relay asks the program for no version, and the look at the machine asks for none that new, since everything else works with an older one.
 
 A secret kept before its console kept hosts has none, and its first use says one, as for any secret with no host yet.
 Where another session of the account said meanwhile that the secret belongs to no host (`console secret <name> --host none`), the first use that said where it was used is refused in a sentence that says so, typing nothing and keeping nothing over a secret kept before, and the agent calls the tool again.
@@ -220,5 +222,9 @@ Seen run on a Mac the same day, before the program itself, at the sign-in pages 
 a field in a frame of the page's own origin that the snapshot does not open, by `frame` and `selector`, which a fresh agent gave from the tool's description alone, and whose page took what was typed; values of 22 and of 120 characters by uid; a frame of another host refused either way; and each value taken out of the next snapshot and of what a script answered.
 The relay runs on a Mac under runners, by accounts of a live console, and was started there with a window too (2026-12-23), in an account with nobody logged in at the screen.
 Behind the `acp` driver on Windows (2026-12-23) both tools were called by agents in a session, and a refusal of another host was read by one, which reported it.
-Not seen run: a sign-in finished by a field named by selectors, its password's step among it; a value of a hundred characters or more taken by a field a framework manages; the relay before the program on Linux;
-the clipboard on a Mac and on Linux; a one-time code taken by a service; a code put on a clipboard by `--copy --code` and pasted, recovery codes kept from a service's own page a line each, and a code filled into boxes of a digit each, which the package's tests hold against a program and a clipboard that are played.
+Seen run on a Mac on 2026-12-25, in a session of Claude Code, at the sign-ins of two services that hold theirs in a frame within a page beside its host:
+one was filled by its service's own word with no approval, and finished;
+the other was refused, and filled after one approval by the line a supervisor runs, which woke the account within a second and was not asked for again at the next sign-in, and it finished with a code sent by text.
+There `chrome-devtools-mcp` 1.13.0 and 1.14.0 gave the frame's fields uids once the `role` attribute was removed, which did not come back between the steps, and 1.15.0, 1.16.0 and 1.17.0 as they were.
+Not seen run: an approval given by the button of the account's page, and one taken back there; a sign-in finished by a field named by selectors, its password's step among it; a value of a hundred characters or more taken by a field a framework manages; the relay before the program on Linux;
+the clipboard on a Mac and on Linux; a code put on a clipboard by `--copy --code` and pasted, recovery codes kept from a service's own page a line each, and a code filled into boxes of a digit each, which the package's tests hold against a program and a clipboard that are played.

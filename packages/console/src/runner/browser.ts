@@ -29,6 +29,12 @@ export const HEADLESS_TOOL = {
   node: NODE_FROM,
   /** The first version that knows every word it is started with. */
   least: "0.23.0",
+  /**
+   * The first version whose snapshot gives the fields of another host's frame a uid whatever
+   * role the page gives the iframe. An older one works for everything else, so the look at the
+   * machine asks for none: the refusals of the relay name it where it matters.
+   */
+  opensFrames: "1.15.0",
 } as const;
 
 /**
