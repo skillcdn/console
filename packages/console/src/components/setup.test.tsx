@@ -133,7 +133,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       KOREAN,
     );
     expect(madeInKorean).toContain(
-      `<pre class="sc-code">이 머신을 에이전트 계정용으로 설정해줘. Node.js 24 이상과 콘솔 명령(npm i -g @skillcdn/console)이 없으면 먼저 설치하고, ${command} 를 실행해서 출력되는 대로 진행해줘. 없는 것은 묻지 말고 직접 설치하고, 로그인이나 관리자 비밀번호가 필요할 때만 나한테 물어봐줘.</pre>`,
+      `<pre class="sc-code">이 머신을 에이전트 계정용으로 설정해. Node.js 24 이상과 콘솔 명령(npm i -g @skillcdn/console)이 없으면 먼저 설치하고, ${command} 를 실행해서 출력되는 대로 진행해. 없는 것은 묻지 말고 직접 설치하고, 로그인이나 관리자 비밀번호가 필요할 때만 나한테 물어봐.</pre>`,
     );
     expect(madeInKorean).toContain(`<pre class="sc-code">${command}</pre>`);
     expect(madeInKorean).not.toContain("Install what is missing yourself");

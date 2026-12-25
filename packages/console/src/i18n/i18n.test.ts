@@ -61,7 +61,7 @@ describe("the language packs", () => {
     expect(ko.board.decisions(2)).toBe("결정 2건");
   });
 
-  it("writes what a reader pastes to their agent in Korean as one says it to an agent", () => {
+  it("tells an agent plainly what to do, in the Korean words a reader pastes to it", () => {
     const { agents, connect, desk } = ko;
     const at = { origin: "https://console.test", install: "npm i", login: "console login" };
     const pasted = [
@@ -72,9 +72,9 @@ describe("the language packs", () => {
       desk.command.quote(at.origin),
     ];
     for (const text of pasted) {
-      expect(text).toContain("해줘");
+      expect(text).toMatch(/해[.:]/);
       // The page speaks to its reader politely; these words are the reader's own.
-      expect(text).not.toMatch(/세요|니다|저에게|해 줘/);
+      expect(text).not.toMatch(/세요|니다|저에게|줘/);
     }
   });
 
