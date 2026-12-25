@@ -1,5 +1,5 @@
 import type { PluginCommandOutcome } from "@skillcdn/console/api";
-import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { listedInPrivateProject, memberOfProject } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -936,22 +936,36 @@ export async function peopleGranted(
   return new Set(rows.map((row) => row.id));
 }
 
-/** The roles of a plugin granted to each of the people, by their id; nobody without one is among them. */
+/**
+ * The roles of a plugin granted to each of the people, by their id; nobody without one is among
+ * them. The grants to people by name are read apart: each of the others is looked at for everyone,
+ * and as many of these as there are people would be as many looks as the square of that.
+ */
 export async function rolesGrantedByPerson(
   database: Database,
   workspaceId: string,
   key: string,
 ): Promise<ReadonlyMap<string, readonly string[]>> {
-  const rows = await drizzleOf(database)
-    .selectDistinct({ id: people.id, role: pluginGrants.role })
-    .from(pluginGrants)
-    .innerJoin(people, and(eq(people.workspaceId, workspaceId), grantReaches()))
-    .where(and(eq(pluginGrants.workspaceId, workspaceId), eq(pluginGrants.pluginKey, key)));
-  const roles = new Map<string, string[]>();
-  for (const { id, role } of rows) {
-    roles.set(id, [...(roles.get(id) ?? []), role]);
+  const handle = drizzleOf(database);
+  const ofPlugin = and(eq(pluginGrants.workspaceId, workspaceId), eq(pluginGrants.pluginKey, key));
+  const granted = { id: people.id, role: pluginGrants.role };
+  const read = await Promise.all([
+    handle
+      .select(granted)
+      .from(pluginGrants)
+      .innerJoin(people, eq(people.id, pluginGrants.personId))
+      .where(and(ofPlugin, eq(people.workspaceId, workspaceId))),
+    handle
+      .selectDistinct(granted)
+      .from(pluginGrants)
+      .innerJoin(people, and(eq(people.workspaceId, workspaceId), grantReaches()))
+      .where(and(ofPlugin, isNull(pluginGrants.personId))),
+  ]);
+  const roles = new Map<string, Set<string>>();
+  for (const { id, role } of read.flat()) {
+    roles.set(id, (roles.get(id) ?? new Set()).add(role));
   }
-  return roles;
+  return new Map([...roles].map(([id, held]) => [id, [...held]]));
 }
 
 /**
