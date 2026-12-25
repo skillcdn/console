@@ -848,7 +848,7 @@ export function descriptionProblems(
   for (const { key, command } of manifest.notices ?? []) {
     if (command !== undefined && !Object.hasOwn(description.commands, command)) {
       problems.push(
-        `the notice ${key} is seen to with the command ${command}, which the module does not define`,
+        `the notice ${key} is seen to with the command ${command}, which the module ${Object.hasOwn(description.queries, command) ? "defines as a query: name one of its commands, since a query sees to nothing" : "does not define"}`,
       );
     }
   }

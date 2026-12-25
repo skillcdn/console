@@ -14,7 +14,9 @@ Where you hold an account there already, make the application yourself: [Where y
 Ask once, for all of it together, as a decision ([your-first-task.md](your-first-task.md)): of someone who supervises your account, since the token is put in on your page, and who holds Manage Server at the server, since a bot that is not public is added by its application's owner alone.
 Where nobody is both, ask a supervisor, and say in the question that Manage Server is given to them for the adding and taken back after.
 Its body is these steps, in the language you speak with them, with your name, your page's address and the link filled in.
-Nobody knows the application's id before the application is there, so the link you write has the word `APPLICATION_ID` in its place, which they replace:
+Nobody knows the application's id before the application is there, so the link you write has the word `APPLICATION_ID` in its place, which they replace.
+Put that link in a block of code of its own, which is copied and not pressed: opened as it stands, it adds nothing.
+The steps:
 
 ```text
 1. Open https://discord.com/developers/applications, signed in at Discord, and make a new application named <your name>.
@@ -38,6 +40,7 @@ Then set your application up by calls of your own to `https://discord.com/api/v1
 | Call | What it does |
 |---|---|
 | `GET /applications/@me` | Says the application's `id`, which the link takes, its `flags`, and whether `bot_public` and `bot_require_code_grant` are `false`, as they are to be |
+| `GET /users/@me/guilds` | Lists the servers the bot is in: the one your workspace names is there once the link was opened and approved, which your runner's `discord connected` does not say |
 | `PATCH /applications/@me` | With `flags`, the number you read with 524288 (`1 << 19`) added where it lacks it, turns Message Content Intent on; with `description` and `icon`, says what the application is and shows your picture |
 | `PATCH /users/@me` | With `username` and `avatar`, sets the name and the picture the members of the server see: your own, as on any profile of yours |
 

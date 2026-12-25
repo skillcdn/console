@@ -151,11 +151,13 @@ describe("definePlugin", () => {
         notices: [
           { key: "ask", command: "request" },
           { key: "sit", command: "chair" },
+          { key: "read", command: "balance" },
           { key: "look" },
         ],
       }),
     ).toEqual([
       "the notice sit is seen to with the command chair, which the module does not define",
+      "the notice read is seen to with the command balance, which the module defines as a query: name one of its commands, since a query sees to nothing",
     ]);
     expect(descriptionProblems(describePlugin(plugin), { ...MANIFEST, settings: [] })[0]).toMatch(
       /verifies with the setting token/,

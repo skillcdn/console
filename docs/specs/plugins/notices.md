@@ -21,13 +21,13 @@ The manifest declares it, words and all; the plugin says when it stands and when
 | `glyph` | the icon beside it, one of the console's pack by its name (`link`; the pack is `@skillcdn/console/icons`); a name this console does not have, or none, is the tone's own icon |
 | `image` | a picture the plugin ships, in the icon's place, a messenger's own mark say: an `.svg`, `.png` or `.webp` file, square, by its path in `web`; where the picture does not come, the icon stands there |
 | `page` | the page a person sees to it on, one of the plugin's of the level `workspace` |
-| `command` | the command an agent account sees to it with, one the server module defines |
+| `command` | the command an agent account sees to it with, one of the server module's `commands` and none of its `queries` |
 | `roles` | the roles it is for; every role of the plugin's where left out; one for the administrators names none |
 | `capability` | one of `optionalCapabilities`, without which the notice is not there |
 
 A notice that names neither `page` nor `command` is only read.
 A value's name is a lowercase letter followed by letters and digits, and it stands in the description alone: the name is what the bell and the feed say of the notice, and what a plugin says of a member is in neither.
-`console-plugin check` refuses a notice whose `command` the module does not define, and one whose `image` is not in the bundle.
+`console-plugin check` refuses a notice whose `command` the module does not define as a command, and one whose `image` is not in the bundle.
 
 ```json
 "notices": [
@@ -89,6 +89,7 @@ A key the manifest does not declare, and anything else than this, is `plugin.inv
 Of a notice for everyone or for the administrators, one thing is said to all, and `people` says who of them stands otherwise.
 `clear` with `people` says that these have nothing to see to in it, and may be said before the notice is shown, with the `occasion` it will be shown for: so that nobody is told of what they have done, a plugin says who did it first, and shows the notice after.
 Said ahead, it names the `item` too where the notice will be shown for one: no item stands yet that it could be of.
+What a `clear` says of a member of such a notice holds for the occasion it was said for: shown for that one again, with other values too, the notice is still over for them, and shown for another it stands for them as for everyone.
 `show` with `people`, and an `item` where it is of one, and nothing else says that it stands for them again, an account of theirs unlinked say.
 
 `occasion` is what the notice is about this time: a year, a day, an id of the plugin's own, `MAX_NOTICE_OCCASION_LENGTH` (100) characters at most.
@@ -112,6 +113,7 @@ each stands beside the others with its own values, its own `occasion` and its ow
 The button of each leads to the notice's page with the item after it, `/plugins/<key>/<page>/<item>`, written as `encodeURIComponent` writes it: the page's frame has `/<item>`, written so still, as its [`path`](the-bridge.md), and opens that one.
 To an agent account `console plugin <key>` names the item beside what it says where the notice has a command, which may ask for it.
 A document shared with two people is one item shown to both; two documents shared with one of them are two items.
+Of a notice for `named` each member is shown what the call that named them said: one item is shown to two people with a due day each by a call for each.
 
 - `MAX_NOTICE_ITEMS` (20) of a notice stand at once for a member, and of a notice for everyone, at once for them all: of more, the one that was shown first gives way, as if the plugin had cleared it, and `show` answers how many did, over all the members it was shown to.
   One whose `until` is past takes no room.
